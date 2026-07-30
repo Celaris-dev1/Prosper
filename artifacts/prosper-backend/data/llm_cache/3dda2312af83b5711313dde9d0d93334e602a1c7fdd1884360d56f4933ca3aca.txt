@@ -1,0 +1,115 @@
+1783893993.5677505
+```json
+{
+  "README.md": """
+# Celaris v2 Game Project
+
+## Project Overview
+
+Celaris v2 is a multiplayer online game built using Godot and GDScript. The game features a rich set of systems, including authentication, world management, persistence, player control, inventory management, market trading, combat, and fleet management.
+
+## Prerequisites
+
+* Node.js (14.x or later)
+* Godot (3.5 or later)
+* GDScript (3.5 or later)
+* Python (3.9 or later) for pip installs
+
+## Installation
+
+### Step 1: Install dependencies
+
+```bash
+npm install
+pip install -r requirements.txt
+```
+
+### Step 2: Start the game in dev mode
+
+```bash
+npm run dev
+```
+
+### Step 3: Start the game in production mode
+
+```bash
+npm run start
+```
+
+### Step 4: Deploy to a cloud platform
+
+* Railway: `railway up`
+* Render: `render deploy`
+* Fly.io: `fly deploy`
+
+## Environment Variables
+
+| Variable | Description | Default Value |
+| --- | --- | --- |
+| PORT | Port to bind to | 3000 |
+| DATABASE_URL | Database connection URL | postgres://user:password@localhost:5432/celaris |
+| JWT_SECRET | JWT secret key | secret |
+| RATE_LIMITER_WINDOW | Rate limiter window (ms) | 60000 |
+| RATE_LIMITER_MAX | Rate limiter max requests | 100 |
+
+## WebSocket Server Setup
+
+The game uses a WebSocket server to handle real-time communication between clients. To set up the WebSocket server, follow these steps:
+
+* Install the required dependencies: `npm install ws`
+* Create a new file `server/ws.js` with the following code:
+```javascript
+const WebSocket = require('ws');
+const wss = new WebSocket.Server({ port: 8080 });
+wss.on('connection', (ws) => {
+  console.log('Client connected');
+  ws.on('message', (message) => {
+    console.log(`Received message => ${message}`);
+  });
+  ws.on('close', () => {
+    console.log('Client disconnected');
+  });
+});
+```
+* Start the WebSocket server: `node server/ws.js`
+* Update the `client/src/controllers/player.js` file to connect to the WebSocket server:
+```javascript
+const ws = new WebSocket('ws://localhost:8080');
+```
+
+## Controls/How to Play
+
+* Move the player using the arrow keys or WASD keys
+* Interact with objects using the mouse or keyboard
+* Use the inventory system to manage items
+* Trade with other players using the market system
+* Engage in combat using the combat system
+* Manage fleets using the fleet system
+  """,
+  "server/index.js": """
+const express = require('express');
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+const authServer = require('./auth.js');
+const worldServer = require('./world.js');
+
+authServer.start();
+worldServer.start();
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+app.listen(PORT, () => {
+  console.log(`Server listening on port ${PORT}`);
+});
+
+process.on('SIGTERM', () => {
+  console.log('Received SIGTERM signal');
+  process.exit(0);
+});
+
+module.exports = app;
+"""
+}
+```

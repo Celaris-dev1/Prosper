@@ -1,0 +1,89 @@
+1783862058.0997322
+```python
+from fastapi import FastAPI, HTTPException
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from pydantic import BaseModel
+from datetime import datetime, timedelta
+from jose import jwt
+
+app = FastAPI()
+
+# Security scheme for OAuth2 password flow
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+# Model for user data
+class User(BaseModel):
+    id: str
+    username: str
+    email: str
+
+# Model for user authentication
+class UserAuth(BaseModel):
+    username: str
+    password: str
+
+# Secret key for JWT token generation
+SECRET_KEY = "your-secret-key"
+
+# Algorithm for JWT token generation
+ALGORITHM = "HS256"
+
+# Expiration time for JWT token (1 hour)
+ACCESS_TOKEN_EXPIRE_MINUTES = 60
+
+# Function to generate JWT token
+def generate_token(data: dict, expires_delta: timedelta):
+    to_encode = data.copy()
+    expires_delta = datetime.utcnow() + expires_delta
+    to_encode.update({"exp": expires_delta})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+# Function to verify JWT token
+def verify_token(token: str):
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        return payload
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+# Endpoint for user authentication
+@app.post("/token")
+async def login_for_access_token(user_auth: UserAuth):
+    # User authentication logic goes here (e.g., query database)
+    user = {"id": "user_id", "username": user_auth.username, "email": "user_email"}
+    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = generate_token(user, access_token_expires)
+    return {"access_token": access_token, "token_type": "bearer"}
+
+# Endpoint for protected routes (requires JWT token)
+@app.get("/protected")
+async def protected_route(token: str = Depends(oauth2_scheme)):
+    try:
+        payload = verify_token(token)
+        return {"message": f"Hello, {payload['username']}!"}
+    except HTTPException as e:
+        raise e
+```
+
+**Usage Example:**
+
+```python
+# Run the FastAPI application
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+# Send a POST request to /token with username and password
+curl -X 'POST' \
+  'http://localhost:8000/token' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{"username": "username", "password": "password"}'
+
+# Send a GET request to /protected with the obtained access token
+curl -X 'GET' \
+  'http://localhost:8000/protected' \
+  -H 'accept: application/json' \
+  -H 'Authorization: Bearer <access_token>'
+```

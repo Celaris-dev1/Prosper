@@ -1,0 +1,123 @@
+1785251484.39597
+```javascript
+const Room = require('./room'); // assume room.js is in the same directory
+
+/**
+ * Manages rooms in a server-authoritative multiplayer game.
+ */
+class RoomManager {
+  constructor() {
+    this.rooms = new Map(); // map of room code to room object
+  }
+
+  /**
+   * Creates a new public room with a unique code.
+   * @param {string} [code] - optional room code
+   * @returns {Room} - the created room object
+   */
+  createRoom(code) {
+    if (code) {
+      if (this.rooms.has(code)) {
+        throw new Error(`Room code '${code}' already exists.`);
+      }
+    } else {
+      // generate a random room code if not provided
+      code = Math.random().toString(36).substr(2, 5);
+    }
+    const room = new Room(code, 4); // max players per room is 4
+    this.rooms.set(code, room);
+    return room;
+  }
+
+  /**
+   * Joins a public room by its code.
+   * @param {string} code - the room code
+   * @param {object} playerSocket - the player's socket object
+   * @param {string} playerId - the player's ID
+   * @returns {{ room, role }]} - the joined room object and player role ('player' or 'spectator')
+   */
+  joinRoom(code, playerSocket, playerId) {
+    const room = this.getRoom(code);
+    if (!room) {
+      return { room: null, role: 'spectator' };
+    }
+    if (room.players.size >= room.maxPlayers) {
+      return { room, role: 'spectator' };
+    }
+    room.players.set(playerId, playerSocket);
+    return { room, role: 'player' };
+  }
+
+  /**
+   * Leaves a room by player ID.
+   * @param {string} playerId - the player's ID
+   */
+  leaveRoom(playerId) {
+    const room = this.getRoomForPlayer(playerId);
+    if (room) {
+      room.players.delete(playerId);
+    }
+  }
+
+  /**
+   * Broadcasts a message to all players in a room, excluding a specified player ID.
+   * @param {string} roomCode - the room code
+   * @param {string} message - the message to broadcast
+   * @param {string} [excludeId] - optional player ID to exclude from the broadcast
+   */
+  broadcast(roomCode, message, excludeId) {
+    const room = this.getRoom(roomCode);
+    if (room) {
+      room.players.forEach((socket, playerId) => {
+        if (playerId !== excludeId) {
+          socket.emit('message', message);
+        }
+      });
+    }
+  }
+
+  /**
+   * Retrieves a room object by its code.
+   * @param {string} code - the room code
+   * @returns {Room|null} - the room object or null if not found
+   */
+  getRoom(code) {
+    return this.rooms.get(code) || null;
+  }
+
+  /**
+   * Retrieves a room object for a player by their ID.
+   * @param {string} playerId - the player's ID
+   * @returns {Room|null} - the room object or null if not found
+   */
+  getRoomForPlayer(playerId) {
+    const rooms = Array.from(this.rooms.values());
+    for (const room of rooms) {
+      if (room.players.has(playerId)) {
+        return room;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Lists all public rooms.
+   * @returns {array} - array of room objects with code, playerCount, and maxPlayers
+   */
+  listPublicRooms() {
+    const publicRooms = [];
+    for (const room of Array.from(this.rooms.values())) {
+      if (room.maxPlayers === 4 && room.players.size < room.maxPlayers) {
+        publicRooms.push({
+          code: room.code,
+          playerCount: room.players.size,
+          maxPlayers: room.maxPlayers,
+        });
+      }
+    }
+    return publicRooms;
+  }
+}
+
+module.exports = RoomManager;
+```

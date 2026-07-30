@@ -1,0 +1,131 @@
+1785015009.7571948
+```json
+{
+  "README.md": "Eclipse Game README
+=============================
+
+Overview
+--------
+
+Eclipse is a multiplayer game built with Godot and GDScript. The game consists of independently scaffolded systems, including player controller, auth server, persistence layer, world server, inventory system, character system, combat system, and integration pass.
+
+Prerequisites
+------------
+
+* Godot 4.x
+* GDScript
+* Node.js (14.x or higher)
+* Python (3.x or higher)
+* npm (6.x or higher)
+* pip (20.x or higher)
+* PostgreSQL database
+
+Installation
+------------
+
+1. Clone the repository: `git clone https://github.com/your-username/eclipse.git`
+2. Navigate to the project directory: `cd eclipse`
+3. Install dependencies: `npm install && pip install -r requirements.txt`
+4. Create a PostgreSQL database and configure the `DATABASE_URL` environment variable
+
+How to Run
+------------
+
+### Development Mode
+
+1. Start the development server: `npm run dev`
+2. Open a new terminal window and start the auth server: `npm run auth-dev`
+3. Open a new terminal window and start the world server: `npm run world-dev`
+4. Connect to the game using a WebSocket client
+
+### Production Mode
+
+1. Build the game: `npm run build`
+2. Start the production server: `npm run start`
+3. Open a new terminal window and start the auth server: `npm run auth-start`
+4. Open a new terminal window and start the world server: `npm run world-start`
+
+Environment Variables
+--------------------
+
+| Variable | Description | Required |
+| --- | --- | --- |
+| `PORT` | Server port | yes |
+| `DATABASE_URL` | PostgreSQL database URL | yes |
+| `AUTH_SERVER_PORT` | Auth server port | yes |
+| `WORLD_SERVER_PORT` | World server port | yes |
+| `WS_SERVER_URL` | WebSocket server URL | yes |
+
+WebSocket Server Setup
+---------------------
+
+### Using Railway
+
+1. Create a new Railway application
+2. Install the `express` and `ws` packages
+3. Configure the `PORT` environment variable
+4. Start the WebSocket server using the `server/index.js` entry point
+
+### Using Render
+
+1. Create a new Render application
+2. Install the `express` and `ws` packages
+3. Configure the `PORT` environment variable
+4. Start the WebSocket server using the `server/index.js` entry point
+
+### Using Fly.io
+
+1. Create a new Fly.io application
+2. Install the `express` and `ws` packages
+3. Configure the `PORT` environment variable
+4. Start the WebSocket server using the `server/index.js` entry point
+
+Controls / How to Play
+---------------------
+
+* Move the player using the W, A, S, D keys (or arrow keys)
+* Jump using the space bar
+* Attack using the left mouse button
+* Inventory management using the E key (or context menu)
+* Character selection using the 1-4 number keys
+* Combat mechanics using the combat system
+
+Server/index.js
+---------------
+
+```javascript
+const express = require('express');
+const app = express();
+const http = require('http').createServer(app);
+const io = require('socket.io')(http);
+const authServer = require('./auth_server');
+const worldServer = require('./world_server');
+
+const PORT = process.env.PORT || 3000;
+
+app.use(express.static('public'));
+
+authServer.start(PORT, (authServerPort) => {
+  console.log(`Auth server started on port ${authServerPort}`);
+  worldServer.start(PORT, (worldServerPort) => {
+    console.log(`World server started on port ${worldServerPort}`);
+    http.listen(PORT, () => {
+      console.log(`Server started on port ${PORT}`);
+    });
+    process.on('SIGTERM', () => {
+      console.log('Shutting down server...');
+      io.disconnect();
+      http.close();
+      process.exit(0);
+    });
+  });
+});
+
+http.listen(PORT, () => {
+  console.log(`Server started on port ${PORT}`);
+});
+```
+
+",
+  "server/index.js": "const express = require('express');\nconst app = express();\nconst http = require('http').createServer(app);\nconst io = require('socket.io')(http);\nconst authServer = require('./auth_server');\nconst worldServer = require('./world_server');\n\nconst PORT = process.env.PORT || 3000;\n\napp.use(express.static('public'));\n\nauthServer.start(PORT, (authServerPort) => {\n  console.log(`Auth server started on port ${authServerPort}`);\n  worldServer.start(PORT, (worldServerPort) => {\n    console.log(`World server started on port ${worldServerPort}`);\n    http.listen(PORT, () => {\n      console.log(`Server started on port ${PORT}`);\n    });\n    process.on('SIGTERM', () => {\n      console.log('Shutting down server...');\n      io.disconnect();\n      http.close();\n      process.exit(0);\n    });\n  });\n});\n\nhttp.listen(PORT, () => {\n  console.log(`Server started on port ${PORT}`);\n});"
+}

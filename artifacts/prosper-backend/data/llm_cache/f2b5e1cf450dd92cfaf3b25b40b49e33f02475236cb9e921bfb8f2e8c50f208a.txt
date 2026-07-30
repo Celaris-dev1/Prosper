@@ -1,0 +1,141 @@
+1784610302.1469169
+Here's the drop-in implementation with task deletion wired up. The key addition: each row gets a red **\[X\]** button, a `deleteTask(index)` method that splices the array, and a `renderTasks()` refresh that destroys old objects before redrawing to prevent ghost clicks and memory leaks.
+
+```html
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Todo List - Phase 2</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #1a1a2e; }
+        #game-container { margin: 20px auto; width: 800px; position: relative; }
+        #todo-input {
+            position: absolute;
+            left: 50%;
+            top: 108px;
+            transform: translateX(-50%);
+            width: 400px;
+            height: 40px;
+            font-size: 18px;
+            padding: 0 10px;
+            border: 2px solid #e94560;
+            background: #16213e;
+            color: #eee;
+            border-radius: 4px;
+            outline: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    <input type="text" id="todo-input" placeholder="Enter a task..." />
+
+    <script>
+        class TodoScene extends Phaser.Scene {
+            constructor() {
+                super({ key: 'TodoScene' });
+                this.tasks = [];
+                this.taskObjects = []; // Tracks rendered items for cleanup
+            }
+
+            create() {
+                this.add.rectangle(400, 300, 800, 600, 0x16213e);
+
+                this.add.text(400, 40, 'To-Do List', {
+                    fontSize: '32px', color: '#e94560', fontFamily: 'Arial'
+                }).setOrigin(0.5);
+
+                // Add Task Button
+                const addBtn = this.add.text(600, 120, '[ Add ]', {
+                    fontSize: '20px', color: '#0f3460', backgroundColor: '#e94560',
+                    padding: { x: 15, y: 8 }
+                })
+                .setOrigin(0.5)
+                .setInteractive({ useHandCursor: true })
+                .on('pointerdown', () => this.addTask());
+
+                this.input.keyboard.on('keydown-ENTER', () => this.addTask());
+
+                this.renderTasks();
+            }
+
+            addTask() {
+                const input = document.getElementById('todo-input');
+                const text = input.value.trim();
+                if (!text) return;
+
+                this.tasks.push({ text, id: Date.now() });
+                input.value = '';
+                this.renderTasks();
+            }
+
+            // CORE DELETION LOGIC
+            deleteTask(index) {
+                this.tasks.splice(index, 1);
+                this.renderTasks();
+            }
+
+            renderTasks() {
+                // 1. Destroy previous task objects to prevent leaks/ghost clicks
+                this.taskObjects.forEach(obj => obj.destroy());
+                this.taskObjects = [];
+
+                const startY = 200;
+                const lineHeight = 50;
+
+                if (this.tasks.length === 0) {
+                    const empty = this.add.text(400, 300, 'No tasks yet. Add one above!', {
+                        fontSize: '18px', color: '#888', fontFamily: 'Arial'
+                    }).setOrigin(0.5);
+                    this.taskObjects.push(empty);
+                    return;
+                }
+
+                this.tasks.forEach((task, index) => {
+                    const y = startY + (index * lineHeight);
+
+                    // Task text
+                    const taskText = this.add.text(100, y, `• ${task.text}`, {
+                        fontSize: '20px', color: '#eee', fontFamily: 'Arial'
+                    });
+                    this.taskObjects.push(taskText);
+
+                    // Delete button per task
+                    const deleteBtn = this.add.text(700, y, '[X]', {
+                        fontSize: '20px', color: '#e94560', fontFamily: 'Arial'
+                    })
+                    .setOrigin(0.5)
+                    .setInteractive({ useHandCursor: true })
+                    .on('pointerdown', () => this.deleteTask(index))
+                    .on('pointerover', function() { this.setStyle({ color: '#ff6b6b' }); })
+                    .on('pointerout', function() { this.setStyle({ color: '#e94560' }); });
+
+                    this.taskObjects.push(deleteBtn);
+                });
+            }
+        }
+
+        const config = {
+            type: Phaser.AUTO,
+            width: 800,
+            height: 600,
+            parent: 'game-container',
+            backgroundColor: '#1a1a2e',
+            scene: TodoScene,
+            scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }
+        };
+
+        new Phaser.Game(config);
+    </script>
+</body>
+</html>
+```
+
+**What changed:**
+- **`deleteTask(index)`**: One-line splice and refresh. No fuss.
+- **Per-row `[X]`**: Positioned at `x: 700`, bound to that row's specific array index.
+- **Object cleanup**: `this.taskObjects` stores every created text object so `renderTasks()` can obliterate them before redrawing. Without this, deleted tasks leave invisible hitboxes behind—classic Phaser gotcha.
+
+Save, open, try adding a few tasks, then start clicking X's. The list collapses and re-indexes automatically.

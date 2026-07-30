@@ -1,0 +1,145 @@
+version: '3.8'
+
+# Development override for docker-compose.yml
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.override.yml up -d
+# This adds hot-reload volumes and development settings
+
+services:
+  # ────────────────────────────────────────────────────────────────────────
+  # PostgreSQL Database (Development)
+  # ────────────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: prosper-postgres
+    environment:
+      POSTGRES_DB: prosper
+      POSTGRES_USER: prosper
+      POSTGRES_PASSWORD: prosper_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prosper"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - prosper-network
+
+  # ────────────────────────────────────────────────────────────────────────
+  # Redis Cache & Queue (Development)
+  # ────────────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: prosper-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - prosper-network
+
+  # ────────────────────────────────────────────────────────────────────────
+  # Prosper Backend API (Development)
+  # ────────────────────────────────────────────────────────────────────────
+  prosper-api:
+    build:
+      context: ./artifacts/prosper-backend
+      dockerfile: Dockerfile
+    container_name: prosper-api-dev
+    environment:
+      DATABASE_URL: postgresql+asyncpg://prosper:prosper_dev_password@postgres:5432/prosper
+      REDIS_URL: redis://redis:6379/0
+      PROSPER_ENV: development
+      PROSPER_DEV_MODE: "true"
+      LOG_LEVEL: DEBUG
+      # LLM Provider keys (from .env)
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      TOKENMIX_API_KEY: ${TOKENMIX_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      # Fireworks sidecar
+      FIREWORKS_BASE: http://fireworks-sidecar:3099/v1
+      FIREWORKS_SIDECAR_PORT: 3099
+      # Security
+      PROSPER_SECRET_KEY: ${PROSPER_SECRET_KEY:-prosper-dev-secret}
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./artifacts/prosper-backend:/app
+      - ./artifacts/prosper-backend/data:/app/data
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - prosper-network
+
+  # ────────────────────────────────────────────────────────────────────────
+  # Fireworks.js Sidecar (LLM Proxy)
+  # ────────────────────……………………………………
+  fireworks-sidecar:
+    build:
+      context: ./artifacts/prosper-backend
+      dockerfile: agent/Dockerfile.sidecar
+    container_name: prosper-fireworks-sidecar
+    environment:
+      FIREWORKS_API_BASE: https://api.fireworks.ai
+      PORT: 3099
+    ports:
+      - "3099:3099"
+    networks:
+      - prosper-network
+    restart: unless-stopped
+
+  # ────────────────────────────────────────────────────────────────────────
+  # Browser Agent (Puppeteer)
+  # ────────────────……………………………………
+  browser-agent:
+    build:
+      context: ./artifacts/prosper-backend
+      dockerfile: agent/Dockerfile
+    container_name: prosper-browser-agent
+    environment:
+      PORT: 3001
+      AGENT_SESSIONS_DIR: /app/agent/sessions
+      AGENT_DOWNLOADS_DIR: /app/agent/downloads
+      PUPPETEER_EXECUTABLE_PATH: /usr/bin/chromium
+      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./artifacts/prosper-backend/agent:/app/agent
+    networks:
+      - prosper-network
+    restart: unless-stopped
+    # Need privileged for Chromium in container
+    security_opt:
+      - seccomp:unconfined
+    shm_size: 2gb
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  prosper-network:
+    driver: bridge

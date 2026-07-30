@@ -1,0 +1,167 @@
+1783894640.8337674
+{
+  "client/src/systems/inventory.js": `
+    /**
+     * Inventory system
+     * @module systems/inventory
+     */
+    export class InventoryController {
+      /**
+       * Initializes the inventory controller
+       * @param {import('./player').PlayerController} player
+       */
+      constructor(player) {
+        this.player = player;
+        this.inventory = {
+          equipment: {},
+          resources: {},
+          researchTokens: 0
+        };
+      }
+
+      /**
+       * Adds an item to the inventory
+       * @param {object} item - Item data
+       * @returns {boolean} - Success
+       */
+      addItem(item) {
+        if (!this.isValidItem(item)) {
+          return false;
+        }
+        if (this.isStackable(item) && this.hasItemInInventory(item)) {
+          this.stackItem(item);
+        } else {
+          this.addNewItem(item);
+        }
+        return true;
+      }
+
+      /**
+       * Removes an item from the inventory
+       * @param {object} item - Item data
+       * @returns {boolean} - Success
+       */
+      removeItem(item) {
+        if (this.hasItemInInventory(item)) {
+          this.removeItemFromInventory(item);
+          return true;
+        }
+        return false;
+      }
+
+      /**
+       * Trades an item with another player
+       * @param {object} item - Item data
+       * @param {string} playerId - Player ID
+       * @returns {boolean} - Success
+       */
+      tradeItem(item, playerId) {
+        if (this.hasItemInInventory(item)) {
+          const tradeResult = this.tradeItemWithPlayer(item, playerId);
+          return tradeResult.success;
+        }
+        return false;
+      }
+
+      /**
+       * Checks if an item is valid
+       * @param {object} item - Item data
+       * @returns {boolean} - Validity
+       */
+      isValidItem(item) {
+        if (!item.name || !item.type) {
+          return false;
+        }
+        return true;
+      }
+
+      /**
+       * Checks if an item can be stacked
+       * @param {object} item - Item data
+       * @returns {boolean} - Stackability
+       */
+      isStackable(item) {
+        return item.type === 'resource';
+      }
+
+      /**
+       * Checks if an item exists in the inventory
+       * @param {object} item - Item data
+       * @returns {boolean} - Existence
+       */
+      hasItemInInventory(item) {
+        return Object.values(this.inventory.items).some(i => i.name === item.name);
+      }
+
+      /**
+       * Stacks an item
+       * @param {object} item - Item data
+       */
+      stackItem(item) {
+        const existingItem = this.inventory.items.find(i => i.name === item.name);
+        if (existingItem) {
+          existingItem.quantity += item.quantity;
+        }
+      }
+
+      /**
+       * Adds a new item to the inventory
+       * @param {object} item - Item data
+       */
+      addNewItem(item) {
+        this.inventory.items.push(item);
+      }
+
+      /**
+       * Removes an item from the inventory
+       * @param {object} item - Item data
+       */
+      removeItemFromInventory(item) {
+        this.inventory.items = this.inventory.items.filter(i => i.name !== item.name);
+      }
+
+      /**
+       * Trades an item with another player
+       * @param {object} item - Item data
+       * @param {string} playerId - Player ID
+       * @returns {object} - Trade result
+       */
+      tradeItemWithPlayer(item, playerId) {
+        const tradeResult = { success: false, message: 'Trade successful' };
+        // Implement trade logic here
+        return tradeResult;
+      }
+    }
+
+    // WebSocket reconnection with exponential backoff
+    const WebSocket = require('ws');
+    const wss = new WebSocket.Server({ port: 8080 });
+
+    wss.on('connection', (ws) => {
+      console.log('Client connected');
+
+      // Reconnection logic
+      let reconnectionAttempts = 0;
+      let backoff = 1000; // 1 second
+      const reconnect = () => {
+        wss.on('connection', (ws) => {
+          console.log('Reconnected');
+          // Stop reconnection attempts
+          reconnectionAttempts = 0;
+          backoff = 1000;
+        });
+      };
+
+      ws.on('close', () => {
+        console.log('Client disconnected');
+        reconnectionAttempts++;
+        if (reconnectionAttempts < 5) {
+          setTimeout(reconnect, backoff);
+          backoff *= 2;
+        } else {
+          console.log('Max reconnection attempts reached');
+        }
+      });
+    });
+  }
+}

@@ -1,0 +1,100 @@
+1785074940.9305441
+```json
+{
+  "README.md": "## Project Overview
+
+This is an open-world multiplayer game built using Godot and GDScript. It consists of independently scaffolded systems for authentication, world management, user control, persistence, player control, inventory management, and combat.
+
+## Prerequisites
+- Node.js (>= 14.17.0)
+- Godot (>= 4.0.3)
+- GDScript (>= 4.0.3)
+- yarn
+- pip
+
+## Installation Steps
+1. Clone the repository: `git clone <repository-url>`
+2. Navigate to the project directory: `cd <project-directory>`
+3. Install dependencies: `yarn install` and `pip install -r requirements.txt`
+4. Copy the example environment file: `cp .env.example .env`
+5. Update environment variables as needed in `.env`
+
+## Running the Game
+### Development Mode
+1. Start the servers: `node server/index.js`
+2. Run Godot: `godot --path <project-directory>`
+
+### Production Mode
+1. Deploy the servers (see WebSocket server setup and deploy instructions below)
+2. Update the environment variables to match your production settings
+3. Run Godot: `godot --path <project-directory>`
+
+## Environment Variables
+| Variable | Description | Example |
+| --- | --- | --- |
+| PORT | Server port number | 8080 |
+| DB_HOST | Database host | localhost |
+| DB_USER | Database username | myuser |
+| DB_PASSWORD | Database password | mypassword |
+| WS_HOST | WebSocket server host | wss://myws.com |
+
+## WebSocket Server Setup
+We recommend using a cloud provider like Railway, Render, or Fly.io to host your WebSocket server. Here are some instructions for each platform:
+### Railway
+1. Create a new Railway project
+2. Install the Node.js runtime
+3. Add the `node` package
+4. Run `node server/index.js` in the Railway terminal
+5. Update the environment variables to match your Railway settings
+6. Set up a WebSocket endpoint in the Railway dashboard
+
+### Render
+1. Create a new Render project
+2. Install the Node.js runtime
+3. Add the `node` package
+4. Run `node server/index.js` in the Render terminal
+5. Update the environment variables to match your Render settings
+6. Set up a WebSocket endpoint in the Render dashboard
+
+### Fly.io
+1. Create a new Fly.io project
+2. Install the Node.js runtime
+3. Add the `node` package
+4. Run `node server/index.js` in the Fly.io terminal
+5. Update the environment variables to match your Fly.io settings
+6. Set up a WebSocket endpoint in the Fly.io dashboard
+
+## Controls / How to Play
+- Use the arrow keys to move your character
+- Press the space bar to jump
+- Use the mouse to aim your inventory items
+- Press the `E` key to open your inventory
+- Use the `F1` to `F5` keys to access your inventory items
+",
+  "server/index.js": "const express = require('express');
+const WebSocket = require('ws');
+const authServer = require('./auth_server');
+const worldServer = require('./world_server');
+
+const app = express();
+const wss = new WebSocket.Server({ port: process.env.PORT });
+
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+authServer.start(app, wss);
+worldServer.start(app, wss);
+
+process.on('SIGTERM', () => {
+  console.log('Shutting down servers...');
+  authServer.stop();
+  worldServer.stop();
+  process.exit(0);
+});
+
+const port = process.env.PORT;
+app.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});"
+}
+```

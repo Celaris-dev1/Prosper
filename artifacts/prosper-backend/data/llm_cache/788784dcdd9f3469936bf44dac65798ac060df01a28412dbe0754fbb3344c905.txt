@@ -1,0 +1,205 @@
+1783893783.4375985
+```json
+{
+  "server/persistence.js": "// Persistence Layer\nimport { Pool } from 'pg';
+import { JWTStrategy } from './auth.js';
+import config from '../config.js';
+
+export async function createDatabase() {
+  try {
+    const pool = new Pool({
+      user: config.POSTGRES_USER,
+      host: config.POSTGRES_HOST,
+      database: config.POSTGRES_DB,
+      password: config.POSTGRES_PASSWORD,
+      port: config.POSTGRES_PORT,
+    });
+
+    await pool.query('CREATE TABLE IF NOT EXISTS players (id SERIAL PRIMARY KEY, name VARCHAR(255))');
+    await pool.query('CREATE TABLE IF NOT EXISTS nation_stats (id SERIAL PRIMARY KEY, player_id INTEGER, kills INTEGER, deaths INTEGER)');
+  } catch (e) {
+    throw new Error(`Failed to create database: ${e.message}`);
+  }
+}
+
+export async function savePlayer(player) {
+  try {
+    const pool = new Pool({
+      user: config.POSTGRES_USER,
+      host: config.POSTGRES_HOST,
+      database: config.POSTGRES_DB,
+      password: config.POSTGRES_PASSWORD,
+      port: config.POSTGRES_PORT,
+    });
+
+    const result = await pool.query('INSERT INTO players (name) VALUES ($1) RETURNING *', [player.name]);
+    return result.rows[0];
+  } catch (e) {
+    throw new Error(`Failed to save player: ${e.message}`);
+  }
+}
+
+export async function getNationStats(playerId) {
+  try {
+    const pool = new Pool({
+      user: config.POSTGRES_USER,
+      host: config.POSTGRES_HOST,
+      database: config.POSTGRES_DB,
+      password: config.POSTGRES_PASSWORD,
+      port: config.POSTGRES_PORT,
+    });
+
+    const result = await pool.query('SELECT * FROM nation_stats WHERE player_id = $1', [playerId]);
+    return result.rows[0];
+  } catch (e) {
+    throw new Error(`Failed to fetch nation stats: ${e.message}`);
+  }
+}
+
+export async function saveNationStats(playerId, kills, deaths) {
+  try {
+    const pool = new Pool({
+      user: config.POSTGRES_USER,
+      host: config.POSTGRES_HOST,
+      database: config.POSTGRES_DB,
+      password: config.POSTGRES_PASSWORD,
+      port: config.POSTGRES_PORT,
+    });
+
+    await pool.query('INSERT INTO nation_stats (player_id, kills, deaths) VALUES ($1, $2, $3)', [playerId, kills, deaths]);
+  } catch (e) {
+    throw new Error(`Failed to save nation stats: ${e.message}`);
+  }
+}
+
+export async function shutdown() {
+  try {
+    process.exit(0);
+  } catch (e) {
+    throw new Error(`Failed to shutdown: ${e.message}`);
+  }
+}
+```
+
+```json
+{
+  "server/config.js": "// Game configuration\nexport const POSTGRES_USER = 'celaris_user';
+export const POSTGRES_HOST = 'localhost';
+export const POSTGRES_DB = 'celaris_db';
+export const POSTGRES_PASSWORD = 'celaris_password';
+export const POSTGRES_PORT = 5432;
+```
+
+```json
+{
+  "server/auth.js": "// Authorization middleware\nimport jwt from 'jsonwebtoken';
+import config from './config.js';
+
+export const JWTStrategy = async (req, res, next) => {
+  const token = req.headers['x-access-token'];
+  if (!token) {
+    return res.status(401).send({ message: 'Unauthorized' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, config.JWT_SECRET);
+    req.playerId = decoded.playerId;
+    return next();
+  } catch (e) {
+    return res.status(401).send({ message: 'Invalid token' });
+  }
+};
+```
+
+```json
+{
+  "server/index.js": "// Server entry point\nimport express from 'express';
+import { createDatabase } from './persistence.js';
+import { JWTStrategy } from './auth.js';
+
+const app = express();
+
+app.use(express.json());
+app.use(JWTStrategy);
+
+app.post('/players', async (req, res) => {
+  try {
+    const player = await savePlayer(req.body);
+    return res.json(player);
+  } catch (e) {
+    return res.status(500).send({ message: e.message });
+  }
+});
+
+app.get('/nation-stats/:playerId', async (req, res) => {
+  try {
+    const nationStats = await getNationStats(req.params.playerId);
+    return res.json(nationStats);
+  } catch (e) {
+    return res.status(500).send({ message: e.message });
+  }
+});
+
+app.put('/nation-stats/:playerId', async (req, res) => {
+  try {
+    await saveNationStats(req.params.playerId, req.body.kills, req.body.deaths);
+    return res.json({ message: 'Nation stats updated' });
+  } catch (e) {
+    return res.status(500).send({ message: e.message });
+  }
+});
+
+process.on('SIGTERM', () => {
+  shutdown();
+});
+```
+
+```json
+{
+  "server/websocket.js": "// WebSocket reconnection with exponential backoff\nimport WebSocket from 'ws';
+import config from './config.js';
+
+const wss = new WebSocket.Server({ port: 8080 });
+
+wss.on('connection', async (ws) => {
+  try {
+    ws.on('message', async (message) => {
+      try {
+        const data = JSON.parse(message);
+        if (data.type === 'reconnect') {
+          const reconnectTimeout = Math.min(5000, 1000 * Math.pow(2, Math.ceil(Math.log2(Date.now() / 1000))));
+          setTimeout(() => {
+            ws.send(JSON.stringify({ type: 'reconnect' }));
+          }, reconnectTimeout);
+        } else {
+          // Handle other messages
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    });
+  } catch (e) {
+    console.error(e);
+  }
+});
+```
+
+```json
+{
+  "client/src/player.js": "// Player model\nexport class Player {
+  constructor(name) {
+    this.name = name;
+  }
+}
+```
+
+```json
+{
+  "client/src/nation-stats.js": "// Nation stats model\nexport class NationStats {
+  constructor(playerId, kills, deaths) {
+    this.playerId = playerId;
+    this.kills = kills;
+    this.deaths = deaths;
+  }
+}
+```

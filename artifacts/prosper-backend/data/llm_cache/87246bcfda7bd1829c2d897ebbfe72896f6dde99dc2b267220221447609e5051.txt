@@ -1,0 +1,376 @@
+1783860806.758839
+=== FILE: ServerScriptService/GameManager.server.lua ===
+```lua
+-- GameManager server script
+-- Round loop, wave spawning, game state machine
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+local DataManager = require(ReplicatedStorage.ServerScriptService.DataManager)
+local EnemyAI = require(ReplicatedStorage.ServerScriptService.EnemyAI)
+local WeaponManager = require(ReplicatedStorage.ServerScriptService.WeaponManager)
+
+local function startRound()
+    -- Reset game state
+    DataManager:resetGameState()
+    -- Spawn enemies
+    EnemyAI:spawnEnemies(Config.waveSize)
+    -- Start timer
+    task.wait(Config.roundDuration)
+    -- End round
+    DataManager:endRound()
+end
+
+local function startGame()
+    -- Start first round
+    startRound()
+    -- Set up round loop
+    while true do
+        -- Wait for round to end
+        task.wait(Config.roundDuration)
+        -- Start next round
+        startRound()
+    end
+end
+
+-- Start game on server start
+startGame()
+
+-- RemoteEvent for client to request next round
+local gameEvents = game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("GameEvents")
+gameEvents.OnServerEvent:Connect(function(player)
+    -- Start next round
+    startRound()
+end)
+
+-- RemoteEvent for client to request game state
+gameEvents.OnServerEvent:Connect(function(player)
+    -- Return game state
+    return DataManager:getGameState()
+end)
+```
+
+=== FILE: ServerScriptService/EnemyAI.server.lua ===
+```lua
+-- EnemyAI server script
+-- Enemy NPC movement, targeting, damage logic
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+local DataManager = require(ReplicatedStorage.ServerScriptService.DataManager)
+local WeaponManager = require(ReplicatedStorage.ServerScriptService.WeaponManager)
+
+local function moveEnemies()
+    -- Move all enemies
+    for _, enemy in pairs(game.Workspace.Enemies:GetChildren()) do
+        -- Move enemy
+        enemy:moveAndSlide(Vector3.new(0, 0, Config.enemySpeed))
+    end
+end
+
+local function targetEnemies()
+    -- Target all enemies
+    for _, enemy in pairs(game.Workspace.Enemies:GetChildren()) do
+        -- Target enemy
+        enemy:target(WeaponManager:getPlayer())
+    end
+end
+
+local function damageEnemies()
+    -- Damage all enemies
+    for _, enemy in pairs(game.Workspace.Enemies:GetChildren()) do
+        -- Damage enemy
+        enemy:takeDamage(WeaponManager:getDamage())
+    end
+end
+
+-- Move enemies every frame
+while true do
+    -- Move enemies
+    moveEnemies()
+    -- Target enemies
+    targetEnemies()
+    -- Damage enemies
+    damageEnemies()
+    -- Wait for frame
+    task.wait()
+end
+```
+
+=== FILE: ServerScriptService/WeaponManager.server.lua ===
+```lua
+-- WeaponManager server script
+-- Server-side hit registration and damage application
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+local DataManager = require(ReplicatedStorage.ServerScriptService.DataManager)
+
+local function registerHit(player, enemy)
+    -- Register hit
+    DataManager:registerHit(player, enemy)
+end
+
+local function applyDamage(player, enemy)
+    -- Apply damage
+    enemy:takeDamage(Config.damage)
+end
+
+-- RemoteEvent for client to register hit
+local gameEvents = game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("GameEvents")
+gameEvents.OnServerEvent:Connect(function(player, enemy)
+    -- Register hit
+    registerHit(player, enemy)
+    -- Apply damage
+    applyDamage(player, enemy)
+end)
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+-- DataManager server script
+-- DataStore persistence: scores, kills, wave progress
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local function saveGameState()
+    -- Save game state
+    local gameState = {
+        score = Config.score,
+        kills = Config.kills,
+        wave = Config.wave
+    }
+    -- Save to DataStore
+    game:GetService("DataStoreService"):SetAsync("gameState", gameState)
+end
+
+local function loadGameState()
+    -- Load game state from DataStore
+    local gameState = game:GetService("DataStoreService"):GetAsync("gameState")
+    -- Return game state
+    return gameState
+end
+
+local function resetGameState()
+    -- Reset game state
+    Config.score = 0
+    Config.kills = 0
+    Config.wave = 1
+    -- Save game state
+    saveGameState()
+end
+
+local function endRound()
+    -- End round
+    Config.wave = Config.wave + 1
+    -- Save game state
+    saveGameState()
+end
+
+local function registerHit(player, enemy)
+    -- Register hit
+    Config.kills = Config.kills + 1
+    -- Save game state
+    saveGameState()
+end
+
+-- Load game state on server start
+local gameState = loadGameState()
+
+-- RemoteEvent for client to request game state
+local gameEvents = game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("GameEvents")
+gameEvents.OnServerEvent:Connect(function(player)
+    -- Return game state
+    return gameState
+end)
+```
+
+=== FILE: ServerScriptService/LeaderboardManager.server.lua ===
+```lua
+-- LeaderboardManager server script
+-- OrderedDataStore for top scores leaderboard
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local function saveLeaderboard()
+    -- Save leaderboard
+    local leaderboard = {}
+    for _, player in pairs(game.Players:GetPlayers()) do
+        -- Get player score
+        local score = player.leaderstats.Score.Value
+        -- Add to leaderboard
+        table.insert(leaderboard, {player.Name, score})
+    end
+    -- Save to OrderedDataStore
+    game:GetService("DataStoreService"):SetAsync("leaderboard", leaderboard)
+end
+
+local function loadLeaderboard()
+    -- Load leaderboard from OrderedDataStore
+    local leaderboard = game:GetService("DataStoreService"):GetAsync("leaderboard")
+    -- Return leaderboard
+    return leaderboard
+end
+
+-- Load leaderboard on server start
+local leaderboard = loadLeaderboard()
+
+-- RemoteEvent for client to request leaderboard
+local gameEvents = game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("GameEvents")
+gameEvents.OnServerEvent:Connect(function(player)
+    -- Return leaderboard
+    return leaderboard
+end)
+```
+
+=== FILE: ReplicatedStorage/Remotes/GameEvents.lua ===
+```lua
+-- GameEvents remote script
+-- RemoteEvent and RemoteFunction definitions
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local gameEvents = game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("GameEvents")
+
+-- RemoteEvent for client to request next round
+gameEvents.OnServerEvent:Connect(function(player)
+    -- Start next round
+    Config.wave = Config.wave + 1
+end)
+
+-- RemoteEvent for client to request game state
+gameEvents.OnServerEvent:Connect(function(player)
+    -- Return game state
+    return Config
+end)
+
+-- RemoteEvent for client to register hit
+gameEvents.OnServerEvent:Connect(function(player, enemy)
+    -- Register hit
+    Config.kills = Config.kills + 1
+end)
+```
+
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+-- Config module
+-- Game constants: wave size, damage, speeds
+
+local Config = {}
+
+Config.waveSize = 10
+Config.damage = 10
+Config.roundDuration = 10
+Config.enemySpeed = 5
+Config.score = 0
+Config.kills = 0
+Config.wave = 1
+
+return Config
+```
+
+=== FILE: ReplicatedStorage/Modules/PlayerData.lua ===
+```lua
+-- PlayerData module
+-- Shared player data type definitions
+
+local PlayerData = {}
+
+PlayerData.score = 0
+PlayerData.kills = 0
+
+return PlayerData
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+-- LocalMain client script
+-- Client init, input handling, camera setup
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+local PlayerData = require(ReplicatedStorage.Modules.PlayerData)
+local gameEvents = game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("GameEvents")
+
+-- Initialize player data
+PlayerData.score = 0
+PlayerData.kills = 0
+
+-- Set up camera
+game.Workspace.CurrentCamera.FieldOfView = 60
+
+-- Set up input handling
+game:GetService("UserInputService").InputBegan:Connect(function(input)
+    -- Handle input
+    if input.KeyCode == Enum.KeyCode.Space then
+        -- Start next round
+        gameEvents:FireServer()
+    end
+end)
+
+-- Set up game state display
+local healthBar = game.StarterGui.HUD.HealthBar
+local scoreDisplay = game.StarterGui.HUD.ScoreDisplay
+local waveDisplay = game.StarterGui.HUD.WaveDisplay
+
+-- Update game state display
+while true do
+    -- Update health bar
+    healthBar.Text = "Health: " .. PlayerData.kills
+    -- Update score display
+    scoreDisplay.Text = "Score: " .. PlayerData.score
+    -- Update wave display
+    waveDisplay.Text = "Wave: " .. Config.wave
+    -- Wait for frame
+    task.wait()
+end
+```
+
+=== FILE: StarterGui/HUD/HealthBar.lua ===
+```lua
+-- HealthBar HUD script
+-- Health bar, wave counter, score UI
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+local PlayerData = require(ReplicatedStorage.Modules.PlayerData)
+
+local healthBar = script.Parent
+local healthText = healthBar.TextLabel
+
+-- Set up health bar display
+healthText.Text = "Health: " .. PlayerData.kills
+```
+
+=== FILE: StarterGui/HUD/Crosshair.lua ===
+```lua
+-- Crosshair HUD script
+-- Dynamic crosshair UI
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local crosshair = script.Parent
+local crosshairText = crosshair.TextLabel
+
+-- Set up crosshair display
+crosshairText.Text = "Crosshair: " .. Config.wave
+```
+
+=== FILE: StarterGui/LeaderboardGui/LeaderboardUI.lua ===
+```lua
+-- LeaderboardUI script
+-- Top scores display panel
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local leaderboard = script.Parent
+local leaderboardText = leaderboard.TextLabel
+
+-- Set up leaderboard display
+leaderboardText.Text = "Leaderboard: " .. Config.score
+```

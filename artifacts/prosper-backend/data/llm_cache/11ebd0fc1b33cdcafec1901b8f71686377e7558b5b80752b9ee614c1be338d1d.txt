@@ -1,0 +1,123 @@
+1785346519.0670588
+```json
+{
+  "README.md": `
+# Celaris Game Engine
+
+## Project Overview
+
+Celaris is a multiplayer game built using Godot and GDScript. The game features a rich world, complex combat system, and a variety of gameplay mechanics.
+
+## Prerequisites and Installation Steps
+
+- Install Godot 4.0 or later from the official website.
+- Clone this repository using Git.
+- Install the required dependencies using the following commands:
+  ```bash
+npm install
+pip install -r requirements.txt
+```
+- Create a new file named `.env` and populate it with environment variables from `.env.example`.
+
+## How to Run
+
+### Development Mode
+
+- Run the game using the following command:
+  ```bash
+godot --path . --project-path server/index.js
+```
+- Open a new terminal window and run the following command to start the development server:
+  ```bash
+node server/index.js
+```
+- Open a web browser and navigate to `http://localhost:3000` to access the game.
+
+### Production Mode
+
+- Build the game using the following command:
+  ```bash
+godot --path . --project-path server/index.js --export P3D
+```
+- Run the built game using the following command:
+  ```bash
+node server/index.js production
+```
+
+## Environment Variables
+
+| Variable | Description | Default Value |
+| --- | --- | --- |
+| PORT | Port to bind to | 3000 |
+| DB_HOST | Database host | localhost |
+| DB_USER | Database username | root |
+| DB_PASSWORD | Database password | password |
+| WEB_SOCKET_HOST | WebSocket server host | localhost |
+| WEB_SOCKET_PORT | WebSocket server port | 8080 |
+
+## WebSocket Server Setup and Deploy Instructions
+
+We recommend using a cloud platform such as Railway, Render, or Fly.io to deploy your WebSocket server. Here are the steps to follow:
+
+- Create a new account on your chosen platform.
+- Create a new project and select the Node.js runtime.
+- Install the required dependencies using the `npm install` command.
+- Create a new file named `index.js` and copy the contents of the `server/index.js` file.
+- Update the `PORT` environment variable to match the port number provided by the platform.
+- Deploy the project to the platform.
+
+## Controls / How to Play
+
+* Movement: W, A, S, D keys or arrow keys
+* Jump: Space bar
+* Attack: Left mouse button
+* Inventory: E key
+* Pause: Escape key
+
+`,
+  "server/index.js": `
+const express = require('express');
+const WebSocket = require('ws');
+const authServer = require('./auth_server');
+const worldServer = require('./world_server');
+
+const app = express();
+const wss = new WebSocket.Server({ port: process.env.PORT || 3000 });
+
+app.use(express.static(__dirname + '/build'));
+
+app.get('/', (req, res) => {
+  res.sendFile(__dirname + '/build/index.html');
+});
+
+const server = app.listen(process.env.PORT || 3000, () => {
+  console.log('Server listening on port ' + server.address().port);
+});
+
+wss.on('connection', (ws) => {
+  console.log('Client connected');
+
+  ws.on('message', (message) => {
+    console.log('Received message from client: ' + message);
+  });
+
+  ws.on('close', () => {
+    console.log('Client disconnected');
+  });
+});
+
+process.on('SIGTERM', () => {
+  console.log('Received SIGTERM signal');
+  server.close(() => {
+    console.log('Server closed');
+  });
+  wss.close(() => {
+    console.log('WebSocket server closed');
+  });
+});
+
+authServer.start();
+worldServer.start();
+`
+}
+```

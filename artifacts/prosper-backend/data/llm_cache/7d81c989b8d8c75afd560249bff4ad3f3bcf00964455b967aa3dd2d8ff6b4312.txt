@@ -1,0 +1,124 @@
+1783890489.8608708
+{
+  "client/src/ui_framework.js": `
+/** 
+ * User Interface Framework
+ * 
+ * Provides a consistent UI experience across the game.
+ * Includes edge case handling for UI updates during disconnections.
+ * Supports client-server disconnections and reconnections.
+ */
+import { Node, TextureRect } from 'godot';
+import { NetPeer } from 'godot-socket';
+import { Authentication } from '../src/auth_server.js';
+
+@export
+class UIFramework {
+  /**
+   * @private
+   * @type {Node}
+   */
+  _ui_root;
+
+  /**
+   * @private
+   * @type {Vector2}
+   */
+  _screen_resolution;
+
+  /**
+   * @private
+   * @type {NetPeer}
+   */
+  _peer;
+
+  /**
+   * @private
+   * @type {Authentication}
+   */
+  _auth;
+
+  /**
+   * @export
+   * @param {Node} ui_root
+   * @param {NetPeer} peer
+   * @param {Authentication} auth
+   */
+  constructor(ui_root, peer, auth) {
+    this._ui_root = ui_root;
+    this._peer = peer;
+    this._auth = auth;
+    this._screen_resolution = Vector2.new();
+  }
+
+  /**
+   * @export
+   * @async
+   */
+  async _update_ui() {
+    try {
+      // Update UI components
+      this._ui_root.get_children().forEach((child) => {
+        if (child extends TextureRect) {
+          child.texture = await this._peer.load_texture(child.texture_path);
+        }
+      });
+    } catch (error) {
+      // Handle UI update errors
+      GD.print('UI update error: ', error);
+    }
+  }
+
+  /**
+   * @export
+   * @async
+   */
+  async _handle_disconnection() {
+    try {
+      // Disconnect from server
+      this._peer.disconnect();
+    } catch (error) {
+      // Handle disconnection errors
+      GD.print('Disconnection error: ', error);
+    }
+  }
+
+  /**
+   * @export
+   * @async
+   */
+  async _handle_reconnection() {
+    try {
+      // Handle player reconnections
+      this._peer.connect();
+      await this._update_ui();
+    } catch (error) {
+      // Handle reconnection errors
+      GD.print('Reconnection error: ', error);
+    }
+  }
+
+  /**
+   * @export
+   */
+  connect_signals() {
+    // Connect UI signals
+    this._ui_root.connect('size_changed', this, '_update_ui');
+    this._peer.connect('disconnected', this, '_handle_disconnection');
+    this._peer.connect('connected', this, '_handle_reconnection');
+  }
+
+  /**
+   * @export
+   */
+  disconnect_signals() {
+    // Disconnect UI signals
+    this._ui_root.disconnect('size_changed', this, '_update_ui');
+    this._peer.disconnect('disconnected', this, '_handle_disconnection');
+    this._peer.disconnect('connected', this, '_handle_reconnection');
+  }
+}
+
+export { UIFramework };
+`
+}

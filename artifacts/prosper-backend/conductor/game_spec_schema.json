@@ -1,0 +1,293 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://prosper.ai/schemas/game_spec_ir.json",
+  "title": "GameSpecIR",
+  "description": "Canonical intermediate representation for game specifications",
+  "type": "object",
+  "required": [
+    "tier",
+    "platforms",
+    "genres",
+    "domains",
+    "numeric_tables",
+    "entities",
+    "services"
+  ],
+  "properties": {
+    "tier": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4,
+      "description": "Derived tier 0-4, never a separate classifier call"
+    },
+    "platforms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["roblox", "godot", "phaser", "pygame", "unity"]
+      },
+      "minItems": 1,
+      "description": "Target platforms"
+    },
+    "genres": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "description": "Game genres (mmo, rts, open_world, rpg, tycoon, shooter, platformer, etc.)"
+    },
+    "domains": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DomainEntry"
+      },
+      "description": "One per active domain from domain_registry/"
+    },
+    "numeric_tables": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/NumericTable"
+      },
+      "description": "Stats, damage tables, unit costs, economy values — verbatim from spec"
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityEntry"
+      },
+      "description": "Every named entity (enemy type, item, building, NPC, ship class, etc.)"
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ServiceEntry"
+      },
+      "description": "Populated at tier >= 2"
+    },
+    "roblox": {
+      "type": ["object", "null"],
+      "$ref": "#/$defs/RobloxIR",
+      "description": "Platform-specific blob for Roblox (null if not Roblox)"
+    },
+    "open_world": {
+      "type": ["object", "null"],
+      "$ref": "#/$defs/OpenWorldIR",
+      "description": "Platform-specific blob for Open World (null if not open world)"
+    },
+    "rts": {
+      "type": ["object", "null"],
+      "$ref": "#/$defs/RTSIR",
+      "description": "Platform-specific blob for RTS (null if not RTS)"
+    }
+  },
+  "$defs": {
+    "DomainEntry": {
+      "type": "object",
+      "required": ["name", "config", "tier_min"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Matches a domain_registry/ filename exactly"
+        },
+        "config": {
+          "type": "object",
+          "description": "Extracted from spec, validated against domain's own schema"
+        },
+        "tier_min": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "Minimum tier this domain requires"
+        }
+      }
+    },
+    "NumericTable": {
+      "type": "object",
+      "required": ["name", "rows"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "e.g. 'enemy_stats', 'item_costs', 'damage_table', 'unit_speeds'"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "Verbatim row data — keys are column headers"
+          },
+          "description": "Each row is a dict with column names as keys"
+        }
+      }
+    },
+    "EntityEntry": {
+      "type": "object",
+      "required": ["id", "name", "domain", "needs_sprite", "needs_model_3d", "needs_audio", "properties"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "snake_case stable id, e.g. 'goblin_enemy', 'health_potion', 'frigate', 'archer_unit'"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name"
+        },
+        "domain": {
+          "type": "string",
+          "description": "Which domain owns this entity"
+        },
+        "needs_sprite": {
+          "type": "boolean",
+          "description": "Whether this entity needs a 2D sprite"
+        },
+        "needs_model_3d": {
+          "type": "boolean",
+          "description": "Whether this entity needs a 3D model"
+        },
+        "needs_audio": {
+          "type": "boolean",
+          "description": "Whether this entity needs audio assets"
+        },
+        "properties": {
+          "type": "object",
+          "description": "Everything else from the spec — all numeric values, descriptions, etc."
+        }
+      }
+    },
+    "ServiceEntry": {
+      "type": "object",
+      "required": ["id", "name", "domains"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Service identifier"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name"
+        },
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Which domains live in this service"
+        }
+      }
+    },
+    "RobloxIR": {
+      "type": "object",
+      "required": ["datastores", "remote_events", "remote_functions", "game_passes", "dev_products", "services_used"],
+      "properties": {
+        "datastores": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "DataStore keys used"
+        },
+        "remote_events": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "RemoteEvent names"
+        },
+        "remote_functions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "RemoteFunction names"
+        },
+        "game_passes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "price_robux", "perks"],
+            "properties": {
+              "name": { "type": "string" },
+              "price_robux": { "type": "integer" },
+              "perks": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "description": "Game pass definitions"
+        },
+        "dev_products": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "Developer product definitions"
+          }
+        },
+        "services_used": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Studio services: ServerScriptService, ReplicatedStorage, etc."
+        }
+      }
+    },
+    "OpenWorldIR": {
+      "type": "object",
+      "required": ["map_size_km", "chunk_size_m", "biomes", "poi_types", "procedural", "fast_travel"],
+      "properties": {
+        "map_size_km": {
+          "type": "number",
+          "description": "Total map size in kilometers"
+        },
+        "chunk_size_m": {
+          "type": "number",
+          "description": "Chunk size in meters"
+        },
+        "biomes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Biome names"
+        },
+        "poi_types": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Point-of-interest categories"
+        },
+        "procedural": {
+          "type": "boolean",
+          "description": "Whether world is procedurally generated"
+        },
+        "fast_travel": {
+          "type": "boolean",
+          "description": "Whether fast travel is enabled"
+        }
+      }
+    },
+    "RTSIR": {
+      "type": "object",
+      "required": ["factions", "unit_types", "pathfinding_algo", "fog_of_war", "tech_tree_depth", "max_concurrent_units"],
+      "properties": {
+        "factions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Faction names"
+        },
+        "unit_types": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Unit type names (cross-referenced with entities[])"
+        },
+        "pathfinding_algo": {
+          "type": "string",
+          "enum": ["astar", "flowfield"],
+          "description": "Pathfinding algorithm"
+        },
+        "fog_of_war": {
+          "type": "boolean",
+          "description": "Whether fog of war is enabled"
+        },
+        "tech_tree_depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Tech tree depth"
+        },
+        "max_concurrent_units": {
+          "type": "integer",
+          "description": "Maximum concurrent units per player"
+        }
+      }
+    }
+  }
+}

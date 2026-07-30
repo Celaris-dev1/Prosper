@@ -1,0 +1,53 @@
+1784563832.0279748
+```gdscript
+# Player.gd
+
+extends KinematicBody2D
+
+# Exported properties for inspector visibility
+@export var health: int = 100
+@export var speed: float = 200.0
+@export var jump_height: float = 400.0
+
+var velocity = Vector2.ZERO
+
+func _physics_process(delta):
+    # Handle movement
+    velocity.x = 0
+    if Input.is_action_pressed("ui_right"):
+        velocity.x += speed
+    if Input.is_action_pressed("ui_left"):
+        velocity.x -= speed
+    
+    # Handle jump
+    if is_on_floor() and Input.is_action_just_pressed("ui_accept"):
+        velocity.y = -jump_height
+    
+    # Apply gravity
+    velocity.y += 1000 * delta
+    
+    # Move and collide
+    velocity = move_and_collide(velocity)
+    
+    # Check for collisions with enemies
+    for area in get_overlapping_areas():
+        if area.is_in_group("Enemies"):
+            health -= 10
+            area.queue_free()
+
+func _process(delta):
+    # Display health in the top-left corner
+    $HealthDisplay.text = "Health: " + str(health)
+
+func _on_Health_depleted():
+    # Queue free when health reaches 0
+    queue_free()
+
+# Usage example:
+# Create a new scene and add a Player instance
+# Connect the Player's signal to a function in your main script
+# In the function, you can react to the Player's health depletion
+# Example:
+# on Player_health_depleted():
+#   print("Player has died!")
+```

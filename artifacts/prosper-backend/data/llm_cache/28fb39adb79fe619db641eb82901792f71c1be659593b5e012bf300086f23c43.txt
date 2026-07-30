@@ -1,0 +1,745 @@
+1785063216.856521
+=== FILE: project.godot ===
+```ini
+[application]
+
+config/name="Eternal Realms Online"
+config/description="RPG Game"
+run/main_scene="res://Scenes/Main.tscn"
+config/features=PackedStringArray("4.2", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[input]
+
+attack={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":46,"key_label":0,"unicode":0,"echo":false,"script":null)
+]
+}
+
+interact={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":340,"key_label":0,"unicode":0,"echo":false,"script":null)
+]
+}
+
+[persistence]
+
+config/level=1
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+```
+
+=== FILE: scripts/GameManager.gd ===
+```gdscript
+extends Node
+
+class_name GameManager
+
+var save_manager: SaveManager
+var data_manager: DataManager
+var combat_manager: CombatManager
+var quest_manager: QuestManager
+var npc_manager: NPCManager
+var inventory_manager: InventoryManager
+var party_manager: PartyManager
+var trade_manager: TradeManager
+
+func _ready():
+	save_manager = SaveManager.new()
+	data_manager = DataManager.new()
+	combat_manager = CombatManager.new()
+	quest_manager = QuestManager.new()
+	npc_manager = NPCManager.new()
+	inventory_manager = InventoryManager.new()
+	party_manager = PartyManager.new()
+	trade_manager = TradeManager.new()
+	
+	_initialize_managers()
+
+func _initialize_managers():
+	if save_manager:
+		save_manager.initialize()
+	if data_manager:
+		data_manager.initialize()
+	if combat_manager:
+		combat_manager.initialize()
+	if quest_manager:
+		quest_manager.initialize()
+	if npc_manager:
+		npc_manager.initialize()
+	if inventory_manager:
+		inventory_manager.initialize()
+	if party_manager:
+		party_manager.initialize()
+	if trade_manager:
+		trade_manager.initialize()
+
+func _process(delta):
+	_update_game_state(delta)
+
+func _update_game_state(delta):
+	if combat_manager:
+		combat_manager.update(delta)
+	if quest_manager:
+		quest_manager.update(delta)
+	if npc_manager:
+		npc_manager.update(delta)
+```
+
+=== FILE: scripts/SaveManager.gd ===
+```gdscript
+extends Node
+
+class_name SaveManager
+
+var player_data_cache: Dictionary = {}
+
+func initialize():
+	player_data_cache.clear()
+	print("SaveManager initialized")
+
+func save_player_data(player: Player):
+	if player == null:
+		return
+	
+	var player_id = player.get_instance_id()
+	var data = get_player_data(player_id)
+	
+	if data != null:
+		player_data_cache[player_id] = data
+		print("Player data saved for ID: ", player_id)
+
+func get_player_data(player_id: int) -> Dictionary:
+	if player_data_cache.has(player_id):
+		return player_data_cache[player_id]
+	
+	return {
+		"Level": 1,
+		"XP": 0,
+		"Inventory": {},
+		"Quests": {},
+		"Equipment": {}
+	}
+
+func set_player_data(player_id: int, data: Dictionary):
+	player_data_cache[player_id] = data
+```
+
+=== FILE: scripts/DataManager.gd ===
+```gdscript
+extends Node
+
+class_name DataManager
+
+var data_store: Dictionary = {}
+
+func initialize():
+	data_store.clear()
+	print("DataManager initialized")
+
+func get_player_data(player_id: int) -> Dictionary:
+	if not data_store.has(player_id):
+		data_store[player_id] = {
+			"Level": 1,
+			"XP": 0,
+			"Inventory": {},
+			"Quests": {},
+			"Equipment": {}
+		}
+	return data_store[player_id]
+
+func set_player_data(player_id: int, data: Dictionary):
+	data_store[player_id] = data
+
+func get_party_data(party_id: String) -> Dictionary:
+	if not data_store.has(party_id):
+		data_store[party_id] = {
+			"Players": {},
+			"XP": 0,
+			"Quests": {}
+		}
+	return data_store[party_id]
+
+func set_party_data(party_id: String, data: Dictionary):
+	data_store[party_id] = data
+
+func get_trade_data(trade_id: String) -> Dictionary:
+	if not data_store.has(trade_id):
+		data_store[trade_id] = {
+			"Player1": 0,
+			"Player2": 0,
+			"Items": {}
+		}
+	return data_store[trade_id]
+
+func set_trade_data(trade_id: String, data: Dictionary):
+	if data == null:
+		data_store.erase(trade_id)
+	else:
+		data_store[trade_id] = data
+```
+
+=== FILE: scripts/CombatManager.gd ===
+```gdscript
+extends Node
+
+class_name CombatManager
+
+signal on_hit(attacker: Player, defender: Player, damage: float)
+signal on_death(player: Player)
+
+func initialize():
+	print("CombatManager initialized")
+
+func update(delta):
+	pass
+
+func handle_hit(attacker: Player, defender: Player, damage: float):
+	if attacker == null or defender == null:
+		return
+	
+	var defender_data = DataManager.get_player_data(defender.get_instance_id())
+	if defender_data:
+		defender_data.XP += damage
+		DataManager.set_player_data(defender.get_instance_id(), defender_data)
+	
+	on_hit.emit(attacker, defender, damage)
+
+func handle_death(player: Player):
+	if player == null:
+		return
+	
+	var player_data = DataManager.get_player_data(player.get_instance_id())
+	if player_data:
+		player_data.Level += 1
+		DataManager.set_player_data(player.get_instance_id(), player_data)
+	
+	on_death.emit(player)
+```
+
+=== FILE: scripts/QuestManager.gd ===
+```gdscript
+extends Node
+
+class_name QuestManager
+
+signal on_quest_complete(player: Player, quest_id: String)
+signal on_quest_start(player: Player, quest_id: String)
+
+func initialize():
+	print("QuestManager initialized")
+
+func update(delta):
+	pass
+
+func handle_quest_complete(player: Player, quest_id: String):
+	if player == null or quest_id.is_empty():
+		return
+	
+	var player_data = DataManager.get_player_data(player.get_instance_id())
+	if player_data:
+		player_data.XP += 100
+		player_data.Quests[quest_id] = true
+		DataManager.set_player_data(player.get_instance_id(), player_data)
+	
+	on_quest_complete.emit(player, quest_id)
+
+func handle_quest_start(player: Player, quest_id: String):
+	if player == null or quest_id.is_empty():
+		return
+	
+	var player_data = DataManager.get_player_data(player.get_instance_id())
+	if player_data:
+		player_data.Quests[quest_id] = true
+		DataManager.set_player_data(player.get_instance_id(), player_data)
+	
+	on_quest_start.emit(player, quest_id)
+```
+
+=== FILE: scripts/NPCManager.gd ===
+```gdscript
+extends Node
+
+class_name NPCManager
+
+signal on_dialogue(player: Player, npc_id: String)
+
+func initialize():
+	print("NPCManager initialized")
+
+func update(delta):
+	pass
+
+func spawn_npc(npc_id: String, position: Vector3):
+	var npc = Node3D.new()
+	npc.name = npc_id
+	npc.position = position
+	get_tree().current_scene.add_child(npc)
+	return npc
+
+func handle_dialogue(player: Player, npc_id: String):
+	if player == null or npc_id.is_empty():
+		return
+	
+	var npc = get_node_or_null("/root/" + npc_id)
+	if npc == null:
+		npc = get_tree().current_scene.find_child(npc_id, false, false)
+	
+	if npc != null:
+		var dialogue_text = npc.get_meta("dialogue_text", "Hello!")
+		player.chat(dialogue_text)
+	
+	on_dialogue.emit(player, npc_id)
+```
+
+=== FILE: scripts/InventoryManager.gd ===
+```gdscript
+extends Node
+
+class_name InventoryManager
+
+signal on_pickup_item(player: Player, item_id: String)
+signal on_drop_item(player: Player, item_id: String)
+signal on_equip_item(player: Player, item_id: String)
+
+func initialize():
+	print("InventoryManager initialized")
+
+func update(delta):
+	pass
+
+func handle_pickup_item(player: Player, item_id: String):
+	if player == null or item_id.is_empty():
+		return
+	
+	var player_data = DataManager.get_player_data(player.get_instance_id())
+	if player_data:
+		player_data.Inventory[item_id] = true
+		DataManager.set_player_data(player.get_instance_id(), player_data)
+	
+	on_pickup_item.emit(player, item_id)
+
+func handle_drop_item(player: Player, item_id: String):
+	if player == null or item_id.is_empty():
+		return
+	
+	var player_data = DataManager.get_player_data(player.get_instance_id())
+	if player_data:
+		player_data.Inventory.erase(item_id)
+		DataManager.set_player_data(player.get_instance_id(), player_data)
+	
+	on_drop_item.emit(player, item_id)
+
+func handle_equip_item(player: Player, item_id: String):
+	if player == null or item_id.is_empty():
+		return
+	
+	var player_data = DataManager.get_player_data(player.get_instance_id())
+	if player_data:
+		player_data.Equipment[item_id] = true
+		DataManager.set_player_data(player.get_instance_id(), player_data)
+	
+	on_equip_item.emit(player, item_id)
+```
+
+=== FILE: scripts/PartyManager.gd ===
+```gdscript
+extends Node
+
+class_name PartyManager
+
+signal on_create_party(player: Player)
+signal on_join_party(player: Player, party_id: String)
+signal on_leave_party(player: Player, party_id: String)
+
+func initialize():
+	print("PartyManager initialized")
+
+func update(delta):
+	pass
+
+func handle_create_party(player: Player):
+	if player == null:
+		return
+	
+	var party_id = str(player.get_instance_id())
+	var party_data = {
+		"Players": {player.get_instance_id(): true},
+		"XP": 0,
+		"Quests": {}
+	}
+	DataManager.set_party_data(party_id, party_data)
+	
+	on_create_party.emit(player)
+
+func handle_join_party(player: Player, party_id: String):
+	if player == null or party_id.is_empty():
+		return
+	
+	var party_data = DataManager.get_party_data(party_id)
+	if party_data:
+		party_data.Players[player.get_instance_id()] = true
+		DataManager.set_party_data(party_id, party_data)
+	
+	on_join_party.emit(player, party_id)
+
+func handle_leave_party(player: Player, party_id: String):
+	if player == null or party_id.is_empty():
+		return
+	
+	var party_data = DataManager.get_party_data(party_id)
+	if party_data:
+		party_data.Players.erase(player.get_instance_id())
+		DataManager.set_party_data(party_id, party_data)
+	
+	on_leave_party.emit(player, party_id)
+```
+
+=== FILE: scripts/TradeManager.gd ===
+```gdscript
+extends Node
+
+class_name TradeManager
+
+signal on_start_trade(player1: Player, player2: Player)
+signal on_offer_item(trade_id: String, item_id: String)
+signal on_accept_trade(trade_id: String)
+
+func initialize():
+	print("TradeManager initialized")
+
+func update(delta):
+	pass
+
+func handle_start_trade(player1: Player, player2: Player):
+	if player1 == null or player2 == null:
+		return
+	
+	var trade_id = str(player1.get_instance_id()) + "_" + str(player2.get_instance_id())
+	var trade_data = {
+		"Player1": player1.get_instance_id(),
+		"Player2": player2.get_instance_id(),
+		"Items": {}
+	}
+	DataManager.set_trade_data(trade_id, trade_data)
+	
+	on_start_trade.emit(player1, player2)
+
+func handle_offer_item(trade_id: String, item_id: String):
+	if trade_id.is_empty() or item_id.is_empty():
+		return
+	
+	var trade_data = DataManager.get_trade_data(trade_id)
+	if trade_data:
+		trade_data.Items[item_id] = true
+		DataManager.set_trade_data(trade_id, trade_data)
+	
+	on_offer_item.emit(trade_id, item_id)
+
+func handle_accept_trade(trade_id: String):
+	if trade_id.is_empty():
+		return
+	
+	var trade_data = DataManager.get_trade_data(trade_id)
+	if trade_data:
+		DataManager.set_trade_data(trade_id, null)
+	
+	on_accept_trade.emit(trade_id)
+```
+
+=== FILE: scripts/Config.gd ===
+```gdscript
+extends Node
+
+class_name Config
+
+static var stats_formulas: Dictionary = {
+	"Strength": 1.2,
+	"Agility": 1.5,
+	"Intelligence": 1.8
+}
+
+static var xp_table: Dictionary = {
+	1: 100,
+	2: 200,
+	3: 300,
+	4: 400,
+	5: 500
+}
+
+static var item_definitions: Dictionary = {
+	"Sword": {
+		"Damage": 10,
+		"Rarity": "Common"
+	},
+	"Shield": {
+		"Defense": 5,
+		"Rarity": "Uncommon"
+	},
+	"HealthPotion": {
+		"Healing": 20,
+		"Rarity": "Rare"
+	},
+	"ManaPotion": {
+		"ManaRestoration": 10,
+		"Rarity": "Uncommon"
+	}
+}
+
+static func get_stats_formulas() -> Dictionary:
+	return stats_formulas
+
+static func get_xp_table() -> Dictionary:
+	return xp_table
+
+static func get_item_definitions() -> Dictionary:
+	return item_definitions
+```
+
+=== FILE: scripts/HUD/StatsDisplay.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var health_bar: ProgressBar = $MarginContainer/VBoxContainer/HealthBar
+@onready var xp_bar: ProgressBar = $MarginContainer/VBoxContainer/XPBar
+@onready var level_label: Label = $MarginContainer/VBoxContainer/LevelLabel
+
+const PRIMARY_COLOR := Color(0.588, 0.294, 0.0)
+
+func _ready():
+	health_bar.modulate = PRIMARY_COLOR
+	xp_bar.modulate = PRIMARY_COLOR
+	level_label.add_theme_color_override("font_color", PRIMARY_COLOR)
+
+func update_stats(player: Player):
+	if player == null:
+		return
+	
+	var player_data = DataManager.get_player_data(player.get_instance_id())
+	if player_data:
+		health_bar.max_value = player_data.Level * 100
+		health_bar.value = player_data.Level * 100
+		xp_bar.max_value = Config.xp_table.get(player_data.Level, 100)
+		xp_bar.value = player_data.XP
+		level_label.text = "Level: " + str(player_data.Level)
+```
+
+=== FILE: scripts/HUD/InventoryUI.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var inventory_container: VBoxContainer = $MarginContainer/VBoxContainer/InventoryContainer
+@onready var grid_container: GridContainer = $MarginContainer/VBoxContainer/GridContainer
+
+const PRIMARY_COLOR := Color(0.588, 0.294, 0.0)
+
+func _ready():
+	grid_container.columns = 5
+	grid_container.theme_override_constants/h_separation = 10
+	grid_container.theme_override_constants/v_separation = 10
+
+func draw_inventory(player: Player):
+	if player == null:
+		return
+	
+	# Clear existing items
+	for child in grid_container.get_children():
+		child.queue_free()
+	
+	var player_data = DataManager.get_player_data(player.get_instance_id())
+	if player_data and player_data.Inventory.size() > 0:
+		for item_id in player_data.Inventory:
+			var item_button = _create_item_button(item_id)
+			grid_container.add_child(item_button)
+
+func _create_item_button(item_id: String) -> Button:
+	var button = Button.new()
+	button.text = item_id
+	button.add_theme_color_override("font_color", PRIMARY_COLOR)
+	button.pressed.connect(_on_item_selected.bind(item_id))
+	return button
+
+func _on_item_selected(item_id: String):
+	print("Item selected: ", item_id)
+```
+
+=== FILE: scripts/HUD/QuestUI.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var quest_container: VBoxContainer = $MarginContainer/VBoxContainer/QuestContainer
+
+const PRIMARY_COLOR := Color(0.588, 0.294, 0.0)
+
+func _ready():
+	pass
+
+func draw_quests(player: Player):
+	if player == null:
+		return
+	
+	# Clear existing quests
+	for child in quest_container.get_children():
+		child.queue_free()
+	
+	var player_data = DataManager.get_player_data(player.get_instance_id())
+	if player_data and player_data.Quests.size() > 0:
+		for quest_id in player_data.Quests:
+			var quest_label = Label.new()
+			quest_label.text = "Quest: " + quest_id
+			quest_label.add_theme_color_override("font_color", PRIMARY_COLOR)
+			quest_container.add_child(quest_label)
+```
+
+=== FILE: scripts/HUD/PartyUI.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var party_container: VBoxContainer = $MarginContainer/VBoxContainer/PartyContainer
+
+const PRIMARY_COLOR := Color(0.588, 0.294, 0.0)
+
+func _ready():
+	pass
+
+func draw_party(player: Player):
+	if player == null:
+		return
+	
+	# Clear existing members
+	for child in party_container.get_children():
+		child.queue_free()
+	
+	var party_id = str(player.get_instance_id())
+	var party_data = DataManager.get_party_data(party_id)
+	if party_data and party_data.Players.size() > 0:
+		for member_id in party_data.Players:
+			var member_label = Label.new()
+			member_label.text = "Member: " + str(member_id)
+			member_label.add_theme_color_override("font_color", PRIMARY_COLOR)
+			party_container.add_child(member_label)
+```
+
+=== FILE: scripts/HUD/TradeUI.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var trade_container: VBoxContainer = $MarginContainer/VBoxContainer/TradeContainer
+
+const PRIMARY_COLOR := Color(0.588, 0.294, 0.0)
+
+func _ready():
+	pass
+
+func draw_trade(player: Player, trade_id: String):
+	if player == null or trade_id.is_empty():
+		return
+	
+	# Clear existing items
+	for child in trade_container.get_children():
+		child.queue_free()
+	
+	var trade_data = DataManager.get_trade_data(trade_id)
+	if trade_data and trade_data.Items.size() > 0:
+		for item_id in trade_data.Items:
+			var item_label = Label.new()
+			item_label.text = "Item: " + item_id
+			item_label.add_theme_color_override("font_color", PRIMARY_COLOR)
+			trade_container.add_child(item_label)
+```
+
+=== FILE: scripts/InputHandler.gd ===
+```gdscript
+extends Node
+
+signal attack_input()
+signal interact_input()
+
+func _ready():
+	Input.action_add_event(InputEventKey.new(), InputEventKey.new())
+	Input.action_add_event(InputEventKey.new(), InputEventKey.new())
+
+func _input(event: InputEvent):
+	if event.is_action_pressed("attack"):
+		attack_input.emit()
+	elif event.is_action_pressed("interact"):
+		interact_input.emit()
+```
+
+=== FILE: scenes/Main.tscn ===
+```
+[gd_scene load_steps=2 format=3 uid="uid://main_scene"]
+
+[ext_resource type="Script" path="res://scripts/GameManager.gd" id="1_game_manager"]
+
+[node name="Main" type="Node"]
+script = ExtResource("1_game_manager")
+
+[node name="GameManager" type="Node" parent="."]
+script = ExtResource("1_game_manager")
+```
+
+=== FILE: scenes/Player.tscn ===
+```
+[gd_scene load_steps=2 format=3 uid="uid://player_scene"]
+
+[node name="Player" type="CharacterBody3D"]
+
+[node name="CollisionShape3D" type="CapsuleShape3D" parent="."]
+shape = CapsuleShape3D.new()
+
+[node name="VisualInstance3D" type="MeshInstance3D" parent="."]
+mesh = BoxMesh.new()
+material_override = StandardMaterial3D.new()
+material_override.albedo_color = Color(0.588, 0.294, 0.0)
+```
+
+=== FILE: scenes/HUD.tscn ===
+```
+[gd_scene load_steps=2 format=3 uid="uid://hud_scene"]
+
+[node name="HUD" type="CanvasLayer"]
+
+[node name="StatsDisplay" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = 10.0
+offset_right = -10.0
+offset_bottom = -10.0
+
+[node name="MarginContainer" type="MarginContainer" parent="StatsDisplay"]
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="VBoxContainer" type="VBoxContainer" parent="StatsDisplay/MarginContainer"]
+layout_mode = 1
+theme_override_constants/separation = 10
+
+[node name="HealthBar" type="ProgressBar" parent="StatsDisplay/MarginContainer/VBoxContainer"]
+layout_mode = 1
+value = 100
+max_value = 100
+show_percentage = false
+
+[node name="XPBar" type="ProgressBar" parent="StatsDisplay/MarginContainer/VBoxContainer"]
+layout_mode = 1
+value = 0
+max_value = 100
+show_percentage = false
+
+[node name="LevelLabel" type="Label" parent="StatsDisplay/MarginContainer/VBoxContainer"]
+layout_mode = 1
+text = "Level: 1"
+```

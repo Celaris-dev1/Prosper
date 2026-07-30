@@ -1,0 +1,115 @@
+1783894511.1049318
+```json
+[
+  {
+    "id": "auth_server",
+    "name": "Authentication Server",
+    "description": "Provides secure user authentication and session management for multiplayer sessions. Handles username/password, token-based authentication, and password recovery. Includes rate limiting, IP blocking, and input validation for security.",
+    "depends_on": [],
+    "output_files": ["auth_server/auth_server.js"],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "Maintains the game world state, handles client connections via WebSockets, and broadcasts updates to clients. Includes support for reconnecting clients, server-side authoritative state, and message validation.",
+    "depends_on": ["auth_server"],
+    "output_files": ["world_server/world_server.js"],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "Provides a SQLite database for storing game data, including player progress, world state, and nation information. Includes support for transactions, data encryption, and query validation.",
+    "depends_on": [],
+    "output_files": ["persistence_layer/persistence.js"],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Manages player input, updates player state, and handles player death/respawn logic. Includes input validation, animation management, and physics integration.",
+    "depends_on": ["world_server"],
+    "output_files": ["client/src/systems/player.js"],
+    "platform_layer": "shared",
+    "priority": 4
+  },
+  {
+    "id": "inventory_system",
+    "name": "Inventory System",
+    "description": "Manages player inventory, including equipment, resources, and research tokens. Includes support for item validation, stacking, and trading.",
+    "depends_on": ["player_controller"],
+    "output_files": ["client/src/systems/inventory.js"],
+    "platform_layer": "shared",
+    "priority": 5
+  },
+  {
+    "id": "resource_system",
+    "name": "Resource System",
+    "description": "Manages game resources, including metal, gas, and crystal mining, refining, and trading. Includes support for market prices, resource validation, and tax calculation.",
+    "depends_on": ["persistence_layer"],
+    "output_files": ["client/src/systems/resource.js"],
+    "platform_layer": "shared",
+    "priority": 6
+  },
+  {
+    "id": "market_system",
+    "name": "Market System",
+    "description": "Manages player-run markets, including buy/sell orders, market prices, and tax calculation. Includes input validation, order management, and price updates.",
+    "depends_on": ["resource_system"],
+    "output_files": ["client/src/systems/market.js"],
+    "platform_layer": "shared",
+    "priority": 7
+  },
+  {
+    "id": "nation_system",
+    "name": "Nation System",
+    "description": "Manages player-created nations, including nation stats, leaderboards, and research progress. Includes support for nation validation, leader election, and research token management.",
+    "depends_on": ["persistence_layer"],
+    "output_files": ["client/src/systems/nation.js"],
+    "platform_layer": "shared",
+    "priority": 8
+  },
+  {
+    "id": "fleet_system",
+    "name": "Fleet System",
+    "description": "Manages player fleets, including fleet composition, movement, and combat. Includes support for fleet validation, combat logic, and AI-controlled fleet behavior.",
+    "depends_on": ["player_controller", "world_server"],
+    "output_files": ["client/src/systems/fleet.js"],
+    "platform_layer": "shared",
+    "priority": 9
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Implements weapon firing, projectile physics, hit detection, shield/health management, and kill events. Includes server-side hit validation for multiplayer anti-cheat. Handles edge cases: simultaneous kills, respawn immunity window, out-of-bounds projectiles.",
+    "depends_on": ["fleet_system"],
+    "output_files": ["client/src/systems/combat.js", "server/combat.js"],
+    "platform_layer": "shared",
+    "priority": 10
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass",
+    "description": "Wires all systems together, ensuring proper communication and data flow between systems. Includes error handling, reconnect logic, and system validation.",
+    "depends_on": [
+      "auth_server",
+      "world_server",
+      "persistence_layer",
+      "player_controller",
+      "inventory_system",
+      "resource_system",
+      "market_system",
+      "nation_system",
+      "fleet_system",
+      "combat_system"
+    ],
+    "output_files": ["integration.js"],
+    "platform_layer": "backend",
+    "priority": 11
+  }
+]
+```

@@ -1,0 +1,131 @@
+1785066048.7035027
+=== FILE: main.py ===
+```python
+#!/usr/bin/env python
+import click
+from api_client import APIClient
+from validator import Validator
+from api_spec import API_SPEC
+
+@click.command()
+@click.option('--endpoint', required=True, help='API endpoint URL')
+@click.option('--method', required=True, type=click.Choice(['GET', 'POST', 'PUT', 'DELETE']), help='HTTP method')
+@click.option('--headers', multiple=True, help='Additional headers (key=value)')
+@click.option('--payload', help='JSON payload for POST/PUT requests')
+@click.option('--auth-token', help='Bearer token for authentication')
+def main(endpoint, method, headers, payload, auth_token):
+    client = APIClient(endpoint, method, headers, payload, auth_token)
+    response = client.send_request()
+    validator = Validator(response, API_SPEC)
+    validator.validate()
+
+if __name__ == '__main__':
+    main()
+```
+
+=== FILE: api_client.py ===
+```python
+import requests
+from requests.auth import HTTPBasicAuth
+
+class APIClient:
+    def __init__(self, endpoint, method, headers, payload, auth_token):
+        self.endpoint = endpoint
+        self.method = method
+        self.headers = headers
+        self.payload = payload
+        self.auth_token = auth_token
+
+    def send_request(self):
+        if self.auth_token:
+            auth = HTTPBasicAuth('username', self.auth_token)
+            response = requests.request(self.method, self.endpoint, headers=self.headers, auth=auth, json=self.payload)
+        else:
+            response = requests.request(self.method, self.endpoint, headers=self.headers, json=self.payload)
+        return response
+```
+
+=== FILE: validator.py ===
+```python
+import json
+
+class Validator:
+    def __init__(self, response, api_spec):
+        self.response = response
+        self.api_spec = api_spec
+
+    def validate(self):
+        if self.response.status_code == self.api_spec['expected_status_code']:
+            if 'payload_schema' in self.api_spec:
+                try:
+                    json_response = json.loads(self.response.text)
+                    self.validate_schema(json_response, self.api_spec['payload_schema'])
+                except json.JSONDecodeError:
+                    print('Failed to parse JSON response')
+        else:
+            print(f'Unexpected status code: {self.response.status_code}')
+
+    def validate_schema(self, json_response, schema):
+        for key, value in schema.items():
+            if key not in json_response or json_response[key] != value:
+                print(f'Invalid payload: {key}={json_response[key]} (expected {value})')
+```
+
+=== FILE: api_spec.py ===
+```python
+API_SPEC = {
+    'endpoint': 'https://api.example.com/todos',
+    'method': 'GET',
+    'headers': {'Content-Type': 'application/json'},
+    'expected_status_code': 200,
+    'payload_schema': {
+        'id': 1,
+        'title': 'Buy milk',
+        'completed': False
+    }
+}
+```
+
+=== FILE: requirements.txt ===
+```bash
+click==8.1.7
+requests==2.31.0
+```
+
+=== FILE: tests/main_test.py ===
+```python
+import pytest
+from main import main
+
+@pytest.fixture
+def mock_response():
+    return {'status_code': 200, 'text': '{"id": 1, "title": "Buy milk", "completed": false}'}
+
+def test_main(mock_response, capsys):
+    main(endpoint='https://api.example.com/todos', method='GET', headers=['Content-Type: application/json'], auth_token='my_token')
+    captured = capsys.readouterr()
+    assert '200' in captured.out
+    assert '{"id": 1, "title": "Buy milk", "completed": false}' in captured.out
+```
+
+=== FILE: tests/api_client_test.py ===
+```python
+import pytest
+from api_client import APIClient
+
+def test_apiclient():
+    client = APIClient('https://api.example.com/todos', 'GET', [], None, 'my_token')
+    response = client.send_request()
+    assert response.status_code == 200
+```
+
+=== FILE: tests/validator_test.py ===
+```python
+import pytest
+from validator import Validator
+
+def test_validator():
+    response = {'status_code': 200, 'text': '{"id": 1, "title": "Buy milk", "completed": false}'}
+    validator = Validator(response, {'endpoint': 'https://api.example.com/todos', 'method': 'GET', 'expected_status_code': 200, 'payload_schema': {'id': 1, 'title': 'Buy milk', 'completed': False}})
+    validator.validate()
+```

@@ -1,0 +1,73 @@
+1784562845.81377
+```gdscript
+// Player.gd
+
+extends KinematicBody2D
+
+# Player properties
+var speed: float = 200.0
+var jump_height: float = 400.0
+var health: int = 100
+
+var velocity: Vector2 = Vector2.ZERO
+
+func _physics_process(delta: float) -> void:
+    # Handle player movement
+    velocity.x = 0
+    if Input.is_action_pressed("ui_right"):
+        velocity.x += 1
+    if Input.is_action_pressed("ui_left"):
+        velocity.x -= 1
+    
+    # Apply movement
+    velocity = move_and_slide(velocity * speed)
+    
+    # Handle player jumping
+    if is_on_floor():
+        if Input.is_action_just_pressed("ui_accept"):
+            velocity.y = -jump_height
+
+func take_damage(amount: int) -> void:
+    # Subtract damage from health
+    health -= amount
+    if health <= 0:
+        queue_free()
+
+func _process(delta: float) -> void:
+    # Update GUI health display
+    $HealthDisplay.text = "Health: " + str(health)
+
+func _ready() -> void:
+    # Connect health display update signal
+    connect("health_changed", self, "_on_health_changed")
+
+func _on_health_changed(value: int) -> void:
+    # Update GUI health display
+    $HealthDisplay.text = "Health: " + str(value)
+
+# Inspector-visible properties
+export var player_speed := speed
+export var jump_power := jump_height
+export var max_health := health
+```
+
+```gdscript
+// HealthDisplay.gd (attached to a Label in the GUI)
+
+extends Label
+
+var health: int = 100
+var player: Player
+
+func _ready() -> void:
+    # Get reference to the Player script
+    player = get_node("../Player")
+
+func _process(delta: float) -> void:
+    # Update health display text
+    text = "Health: " + str(player.health)
+
+func health_changed(value: int) -> void:
+    # Update health display text
+    text = "Health: " + str(value)
+```

@@ -1,0 +1,82 @@
+1783862015.9950674
+```gdscript
+# HealthBar.gd
+
+extends Control
+
+# Maximum health value
+var max_health = 100.0
+
+# Current health value
+var health = max_health setget on_health_changed
+
+# Health bar texture
+var health_bar_texture = preload("res://health_bar.png")
+
+# Health bar texture frames
+var health_bar_frames = {
+    "full": Rect2(0, 0, 100, 10),
+    "empty": Rect2(100, 0, 100, 10),
+}
+
+# Texture rect size
+var texture_rect_size = Vector2(100, 10)
+
+# Update the health bar texture
+func _ready() -> void:
+    update_health_bar()
+
+# Update the health bar texture
+func update_health_bar() -> void:
+    # Get the health bar texture
+    var health_bar_texture_rect = health_bar_texture.get_region(health_bar_frames["empty"])
+
+    # Calculate the health bar width
+    var health_bar_width = int((health / max_health) * texture_rect_size.x)
+
+    # Create a new texture with the health bar
+    var health_bar_texture = ImageTexture.new()
+    health_bar_texture.create_from_image(Image.new().resize(Vector2(health_bar_width, texture_rect_size.y)))
+    health_bar_texture_rect = health_bar_texture.get_region(health_bar_frames["full"])
+    var health_bar_image = Image.new()
+    health_bar_image.resize(Vector2(health_bar_width, texture_rect_size.y))
+    health_bar_image.blit_rect(health_bar_texture_rect, health_bar_frames["full"])
+
+    # Set the texture rect
+    $TextureRect.texture = health_bar_texture
+    $TextureRect.rect_size = texture_rect_size
+
+# Set the health value
+func on_health_changed(value: float) -> void:
+    health = value
+    update_health_bar()
+
+# Set the maximum health value
+func set_max_health(value: float) -> void:
+    max_health = value
+    update_health_bar()
+
+# Set the health bar texture
+func set_health_bar_texture(value: Texture) -> void:
+    health_bar_texture = value
+    update_health_bar()
+
+# Set the health bar texture frames
+func set_health_bar_frames(value: Dictionary) -> void:
+    health_bar_frames = value
+    update_health_bar()
+
+# Get the health value
+func get_health() -> float:
+    return health
+
+# Get the maximum health value
+func get_max_health() -> float:
+    return max_health
+
+# Usage example
+# var health_bar = HealthBar.new()
+# health_bar.max_health = 100.0
+# health_bar.health = 50.0
+# add_child(health_bar)
+```

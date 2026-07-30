@@ -1,0 +1,87 @@
+1785089819.8376684
+```python
+def minimax(node, depth, alpha, beta, maximizingPlayer):
+    """
+    The minimax algorithm with alpha-beta pruning.
+
+    Args:
+    node (dict): The current game state.
+    depth (int): The current depth of the search tree.
+    alpha (float): The best score the maximizing player can get.
+    beta (float): The best score the minimizing player can get.
+    maximizingPlayer (bool): Whether it's the maximizing player's turn.
+
+    Returns:
+    tuple: A tuple containing the best score and the best move.
+    """
+    if depth == 0 or node["game_over"]:
+        return node["score"], None
+
+    if maximizingPlayer:
+        value = -float("inf")
+        best_move = None
+        for child in node["children"]:
+            score, _ = minimax(child, depth - 1, alpha, beta, False)
+            value = max(value, score)
+            alpha = max(alpha, value)
+            if alpha >= beta:
+                break
+        return value, best_move
+    else:
+        value = float("inf")
+        best_move = None
+        for child in node["children"]:
+            score, _ = minimax(child, depth - 1, alpha, beta, True)
+            value = min(value, score)
+            beta = min(beta, value)
+            if alpha >= beta:
+                break
+        return value, best_move
+
+
+def evaluate(node):
+    """
+    Evaluates the game state.
+
+    Args:
+    node (dict): The current game state.
+
+    Returns:
+    float: The evaluation score.
+    """
+    # Replace with a more complex evaluation function for your specific game
+    return node["score"]
+
+
+def minimax_game(node):
+    """
+    Runs the minimax algorithm to find the best move.
+
+    Args:
+    node (dict): The current game state.
+
+    Returns:
+    tuple: A tuple containing the best score and the best move.
+    """
+    best_score, best_move = minimax(node, 3, -float("inf"), float("inf"), True)
+    best_score = evaluate(node)
+    return best_score, best_move
+
+
+# Example usage:
+node = {
+    "game_over": False,
+    "score": 0,
+    "children": [
+        {"game_over": False, "score": 1},
+        {"game_over": False, "score": -1},
+        {"game_over": False, "score": 0},
+        {"game_over": False, "score": 0},
+    ],
+}
+
+best_score, best_move = minimax_game(node)
+print(f"Best score: {best_score}, Best move: {best_move}")
+```
+
+This code implements a simple minimax function with alpha-beta pruning. It takes into account the current game state, the current depth of the search tree, and whether it's the maximizing player's turn. The `evaluate` function is a placeholder and should be replaced with a more complex evaluation function for your specific game. The `minimax_game` function runs the minimax algorithm and returns the best score and the best move. The example usage demonstrates how to use the `minimax_game` function.

@@ -1,0 +1,50 @@
+1784563690.8633707
+```gdscript
+tool
+extends KinematicBody2D
+
+# Properties visible in the inspector
+@export var health: int = 100 setget set_health
+@export var speed: float = 200.0 setget set_speed
+@export var jump_height: float = 500.0 setget set_jump_height
+
+var velocity := Vector2.ZERO
+
+func _physics_process(delta: float) -> void:
+    # Handle horizontal movement
+    velocity.x = 0
+    if Input.is_action_pressed("ui_right"):
+        velocity.x += speed
+    if Input.is_action_pressed("ui_left"):
+        velocity.x -= speed
+    
+    # Handle vertical movement
+    if is_on_floor():
+        if Input.is_action_just_pressed("ui_up"):
+            velocity.y = -jump_height
+    velocity.y += 1000 * delta  # gravity
+    velocity = move_and_slide(velocity, Vector2.UP)
+
+func set_health(value: int) -> void:
+    health = value
+
+func set_speed(value: float) -> void:
+    speed = value
+
+func set_jump_height(value: float) -> void:
+    jump_height = value
+
+func take_damage(amount: int) -> void:
+    health -= amount
+    if health <= 0:
+        queue_free()
+
+func _on_body_entered(body: Node) -> void:
+    # Handle collisions
+    if body.is_in_group("enemy"):
+        take_damage(10)  # adjust damage value as needed
+
+# Usage example
+# Load the scene in the Godot editor and adjust the properties in the inspector
+# Run the game and use the UI controls to test the player movement and collision handling
+```

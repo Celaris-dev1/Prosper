@@ -1,0 +1,74 @@
+1783861058.3664567
+class_name Player
+
+extends KinematicBody2D
+
+@onready var animation_player = $AnimationPlayer
+@onready var sprite = $Sprite
+@onready var collision_shape = $CollisionShape2D
+@onready var ground_check = $GroundCheck
+@onready var crouch_check = $CrouchCheck
+
+var speed = 200.0
+var jump_force = 400.0
+var gravity = 800.0
+var crouch_speed = 100.0
+var is_crouching = false
+var velocity = Vector2.ZERO
+
+func _physics_process(delta):
+    velocity.x = 0
+    velocity.y += gravity * delta
+
+    if Input.is_action_pressed("ui_right"):
+        velocity.x += speed
+        sprite.flip_h = false
+    elif Input.is_action_pressed("ui_left"):
+        velocity.x -= speed
+        sprite.flip_h = true
+    if Input.is_action_just_pressed("ui_accept") and is_on_floor():
+        velocity.y = -jump_force
+    if Input.is_action_just_pressed("ui_down") and not is_on_floor():
+        is_crouching = true
+    elif Input.is_action_just_released("ui_down") and not is_on_floor():
+        is_crouching = false
+
+    if is_crouching:
+        velocity.x = clamp(velocity.x, -crouch_speed, crouch_speed)
+    else:
+        velocity.x = clamp(velocity.x, -speed, speed)
+
+    velocity = move_and_slide(velocity, Vector2.UP)
+
+    if is_on_floor():
+        is_crouching = false
+
+    if is_crouching:
+        animation_player.play("crouch")
+    elif is_on_floor():
+        animation_player.play("idle")
+    else:
+        animation_player.play("fall")
+
+    if velocity.x > 0:
+        sprite.play("run")
+    elif velocity.x < 0:
+        sprite.play("run")
+    else:
+        sprite.play("idle")
+
+func _on_GroundCheck_body_entered(body):
+    if body.is_in_group("Ground"):
+        is_on_floor = true
+
+func _on_GroundCheck_body_exited(body):
+    if body.is_in_group("Ground"):
+        is_on_floor = false
+
+func _on_CrouchCheck_body_entered(body):
+    if body.is_in_group("Ground"):
+        is_crouching = false
+
+func _on_CrouchCheck_body_exited(body):
+    if body.is_in_group("Ground"):
+        is_crouching = true

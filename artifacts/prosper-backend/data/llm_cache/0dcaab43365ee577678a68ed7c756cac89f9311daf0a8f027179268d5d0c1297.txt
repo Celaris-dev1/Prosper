@@ -1,0 +1,68 @@
+1784609895.4849064
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phaser 3 Boot</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #111; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; }
+    </style>
+</head>
+<body>
+<script>
+const config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    backgroundColor: '#222',
+    physics: {
+        default: 'arcade',
+        arcade: { gravity: { y: 300 }, debug: false }
+    },
+    scene: {
+        preload: preload,
+        create: create,
+        update: update
+    },
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    }
+};
+
+const game = new Phaser.Game(config);
+
+function preload() {
+    // Procedural texture — no external assets needed
+    const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+    graphics.fillStyle(0x00ff88, 1);
+    graphics.fillRect(0, 0, 32, 32);
+    graphics.generateTexture('block', 32, 32);
+}
+
+function create() {
+    this.add.text(400, 50, 'PHASER 3 ONLINE', { fontSize: '32px', fill: '#fff' }).setOrigin(0.5);
+
+    // Drop a physics-enabled block so you know physics is live
+    this.block = this.physics.add.image(400, 100, 'block');
+    this.block.setCollideWorldBounds(true);
+    this.block.setBounce(0.7);
+    this.block.setVelocity(Phaser.Math.Between(-200, 200), 20);
+
+    // Floor
+    this.physics.add.staticImage(400, 584, 'block').setScale(25, 1).refreshBody();
+}
+
+function update() {
+    // Spin the block for visual confirmation
+    this.block.rotation += 0.02;
+}
+</script>
+</body>
+</html>
+```
+
+Save it, open it in a browser. If you see a green block bouncing and spinning, Phaser is alive and physics are wired. Ready for your actual game logic.

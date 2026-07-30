@@ -1,0 +1,49 @@
+1784562608.3050032
+```gdscript
+extends KinematicBody2D
+
+# Inspector-visible properties
+export var health: int = 100 setget set_health
+export var speed: float = 200.0 setget set_speed
+export var jump_height: float = 400.0 setget set_jump_height
+
+# Player movement variables
+var velocity: Vector2 = Vector2.ZERO
+
+# Called every frame. 'delta' is the elapsed time since the last frame.
+func _physics_process(delta: float) -> void:
+    # Move the player based on input
+    velocity.x = speed * Input.get_action_strength("ui_right") - speed * Input.get_action_strength("ui_left")
+    
+    # Jump
+    if Input.is_action_just_pressed("ui_accept") and is_on_floor():
+        velocity.y = -jump_height
+    
+    # Apply gravity
+    velocity.y += 1000.0 * delta
+    
+    # Move the player
+    move_and_slide(velocity)
+    
+    # Update health
+    health -= 10.0 * delta
+    
+    # Reset health if it falls below 0
+    if health <= 0:
+        health = 0
+        queue_free()
+
+# Set health
+func set_health(value: int) -> void:
+    health = value
+
+# Set speed
+func set_speed(value: float) -> void:
+    speed = value
+
+# Set jump height
+func set_jump_height(value: float) -> void:
+    jump_height = value
+```
+
+This script assumes you have already set up a KinematicBody2D node in your scene, with a collision shape set up to detect collisions with the floor.

@@ -1,0 +1,93 @@
+"""
+Memory management — forget, flush, stats, inspect.
+Operator-grade controls over the semantic + graph layers.
+"""
+
+from fastapi import APIRouter, Request, HTTPException
+from pydantic import BaseModel
+from typing import Optional
+
+from memory.retrieval import MemoryRetriever
+
+router = APIRouter()
+
+
+class ForgetRequest(BaseModel):
+    crystal_id: str
+
+
+@router.post("/forget", summary="Remove a crystal from semantic + graph + Redis hook")
+async def forget(req: ForgetRequest, request: Request):
+    semantic = request.app.state.semantic
+    graph    = request.app.state.graph
+    working  = request.app.state.working
+
+    removed_chunks = await semantic.remove_crystal(req.crystal_id)
+    removed_edges  = await graph.remove_by_crystal(req.crystal_id)
+
+    try:
+        await working.delete(f"crystal:hook:{req.crystal_id}")
+        idx = await working.get("crystal:index") or []
+        if req.crystal_id in idx:
+            idx = [c for c in idx if c != req.crystal_id]
+            await working.set("crystal:index", idx, ttl=90 * 24 * 60 * 60)
+    except Exception as e:
+        print(f"⚠️ Failed to clean Redis hook for {req.crystal_id}: {e}")
+
+    if removed_chunks == 0 and removed_edges == 0:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Crystal {req.crystal_id} not found in any memory layer.",
+        )
+
+    return {
+        "crystal_id":            req.crystal_id,
+        "removed_vector_chunks": removed_chunks,
+        "removed_graph_edges":   removed_edges,
+        "status":                "FORGOTTEN",
+    }
+
+
+@router.post("/flush", summary="Force-flush semantic + graph stores to disk")
+async def flush(request: Request):
+    await request.app.state.semantic.flush()
+    await request.app.state.graph.flush()
+    return {"status": "FLUSHED"}
+
+
+@router.get("/stats", summary="Stats for all five memory layers")
+async def stats(request: Request):
+    app = request.app
+    return {
+        "sensory":  app.state.sensory.stats(),
+        "working":  app.state.working.stats(),
+        "semantic": app.state.semantic.stats(),
+        "graph":    app.state.graph.stats(),
+        "deep":     app.state.deep.stats(),
+    }
+
+
+class InspectRequest(BaseModel):
+    query: str
+    candidate_pool: Optional[int] = 30
+    use_graph: Optional[bool]     = True
+    graph_depth: Optional[int]    = 1
+    use_rerank: Optional[bool]    = True
+
+
+@router.post("/inspect", summary="Show retrieval pipeline trace without LLM synthesis")
+async def inspect(req: InspectRequest, request: Request):
+    retriever = MemoryRetriever(
+        request.app.state.semantic,
+        request.app.state.graph,
+        request.app.state.working,
+    )
+    return await retriever.retrieve(
+        query          = req.query,
+        top_k          = req.candidate_pool,
+        candidate_pool = req.candidate_pool,
+        use_graph      = req.use_graph,
+        graph_depth    = req.graph_depth,
+        use_rerank     = req.use_rerank,
+        debug          = True,
+    )

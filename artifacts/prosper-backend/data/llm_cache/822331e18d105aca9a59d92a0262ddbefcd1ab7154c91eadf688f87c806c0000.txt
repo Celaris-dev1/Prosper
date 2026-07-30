@@ -1,0 +1,59 @@
+1784563378.6251583
+# PlayerController.gd
+
+extends KinematicBody2D
+
+# Health, speed, and jump height as inspector-visible properties
+export var max_health = 100 setget set_max_health
+export var speed = 200.0 setget set_speed
+export var jump_height = 1000.0 setget set_jump_height
+
+var velocity = Vector2.ZERO
+var current_health = max_health
+
+func _physics_process(delta):
+    # Get input from the player
+    var input_vector = get_input_vector()
+    
+    # Apply movement
+    velocity = move_and_slide(input_vector * speed)
+    
+    # Jump
+    if Input.is_action_just_pressed("ui_accept"):
+        velocity.y = -jump_height
+
+func get_input_vector():
+    # Get input from the player
+    var right = Input.get_action_strength("ui_right")
+    var left = Input.get_action_strength("ui_left")
+    
+    # Map input to direction vector
+    if right > left:
+        return Vector2.RIGHT
+    elif left > right:
+        return Vector2.LEFT
+    else:
+        return Vector2.ZERO
+
+func set_max_health(value):
+    max_health = value
+
+func set_speed(value):
+    speed = value
+
+func set_jump_height(value):
+    jump_height = value
+
+func take_damage(amount):
+    # Apply damage to the player
+    current_health -= amount
+    
+    # Check for death
+    if current_health <= 0:
+        queue_free()
+
+# Usage example
+# In the scene tree, create a KinematicBody2D and attach this script.
+# Set the max_health, speed, and jump_height properties in the Inspector.
+# In the InputMap, set up the ui_accept, ui_right, and ui_left actions.
+# Run the game and test the player movement and collision detection.

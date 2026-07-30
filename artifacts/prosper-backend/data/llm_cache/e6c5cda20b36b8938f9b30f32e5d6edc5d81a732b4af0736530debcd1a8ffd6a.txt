@@ -1,0 +1,81 @@
+1784563414.8530383
+extends KinematicBody2D
+
+# Player properties
+var health = 100 setget set_health
+var speed = 200.0 setget set_speed
+var jump_height = 300.0 setget set_jump_height
+
+var velocity = Vector2.ZERO
+
+func _ready():
+    # Connect to the input map
+    connect("input_event", self, "_on_input_event")
+
+func _physics_process(delta):
+    # Get input
+    var input_vector = get_input_vector()
+    
+    # Move the player
+    velocity = move_toward(velocity, input_vector * speed, speed * delta)
+    
+    # Jump
+    if Input.is_action_just_pressed("ui_accept") and is_on_floor():
+        velocity.y = -jump_height
+    
+    # Apply gravity
+    velocity.y += 1000 * delta
+    
+    # Move the player
+    velocity = move_and_slide(velocity, Vector2.UP)
+
+func _on_input_event(viewport, event, shape_idx):
+    # Check if the event is a movement input
+    if event is InputEventAction and event.is_pressed():
+        # Get the input vector
+        var input_vector = get_input_vector()
+        
+        # Change the player's direction based on the input
+        if input_vector.x > 0:
+            rotation_degrees = 0
+        elif input_vector.x < 0:
+            rotation_degrees = 180
+
+func get_input_vector():
+    # Get the horizontal input
+    var horizontal_input = Input.get_action_strength("ui_right") - Input.get_action_strength("ui_left")
+    
+    # Return the input vector
+    return Vector2(horizontal_input, Input.get_action_strength("ui_accept"))
+
+func set_health(value):
+    health = value
+
+func set_speed(value):
+    speed = value
+
+func set_jump_height(value):
+    jump_height = value
+
+func take_damage(amount):
+    # Subtract the damage from the player's health
+    health -= amount
+    
+    # Check if the player has died
+    if health <= 0:
+        # Call the die function
+        die()
+
+func die():
+    # Play a death animation
+    # Add a death screen
+    queue_free()
+
+# Usage example:
+# This is a PlayerController script for Godot 4.
+# It has inspector-visible properties for health, speed, and jump height.
+# You can adjust these properties in the inspector to customize the player's behavior.
+# To use this script, attach it to a KinematicBody2D node in your scene tree.
+# Then, set up input actions for movement and jumping in the project settings.
+# Finally, call the take_damage function to apply damage to the player.
+# The player will die if its health reaches 0 or below.

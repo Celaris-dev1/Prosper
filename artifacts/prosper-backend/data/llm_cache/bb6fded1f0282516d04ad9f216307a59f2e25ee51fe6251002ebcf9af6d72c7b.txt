@@ -1,0 +1,68 @@
+1784658582.213082
+Here's your task layer. One class, zero dependencies, localStorage-backed.
+
+### `tasks.js`
+```javascript
+class TaskStore {
+  constructor() {
+    this.tasks = JSON.parse(localStorage.getItem('td_tasks')) || [];
+  }
+
+  _save() {
+    localStorage.setItem('td_tasks', JSON.stringify(this.tasks));
+  }
+
+  _id() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  add(text, priority = 'medium') {
+    const task = {
+      id: this._id(),
+      text: text.trim(),
+      completed: false,
+      priority,           // 'low' | 'medium' | 'high'
+      createdAt: Date.now()
+    };
+    this.tasks.unshift(task);
+    this._save();
+    return task;
+  }
+
+  remove(id) {
+    this.tasks = this.tasks.filter(t => t.id !== id);
+    this._save();
+  }
+
+  toggle(id) {
+    const t = this.tasks.find(t => t.id === id);
+    if (t) { t.completed = !t.completed; this._save(); }
+    return t;
+  }
+
+  edit(id, text) {
+    const t = this.tasks.find(t => t.id === id);
+    if (t) { t.text = text.trim(); this._save(); }
+    return t;
+  }
+
+  get(filter = 'all') {
+    if (filter === 'active') return this.tasks.filter(t => !t.completed);
+    if (filter === 'completed') return this.tasks.filter(t => t.completed);
+    return [...this.tasks];
+  }
+
+  clearCompleted() {
+    this.tasks = this.tasks.filter(t => !t.completed);
+    this._save();
+  }
+}
+```
+
+**Why this shape:**
+- **`id`**: collision-resistant enough for a solo todo app.
+- **`priority`**: future-proofs you when you inevitably want color-coded urgency.
+- **`createdAt`**: sorts by recency and enables "created today" views later.
+- **`_save()`**: every mutator persists automatically. No manual `sync()` calls to forget.
+
+Drop it in your `index.html` with a `<script src="tasks.js"></script>` before your Phaser scene, instantiate `const store = new TaskStore();`, and you're off to the races.

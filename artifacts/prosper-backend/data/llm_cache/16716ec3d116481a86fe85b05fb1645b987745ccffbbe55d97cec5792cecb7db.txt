@@ -1,0 +1,131 @@
+1783931576.1274765
+```json
+{
+  "client/src/systems/networking.js": `
+// Networking Layer
+// ===============
+
+import { EventEmitter } from 'events';
+import { Server } from '@roblox-ts/core';
+import { Authentication } from '../../systems/player_controller.js';
+
+export class Networking {
+  private socket: WebSocket;
+  private server: Server;
+  private authentication: Authentication;
+  private reconnectCount = 0;
+
+  constructor(server: Server, authentication: Authentication) {
+    this.server = server;
+    this.authentication = authentication;
+
+    this.socket = new WebSocket('ws://localhost:8080');
+
+    this.socket.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === 'ping') {
+          this.socket.send(JSON.stringify({ type: 'pong' }));
+        } else {
+          this.server.handleData(data);
+        }
+      } catch (error) {
+        console.error('Error parsing message:', error);
+      }
+    };
+
+    this.socket.onerror = (error) => {
+      console.error('Error occurred:', error);
+    };
+
+    this.socket.onclose = () => {
+      this.reconnect();
+    };
+  }
+
+  public reconnect() {
+    this.reconnectCount++;
+    if (this.reconnectCount >= 5) {
+      setTimeout(() => {
+        this.socket = new WebSocket('ws://localhost:8080');
+      }, 5000);
+    }
+  }
+
+  public send(data: any) {
+    try {
+      this.socket.send(JSON.stringify(data));
+    } catch (error) {
+      console.error('Error sending data:', error);
+    }
+  }
+
+  public handleInput(input: any) {
+    try {
+      const validatedInput = this.authentication.validateInput(input);
+      if (validatedInput) {
+        this.send({ type: 'input', data: validatedInput });
+      }
+    } catch (error) {
+      console.error('Error validating input:', error);
+    }
+  }
+}
+
+export default Networking;
+`,
+  "server/networking.js": `
+// Networking Layer
+// ===============
+
+import { Server } from '@roblox-ts/core';
+import { Authentication } from '../../player_controller.js';
+import { UserPositionService } from './user_position_service';
+import { InputValidator } from './input_validator';
+import { CheatingDetectionService } from './cheating_detection_service';
+
+export class Networking {
+  private server: Server;
+  private authentication: Authentication;
+  private userPositionService: UserPositionService;
+  private inputValidator: InputValidator;
+  private cheatingDetectionService: CheatingDetectionService;
+
+  constructor(server: Server, authentication: Authentication) {
+    this.server = server;
+    this.authentication = authentication;
+    this.userPositionService = new UserPositionService();
+    this.inputValidator = new InputValidator();
+    this.cheatingDetectionService = new CheatingDetectionService();
+  }
+
+  public handleData(data: any) {
+    try {
+      if (data.type === 'ping') {
+        this.server.send({ type: 'pong' });
+      } else if (data.type === 'input') {
+        this.cheatingDetectionService.detectCheating(data.data);
+        const validatedInput = this.inputValidator.validateInput(data.data);
+        if (validatedInput) {
+          this.userPositionService.updatePosition(validatedInput);
+          this.server.broadcast({ type: 'update', data: validatedInput });
+        }
+      }
+    } catch (error) {
+      console.error('Error handling data:', error);
+    }
+  }
+
+  public send(data: any) {
+    try {
+      this.server.broadcast(data);
+    } catch (error) {
+      console.error('Error sending data:', error);
+    }
+  }
+}
+
+export default Networking;
+`
+}
+```

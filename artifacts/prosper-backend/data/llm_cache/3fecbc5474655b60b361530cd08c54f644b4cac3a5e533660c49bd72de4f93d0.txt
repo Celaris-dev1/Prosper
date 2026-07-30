@@ -1,0 +1,304 @@
+1783860708.7901971
+=== FILE: ServerScriptService/LevelManager.server.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataManager = require(ReplicatedStorage.DataManager)
+local Config = require(ReplicatedStorage.Config)
+
+local LevelManager = {}
+
+LevelManager.Levels = {
+    {
+        Name = "Level 1",
+        Description = "Collect energy cells in a futuristic city.",
+        Collectables = 10,
+        Deaths = 0,
+        Timer = 60
+    },
+    {
+        Name = "Level 2",
+        Description = "Navigate through a neon-lit laboratory.",
+        Collectables = 15,
+        Deaths = 0,
+        Timer = 90
+    },
+    {
+        Name = "Level 3",
+        Description = "Explore a high-tech factory.",
+        Collectables = 20,
+        Deaths = 0,
+        Timer = 120
+    }
+}
+
+LevelManager.GetCurrentLevel = function()
+    local player = game.Players.LocalPlayer
+    local level = DataManager:GetLevel(player.UserId)
+    return LevelManager.Levels[level]
+end
+
+LevelManager.LoadLevel = function(player)
+    local level = LevelManager.GetCurrentLevel()
+    local levelScript = game.ServerScriptService:FindFirstChild(level.Name)
+    if levelScript then
+        levelScript:Clone().Parent = game.Workspace
+    end
+end
+
+LevelManager.SaveLevel = function(player)
+    local level = LevelManager.GetCurrentLevel()
+    DataManager:SetLevel(player.UserId, level.Name)
+end
+
+LevelManager.OnPlayerRemoving = function(player)
+    LevelManager.SaveLevel(player)
+end
+
+return LevelManager
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+local DataStoreService = game:GetService("DataStoreService")
+local Config = require(script.Config)
+
+local DataManager = {}
+
+DataManager.DataStore = DataStoreService:GetDataStore("RobotEnergyCollector")
+
+DataManager:GetLevel = function(playerId)
+    local level = DataManager.DataStore:GetAsync("Level_" .. playerId)
+    if level then
+        return level
+    else
+        return 1
+    end
+end
+
+DataManager:SetLevel = function(playerId, level)
+    DataManager.DataStore:SetAsync("Level_" .. playerId, level)
+end
+
+DataManager:GetCollectables = function(playerId)
+    local collectables = DataManager.DataStore:GetAsync("Collectables_" .. playerId)
+    if collectables then
+        return collectables
+    else
+        return 0
+    end
+end
+
+DataManager:SetCollectables = function(playerId, collectables)
+    DataManager.DataStore:SetAsync("Collectables_" .. playerId, collectables)
+end
+
+DataManager:GetDeaths = function(playerId)
+    local deaths = DataManager.DataStore:GetAsync("Deaths_" .. playerId)
+    if deaths then
+        return deaths
+    else
+        return 0
+    end
+end
+
+DataManager:SetDeaths = function(playerId, deaths)
+    DataManager.DataStore:SetAsync("Deaths_" .. playerId, deaths)
+end
+
+return DataManager
+```
+
+=== FILE: ReplicatedStorage/Remotes/PlatformerEvents.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Config)
+
+local PlatformerEvents = {}
+
+PlatformerEvents.LevelComplete = Instance.new("RemoteEvent")
+PlatformerEvents.LevelComplete.Name = "LevelComplete"
+PlatformerEvents.LevelComplete.Parent = ReplicatedStorage
+
+PlatformerEvents.CollectableCollected = Instance.new("RemoteEvent")
+PlatformerEvents.CollectableCollected.Name = "CollectableCollected"
+PlatformerEvents.CollectableCollected.Parent = ReplicatedStorage
+
+PlatformerEvents.Death = Instance.new("RemoteEvent")
+PlatformerEvents.Death.Name = "Death"
+PlatformerEvents.Death.Parent = ReplicatedStorage
+
+PlatformerEvents.OnClientEvent = function(player, event, ...)
+    if event == "LevelComplete" then
+        local level = Config:GetCurrentLevel()
+        local collectables = Config:GetCollectables()
+        local deaths = Config:GetDeaths()
+        PlatformerEvents.LevelComplete:FireAllClients(level, collectables, deaths)
+    elseif event == "CollectableCollected" then
+        local collectables = Config:GetCollectables()
+        PlatformerEvents.CollectableCollected:FireAllClients(collectables)
+    elseif event == "Death" then
+        local deaths = Config:GetDeaths()
+        PlatformerEvents.Death:FireAllClients(deaths)
+    end
+end
+
+return PlatformerEvents
+```
+
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataManager = require(ReplicatedStorage.DataManager)
+
+local Config = {}
+
+Config.Levels = {
+    {
+        Name = "Level 1",
+        Description = "Collect energy cells in a futuristic city.",
+        Collectables = 10,
+        Deaths = 0,
+        Timer = 60
+    },
+    {
+        Name = "Level 2",
+        Description = "Navigate through a neon-lit laboratory.",
+        Collectables = 15,
+        Deaths = 0,
+        Timer = 90
+    },
+    {
+        Name = "Level 3",
+        Description = "Explore a high-tech factory.",
+        Collectables = 20,
+        Deaths = 0,
+        Timer = 120
+    }
+}
+
+Config.GetCurrentLevel = function()
+    local player = game.Players.LocalPlayer
+    local level = DataManager:GetLevel(player.UserId)
+    return Config.Levels[level]
+end
+
+Config.GetCollectables = function()
+    local player = game.Players.LocalPlayer
+    local collectables = DataManager:GetCollectables(player.UserId)
+    return collectables
+end
+
+Config.GetDeaths = function()
+    local player = game.Players.LocalPlayer
+    local deaths = DataManager:GetDeaths(player.UserId)
+    return deaths
+end
+
+Config.ProcessReceipt = function(receipt)
+    -- Implement ProcessReceipt logic here
+end
+
+return Config
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local PlatformerEvents = require(ReplicatedStorage.Remotes.PlatformerEvents)
+local Config = require(ReplicatedStorage.Config)
+
+local LocalMain = {}
+
+LocalMain.CharacterAdded = function(character)
+    local humanoid = character:WaitForChild("Humanoid")
+    local player = game.Players.LocalPlayer
+    local level = Config.GetCurrentLevel()
+    local collectables = Config.GetCollectables()
+    local deaths = Config.GetDeaths()
+
+    PlatformerEvents.LevelComplete:FireServer(level.Name, collectables, deaths)
+    PlatformerEvents.CollectableCollected:FireServer(collectables)
+    PlatformerEvents.Death:FireServer(deaths)
+end
+
+LocalMain.OnPlayerRemoving = function(player)
+    -- Save level progress
+    local level = Config.GetCurrentLevel()
+    local collectables = Config.GetCollectables()
+    local deaths = Config.GetDeaths()
+    Config.SaveLevelProgress(level.Name, collectables, deaths)
+end
+
+return LocalMain
+```
+
+=== FILE: StarterGui/HUD/PlatformerHUD.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Config)
+
+local PlatformerHUD = {}
+
+PlatformerHUD.Health = Instance.new("TextLabel")
+PlatformerHUD.Health.Name = "Health"
+PlatformerHUD.Health.Parent = game.StarterGui.ScreenGui
+PlatformerHUD.Health.BackgroundColor3 = Config.hud_bg
+PlatformerHUD.Health.Text = "Health: 100"
+PlatformerHUD.Health.Font = Enum.Font.Arial
+PlatformerHUD.Health.FontSize = Enum.FontSize.Size18
+PlatformerHUD.Health.TextColor3 = Config.hud_text
+
+PlatformerHUD.Score = Instance.new("TextLabel")
+PlatformerHUD.Score.Name = "Score"
+PlatformerHUD.Score.Parent = game.StarterGui.ScreenGui
+PlatformerHUD.Score.BackgroundColor3 = Config.hud_bg
+PlatformerHUD.Score.Text = "Score: 0"
+PlatformerHUD.Score.Font = Enum.Font.Arial
+PlatformerHUD.Score.FontSize = Enum.FontSize.Size18
+PlatformerHUD.Score.TextColor3 = Config.hud_text
+
+PlatformerHUD.Level = Instance.new("TextLabel")
+PlatformerHUD.Level.Name = "Level"
+PlatformerHUD.Level.Parent = game.StarterGui.ScreenGui
+PlatformerHUD.Level.BackgroundColor3 = Config.hud_bg
+PlatformerHUD.Level.Text = "Level: 1"
+PlatformerHUD.Level.Font = Enum.Font.Arial
+PlatformerHUD.Level.FontSize = Enum.FontSize.Size18
+PlatformerHUD.Level.TextColor3 = Config.hud_text
+
+PlatformerHUD.Actions = Instance.new("TextLabel")
+PlatformerHUD.Actions.Name = "Actions"
+PlatformerHUD.Actions.Parent = game.StarterGui.ScreenGui
+PlatformerHUD.Actions.BackgroundColor3 = Config.hud_bg
+PlatformerHUD.Actions.Text = "Actions: Jump, Dash"
+PlatformerHUD.Actions.Font = Enum.Font.Arial
+PlatformerHUD.Actions.FontSize = Enum.FontSize.Size18
+PlatformerHUD.Actions.TextColor3 = Config.hud_text
+
+PlatformerHUD.Minimap = Instance.new("TextLabel")
+PlatformerHUD.Minimap.Name = "Minimap"
+PlatformerHUD.Minimap.Parent = game.StarterGui.ScreenGui
+PlatformerHUD.Minimap.BackgroundColor3 = Config.hud_bg
+PlatformerHUD.Minimap.Text = "Minimap"
+PlatformerHUD.Minimap.Font = Enum.Font.Arial
+PlatformerHUD.Minimap.FontSize = Enum.FontSize.Size18
+PlatformerHUD.Minimap.TextColor3 = Config.hud_text
+
+return PlatformerHUD
+```
+
+=== FILE: tests/GameTests.spec.lua ===
+```lua
+-- Auto-generated by Prosper 3.3 GameTestPlanner
+-- TestEZ suite for platformer game
+-- Run via: TestService:Run() or Roblox test runner
+
+return function()
+    describe("platformer game — core mechanics", function()
+        it("game config is valid", function()
+            local cfg = require(game.ReplicatedStorage.Config)
+            expect(cfg).to.be.ok()
+        end)
+    end)
+end
+```

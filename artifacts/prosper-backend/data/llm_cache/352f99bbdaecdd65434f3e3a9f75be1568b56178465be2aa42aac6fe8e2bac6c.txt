@@ -1,0 +1,700 @@
+1784918128.2466843
+=== FILE: ServerScriptService/GameController.server.lua ===
+```lua
+-- Server-side game controller for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local DataStores = game:GetService("DataStores")
+local MarketplaceService = game:GetService("MarketplaceService")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize DataStore
+local DataStore = DataStores:Get("RealmWalkerChronicles")
+
+-- BindToClose handler for DataStore
+local function BindToClose()
+    DataStore:Save()
+end
+
+-- ProcessReceipt handler for MarketplaceService
+local function ProcessReceipt(receipt)
+    if receipt.ProductId == "RealmWalkerChroniclesGamePass" then
+        -- Grant VIP server access
+        local player = Players:GetPlayerByUserId(receipt.UserOwnerId)
+        if player then
+            player.Character:WaitForChild("VIPAccess"):Destroy()
+        end
+    end
+    return true
+end
+
+MarketplaceService.ProcessReceipt = ProcessReceipt
+
+-- Main server initialization
+local function Initialize()
+    -- BindToClose handler
+    Players.PlayerRemoving:Connect(BindToClose)
+    game:GetService("BindableEvent"):Get("BindToClose"):Connect(BindToClose)
+
+    -- Initialize DataStore
+    DataStore:Load()
+end
+
+-- Run server initialization
+Initialize()
+```
+
+=== FILE: ServerScriptService/CombatManager.server.lua ===
+```lua
+-- Server-side combat manager for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize combat manager
+local function Initialize()
+    -- Create RemoteEvent for combat interactions
+    local CombatEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CombatEvents")
+    local function ValidateCombatEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process combat event
+            local attacker = player.Character:WaitForChild("Humanoid")
+            local target = event.Target
+            local damage = event.Damage
+            -- Apply damage to target
+            target:TakeDamage(damage)
+            -- Update combat state
+            attacker:UpdateCombatState()
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    CombatEvent.OnServerEvent:Connect(ValidateCombatEvent)
+end
+
+-- Run combat manager initialization
+Initialize()
+```
+
+=== FILE: ServerScriptService/QuestManager.server.lua ===
+```lua
+-- Server-side quest manager for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize quest manager
+local function Initialize()
+    -- Create RemoteEvent for quest interactions
+    local QuestEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("QuestEvents")
+    local function ValidateQuestEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process quest event
+            local quest = event.Quest
+            local reward = event.Reward
+            -- Update quest state
+            quest:UpdateState()
+            -- Distribute reward
+            player.Character:WaitForChild("Inventory"):AddItem(reward)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    QuestEvent.OnServerEvent:Connect(ValidateQuestEvent)
+end
+
+-- Run quest manager initialization
+Initialize()
+```
+
+=== FILE: ServerScriptService/NPCManager.server.lua ===
+```lua
+-- Server-side NPC manager for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize NPC manager
+local function Initialize()
+    -- Create RemoteEvent for NPC interactions
+    local NPCEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("NPCEvents")
+    local function ValidateNPCEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process NPC event
+            local npc = event.NPC
+            local dialogue = event.Dialogue
+            -- Trigger dialogue
+            npc:TriggerDialogue(dialogue)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    NPCEvent.OnServerEvent:Connect(ValidateNPCEvent)
+end
+
+-- Run NPC manager initialization
+Initialize()
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+-- Server-side data manager for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local DataStores = game:GetService("DataStores")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize data manager
+local function Initialize()
+    -- Create DataStore
+    local DataStore = DataStores:Get("RealmWalkerChronicles")
+
+    -- BindToClose handler for DataStore
+    local function BindToClose()
+        DataStore:Save()
+    end
+
+    -- Connect BindToClose handler
+    Players.PlayerRemoving:Connect(BindToClose)
+    game:GetService("BindableEvent"):Get("BindToClose"):Connect(BindToClose)
+
+    -- Load DataStore
+    DataStore:Load()
+end
+
+-- Run data manager initialization
+Initialize()
+```
+
+=== FILE: ServerScriptService/InventoryManager.server.lua ===
+```lua
+-- Server-side inventory manager for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize inventory manager
+local function Initialize()
+    -- Create RemoteEvent for inventory interactions
+    local InventoryEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("InventoryEvents")
+    local function ValidateInventoryEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process inventory event
+            local item = event.Item
+            local quantity = event.Quantity
+            -- Update inventory
+            player.Character:WaitForChild("Inventory"):UpdateItem(item, quantity)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    InventoryEvent.OnServerEvent:Connect(ValidateInventoryEvent)
+end
+
+-- Run inventory manager initialization
+Initialize()
+```
+
+=== FILE: ServerScriptService/PartyManager.server.lua ===
+```lua
+-- Server-side party manager for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize party manager
+local function Initialize()
+    -- Create RemoteEvent for party interactions
+    local PartyEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PartyEvents")
+    local function ValidatePartyEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process party event
+            local member = event.Member
+            local action = event.Action
+            -- Update party state
+            player.Character:WaitForChild("Party"):UpdateMember(member, action)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    PartyEvent.OnServerEvent:Connect(ValidatePartyEvent)
+end
+
+-- Run party manager initialization
+Initialize()
+```
+
+=== FILE: ServerScriptService/TradeManager.server.lua ===
+```lua
+-- Server-side trade manager for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize trade manager
+local function Initialize()
+    -- Create RemoteEvent for trade interactions
+    local TradeEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("TradeEvents")
+    local function ValidateTradeEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process trade event
+            local item = event.Item
+            local quantity = event.Quantity
+            -- Update trade state
+            player.Character:WaitForChild("Trade"):UpdateItem(item, quantity)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    TradeEvent.OnServerEvent:Connect(ValidateTradeEvent)
+end
+
+-- Run trade manager initialization
+Initialize()
+```
+
+=== FILE: ReplicatedStorage/Remotes/RPGEvents.lua ===
+```lua
+-- RemoteEvents for RPG interactions
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Create RemoteEvent for combat interactions
+local CombatEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CombatEvents")
+local function ValidateCombatEvent(player, event)
+    -- Validate player and event
+    if player and event then
+        -- Process combat event
+        local attacker = player.Character:WaitForChild("Humanoid")
+        local target = event.Target
+        local damage = event.Damage
+        -- Apply damage to target
+        target:TakeDamage(damage)
+        -- Update combat state
+        attacker:UpdateCombatState()
+    end
+end
+
+CombatEvent.OnServerEvent:Connect(ValidateCombatEvent)
+
+-- Create RemoteEvent for quest interactions
+local QuestEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("QuestEvents")
+local function ValidateQuestEvent(player, event)
+    -- Validate player and event
+    if player and event then
+        -- Process quest event
+        local quest = event.Quest
+        local reward = event.Reward
+        -- Update quest state
+        quest:UpdateState()
+        -- Distribute reward
+        player.Character:WaitForChild("Inventory"):AddItem(reward)
+    end
+end
+
+QuestEvent.OnServerEvent:Connect(ValidateQuestEvent)
+
+-- Create RemoteEvent for inventory interactions
+local InventoryEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("InventoryEvents")
+local function ValidateInventoryEvent(player, event)
+    -- Validate player and event
+    if player and event then
+        -- Process inventory event
+        local item = event.Item
+        local quantity = event.Quantity
+        -- Update inventory
+        player.Character:WaitForChild("Inventory"):UpdateItem(item, quantity)
+    end
+end
+
+InventoryEvent.OnServerEvent:Connect(ValidateInventoryEvent)
+```
+
+=== FILE: ReplicatedStorage/Remotes/MPEvents.lua ===
+```lua
+-- RemoteEvents for multiplayer interactions
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Create RemoteEvent for party interactions
+local PartyEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PartyEvents")
+local function ValidatePartyEvent(player, event)
+    -- Validate player and event
+    if player and event then
+        -- Process party event
+        local member = event.Member
+        local action = event.Action
+        -- Update party state
+        player.Character:WaitForChild("Party"):UpdateMember(member, action)
+    end
+end
+
+PartyEvent.OnServerEvent:Connect(ValidatePartyEvent)
+
+-- Create RemoteEvent for trade interactions
+local TradeEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("TradeEvents")
+local function ValidateTradeEvent(player, event)
+    -- Validate player and event
+    if player and event then
+        -- Process trade event
+        local item = event.Item
+        local quantity = event.Quantity
+        -- Update trade state
+        player.Character:WaitForChild("Trade"):UpdateItem(item, quantity)
+    end
+end
+
+TradeEvent.OnServerEvent:Connect(ValidateTradeEvent)
+```
+
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+-- Configuration module for Realm Walker Chronicles
+local Config = {}
+
+-- Stats formulas
+Config.StatsFormulas = {
+    ["Strength"] = function(level)
+        return level * 2
+    end,
+    ["Agility"] = function(level)
+        return level * 3
+    end,
+    ["Intelligence"] = function(level)
+        return level * 4
+    end,
+}
+
+-- XP table
+Config.XPTable = {
+    [1] = 100,
+    [2] = 200,
+    [3] = 300,
+    [4] = 400,
+    [5] = 500,
+}
+
+-- Item definitions constants
+Config.ItemDefinitions = {
+    ["Sword"] = {
+        ["Name"] = "Sword",
+        ["Description"] = "A basic sword.",
+        ["Stats"] = {
+            ["Strength"] = 10,
+            ["Agility"] = 5,
+            ["Intelligence"] = 0,
+        },
+    },
+    ["Shield"] = {
+        ["Name"] = "Shield",
+        ["Description"] = "A basic shield.",
+        ["Stats"] = {
+            ["Strength"] = 5,
+            ["Agility"] = 10,
+            ["Intelligence"] = 0,
+        },
+    },
+}
+
+return Config
+```
+
+=== FILE: ReplicatedStorage/Modules/ItemCatalog.lua ===
+```lua
+-- Item catalog module for Realm Walker Chronicles
+local ItemCatalog = {}
+
+-- Item definitions
+ItemCatalog.Items = {
+    ["Sword"] = {
+        ["Name"] = "Sword",
+        ["Description"] = "A basic sword.",
+        ["Stats"] = {
+            ["Strength"] = 10,
+            ["Agility"] = 5,
+            ["Intelligence"] = 0,
+        },
+    },
+    ["Shield"] = {
+        ["Name"] = "Shield",
+        ["Description"] = "A basic shield.",
+        ["Stats"] = {
+            ["Strength"] = 5,
+            ["Agility"] = 10,
+            ["Intelligence"] = 0,
+        },
+    },
+}
+
+return ItemCatalog
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+-- Client-side main script for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize local main script
+local function Initialize()
+    -- Create RemoteEvent for combat interactions
+    local CombatEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CombatEvents")
+    local function ValidateCombatEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process combat event
+            local attacker = player.Character:WaitForChild("Humanoid")
+            local target = event.Target
+            local damage = event.Damage
+            -- Apply damage to target
+            target:TakeDamage(damage)
+            -- Update combat state
+            attacker:UpdateCombatState()
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    CombatEvent.OnClientEvent:Connect(ValidateCombatEvent)
+
+    -- Create RemoteEvent for inventory interactions
+    local InventoryEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("InventoryEvents")
+    local function ValidateInventoryEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process inventory event
+            local item = event.Item
+            local quantity = event.Quantity
+            -- Update inventory
+            player.Character:WaitForChild("Inventory"):UpdateItem(item, quantity)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    InventoryEvent.OnClientEvent:Connect(ValidateInventoryEvent)
+end
+
+-- Run local main script initialization
+Initialize()
+```
+
+=== FILE: StarterGui/HUD/StatsDisplay.client.lua ===
+```lua
+-- Client-side stats display script for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize stats display script
+local function Initialize()
+    -- Create RemoteEvent for stats updates
+    local StatsEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("StatsEvents")
+    local function ValidateStatsEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process stats event
+            local stats = event.Stats
+            -- Update stats display
+            player.Character:WaitForChild("StatsDisplay"):UpdateStats(stats)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    StatsEvent.OnClientEvent:Connect(ValidateStatsEvent)
+end
+
+-- Run stats display script initialization
+Initialize()
+```
+
+=== FILE: StarterGui/InventoryGui/InventoryUI.client.lua ===
+```lua
+-- Client-side inventory UI script for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize inventory UI script
+local function Initialize()
+    -- Create RemoteEvent for inventory updates
+    local InventoryEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("InventoryEvents")
+    local function ValidateInventoryEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process inventory event
+            local item = event.Item
+            local quantity = event.Quantity
+            -- Update inventory
+            player.Character:WaitForChild("Inventory"):UpdateItem(item, quantity)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    InventoryEvent.OnClientEvent:Connect(ValidateInventoryEvent)
+end
+
+-- Run inventory UI script initialization
+Initialize()
+```
+
+=== FILE: StarterGui/QuestGui/QuestUI.client.lua ===
+```lua
+-- Client-side quest UI script for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize quest UI script
+local function Initialize()
+    -- Create RemoteEvent for quest updates
+    local QuestEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("QuestEvents")
+    local function ValidateQuestEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process quest event
+            local quest = event.Quest
+            local reward = event.Reward
+            -- Update quest state
+            player.Character:WaitForChild("Quest"):UpdateQuest(quest, reward)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    QuestEvent.OnClientEvent:Connect(ValidateQuestEvent)
+end
+
+-- Run quest UI script initialization
+Initialize()
+```
+
+=== FILE: StarterGui/PartyGui/PartyUI.client.lua ===
+```lua
+-- Client-side party UI script for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize party UI script
+local function Initialize()
+    -- Create RemoteEvent for party updates
+    local PartyEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PartyEvents")
+    local function ValidatePartyEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process party event
+            local member = event.Member
+            local action = event.Action
+            -- Update party state
+            player.Character:WaitForChild("Party"):UpdateMember(member, action)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    PartyEvent.OnClientEvent:Connect(ValidatePartyEvent)
+end
+
+-- Run party UI script initialization
+Initialize()
+```
+
+=== FILE: StarterGui/TradeGui/TradeUI.client.lua ===
+```lua
+-- Client-side trade UI script for Realm Walker Chronicles
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+-- Load config and item catalog
+local Config = require(ReplicatedStorage.Modules.Config)
+local ItemCatalog = require(ReplicatedStorage.Modules.ItemCatalog)
+
+-- Initialize trade UI script
+local function Initialize()
+    -- Create RemoteEvent for trade updates
+    local TradeEvent = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("TradeEvents")
+    local function ValidateTradeEvent(player, event)
+        -- Validate player and event
+        if player and event then
+            -- Process trade event
+            local item = event.Item
+            local quantity = event.Quantity
+            -- Update trade state
+            player.Character:WaitForChild("Trade"):UpdateItem(item, quantity)
+        end
+    end
+
+    -- Connect RemoteEvent listener
+    TradeEvent.OnClientEvent:Connect(ValidateTradeEvent)
+end
+
+-- Run trade UI script initialization
+Initialize()
+```

@@ -1,0 +1,259 @@
+1783893883.0004647
+```json
+{
+  "client/src/systems/market.js": "// Market System\nimport { WebSocketClient } from 'ws';
+import jwt from 'jsonwebtoken';
+import rateLimiter from '../util/rateLimiter.js';
+import { authenticate } from '../util/jwt.js';
+
+/**
+ * Handles market transactions, trade, and resource exchange.
+ * Implements market logic, pricing, and taxation.
+ * Error handling: data versioning, transaction rollback, and price manipulation.
+ */
+export class MarketSystem {
+  constructor(socket) {
+    this.socket = socket;
+    this.reconnectTimeout = null;
+    this.rateLimiter = rateLimiter(10);
+    this.marketData = {};
+  }
+
+  async init() {
+    try {
+      const response = await fetch('/api/market/init');
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error);
+      this.marketData = data.data;
+    } catch (err) {
+      console.error('Error initializing market:', err);
+    }
+  }
+
+  async placeOrder(playerId, item, quantity, price) {
+    try {
+      if (!this.rateLimiter.check()) throw new Error('Rate limited');
+      const response = await fetch('/api/market/place-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId, item, quantity, price }),
+      });
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error);
+      return data.data;
+    } catch (err) {
+      console.error('Error placing order:', err);
+      return { error: 'Failed to place order' };
+    }
+  }
+
+  async cancelOrder(playerId, orderId) {
+    try {
+      if (!this.rateLimiter.check()) throw new Error('Rate limited');
+      const response = await fetch('/api/market/cancel-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId, orderId }),
+      });
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error);
+      return data.data;
+    } catch (err) {
+      console.error('Error cancelling order:', err);
+      return { error: 'Failed to cancel order' };
+    }
+  }
+
+  async getMarketData() {
+    try {
+      const response = await fetch('/api/market/data');
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error);
+      return data.data;
+    } catch (err) {
+      console.error('Error getting market data:', err);
+      return { error: 'Failed to get market data' };
+    }
+  }
+
+  async reconnect() {
+    try {
+      clearTimeout(this.reconnectTimeout);
+      this.reconnectTimeout = setTimeout(() => {
+        this.init();
+      }, 1000);
+    } catch (err) {
+      console.error('Error reconnecting:', err);
+    }
+  }
+
+  async handleDisconnect() {
+    try {
+      clearTimeout(this.reconnectTimeout);
+      console.log('Disconnected from market');
+    } catch (err) {
+      console.error('Error handling disconnect:', err);
+    }
+  }
+}
+
+export default MarketSystem;
+}
+```
+
+```javascript
+// server/middleware/jwt.js
+import jwt from 'jsonwebtoken';
+import config from '../config.js';
+
+const jwtSecret = config.JWT_SECRET;
+
+export function authenticate(req, res, next) {
+  const token = req.headers['x-access-token'];
+  if (!token) return res.status(401).json({ error: 'No token provided' });
+  jwt.verify(token, jwtSecret, (err, decoded) => {
+    if (err) return res.status(401).json({ error: 'Invalid token' });
+    req.playerId = decoded.playerId;
+    next();
+  });
+}
+
+export function authorize(roles) {
+  return function (req, res, next) {
+    if (!req.playerId) return res.status(401).json({ error: 'No player ID' });
+    const playerRoles = req.playerData.roles;
+    if (roles.some((role) => playerRoles.includes(role))) next();
+    else res.status(403).json({ error: 'Forbidden' });
+  };
+}
+```
+
+```javascript
+// server/middleware/rateLimiter.js
+import rateLimiter from 'rate-limiter-flexible';
+
+const limiter = rateLimiter({
+  points: 5,
+  duration: 1,
+});
+
+export function check() {
+  return limiter.consume();
+}
+```
+
+```javascript
+// server/controllers/market.js
+import { authenticate } from '../middleware/jwt.js';
+import { authorize } from '../middleware/jwt.js';
+import { check } from '../middleware/rateLimiter.js';
+import MarketSystem from '../systems/market.js';
+
+const marketSystem = new MarketSystem();
+
+export async function init(req, res) {
+  try {
+    await authenticate(req, res, async () => {
+      await authorize(['admin'])();
+      await marketSystem.init();
+      res.json({ success: true, data: marketSystem.marketData });
+    });
+  } catch (err) {
+    console.error('Error initializing market:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+}
+
+export async function placeOrder(req, res) {
+  try {
+    await authenticate(req, res, async () => {
+      await authorize(['player'])();
+      await check();
+      const data = await marketSystem.placeOrder(
+        req.playerId,
+        req.body.item,
+        req.body.quantity,
+        req.body.price
+      );
+      res.json({ success: true, data });
+    });
+  } catch (err) {
+    console.error('Error placing order:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+}
+
+export async function cancelOrder(req, res) {
+  try {
+    await authenticate(req, res, async () => {
+      await authorize(['player'])();
+      await check();
+      const data = await marketSystem.cancelOrder(
+        req.playerId,
+        req.body.orderId
+      );
+      res.json({ success: true, data });
+    });
+  } catch (err) {
+    console.error('Error cancelling order:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+}
+
+export async function getMarketData(req, res) {
+  try {
+    await authenticate(req, res, async () => {
+      await authorize(['player'])();
+      const data = await marketSystem.getMarketData();
+      res.json({ success: true, data });
+    });
+  } catch (err) {
+    console.error('Error getting market data:', err);
+    res.status(500).json({ error: 'Internal Server Error' });
+  }
+}
+```
+
+```javascript
+// server/routes.js
+import express from 'express';
+import init from './controllers/market.js';
+import placeOrder from './controllers/market.js';
+import cancelOrder from './controllers/market.js';
+import getMarketData from './controllers/market.js';
+
+const app = express();
+
+app.get('/api/market/init', init);
+app.post('/api/market/place-order', placeOrder);
+app.post('/api/market/cancel-order', cancelOrder);
+app.get('/api/market/data', getMarketData);
+
+export default app;
+```
+
+```javascript
+// server/index.js
+import express from 'express';
+import routes from './routes.js';
+import { createServer } from 'http';
+import { Server } from 'socket.io';
+import { initDb } from './persistence.js';
+
+const app = express();
+const httpServer = createServer(app);
+const io = new Server(httpServer);
+
+initDb().then(() => {
+  routes(app);
+  httpServer.listen(3000, () => {
+    console.log('Server listening on port 3000');
+  });
+});
+
+process.on('SIGTERM', () => {
+  console.log('Server shutting down');
+  httpServer.close();
+  process.exit(0);
+});
+```

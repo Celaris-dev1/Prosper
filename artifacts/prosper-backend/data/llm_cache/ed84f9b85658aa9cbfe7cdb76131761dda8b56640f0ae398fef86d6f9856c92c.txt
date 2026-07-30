@@ -1,0 +1,119 @@
+1785074931.689839
+```json
+[
+  {
+    "id": "auth_server",
+    "name": "Authentication Server",
+    "description": "Handles user authentication and session management using JSON Web Tokens and WebSocket connections. Ensures secure password storage and token verification. Implements reconnection logic and input validation.",
+    "depends_on": [],
+    "output_files": [
+      "server/src/auth/index.js",
+      "server/src/auth/constants.js",
+      "server/src/auth/handlers.js",
+      "server/src/auth/schema.js",
+      "tests/auth.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "user_controller",
+    "name": "User Controller",
+    "description": "Manages user session data, including user identity, permissions, and session timeouts. Handles errors, reconnection, and input validation. Produces user data for the persistence layer.",
+    "depends_on": ["auth_server"],
+    "output_files": [
+      "server/src/user/index.js",
+      "server/src/user/constants.js",
+      "server/src/user/handlers.js",
+      "server/src/user/schema.js",
+      "tests/user.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "Maintains the global game state, including player positions, game objects, and event broadcasting. Ensures secure data transmission and reconnection logic. Implements input validation and error handling.",
+    "depends_on": [],
+    "output_files": [
+      "server/src/world/index.js",
+      "server/src/world/constants.js",
+      "server/src/world/handlers.js",
+      "server/src/world/schema.js",
+      "tests/world.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "Provides data storage and retrieval for the game using SQLite or Postgres. Handles data serialization, deserialization, and validation. Ensures secure data storage and recovery.",
+    "depends_on": ["user_controller"],
+    "output_files": [
+      "server/src/persistence/index.js",
+      "server/src/persistence/constants.js",
+      "server/src/persistence/handlers.js",
+      "server/src/persistence/schema.js",
+      "tests/persistence.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Manages player movement, input, and game logic. Ensures secure data transmission and reconnection logic. Implements input validation and error handling.",
+    "depends_on": ["world_server", "user_controller"],
+    "output_files": [
+      "client/src/systems/player/index.js",
+      "client/src/systems/player/constants.js",
+      "client/src/systems/player/handlers.js",
+      "client/src/systems/player/schema.js",
+      "tests/player.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 4
+  },
+  {
+    "id": "inventory_system",
+    "name": "Inventory System",
+    "description": "Manages player inventory, including item storage, retrieval, and validation. Ensures secure data transmission and reconnection logic.",
+    "depends_on": ["player_controller", "persistence_layer"],
+    "output_files": [
+      "client/src/systems/inventory/index.js",
+      "client/src/systems/inventory/constants.js",
+      "client/src/systems/inventory/handlers.js",
+      "client/src/systems/inventory/schema.js",
+      "tests/inventory.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 5
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Implements weapon firing, projectile physics, hit detection, shield/health management, and kill events. Includes server-side hit validation for multiplayer anti-cheat. Handles edge cases: simultaneous kills, respawn immunity window, out-of-bounds projectiles.",
+    "depends_on": ["player_controller", "world_server"],
+    "output_files": [
+      "client/src/systems/combat/index.js",
+      "client/src/systems/combat/constants.js",
+      "client/src/systems/combat/handlers.js",
+      "client/src/systems/combat/schema.js",
+      "tests/combat.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 6
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass",
+    "description": "Wires all systems together, ensuring correct communication and data flow. Implements error handling and reconnection logic.",
+    "depends_on": ["auth_server", "world_server", "persistence_layer", "player_controller", "inventory_system", "combat_system"],
+    "output_files": ["server/src/main.js", "client/src/main.js"],
+    "platform_layer": "shared",
+    "priority": 100
+  }
+]
+```

@@ -1,0 +1,167 @@
+{
+  "id": "9a20a5cb-090b-46b5-9866-3ecdc285947f",
+  "name": "snake-clone",
+  "goal": "Implement the complete Snake clone in Pygame based on the plan from ## \ud83c\udfaf GOAL\nBuild a complete Snake clone in Pygame with a structured game loop, grid-based snake movement, food spawning, collision detection (walls and self), scoring display, and game over/restart handling.\n\n## \ud83d\udccb PHASES\n### Phase 1: Project Setup & Basic Game Loop\n**Steps:**\n- [ ] Step 1.1 \u2014 Initialize a Pygame window with a fixed resolution (e.g., 800x600) and a caption.\n- [ ] Step 1.2 \u2014 Define game constants: grid cell size (e.g., 20px), grid dimensions, FPS (e.g., 10\u201315 for classic feel), colors.\n- [ ] Step 1.3 \u2014 Implement the main game loop: process events (quit), update game state, draw background grid, and refresh display.\n- [ ] Step 1.4 \u2014 Add a clock to control frame rate.\n**Checkpoint:** A black window with a grid appears and closes cleanly on quit.\n\n### Phase 2: Snake Representation & Movement\n**Steps:**\n- [ ] Step 2.1 \u2014 Represent the snake as a list of `(x, y)` grid coordinates; initial length 3, starting at center.\n- [ ] Step 2.2 \u2014 Define a direction vector (e.g., `(1,0)` for right) and update the head position each tick based on direction.\n- [ ] Step 2.3 \u2014 Implement body following: each segment moves to the previous segment's position (or use a queue of positions).\n- [ ] Step 2.4 \u2014 Handle keyboard input to change direction (arrow keys or WASD), preventing 180\u00b0 reversal.\n- [ ] Step 2.5 \u2014 Draw the snake (head and body) as colored rectangles on the grid.\n**Checkpoint:** Snake moves continuously in one direction and turns with input; body follows correctly.\n\n### Phase 3: Food Spawning & Eating\n**Steps:**\n- [ ] Step 3.1 \u2014 Spawn a single food item at a random grid position not occupied by the snake.\n- [ ] Step 3.2 \u2014 Detect collision between snake head and food (same grid cell).\n- [ ] Step 3.3 \u2014 On eating: increase score, grow snake by appending a new segment (or delaying removal of tail), and respawn food.\n- [ ] Step 3.4 \u2014 Draw food as a distinct colored rectangle.\n**Checkpoint:** Snake grows when eating food, food relocates, and score increments.\n\n### Phase 4: Collision Detection & Game Over\n**Steps:**\n- [ ] Step 4.1 \u2014 Check wall collision: if head goes outside grid boundaries, trigger game over.\n- [ ] Step 4.2 \u2014 Check self-collision: if head position matches any body segment (excluding the first segment that will move away), trigger game over.\n- [ ] Step 4.3 \u2014 Implement a game over state: stop movement, display \u201cGame Over\u201d text, and show final score.\n- [ ] Step 4.4 \u2014 Add restart functionality: press a key (e.g., R) to reset snake, score, and food.\n**Checkpoint:** Game ends on wall or self-collision, shows game over screen, and restarts on key press.\n\n### Phase 5: Scoring & UI Polish\n**Steps:**\n- [ ] Step 5.1 \u2014 Display current score and high score (persisted in a simple file or variable) on the screen during gameplay.\n- [ ] Step 5.2 \u2014 Add a start screen or title screen (optional, but nice).\n- [ ] Step 5.3 \u2014 Implement increasing difficulty: speed up the game slightly after each food eaten (optional).\n- [ ] Step 5.4 \u2014 Add sound effects for e\u2026. Create all necessary files, game logic, rendering, and controls.",
+  "description": "A complete Snake clone in Pygame with grid movement, food spawning, collision detection, scoring, game over, and restart.",
+  "files": {
+    "main.py": {
+      "path": "main.py",
+      "content": "#!/usr/bin/env python3\n\"\"\"\nSnake Clone Game\nA complete implementation using Pygame with grid-based movement,\nfood spawning, collision detection, scoring, and restart functionality.\n\"\"\"\n\nimport pygame\nimport random\nimport os\nfrom dataclasses import dataclass\nfrom typing import List, Tuple, Optional\n\n# Initialize Pygame\npygame.init()\n\n# Game Constants\nWINDOW_WIDTH = 800\nWINDOW_HEIGHT = 600\nGRID_SIZE = 20\nGRID_WIDTH = WINDOW_WIDTH // GRID_SIZE\nGRID_HEIGHT = WINDOW_HEIGHT // GRID_SIZE\nFPS = 15\n\n# Colors\nBLACK = (0, 0, 0)\nWHITE = (255, 255, 255)\nGREEN = (0, 255, 0)\nDARK_GREEN = (0, 200, 0)\nRED = (255, 0, 0)\nGRAY = (40, 40, 40)\nDARK_GRAY = (20, 20, 20)\n\n# Directions\nUP = (0, -1)\nDOWN = (0, 1)\nLEFT = (-1, 0)\nRIGHT = (1, 0)\n\n\n@dataclass\nclass Position:\n    \"\"\"Represents a grid position.\"\"\"\n    x: int\n    y: int\n    \n    def __eq__(self, other):\n        return isinstance(other, Position) and self.x == other.x and self.y == other.y\n    \n    def __hash__(self):\n        return hash((self.x, self.y))\n\n\nclass Snake:\n    \"\"\"Represents the snake in the game.\"\"\"\n    \n    def __init__(self, start_pos: Position):\n        self.body: List[Position] = [start_pos]\n        self.direction = RIGHT\n        self.next_direction = RIGHT\n        self.grow_pending = False\n        \n    def reset(self, start_pos: Position):\n        \"\"\"Reset the snake to initial state.\"\"\"\n        self.body = [start_pos]\n        self.direction = RIGHT\n        self.next_direction = RIGHT\n        self.grow_pending = False\n        \n    def get_head(self) -> Position:\n        \"\"\"Get the head position of the snake.\"\"\"\n        return self.body[0]\n    \n    def set_direction(self, direction: Tuple[int, int]):\n        \"\"\"Set the next direction (prevents 180\u00b0 reversal).\"\"\"\n        # Prevent reversing direction\n        if (direction[0] * self.direction[0] + direction[1] * self.direction[1]) != -1:\n            self.next_direction = direction\n    \n    def move(self) -> bool:\n        \"\"\"Move the snake forward. Returns True if moved successfully.\"\"\"\n        # Update direction from queued input\n        self.direction = self.next_direction\n        \n        # Calculate new head position\n        head = self.get_head()\n        new_head = Position(head.x + self.direction[0], head.y + self.direction[1])\n        \n        # Add new head\n        self.body.insert(0, new_head)\n        \n        # Remove tail unless growing\n        if not self.grow_pending:\n            self.body.pop()\n        else:\n            self.grow_pending = False\n            \n        return True\n    \n    def grow(self):\n        \"\"\"Mark the snake to grow on next move.\"\"\"\n        self.grow_pending = True\n    \n    def check_self_collision(self) -> bool:\n        \"\"\"Check if snake collides with itself.\"\"\"\n        head = self.get_head()\n        # Check against body excluding head\n        return head in self.body[1:]\n    \n    def draw(self, surface: pygame.Surface):\n        \"\"\"Draw the snake on the given surface.\"\"\"\n        for i, segment in enumerate(self.body):\n            rect = pygame.Rect(\n                segment.x * GRID_SIZE,\n                segment.y * GRID_SIZE,\n                GRID_SIZE - 1,\n                GRID_SIZE - 1\n            )\n            \n            # Head is darker green\n            color = DARK_GREEN if i == 0 else GREEN\n            pygame.draw.rect(surface, color, rect)\n            \n            # Draw border for visibility\n            pygame.draw.rect(surface, BLACK, rect, 1)\n\n\nclass Food:\n    \"\"\"Represents food in the game.\"\"\"\n    \n    def __init__(self):\n        self.position: Optional[Position] = None\n        \n    def spawn(self, snake_body: List[Position]) -> Position:\n        \"\"\"Spawn food at a random position not occupied by the snake.\"\"\"\n        while True:\n            x = random.randint(0, GRID_WIDTH - 1)\n            y = random.randint(0, GRID_HEIGHT - 1)\n            pos = Position(x, y)\n            \n            if pos not in snake_body:\n                self.position = pos\n                return pos\n    \n    def draw(self, surface: pygame.Surface):\n        \"\"\"Draw the food on the given surface.\"\"\"\n        if self.position:\n            rect = pygame.Rect(\n                self.position.x * GRID_SIZE,\n                self.position.y * GRID_SIZE,\n                GRID_SIZE - 1,\n                GRID_SIZE - 1\n            )\n            pygame.draw.rect(surface, RED, rect)\n            pygame.draw.rect(surface, WHITE, rect, 1)\n\n\nclass Game:\n    \"\"\"Main game class managing game state and loop.\"\"\"\n    \n    HIGH_SCORE_FILE = \"high_score.txt\"\n    \n    def __init__(self):\n        self.screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))\n        pygame.display.set_caption(\"Snake Clone\")\n        self.clock = pygame.time.Clock()\n        self.font = pygame.font.Font(None, 36)\n        self.large_font = pygame.font.Font(None, 72)\n        \n        self.reset_game()\n        self.high_score = self.load_high_score()\n        \n    def reset_game(self):\n        \"\"\"Reset game to initial state.\"\"\"\n        center_x = GRID_WIDTH // 2\n        center_y = GRID_HEIGHT // 2\n        start_pos = Position(center_x, center_y)\n        \n        self.snake = Snake(start_pos)\n        self.food = Food()\n        self.food.spawn(self.snake.body)\n        self.score = 0\n        self.game_over = False\n        self.paused = False\n        self.running = True\n        \n    def load_high_score(self) -> int:\n        \"\"\"Load high score from file.\"\"\"\n        try:\n            if os.path.exists(self.HIGH_SCORE_FILE):\n                with open(self.HIGH_SCORE_FILE, 'r') as f:\n                    return int(f.read().strip())\n        except (ValueError, IOError):\n            pass\n        return 0\n    \n    def save_high_score(self):\n        \"\"\"Save high score to file.\"\"\"\n        try:\n            with open(self.HIGH_SCORE_FILE, 'w') as f:\n                f.write(str(self.high_score))\n        except IOError:\n            pass\n    \n    def update_high_score(self):\n        \"\"\"Update high score if current score is higher.\"\"\"\n        if self.score > self.high_score:\n            self.high_score = self.score\n            self.save_high_score()\n    \n    def handle_events(self):\n        \"\"\"Handle pygame events.\"\"\"\n        for event in pygame.event.get():\n            if event.type == pygame.QUIT:\n                self.running = False\n                \n            elif event.type == pygame.KEYDOWN:\n                if self.game_over:\n                    if event.key == pygame.K_r:\n                        self.reset_game()\n                    elif event.key == pygame.K_ESCAPE:\n                        self.running = False\n                        \n                elif event.key == pygame.K_ESCAPE:\n                    self.running = False\n                    \n                elif event.key in (pygame.K_UP, pygame.K_w):\n                    self.snake.set_direction(UP)\n                    \n                elif event.key in (pygame.K_DOWN, pygame.K_s):\n                    self.snake.set_direction(DOWN)\n                    \n                elif event.key in (pygame.K_LEFT, pygame.K_a):\n                    self.snake.set_direction(LEFT)\n                    \n                elif event.key in (pygame.K_RIGHT, pygame.K_d):\n                    self.snake.set_direction(RIGHT)\n                    \n                elif event.key == pygame.K_p:\n                    self.paused = not self.paused\n    \n    def check_wall_collision(self) -> bool:\n        \"\"\"Check if snake hits the wall.\"\"\"\n        head = self.snake.get_head()\n        return (head.x < 0 or head.x >= GRID_WIDTH or \n                head.y < 0 or head.y >= GRID_HEIGHT)\n    \n    def check_food_collision(self) -> bool:\n        \"\"\"Check if snake eats food.\"\"\"\n        return self.snake.get_head() == self.food.position\n    \n    def update(self):\n        \"\"\"Update game state.\"\"\"\n        if self.game_over or self.paused:\n            return\n            \n        self.snake.move()\n        \n        # Check collisions\n        if self.check_wall_collision():\n            self.game_over = True\n            self.update_high_score()\n            return\n            \n        if self.snake.check_self_collision():\n            self.game_over = True\n            self.update_high_score()\n            return\n            \n        # Check food\n        if self.check_food_collision():\n            self.snake.grow()\n            self.score += 10\n            self.food.spawn(self.snake.body)\n    \n    def draw_grid(self):\n        \"\"\"Draw the background grid.\"\"\"\n        for x in range(0, WINDOW_WIDTH, GRID_SIZE):\n            pygame.draw.line(self.screen, GRAY, (x, 0), (x, WINDOW_HEIGHT))\n        for y in range(0, WINDOW_HEIGHT, GRID_SIZE):\n            pygame.draw.line(self.screen, GRAY, (0, y), (WINDOW_WIDTH, y))\n    \n    def draw_ui(self):\n        \"\"\"Draw UI elements (score, etc.).\"\"\"\n        # Score\n        score_text = self.font.render(f\"Score: {self.score}\", True, WHITE)\n        self.screen.blit(score_text, (10, 10))\n        \n        # High Score\n        high_score_text = self.font.render(f\"High Score: {self.high_score}\", True, WHITE)\n        self.screen.blit(high_score_text, (10, 40))\n        \n        # Pause indicator\n        if self.paused:\n            pause_text = self.font.render(\"PAUSED\", True, WHITE)\n            text_rect = pause_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 50))\n            self.screen.blit(pause_text, text_rect)\n    \n    def draw_game_over(self):\n        \"\"\"Draw game over screen.\"\"\"\n        # Semi-transparent overlay\n        overlay = pygame.Surface((WINDOW_WIDTH, WINDOW_HEIGHT))\n        overlay.fill(BLACK)\n        overlay.set_alpha(180)\n        self.screen.blit(overlay, (0, 0))\n        \n        # Game Over text\n        game_over_text = self.large_font.render(\"GAME OVER\", True, RED)\n        text_rect = game_over_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 50))\n        self.screen.blit(game_over_text, text_rect)\n        \n        # Final score\n        final_score_text = self.font.render(f\"Final Score: {self.score}\", True, WHITE)\n        score_rect = final_score_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 10))\n        self.screen.blit(final_score_text, score_rect)\n        \n        # Restart instruction\n        restart_text = self.font.render(\"Press R to Restart or ESC to Quit\", True, WHITE)\n        restart_rect = restart_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + 50))\n        self.screen.blit(restart_text, restart_rect)\n    \n    def draw_start_screen(self):\n        \"\"\"Draw start screen.\"\"\"\n        # Title\n        title_text = self.large_font.render(\"SNAKE\", True, GREEN)\n        title_rect = title_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 - 80))\n        self.screen.blit(title_text, title_rect)\n        \n        # Instructions\n        instructions = [\n            \"Use Arrow Keys or WASD to move\",\n            \"Eat red food to grow and score points\",\n            \"Avoid walls and yourself!\",\n            \"\",\n            \"Press any key to start\"\n        ]\n        \n        for i, line in enumerate(instructions):\n            text = self.font.render(line, True, WHITE)\n            text_rect = text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2 + i * 30))\n            self.screen.blit(text, text_rect)\n    \n    def draw(self):\n        \"\"\"Draw everything.\"\"\"\n        self.screen.fill(BLACK)\n        \n        # Draw grid\n        self.draw_grid()\n        \n        # Draw game objects\n        self.food.draw(self.screen)\n        self.snake.draw(self.screen)\n        \n        # Draw UI\n        self.draw_ui()\n        \n        # Draw overlays\n        if not hasattr(self, '_started'):\n            self.draw_start_screen()\n        elif self.game_over:\n            self.draw_game_over()\n        \n        pygame.display.flip()\n    \n    def run(self):\n        \"\"\"Run the main game loop.\"\"\"\n        self._started = False\n        \n        while self.running:\n            self.handle_events()\n            self.update()\n            self.draw()\n            self.clock.tick(FPS)\n            \n        pygame.quit()\n\n\ndef main():\n    \"\"\"Entry point for the Snake game.\"\"\"\n    game = Game()\n    game.run()\n\n\nif __name__ == \"__main__\":\n    main()",
+      "hash": "a69f106bdf31af6c5791ddbcf888a1c105c8bca183f3b22bb98ae9725d1f347d",
+      "last_modified": "2026-07-21T18:04:42.999333+00:00"
+    },
+    "requirements.txt": {
+      "path": "requirements.txt",
+      "content": "pygame==2.5.2\npytest==7.4.3",
+      "hash": "067ebc51cf5b32d86dff62c310a267f253d6b14f888013aa49101601f3e8c474",
+      "last_modified": "2026-07-21T18:04:42.999357+00:00"
+    },
+    "tests/test_game.py": {
+      "path": "tests/test_game.py",
+      "content": "\"\"\"\nTests for the Snake game logic.\nUses pytest for testing.\n\"\"\"\n\nimport pytest\nimport sys\nimport os\n\n# Add parent directory to path for imports\nsys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))\n\nfrom main import Snake, Food, Position, UP, DOWN, LEFT, RIGHT\n\n\nclass TestPosition:\n    \"\"\"Tests for Position dataclass.\"\"\"\n    \n    def test_position_equality_same(self):\n        \"\"\"Test that equal positions are equal.\"\"\"\n        p1 = Position(5, 10)\n        p2 = Position(5, 10)\n        assert p1 == p2\n    \n    def test_position_equality_different(self):\n        \"\"\"Test that different positions are not equal.\"\"\"\n        p1 = Position(5, 10)\n        p2 = Position(5, 11)\n        assert p1 != p2\n    \n    def test_position_hash(self):\n        \"\"\"Test that positions can be used in sets/dicts.\"\"\"\n        p1 = Position(5, 10)\n        p2 = Position(5, 10)\n        positions = {p1}\n        assert p2 in positions\n\n\nclass TestSnake:\n    \"\"\"Tests for Snake class.\"\"\"\n    \n    def test_snake_initialization(self):\n        \"\"\"Test snake initializes correctly.\"\"\"\n        start_pos = Position(10, 10)\n        snake = Snake(start_pos)\n        \n        assert len(snake.body) == 1\n        assert snake.body[0] == start_pos\n        assert snake.direction == RIGHT\n    \n    def test_snake_get_head(self):\n        \"\"\"Test getting snake head.\"\"\"\n        start_pos = Position(10, 10)\n        snake = Snake(start_pos)\n        \n        assert snake.get_head() == start_pos\n    \n    def test_snake_set_direction(self):\n        \"\"\"Test setting snake direction.\"\"\"\n        start_pos = Position(10, 10)\n        snake = Snake(start_pos)\n        \n        snake.set_direction(UP)\n        assert snake.next_direction == UP\n    \n    def test_snake_prevent_180_reversal(self):\n        \"\"\"Test that snake cannot reverse direction.\"\"\"\n        start_pos = Position(10, 10)\n        snake = Snake(start_pos)\n        \n        # Start moving right\n        snake.set_direction(RIGHT)\n        snake.move()\n        \n        # Try to go left (should be prevented)\n        snake.set_direction(LEFT)\n        snake.move()\n        \n        # Direction should still be right after move\n        assert snake.direction == RIGHT\n    \n    def test_snake_move_forward(self):\n        \"\"\"Test snake moves forward.\"\"\"\n        start_pos = Position(10, 10)\n        snake = Snake(start_pos)\n        \n        initial_head = snake.get_head()\n        snake.move()\n        \n        new_head = snake.get_head()\n        assert new_head.x == initial_head.x + 1\n        assert new_head.y == initial_head.y\n    \n    def test_snake_grow(self):\n        \"\"\"Test snake grows when eating food.\"\"\"\n        start_pos = Position(10, 10)\n        snake = Snake(start_pos)\n        \n        initial_length = len(snake.body)\n        snake.grow()\n        snake.move()\n        \n        assert len(snake.body) == initial_length + 1\n    \n    def test_snake_check_self_collision_no(self):\n        \"\"\"Test no self-collision when snake is short.\"\"\"\n        start_pos = Position(10, 10)\n        snake = Snake(start_pos)\n        \n        assert not snake.check_self_collision()\n    \n    def test_snake_check_self_collision_yes(self):\n        \"\"\"Test self-collision detection.\"\"\"\n        start_pos = Position(10, 10)\n        snake = Snake(start_pos)\n        \n        # Move down, then left, then up, then right to collide with itself\n        snake.set_direction(DOWN)\n        snake.move()\n        snake.set_direction(LEFT)\n        snake.move()\n        snake.set_direction(UP)\n        snake.move()\n        snake.set_direction(RIGHT)\n        snake.move()\n        \n        assert snake.check_self_collision()\n\n\nclass TestFood:\n    \"\"\"Tests for Food class.\"\"\"\n    \n    def test_food_spawn_not_on_snake(self):\n        \"\"\"Test food spawns away from snake.\"\"\"\n        food = Food()\n        snake_body = [Position(5, 5), Position(6, 5)]\n        \n        spawned = food.spawn(snake_body)\n        assert spawned not in snake_body\n    \n    def test_food_spawn_multiple_attempts(self):\n        \"\"\"Test food finds valid position even with many obstacles.\"\"\"\n        food = Food()\n        \n        # Create snake occupying most of grid\n        snake_body = []\n        for x in range(10):\n            for y in range(10):\n                if (x, y) != (5, 5):\n                    snake_body.append(Position(x, y))\n        \n        spawned = food.spawn(snake_body)\n        assert spawned not in snake_body\n        assert spawned == Position(5, 5)\n\n\nclass TestGameLogic:\n    \"\"\"Tests for game logic functions.\"\"\"\n    \n    def test_direction_vectors(self):\n        \"\"\"Test direction vectors are correct.\"\"\"\n        assert UP == (0, -1)\n        assert DOWN == (0, 1)\n        assert LEFT == (-1, 0)\n        assert RIGHT == (1, 0)\n    \n    def test_opposite_directions(self):\n        \"\"\"Test opposite directions sum to zero.\"\"\"\n        assert UP[0] + DOWN[0] == 0\n        assert UP[1] + DOWN[1] == 0\n        assert LEFT[0] + RIGHT[0] == 0\n        assert LEFT[1] + RIGHT[1] == 0\n\n\n@pytest.fixture\ndef sample_snake():\n    \"\"\"Create a sample snake for testing.\"\"\"\n    start_pos = Position(10, 10)\n    snake = Snake(start_pos)\n    snake.set_direction(RIGHT)\n    snake.move()\n    snake.move()\n    return snake\n\n\ndef test_sample_snake_movement(sample_snake):\n    \"\"\"Test sample snake has moved correctly.\"\"\"\n    assert len(sample_snake.body) == 1\n    assert sample_snake.get_head().x == 12\n    assert sample_snake.get_head().y == 10\n\n\nif __name__ == \"__main__\":\n    pytest.main([__file__, \"-v\"])",
+      "hash": "0a0f18754951896660e181a6d4f3d1630ce8a33fa69f3fa8a6b2e1d6d85b5e3b",
+      "last_modified": "2026-07-21T18:04:42.999418+00:00"
+    }
+  },
+  "context": {
+    "build_job": {
+      "id": "12872abf-0d25-45d9-b639-5e6dcb67ef4e",
+      "project_id": "9a20a5cb-090b-46b5-9866-3ecdc285947f",
+      "goal": "Implement the complete Snake clone in Pygame based on the plan from ## \ud83c\udfaf GOAL\nBuild a complete Snake clone in Pygame with a structured game loop, grid-based snake movement, food spawning, collision detection (walls and self), scoring display, and game over/restart handling.\n\n## \ud83d\udccb PHASES\n### Phase 1: Project Setup & Basic Game Loop\n**Steps:**\n- [ ] Step 1.1 \u2014 Initialize a Pygame window with a fixed resolution (e.g., 800x600) and a caption.\n- [ ] Step 1.2 \u2014 Define game constants: grid cell size (e.g., 20px), grid dimensions, FPS (e.g., 10\u201315 for classic feel), colors.\n- [ ] Step 1.3 \u2014 Implement the main game loop: process events (quit), update game state, draw background grid, and refresh display.\n- [ ] Step 1.4 \u2014 Add a clock to control frame rate.\n**Checkpoint:** A black window with a grid appears and closes cleanly on quit.\n\n### Phase 2: Snake Representation & Movement\n**Steps:**\n- [ ] Step 2.1 \u2014 Represent the snake as a list of `(x, y)` grid coordinates; initial length 3, starting at center.\n- [ ] Step 2.2 \u2014 Define a direction vector (e.g., `(1,0)` for right) and update the head position each tick based on direction.\n- [ ] Step 2.3 \u2014 Implement body following: each segment moves to the previous segment's position (or use a queue of positions).\n- [ ] Step 2.4 \u2014 Handle keyboard input to change direction (arrow keys or WASD), preventing 180\u00b0 reversal.\n- [ ] Step 2.5 \u2014 Draw the snake (head and body) as colored rectangles on the grid.\n**Checkpoint:** Snake moves continuously in one direction and turns with input; body follows correctly.\n\n### Phase 3: Food Spawning & Eating\n**Steps:**\n- [ ] Step 3.1 \u2014 Spawn a single food item at a random grid position not occupied by the snake.\n- [ ] Step 3.2 \u2014 Detect collision between snake head and food (same grid cell).\n- [ ] Step 3.3 \u2014 On eating: increase score, grow snake by appending a new segment (or delaying removal of tail), and respawn food.\n- [ ] Step 3.4 \u2014 Draw food as a distinct colored rectangle.\n**Checkpoint:** Snake grows when eating food, food relocates, and score increments.\n\n### Phase 4: Collision Detection & Game Over\n**Steps:**\n- [ ] Step 4.1 \u2014 Check wall collision: if head goes outside grid boundaries, trigger game over.\n- [ ] Step 4.2 \u2014 Check self-collision: if head position matches any body segment (excluding the first segment that will move away), trigger game over.\n- [ ] Step 4.3 \u2014 Implement a game over state: stop movement, display \u201cGame Over\u201d text, and show final score.\n- [ ] Step 4.4 \u2014 Add restart functionality: press a key (e.g., R) to reset snake, score, and food.\n**Checkpoint:** Game ends on wall or self-collision, shows game over screen, and restarts on key press.\n\n### Phase 5: Scoring & UI Polish\n**Steps:**\n- [ ] Step 5.1 \u2014 Display current score and high score (persisted in a simple file or variable) on the screen during gameplay.\n- [ ] Step 5.2 \u2014 Add a start screen or title screen (optional, but nice).\n- [ ] Step 5.3 \u2014 Implement increasing difficulty: speed up the game slightly after each food eaten (optional).\n- [ ] Step 5.4 \u2014 Add sound effects for e\u2026. Create all necessary files, game logic, rendering, and controls.",
+      "status": "success",
+      "started_at": "2026-07-21T18:00:51.769706+00:00",
+      "ended_at": null,
+      "architecture": {
+        "stack": "python+cli",
+        "summary": "A complete Snake clone in Pygame with grid movement, food spawning, collision detection, scoring, game over, and restart.",
+        "entrypoint": "main.py",
+        "run_command": "python main.py",
+        "dependencies": [
+          "pygame==2.5.2"
+        ],
+        "files": [
+          {
+            "path": "main.py",
+            "purpose": "Single-file implementation of the Snake game using Pygame, containing game loop, snake logic, food, collision, UI, and restart handling."
+          }
+        ]
+      },
+      "iterations": [
+        {
+          "iter": 0,
+          "phase": "architect",
+          "started_at": "2026-07-21T18:00:51.786926+00:00",
+          "ended_at": "2026-07-21T18:01:01.171254+00:00",
+          "notes": "stack=python+cli, files=1",
+          "files_changed": [],
+          "verifier_summary": "",
+          "verifier_passed": null
+        },
+        {
+          "iter": 0,
+          "phase": "scaffold",
+          "started_at": "2026-07-21T18:01:01.171281+00:00",
+          "ended_at": "2026-07-21T18:04:42.999474+00:00",
+          "notes": "created 3 files",
+          "files_changed": [
+            "main.py",
+            "requirements.txt",
+            "tests/test_game.py"
+          ],
+          "verifier_summary": "",
+          "verifier_passed": null
+        },
+        {
+          "iter": 1,
+          "phase": "verify",
+          "started_at": "2026-07-21T18:04:42.999996+00:00",
+          "ended_at": "2026-07-21T18:04:43.170752+00:00",
+          "notes": "language=python, entrypoint=main.py, checks=1, passed=True",
+          "files_changed": [],
+          "verifier_summary": "[PASS] python:static",
+          "verifier_passed": true
+        }
+      ],
+      "final_summary": "All 1 verifier checks passed after 1 iteration(s).",
+      "budget": {},
+      "events": [
+        {
+          "time": "2026-07-21T18:00:51.786903+00:00",
+          "type": "info",
+          "message": "\ud83d\ude80 Starting build: Implement the complete Snake clone in Pygame based on the plan from ## \ud83c\udfaf GOAL\nBu",
+          "detail": ""
+        },
+        {
+          "time": "2026-07-21T18:00:51.786939+00:00",
+          "type": "architect",
+          "message": "\ud83c\udfd7\ufe0f Architecting project structure...",
+          "detail": "Goal: Implement the complete Snake clone in Pygame based on the plan from ## \ud83c\udfaf GOAL\nBuild a complete Snake clone in Pygame wit"
+        },
+        {
+          "time": "2026-07-21T18:01:01.171235+00:00",
+          "type": "info",
+          "message": "\ud83d\udccb Architecture ready: python+cli \u2014 1 files planned",
+          "detail": "Stack: python+cli, Entrypoint: main.py, Deps: 1"
+        },
+        {
+          "time": "2026-07-21T18:01:01.171293+00:00",
+          "type": "scaffold",
+          "message": "\u270d\ufe0f Scaffolding all project files...",
+          "detail": ""
+        },
+        {
+          "time": "2026-07-21T18:04:42.999431+00:00",
+          "type": "file",
+          "message": "\ud83d\udcc4 Making main.py",
+          "detail": "Created main.py"
+        },
+        {
+          "time": "2026-07-21T18:04:42.999453+00:00",
+          "type": "file",
+          "message": "\ud83d\udcc4 Making requirements.txt",
+          "detail": "Created requirements.txt"
+        },
+        {
+          "time": "2026-07-21T18:04:42.999459+00:00",
+          "type": "file",
+          "message": "\ud83d\udcc4 Making tests/test_game.py",
+          "detail": "Created tests/test_game.py"
+        },
+        {
+          "time": "2026-07-21T18:04:42.999468+00:00",
+          "type": "info",
+          "message": "\u2705 Scaffolded 3 files successfully",
+          "detail": ""
+        },
+        {
+          "time": "2026-07-21T18:04:43.000011+00:00",
+          "type": "test",
+          "message": "\ud83d\udd0d Verifying project (iteration 1)...",
+          "detail": ""
+        },
+        {
+          "time": "2026-07-21T18:04:43.170709+00:00",
+          "type": "info",
+          "message": "\u2705 python:static: PASS",
+          "detail": "all files parsed"
+        },
+        {
+          "time": "2026-07-21T18:04:43.170748+00:00",
+          "type": "success",
+          "message": "\u2705 All checks passed on iteration 1",
+          "detail": ""
+        },
+        {
+          "time": "2026-07-21T18:04:43.170771+00:00",
+          "type": "success",
+          "message": "\u2705 Build successful! 1 checks passed in 1 iteration(s).",
+          "detail": ""
+        }
+      ],
+      "current_phase": "success",
+      "current_file": "\ud83d\udcc4 Making tests/test_game.py"
+    }
+  },
+  "created_at": "2026-07-21T18:01:01.171276+00:00",
+  "last_updated": "2026-07-21T18:04:42.999419+00:00"
+}

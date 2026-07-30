@@ -1,0 +1,57 @@
+1784562781.0986786
+```gdscript
+extends KinematicBody2D
+
+# PlayerController properties
+export var health: int = 100 setget set_health
+export var speed: float = 200.0 setget set_speed
+export var jump_height: float = 500.0 setget set_jump_height
+
+# Player movement variables
+var velocity: Vector2 = Vector2.ZERO
+var is_on_ground: bool = false
+
+func _physics_process(delta: float) -> void:
+    # Get input from the player
+    var input_vector: Vector2 = get_input_vector()
+    
+    # Move the player
+    velocity = velocity.move_toward(input_vector * speed, speed * delta)
+    
+    # Check if the player is on the ground
+    is_on_ground = is_on_floor()
+    
+    # Apply gravity
+    velocity.y += 1000 * delta
+    
+    # Update the player's position
+    velocity = move_and_slide(velocity, Vector2.UP)
+
+func _input(event: InputEvent) -> void:
+    # Check if the player pressed the jump button
+    if event.is_action_pressed("ui_accept") and is_on_ground:
+        velocity.y = -jump_height
+        is_on_ground = false
+
+func get_input_vector() -> Vector2:
+    # Get the input from the player
+    var input_vector: Vector2 = Vector2.ZERO
+    
+    if Input.is_action_pressed("ui_right"):
+        input_vector.x += 1
+    if Input.is_action_pressed("ui_left"):
+        input_vector.x -= 1
+    
+    return input_vector.normalized()
+
+func set_health(value: int) -> void:
+    health = value
+
+func set_speed(value: float) -> void:
+    speed = value
+
+func set_jump_height(value: float) -> void:
+    jump_height = value
+```
+
+This code creates a PlayerController with the specified properties: health, speed, and jump height. The player's movement is controlled by the "ui_right" and "ui_left" actions for horizontal movement and the "ui_accept" action for jumping. The player's gravity is applied in the `_physics_process` function, and the player's position is updated using the `move_and_slide` function.

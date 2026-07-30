@@ -1,0 +1,123 @@
+1783892806.6945815
+{
+  "server/persistence.js": `
+    import { Pool } from 'pg';
+    import { RateLimiterMemory } from 'rate-limiter-memory';
+    import { JWT } from 'jsonwebtoken';
+
+    /**
+     * Creates a new PostgreSQL connection pool.
+     *
+     * @param {string} connectionString
+     * @returns {Pool}
+     */
+    export async function createConnectionPool(connectionString: string): Promise<Pool> {
+      try {
+        const pool = new Pool(connectionString);
+        await pool.query('BEGIN');
+        return pool;
+      } catch (error) {
+        console.error('Error creating connection pool:', error);
+        throw error;
+      }
+    }
+
+    /**
+     * Initializes the persistence layer with a new connection pool.
+     *
+     * @param {string} dbPath
+     * @returns {Promise<void>}
+     */
+    export async function initPersistence(dbPath: string): Promise<void> {
+      try {
+        const connectionPool = await createConnectionPool(`postgresql://${dbPath}`);
+        // Initialize database schema
+        await connectionPool.query(`
+          CREATE TABLE IF NOT EXISTS games (
+            id SERIAL PRIMARY KEY,
+            creatorId INTEGER NOT NULL,
+            createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+        await connectionPool.query(`
+          CREATE TABLE IF NOT EXISTS players (
+            id SERIAL PRIMARY KEY,
+            gameId INTEGER NOT NULL,
+            userId INTEGER NOT NULL,
+            createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+        console.log('Database schema initialized.');
+      } catch (error) {
+        console.error('Error initializing persistence layer:', error);
+        throw error;
+      }
+    }
+
+    /**
+     * Closes the connection pool.
+     *
+     * @param {Pool} connectionPool
+     * @returns {Promise<void>}
+     */
+    export async function closeConnectionPool(connectionPool: Pool): Promise<void> {
+      try {
+        connectionPool.end();
+        console.log('Connection pool closed.');
+      } catch (error) {
+        console.error('Error closing connection pool:', error);
+        throw error;
+      }
+    }
+
+    // Rate limiter for API endpoints
+    const rateLimiter = new RateLimiterMemory({
+      points: 60, // 60 requests in 1 minute
+      duration: 60, // in seconds
+    });
+
+    export async function authenticate(req: any, res: any, next: any): Promise<void> {
+      try {
+        const authHeader = req.header('Authorization');
+        if (!authHeader) {
+          rateLimiter.consume(req.ip);
+          res.status(401).send({ error: 'Unauthorized' });
+          return;
+        }
+        const token = authHeader.split(' ')[1];
+        const decoded = JWT.verify(token, process.env.SECRET_KEY);
+        req.user = decoded;
+        rateLimiter.consume(req.ip);
+        next();
+      } catch (error) {
+        console.error('Error authenticating request:', error);
+        rateLimiter.consume(req.ip);
+        res.status(500).send({ error: 'Internal Server Error' });
+      }
+    }
+
+    // WebSocket reconnection with exponential backoff
+    let reconnectTimeout = 1000;
+    let reconnectCount = 0;
+    export function handleReconnect(wss: any, ws: any): void {
+      try {
+        ws.on('close', () => {
+          reconnectCount++;
+          setTimeout(() => {
+            if (reconnectCount <= 5) {
+              wss.reconnect(ws);
+            } else {
+              console.log('Maximum reconnect attempts reached.');
+            }
+          }, reconnectTimeout);
+          reconnectTimeout *= 2;
+        });
+      } catch (error) {
+        console.error('Error handling WebSocket reconnect:', error);
+      }
+    }
+
+    // Export initPersistence function
+    export { initPersistence, authenticate, handleReconnect, closeConnectionPool };
+  `
+}

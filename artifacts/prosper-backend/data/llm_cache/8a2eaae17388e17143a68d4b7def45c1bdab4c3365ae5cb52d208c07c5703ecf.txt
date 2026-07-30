@@ -1,0 +1,172 @@
+1783892778.2608051
+{
+  "server/world.js": `
+    import { WebSocketServer } from 'ws';
+    import { JWT } from 'jsonwebtoken';
+    import { sqlite } from 'sqlite';
+    import { RateLimiterMemory } from 'rate-limiter-memory';
+    import { Server, RequestHandler } from 'http';
+
+    /**
+     * World server configuration
+     */
+    export const worldServerConfig = {
+      port: 3001,
+      dbPath: './data/world.db',
+      jwtSecret: 'your-secret-key',
+    };
+
+    /**
+     * Initialize the world database
+     */
+    export async function initDB(dbPath: string) {
+      try {
+        const db = await sqlite.open(dbPath);
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS game_state (
+            id INTEGER PRIMARY KEY,
+            map_id INTEGER NOT NULL,
+            player_positions TEXT NOT NULL,
+            createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+        await db.exec(`
+          CREATE TABLE IF NOT EXISTS client_connections (
+            id INTEGER PRIMARY KEY,
+            client_id TEXT NOT NULL,
+            connection_id TEXT NOT NULL,
+            createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+        return db;
+      } catch (error) {
+        console.error('Error initializing world database:', error);
+        throw error;
+      }
+    }
+
+    /**
+     * WebSocket event handlers
+     */
+    export const worldSocketHandlers = {
+      onConnect: (ws: WebSocket) => {
+        console.log('Client connected');
+        // Handle client connection
+      },
+      onDisconnect: (ws: WebSocket) => {
+        console.log('Client disconnected');
+        // Handle client disconnection
+      },
+      onMessage: (ws: WebSocket, message: string) => {
+        try {
+          const data = JSON.parse(message);
+          switch (data.type) {
+            case 'move':
+              // Handle player movement
+              break;
+            case 'attack':
+              // Handle combat
+              break;
+            default:
+              console.error('Unknown message type:', data.type);
+          }
+        } catch (error) {
+          console.error('Error parsing message:', error);
+        }
+      },
+    };
+
+    /**
+     * World server
+     */
+    export async function startWorldServer() {
+      try {
+        const db = await initDB(worldServerConfig.dbPath);
+        const wss = new WebSocketServer({ port: worldServerConfig.port });
+        wss.on('connection', (ws) => {
+          worldSocketHandlers.onConnect(ws);
+          // Handle client connections
+        });
+        wss.on('close', () => {
+          console.log('World server closed');
+        });
+        wss.on('error', (error) => {
+          console.error('Error in world server:', error);
+        });
+        // Set up rate limiting for WebSocket connections
+        const limiter = new RateLimiterMemory({
+          points: 5,
+          duration: 60,
+        });
+        wss.on('connection', (ws) => {
+          const clientIp = ws._socket.remoteAddress;
+          limiter.consume(clientIp, 1).then((result) => {
+            if (result > 0) {
+              console.log('Rate limit exceeded for client IP:', clientIp);
+              ws.close();
+            }
+          });
+        });
+        // Set up JWT authentication
+        const jwtMiddleware = async (req: RequestHandler, res: any, next: () => void) => {
+          const token = req.headers.authorization;
+          if (!token) {
+            res.status(401).send({ error: 'Unauthorized' });
+            return;
+          }
+          try {
+            const decoded = JWT.verify(token, worldServerConfig.jwtSecret);
+            req.clientId = decoded.clientId;
+            next();
+          } catch (error) {
+            console.error('Error verifying JWT:', error);
+            res.status(401).send({ error: 'Unauthorized' });
+          }
+        };
+        // Set up WebSocket reconnection with exponential backoff
+        let reconnectTimeout = 1000;
+        function reconnect() {
+          wss.reconnect();
+          reconnectTimeout *= 2;
+          setTimeout(reconnect, reconnectTimeout);
+        }
+        wss.on('error', () => {
+          console.log('World server error, reconnecting in', reconnectTimeout, 'ms');
+          reconnect();
+        });
+        // Start world server
+        wss.on('listening', () => {
+          console.log('World server started on port', worldServerConfig.port);
+        });
+        wss.listen(worldServerConfig.port);
+      } catch (error) {
+        console.error('Error starting world server:', error);
+        process.exit(1);
+      }
+    }
+
+    /**
+     * World server shutdown handler
+     */
+    export function shutdownWorldServer() {
+      try {
+        console.log('Shutting down world server');
+        wss.close();
+        process.exit(0);
+      } catch (error) {
+        console.error('Error shutting down world server:', error);
+        process.exit(1);
+      }
+    }
+
+    /**
+     * Exports
+     */
+    export {
+      initDB,
+      worldSocketHandlers,
+      startWorldServer,
+      shutdownWorldServer,
+    };
+  `,
+}

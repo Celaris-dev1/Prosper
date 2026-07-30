@@ -1,0 +1,199 @@
+1785068541.3865685
+GDScript (Godot 4):
+```javascript
+extends Node
+
+var ws = null
+var player_id = null
+var server_url = "ws://localhost:3002"
+
+func _ready():
+    connect_to_server()
+
+func _process(delta):
+    if ws != null:
+        handle_events()
+
+func connect_to_server():
+    var script = 'window.WebSocket = typeof(window.WebSocket) || function(){};'
+    JavaScriptBridge.eval(script)
+    ws = new WebSocket(SERVER_URL)
+    ws.onopen = _on_ws_open
+    ws.onclose = _on_ws_close
+    ws.onerror = _on_ws_error
+    ws.onmessage = _on_ws_message
+
+func _on_ws_open():
+    # Join the room
+    ws.send(JavaScriptBridge.to_json({'type': 'join_room'}))
+
+func _on_ws_close():
+    print("Disconnected from server")
+    ws = null
+
+func _on_ws_error(error):
+    print("Error: ", error)
+
+func _on_ws_message(message):
+    var data = JSON.parse(message)
+    match data.type:
+        'player_joined':
+            print("Player joined: ", data.player_id)
+        'player_left':
+            print("Player left: ", data.player_id)
+        'state_update':
+            onStateUpdate(data.state)
+        'game_input':
+            handle_input(data.input)
+        _:
+            print("Unknown event: ", data.type)
+
+func handle_events():
+    # Send server the player's input
+    if Input.is_action_pressed('ui_accept'):
+        sendInput({'type': 'move', 'direction': 'up'})
+    elif Input.is_action_pressed('ui_cancel'):
+        sendInput({'type': 'shoot'})
+
+func sendInput(data):
+    ws.send(JavaScriptBridge.to_json(data))
+
+func onStateUpdate(state):
+    # Update the game state based on the server's authoritative state
+    print("Received game state update")
+    # TO DO: update game state logic here
+```
+
+JavaScript (Phaser):
+```javascript
+class Client {
+    constructor(game) {
+        this.game = game;
+        this.server_url = 'ws://localhost:3002';
+        this.ws = null;
+        this.player_id = null;
+    }
+
+    connect() {
+        this.ws = new WebSocket(this.server_url);
+        this.ws.onopen = () => this.on_open();
+        this.ws.onclose = () => this.on_close();
+        this.ws.onerror = (error) => this.on_error(error);
+        this.ws.onmessage = (message) => this.on_message(message);
+    }
+
+    on_open() {
+        // Join the room
+        this.ws.send(JSON.stringify({ type: 'join_room' }));
+    }
+
+    on_close() {
+        console.log("Disconnected from server");
+        this.ws = null;
+    }
+
+    on_error(error) {
+        console.log("Error: ", error);
+    }
+
+    on_message(message) {
+        const data = JSON.parse(message);
+        switch (data.type) {
+            case 'player_joined':
+                console.log(`Player joined: ${data.player_id}`);
+                break;
+            case 'player_left':
+                console.log(`Player left: ${data.player_id}`);
+                break;
+            case 'state_update':
+                this.on_state_update(data.state);
+                break;
+            case 'game_input':
+                this.handle_input(data.input);
+                break;
+            default:
+                console.log("Unknown event: ", data.type);
+        }
+    }
+
+    handle_events() {
+        // Send server the player's input
+        if (this.game.input.isDown(Phaser.Input.Keyboard.KEY_UP_ARROW)) {
+            this.sendInput({ type: 'move', direction: 'up' });
+        } else if (this.game.input.isDown(Phaser.Input.Keyboard.KEY_ENTER)) {
+            this.sendInput({ type: 'shoot' });
+        }
+    }
+
+    sendInput(data) {
+        this.ws.send(JSON.stringify(data));
+    }
+
+    on_state_update(state) {
+        // Update the game state based on the server's authoritative state
+        console.log("Received game state update");
+        // TO DO: update game state logic here
+    }
+
+    handle_input(input) {
+        // Handle game input (e.g., move, shoot, etc.)
+        console.log("Received game input: ", input);
+    }
+}
+```
+
+JavaScript (Unity):
+```javascript
+class Client {
+    constructor() {
+        this.server_url = 'ws://localhost:3002';
+        this.ws = null;
+        this.player_id = null;
+    }
+
+    connect() {
+        this.ws = new WebSocket(this.server_url);
+        this.ws.onopen = () => this.on_open();
+        this.ws.onclose = () => this.on_close();
+        this.ws.onerror = (error) => this.on_error(error);
+        this.ws.onmessage = (message) => this.on_message(message);
+    }
+
+    on_open() {
+        // Join the room
+        this.ws.send(JSON.stringify({ type: 'join_room' }));
+    }
+
+    on_close() {
+        console.log("Disconnected from server");
+        this.ws = null;
+    }
+
+    on_error(error) {
+        console.log("Error: ", error);
+    }
+
+    on_message(message) {
+        const data = JSON.parse(message);
+        switch (data.type) {
+            case 'player_joined':
+                console.log(`Player joined: ${data.player_id}`);
+                break;
+            case 'player_left':
+                console.log(`Player left: ${data.player_id}`);
+                break;
+            case 'state_update':
+                this.on_state_update(data.state);
+                break;
+            case 'game_input':
+                this.handle_input(data.input);
+                break;
+            default:
+                console.log("Unknown event: ", data.type);
+        }
+    }
+
+    handle_events() {
+        // Send server the player's input
+        if (Input.GetKey(KeyCode.UpArrow)) {
+            this.sendInput({ type

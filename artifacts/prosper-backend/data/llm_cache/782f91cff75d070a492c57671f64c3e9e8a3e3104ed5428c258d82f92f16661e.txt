@@ -1,0 +1,286 @@
+1783894544.398372
+```json
+{
+  "auth_server/auth_server.js": """
+import { WebSocket } from 'ws';
+import jwt from 'jsonwebtoken';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
+import uuid from 'uuid';
+
+// Constants
+const JWT_SECRET = 'your_secret_key_here';
+const MAX_ATTEMPTS = 5;
+const BLOCKED_IP_TTL = 60 * 60 * 1000; // 1 hour
+
+// Authentication Middleware
+const authenticate = async (req, res, next) => {
+  try {
+    const token = req.headers.authorization;
+    if (!token) return res.status(401).send({ error: 'Missing token' });
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.user = decoded;
+    next();
+  } catch (error) {
+    console.error(error);
+    res.status(500).send({ error: 'Internal Server Error' });
+  }
+};
+
+// Rate Limiting Middleware
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100,
+});
+
+// IP Blocking Middleware
+const blockIP = async (req, res, next) => {
+  const ip = req.ip;
+  const blockTime = await getBlockedIPTime(ip);
+  if (blockTime > Date.now()) {
+    return res.status(403).send({ error: 'IP blocked' });
+  }
+  next();
+};
+
+// Get blocked IP time
+const getBlockedIPTime = async (ip) => {
+  try {
+    const ipBlock = await getIPBlock(ip);
+    return ipBlock.expiresAt;
+  } catch (error) {
+    console.error(error);
+    return 0;
+  }
+};
+
+// Get IP block
+const getIPBlock = async (ip) => {
+  try {
+    const ipBlock = await db.getIPBlock(ip);
+    return ipBlock;
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+};
+
+// Add IP block
+const addIPBlock = async (ip) => {
+  try {
+    await db.addIPBlock(ip, MAX_ATTEMPTS, BLOCKED_IP_TTL);
+  } catch (error) {
+    console.error(error);
+  }
+};
+
+// Login endpoint
+export async function login(req, res) {
+  try {
+    const { username, password } = req.body;
+    if (!username || !password) return res.status(400).send({ error: 'Missing username or password' });
+    const user = await db.getUser(username);
+    if (!user || user.password !== password) return res.status(401).send({ error: 'Invalid username or password' });
+    const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '1h' });
+    res.send({ token });
+  } catch (error) {
+    console.error(error);
+    res.status(500).send({ error: 'Internal Server Error' });
+  }
+}
+
+// Register endpoint
+export async function register(req, res) {
+  try {
+    const { username, password } = req.body;
+    if (!username || !password) return res.status(400).send({ error: 'Missing username or password' });
+    const user = await db.getUser(username);
+    if (user) return res.status(400).send({ error: 'Username already taken' });
+    await db.addUser(username, password);
+    const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '1h' });
+    res.send({ token });
+  } catch (error) {
+    console.error(error);
+    res.status(500).send({ error: 'Internal Server Error' });
+  }
+}
+
+// Password recovery endpoint
+export async function recover(req, res) {
+  try {
+    const { username, email } = req.body;
+    if (!username || !email) return res.status(400).send({ error: 'Missing username or email' });
+    const user = await db.getUser(username);
+    if (!user || user.email !== email) return res.status(400).send({ error: 'Invalid username or email' });
+    const resetToken = uuid.v4();
+    await db.updateUser(user.id, { resetToken });
+    res.send({ resetToken });
+  } catch (error) {
+    console.error(error);
+    res.status(500).send({ error: 'Internal Server Error' });
+  }
+}
+
+// Session management
+export async function createSession(req, res) {
+  try {
+    const token = req.headers.authorization;
+    if (!token) return res.status(401).send({ error: 'Missing token' });
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const user = await db.getUser(decoded.userId);
+    if (!user) return res.status(401).send({ error: 'Invalid token' });
+    const session = await db.createSession(user.id);
+    res.send({ session });
+  } catch (error) {
+    console.error(error);
+    res.status(500).send({ error: 'Internal Server Error' });
+  }
+}
+
+// WebSocket reconnection
+export async function reconnectWebSocket(ws, attempt) {
+  try {
+    const reconnectDelay = Math.pow(2, attempt) * 1000;
+    await new Promise((resolve) => setTimeout(resolve, reconnectDelay));
+    ws.connect();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Shutdown handler
+export async function shutdown() {
+  try {
+    // Cleanup
+    await db.cleanup();
+    // Close WebSocket connections
+    ws.clients.forEach((client) => client.close());
+  } catch (error) {
+    console.error(error);
+  }
+}
+""",
+  "db/db.js": """
+import { Sequelize } from 'sequelize';
+
+// Database constants
+const DB_HOST = 'your_host_here';
+const DB_USER = 'your_user_here';
+const DB_PASSWORD = 'your_password_here';
+const DB_NAME = 'your_database_here';
+
+// Initialize database
+const sequelize = new Sequelize(DB_NAME, DB_USER, DB_PASSWORD, {
+  host: DB_HOST,
+  dialect: 'mysql',
+});
+
+// Define models
+class User extends sequelize.Model {}
+class Session extends sequelize.Model {}
+
+// Initialize models
+User.init({
+  id: {
+    type: Sequelize.INTEGER,
+    primaryKey: true,
+    autoIncrement: true,
+  },
+  username: {
+    type: Sequelize.STRING,
+    unique: true,
+  },
+  password: {
+    type: Sequelize.STRING,
+  },
+  email: {
+    type: Sequelize.STRING,
+  },
+}, {
+  sequelize,
+  tableName: 'users',
+});
+
+Session.init({
+  id: {
+    type: Sequelize.INTEGER,
+    primaryKey: true,
+    autoIncrement: true,
+  },
+  userId: {
+    type: Sequelize.INTEGER,
+    references: {
+      model: User,
+      key: 'id',
+    },
+  },
+}, {
+  sequelize,
+  tableName: 'sessions',
+});
+
+// Sync models
+sequelize.sync();
+
+// Export database instance
+export default sequelize;
+""",
+  "utils/ws.js": """
+import WebSocket from 'ws';
+
+// Initialize WebSocket
+const ws = new WebSocket.Server({
+  port: 8080,
+});
+
+// Export WebSocket instance
+export default ws;
+""",
+  "auth_server/server.js": """
+import express from 'express';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import jwt from 'jsonwebtoken';
+import { sequelize } from './db/db.js';
+import { authenticate, limiter, blockIP } from './auth_server.js';
+import { createSession, reconnectWebSocket } from './auth_server.js';
+
+// Initialize Express app
+const app = express();
+app.use(helmet());
+app.use(limiter);
+app.use(blockIP);
+app.use(express.json());
+
+// Set up routes
+app.post('/login', authenticate, async (req, res) => {
+  await login(req, res);
+});
+app.post('/register', async (req, res) => {
+  await register(req, res);
+});
+app.post('/recover', async (req, res) => {
+  await recover(req, res);
+});
+app.post('/session', async (req, res) => {
+  await createSession(req, res);
+});
+
+// Set up WebSocket reconnection
+ws.on('connection', (ws) => {
+  reconnectWebSocket(ws, 0);
+});
+
+// Set up shutdown handler
+process.on('SIGTERM', async () => {
+  await shutdown();
+  process.exit(0);
+});
+
+// Start server
+app.listen(3000, () => {
+  console.log('Server started on port 3000');
+});
+""",
+}
+```

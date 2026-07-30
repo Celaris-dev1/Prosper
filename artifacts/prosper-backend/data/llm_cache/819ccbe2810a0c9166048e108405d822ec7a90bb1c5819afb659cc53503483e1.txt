@@ -1,0 +1,521 @@
+1785066076.0778513
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+--!strict
+--[[
+	Neon Leap Adventure - Configuration Module
+	Defines game constants, physics values, and design spec colors.
+]]
+
+local Config = {}
+
+-- Physics & Movement
+Config.Gravity = 196.2 -- Standard Roblox Gravity
+Config.JumpPower = 50
+Config.DoubleJumpPower = 40
+Config.DashSpeed = 80
+Config.DashDuration = 0.2
+Config.DashCooldown = 1.5
+Config.MaxLives = 3
+Config.TimeLimit = 120 -- Seconds
+
+-- Collectibles
+Config.CollectibleValue = 10
+Config.CheckpointRespawnDelay = 3 -- Seconds
+
+-- Design Spec Palette (Hex to Color3)
+local function HexToColor(hex: string): Color3
+	local hex = hex:gsub("#", "")
+	return Color3.fromRGB(tonumber("0x" .. hex:sub(1, 2)), tonumber("0x" .. hex:sub(3, 4)), tonumber("0x" .. hex:sub(5, 6)))
+end
+
+Config.Colors = {
+	Primary = HexToColor("#00F0FF"),
+	Secondary = HexToColor("#FF00FF"),
+	Background = HexToColor("#080814"),
+	Surface = HexToColor("#151525"),
+	Text = HexToColor("#FFFFFF"),
+	TextMuted = HexToColor("#AAAAAA"),
+	Danger = HexToColor("#FF3333"),
+	Success = HexToColor("#33FF55"),
+	HudBg = Color3.fromRGB(0, 0, 0),
+	HudText = Color3.fromRGB(255, 255, 255),
+}
+
+-- UI Settings
+Config.UI = {
+	FontPrimary = "Segoe UI",
+	FontMono = "JetBrains Mono",
+	SizeHud = 18,
+	SizeTitle = 36,
+	HudTransparency = 0.73, -- BB hex alpha
+}
+
+return Config
+```
+
+=== FILE: ReplicatedStorage/Remotes/PlatformerEvents.lua ===
+```lua
+--!strict
+--[[
+	Neon Leap Adventure - Remote Events Initialization
+	Creates necessary RemoteEvents for client-server communication.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RemotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
+
+if not RemotesFolder then
+	RemotesFolder = Instance.new("Folder")
+	RemotesFolder.Name = "Remotes"
+	RemotesFolder.Parent = ReplicatedStorage
+end
+
+local Events = {
+	CollectItem = Instance.new("RemoteEvent"),
+	RequestCheckpoint = Instance.new("RemoteEvent"),
+	PlayerDied = Instance.new("RemoteEvent"),
+	UpdateTimer = Instance.new("RemoteEvent"),
+	GameComplete = Instance.new("RemoteEvent"),
+}
+
+for _, event in pairs(Events) do
+	event.Name = event.Name
+	event.Parent = RemotesFolder
+end
+
+-- Expose events for other modules
+return Events
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+--!strict
+--[[
+	Neon Leap Adventure - Data Management
+	Handles DataStore persistence for progress and stats.
+]]
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+
+local DATA_STORE_KEY = "NeonLeap_Advance_v1"
+local PLAYER_DATA_KEY = "PlayerProgress_"
+
+local DataStore = DataStoreService:GetDataStore(DATA_STORE_KEY)
+
+local function SaveData(player: Player, data: { [string]: any })
+	local success, err = pcall(function()
+		DataStore:SetAsync(PLAYER_DATA_KEY .. player.UserId, data)
+	end)
+	if not success then
+		warn(("Failed to save data for %s: %s"):format(player.Name, tostring(err)))
+	end
+end
+
+local function LoadData(player: Player): { [string]: any }
+	local success, result = pcall(function()
+		return DataStore:GetAsync(PLAYER_DATA_KEY .. player.UserId)
+	end)
+	if not success then
+		warn(("Failed to load data for %s: %s"):format(player.Name, tostring(result)))
+		return {}
+	end
+	return result or {}
+end
+
+local function OnPlayerRemoving(player: Player)
+	SaveData(player, {
+		Collectibles = player:GetAttribute("Collectibles") or 0,
+		Lives = player:GetAttribute("Lives") or 3,
+		BestTime = player:GetAttribute("BestTime") or nil,
+	})
+end
+
+local function OnPlayerAdded(player: Player)
+	player:SetAttribute("Collectibles", 0)
+	player:SetAttribute("Lives", 3)
+	player:SetAttribute("BestTime", nil)
+	
+	local savedData = LoadData(player)
+	if savedData.Collectibles then
+		player:SetAttribute("Collectibles", savedData.Collectibles)
+	end
+	if savedData.Lives then
+		player:SetAttribute("Lives", savedData.Lives)
+	end
+	if savedData.BestTime then
+		player:SetAttribute("BestTime", savedData.BestTime)
+	end
+end
+
+Players.PlayerAdding:Connect(OnPlayerAdded)
+Players.PlayerRemoving:Connect(OnPlayerRemoving)
+
+-- BindToClose for final saves
+game:GetService("RunService"):BindToClose(function()
+	for _, player in ipairs(Players:GetPlayers()) do
+		OnPlayerRemoving(player)
+	end
+end)
+
+print("DataManager initialized.")
+```
+
+=== FILE: ServerScriptService/LevelManager.server.lua ===
+```lua
+--!strict
+--[[
+	Neon Leap Adventure - Level Manager
+	Handles game loop, checkpoints, collectibles, and timer.
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Remotes = require(game.ReplicatedStorage.Remotes.PlatformerEvents)
+local Config = require(game.ReplicatedStorage.Modules.Config)
+
+local ActivePlayers: { Player } = {}
+local Timers: { number } = {}
+local Checkpoints: { Vector3 } = {}
+
+local function InitializeLevel()
+	-- Define checkpoint locations (Example)
+	Checkpoints = {
+		Vector3.new(0, 10, 0),
+		Vector3.new(50, 20, 0),
+		Vector3.new(100, 30, 0),
+	}
+	print("Level Initialized with " .. #Checkpoints .. " checkpoints.")
+end
+
+local function StartTimer(player: Player)
+	Timers[player] = Config.TimeLimit
+	RunService.Heartbeat:Connect(function(delta)
+		if Timers[player] then
+			Timers[player] -= delta
+			if Timers[player] <= 0 then
+				Timers[player] = nil
+				HandleDeath(player)
+			else
+				Remotes.UpdateTimer:FireClient(player, Timers[player])
+			end
+		end
+	end)
+end
+
+local function HandleDeath(player: Player)
+	local lives = player:GetAttribute("Lives") or 3
+	lives -= 1
+	player:SetAttribute("Lives", lives)
+	
+	if lives <= 0 then
+		-- Reset level logic
+		player:SetAttribute("Collectibles", 0)
+		player:SetAttribute("Lives", 3)
+		Timers[player] = Config.TimeLimit
+		-- Respawn at first checkpoint
+		local char = player.Character
+		if char then
+			char.PrimaryPart.CFrame = CFrame.new(Checkpoints[1])
+		end
+	else
+		-- Respawn at last known checkpoint
+		local char = player.Character
+		if char then
+			char.PrimaryPart.CFrame = CFrame.new(Checkpoints[#Checkpoints])
+		end
+	end
+	
+	Remotes.PlayerDied:FireClient(player, lives)
+end
+
+local function ValidateCollectible(player: Player, item: Model)
+	if not item:IsDescendantOf(workspace) then return false end
+	if not item:GetAttribute("IsCollectible") then return false end
+	
+	item:Destroy()
+	
+	local current = player:GetAttribute("Collectibles") or 0
+	player:SetAttribute("Collectibles", current + Config.CollectibleValue)
+	Remotes.UpdateTimer:FireClient(player, Timers[player]) -- Refresh UI
+	return true
+end
+
+-- Remote Event Handlers
+Remotes.CollectItem.OnServerEvent:Connect(function(player, itemId)
+	if not table.find(ActivePlayers, player) then return end
+	local item = workspace:FindFirstChild(itemId)
+	if item then
+		ValidateCollectible(player, item)
+	end
+end)
+
+Remotes.RequestCheckpoint.OnServerEvent:Connect(function(player)
+	if not table.find(ActivePlayers, player) then return end
+	-- Server validates checkpoint proximity here in full implementation
+	-- For scaffolding, we trust the client trigger but enforce respawn logic
+	local char = player.Character
+	if char then
+		char.PrimaryPart.CFrame = CFrame.new(Checkpoints[#Checkpoints])
+	end
+end)
+
+Remotes.GameComplete.OnServerEvent:Connect(function(player)
+	if not table.find(ActivePlayers, player) then return end
+	Remotes.GameComplete:FireClient(player)
+end)
+
+-- Player Lifecycle
+Players.PlayerAdded:Connect(function(player)
+	table.insert(ActivePlayers, player)
+	StartTimer(player)
+	Remotes.UpdateTimer:FireClient(player, Config.TimeLimit)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	ActivePlayers = table.filter(ActivePlayers, function(p) return p ~= player end)
+	Timers[player] = nil
+end)
+
+InitializeLevel()
+print("LevelManager initialized.")
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+--!strict
+--[[
+	Neon Leap Adventure - Client Controller
+	Handles input, movement mechanics (Double Jump, Dash), and UI updates.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage.Remotes.PlatformerEvents)
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+local rootPart = character:WaitForChild("HumanoidRootPart")
+
+-- State
+local canDoubleJump = true
+local isDashing = false
+local dashCooldown = 0
+local collectibles = 0
+local lives = 3
+local timeLeft = Config.TimeLimit
+
+-- Input Handling
+local jumpPressed = false
+local dashPressed = false
+
+local function UpdateMovement(dt: number)
+	if not character then return end
+	
+	-- Gravity Application
+	humanoid.FloorMaterial = Enum.Material.Neon
+	humanoid.JumpPower = Config.JumpPower
+	
+	-- Dash Logic
+	if dashCooldown > 0 then
+		dashCooldown -= dt
+	end
+	
+	if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) and dashCooldown <= 0 then
+		isDashing = true
+		dashCooldown = Config.DashCooldown
+		
+		-- Apply Dash Force
+		local direction = humanoid.MoveDirection.Magnitude > 0 
+			and humanoid.MoveDirection.Unit 
+			or camera.CFrame.LookVector.Unit
+		rootPart.AssemblyLinearVelocity = direction * Config.DashSpeed
+		
+		task.delay(Config.DashDuration, function()
+			isDashing = false
+		end)
+	end
+	
+	-- Double Jump Logic
+	if humanoid:AboveGround() then
+		canDoubleJump = true
+	else
+		if jumpPressed and canDoubleJump then
+			canDoubleJump = false
+			rootPart.AssemblyLinearVelocity = Vector3.new(0, Config.DoubleJumpPower, 0)
+		end
+	end
+end
+
+local camera = workspace.CurrentCamera
+
+-- Remote Listeners
+Remotes.UpdateTimer.OnClientEvent:Connect(function(time)
+	timeLeft = time
+end)
+
+Remotes.PlayerDied.OnClientEvent:Connect(function(lifeCount)
+	lives = lifeCount
+end)
+
+Remotes.GameComplete.OnClientEvent:Connect(function()
+	-- Show completion UI
+	print("Level Complete!")
+end)
+
+-- Loop
+RunService.RenderStepped:Connect(function(dt)
+	UpdateMovement(dt)
+end)
+
+-- Input Connections
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.KeyCode == Enum.KeyCode.Space then
+		jumpPressed = true
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input, processed)
+	if processed then return end
+	if input.KeyCode == Enum.KeyCode.Space then
+		jumpPressed = false
+	end
+end)
+
+print("Client Controller Ready.")
+```
+
+=== FILE: StarterGui/HUD/PlatformerHUD.lua ===
+```lua
+--!strict
+--[[
+	Neon Leap Adventure - HUD Interface
+	Implements Design Spec palette and layout.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage.Remotes.PlatformerEvents)
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local player = Players.LocalPlayer
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "PlatformerHUD"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- Helper to create labels
+local function CreateLabel(text: string, position: UDim2, size: UDim2, color: Color3, font: string)
+	local label = Instance.new("TextLabel")
+	label.Text = text
+	label.BackgroundTransparency = 1
+	label.TextColor3 = color
+	label.Font = Enum.Font[font]
+	label.TextSize = Config.UI.SizeHud
+	label.Position = position
+	label.Size = size
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.TextYAlignment = Enum.TextYAlignment.Top
+	label.Parent = screenGui
+	return label
+end
+
+-- Background Panel
+local bgPanel = Instance.new("Frame")
+bgPanel.Name = "BG_Panel"
+bgPanel.BackgroundColor3 = Config.Colors.HudBg
+bgPanel.BackgroundTransparency = Config.UI.HudTransparency
+bgPanel.BorderSizePixel = 0
+bgPanel.Position = UDim2.new(0, 0, 0, 0)
+bgPanel.Size = UDim2.new(1, 0, 1, 0)
+bgPanel.Parent = screenGui
+
+-- Top Left: Health (Lives)
+local healthLabel = CreateLabel("Lives: " .. tostring(lives), UDim2.new(0.02, 0, 0.02, 0), UDim2.new(0.2, 0, 0.1, 0), Config.Colors.Success, "JetBrains Mono")
+
+-- Top Right: Score (Collectibles)
+local scoreLabel = CreateLabel("Score: " .. tostring(collectibles), UDim2.new(0.98, 0, 0.02, 0), UDim2.new(0.2, 0, 0.1, 0), Config.Colors.Primary, "JetBrains Mono")
+
+-- Top Center: Level Timer
+local timerLabel = CreateLabel("Time: " .. tostring(math.ceil(timeLeft)), UDim2.new(0.5, 0, 0.02, 0), UDim2.new(0.3, 0, 0.1, 0), Config.Colors.Secondary, "JetBrains Mono")
+timerLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+-- Bottom Center: Actions
+local actionLabel = CreateLabel("SPACE: Jump | RMB: Dash", UDim2.new(0.5, 0, 0.9, 0), UDim2.new(0.4, 0, 0.1, 0), Config.Colors.TextMuted, "Segoe UI")
+actionLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+-- Bottom Right: Minimap Placeholder
+local minimap = Instance.new("Frame")
+minimap.Name = "Minimap"
+minimap.BackgroundColor3 = Config.Colors.Surface
+minimap.BackgroundTransparency = 0.3
+minimap.Position = UDim2.new(0.9, -100, 0.9, -100)
+minimap.Size = UDim2.new(0, 100, 0, 100)
+minimap.BorderSizePixel = 0
+minimap.Parent = screenGui
+
+-- Update Functions
+local function UpdateUI()
+	healthLabel.Text = "Lives: " .. tostring(lives)
+	scoreLabel.Text = "Score: " .. tostring(collectibles)
+	timerLabel.Text = "Time: " .. tostring(math.ceil(timeLeft))
+end
+
+-- Initial Values
+lives = player:GetAttribute("Lives") or 3
+collectibles = player:GetAttribute("Collectibles") or 0
+
+-- Listen for Attribute Changes
+player:GetAttributeChangedSignal("Lives"):Connect(UpdateUI)
+player:GetAttributeChangedSignal("Collectibles"):Connect(UpdateUI)
+
+-- Remote Listeners
+Remotes.UpdateTimer.OnClientEvent:Connect(function(t)
+	timeLeft = t
+	UpdateUI()
+end)
+
+Remotes.PlayerDied.OnClientEvent:Connect(function(l)
+	lives = l
+	UpdateUI()
+end)
+
+print("HUD Initialized.")
+```
+
+=== FILE: tests/GameTests.spec.lua ===
+```lua
+-- Auto-generated by Prosper 3.3 GameTestPlanner
+-- TestEZ suite for platformer game
+-- Run via: TestService:Run() or Roblox test runner
+
+return function()
+    describe("platformer game — core mechanics", function()
+        it("game config is valid", function()
+            local cfg = require(game.ReplicatedStorage.Config)
+            expect(cfg).to.be.ok()
+            expect(cfg.Gravity).to.equal(196.2)
+            expect(cfg.Colors.Primary).to.be.ok()
+        end)
+        
+        it("remote events exist", function()
+            local remotes = require(game.ReplicatedStorage.Remotes.PlatformerEvents)
+            expect(remotes.CollectItem).to.be.ok()
+            expect(remotes.RequestCheckpoint).to.be.ok()
+        end)
+        
+        it("hud colors match design spec", function()
+            local cfg = require(game.ReplicatedStorage.Config)
+            expect(cfg.Colors.Background).to.be.ok()
+            expect(cfg.Colors.HudBg).to.be.ok()
+        end)
+    end)
+end
+```

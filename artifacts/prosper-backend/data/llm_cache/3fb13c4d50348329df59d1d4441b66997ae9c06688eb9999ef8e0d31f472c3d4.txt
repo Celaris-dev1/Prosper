@@ -1,0 +1,947 @@
+1785249817.3426921
+=== FILE: ServerScriptService/CombatManager.server.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local CombatEvents = Remotes:WaitForChild("RPGEvents"):WaitForChild("Combat")
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+
+type DamageType = string
+type ShipEntity = Model
+
+local DamageTriad = {
+	["Kinetic"] = { Weak = "Energy", Strong = "Armor" },
+	["Energy"] = { Weak = "Armor", Strong = "Kinetic" },
+	["Armor"] = { Weak = "Kinetic", Strong = "Energy" }
+}
+
+local function getDamageMultiplier(attackerType: DamageType, defenderType: DamageType): number
+	local relation = DamageTriad[attackerType]
+	if relation == nil then return 1.0 end
+	
+	if relation.Strong == defenderType then return 1.5 end
+	if relation.Weak == defenderType then return 0.5 end
+	return 1.0
+end
+
+local function calculateDamage(source: Player, target: Player, damage: number, type: DamageType): number
+	local multiplier = getDamageMultiplier(type, target.Character:GetAttribute("ShipType")::string or "Kinetic")
+	return damage * multiplier
+end
+
+local function handleHit(event: any, player: Player)
+	local targetId = event.TargetId
+	local damage = event.Damage
+	local type = event.Type
+	
+	local target = Players:GetPlayerByUserId(targetId)
+	if not target or not target.Character then return end
+	
+	local health = target.Character:FindFirstChild("Humanoid")
+	if not health then return end
+	
+	local finalDamage = calculateDamage(player, target, damage, type)
+	
+	health:TakeDamage(finalDamage)
+	
+	CombatEvents.Hit:FireClient(target, finalDamage, type)
+	
+	if health.Health <= 0 then
+		handleDeath(player, target)
+	end
+end
+
+local function handleDeath(killer: Player?, victim: Player)
+	victim.Character:Destroy()
+	
+	if killer then
+		-- Reward XP/Kill logic could go here
+	end
+	
+	-- Respawn logic
+	task.spawn(function()
+		task.wait(5)
+		if Players:GetPlayerByUserId(victim.UserId) then
+			Players:SetPlayerSpawned(victim)
+		end
+	end)
+end
+
+CombatEvents.OnServerEvent:Connect(handleHit)
+
+print("CombatManager initialized.")
+```
+
+=== FILE: ServerScriptService/QuestManager.server.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local QuestEvents = Remotes:WaitForChild("RPGEvents"):WaitForChild("Quest")
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+
+type QuestState = {
+	Id: string,
+	Status: string, -- 'active', 'completed'
+	Progress: number,
+	Objectives: {[string]: number}
+}
+
+local ActiveQuests: {[number]: QuestState} = {}
+
+local function validateObjective(completedCount: number, requiredCount: number): boolean
+	return completedCount >= requiredCount
+end
+
+local function updateQuestProgress(player: Player, questId: string, objectiveKey: string, amount: number)
+	local state = ActiveQuests[player.UserId]
+	if not state or state.Id ~= questId then return end
+	
+	state.Progress += amount
+	if state.Progress >= 100 then
+		state.Status = "completed"
+		QuestEvents.QuestComplete:FireClient(player, questId)
+	else
+		QuestEvents.QuestUpdate:FireClient(player, questId, state.Progress)
+	end
+end
+
+local function acceptQuest(player: Player, questId: string)
+	ActiveQuests[player.UserId] = {
+		Id = questId,
+		Status = "active",
+		Progress = 0,
+		Objectives = {}
+	}
+	QuestEvents.QuestAccepted:FireClient(player, questId)
+end
+
+local function claimReward(player: Player, questId: string)
+	local state = ActiveQuests[player.UserId]
+	if not state or state.Status ~= "completed" then return end
+	
+	-- Grant rewards via DataManager
+	-- Simplified for scaffold
+	print(string.format("%s claimed reward for %s", player.Name, questId))
+	
+	ActiveQuests[player.UserId] = nil
+end
+
+QuestEvents.OnServerEvent:Connect(function(player, action, data)
+	if action == "Accept" then
+		acceptQuest(player, data.questId)
+	elseif action == "Update" then
+		updateQuestProgress(player, data.questId, data.objective, data.amount)
+	elseif action == "Claim" then
+		claimReward(player, data.questId)
+	end
+end)
+
+print("QuestManager initialized.")
+```
+
+=== FILE: ServerScriptService/NPCManager.server.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local NavigationService = game:GetService("NavigationService")
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local NPCEvents = Remotes:WaitForChild("RPGEvents"):WaitForChild("NPC")
+
+type NPCData = {
+	Name: string,
+	Dialogue: {string},
+	Location: Vector3
+}
+
+local NPCs: {[string]: NPCData} = {
+	["StationMaster"] = {
+		Name = "Station Master",
+		Dialogue = {"Welcome to Celaris.", "The trade routes are open."},
+		Location = Vector3.new(0, 10, 0)
+	}
+}
+
+local function triggerDialogue(player: Player, npcName: string)
+	local npc = NPCs[npcName]
+	if npc then
+		NPCEvents.DialogueStart:FireClient(player, npc.Dialogue)
+	end
+end
+
+local function findPath(start: Vector3, goal: Vector3): boolean
+	if not NavigationService then return false end
+	local navMesh = NavigationService:FindNavigationMeshInstance()
+	if not navMesh then return false end
+	-- Pathfinding logic would go here
+	return true
+end
+
+NPCEvents.OnServerEvent:Connect(function(player, action, data)
+	if action == "Interact" then
+		triggerDialogue(player, data.npcName)
+	elseif action == "Pathfind" then
+		findPath(data.start, data.goal)
+	end
+end)
+
+print("NPCManager initialized.")
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local DataStore = DataStoreService:GetDataStore("CelarisSaveData_v1")
+local ReceiptStore = DataStoreService:GetDataStore("CelarisReceipts_v1")
+
+local function saveData(player: Player)
+	local userId = player.UserId
+	local success, err = pcall(function()
+		DataStore:SetAsync(userId, {
+			Level = 1,
+			XP = 0,
+			Inventory = {},
+			Quests = {}
+		})
+	end)
+	if not success then warn("Save failed: " .. tostring(err)) end
+end
+
+local function loadData(player: Player)
+	local userId = player.UserId
+	local success, data = pcall(function()
+		return DataStore:GetAsync(userId)
+	end)
+	if success and data then
+		-- Apply data to player
+		print("Loaded data for " .. player.Name)
+	else
+		-- Initialize new player
+		saveData(player)
+	end
+end
+
+local function processReceipt(receiptInfo: any): Enum.ProductPurchaseDecision
+	local productId = receiptInfo.PurchaseId
+	local purchasedUserId = receiptInfo.PurchasedUserId
+	
+	-- Validate purchase
+	-- Grant premium currency or items
+	-- Save immediately
+	saveData(Players:GetPlayerByUserId(purchasedUserId))
+	
+	return Enum.ProductPurchaseDecision.PurchaseGranted
+end
+
+MarketplaceService.ProcessReceipt = processReceipt
+
+Players.PlayerAdded:Connect(function(player)
+	loadData(player)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	saveData(player)
+end)
+
+game:BindToClose(function()
+	for _, player in ipairs(Players:GetPlayers()) do
+		saveData(player)
+	end
+end)
+
+print("DataManager initialized.")
+```
+
+=== FILE: ServerScriptService/InventoryManager.server.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local InvEvents = Remotes:WaitForChild("RPGEvents"):WaitForChild("Inventory")
+local ItemCatalog = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("ItemCatalog"))
+
+local MAX_INVENTORY_SIZE = 20
+
+local function addItem(player: Player, itemId: string, quantity: number)
+	local inventory = player:GetAttribute("Inventory") or {}
+	
+	if #inventory + quantity > MAX_INVENTORY_SIZE then
+		InvEvents.Error:FireClient(player, "Inventory Full")
+		return false
+	end
+	
+	inventory[itemId] = (inventory[itemId] or 0) + quantity
+	player:SetAttribute("Inventory", inventory)
+	
+	InvEvents.ItemAdded:FireClient(player, itemId, quantity)
+	return true
+end
+
+local function removeItem(player: Player, itemId: string, quantity: number)
+	local inventory = player:GetAttribute("Inventory") or {}
+	
+	if not inventory[itemId] or inventory[itemId] < quantity then
+		InvEvents.Error:FireClient(player, "Insufficient Items")
+		return false
+	end
+	
+	inventory[itemId] -= quantity
+	if inventory[itemId] <= 0 then
+		inventory[itemId] = nil
+	end
+	player:SetAttribute("Inventory", inventory)
+	
+	InvEvents.ItemRemoved:FireClient(player, itemId, quantity)
+	return true
+end
+
+local function equipModule(player: Player, slot: number, itemId: string)
+	local itemDef = ItemCatalog.Items[itemId]
+	if not itemDef or itemDef.Type ~= "Module" then return end
+	
+	-- Logic to equip module to ship stats
+	InvEvents.ModuleEquipped:FireClient(player, slot, itemId)
+end
+
+InvEvents.OnServerEvent:Connect(function(player, action, data)
+	if action == "Pickup" then
+		addItem(player, data.itemId, data.quantity)
+	elseif action == "Drop" then
+		removeItem(player, data.itemId, data.quantity)
+	elseif action == "Equip" then
+		equipModule(player, data.slot, data.itemId)
+	end
+end)
+
+print("InventoryManager initialized.")
+```
+
+=== FILE: ServerScriptService/ShipClassManager.server.lua ===
+```lua
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+
+type ShipClass = {
+	Name: string,
+	Type: string,
+	BaseStats: {[string]: number},
+	UnlockCondition: string
+}
+
+local ShipClasses: {[string]: ShipClass} = {
+	["Scout"] = {
+		Name = "Scout",
+		Type = "Kinetic",
+		BaseStats = {Speed = 100, Shield = 50, Armor = 20},
+		UnlockCondition = "Level 1"
+	},
+	["Frigate"] = {
+		Name = "Frigate",
+		Type = "Energy",
+		BaseStats = {Speed = 80, Shield = 100, Armor = 50},
+		UnlockCondition = "Level 5"
+	},
+	["Cruiser"] = {
+		Name = "Cruiser",
+		Type = "Armor",
+		BaseStats = {Speed = 60, Shield = 200, Armor = 150},
+		UnlockCondition = "Level 10"
+	}
+	-- Add remaining 3 classes per summary
+}
+
+local function getShipStats(classId: string): {[string]: number}
+	local ship = ShipClasses[classId]
+	if not ship then return {} end
+	return ship.BaseStats
+end
+
+local function unlockShip(player: Player, classId: string)
+	-- Check level requirement
+	-- Update player attributes
+	print(player.Name .. " unlocked " .. ShipClasses[classId].Name)
+end
+
+return {
+	ShipClasses = ShipClasses,
+	GetStats = getShipStats,
+	Unlock = unlockShip
+}
+```
+
+=== FILE: ServerScriptService/PartyManager.server.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local MPEvents = Remotes:WaitForChild("MPEvents"):WaitForChild("Party")
+
+type PartyMember = {
+	UserId: number,
+	Name: string,
+	HealthPercent: number
+}
+
+local Parties: {[number]: {LeaderId: number, Members: {PartyMember}}} = {}
+
+local function createParty(leader: Player)
+	Parties[leader.UserId] = {
+		LeaderId = leader.UserId,
+		Members = {{UserId = leader.UserId, Name = leader.Name, HealthPercent = 100}}
+	}
+	MPEvents.PartyCreated:FireClient(leader, leader.UserId)
+end
+
+local function joinParty(inviter: Player, invitee: Player)
+	local party = Parties[inviter.UserId]
+	if not party then return end
+	
+	table.insert(party.Members, {
+		UserId = invitee.UserId,
+		Name = invitee.Name,
+		HealthPercent = 100
+	})
+	
+	MPEvents.MemberJoined:FireClient(invitee, inviter.UserId)
+	MPEvents.MemberListUpdated:FireAllClients(party)
+end
+
+local function leaveParty(player: Player)
+	local party = Parties[player.UserId]
+	if not party then return end
+	
+	-- Remove member
+	for i, member in ipairs(party.Members) do
+		if member.UserId == player.UserId then
+			table.remove(party.Members, i)
+			break
+		end
+	end
+	
+	if #party.Members == 0 then
+		Parties[player.UserId] = nil
+	else
+		MPEvents.MemberLeft:FireAllClients(player.UserId)
+	end
+end
+
+MPEvents.OnServerEvent:Connect(function(player, action, data)
+	if action == "Create" then
+		createParty(player)
+	elseif action == "Invite" then
+		local invitee = Players:GetPlayerByUserId(data.TargetId)
+		if invitee then joinParty(player, invitee) end
+	elseif action == "Leave" then
+		leaveParty(player)
+	end
+end)
+
+print("PartyManager initialized.")
+```
+
+=== FILE: ServerScriptService/TradeManager.server.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local MPEvents = Remotes:WaitForChild("MPEvents"):WaitForChild("Trade")
+
+type TradeOffer = {
+	Player1: Player,
+	Player2: Player,
+	Items1: {[string]: number},
+	Items2: {[string]: number},
+	Accepted: boolean
+}
+
+local ActiveTrades: {[number]: TradeOffer} = {}
+
+local function initiateTrade(trader: Player, target: Player)
+	ActiveTrades[trader.UserId] = {
+		Player1 = trader,
+		Player2 = target,
+		Items1 = {},
+		Items2 = {},
+		Accepted = false
+	}
+	MPEvents.TradeInitiated:FireClient(trader, target.UserId)
+end
+
+local function addTradeItem(trader: Player, itemId: string, qty: number)
+	local trade = ActiveTrades[trader.UserId]
+	if not trade then return end
+	
+	trade.Items1[itemId] = (trade.Items1[itemId] or 0) + qty
+	MPEvents.TradeUpdate:FireClient(trader, trade.Items1, trade.Items2)
+end
+
+local function finalizeTrade(trader: Player)
+	local trade = ActiveTrades[trader.UserId]
+	if not trade or not trade.Accepted then return end
+	
+	-- Swap items logic here
+	-- Clear trade
+	ActiveTrades[trader.UserId] = nil
+	ActiveTrades[trade.Player2.UserId] = nil
+	
+	MPEvents.TradeClosed:FireClient(trader)
+	MPEvents.TradeClosed:FireClient(trade.Player2)
+end
+
+MPEvents.OnServerEvent:Connect(function(player, action, data)
+	if action == "Initiate" then
+		local target = Players:GetPlayerByUserId(data.TargetId)
+		if target then initiateTrade(player, target) end
+	elseif action == "AddItem" then
+		addTradeItem(player, data.ItemId, data.Quantity)
+	elseif action == "Accept" then
+		finalizeTrade(player)
+	end
+end)
+
+print("TradeManager initialized.")
+```
+
+=== FILE: ReplicatedStorage/Remotes/RPGEvents.lua ===
+```lua
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local RPGEvents = Instance.new("Folder")
+RPGEvents.Name = "RPGEvents"
+
+local CombatFolder = Instance.new("Folder")
+CombatFolder.Name = "Combat"
+local CombatEvent = Instance.new("RemoteEvent")
+CombatEvent.Name = "OnServerEvent"
+CombatEvent.Parent = CombatFolder
+
+local QuestFolder = Instance.new("Folder")
+QuestFolder.Name = "Quest"
+local QuestEvent = Instance.new("RemoteEvent")
+QuestEvent.Name = "OnServerEvent"
+QuestEvent.Parent = QuestFolder
+
+local NPCFolder = Instance.new("Folder")
+NPCFolder.Name = "NPC"
+local NPCEvent = Instance.new("RemoteEvent")
+NPCEvent.Name = "OnServerEvent"
+NPCEvent.Parent = NPCFolder
+
+local InvFolder = Instance.new("Folder")
+InvFolder.Name = "Inventory"
+local InvEvent = Instance.new("RemoteEvent")
+InvEvent.Name = "OnServerEvent"
+InvEvent.Parent = InvFolder
+
+RPGEvents:AddChild(CombatFolder)
+RPGEvents:AddChild(QuestFolder)
+RPGEvents:AddChild(NPCFolder)
+RPGEvents:AddChild(InvFolder)
+
+RPGEvents.Parent = ReplicatedStorage
+
+print("RPGEvents created.")
+```
+
+=== FILE: ReplicatedStorage/Remotes/MPEvents.lua ===
+```lua
+--!strict
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local MPEvents = Instance.new("Folder")
+MPEvents.Name = "MPEvents"
+
+local PartyFolder = Instance.new("Folder")
+PartyFolder.Name = "Party"
+local PartyEvent = Instance.new("RemoteEvent")
+PartyEvent.Name = "OnServerEvent"
+PartyEvent.Parent = PartyFolder
+
+local TradeFolder = Instance.new("Folder")
+TradeFolder.Name = "Trade"
+local TradeEvent = Instance.new("RemoteEvent")
+TradeEvent.Name = "OnServerEvent"
+TradeEvent.Parent = TradeFolder
+
+MPEvents:AddChild(PartyFolder)
+MPEvents:AddChild(TradeFolder)
+
+MPEvents.Parent = ReplicatedStorage
+
+print("MPEvents created.")
+```
+
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+--!strict
+local Config = {
+	DamageTriad = {
+		Kinetic = { Weak = "Energy", Strong = "Armor" },
+		Energy = { Weak = "Armor", Strong = "Kinetic" },
+		Armor = { Weak = "Kinetic", Strong = "Energy" }
+	},
+	XPTable = {
+		{ Level = 1, XP = 0 },
+		{ Level = 2, XP = 100 },
+		{ Level = 3, XP = 250 },
+		{ Level = 4, XP = 500 },
+		{ Level = 5, XP = 1000 }
+	},
+	Palette = {
+		Primary = Color3.fromHex("#3498db"),
+		Secondary = Color3.fromHex("#2ecc71"),
+		Background = Color3.fromHex("#1a1d23"),
+		Surface = Color3.fromHex("#2c3e50"),
+		Text = Color3.fromHex("#ecf0f1"),
+		TextMuted = Color3.fromHex("#95a5a6"),
+		Danger = Color3.fromHex("#e74c3c"),
+		Success = Color3.fromHex("#2ecc71"),
+		HUD_BG = Color3.fromHex("#1a1d2399"),
+		HUD_Text = Color3.fromHex("#ecf0f1")
+	}
+}
+
+return Config
+```
+
+=== FILE: ReplicatedStorage/Modules/ItemCatalog.lua ===
+```lua
+--!strict
+local ItemCatalog = {
+	Items = {
+		["Plasma_Cannon"] = {
+			Id = "Plasma_Cannon",
+			Name = "Plasma Cannon",
+			Type = "Weapon",
+			Damage = 50,
+			Cost = 1000
+		},
+		["Shield_Protocol"] = {
+			Id = "Shield_Protocol",
+			Name = "Shield Protocol",
+			Type = "Module",
+			Effect = "ShieldBoost",
+			Value = 20,
+			Cost = 500
+		},
+		["Medkit"] = {
+			Id = "Medkit",
+			Name = "Emergency Medkit",
+			Type = "Consumable",
+			Effect = "Heal",
+			Value = 50,
+			Cost = 100
+		}
+	}
+}
+
+return ItemCatalog
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local CombatEvents = Remotes:WaitForChild("RPGEvents"):WaitForChild("Combat")
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local function shoot(target: Vector3)
+	CombatEvents.Fire:FireServer({
+		TargetId = target,
+		Damage = 10,
+		Type = "Kinetic"
+	})
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.KeyCode == Enum.KeyCode.MouseButton1 then
+		shoot(camera.CFrame.Position)
+	end
+end)
+
+print("LocalMain client loaded.")
+```
+
+=== FILE: StarterGui/HUD/StatsDisplay.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local Gui = player:WaitForChild("PlayerGui")
+local StatsScreen = Instance.new("ScreenGui")
+StatsScreen.Name = "StatsDisplay"
+StatsScreen.ResetOnSpawn = false
+StatsScreen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+StatsScreen.Parent = Gui
+
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+local P = Config.Palette
+
+local function createBar(parent: Frame, name: string, color: Color3, x, y, w, h)
+	local frame = Instance.new("Frame")
+	frame.Name = name
+	frame.Size = UDim2.new(0, w, 0, h)
+	frame.Position = UDim2.new(0, x, 0, y)
+	frame.BackgroundColor3 = P.Surface
+	frame.BorderSizePixel = 0
+	
+	local bar = Instance.new("Frame")
+	bar.Name = "Fill"
+	bar.Size = UDim2.new(1, 0, 1, 0)
+	bar.BackgroundColor3 = color
+	bar.Parent = frame
+	
+	frame.Parent = parent
+	return frame, bar
+end
+
+local container = Instance.new("Frame")
+container.Name = "Container"
+container.Size = UDim2.new(0, 300, 0, 100)
+container.Position = UDim2.new(0, 10, 0, 10)
+container.BackgroundTransparency = 1
+container.Parent = StatsScreen
+
+local hpFrame, hpBar = createBar(container, "HP", P.Success, 0, 0, 280, 20)
+local shieldFrame, shieldBar = createBar(container, "Shield", P.Primary, 0, 25, 280, 20)
+local energyFrame, energyBar = createBar(container, "Energy", P.Secondary, 0, 50, 280, 20)
+
+hpFrame.Visible = true
+shieldFrame.Visible = true
+energyFrame.Visible = true
+
+function updateBars(hpVal, maxHp, shieldVal, maxShield, energyVal, maxEnergy)
+	hpBar.Size = UDim2.new(math.clamp(hpVal/maxHp, 0, 1), 0, 1, 0)
+	shieldBar.Size = UDim2.new(math.clamp(shieldVal/maxShield, 0, 1), 0, 1, 0)
+	energyBar.Size = UDim2.new(math.clamp(energyVal/maxEnergy, 0, 1), 0, 1, 0)
+end
+
+print("StatsDisplay initialized.")
+```
+
+=== FILE: StarterGui/InventoryGui/InventoryUI.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ContextActionService = game:GetService("ContextActionService")
+
+local player = Players.LocalPlayer
+local Gui = player:WaitForChild("PlayerGui")
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+local P = Config.Palette
+
+local InventoryScreen = Instance.new("ScreenGui")
+InventoryScreen.Name = "InventoryUI"
+InventoryScreen.ResetOnSpawn = false
+InventoryScreen.Parent = Gui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 600, 0, 400)
+MainFrame.Position = UDim2.new(0.5, -300, 0.5, -200)
+MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+MainFrame.BackgroundColor3 = P.Surface
+MainFrame.BorderSizePixel = 0
+MainFrame.Parent = InventoryScreen
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Name = "Title"
+TitleLabel.Size = UDim2.new(1, 0, 0, 40)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "Inventory Management"
+TitleLabel.TextColor3 = P.Text
+TitleLabel.Font = Enum.Font.Arial
+TitleLabel.TextSize = 16
+TitleLabel.Parent = MainFrame
+
+local Grid = Instance.new("ScrollingFrame")
+Grid.Name = "Grid"
+Grid.Size = UDim2.new(1, -20, 1, -60)
+Grid.Position = UDim2.new(0, 10, 0, 50)
+Grid.BackgroundColor3 = P.Background
+Grid.BorderSizePixel = 0
+Grid.CanvasSize = UDim2.new(0, 0, 0, 0)
+Grid.ScrollBarThickness = 8
+Grid.Parent = MainFrame
+
+print("InventoryUI initialized.")
+```
+
+=== FILE: StarterGui/QuestGui/QuestUI.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local Gui = player:WaitForChild("PlayerGui")
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+local P = Config.Palette
+
+local QuestScreen = Instance.new("ScreenGui")
+QuestScreen.Name = "QuestUI"
+QuestScreen.ResetOnSpawn = false
+QuestScreen.Parent = Gui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 400, 0, 300)
+MainFrame.Position = UDim2.new(0.5, -200, 0.5, -150)
+MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+MainFrame.BackgroundColor3 = P.HUD_BG
+MainFrame.BorderSizePixel = 0
+MainFrame.Parent = QuestScreen
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Name = "Title"
+TitleLabel.Size = UDim2.new(1, 0, 0, 40)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "Current Objective"
+TitleLabel.TextColor3 = P.Text
+TitleLabel.Font = Enum.Font.Arial
+TitleLabel.TextSize = 16
+TitleLabel.Parent = MainFrame
+
+local ProgressBar = Instance.new("Frame")
+ProgressBar.Name = "Progress"
+ProgressBar.Size = UDim2.new(1, -20, 0, 20)
+ProgressBar.Position = UDim2.new(0, 10, 0, 50)
+ProgressBar.BackgroundColor3 = P.Primary
+ProgressBar.BorderSizePixel = 0
+ProgressBar.Parent = MainFrame
+
+print("QuestUI initialized.")
+```
+
+=== FILE: StarterGui/PartyGui/PartyUI.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local Gui = player:WaitForChild("PlayerGui")
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+local P = Config.Palette
+
+local PartyScreen = Instance.new("ScreenGui")
+PartyScreen.Name = "PartyUI"
+PartyScreen.ResetOnSpawn = false
+PartyScreen.Parent = Gui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 200, 0, 300)
+MainFrame.Position = UDim2.new(0, 10, 0, 10)
+MainFrame.BackgroundColor3 = P.HUD_BG
+MainFrame.BorderSizePixel = 0
+MainFrame.Parent = PartyScreen
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Name = "Title"
+TitleLabel.Size = UDim2.new(1, 0, 0, 30)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "Party Members"
+TitleLabel.TextColor3 = P.Text
+TitleLabel.Font = Enum.Font.Arial
+TitleLabel.TextSize = 16
+TitleLabel.Parent = MainFrame
+
+local MemberList = Instance.new("ScrollingFrame")
+MemberList.Name = "MemberList"
+MemberList.Size = UDim2.new(1, -10, 1, -40)
+MemberList.Position = UDim2.new(0, 5, 0, 35)
+MemberList.BackgroundColor3 = P.Surface
+MemberList.BorderSizePixel = 0
+MemberList.Parent = MainFrame
+
+print("PartyUI initialized.")
+```
+
+=== FILE: StarterGui/TradeGui/TradeUI.lua ===
+```lua
+--!strict
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local Gui = player:WaitForChild("PlayerGui")
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+local P = Config.Palette
+
+local TradeScreen = Instance.new("ScreenGui")
+TradeScreen.Name = "TradeUI"
+TradeScreen.ResetOnSpawn = false
+TradeScreen.Parent = Gui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 500, 0, 350)
+MainFrame.Position = UDim2.new(0.5, -250, 0.5, -175)
+MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+MainFrame.BackgroundColor3 = P.Surface
+MainFrame.BorderSizePixel = 0
+MainFrame.Parent = TradeScreen
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Name = "Title"
+TitleLabel.Size = UDim2.new(1, 0, 0, 40)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "Trade Window"
+TitleLabel.TextColor3 = P.Text
+TitleLabel.Font = Enum.Font.Arial
+TitleLabel.TextSize = 16
+TitleLabel.Parent = MainFrame
+
+local OfferBox = Instance.new("Frame")
+OfferBox.Name = "OfferBox"
+OfferBox.Size = UDim2.new(0.4, -10, 1, -50)
+OfferBox.Position = UDim2.new(0, 10, 0, 50)
+OfferBox.BackgroundColor3 = P.Background
+OfferBox.BorderSizePixel = 0
+OfferBox.Parent = MainFrame
+
+local AcceptButton = Instance.new("TextButton")
+AcceptButton.Name = "Accept"
+AcceptButton.Size = UDim2.new(0, 100, 0, 30)
+AcceptButton.Position = UDim2.new(0.5, -50, 1, -40)
+AcceptButton.BackgroundColor3 = P.Success
+AcceptButton.Text = "Accept"
+AcceptButton.TextColor3 = P.Text
+AcceptButton.Parent = MainFrame
+
+print("TradeUI initialized.")
+```

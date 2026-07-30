@@ -1,0 +1,96 @@
+1783861082.1257644
+```gd
+class_name Player
+
+extends KinematicBody2D
+
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+@onready var sprite: Sprite = $Sprite
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+@onready var crouch_collision_shape: CollisionShape2D = $CrouchCollisionShape2D
+@onready var run_particles: Particles2D = $RunParticles
+@onready var jump_particles: Particles2D = $JumpParticles
+@onready var crouch_particles: Particles2D = $CrouchParticles
+
+var velocity: Vector2 = Vector2.ZERO
+var speed: float = 200.0
+var jump_force: float = 400.0
+var gravity: float = 800.0
+var is_on_ground: bool = false
+var is_crouching: bool = false
+var is_running: bool = false
+
+func _physics_process(delta: float) -> void:
+    velocity.y += gravity * delta
+
+    if Input.is_action_pressed("ui_right"):
+        velocity.x = speed
+        is_running = true
+    elif Input.is_action_pressed("ui_left"):
+        velocity.x = -speed
+        is_running = true
+    else:
+        velocity.x = 0
+        is_running = false
+
+    if Input.is_action_just_pressed("ui_accept") and is_on_ground:
+        velocity.y = -jump_force
+        jump_particles.emitting = true
+        is_on_ground = false
+
+    if Input.is_action_just_pressed("ui_down") and not is_crouching:
+        is_crouching = true
+        crouch_particles.emitting = true
+        collision_shape.disabled = true
+        crouch_collision_shape.disabled = false
+
+    if Input.is_action_just_released("ui_down") and is_crouching:
+        is_crouching = false
+        crouch_particles.emitting = false
+        collision_shape.disabled = false
+        crouch_collision_shape.disabled = true
+
+    velocity = move_and_slide(velocity, Vector2.UP)
+
+    if is_on_ground:
+        jump_particles.emitting = false
+
+    if is_crouching:
+        sprite.frame = 1
+    else:
+        sprite.frame = 0
+
+    if is_running:
+        animation_player.play("run")
+    else:
+        animation_player.play("idle")
+
+    if is_crouching:
+        animation_player.play("crouch")
+    else:
+        animation_player.play("idle")
+
+    if is_on_ground:
+        run_particles.emitting = false
+    else:
+        run_particles.emitting = is_running
+
+    if is_on_ground:
+        crouch_particles.emitting = false
+
+func _on_Area2D_body_entered(body: Node) -> void:
+    if body.is_in_group("platforms"):
+        is_on_ground = true
+        jump_particles.emitting = false
+        crouch_particles.emitting = false
+        run_particles.emitting = is_running
+```
+```gd
+// AnimationPlayer script
+class_name AnimationPlayer
+
+extends AnimationPlayer
+
+func _ready() -> void:
+    play("idle")
+```

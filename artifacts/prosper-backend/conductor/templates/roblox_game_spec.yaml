@@ -1,0 +1,95 @@
+# Prosper 3.2 — Roblox Game Conductor Spec Template
+# ====================================================
+# Feed this to: POST /conductor/run  (body: spec_yaml field)
+# The conductor will decompose this into a DAG of build units
+# and run each in sequence/parallel using the game builder.
+#
+# Usage:
+#   Copy and edit this file, then:
+#   curl -X POST /conductor/run -d @my_game_spec.yaml
+
+id: my-roblox-game
+title: "My Roblox Game"
+one_liner: "A tycoon game where players build a pizza restaurant and earn Robux"
+
+platform: roblox+lua
+genre: tycoon            # shooter | tycoon | obby | rpg | survival | tower_defense | racing | puzzle | idle | horror
+multiplayer: true
+target_players: 10       # max concurrent players per server
+
+description: |
+  A pizza restaurant tycoon. Players own a plot and buy droppers that
+  produce pizza ingredients. A conveyor carries them to a collector
+  that awards cash. Players spend cash on upgrades and new machines.
+  Includes a game pass for double earnings and developer products for
+  instant cash bundles.
+
+mechanics:
+  - currency_system         # cash earning and spending
+  - dropper_conveyor_loop   # core tycoon mechanic
+  - plot_ownership          # each player owns a tycoon pad
+  - upgrade_shop            # spend cash on upgrades
+  - datastore_persistence   # save progress between sessions
+  - leaderboard             # richest players
+
+monetization:
+  type: game_pass_and_developer_products
+  game_passes:
+    - name: "Double Earnings"
+      description: "Permanently earn 2x cash from all collectors"
+      price_robux: 299
+    - name: "VIP Server Access"
+      description: "Access to private tycoon server"
+      price_robux: 199
+  developer_products:
+    - name: "1,000 Cash"
+      description: "Instantly add 1,000 cash to your balance"
+      price_robux: 49
+    - name: "10,000 Cash"
+      description: "Instantly add 10,000 cash to your balance"
+      price_robux: 399
+
+constraints:
+  - "All player data must save on PlayerRemoving AND game:BindToClose"
+  - "Use task.wait() not wait(), task.spawn() not spawn()"
+  - "RemoteEvents defined in ReplicatedStorage/Remotes/"
+  - "Server logic only in .server.lua scripts"
+  - "Client logic only in .client.lua scripts"
+  - "Shared modules in ReplicatedStorage/Modules/ as ModuleScripts"
+  - "MarketplaceService handles all monetization on the server"
+  - "DataStore keys prefixed with player UserId"
+
+stack:
+  language: luau
+  platform: roblox_studio
+  rojo: true              # generate default.project.json for Rojo sync
+  testez: true            # include TestEZ unit tests
+
+# Conductor will decompose the above into these build units:
+# (shown for reference — the LLM fills in actual units)
+#
+# Unit 1: game-contracts
+#   - RemoteEvent schema
+#   - DataStore schema
+#   - Config module
+#   - Security model (anti-exploit checks)
+#
+# Unit 2: core-tycoon-loop
+#   - TycoonManager.server.lua
+#   - CurrencyManager.server.lua
+#   - Dropper and collector placement
+#
+# Unit 3: data-persistence
+#   - DataManager.server.lua (save/load all player data)
+#
+# Unit 4: monetization
+#   - MarketplaceService game pass checks
+#   - Developer product purchase handlers
+#
+# Unit 5: ui-hud
+#   - CashDisplay.client.lua
+#   - ShopGui (upgrade purchases)
+#   - LeaderboardGui
+#
+# Unit 6: qa-tests
+#   - TestEZ test suites for currency and data logic

@@ -1,0 +1,363 @@
+1785066760.371519
+=== FILE: index.html ===
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Galactic Blaster</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #05070F;
+            font-family: 'Orbitron', 'Rajdhani', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+    </style>
+</head>
+<body>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.70.0/dist/phaser.min.js"></script>
+    <script src="src/main.js"></script>
+</body>
+</html>
+```
+
+=== FILE: package.json ===
+```json
+{
+    "name": "galactic-blaster",
+    "version": "1.0.0",
+    "scripts": {
+        "start": "vite",
+        "build": "vite build",
+        "serve": "vite serve"
+    },
+    "dependencies": {
+        "phaser": "^3.70.0",
+        "vite": "^5.0.0"
+    },
+    "devDependencies": {
+        "@vitejs/plugin-vue": "^5.0.0",
+        "vite-plugin-eslint": "^2.0.0"
+    }
+}
+```
+
+=== FILE: src/main.js ===
+```javascript
+import Phaser from 'phaser';
+import Preload from './scenes/Preload';
+import Menu from './scenes/Menu';
+import Game from './scenes/Game';
+import GameOver from './scenes/GameOver';
+import UI from './scenes/UI';
+import Player from './entities/Player';
+import Enemy from './entities/Enemy';
+import Constants from './utils/Constants';
+
+const config = {
+    type: Phaser.AUTO,
+    parent: 'game',
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [Preload, Menu, Game, GameOver, UI],
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 0 },
+            debug: false
+        }
+    },
+    input: {
+        keyboard: true,
+        mouse: true,
+        touch: true
+    },
+    audio: {
+        disableWebAudio: false
+    },
+    loader: {
+        maxSize: 1048576
+    }
+};
+
+const game = new Phaser.Game(config);
+
+export default game;
+```
+
+=== FILE: src/scenes/Preload.js ===
+```javascript
+import Phaser from 'phaser';
+
+class Preload extends Phaser.Scene {
+    constructor() {
+        super('Preload');
+    }
+
+    preload() {
+        this.load.image('background', 'assets/background.png');
+        this.load.image('player', 'assets/player.png');
+        this.load.image('enemy', 'assets/enemy.png');
+        this.load.image('power-up', 'assets/power-up.png');
+        this.load.audio('laser', 'assets/laser.mp3');
+        this.load.audio('explosion', 'assets/explosion.mp3');
+    }
+
+    create() {
+        this.scene.start('Menu');
+    }
+}
+
+export default Preload;
+```
+
+=== FILE: src/scenes/Menu.js ===
+```javascript
+import Phaser from 'phaser';
+
+class Menu extends Phaser.Scene {
+    constructor() {
+        super('Menu');
+    }
+
+    create() {
+        const background = this.add.image(400, 300, 'background');
+        const startButton = this.add.text(400, 500, 'Start', {
+            font: '48px Orbitron',
+            fill: '#00FFFF'
+        });
+        startButton.setOrigin(0.5, 0.5);
+        startButton.setInteractive();
+        startButton.on('pointerdown', () => {
+            this.scene.start('Game');
+        });
+    }
+}
+
+export default Menu;
+```
+
+=== FILE: src/scenes/Game.js ===
+```javascript
+import Phaser from 'phaser';
+import Player from '../entities/Player';
+import Enemy from '../entities/Enemy';
+import Constants from '../utils/Constants';
+
+class Game extends Phaser.Scene {
+    constructor() {
+        super('Game');
+    }
+
+    create() {
+        this.player = new Player(this);
+        this.enemies = this.physics.add.group();
+        this.powerUps = this.physics.add.group();
+        this.score = 0;
+        this.lives = 3;
+        this.wave = 1;
+        this.ui = new UI(this);
+        this.ui.create();
+        this.physics.add.collider(this.player, this.enemies);
+        this.physics.add.collider(this.player, this.powerUps);
+        this.physics.add.collider(this.enemies, this.powerUps);
+        this.time.addEvent({
+            delay: 1000,
+            callback: () => {
+                this.wave++;
+                this.enemies.children.each((enemy) => {
+                    enemy.destroy();
+                });
+                this.enemies = this.physics.add.group();
+                for (let i = 0; i < this.wave * 5; i++) {
+                    const enemy = new Enemy(this, 800, 600);
+                    this.enemies.add(enemy);
+                }
+            },
+            loop: true
+        });
+    }
+
+    update(time, delta) {
+        this.player.update();
+        this.enemies.children.each((enemy) => {
+            enemy.update();
+        });
+        this.powerUps.children.each((powerUp) => {
+            powerUp.update();
+        });
+        this.ui.update();
+    }
+}
+
+export default Game;
+```
+
+=== FILE: src/scenes/UI.js ===
+```javascript
+import Phaser from 'phaser';
+
+class UI extends Phaser.Scene {
+    constructor(scene) {
+        super('UI');
+        this.scene = scene;
+    }
+
+    create() {
+        const livesDisplay = this.scene.add.text(50, 50, 'Lives: 3', {
+            font: '20px Orbitron',
+            fill: '#00FFFF'
+        });
+        const score = this.scene.add.text(700, 50, 'Score: 0', {
+            font: '20px Orbitron',
+            fill: '#00FFFF'
+        });
+        const waveNumber = this.scene.add.text(400, 50, 'Wave: 1', {
+            font: '20px Orbitron',
+            fill: '#00FFFF'
+        });
+        this.livesDisplay = livesDisplay;
+        this.score = score;
+        this.waveNumber = waveNumber;
+    }
+
+    update() {
+        this.livesDisplay.setText(`Lives: ${this.scene.lives}`);
+        this.score.setText(`Score: ${this.scene.score}`);
+        this.waveNumber.setText(`Wave: ${this.scene.wave}`);
+    }
+}
+
+export default UI;
+```
+
+=== FILE: src/scenes/GameOver.js ===
+```javascript
+import Phaser from 'phaser';
+
+class GameOver extends Phaser.Scene {
+    constructor() {
+        super('GameOver');
+    }
+
+    create() {
+        const gameOverText = this.add.text(400, 300, 'Game Over', {
+            font: '48px Orbitron',
+            fill: '#00FFFF'
+        });
+        const restartButton = this.add.text(400, 500, 'Restart', {
+            font: '48px Orbitron',
+            fill: '#00FFFF'
+        });
+        restartButton.setOrigin(0.5, 0.5);
+        restartButton.setInteractive();
+        restartButton.on('pointerdown', () => {
+            this.scene.start('Menu');
+        });
+    }
+}
+
+export default GameOver;
+```
+
+=== FILE: src/entities/Player.js ===
+```javascript
+import Phaser from 'phaser';
+
+class Player extends Phaser.Physics.Arcade.Sprite {
+    constructor(scene) {
+        super(scene, 400, 300, 'player');
+        scene.physics.add.existing(this);
+        this.setCollideWorldBounds(true);
+        this.speed = 200;
+        this.laserSpeed = 500;
+        this.lives = 3;
+        this.score = 0;
+        this.wave = 1;
+    }
+
+    update() {
+        this.setVelocityX(0);
+        this.setVelocityY(0);
+        if (Phaser.Input.Keyboard.isDown(Phaser.Input.Keyboard.LEFT)) {
+            this.setVelocityX(-this.speed);
+        } else if (Phaser.Input.Keyboard.isDown(Phaser.Input.Keyboard.RIGHT)) {
+            this.setVelocityX(this.speed);
+        }
+        if (Phaser.Input.Keyboard.isDown(Phaser.Input.Keyboard.UP)) {
+            this.setVelocityY(-this.speed);
+        } else if (Phaser.Input.Keyboard.isDown(Phaser.Input.Keyboard.DOWN)) {
+            this.setVelocityY(this.speed);
+        }
+        if (this.body.touching.down) {
+            this.setVelocityY(0);
+        }
+        if (Phaser.Input.Keyboard.isDown(Phaser.Input.Keyboard.SPACE)) {
+            this.shootLaser();
+        }
+    }
+
+    shootLaser() {
+        const laser = this.scene.physics.add.sprite(this.x, this.y, 'laser');
+        laser.setVelocityY(-this.laserSpeed);
+        laser.setCollideWorldBounds(true);
+        this.scene.physics.add.collider(laser, this.scene.enemies, (laser, enemy) => {
+            enemy.destroy();
+            laser.destroy();
+            this.score++;
+        });
+    }
+}
+
+export default Player;
+```
+
+=== FILE: src/entities/Enemy.js ===
+```javascript
+import Phaser from 'phaser';
+
+class Enemy extends Phaser.Physics.Arcade.Sprite {
+    constructor(scene, x, y) {
+        super(scene, x, y, 'enemy');
+        scene.physics.add.existing(this);
+        this.setCollideWorldBounds(true);
+        this.speed = 100;
+        this.health = 1;
+    }
+
+    update() {
+        this.setVelocityX(this.speed);
+        if (this.body.x > 800) {
+            this.setVelocityX(-this.speed);
+        } else if (this.body.x < 0) {
+            this.setVelocityX(this.speed);
+        }
+        if (this.body.touching.down) {
+            this.setVelocityY(0);
+        }
+        if (this.body.touching.up) {
+            this.setVelocityY(0);
+        }
+    }
+}
+
+export default Enemy;
+```
+
+=== FILE: src/utils/Constants.js ===
+```javascript
+export const GAME_WIDTH = 800;
+export const GAME_HEIGHT = 600;
+export const PLAYER_SPEED = 200;
+export const LASER_SPEED = 500;
+export const ENEMY_SPEED = 100;
+export const ENEMY_HEALTH = 1;
+export const PLAYER_LIVES = 3;
+export const PLAYER_SCORE = 0;
+export const WAVE_NUMBER = 1;
+```

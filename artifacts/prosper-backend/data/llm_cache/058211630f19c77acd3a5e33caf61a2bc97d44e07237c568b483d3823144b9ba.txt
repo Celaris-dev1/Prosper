@@ -1,0 +1,71 @@
+1783862492.5177224
+```python
+# player_health_damage_system.py
+class Player:
+    def __init__(self, health=100):
+        self.health = health
+
+    def take_damage(self, damage):
+        self.health -= damage
+        if self.health < 0:
+            self.health = 0
+
+    def is_alive(self):
+        return self.health > 0
+
+
+def calculate_damage(player, damage):
+    player.take_damage(damage)
+    return player.health
+```
+
+```python
+# test_player_health_damage_system.py
+import pytest
+from unittest.mock import Mock
+from player_health_damage_system import Player, calculate_damage
+
+@pytest.fixture
+def player():
+    return Player()
+
+@pytest.mark.parametrize("damage, expected_health", [
+    (0, 100),
+    (50, 50),
+    (100, 0),
+])
+def test_calculate_damage(player, damage, expected_health):
+    actual_health = calculate_damage(player, damage)
+    assert actual_health == expected_health
+
+def test_calculate_damage_negative_damage(player):
+    actual_health = calculate_damage(player, -50)
+    assert actual_health == 100
+
+def test_calculate_damage_zero_health(player):
+    player.take_damage(100)
+    actual_health = calculate_damage(player, 50)
+    assert actual_health == 0
+
+def test_player_is_alive(player):
+    player.take_damage(100)
+    assert not player.is_alive()
+
+def test_player_is_alive_full_health(player):
+    assert player.is_alive()
+
+def test_player_is_alive_some_health(player):
+    player.take_damage(50)
+    assert player.is_alive()
+```
+
+```python
+# conftest.py
+import pytest
+from unittest.mock import patch
+from player_health_damage_system import Player
+
+@pytest.fixture
+def mock_player():
+    return Mock(spec=Player)
+```

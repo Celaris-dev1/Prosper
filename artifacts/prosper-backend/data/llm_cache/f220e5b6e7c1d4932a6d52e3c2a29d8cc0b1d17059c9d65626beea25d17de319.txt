@@ -1,0 +1,810 @@
+1785067484.4758067
+=== FILE: project.godot ===
+```text
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Epic Quest Multiplayer"
+run/main_scene="res://scenes/World.tscn"
+config/features=PackedStringArray("4.2", "Forward Plus")
+config/icon="res://icon.svg"
+
+[autoload]
+
+GameManager="*res://autoload/GameManager.gd"
+SaveManager="*res://autoload/SaveManager.gd"
+Network="*res://autoload/Network.gd"
+NetworkManager="*res://autoload/NetworkManager.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[input]
+
+move_up={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":87,"key_label":0,"unicode":119,"echo":false,"script":null)
+]
+}
+move_down={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":83,"key_label":0,"unicode":115,"echo":false,"script":null)
+]
+}
+move_left={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":65,"key_label":0,"unicode":97,"echo":false,"script":null)
+]
+}
+move_right={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":68,"key_label":0,"unicode":100,"echo":false,"script":null)
+]
+}
+attack={
+"deadzone": 0.5,
+"events": [Object(InputEventMouseButton,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"button_mask":1,"position":Vector2(0, 0),"global_position":Vector2(0, 0),"factor":1.0,"button_index":1,"canceled":false,"pressed":true,"double_click":false,"script":null)
+]
+}
+interact={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":69,"key_label":0,"unicode":101,"echo":false,"script":null)
+]
+}
+inventory={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":73,"key_label":0,"unicode":105,"echo":false,"script":null)
+]
+}
+
+[layer_names]
+
+2d_physics/layer_1="world"
+2d_physics/layer_2="player"
+2d_physics/layer_3="npc"
+2d_physics/layer_4="enemy"
+2d_physics/layer_5="projectile"
+
+[network]
+
+connection/pool_size=10
+```
+
+=== FILE: autoload/GameManager.gd ===
+```gdscript
+extends Node
+
+signal quest_started(quest_id: String)
+signal quest_completed(quest_id: String)
+signal quest_failed(quest_id: String)
+signal player_level_up(new_level: int)
+signal player_stats_changed(stats: Dictionary)
+
+var current_party: Array[Node] = []
+var active_quest: Dictionary = {}
+var player_stats: Dictionary = {
+	"level": 1,
+	"xp": 0,
+	"max_xp": 100,
+	"hp": 100,
+	"max_hp": 100,
+	"mp": 50,
+	"max_mp": 50,
+	"strength": 10,
+	"intelligence": 10,
+	"dexterity": 10
+}
+
+func _ready() -> void:
+	load_game_state()
+
+func join_party(player_node: Node) -> void:
+	if not current_party.has(player_node):
+		current_party.append(player_node)
+		print("Player joined party.")
+		player_node.connect("player_died", _on_player_died)
+
+func leave_party(player_node: Node) -> void:
+	if current_party.has(player_node):
+		current_party.erase(player_node)
+		print("Player left party.")
+
+func start_quest(quest_id: String, title: String, objective: String) -> void:
+	active_quest = {
+		"id": quest_id,
+		"title": title,
+		"objective": objective,
+		"completed": false
+	}
+	quest_started.emit(quest_id)
+	save_game_state()
+
+func complete_quest(quest_id: String) -> void:
+	if active_quest.get("id") == quest_id:
+		active_quest["completed"] = true
+		quest_completed.emit(quest_id)
+		give_rewards()
+		save_game_state()
+
+func give_rewards() -> void:
+	var reward_xp = 50
+	var reward_gold = 100
+	add_xp(reward_xp)
+	player_stats["gold"] = player_stats.get("gold", 0) + reward_gold
+	player_stats_changed.emit(player_stats)
+
+func add_xp(amount: int) -> void:
+	player_stats["xp"] += amount
+	while player_stats["xp"] >= player_stats["max_xp"]:
+		player_stats["xp"] -= player_stats["max_xp"]
+		player_stats["level"] += 1
+		player_stats["max_xp"] = int(player_stats["max_xp"] * 1.5)
+		player_stats["max_hp"] += 10
+		player_stats["max_mp"] += 5
+		player_level_up.emit(player_stats["level"])
+
+func take_damage(amount: int) -> void:
+	player_stats["hp"] = max(0, player_stats["hp"] - amount)
+	player_stats_changed.emit(player_stats)
+	if player_stats["hp"] <= 0:
+		despawn_player()
+
+func despawn_player() -> void:
+	for p in current_party:
+		p.queue_free()
+	current_party.clear()
+
+func save_game_state() -> void:
+	GetTree().get_node_or_null("SaveManager").save_game(player_stats, active_quest)
+
+func load_game_state() -> void:
+	var data = GetTree().get_node_or_null("SaveManager").load_game()
+	if data:
+		player_stats = data.get("stats", player_stats)
+		active_quest = data.get("quest", {})
+		player_stats_changed.emit(player_stats)
+```
+
+=== FILE: autoload/SaveManager.gd ===
+```gdscript
+extends Node
+
+const SAVE_PATH = "user://game_save.json"
+
+func save_game(stats: Dictionary, quest: Dictionary) -> void:
+	var save_data = {
+		"stats": stats,
+		"quest": quest,
+		"timestamp": Time.get_unix_time_from_system()
+	}
+	var json_string = JSON.stringify(save_data)
+	var file = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file:
+		file.store_string(json_string)
+		file.close()
+	else:
+		push_error("Failed to save game.")
+
+func load_game() -> Dictionary:
+	if not DirAccess.dir_exists_absolute("user"):
+		return {}
+		
+	var file = FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file:
+		var json_string = file.get_as_text()
+		file.close()
+		var json = JSON.new()
+		var error = json.parse(json_string)
+		if error == OK:
+			return json.data as Dictionary
+	return {}
+```
+
+=== FILE: autoload/Network.gd ===
+```gdscript
+extends Node
+
+signal connected_to_server
+signal disconnected_from_server
+signal server_joined(server_ip: String)
+signal client_joined(client_id: int)
+signal client_left(client_id: int)
+
+var multiplayer: MultiplayerPeer = null
+var is_host: bool = false
+var server_ip: String = ""
+
+func _ready() -> void:
+	multiplayer.multiplayer_peer = ENetMultiplayerPeer.new()
+	multiplayer.multiplayer_peer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.multiplayer_peer.connection_failed.connect(_on_connection_failed)
+	multiplayer.multiplayer_peer.server_disconnected.connect(_on_server_disconnected)
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+
+func connect_to_server(ip: String, port: int = 7777) -> void:
+	server_ip = ip
+	var peer = ENetMultiplayerPeer.new()
+	var error = peer.create_client(ip, port)
+	if error != OK:
+		push_error("Failed to create client peer.")
+		return
+	multiplayer.multiplayer_peer = peer
+
+func create_server(port: int = 7777) -> void:
+	is_host = true
+	var peer = ENetMultiplayerPeer.new()
+	var error = peer.create_server(port)
+	if error != OK:
+		push_error("Failed to create server peer.")
+		return
+	multiplayer.multiplayer_peer = peer
+
+func disconnect_from_network() -> void:
+	if multiplayer.multiplayer_peer:
+		multiplayer.multiplayer_peer.close()
+		multiplayer.multiplayer_peer = null
+	disconnected_from_server.emit()
+
+func _on_connected_to_server() -> void:
+	connected_to_server.emit()
+	is_host = false
+
+func _on_connection_failed() -> void:
+	push_error("Connection failed.")
+
+func _on_server_disconnected() -> void:
+	disconnected_from_server.emit()
+
+func _on_peer_connected(id: int) -> void:
+	client_joined.emit(id)
+
+func _on_peer_disconnected(id: int) -> void:
+	client_left.emit(id)
+```
+
+=== FILE: autoload/NetworkManager.gd ===
+```gdscript
+extends Node
+
+signal session_started
+signal session_ended
+
+var host_address: String = "127.0.0.1"
+var port: int = 7777
+
+func start_session(host: bool) -> void:
+	if host:
+		Network.create_server(port)
+		session_started.emit()
+	else:
+		Network.connect_to_server(host_address, port)
+		session_started.emit()
+
+func end_session() -> void:
+	Network.disconnect_from_network()
+	session_ended.emit()
+
+@rpc("any_peer", "call_remote")
+func request_join_session() -> void:
+	if Network.is_host:
+		pass # Logic to allow join
+```
+
+=== FILE: scenes/World.tscn ===
+```text
+[gd_scene load_steps=4 format=3 uid="uid://world123"]
+
+[ext_resource type="Script" path="res://scenes/World.gd" id="1_world"]
+[ext_resource type="Texture2D" path="res://assets/tileset.png" id="2_tileset"]
+
+[node name="World" type="Node2D"]
+script = ExtResource("1_world")
+
+[node name="TileMap" type="TileMap" parent="."]
+position = Vector2(0, 0)
+tile_set = ExtResource("2_tileset")
+layers = ["ground", "collision", "decoration"]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="TileMap"]
+shape = SubResource("TileSetShape2D")
+
+[node name="NPCSpawner" type="Area2D" parent="."]
+position = Vector2(640, 360)
+
+[node name="EnemySpawner" type="Area2D" parent="."]
+position = Vector2(640, 360)
+
+[node name="Camera2D" type="Camera2D" parent="."]
+zoom = Vector2(2, 2)
+follow_offset = Vector2(0, 0)
+```
+
+=== FILE: scenes/World.gd ===
+```gdscript
+extends Node2D
+
+@export var npc_scene: PackedScene
+@export var enemy_scene: PackedScene
+@export var player_scene: PackedScene
+
+func _ready() -> void:
+	spawn_entities()
+
+func spawn_entities() -> void:
+	var npcs = [Vector2(200, 200), Vector2(400, 400)]
+	for pos in npcs:
+		var npc = npc_scene.instantiate()
+		npc.position = pos
+		add_child(npc)
+	
+	var enemies = [Vector2(800, 200), Vector2(1000, 400)]
+	for pos in enemies:
+		var enemy = enemy_scene.instantiate()
+		enemy.position = pos
+		add_child(enemy)
+
+func transition_to_zone(zone_name: String) -> void:
+	match zone_name:
+		"combat":
+			get_tree().change_scene_to_file("res://scenes/Combat/CombatScene.tscn")
+		"town":
+			get_tree().change_scene_to_file("res://scenes/World.tscn")
+```
+
+=== FILE: scenes/Player.tscn ===
+```text
+[gd_scene load_steps=4 format=3 uid="uid://player123"]
+
+[ext_resource type="Script" path="res://scenes/Player.gd" id="1_player"]
+[ext_resource type="Texture2D" path="res://assets/player.png" id="2_sprite"]
+
+[node name="Player" type="CharacterBody2D"]
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("1_player")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("2_sprite")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D")
+
+[node name="Hitbox" type="Area2D" parent="."]
+collision_layer = 5
+collision_mask = 4
+
+[node name="AudioStreamPlayer2D" type="AudioStreamPlayer2D" parent="."]
+stream = null
+```
+
+=== FILE: scenes/Player.gd ===
+```gdscript
+extends CharacterBody2D
+
+signal player_died
+signal player_attacked(direction: Vector2)
+
+@export var speed: float = 200.0
+@export var damage: int = 10
+
+var is_attacking: bool = false
+var direction: Vector2 = Vector2.RIGHT
+
+func _physics_process(delta: float) -> void:
+	var input_dir = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	direction = input_dir.normalized()
+	velocity = direction * speed
+	
+	move_and_slide()
+	
+	if Input.is_action_just_pressed("attack") and not is_attacking:
+		attack()
+
+func attack() -> void:
+	is_attacking = true
+	player_attacked.emit(direction)
+	await get_tree().create_timer(0.3).timeout
+	is_attacking = false
+
+func take_damage(amount: int) -> void:
+	GameManager.take_damage(amount)
+	if GameManager.player_stats["hp"] <= 0:
+		player_died.emit()
+		queue_free()
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("interact"):
+		var nearest_npc = get_nearest_interactable()
+		if nearest_npc:
+			nearest_npc.interact()
+
+func get_nearest_interactable() -> Node:
+	var closest: Node = null
+	var min_dist = 100.0
+	for child in get_children():
+		if child is Area2D and child.name == "Hitbox":
+			continue
+		if child.has_method("is_interactable"):
+			var dist = global_position.distance_to(child.global_position)
+			if dist < min_dist:
+				min_dist = dist
+				closest = child
+	return closest
+```
+
+=== FILE: scenes/NPC/NPC.tscn ===
+```text
+[gd_scene load_steps=4 format=3 uid="uid://npc123"]
+
+[ext_resource type="Script" path="res://scenes/NPC/NPC.gd" id="1_npc"]
+[ext_resource type="Texture2D" path="res://assets/npc.png" id="2_sprite"]
+
+[node name="NPC" type="StaticBody2D"]
+collision_layer = 3
+collision_mask = 1
+script = ExtResource("1_npc")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("2_sprite")
+
+[node name="DialogueTrigger" type="Area2D" parent="."]
+collision_layer = 3
+collision_mask = 2
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D")
+```
+
+=== FILE: scenes/NPC/NPC.gd ===
+```gdscript
+extends StaticBody2D
+
+signal dialogue_requested(npc_name: String, lines: Array[String])
+
+@export var npc_name: String = "Merchant"
+@export var dialogue_lines: Array[String] = ["Hello traveler!", "Do you need supplies?"]
+
+func _ready() -> void:
+	var area = $DialogueTrigger
+	area.body_entered.connect(_on_body_entered)
+
+func _on_body_entered(body: Node) -> void:
+	if body.is_in_group("player"):
+		show_dialogue()
+
+func show_dialogue() -> void:
+	dialogue_requested.emit(npc_name, dialogue_lines)
+
+func interact() -> void:
+	show_dialogue()
+```
+
+=== FILE: scenes/Combat/Enemy.tscn ===
+```text
+[gd_scene load_steps=4 format=3 uid="uid://enemy123"]
+
+[ext_resource type="Script" path="res://scenes/Combat/Enemy.gd" id="1_enemy"]
+[ext_resource type="Texture2D" path="res://assets/enemy.png" id="2_sprite"]
+
+[node name="Enemy" type="CharacterBody2D"]
+collision_layer = 4
+collision_mask = 2
+script = ExtResource("1_enemy")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource("2_sprite")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D")
+
+[node name="HealthBar" type="ProgressBar" parent="."]
+offset_top = -30.0
+offset_bottom = -20.0
+value = 100.0
+```
+
+=== FILE: scenes/Combat/Enemy.gd ===
+```gdscript
+extends CharacterBody2D
+
+signal enemy_died(enemy_id: int)
+
+@export var hp: int = 50
+@export var damage: int = 5
+@export var speed: float = 100.0
+
+var target: Node2D = null
+
+func _ready() -> void:
+	$HealthBar.max_value = hp
+	$HealthBar.value = hp
+
+func _physics_process(delta: float) -> void:
+	if target:
+		var dir = (target.global_position - global_position).normalized()
+		velocity = dir * speed
+		move_and_slide()
+		
+		if global_position.distance_to(target.global_position) < 30.0:
+			target.take_damage(damage)
+
+func find_target() -> void:
+	var players = get_tree().get_nodes_in_group("player")
+	if not players.is_empty():
+		target = players[0]
+
+func take_damage(amount: int) -> void:
+	hp -= amount
+	$HealthBar.value = hp
+	if hp <= 0:
+		die()
+
+func die() -> void:
+	enemy_died.emit(get_instance_id())
+	queue_free()
+```
+
+=== FILE: scenes/UI/HUD.tscn ===
+```text
+[gd_scene load_steps=4 format=3 uid="uid://hud123"]
+
+[ext_resource type="Script" path="res://scenes/UI/HUD.gd" id="1_hud"]
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="TopLeft" type="PanelContainer" parent="."]
+anchors_preset = 1
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 0.0
+anchor_bottom = 0.0
+grow_horizontal = 0
+grow_vertical = 0
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 200.0
+offset_bottom = 100.0
+custom_minimum_size = Vector2(190, 90)
+
+[node name="StatsContainer" type="VBoxContainer" parent="TopLeft"]
+layout_mode = 2
+alignment = 1
+
+[node name="HPBar" type="ProgressBar" parent="TopLeft/StatsContainer"]
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 180.0
+offset_bottom = 30.0
+value = 100.0
+max_value = 100.0
+
+[node name="MPBar" type="ProgressBar" parent="TopLeft/StatsContainer"]
+offset_left = 10.0
+offset_top = 35.0
+offset_right = 180.0
+offset_bottom = 55.0
+value = 50.0
+max_value = 50.0
+
+[node name="TopRight" type="PanelContainer" parent="."]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 0.0
+grow_horizontal = 0
+grow_vertical = 0
+offset_left = -200.0
+offset_top = 10.0
+offset_right = -10.0
+offset_bottom = 100.0
+
+[node name="LevelInfo" type="Label" parent="TopRight"]
+text = "LVL 1"
+font_size = 24
+
+[node name="XPBar" type="ProgressBar" parent="TopRight"]
+offset_left = 10.0
+offset_top = 30.0
+offset_right = 180.0
+offset_bottom = 50.0
+value = 0.0
+max_value = 100.0
+
+[node name="TopCenter" type="Label" parent="."]
+anchors_preset = 1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+grow_horizontal = 2
+grow_vertical = 0
+offset_left = -150.0
+offset_top = 10.0
+offset_right = 150.0
+offset_bottom = 50.0
+text = "Current Quest"
+horizontal_alignment = 1
+vertical_alignment = 1
+font_size = 24
+
+[node name="BottomCenter" type="HBoxContainer" parent="."]
+anchors_preset = 12
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 0
+offset_left = -150.0
+offset_top = -60.0
+offset_right = 150.0
+offset_bottom = -10.0
+
+[node name="HotbarSlot1" type="TextureRect" parent="BottomCenter"]
+color = Color(1, 1, 1, 0.5)
+
+[node name="BottomRight" type="TextureRect" parent="."]
+anchors_preset = 12
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 0
+grow_vertical = 0
+offset_left = -100.0
+offset_top = -100.0
+offset_right = -10.0
+offset_bottom = -10.0
+texture = null
+```
+
+=== FILE: scenes/UI/HUD.gd ===
+```gdscript
+extends CanvasLayer
+
+const COLOR_PRIMARY = Color("#C9A84C")
+const COLOR_SECONDARY = Color("#7B2D8B")
+const COLOR_BACKGROUND = Color("#1A0F0A")
+const COLOR_SURFACE = Color("#2D1F15")
+const COLOR_TEXT = Color("#F5E6D3")
+const COLOR_HUD_BG = Color("#1A0F0A99")
+const COLOR_HUD_TEXT = Color("#C9A84C")
+
+@onready var hp_bar: ProgressBar = $TopLeft/StatsContainer/HPBar
+@onready var mp_bar: ProgressBar = $TopLeft/StatsContainer/MPBar
+@onready var xp_bar: ProgressBar = $TopRight/XPBar
+@onready var level_label: Label = $TopRight/LevelInfo
+@onready var quest_label: Label = $TopCenter
+@onready var hotbar_container: HBoxContainer = $BottomCenter
+
+func _ready() -> void:
+	GameManager.player_stats_changed.connect(update_stats)
+	GameManager.quest_started.connect(update_quest)
+	GameManager.quest_completed.connect(update_quest)
+	update_stats(GameManager.player_stats)
+
+func update_stats(stats: Dictionary) -> void:
+	hp_bar.max_value = stats.get("max_hp", 100)
+	hp_bar.value = stats.get("hp", 100)
+	mp_bar.max_value = stats.get("max_mp", 50)
+	mp_bar.value = stats.get("mp", 50)
+	xp_bar.max_value = stats.get("max_xp", 100)
+	xp_bar.value = stats.get("xp", 0)
+	level_label.text = "LVL %d" % stats.get("level", 1)
+
+func update_quest(quest_id: String) -> void:
+	var quest = GameManager.active_quest
+	if quest:
+		quest_label.text = quest.title
+	else:
+		quest_label.text = "No Active Quest"
+
+func _process(_delta: float) -> void:
+	_update_hotbar()
+
+func _update_hotbar() -> void:
+	# Placeholder for dynamic hotbar population
+	pass
+```
+
+=== FILE: scenes/UI/Inventory.tscn ===
+```text
+[gd_scene load_steps=4 format=3 uid="uid://inv123"]
+
+[ext_resource type="Script" path="res://scenes/UI/Inventory.gd" id="1_inv"]
+
+[node name="Inventory" type="CanvasLayer"]
+script = ExtResource("1_inv")
+visible = false
+
+[node name="Background" type="ColorRect" parent="."]
+color = Color("#1A0F0A99")
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1.0
+offset_bottom = 1.0
+
+[node name="Title" type="Label" parent="."]
+text = "Inventory"
+offset_left = 10.0
+offset_top = 10.0
+offset_right = -10.0
+offset_bottom = 50.0
+font_size = 32
+horizontal_alignment = 1
+
+[node name="GridContainer" type="GridContainer" parent="."]
+offset_left = 10.0
+offset_top = 60.0
+offset_right = -10.0
+offset_bottom = -10.0
+columns = 6
+```
+
+=== FILE: scenes/UI/Inventory.gd ===
+```gdscript
+extends CanvasLayer
+
+const COLOR_PRIMARY = Color("#C9A84C")
+const COLOR_SURFACE = Color("#2D1F15")
+
+@onready var grid: GridContainer = $GridContainer
+@onready var bg: ColorRect = $Background
+
+func _ready() -> void:
+	Input.action_press("inventory")
+	bg.color = Color("#1A0F0A99")
+
+func toggle_inventory(show: bool) -> void:
+	visible = show
+	if show:
+		populate_grid()
+	else:
+		grid.clear()
+
+func populate_grid() -> void:
+	var items = GameManager.player_stats.get("inventory", [])
+	for item in items:
+		var slot = TextureRect.new()
+		slot.texture = item.icon
+		slot.expand_mode = TextureRect.EXPAND_FILL
+		slot.mouse_filter = Control.MOUSE_FILTER_PASS
+		slot.custom_minimum_size = Vector2(40, 40)
+		grid.add_child(slot)
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("inventory"):
+		toggle_inventory(not visible)
+```
+
+=== FILE: resources/item_data.gd ===
+```gdscript
+class_name ItemData
+extends Resource
+
+@export var name: String = "Sword"
+@export var description: String = "A basic weapon."
+@export var icon: Texture2D
+@export var type: String = "weapon"
+@export var stats: Dictionary = {}
+@export var value: int = 10
+
+func _to_string() -> String:
+	return "%s (%s)" % [name, type]
+```

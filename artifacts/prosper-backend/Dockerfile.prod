@@ -1,0 +1,91 @@
+# Dockerfile.prod - Production build of Prosper backend
+# Multi-stage build for minimal image size and security
+#
+# This is the "normal" deployment path: pairs with docker-compose.prod.yml,
+# which runs Postgres, Redis, and nginx as separate containers (unlike
+# Dockerfile.hf, which collapses everything into one container for
+# Hugging Face Spaces' single-container model). UI build stage added this
+# session — see DEPLOY_HF.md's "The React UI" section for the same logic,
+# which applies identically here.
+
+# Stage 0: build the React UI (same as Dockerfile.hf's ui-builder stage)
+FROM node:20-slim AS ui-builder
+
+RUN corepack enable && corepack prepare pnpm@latest --activate
+
+WORKDIR /ui
+COPY prosper-ui-src/package.json prosper-ui-src/pnpm-workspace.yaml prosper-ui-src/pnpm-lock.yaml ./
+COPY prosper-ui-src/lib ./lib
+COPY prosper-ui-src/artifacts/prosper-ui ./artifacts/prosper-ui
+COPY prosper-ui-src/scripts ./scripts
+COPY prosper-ui-src/tsconfig.json prosper-ui-src/tsconfig.base.json ./
+
+RUN pnpm install --frozen-lockfile
+
+ENV PORT=5173 \
+    BASE_PATH=/ \
+    NODE_ENV=production
+RUN pnpm --filter @workspace/prosper-ui run build
+
+# Stage 1: Builder
+FROM python:3.11-slim as builder
+
+WORKDIR /build
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements and install
+COPY requirements-prod.txt .
+RUN pip install --user --no-cache-dir -r requirements-prod.txt
+
+
+# Stage 2: Runtime
+FROM python:3.11-slim
+
+# Security: Run as non-root user
+RUN groupadd -r prosper && useradd -r -g prosper prosper
+
+WORKDIR /app
+
+# Install runtime dependencies only
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy Python packages from builder
+COPY --from=builder /root/.local /home/prosper/.local
+
+# Set PATH to use local pip packages
+ENV PATH=/home/prosper/.local/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PROSPER_ENV=production
+
+# Copy application code
+COPY . .
+
+# Built UI: main.py serves this from ui/dist
+COPY --from=ui-builder /ui/artifacts/prosper-ui/dist/public ./ui/dist
+RUN rm -rf ./prosper-ui-src
+
+# Create necessary directories with proper permissions
+RUN mkdir -p /app/logs /app/data /home/prosper/.prosper/config && \
+    chown -R prosper:prosper /app /home/prosper
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:8000/api/status || exit 1
+
+# Switch to non-root user
+USER prosper
+
+# Expose port
+EXPOSE 8000
+
+# Run application
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

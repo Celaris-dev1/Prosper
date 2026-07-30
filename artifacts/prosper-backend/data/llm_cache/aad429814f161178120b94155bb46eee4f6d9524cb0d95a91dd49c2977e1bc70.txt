@@ -1,0 +1,166 @@
+1784561837.1035724
+=== src/main.js ===
+```javascript
+import { createCanvas } from 'canvas';
+import Phaser from 'phaser';
+import Preload from './scenes/Preload';
+import Menu from './scenes/Menu';
+import Race from './scenes/Race';
+import Results from './scenes/Results';
+
+const config = {
+    type: Phaser.AUTO,
+    parent: 'game',
+    width: 800,
+    height: 600,
+    scene: [Preload, Menu, Race, Results],
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 1000 },
+            debug: false
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: {
+        preload: Preload,
+        create: Menu,
+        update: Race
+    },
+    input: {
+        activePointerId: 0
+    }
+};
+
+const game = new Phaser.Game(config);
+
+export default game;
+```
+
+=== src/scenes/Race.js ===
+```javascript
+import Phaser from 'phaser';
+import Car from '../entities/Car';
+import AIOpponent from '../entities/AIOpponent';
+import LapManager from '../managers/LapManager';
+
+class Race extends Phaser.Scene {
+    constructor() {
+        super('Race');
+    }
+
+    create() {
+        this.car = new Car(this);
+        this.opponent = new AIOpponent(this);
+        this.lapManager = new LapManager(this);
+        this.add.existing(this.car);
+        this.add.existing(this.opponent);
+        this.add.existing(this.lapManager);
+        this.input.on('pointerdown', () => {
+            this.car.flap();
+        });
+    }
+
+    update(time, delta) {
+        this.car.update(time, delta);
+        this.opponent.update(time, delta);
+        this.lapManager.update(time, delta);
+        if (this.car.isGameOver()) {
+            this.scene.start('Results');
+        }
+    }
+}
+
+export default Race;
+```
+
+=== src/entities/Car.js ===
+```javascript
+import Phaser from 'phaser';
+
+class Car extends Phaser.Physics.Arcade.Sprite {
+    constructor(scene) {
+        super(scene, 400, 300, 'car');
+        scene.physics.add.existing(this);
+        this.body.setCollideWorldBounds(true);
+        this.body.setBounce(0.2);
+        this.speed = 0;
+        this.gravity = 0;
+        this.flapSpeed = 10;
+        this.isFlapping = false;
+    }
+
+    flap() {
+        if (!this.isFlapping) {
+            this.isFlapping = true;
+            this.speed = -this.flapSpeed;
+            this.gravity = 0;
+        }
+    }
+
+    update(time, delta) {
+        this.body.setVelocityY(this.speed);
+        this.speed += this.scene.physics.world.gravity.y;
+        if (this.speed > 0) {
+            this.isFlapping = false;
+        }
+    }
+
+    isGameOver() {
+        return this.body.y > this.scene.sys.game.config.height;
+    }
+}
+
+export default Car;
+```
+
+=== index.html ===
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Frenzy</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: var(--background);
+            font-family: var(--font-primary);
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div id="game"></div>
+    <script type="module" src="src/main.js"></script>
+</body>
+</html>
+```
+
+=== package.json ===
+```json
+{
+    "name": "flappy-frenzy",
+    "version": "1.0.0",
+    "scripts": {
+        "start": "vite",
+        "build": "vite build",
+        "serve": "vite serve"
+    },
+    "dependencies": {
+        "phaser": "^3.70.0",
+        "vite": "^5.0.0",
+        "canvas": "^2.7.3"
+    },
+    "devDependencies": {
+        "@types/phaser": "^3.70.0",
+        "@types/vite": "^5.0.0"
+    }
+}
+```

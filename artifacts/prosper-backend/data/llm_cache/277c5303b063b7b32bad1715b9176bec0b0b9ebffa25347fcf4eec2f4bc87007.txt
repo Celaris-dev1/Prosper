@@ -1,0 +1,53 @@
+1784663022.0044045
+## 🔍 EXECUTIVE SUMMARY
+The research reveals two distinct approaches to building a Flappy Bird clone in Phaser 3. Source 1 (Generalist Programmer, 2026) provides a comprehensive, modern TypeScript tutorial with Vite, SVG-generated assets, four-scene architecture, and precise physics constants (gravity 750 px/s², flap velocity -280 px/s). Source 2 (Codédex) offers a simpler JavaScript/HTML setup using CDN-loaded Phaser 3.55.2, image assets, and a single-scene structure. Source 3 (official Phaser Learn) and Source 4 (Phaser Examples) confirm the availability of extensive documentation and a playable Flappy Clone demo with object pooling. The primary contradiction lies in gravity handling: Source 1 uses zero global gravity with per-body application for menu floating, while Source 2 applies global gravity (y: 300). Source 1’s approach is more flexible for multi-scene games. No source provides a complete line-by-line collision detection algorithm, but Source 1 details a smaller collision body and pipe gap narrowing for difficulty.
+
+## 📊 DATA MATRIX
+| # | Finding | Detail / Evidence | Source |
+|---|---------|-------------------|--------|
+| 1 | Game resolution | 400×600 pixels (Source 1); 800×600 pixels (Source 2) | Source 1 (config block), Source 2 (config object) |
+| 2 | Physics engine | Arcade physics used in both; Source 1 sets global gravity to 0, applies per-body; Source 2 sets global gravity y: 300 | Source 1 (config: `gravity: { x: 0, y: 0 }`), Source 2 (config: `gravity: { y: 300 }`) |
+| 3 | Bird gravity constant | 750 pixels/second² downward (Source 1) | Source 1 (code: `const GRAVITY = 750`) |
+| 4 | Flap impulse velocity | -280 pixels/second upward (Source 1) | Source 1 (code: `const FLAP_VEL = -280`) |
+| 5 | Bird horizontal position | Fixed at X = 80 (Source 1) | Source 1 (code: `const BIRD_X = 80`) |
+| 6 | Collision body size | Deliberately smaller than visual sprite (Source 1) | Source 1 (text: “The collision body is deliberately smaller than the visual sprite — a”) |
+| 7 | Scene architecture | Four scenes: BootScene, MenuScene, GameScene, GameOverScene (Source 1); single scene with preload/create/update functions (Source 2) | Source 1 (diagram and file list), Source 2 (code structure) |
+| 8 | Asset creation method | Programmatic SVG art (no image files) (Source 1); external PNG images loaded from assets folder (Source 2) | Source 1 (text: “Every texture … is generated from inline SVG markup”), Source 2 (preload: `this.load.image("background", "assets/background.png")`) |
+| 9 | Build tool & language | Vite + TypeScript (Source 1); plain HTML/JS with CDN (Source 2) | Source 1 (setup commands: `npm create vite@latest`), Source 2 (script tag: `phaser.min.js` CDN) |
+| 10 | Phaser version | Not specified in Source 1 (likely latest); Source 2 uses 3.55.2 | Source 2 (CDN URL: `phaser/3.55.2/phaser.min.js`) |
+| 11 | Difficulty curve | Pipe gap narrows as score increases (Source 1) | Source 1 (text: “Notice how the gap between pipes gets narrower the further you get”) |
+| 12 | High score persistence | Saved to localStorage (Source 1) | Source 1 (text: “A high score is saved to localStorage”) |
+| 13 | Object pooling | Used for pipes (Source 1 and Source 4) | Source 1 (text: “Object pooling for pipes”), Source 4 (Flappy Clone features: “Object Pooling”) |
+| 14 | Scale mode | `Phaser.Scale.FIT` with `autoCenter: Phaser.Scale.CENTER_BOTH` (Source 1) | Source 1 (config: `scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }`) |
+| 15 | Bird sprite sheet dimensions | frameWidth: 64, frameHeight: 96 (Source 2) | Source 2 (preload: `frameWidth: 64, frameHeight: 96`) |
+| 16 | Road scaling | `setScale(2).refreshBody()` (Source 2) | Source 2 (create: `road.create(400, 568, "road").setScale(2).refreshBody()`) |
+| 17 | Game over animation | Score count-up animation, gold particle celebration for new high score (Source 1) | Source 1 (text: “Shows the final score with a count-up animation, checks for a new high score (with gold particle celebration)”) |
+| 18 | Menu screen features | Animated bird preview with wing flapping, pulsing prompt, ground scrolling (Source 1) | Source 1 (text: “animated bird preview with wing flapping, a pulsing ‘Tap or Press SPACE’ prompt, and the player's high score … The ground scrolls gently”) |
+| 19 | Code size | ~300 lines of gameplay code (Source 1) | Source 1 (text: “The entire game fits in around 300 lines of gameplay code”) |
+| 20 | Official resources | 5000+ code examples, Phaser Sandbox, GameDev Academy (Source 3) | Source 3 (list: “5000+ Code Examples”, “Phaser Sandbox”, “GameDev Academy”) |
+
+## 📰 DEEP DIVE BY SOURCE
+**Source 1 — Phaser Flappy Bird Tutorial: Build the Classic Game from Scratch** (https://generalistprogrammer.com/tutorials/phaser-flappy-bird-tutorial)
+- The tutorial builds a complete Flappy Bird clone using Phaser 3 with TypeScript and Vite. It emphasizes programmatic SVG art: “Every texture in this game — the bird, the pipes, the sky, the ground, even the clouds — is generated from inline SVG markup. No image files, no sprite sheets, no loading delays.”
+- The game uses a four-scene architecture: BootScene (loads SVG assets, shows progress bar), MenuScene (title, animated bird, high score, scrolling ground), GameScene (core gameplay), GameOverScene (score count-up, new high score celebration, retry/menu options). Transitions are linear with a retry loop.
+- Physics constants are explicitly defined: `GRAVITY = 750` (pixels/s² downward), `FLAP_VEL = -280` (pixels/s upward), `BIRD_X = 80`. Global arcade gravity is set to zero in the config to allow the bird to float on the menu; per-body gravity is applied only when the game starts.
+- The bird’s collision body is made smaller than the visual sprite for forgiving gameplay (exact dimensions not fully given in the snippet).
+- Pipe generation uses random gap positions, and the gap narrows as the score increases, creating a difficulty curve. Object pooling is used for pipes.
+- High score is stored in localStorage. The GameOverScene features a score count-up animation and gold particle effects for a new high score.
+- The project setup uses `npm create vite@latest flappy-bird -- --template vanilla-ts`, installs Phaser via npm, and structures files into `src/scenes/`. The game config sets width 400, height 600, scale mode FIT with autoCenter.
+- The tutorial claims the entire game fits in around 300 lines of gameplay code and teaches reusable concepts: gravity, input handling, procedural spawning, collision detection, scoring, difficulty curves, scene management.
+
+**Source 2 — Codédex | Build a Flappy Bird Clone with Phaser** (https://www.codedex.io/projects/build-a-flappy-bird-clone-with-phaser)
+- This tutorial uses plain HTML and JavaScript, linking Phaser 3.55.2 from a CDN. It does not use a build tool or TypeScript.
+- The game config sets width 800, height 600, arcade physics with global gravity `{ y: 300 }`, and a single scene object containing `preload`, `create`, `update` functions.
+- Assets are loaded from a provided zip file: background.png, road.png, column.png, and bird.png as a spritesheet with frameWidth 64 and frameHeight 96.
+- In `create()`, a static physics group is created for the road: `const road = roads.create(400, 568, "road").setScale(2).refreshBody();`. The road is scaled 2x and its physics body refreshed.
+- The tutorial covers creating columns but the provided content cuts off before detailing full pipe generation, scoring, or game over logic.
+- It recommends using VS Code with the Live Server extension for development.
+- The approach is simpler and more accessible for absolute beginners, but lacks advanced features like scene management, difficulty scaling, or object pooling.
+
+**Source 3 — Learn Phaser - Tutorials, Examples & Documentation | Phaser** (https://phaser.io/learn)
+- This is the official Phaser learning hub. It lists resources: a “Getting Started” tutorial covering Phaser Launcher, a “Making your first Game” tutorial (platformer), 5000+ code examples on the examples site, a Phaser Sandbox for live coding, hundreds of community tutorials, 11+ years of Developer Logs, and a GameDev Academy with 11 courses, 175 lessons, and 28+ hours of video.
+- No specific Flappy Bird content is provided, but the examples site and sandbox are valuable for finding relevant code snippets and experimenting.
+
+**Source 4 — Phaser 3 Game Examples: 10 Playable Browser

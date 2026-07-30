@@ -1,0 +1,60 @@
+1784563037.0309165
+```gdscript
+extends KinematicBody2D
+
+# Player properties
+@export var health: int = 100 setget _set_health
+@export var speed: float = 200.0 setget _set_speed
+@export var jump_height: float = 400.0 setget _set_jump_height
+
+var velocity: Vector2 = Vector2.ZERO
+
+func _physics_process(delta: float) -> void:
+    # Get input from player
+    var input_vector: Vector2 = Vector2.ZERO
+    if Input.is_action_pressed("ui_right"):
+        input_vector.x += 1
+    if Input.is_action_pressed("ui_left"):
+        input_vector.x -= 1
+    if Input.is_action_pressed("ui_up") and is_on_floor():
+        input_vector.y -= 1
+    if Input.is_action_pressed("ui_down"):
+        input_vector.y += 1
+
+    # Normalize input vector
+    input_vector = input_vector.normalized()
+
+    # Move player
+    velocity = velocity.move_toward(input_vector * speed, 1000.0)
+
+    # Jump
+    if is_on_floor() and Input.is_action_just_pressed("ui_up"):
+        velocity.y = -jump_height
+
+    # Move player based on velocity
+    velocity = move_and_slide(velocity)
+
+# Set health
+func _set_health(value: int) -> void:
+    health = value
+
+# Set speed
+func _set_speed(value: float) -> void:
+    speed = value
+
+# Set jump height
+func _set_jump_height(value: float) -> void:
+    jump_height = value
+
+# Get health
+func get_health() -> int:
+    return health
+
+# Get speed
+func get_speed() -> float:
+    return speed
+
+# Get jump height
+func get_jump_height() -> float:
+    return jump_height
+```

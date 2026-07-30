@@ -1,0 +1,29 @@
+name: roblox_anticheat
+description: "Roblox anti-cheat system with server-side validation, rate limiting, and kick policies"
+depends_on: [roblox_services]
+min_tier: 1
+platforms: [roblox]
+config_schema:
+  type: object
+  properties:
+    checks:
+      type: array
+      items:
+        type: object
+        properties:
+          name: { type: string }
+          type: { type: string, enum: [speed, teleport, flight, noclip, godmode, stat_manipulation, remote_spam] }
+          threshold: { type: number }
+          action: { type: string, enum: [log, warn, kick, ban] }
+    thresholds:
+      type: object
+      properties:
+        max_walk_speed: { type: number, default: 20 }
+        max_jump_power: { type: number, default: 50 }
+        max_teleport_distance: { type: number, default: 50 }
+        remote_calls_per_second: { type: integer, default: 30 }
+    kick_policy:
+      type: string
+      enum: [immediate, three_strikes, warning_then_kick]
+      default: warning_then_kick
+skill_registry_pointer: "roblox_anticheat/server_validation_v1"

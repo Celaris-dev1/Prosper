@@ -1,0 +1,531 @@
+1785062368.6097412
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+--!strict
+--[[
+	Configuration Module for Neon Platformer Run
+	Defines physics constants, game settings, and design spec colors.
+]]
+
+local Config = {}
+
+-- Physics Constants
+Config.Gravity = 196.2 -- Standard Roblox Gravity
+Config.JumpPower = 50
+Config.DoubleJumpPower = 40
+Config.DashSpeed = 60
+Config.DashDuration = 0.2
+Config.DashCooldown = 1.5
+
+-- Gameplay Constants
+Config.MaxLives = 3
+Config.ScorePerCollectible = 100
+Config.CheckpointDistance = 50 -- Distance threshold for checkpoint update
+
+-- Design Spec Palette (Neon Theme)
+Config.Colors = {
+	Primary = Color3.fromHex("#08F7FE"),
+	Secondary = Color3.fromHex("#FE53BB"),
+	Background = Color3.fromHex("#212121"),
+	Surface = Color3.fromHex("#333333"),
+	Text = Color3.fromHex("#FFFFFF"),
+	TextMuted = Color3.fromHex("#AAAAAA"),
+	Danger = Color3.fromHex("#FF3737"),
+	Success = Color3.fromHex("#34C759"),
+	HudBg = Color3.fromHex("#00000088"),
+	HudText = Color3.fromHex("#FFFFFF"),
+}
+
+-- Font Settings
+Config.Fonts = {
+	Primary = Enum.Font.Arial,
+	Mono = Enum.Font.JetBrainsMono,
+}
+
+-- HUD Layout Dimensions
+Config.HUD = {
+	TopLeftOffset = Vector2.new(20, 20),
+	TopRightOffset = Vector2.new(-20, 20),
+	TopCenterOffset = Vector2.new(0, 20),
+	BottomCenterOffset = Vector2.new(0, -20),
+	BottomRightOffset = Vector2.new(-20, -20),
+	FontSizeHud = 18,
+	FontSizeTitle = 36,
+}
+
+return Config
+```
+
+=== FILE: ReplicatedStorage/Remotes/PlatformerEvents.lua ===
+```lua
+--!strict
+--[[
+	Remote Event Manager for Neon Platformer Run
+	Ensures consistent RemoteEvent creation and access.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+
+local Remotes = {}
+
+-- Helper to get or create RemoteEvent
+local function GetOrCreateRemote(name: string): RemoteEvent
+	local remote = ReplicatedStorage:FindFirstChild(name)
+	if not remote then
+		remote = Instance.new("RemoteEvent")
+		remote.Name = name
+		remote.Parent = ReplicatedStorage
+	end
+	return remote :: RemoteEvent
+end
+
+-- Define Events
+Remotes.RequestJump = GetOrCreateRemote("RequestJump")
+Remotes.RequestDash = GetOrCreateRemote("RequestDash")
+Remotes.CollectItem = GetOrCreateRemote("CollectItem")
+Remotes.CheckpointReached = GetOrCreateRemote("CheckpointReached")
+Remotes.Respawn = GetOrCreateRemote("Respawn")
+Remotes.UpdateUI = GetOrCreateRemote("UpdateUI")
+
+-- Return the module table
+return Remotes
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+--!strict
+--[[
+	Data Management Module for Neon Platformer Run
+	Handles DataStore persistence, loading, and saving.
+]]
+
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local RunService = game:GetService("RunService")
+local Config = require(script.Parent.Parent.ReplicatedStorage.Modules.Config)
+
+local DataStore = DataStoreService:GetDataStore("NeonPlatformer_v1")
+local PlayerDataCache = {} :: { [Player]: { score: number, lives: number, deaths: number, lastCheckpoint: Vector3 } }
+
+-- Save Function
+local function SaveData(player: Player)
+	local userId = player.UserId
+	local data = PlayerDataCache[player]
+	
+	if not data then return end
+	
+	local success, err = pcall(function()
+		DataStore:SetAsync(tostring(userId), data)
+	end)
+	
+	if not success then
+		warn(string.format("Failed to save data for %s: %s", player.Name, err))
+	else
+		print(string.format("Saved data for %s", player.Name))
+	end
+end
+
+-- Load Function
+local function LoadData(player: Player)
+	local userId = tostring(player.UserId)
+	local success, result = pcall(function()
+		return DataStore:GetAsync(userId)
+	end)
+	
+	if success and result then
+		PlayerDataCache[player] = result
+		print(string.format("Loaded data for %s", player.Name))
+	else
+		-- Initialize default data
+		PlayerDataCache[player] = {
+			score = 0,
+			lives = Config.MaxLives,
+			deaths = 0,
+			lastCheckpoint = Vector3.new(0, 10, 0)
+		}
+		print(string.format("Created new data for %s", player.Name))
+	end
+end
+
+-- Cleanup on Player Leaving
+Players.PlayerRemoving:Connect(function(player: Player)
+	SaveData(player)
+	PlayerDataCache[player] = nil
+end)
+
+-- Global Cleanup on Game Close
+game:BindToClose(function()
+	for _, player in ipairs(Players:GetPlayers()) do
+		SaveData(player)
+	end
+end)
+
+-- Initial Load
+Players.PlayerAdded:Connect(function(player: Player)
+	LoadData(player)
+end)
+
+-- Periodic Auto-Save (Optional safety net)
+RunService.Heartbeat:Connect(function()
+	for _, player in ipairs(Players:GetPlayers()) do
+		if PlayerDataCache[player] then
+			-- Only save periodically to avoid spamming
+			-- For this scaffold, we rely on explicit triggers mostly
+		end
+	end
+end)
+
+return {
+	Save = SaveData,
+	GetData = function(player: Player)
+		return PlayerDataCache[player]
+	end,
+	SetScore = function(player: Player, amount: number)
+		if PlayerDataCache[player] then
+			PlayerDataCache[player].score += amount
+		end
+	end,
+	SetLives = function(player: Player, amount: number)
+		if PlayerDataCache[player] then
+			PlayerDataCache[player].lives = math.max(0, amount)
+		end
+	end,
+}
+```
+
+=== FILE: ServerScriptService/LevelManager.server.lua ===
+```lua
+--!strict
+--[[
+	Level Management Module for Neon Platformer Run
+	Handles checkpoints, respawning, and collectible validation.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PlatformerEvents"))
+local DataManager = require(script.Parent.DataManager)
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+
+-- State Tracking
+local PlayerPositions = {} :: { [Player]: Vector3 }
+local PlayerCheckpoints = {} :: { [Player]: Vector3 }
+
+-- Initialize Position Tracking
+Players.PlayerAdded:Connect(function(player: Player)
+	PlayerPositions[player] = Vector3.new(0, 10, 0)
+	PlayerCheckpoints[player] = Vector3.new(0, 10, 0)
+end)
+
+Players.PlayerRemoving:Connect(function(player: Player)
+	PlayerPositions[player] = nil
+	PlayerCheckpoints[player] = nil
+end)
+
+-- Remote Event Handlers
+Remotes.RequestJump.OnServerEvent:Connect(function(player: Player)
+	-- Validation: Ensure player exists and has character
+	local character = player.Character
+	if not character or not character:FindFirstChild("Humanoid") then return end
+	
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.FloorMaterial == Enum.Material.Air then
+		humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end)
+
+Remotes.RequestDash.OnServerEvent:Connect(function(player: Player)
+	-- Validation: Simple cooldown check could go here
+	local character = player.Character
+	if not character or not character:FindFirstChild("HumanoidRootPart") then return end
+	
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if rootPart then
+		-- Apply velocity vector (simplified for scaffold)
+		rootPart.Velocity = Vector3.new(rootPart.Velocity.X, rootPart.Velocity.Y, rootPart.Velocity.Z) * 1.5
+	end
+end)
+
+Remotes.CollectItem.OnServerEvent:Connect(function(player: Player, itemValue: number)
+	-- Validate Item Value
+	if typeof(itemValue) ~= "number" or itemValue <= 0 then return end
+	
+	-- Update Score
+	DataManager.SetScore(player, itemValue)
+	
+	-- Notify Client
+	Remotes.UpdateUI:FireClient(player, {
+		type = "score",
+		value = DataManager.GetData(player).score
+	})
+end)
+
+Remotes.CheckpointReached.OnServerEvent:Connect(function(player: Player, pos: Vector3)
+	-- Validate Position
+	if typeof(pos) ~= "Vector3" then return end
+	
+	PlayerCheckpoints[player] = pos
+	PlayerPositions[player] = pos
+end)
+
+Remotes.Respawn.OnServerEvent:Connect(function(player: Player)
+	-- Force Respawn Logic
+	local character = player.Character
+	if character then
+		character:Destroy()
+	end
+	
+	-- Wait for character to spawn again
+	task.spawn(function()
+		while not player.Character do
+			task.wait(0.1)
+		end
+		
+		-- Teleport to checkpoint
+		local rootPart = player.Character:FindFirstChild("HumanoidRootPart")
+		if rootPart and PlayerCheckpoints[player] then
+			rootPart.Position = PlayerCheckpoints[player]
+			
+			-- Reset Velocity
+			rootPart.Velocity = Vector3.new(0, 0, 0)
+			
+			-- Deduct Life
+			DataManager.SetLives(player, DataManager.GetData(player).lives - 1)
+			
+			-- Notify Client
+			Remotes.UpdateUI:FireClient(player, {
+				type = "lives",
+				value = DataManager.GetData(player).lives
+			})
+		end
+	end)
+end)
+
+-- Death Detection Loop (Simple Floor Check)
+while true do
+	task.wait(1)
+	for _, player in ipairs(Players:GetPlayers()) do
+		local char = player.Character
+		if char and char:FindFirstChild("HumanoidRootPart") then
+			local rootPos = char:FindFirstChild("HumanoidRootPart").Position
+			if rootPos.Y < -50 then -- Fall off map threshold
+				Remotes.Respawn:FireClient(player)
+			end
+		end
+	end
+end
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+--!strict
+--[[
+	Client Entry Point for Neon Platformer Run
+	Handles Input, Local Physics, and UI Updates.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PlatformerEvents"))
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+local rootPart = character:WaitForChild("HumanoidRootPart")
+
+-- Local State
+local canDoubleJump = true
+local lastDashTime = 0
+local currentScore = 0
+local currentLives = Config.MaxLives
+
+-- Input Handling
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	
+	if input.KeyCode == Enum.KeyCode.Space then
+		Remotes.RequestJump:FireServer()
+	elseif input.KeyCode == Enum.KeyCode.LeftShift then
+		local now = tick()
+		if now - lastDashTime >= Config.DashCooldown then
+			Remotes.RequestDash:FireServer()
+			lastDashTime = now
+		end
+	end
+end)
+
+-- Movement Sync (Visual Feedback)
+RunService.RenderStepped:Connect(function()
+	if not rootPart then return end
+	
+	-- Visual Dash Effect
+	if tick() - lastDashTime < Config.DashDuration then
+		rootPart.Transparency = 0.5
+		rootPart.BrickColor = BrickColor.new("Bright violet")
+	else
+		rootPart.Transparency = 0
+		rootPart.BrickColor = BrickColor.new("Bright green")
+	end
+end)
+
+-- Listen for UI Updates
+Remotes.UpdateUI.OnClientEvent:Connect(function(data)
+	if data.type == "score" then
+		currentScore = data.value
+		-- Trigger UI Refresh
+		if game:GetService("StarterGui"):GetCore("ScoreBoard") then
+			-- Custom HUD logic handled in PlatformerHUD
+		end
+	elseif data.type == "lives" then
+		currentLives = data.value
+	end
+end)
+
+-- Character Added Handler
+player.CharacterAdded:Connect(function(newChar)
+	character = newChar
+	humanoid = character:WaitForChild("Humanoid")
+	rootPart = character:WaitForChild("HumanoidRootPart")
+	canDoubleJump = true
+end)
+
+print("Neon Platformer Run Client Initialized")
+```
+
+=== FILE: StarterGui/HUD/PlatformerHUD.lua ===
+```lua
+--!strict
+--[[
+	HUD Interface for Neon Platformer Run
+	Applies Design Spec Palette and Layout.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = require(ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("PlatformerEvents"))
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+
+local player = Players.LocalPlayer
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "PlatformerHUD"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- Helper to create Label
+local function CreateLabel(text: string, size: UDim2, position: UDim2, color: Color3, font: Enum.Font): TextLabel
+	local label = Instance.new("TextLabel")
+	label.Text = text
+	label.Size = size
+	label.Position = position
+	label.BackgroundTransparency = 1
+	label.TextColor3 = color
+	label.TextSize = Config.HUD.FontSizeHud
+	label.Font = font
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.TextYAlignment = Enum.TextYAlignment.Top
+	label.Parent = screenGui
+	return label
+end
+
+-- Helper to create Frame
+local function CreateFrame(size: UDim2, position: UDim2, color: Color3): Frame
+	local frame = Instance.new("Frame")
+	frame.Size = size
+	frame.Position = position
+	frame.BackgroundColor3 = color
+	frame.BackgroundTransparency = 0.5
+	frame.BorderSizePixel = 0
+	frame.Parent = screenGui
+	return frame
+end
+
+-- --- Layout Construction ---
+
+-- Top Left: Health (Lives)
+local healthFrame = CreateFrame(UDim2.new(0, 150, 0, 40), Config.HUD.TopLeftOffset, Config.Colors.Surface)
+healthFrame.LayoutOrder = 1
+local healthLabel = CreateLabel("LIVES: 3", UDim2.new(1, 0, 1, 0), UDim2.new(0, 10, 0, 10), Config.Colors.Success, Config.Fonts.Primary)
+healthLabel.Parent = healthFrame
+
+-- Top Center: Level Name
+local levelLabel = CreateLabel("NEON RUN", UDim2.new(0, 200, 0, 40), Config.HUD.TopCenterOffset, Config.Colors.Primary, Config.Fonts.Mono)
+levelLabel.TextXAlignment = Enum.TextXAlignment.Center
+levelLabel.TextYAlignment = Enum.TextYAlignment.Center
+levelLabel.TextSize = Config.HUD.FontSizeTitle
+
+-- Top Right: Score
+local scoreFrame = CreateFrame(UDim2.new(0, 150, 0, 40), Config.HUD.TopRightOffset, Config.Colors.Surface)
+scoreFrame.LayoutOrder = 3
+local scoreLabel = CreateLabel("SCORE: 0", UDim2.new(1, 0, 1, 0), UDim2.new(0, 10, 0, 10), Config.Colors.Secondary, Config.Fonts.Primary)
+scoreLabel.Parent = scoreFrame
+
+-- Bottom Center: Actions
+local actionFrame = CreateFrame(UDim2.new(0, 200, 0, 60), Config.HUD.BottomCenterOffset, Config.Colors.HudBg)
+actionFrame.LayoutOrder = 5
+local actionLabel = CreateLabel("SPACE: JUMP | SHIFT: DASH", UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 10), Config.Colors.TextMuted, Config.Fonts.Mono)
+actionLabel.TextXAlignment = Enum.TextXAlignment.Center
+actionLabel.TextYAlignment = Enum.TextYAlignment.Top
+actionLabel.Parent = actionFrame
+
+-- Bottom Right: Minimap Placeholder
+local minimapFrame = CreateFrame(UDim2.new(0, 100, 0, 100), Config.HUD.BottomRightOffset, Config.Colors.Surface)
+minimapFrame.LayoutOrder = 7
+local minimapLabel = CreateLabel("MAP", UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 10), Config.Colors.Text, Config.Fonts.Mono)
+minimapLabel.TextXAlignment = Enum.TextXAlignment.Center
+minimapLabel.TextYAlignment = Enum.TextYAlignment.Center
+minimapLabel.Parent = minimapFrame
+
+-- --- Dynamic Updates ---
+
+Remotes.UpdateUI.OnClientEvent:Connect(function(data)
+	if data.type == "score" then
+		scoreLabel.Text = string.format("SCORE: %d", data.value)
+	elseif data.type == "lives" then
+		healthLabel.Text = string.format("LIVES: %d", data.value)
+		if data.value <= 0 then
+			healthLabel.TextColor3 = Config.Colors.Danger
+		else
+			healthLabel.TextColor3 = Config.Colors.Success
+		end
+	end
+end)
+
+print("HUD Initialized")
+```
+
+=== FILE: tests/GameTests.spec.lua ===
+```lua
+--!strict
+--[[
+	Auto-generated by Prosper 3.3 GameTestPlanner
+	TestEZ suite for platformer game
+	Run via: TestService:Run() or Roblox test runner
+]]
+
+return function()
+	describe("platformer game — core mechanics", function()
+		it("game config is valid", function()
+			local cfg = require(game.ReplicatedStorage.Config)
+			expect(cfg).to.be.ok()
+			expect(cfg.Gravity).to.be.number()
+			expect(cfg.Colors.Primary).to.be.ok()
+		end)
+		
+		it("remotes exist", function()
+			local remotes = require(game.ReplicatedStorage.Remotes.PlatformerEvents)
+			expect(remotes.RequestJump).to.be.ok()
+			expect(remotes.RequestDash).to.be.ok()
+		end)
+		
+		it("hud colors match spec", function()
+			local cfg = require(game.ReplicatedStorage.Config)
+			expect(cfg.Colors.Primary).to.equal(Color3.fromHex("#08F7FE"))
+			expect(cfg.Colors.Secondary).to.equal(Color3.fromHex("#FE53BB"))
+		end)
+	end)
+end
+```

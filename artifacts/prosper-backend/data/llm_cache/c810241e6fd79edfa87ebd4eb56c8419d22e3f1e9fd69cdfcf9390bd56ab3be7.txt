@@ -1,0 +1,130 @@
+1784610068.5795512
+Here's your drop-in implementation. Copy, save, open.
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phaser Todo</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        body { margin: 0; padding: 20px; background: #1a1a2e; color: #eee; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; }
+        #game-container { border: 2px solid #16213e; border-radius: 8px; overflow: hidden; }
+        .controls { margin-bottom: 10px; display: flex; gap: 8px; }
+        input { padding: 8px 12px; border: none; border-radius: 4px; background: #0f3460; color: #fff; width: 300px; }
+        button { padding: 8px 16px; border: none; border-radius: 4px; background: #e94560; color: #fff; cursor: pointer; font-weight: bold; }
+        button:hover { background: #ff6b81; }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <input type="text" id="taskInput" placeholder="Enter a task..." maxlength="40">
+        <button id="addBtn">Add Task</button>
+    </div>
+    <div id="game-container"></div>
+
+    <script>
+        class TodoScene extends Phaser.Scene {
+            constructor() {
+                super({ key: 'TodoScene' });
+                this.tasks = [];
+                this.startY = 60;
+                this.lineHeight = 40;
+                this.maxWidth = 460;
+            }
+
+            create() {
+                this.add.text(240, 20, 'Click a task to remove it', {
+                    fontSize: '16px', color: '#888', fontFamily: 'sans-serif'
+                }).setOrigin(0.5);
+
+                window.phaserScene = this;
+                this.addTask('Demo: Click to delete me');
+            }
+
+            addTask(text) {
+                if (!text || this.tasks.length >= 12) return;
+
+                const y = this.startY + (this.tasks.length * this.lineHeight);
+
+                // Interactive background row for easy clicking
+                const bg = this.add.rectangle(240, y, this.maxWidth, 32, 0x0f3460)
+                    .setInteractive({ useHandCursor: true });
+
+                const textObj = this.add.text(20, y, '• ' + text, {
+                    fontSize: '18px', color: '#ffffff', fontFamily: 'sans-serif',
+                    wordWrap: { width: this.maxWidth - 40 }
+                }).setOrigin(0, 0.5);
+
+                const taskItem = { bg, text: textObj };
+
+                // Remove on click
+                bg.on('pointerdown', () => this.removeTask(taskItem));
+
+                // Visual feedback
+                bg.on('pointerover', () => {
+                    bg.setFillStyle(0x1a4a7a);
+                    textObj.setColor('#e94560');
+                });
+                bg.on('pointerout', () => {
+                    bg.setFillStyle(0x0f3460);
+                    textObj.setColor('#ffffff');
+                });
+
+                this.tasks.push(taskItem);
+            }
+
+            removeTask(taskItem) {
+                const index = this.tasks.indexOf(taskItem);
+                if (index === -1) return;
+
+                taskItem.bg.destroy();
+                taskItem.text.destroy();
+                this.tasks.splice(index, 1);
+
+                // Collapse list
+                this.tasks.forEach((task, i) => {
+                    const newY = this.startY + (i * this.lineHeight);
+                    task.bg.setY(newY);
+                    task.text.setY(newY);
+                });
+            }
+        }
+
+        const config = {
+            type: Phaser.AUTO,
+            width: 480,
+            height: 560,
+            parent: 'game-container',
+            backgroundColor: '#1a1a2e',
+            scene: TodoScene,
+            scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }
+        };
+
+        new Phaser.Game(config);
+
+        // DOM bridge
+        const input = document.getElementById('taskInput');
+        const handleAdd = () => {
+            const val = input.value.trim();
+            if (val && window.phaserScene) {
+                window.phaserScene.addTask(val);
+                input.value = '';
+                input.focus();
+            }
+        };
+        document.getElementById('addBtn').addEventListener('click', handleAdd);
+        input.addEventListener('keypress', (e) => { if (e.key === 'Enter') handleAdd(); });
+    </script>
+</body>
+</html>
+```
+
+**Key pieces:**
+- **`addTask(text)`** — spawns a `Phaser.Text` object paired with an interactive rectangle background, pushes it to the `tasks` array.
+- **`removeTask(taskItem)`** — destroys the text and background, splices it from the array, then repositions everything below to collapse the gap.
+- **Click handling** — the background rectangle captures the pointer event; much more forgiving than trying to click skinny text.
+
+Type in the box, hit Enter or Add Task, then click any row to nuke it.

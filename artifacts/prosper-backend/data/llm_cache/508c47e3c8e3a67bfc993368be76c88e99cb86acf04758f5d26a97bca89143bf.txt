@@ -1,0 +1,326 @@
+1784561798.9717412
+=== FILE: index.html ===
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Frenzy</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: var(--background);
+            font-family: var(--font-primary);
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <script type="module" src="src/main.js"></script>
+</body>
+</html>
+```
+
+=== FILE: package.json ===
+```json
+{
+    "name": "flappy-frenzy",
+    "version": "1.0.0",
+    "scripts": {
+        "start": "vite",
+        "build": "vite build",
+        "serve": "vite serve"
+    },
+    "dependencies": {
+        "phaser": "^3.70.0",
+        "vite": "^5.0.0"
+    },
+    "devDependencies": {
+        "@types/phaser": "^3.70.0",
+        "@types/vite": "^5.0.0"
+    }
+}
+```
+
+=== FILE: src/main.js ===
+```javascript
+import { createCanvas } from 'canvas';
+import Phaser from 'phaser';
+import Preload from './scenes/Preload';
+import Menu from './scenes/Menu';
+import Race from './scenes/Race';
+import Results from './scenes/Results';
+
+const config = {
+    type: Phaser.AUTO,
+    parent: 'game',
+    width: 800,
+    height: 600,
+    scene: [Preload, Menu, Race, Results],
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 1000 },
+            debug: false
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: {
+        preload: Preload,
+        create: Menu,
+        update: Race
+    },
+    input: {
+        activePointerId: 0
+    }
+};
+
+const game = new Phaser.Game(config);
+
+export default game;
+```
+
+=== FILE: src/scenes/Preload.js ===
+```javascript
+import Phaser from 'phaser';
+
+class Preload extends Phaser.Scene {
+    constructor() {
+        super('Preload');
+    }
+
+    preload() {
+        this.load.image('track', 'assets/track.png');
+        this.load.image('car', 'assets/car.png');
+        this.load.tilemapTiledJSON('track', 'assets/track.json');
+    }
+
+    create() {
+        this.scene.start('Menu');
+    }
+}
+
+export default Preload;
+```
+
+=== FILE: src/scenes/Menu.js ===
+```javascript
+import Phaser from 'phaser';
+
+class Menu extends Phaser.Scene {
+    constructor() {
+        super('Menu');
+    }
+
+    create() {
+        const title = this.add.text(400, 200, 'Flappy Frenzy', {
+            fontSize: 48,
+            color: '#FFFFFF',
+            fontFamily: 'Rajdhani, Exo 2, sans-serif'
+        });
+        const startButton = this.add.text(400, 300, 'Start', {
+            fontSize: 24,
+            color: '#FFFFFF',
+            fontFamily: 'Rajdhani, Exo 2, sans-serif'
+        });
+        startButton.setInteractive();
+        startButton.on('pointerdown', () => {
+            this.scene.start('Race');
+        });
+    }
+}
+
+export default Menu;
+```
+
+=== FILE: src/scenes/Race.js ===
+```javascript
+import Phaser from 'phaser';
+import Car from '../entities/Car';
+import AIOpponent from '../entities/AIOpponent';
+import LapManager from '../managers/LapManager';
+
+class Race extends Phaser.Scene {
+    constructor() {
+        super('Race');
+    }
+
+    create() {
+        this.car = new Car(this);
+        this.opponent = new AIOpponent(this);
+        this.lapManager = new LapManager(this);
+        this.add.existing(this.car);
+        this.add.existing(this.opponent);
+        this.add.existing(this.lapManager);
+        this.input.on('pointerdown', () => {
+            this.car.flap();
+        });
+    }
+
+    update(time, delta) {
+        this.car.update(time, delta);
+        this.opponent.update(time, delta);
+        this.lapManager.update(time, delta);
+        if (this.car.isGameOver()) {
+            this.scene.start('Results');
+        }
+    }
+}
+
+export default Race;
+```
+
+=== FILE: src/scenes/Results.js ===
+```javascript
+import Phaser from 'phaser';
+
+class Results extends Phaser.Scene {
+    constructor() {
+        super('Results');
+    }
+
+    create() {
+        const title = this.add.text(400, 200, 'Results', {
+            fontSize: 48,
+            color: '#FFFFFF',
+            fontFamily: 'Rajdhani, Exo 2, sans-serif'
+        });
+        const lapTime = this.add.text(400, 300, 'Lap Time: 0:00', {
+            fontSize: 24,
+            color: '#FFFFFF',
+            fontFamily: 'Rajdhani, Exo 2, sans-serif'
+        });
+        const restartButton = this.add.text(400, 400, 'Restart', {
+            fontSize: 24,
+            color: '#FFFFFF',
+            fontFamily: 'Rajdhani, Exo 2, sans-serif'
+        });
+        restartButton.setInteractive();
+        restartButton.on('pointerdown', () => {
+            this.scene.start('Menu');
+        });
+    }
+}
+
+export default Results;
+```
+
+=== FILE: src/entities/Car.js ===
+```javascript
+import Phaser from 'phaser';
+
+class Car extends Phaser.Physics.Arcade.Sprite {
+    constructor(scene) {
+        super(scene, 400, 300, 'car');
+        scene.physics.add.existing(this);
+        this.body.setCollideWorldBounds(true);
+        this.body.setBounce(0.2);
+        this.speed = 0;
+        this.gravity = 0;
+        this.flapSpeed = 10;
+        this.isFlapping = false;
+    }
+
+    flap() {
+        if (!this.isFlapping) {
+            this.isFlapping = true;
+            this.speed = -this.flapSpeed;
+            this.gravity = 0;
+        }
+    }
+
+    update(time, delta) {
+        this.body.setVelocityY(this.speed);
+        this.speed += this.gravity;
+        if (this.speed > 0) {
+            this.isFlapping = false;
+        }
+    }
+
+    isGameOver() {
+        return this.body.y > 600;
+    }
+}
+
+export default Car;
+```
+
+=== FILE: src/entities/AIOpponent.js ===
+```javascript
+import Phaser from 'phaser';
+
+class AIOpponent extends Phaser.Physics.Arcade.Sprite {
+    constructor(scene) {
+        super(scene, 700, 300, 'car');
+        scene.physics.add.existing(this);
+        this.body.setCollideWorldBounds(true);
+        this.body.setBounce(0.2);
+        this.speed = 0;
+        this.gravity = 0;
+        this.waypoint = 0;
+        this.waypoints = [100, 300, 500, 700];
+    }
+
+    update(time, delta) {
+        if (this.body.x < this.waypoints[this.waypoint]) {
+            this.body.setVelocityX(5);
+        } else {
+            this.body.setVelocityX(-5);
+            this.waypoint++;
+            if (this.waypoint >= this.waypoints.length) {
+                this.waypoint = 0;
+            }
+        }
+    }
+}
+
+export default AIOpponent;
+```
+
+=== FILE: src/managers/LapManager.js ===
+```javascript
+import Phaser from 'phaser';
+
+class LapManager {
+    constructor(scene) {
+        this.scene = scene;
+        this.lapCount = 0;
+        this.checkpoint = 0;
+        this.checkpoints = [100, 300, 500, 700];
+    }
+
+    update(time, delta) {
+        if (this.scene.car.body.x > this.checkpoints[this.checkpoint]) {
+            this.checkpoint++;
+            this.lapCount++;
+            if (this.checkpoint >= this.checkpoints.length) {
+                this.checkpoint = 0;
+            }
+        }
+    }
+}
+
+export default LapManager;
+```
+
+=== FILE: src/utils/Constants.js ===
+```javascript
+export const CAR_STATS = {
+    speed: 10,
+    gravity: 0.5,
+    flapSpeed: 10
+};
+
+export const TRACK_STATS = {
+    width: 800,
+    height: 600
+};
+```
+
+Note: This is a basic implementation of the game mechanics and does not include any error handling or optimization. You may need to modify the code to fit your specific requirements.

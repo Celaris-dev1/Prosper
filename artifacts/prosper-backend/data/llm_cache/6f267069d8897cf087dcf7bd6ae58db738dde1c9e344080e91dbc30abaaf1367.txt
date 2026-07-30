@@ -1,0 +1,612 @@
+1785249864.4643495
+=== FILE: res://addons/celaris_starborne/autoload/CombatManager.gd ===
+```gdscript
+extends Node
+
+signal hit_received(target_id: int, damage: float, type: String)
+signal death_occurred(killer: Player, target: Player)
+
+enum DamageType { Kinetic, Energy, Armor }
+
+var damage_triad = {
+	"Kinetic": { Weak = "Energy", Strong = "Armor" },
+	"Energy": { Weak = "Armor", Strong = "Kinetic" },
+	"Armor": { Weak = "Kinetic", Strong = "Energy" }
+}
+
+func get_damage_multiplier(attacker_type: String, defender_type: String) -> float:
+	var relation = damage_triad[attacker_type]
+	if relation == null: return 1.0
+	
+	if relation.Strong == defender_type: return 1.5
+	if relation.Weak == defender_type: return 0.5
+	return 1.0
+
+func calculate_damage(source: Player, target: Player, damage: float, type: String) -> float:
+	var multiplier = get_damage_multiplier(type, target.get_attribute("ShipType") as String or "Kinetic")
+	return damage * multiplier
+
+func handle_hit(event_data: Dictionary, player: Player):
+	var target_id = event_data.get("TargetId", 0)
+	var damage = event_data.get("Damage", 0.0)
+	var type = event_data.get("Type", "Kinetic")
+	
+	var target = get_player_by_user_id(target_id)
+	if target == null or target.character == null: return
+	
+	var health = target.character.find_child("Humanoid")
+	if health == null: return
+	
+	var final_damage = calculate_damage(player, target, damage, type)
+	health.take_damage(final_damage)
+	
+	hit_received.emit(target_id, final_damage, type)
+	
+	if health.health <= 0:
+		handle_death(player, target)
+
+func handle_death(killer: Player, target: Player):
+	death_occurred.emit(killer, target)
+	print("%s was killed by %s" % [target.name, killer.name])
+
+func get_player_by_user_id(user_id: int) -> Player:
+	for p in get_tree().get_nodes_in_group("players"):
+		if p.user_id == user_id:
+			return p
+	return null
+```
+
+=== FILE: res://addons/celaris_starborne/autoload/QuestManager.gd ===
+```gdscript
+extends Node
+
+signal quest_complete(player: Player, quest_id: String)
+signal quest_update(player: Player, quest_id: String, progress: int)
+signal quest_accepted(player: Player, quest_id: String)
+
+var active_quests: Dictionary = {}
+
+type QuestState = {
+	id: String,
+	status: String,
+	progress: int,
+	objectives: Dictionary
+}
+
+func validate_objective(completed_count: int, required_count: int) -> bool:
+	return completed_count >= required_count
+
+func update_quest_progress(player: Player, quest_id: String, objective_key: String, amount: int):
+	var state = active_quests.get(player.user_id)
+	if state == null or state.id != quest_id: return
+	
+	state.progress += amount
+	if state.progress >= 100:
+		state.status = "completed"
+		quest_complete.emit(player, quest_id)
+	else:
+		quest_update.emit(player, quest_id, state.progress)
+
+func accept_quest(player: Player, quest_id: String):
+	active_quests[player.user_id] = {
+		id = quest_id,
+		status = "active",
+		progress = 0,
+		objectives = {}
+	}
+	quest_accepted.emit(player, quest_id)
+
+func claim_reward(player: Player, quest_id: String):
+	var state = active_quests.get(player.user_id)
+	if state == null or state.status != "completed": return
+	
+	print("%s claimed reward for %s" % [player.name, quest_id])
+	active_quests.erase(player.user_id)
+```
+
+=== FILE: res://addons/celaris_starborne/autoload/NPCManager.gd ===
+```gdscript
+extends Node
+
+signal dialogue_started(player: Player, dialogue: Array[String])
+
+type NPCData = {
+	name: String,
+	dialogue: Array[String],
+	location: Vector3
+}
+
+var npcs: Dictionary = {
+	"StationMaster": {
+		name = "Station Master",
+		dialogue = ["Welcome to Celaris.", "The trade routes are open."],
+		location = Vector3(0, 10, 0)
+	}
+}
+
+func trigger_dialogue(player: Player, npc_name: String):
+	var npc = npcs.get(npc_name)
+	if npc != null:
+		dialogue_started.emit(player, npc.dialogue)
+
+func find_path(start: Vector3, goal: Vector3) -> bool:
+	# Pathfinding logic would go here
+	return true
+```
+
+=== FILE: res://addons/celaris_starborne/autoload/DataManager.gd ===
+```gdscript
+extends Node
+
+const SAVE_FILE_PATH = "user://celaris_save_data.json"
+
+func save_data(player: Player):
+	var data = {
+		level = 1,
+		xp = 0,
+		inventory = {},
+		quests = []
+	}
+	
+	var file = FileAccess.open(SAVE_FILE_PATH, FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(data))
+		file.close()
+		print("Saved data for %s" % player.name)
+	else:
+		warn("Save failed")
+
+func load_data(player: Player):
+	var file = FileAccess.open(SAVE_FILE_PATH, FileAccess.READ)
+	if file:
+		var json_str = file.get_as_text()
+		file.close()
+		
+		var parser = JSON.new()
+		var err = parser.parse(json_str)
+		if err == OK:
+			var data = parser.data
+			apply_data_to_player(player, data)
+			print("Loaded data for %s" % player.name)
+		else:
+			save_data(player)
+	else:
+		save_data(player)
+
+func apply_data_to_player(player: Player, data: Dictionary):
+	player.set_attribute("Level", data.get("level", 1))
+	player.set_attribute("XP", data.get("xp", 0))
+	player.set_attribute("Inventory", data.get("inventory", {}))
+```
+
+=== FILE: res://addons/celaris_starborne/autoload/InventoryManager.gd ===
+```gdscript
+extends Node
+
+signal item_added(player: Player, item_id: String, quantity: int)
+signal item_removed(player: Player, item_id: String, quantity: int)
+signal module_equipped(player: Player, slot: int, item_id: String)
+signal error_message(player: Player, message: String)
+
+const MAX_INVENTORY_SIZE = 20
+
+var item_catalog: Dictionary = {}
+
+func initialize_item_catalog(catalog: Dictionary):
+	item_catalog = catalog
+
+func add_item(player: Player, item_id: String, quantity: int) -> bool:
+	var inventory = player.get_attribute("Inventory") as Dictionary or {}
+	
+	if inventory.size() + quantity > MAX_INVENTORY_SIZE:
+		error_message.emit(player, "Inventory Full")
+		return false
+	
+	inventory[item_id] = inventory.get(item_id, 0) + quantity
+	player.set_attribute("Inventory", inventory)
+	
+	item_added.emit(player, item_id, quantity)
+	return true
+
+func remove_item(player: Player, item_id: String, quantity: int) -> bool:
+	var inventory = player.get_attribute("Inventory") as Dictionary or {}
+	
+	if not inventory.has(item_id) or inventory[item_id] < quantity:
+		error_message.emit(player, "Insufficient Items")
+		return false
+	
+	inventory[item_id] -= quantity
+	if inventory[item_id] <= 0:
+		inventory.erase(item_id)
+	player.set_attribute("Inventory", inventory)
+	
+	item_removed.emit(player, item_id, quantity)
+	return true
+
+func equip_module(player: Player, slot: int, item_id: String):
+	var item_def = item_catalog.get(item_id)
+	if item_def == null or item_def.type != "Module": return
+	
+	module_equipped.emit(player, slot, item_id)
+```
+
+=== FILE: res://addons/celaris_starborne/autoload/ShipClassManager.gd ===
+```gdscript
+extends Node
+
+type ShipClass = {
+	name: String,
+	type: String,
+	base_stats: Dictionary,
+	unlock_condition: String
+}
+
+var ship_classes: Dictionary = {
+	"Scout": {
+		name = "Scout",
+		type = "Kinetic",
+		base_stats = {"Speed": 100, "Shield": 50, "Armor": 20},
+		unlock_condition = "Level 1"
+	},
+	"Frigate": {
+		name = "Frigate",
+		type = "Energy",
+		base_stats = {"Speed": 80, "Shield": 100, "Armor": 50},
+		unlock_condition = "Level 5"
+	},
+	"Cruiser": {
+		name = "Cruiser",
+		type = "Armor",
+		base_stats = {"Speed": 60, "Shield": 200, "Armor": 150},
+		unlock_condition = "Level 10"
+	}
+}
+
+func get_ship_stats(class_id: String) -> Dictionary:
+	var ship = ship_classes.get(class_id)
+	if ship == null: return {}
+	return ship.base_stats
+
+func unlock_ship(player: Player, class_id: String):
+	var ship = ship_classes.get(class_id)
+	if ship == null: return
+	print("%s unlocked %s" % [player.name, ship.name])
+```
+
+=== FILE: res://addons/celaris_starborne/autoload/PartyManager.gd ===
+```gdscript
+extends Node
+
+signal party_created(player: Player, leader_id: int)
+signal member_joined(player: Player, leader_id: int)
+signal member_list_updated(members: Array[Dictionary])
+signal member_left(player: Player, leader_id: int)
+
+type PartyMember = {
+	user_id: int,
+	name: String,
+	health_percent: float
+}
+
+var parties: Dictionary = {}
+
+func create_party(leader: Player):
+	parties[leader.user_id] = {
+		leader_id = leader.user_id,
+		members = [{user_id = leader.user_id, name = leader.name, health_percent = 100}]
+	}
+	party_created.emit(leader, leader.user_id)
+
+func join_party(inviter: Player, invitee: Player):
+	var party = parties.get(inviter.user_id)
+	if party == null: return
+	
+	party.members.append({
+		user_id = invitee.user_id,
+		name = invitee.name,
+		health_percent = 100
+	})
+	
+	member_joined.emit(invitee, inviter.user_id)
+	member_list_updated.emit(party.members)
+
+func leave_party(player: Player):
+	var party = parties.get(player.user_id)
+	if party == null: return
+	
+	for i in range(party.members.size()):
+		if party.members[i].user_id == player.user_id:
+			party.members.remove_at(i)
+			break
+	
+	if party.members.is_empty():
+		parties.erase(player.user_id)
+	else:
+		member_list_updated.emit(party.members)
+```
+
+=== FILE: res://addons/celaris_starborne/autoload/TradeManager.gd ===
+```gdscript
+extends Node
+
+signal trade_initiated(trader: Player, target_id: int)
+signal trade_update(trader: Player, items1: Dictionary, items2: Dictionary)
+signal trade_closed(trader: Player)
+
+type TradeOffer = {
+	player1: Player,
+	player2: Player,
+	items1: Dictionary,
+	items2: Dictionary,
+	accepted: bool
+}
+
+var active_trades: Dictionary = {}
+
+func initiate_trade(trader: Player, target: Player):
+	active_trades[trader.user_id] = {
+		player1 = trader,
+		player2 = target,
+		items1 = {},
+		items2 = {},
+		accepted = false
+	}
+	trade_initiated.emit(trader, target.user_id)
+
+func add_trade_item(trader: Player, item_id: String, qty: int):
+	var trade = active_trades.get(trader.user_id)
+	if trade == null: return
+	
+	trade.items1[item_id] = trade.items1.get(item_id, 0) + qty
+	trade_update.emit(trader, trade.items1, trade.items2)
+
+func finalize_trade(trader: Player):
+	var trade = active_trades.get(trader.user_id)
+	if trade == null or not trade.accepted: return
+	
+	active_trades.erase(trader.user_id)
+	active_trades.erase(trade.player2.user_id)
+	
+	trade_closed.emit(trader)
+	trade_closed.emit(trade.player2)
+```
+
+=== FILE: res://addons/celaris_starborne/resources/Config.gd ===
+```gdscript
+class_name ConfigResource extends Resource
+
+@export var damage_triad: Dictionary = {
+	"Kinetic": { Weak = "Energy", Strong = "Armor" },
+	"Energy": { Weak = "Armor", Strong = "Kinetic" },
+	"Armor": { Weak = "Kinetic", Strong = "Energy" }
+}
+
+@export var xp_table: Array[Dictionary] = [
+	{ level = 1, xp = 0 },
+	{ level = 2, xp = 100 },
+	{ level = 3, xp = 250 },
+	{ level = 4, xp = 500 },
+	{ level = 5, xp = 1000 }
+]
+
+@export var palette: Dictionary = {
+	Primary = Color("#3498db"),
+	Secondary = Color("#2ecc71"),
+	Background = Color("#1a1d23"),
+	Surface = Color("#2c3e50"),
+	Text = Color("#ecf0f1"),
+	TextMuted = Color("#95a5a6"),
+	Danger = Color("#e74c3c"),
+	Success = Color("#2ecc71"),
+	HUD_BG = Color("#1a1d2399"),
+	HUD_Text = Color("#ecf0f1")
+}
+```
+
+=== FILE: res://addons/celaris_starborne/resources/ItemCatalog.gd ===
+```gdscript
+class_name ItemCatalogResource extends Resource
+
+@export var items: Dictionary = {
+	"Plasma_Cannon": {
+		id = "Plasma_Cannon",
+		name = "Plasma Cannon",
+		type = "Weapon",
+		damage = 50,
+		cost = 1000
+	},
+	"Shield_Protocol": {
+		id = "Shield_Protocol",
+		name = "Shield Protocol",
+		type = "Module",
+		effect = "ShieldBoost",
+		value = 20,
+		cost = 500
+	},
+	"Medkit": {
+		id = "Medkit",
+		name = "Emergency Medkit",
+		type = "Consumable",
+		effect = "Heal",
+		value = 50,
+		cost = 100
+	}
+}
+```
+
+=== FILE: res://addons/celaris_starborne/player_controller.gd ===
+```gdscript
+extends CharacterBody3D
+
+signal shoot_requested(target: Vector3)
+
+@onready var humanoid = $Humanoid
+@onready var camera = $PlayerCamera
+
+var user_id: int = 0
+var character: Node3D
+
+func _ready():
+	user_id = get_tree().root.get_node("GameManager").get_local_player_id()
+	character = self
+
+func _physics_process(delta):
+	move_and_slide()
+
+func shoot(target: Vector3):
+	shoot_requested.emit(target)
+
+func take_damage(amount: float):
+	humanoid.take_damage(amount)
+```
+
+=== FILE: res://addons/celaris_starborne/ui/hud/stats_display.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var container = $Container
+@onready var hp_bar = $Container/HP/Fill
+@onready var shield_bar = $Container/Shield/Fill
+@onready var energy_bar = $Container/Energy/Fill
+
+var config: ConfigResource
+
+func _ready():
+	config = preload("res://addons/celaris_starborne/resources/Config.tres")
+
+func update_bars(hp_val: float, max_hp: float, shield_val: float, max_shield: float, energy_val: float, max_energy: float):
+	hp_bar.size.x = clamp(hp_val / max_hp, 0, 1)
+	shield_bar.size.x = clamp(shield_val / max_shield, 0, 1)
+	energy_bar.size.x = clamp(energy_val / max_energy, 0, 1)
+```
+
+=== FILE: res://addons/celaris_starborne/ui/inventory/inventory_ui.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var main_frame = $MainFrame
+@onready var grid = $MainFrame/Grid
+
+var config: ConfigResource
+
+func _ready():
+	config = preload("res://addons/celaris_starborne/resources/Config.tres")
+	main_frame.visible = false
+
+func show_inventory():
+	main_frame.visible = true
+
+func hide_inventory():
+	main_frame.visible = false
+
+func populate_grid(items: Dictionary):
+	grid.clear()
+	for item_id in items.keys():
+		var label = Label.new()
+		label.text = "%s x%d" % [item_id, items[item_id]]
+		label.position = Vector2(grid.get_child_count() % 5 * 100, floor(grid.get_child_count() / 5) * 50)
+		grid.add_child(label)
+```
+
+=== FILE: res://addons/celaris_starborne/ui/quest/quest_ui.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var main_frame = $MainFrame
+@onready var progress_bar = $MainFrame/Progress
+
+var config: ConfigResource
+
+func _ready():
+	config = preload("res://addons/celaris_starborne/resources/Config.tres")
+	main_frame.visible = false
+
+func show_quest():
+	main_frame.visible = true
+
+func hide_quest():
+	main_frame.visible = false
+
+func update_progress(progress: int):
+	progress_bar.size.x = clamp(progress / 100.0, 0, 1)
+```
+
+=== FILE: res://addons/celaris_starborne/ui/party/party_ui.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var main_frame = $MainFrame
+@onready var member_list = $MainFrame/MemberList
+
+var config: ConfigResource
+
+func _ready():
+	config = preload("res://addons/celaris_starborne/resources/Config.tres")
+
+func update_member_list(members: Array[Dictionary]):
+	member_list.clear()
+	for member in members:
+		var label = Label.new()
+		label.text = "%s (%.0f%% HP)" % [member.name, member.health_percent]
+		member_list.add_child(label)
+```
+
+=== FILE: res://addons/celaris_starborne/ui/trade/trade_ui.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var main_frame = $MainFrame
+@onready var offer_box = $MainFrame/OfferBox
+@onready var accept_button = $MainFrame/Accept
+
+var config: ConfigResource
+
+func _ready():
+	config = preload("res://addons/celaris_starborne/resources/Config.tres")
+	main_frame.visible = false
+
+func show_trade():
+	main_frame.visible = true
+
+func hide_trade():
+	main_frame.visible = false
+
+func setup_trade_items(items1: Dictionary, items2: Dictionary):
+	offer_box.clear()
+	for item_id in items1.keys():
+		var label = Label.new()
+		label.text = "%s x%d" % [item_id, items1[item_id]]
+		offer_box.add_child(label)
+```
+
+=== FILE: res://project.godot ===
+```ini
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Celaris Starborne"
+run/main_scene="res://addons/celaris_starborne/main.tscn"
+config/features=PackedStringArray("4.2", "Forward Plus")
+
+[autoload]
+
+GameManager="*res://addons/celaris_starborne/autoload/GameManager.gd"
+CombatManager="*res://addons/celaris_starborne/autoload/CombatManager.gd"
+QuestManager="*res://addons/celaris_starborne/autoload/QuestManager.gd"
+NPCManager="*res://addons/celaris_starborne/autoload/NPCManager.gd"
+DataManager="*res://addons/celaris_starborne/autoload/DataManager.gd"
+InventoryManager="*res://addons/celaris_starborne/autoload/InventoryManager.gd"
+ShipClassManager="*res://addons/celaris_starborne/autoload/ShipClassManager.gd"
+PartyManager="*res://addons/celaris_starborne/autoload/PartyManager.gd"
+TradeManager="*res://addons/celaris_starborne/autoload/TradeManager.gd"
+
+[input]
+
+shoot={
+"dead_reckoning": true,
+"events": [Object(InputEventMouseButton,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"button_mask":1,"position":Vector2(0, 0),"global_position":Vector2(0, 0),"factor":1.0,"button_index":1,"canceled":false,"pressed":true,"double_click":false,"script":null)
+]
+}
+```

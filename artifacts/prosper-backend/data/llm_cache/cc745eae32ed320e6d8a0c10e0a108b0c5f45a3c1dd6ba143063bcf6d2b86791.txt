@@ -1,0 +1,293 @@
+1785061794.185084
+=== FILE: ServerScriptService/CheckpointManager.server.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStore = require(ReplicatedStorage:WaitForChild("DataManager"))
+local Config = require(ReplicatedStorage:WaitForChild("Config"))
+
+local CheckpointManager = {}
+CheckpointManager.__index = CheckpointManager
+
+function CheckpointManager:new()
+    local instance = setmetatable({}, CheckpointManager)
+    instance.checkpoints = {}
+    return instance
+end
+
+function CheckpointManager:saveCheckpoint(player, checkpoint)
+    local checkpointData = {
+        player = player.UserId,
+        checkpoint = checkpoint
+    }
+    DataStore:SaveCheckpoint(checkpointData)
+end
+
+function CheckpointManager:loadCheckpoint(player)
+    local checkpointData = DataStore:GetCheckpoint(player.UserId)
+    if checkpointData then
+        return checkpointData.checkpoint
+    else
+        return 1
+    end
+end
+
+function CheckpointManager:respawnPlayer(player)
+    local checkpoint = self:loadCheckpoint(player)
+    player.Character.HumanoidRootPart.CFrame = self.checkpoints[checkpoint]
+end
+
+return CheckpointManager
+```
+
+=== FILE: ServerScriptService/StageManager.server.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStore = require(ReplicatedStorage:WaitForChild("DataManager"))
+local Config = require(ReplicatedStorage:WaitForChild("Config"))
+
+local StageManager = {}
+StageManager.__index = StageManager
+
+function StageManager:new()
+    local instance = setmetatable({}, StageManager)
+    instance.stages = {}
+    instance.currentStage = 1
+    return instance
+end
+
+function StageManager:loadStage(player)
+    local stageData = DataStore:GetStage(player.UserId)
+    if stageData then
+        self.currentStage = stageData.stage
+    else
+        self.currentStage = 1
+    end
+end
+
+function StageManager:updateStage(player)
+    local stageData = DataStore:GetStage(player.UserId)
+    if stageData then
+        stageData.stage = self.currentStage + 1
+        DataStore:SaveStage(stageData)
+    else
+        local stageData = {
+            player = player.UserId,
+            stage = self.currentStage + 1
+        }
+        DataStore:SaveStage(stageData)
+    end
+end
+
+function StageManager:completeStage(player)
+    self:updateStage(player)
+    self.currentStage = self.currentStage + 1
+end
+
+function StageManager:getStage(player)
+    return self.currentStage
+end
+
+return StageManager
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+local DataStore = game:GetService("DataStoreService"):GetDataStore("SimpleObstacleCourseData")
+local Config = require(script.Config)
+
+local DataManager = {}
+DataManager.__index = DataManager
+
+function DataManager:new()
+    local instance = setmetatable({}, DataManager)
+    return instance
+end
+
+function DataManager:SaveCheckpoint(checkpointData)
+    DataStore:SetAsync("checkpoint_" .. checkpointData.player, checkpointData)
+end
+
+function DataManager:GetCheckpoint(player)
+    local checkpointData = DataStore:GetAsync("checkpoint_" .. player)
+    return checkpointData
+end
+
+function DataManager:SaveStage(stageData)
+    DataStore:SetAsync("stage_" .. stageData.player, stageData)
+end
+
+function DataManager:GetStage(player)
+    local stageData = DataStore:GetAsync("stage_" .. player)
+    return stageData
+end
+
+return DataManager
+```
+
+=== FILE: ReplicatedStorage/Remotes/ObbyEvents.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage:WaitForChild("Config"))
+
+local ObbyEvents = {}
+ObbyEvents.__index = ObbyEvents
+
+function ObbyEvents:new()
+    local instance = setmetatable({}, ObbyEvents)
+    instance.checkpointEvent = Instance.new("RemoteEvent")
+    instance.checkpointEvent.Name = "CheckpointEvent"
+    instance.checkpointEvent.Parent = ReplicatedStorage
+    instance.stageEvent = Instance.new("RemoteEvent")
+    instance.stageEvent.Name = "StageEvent"
+    instance.stageEvent.Parent = ReplicatedStorage
+    instance.resetEvent = Instance.new("RemoteEvent")
+    instance.resetEvent.Name = "ResetEvent"
+    instance.resetEvent.Parent = ReplicatedStorage
+    return instance
+end
+
+function ObbyEvents:FireCheckpoint(player, checkpoint)
+    self.checkpointEvent:FireClient(player, checkpoint)
+end
+
+function ObbyEvents:FireStage(player, stage)
+    self.stageEvent:FireClient(player, stage)
+end
+
+function ObbyEvents:FireReset(player)
+    self.resetEvent:FireClient(player)
+end
+
+return ObbyEvents
+```
+
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+local Config = {}
+Config.__index = Config
+
+function Config:new()
+    local instance = setmetatable({}, Config)
+    instance.stageCount = 10
+    instance.respawnDelay = 5
+    instance.timeLimit = 60
+    return instance
+end
+
+return Config
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ObbyEvents = require(ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ObbyEvents"))
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+local Camera = game.Workspace.CurrentCamera
+local Player = game.Players.LocalPlayer
+local Character = Player.Character
+local Humanoid = Character:WaitForChild("Humanoid")
+local CheckpointManager = require(game.ServerScriptService.CheckpointManager)
+
+local function updateCheckpoint()
+    local checkpoint = CheckpointManager:loadCheckpoint(Player)
+    ObbyEvents:FireCheckpoint(Player, checkpoint)
+end
+
+local function updateStage()
+    local stage = game.ServerScriptService.StageManager:getStage(Player)
+    ObbyEvents:FireStage(Player, stage)
+end
+
+local function reset()
+    ObbyEvents:FireReset(Player)
+end
+
+local function onCheckpoint()
+    CheckpointManager:saveCheckpoint(Player, game.Workspace.CurrentCheckpoint.Value)
+    updateCheckpoint()
+end
+
+local function onStageComplete()
+    game.ServerScriptService.StageManager:completeStage(Player)
+    updateStage()
+end
+
+local function onReset()
+    reset()
+end
+
+Player.CharacterAdded:Connect(function(character)
+    character:WaitForChild("Humanoid").Died:Connect(function()
+        onCheckpoint()
+    end)
+    character:WaitForChild("Humanoid").GetPropertyChangedSignal("Health"):Connect(function()
+        if character:WaitForChild("Humanoid").Health <= 0 then
+            onCheckpoint()
+        end
+    end)
+    character:WaitForChild("Humanoid").GetPropertyChangedSignal("State"):Connect(function()
+        if character:WaitForChild("Humanoid").State == Enum.HumanoidStateType.Dead then
+            onCheckpoint()
+        end
+    end)
+end)
+
+game.Workspace.CurrentCheckpoint.ValueChanged:Connect(onCheckpoint)
+game.Workspace.StageComplete.ValueChanged:Connect(onStageComplete)
+ObbyEvents.checkpointEvent.OnClientEvent:Connect(onCheckpoint)
+ObbyEvents.stageEvent.OnClientEvent:Connect(updateStage)
+ObbyEvents.resetEvent.OnClientEvent:Connect(onReset)
+```
+
+=== FILE: StarterGui/HUD/StageDisplay.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Config"))
+local ObbyEvents = require(ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("ObbyEvents"))
+
+local StageDisplay = script.Parent
+local StageText = StageDisplay:WaitForChild("StageText")
+local StageCounter = StageDisplay:WaitForChild("StageCounter")
+local TimerText = StageDisplay:WaitForChild("TimerText")
+local LivesText = StageDisplay:WaitForChild("LivesText")
+
+local function updateStage()
+    local stage = ObbyEvents.stageEvent:GetPlayerOwner().Value
+    StageText.Text = "Stage " .. stage
+    StageCounter.Text = "Stage " .. stage .. "/" .. Config.stageCount
+end
+
+local function updateTimer()
+    local timeLeft = Config.timeLimit - (game:GetService("Game").GetTime() - game:GetService("Game").GetTime())
+    TimerText.Text = "Time: " .. math.floor(timeLeft)
+end
+
+local function updateLives()
+    local lives = game.Players.LocalPlayer.Character:WaitForChild("Humanoid").MaxHealth
+    LivesText.Text = "Lives: " .. lives
+end
+
+ObbyEvents.stageEvent.OnClientEvent:Connect(updateStage)
+updateStage()
+
+game:GetService("RunService").RenderStepped:Connect(function()
+    updateTimer()
+    updateLives()
+end)
+```
+
+=== FILE: tests/GameTests.spec.lua ===
+```lua
+-- Auto-generated by Prosper 3.3 GameTestPlanner
+-- TestEZ suite for obby game
+-- Run via: TestService:Run() or Roblox test runner
+
+return function()
+    describe("obby game — core mechanics", function()
+        it("game config is valid", function()
+            local cfg = require(game.ReplicatedStorage.Config)
+            expect(cfg).to.be.ok()
+        end)
+    end)
+end
+```

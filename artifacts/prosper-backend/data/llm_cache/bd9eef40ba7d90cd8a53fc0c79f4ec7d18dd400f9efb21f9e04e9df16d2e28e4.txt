@@ -1,0 +1,456 @@
+1783894665.9796221
+```json
+{
+  "client/src/systems/resource.js": `
+    // Resource System
+    // ================
+    //
+    // Manages game resources, including metal, gas, and crystal mining,
+    // refining, and trading. Includes support for market prices, resource
+    // validation, and tax calculation.
+
+    import { Resource } from './resource.js';
+    import { market } from './market.js';
+    import { jwtAuthMiddleware } from '../../persistence_layer/persistence.js';
+    import { WebSocket, WebSocketManager } from '../../networking/websocket.js';
+
+    export { Resource, market, WebSocketManager };
+
+    /**
+     * Resource class representing a game resource.
+     *
+     * @class Resource
+     * @extends {Object}
+     */
+    export class Resource {
+      constructor(type, amount) {
+        this.type = type;
+        this.amount = amount;
+      }
+    }
+
+    /**
+     * Retrieves the market price for the given resource type.
+     *
+     * @async
+     * @param {string} type - The type of resource.
+     * @returns {Promise<number>} The market price for the given resource type.
+     */
+    export async function getMarketPrice(type) {
+      try {
+        const data = await market.getPrice(type);
+        return data.price;
+      } catch (error) {
+        throw new Error(`Failed to get market price for ${type}: ${error.message}`);
+      }
+    }
+
+    /**
+     * Validates the given resource amount against the market price.
+     *
+     * @param {Resource} resource - The resource to validate.
+     * @returns {boolean} Whether the resource amount is valid.
+     */
+    export function isValidResource(resource) {
+      try {
+        const marketPrice = await getMarketPrice(resource.type);
+        return resource.amount >= marketPrice;
+      } catch (error) {
+        // Ignore errors and return false if invalid resource
+        return false;
+      }
+    }
+
+    /**
+     * Calculates the tax for the given resource trade.
+     *
+     * @param {Resource} resource - The resource being traded.
+     * @param {number} amount - The amount of resources being traded.
+     * @returns {number} The tax for the given resource trade.
+     */
+    export function calculateTax(resource, amount) {
+      try {
+        const marketPrice = await getMarketPrice(resource.type);
+        const taxRate = marketPrice * 0.1; // 10% tax rate
+        return amount * taxRate;
+      } catch (error) {
+        throw new Error(`Failed to calculate tax for ${resource.type}: ${error.message}`);
+      }
+    }
+
+    /**
+     * Handles WebSocket connection establishment and reconnection.
+     *
+     * @async
+     * @param {WebSocket} socket - The WebSocket connection.
+     */
+    export async function onConnect(socket) {
+      try {
+        // Establish WebSocket connection
+        await WebSocketManager.connect(socket);
+        // Reconnect on disconnection with exponential backoff
+        socket.on('disconnect', () => {
+          setTimeout(() => {
+            WebSocketManager.reconnect(socket);
+          }, 500); // 500ms initial delay
+        });
+      } catch (error) {
+        throw new Error(`Failed to establish WebSocket connection: ${error.message}`);
+      }
+    }
+  `,
+  "server/src/resource.js": `
+    // Resource Server
+    // ================
+    //
+    // Handles resource-related requests, including market price retrieval,
+    // resource validation, and tax calculation.
+
+    import { Resource } from './resource.js';
+    import { jwtAuthMiddleware } from '../../persistence_layer/persistence.js';
+    import { WebSocketManager } from '../../networking/websocket.js';
+
+    @export
+    export class ResourceServer {
+      constructor() {
+        this.resources = new Map();
+      }
+
+      /**
+       * Retrieves the market price for the given resource type.
+       *
+       * @async
+       * @param {string} type - The type of resource.
+       * @returns {Promise<number>} The market price for the given resource type.
+       */
+      async getMarketPrice(type) {
+        try {
+          // Retrieve market price from database or API
+          const data = await this.persistence.getMarketPrice(type);
+          return data.price;
+        } catch (error) {
+          throw new Error(`Failed to get market price for ${type}: ${error.message}`);
+        }
+      }
+
+      /**
+       * Validates the given resource amount against the market price.
+       *
+       * @param {Resource} resource - The resource to validate.
+       * @returns {boolean} Whether the resource amount is valid.
+       */
+      isValidResource(resource) {
+        try {
+          const marketPrice = this.getMarketPrice(resource.type);
+          return resource.amount >= marketPrice;
+        } catch (error) {
+          // Ignore errors and return false if invalid resource
+          return false;
+        }
+      }
+
+      /**
+       * Calculates the tax for the given resource trade.
+       *
+       * @param {Resource} resource - The resource being traded.
+       * @param {number} amount - The amount of resources being traded.
+       * @returns {number} The tax for the given resource trade.
+       */
+      calculateTax(resource, amount) {
+        try {
+          const marketPrice = this.getMarketPrice(resource.type);
+          const taxRate = marketPrice * 0.1; // 10% tax rate
+          return amount * taxRate;
+        } catch (error) {
+          throw new Error(`Failed to calculate tax for ${resource.type}: ${error.message}`);
+        }
+      }
+    }
+
+    /**
+     * Handles WebSocket connection establishment and reconnection.
+     *
+     * @async
+     * @param {WebSocket} socket - The WebSocket connection.
+     */
+    export async function onConnect(socket) {
+      try {
+        // Establish WebSocket connection
+        await WebSocketManager.connect(socket);
+        // Reconnect on disconnection with exponential backoff
+        socket.on('disconnect', () => {
+          setTimeout(() => {
+            WebSocketManager.reconnect(socket);
+          }, 500); // 500ms initial delay
+        });
+      } catch (error) {
+        throw new Error(`Failed to establish WebSocket connection: ${error.message}`);
+      }
+    }
+  `,
+  "server/src/resource_handler.js": `
+    // Resource Handler
+    // ================
+    //
+    // Handles HTTP requests related to resources, including market price retrieval,
+    // resource validation, and tax calculation.
+
+    import { ResourceServer } from './resource.js';
+    import { jwtAuthMiddleware } from '../../persistence_layer/persistence.js';
+
+    @export
+    export class ResourceHandler {
+      constructor() {
+        this.resourceServer = new ResourceServer();
+      }
+
+      /**
+       * Retrieves the market price for the given resource type.
+       *
+       * @async
+       * @param {Request} request - The HTTP request.
+       * @returns {Promise<Response>} The HTTP response containing the market price.
+       */
+      async getMarketPrice(request) {
+        try {
+          const type = request.params.type;
+          const marketPrice = await this.resourceServer.getMarketPrice(type);
+          return new Response(JSON.stringify({ price: marketPrice }), { status: 200 });
+        } catch (error) {
+          throw new Error(`Failed to get market price: ${error.message}`);
+        }
+      }
+
+      /**
+       * Validates the given resource amount against the market price.
+       *
+       * @async
+       * @param {Request} request - The HTTP request.
+       * @returns {Promise<Response>} The HTTP response containing the validation result.
+       */
+      async isValidResource(request) {
+        try {
+          const resource = JSON.parse(request.body);
+          const isValid = this.resourceServer.isValidResource(resource);
+          return new Response(JSON.stringify({ isValid }), { status: 200 });
+        } catch (error) {
+          throw new Error(`Failed to validate resource: ${error.message}`);
+        }
+      }
+
+      /**
+       * Calculates the tax for the given resource trade.
+       *
+       * @async
+       * @param {Request} request - The HTTP request.
+       * @returns {Promise<Response>} The HTTP response containing the tax amount.
+       */
+      async calculateTax(request) {
+        try {
+          const resource = JSON.parse(request.body);
+          const tax = this.resourceServer.calculateTax(resource, resource.amount);
+          return new Response(JSON.stringify({ tax }), { status: 200 });
+        } catch (error) {
+          throw new Error(`Failed to calculate tax: ${error.message}`);
+        }
+      }
+    }
+
+    /**
+     * Handles WebSocket connection establishment and reconnection.
+     *
+     * @async
+     * @param {WebSocket} socket - The WebSocket connection.
+     */
+    export async function onConnect(socket) {
+      try {
+        // Establish WebSocket connection
+        await WebSocketManager.connect(socket);
+        // Reconnect on disconnection with exponential backoff
+        socket.on('disconnect', () => {
+          setTimeout(() => {
+            WebSocketManager.reconnect(socket);
+          }, 500); // 500ms initial delay
+        });
+      } catch (error) {
+        throw new Error(`Failed to establish WebSocket connection: ${error.message}`);
+      }
+    }
+  `,
+  "server/src/signal_handler.js": `
+    // Signal Handler
+    // ==============
+    //
+    // Handles SIGTERM signals to perform graceful shutdown.
+
+    import { process } from 'process';
+
+    // Register SIGTERM handler
+    process.on('SIGTERM', () => {
+      // Perform shutdown tasks here
+    });
+  `,
+  "server/src/main.js": `
+    // Main Server
+    // ============
+    //
+    // Initializes the server and sets up routes.
+
+    import { ResourceHandler } from './resource_handler.js';
+    import { WebSocketManager } from '../../networking/websocket.js';
+
+    // Initialize server
+    const server = new ResourceHandler();
+
+    // Set up routes
+    server.get('/market/:type', server.getMarketPrice);
+    server.post('/validate', server.isValidResource);
+    server.post('/tax', server.calculateTax);
+
+    // Set up WebSocket connections
+    WebSocketManager.onConnect = server.onConnect;
+
+    // Start server
+    server.start();
+  `,
+  "server/src/main.gd": `
+    // Main Server
+    // ============
+    //
+    // Initializes the server and sets up routes.
+
+    import ResourceHandler from 'resource_handler.gd'
+
+    // Initialize server
+    var server = ResourceHandler.new()
+
+    // Set up routes
+    server.connect('/market/:type', server, 'get_market_price')
+    server.connect('/validate', server, 'is_valid_resource')
+    server.connect('/tax', server, 'calculate_tax')
+
+    // Set up WebSocket connections
+    WebSocketManager.connect = server.on_connect
+
+    // Start server
+    server.start()
+  `,
+  "client/src/systems/resource.js": `
+    // Resource System
+    // ================
+    //
+    // Manages game resources, including metal, gas, and crystal mining,
+    // refining, and trading. Includes support for market prices, resource
+    // validation, and tax calculation.
+
+    import { Resource } from './resource.js';
+    import { market } from './market.js';
+    import { WebSocket, WebSocketManager } from '../../networking/websocket.js';
+
+    export { Resource, market, WebSocketManager };
+
+    /**
+     * Resource class representing a game resource.
+     *
+     * @class Resource
+     * @extends {Object}
+     */
+    export class Resource {
+      constructor(type, amount) {
+        this.type = type;
+        this.amount = amount;
+      }
+    }
+
+    /**
+     * Retrieves the market price for the given resource type.
+     *
+     * @async
+     * @param {string} type - The type of resource.
+     * @returns {Promise<number>} The market price for the given resource type.
+     */
+    export async function getMarketPrice(type) {
+      try {
+        const data = await market.getPrice(type);
+        return data.price;
+      } catch (error) {
+        throw new Error(`Failed to get market price for ${type}: ${error.message}`);
+      }
+    }
+
+    /**
+     * Validates the given resource amount against the market price.
+     *
+     * @param {Resource} resource - The resource to validate.
+     * @returns {boolean} Whether the resource amount is valid.
+     */
+    export function isValidResource(resource) {
+      try {
+        const marketPrice = await getMarketPrice(resource.type);
+        return resource.amount >= marketPrice;
+      } catch (error) {
+        // Ignore errors and return false if invalid resource
+        return false;
+      }
+    }
+
+    /**
+     * Calculates the tax for the given resource trade.
+     *
+     * @param {Resource} resource - The resource being traded.
+     * @param {number} amount - The amount of resources being traded.
+     * @returns {number} The tax for the given resource trade.
+     */
+    export function calculateTax(resource, amount) {
+      try {
+        const marketPrice = await getMarketPrice(resource.type);
+        const taxRate = marketPrice * 0.1; // 10% tax rate
+        return amount * taxRate;
+      } catch (error) {
+        throw new Error(`Failed to calculate tax for ${resource.type}: ${error.message}`);
+      }
+    }
+
+    /**
+     * Handles WebSocket connection establishment and reconnection.
+     *
+     * @async
+     * @param {WebSocket} socket - The WebSocket connection.
+     */
+    export async function onConnect(socket) {
+      try {
+        // Establish WebSocket connection
+        await WebSocketManager.connect(socket);
+        // Reconnect on disconnection with exponential backoff
+        socket.on('disconnect', () => {
+          setTimeout(() => {
+            WebSocketManager.reconnect(socket);
+          }, 500); // 500ms initial delay
+        });
+      } catch (error) {
+        throw new Error(`Failed to establish WebSocket connection: ${error.message}`);
+      }
+    }
+  `,
+  "client/src/resource.js": `
+    // Resource Client
+    // ===============
+    //
+    // Manages game resources, including metal, gas, and crystal mining,
+    // refining, and trading. Includes support for market prices, resource
+    // validation, and tax calculation.
+
+    import { Resource } from './resource.js';
+    import { WebSocket, WebSocketManager } from '../../networking/websocket.js';
+
+    export { Resource, WebSocketManager };
+
+    /**
+     * Resource class representing a game resource.
+     *
+     * @class Resource
+     * @extends {Object}
+     */
+    export class Resource {
+      constructor(type, amount) {
+        this.type = type

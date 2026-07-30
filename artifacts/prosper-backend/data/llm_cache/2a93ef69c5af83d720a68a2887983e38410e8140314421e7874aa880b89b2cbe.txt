@@ -1,0 +1,115 @@
+1784658522.6136858
+Here's your main scene. I used Phaser containers for the layout and a DOM element for text input — because trying to build a keyboard handler from scratch in Canvas is the kind of masochism we don't have time for.
+
+Drop this into your project (e.g., `scenes/MainScene.js`):
+
+```javascript
+class MainScene extends Phaser.Scene {
+  constructor() {
+    super({ key: 'MainScene' });
+  }
+
+  create() {
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const pad = 32;
+    const contentW = w - (pad * 2);
+
+    // Background — dark, inky, easy on the eyes during long ops
+    this.add.rectangle(w / 2, h / 2, w, h, 0x0f172a);
+
+    // Header
+    this.add.text(w / 2, 50, 'OPERATOR TASKS', {
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      fontSize: '28px',
+      color: '#22d3ee',
+      fontStyle: 'bold'
+    }).setOrigin(0.5);
+
+    // --- Input Zone ---
+    const inputY = 110;
+    this.add.rectangle(w / 2, inputY, contentW, 48, 0x1e293b)
+      .setStrokeStyle(2, 0x334155);
+
+    this.taskInput = this.add.dom(w / 2, inputY).createFromHTML(`
+      <input id="task-input" type="text" placeholder="New objective..." 
+        style="width:${contentW - 24}px; height:40px; background:transparent; 
+               border:none; color:#f8fafc; font-size:16px; padding:0 12px; 
+               outline:none; font-family:inherit;">
+    `);
+    this.taskInput.setOrigin(0.5);
+
+    // --- Task List Zone ---
+    const listY = 170;
+    const listH = h - listY - pad;
+
+    // Subtle backdrop for the list area
+    this.add.rectangle(w / 2, listY + listH / 2, contentW, listH, 0x1e293b).setAlpha(0.4);
+
+    this.taskContainer = this.add.container(pad, listY);
+    
+    // Scroll mask so tasks don't bleed off-screen
+    const maskG = this.make.graphics();
+    maskG.fillRect(pad, listY, contentW, listH);
+    this.taskContainer.setMask(maskG.createGeometryMask());
+
+    // State
+    this.tasks = [];
+
+    // Bind Enter key
+    this.input.keyboard.on('keydown-ENTER', () => {
+      const el = this.taskInput.getChildByID('task-input');
+      const val = el?.value.trim();
+      if (val) {
+        this.addTask(val);
+        el.value = '';
+      }
+    });
+  }
+
+  addTask(text) {
+    const w = this.scale.width - 64;
+    const y = this.tasks.length * 56;
+    let done = false;
+
+    const bg = this.add.rectangle(w / 2, y, w, 48, 0x334155)
+      .setInteractive({ useHandCursor: true });
+
+    const txt = this.add.text(16, y, text, {
+      fontFamily: 'inherit',
+      fontSize: '16px',
+      color: '#f1f5f9'
+    }).setOrigin(0, 0.5);
+
+    const row = this.add.container(0, 0, [bg, txt]);
+
+    // Toggle completion on click
+    bg.on('pointerdown', () => {
+      done = !done;
+      txt.setColor(done ? '#64748b' : '#f1f5f9');
+      bg.setFillStyle(done ? 0x1e293b : 0x334155);
+    });
+
+    this.taskContainer.add(row);
+    this.tasks.push({ text, done, container: row });
+  }
+}
+```
+
+**Required config tweak** in your `index.html` Phaser game config — make sure DOM support is enabled:
+
+```javascript
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#0f172a',
+  parent: 'game-container', // or whatever your div id is
+  dom: {
+    createContainer: true
+  },
+  scene: MainScene
+};
+```
+
+That's it. Background, layout, input capture, and a scrollable task list — all wired and ready for the next phase.

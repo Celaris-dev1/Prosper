@@ -1,0 +1,122 @@
+1785068386.1097157
+```json
+[
+  {
+    "id": "auth_server",
+    "name": "Authentication Server",
+    "description": "Handles user authentication, session management, and authorization. Includes token-based authentication, secure password storage, and rate limiting. Ensures secure user data, implements reconnection logic for lost connections, and validates user input.",
+    "depends_on": [],
+    "output_files": [
+      "server/src/auth/index.js",
+      "server/src/auth/constants.js",
+      "server/src/auth/handlers.js",
+      "server/src/auth/schema.js",
+      "tests/auth.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "Manages game world state, handles entity movement, and resolves collisions. Implements server-side physics, entity validation, and secure data storage. Includes reconnection logic for lost connections and error handling for edge cases.",
+    "depends_on": [],
+    "output_files": [
+      "server/src/world/index.js",
+      "server/src/world/constants.js",
+      "server/src/world/handlers.js",
+      "server/src/world/schema.js",
+      "tests/world.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "Handles database interactions, caching, and data normalization. Ensures secure data storage, implements data validation, and includes reconnection logic for lost connections. Utilizes error handling for edge cases and rate limiting for excessive queries.",
+    "depends_on": [],
+    "output_files": [
+      "server/src/persistence/index.js",
+      "server/src/persistence/constants.js",
+      "server/src/persistence/handlers.js",
+      "server/src/persistence/schema.js",
+      "tests/persistence.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Manages player input, movement, and actions. Includes client-side entity validation, secure data storage, and reconnection logic for lost connections. Utilizes error handling for edge cases and input validation for malicious data.",
+    "depends_on": ["persistence_layer", "world_server"],
+    "output_files": [
+      "client/src/systems/player/index.js",
+      "client/src/systems/player/constants.js",
+      "client/src/systems/player/handlers.js",
+      "client/src/systems/player/schema.js",
+      "tests/player.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 4
+  },
+  {
+    "id": "inventory_system",
+    "name": "Inventory System",
+    "description": "Handles player inventory management, item storage, and loot distribution. Includes client-side item validation, secure data storage, and reconnection logic for lost connections. Utilizes error handling for edge cases and input validation for malicious data.",
+    "depends_on": ["persistence_layer"],
+    "output_files": [
+      "client/src/systems/inventory/index.js",
+      "client/src/systems/inventory/constants.js",
+      "client/src/systems/inventory/handlers.js",
+      "client/src/systems/inventory/schema.js",
+      "tests/inventory.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 5
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Implements weapon firing, projectile physics, hit detection, shield/health management, and kill events. Includes server-side hit validation for multiplayer anti-cheat. Handles edge cases: simultaneous kills, respawn immunity window, out-of-bounds projectiles.",
+    "depends_on": ["player_controller", "world_server"],
+    "output_files": [
+      "client/src/systems/combat/index.js",
+      "client/src/systems/combat/constants.js",
+      "client/src/systems/combat/handlers.js",
+      "client/src/systems/combat/schema.js",
+      "tests/combat.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 6
+  },
+  {
+    "id": "hud_system",
+    "name": "HUD System",
+    "description": "Manages user interface elements, displays player information, and provides feedback for actions. Includes client-side UI validation, secure data storage, and reconnection logic for lost connections. Utilizes error handling for edge cases and input validation for malicious data.",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "client/src/systems/hud/index.js",
+      "client/src/systems/hud/constants.js",
+      "client/src/systems/hud/handlers.js",
+      "client/src/systems/hud/schema.js",
+      "tests/hud.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 7
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass",
+    "description": "Wires all systems together, ensures correct data flow, and implements reconnection logic for lost connections. Utilizes error handling for edge cases and input validation for malicious data.",
+    "depends_on": ["auth_server", "world_server", "persistence_layer", "player_controller", "inventory_system", "combat_system", "hud_system"],
+    "output_files": [
+      "server/src/integration/index.js",
+      "client/src/integration/index.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 100
+  }
+]
+```

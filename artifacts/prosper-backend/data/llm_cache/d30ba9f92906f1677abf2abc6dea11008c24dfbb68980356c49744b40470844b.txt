@@ -1,0 +1,219 @@
+1785251498.8695467
+**Godot 4 GDScript**
+```gd
+extends Node
+
+const SERVER_URL = "ws://localhost:3002"
+
+var webSocket := WebSocket.new()
+var client_id := 0
+var state := {}
+
+func _ready():
+    webSocket.set_url(SERVER_URL)
+    webSocket.connect_to_url()
+    connect("web_socket_connected", self, "_on_web_socket_connected")
+    connect("web_socket_disconnected", self, "_on_web_socket_disconnected")
+    connect("web_socket_error", self, "_on_web_socket_error")
+
+func _process(delta):
+    if webSocket.is_connected():
+        var data = webSocket.get_peer(1).get_var()
+        if data:
+            match data.get("event"):
+                "join_room":
+                    _on_join_room(data)
+                "player_joined":
+                    _on_player_joined(data)
+                "player_left":
+                    _on_player_left(data)
+                "state_update":
+                    _on_state_update(data)
+                "game_input":
+                    _on_game_input(data)
+                _:
+                    print_debug("Unknown event:", data)
+
+func _on_web_socket_connected():
+    print("Connected to server")
+
+func _on_web_socket_disconnected():
+    print("Disconnected from server")
+
+func _on_web_socket_error():
+    print("Web socket error")
+
+func _on_join_room(data):
+    client_id = data.get("client_id")
+    print("Joined room as client", client_id)
+
+func _on_player_joined(data):
+    print("Player joined room", data.get("client_id"))
+
+func _on_player_left(data):
+    print("Player left room", data.get("client_id"))
+
+func _on_state_update(data):
+    state = data.get("state")
+    onStateUpdate(state)
+
+func _on_game_input(data):
+    sendInput(data.get("input"))
+
+func _on_input_event(viewport, event):
+    if event is InputEventKey:
+        if event.pressed:
+            sendInput({"type": "key_press", "key": event.key_code})
+
+func sendInput(data):
+    webSocket.get_peer(1).put_var({"event": "game_input", "input": data})
+
+func onStateUpdate(state):
+    # Stub callback for state updates
+    pass
+```
+
+**JS/Phaser**
+```javascript
+const SERVER_URL = "ws://localhost:3002";
+let webSocket = null;
+let clientId = 0;
+let state = {};
+
+function onWebsocketConnect() {
+    console.log("Connected to server");
+}
+
+function onWebsocketError() {
+    console.log("Web socket error");
+}
+
+function onWebsocketClose() {
+    console.log("Disconnected from server");
+}
+
+function joinRoom(clientId) {
+    clientId = clientId;
+    console.log(`Joined room as client ${clientId}`);
+}
+
+function playerJoined(clientId) {
+    console.log(`Player joined room ${clientId}`);
+}
+
+function playerLeft(clientId) {
+    console.log(`Player left room ${clientId}`);
+}
+
+function stateUpdate(state) {
+    this.state = state;
+    onStateUpdate(state);
+}
+
+function gameInput(input) {
+    sendInput(input);
+}
+
+function sendInput(data) {
+    webSocket.send(JSON.stringify({ event: "game_input", input: data }));
+}
+
+function onStateUpdate(state) {
+    // Stub callback for state updates
+}
+
+function initWebSocket() {
+    webSocket = new WebSocket(SERVER_URL);
+    webSocket.onopen = onWebsocketConnect;
+    webSocket.onerror = onWebsocketError;
+    webSocket.onclose = onWebsocketClose;
+    webSocket.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        switch (data.event) {
+            case "join_room":
+                joinRoom(data.clientId);
+                break;
+            case "player_joined":
+                playerJoined(data.clientId);
+                break;
+            case "player_left":
+                playerLeft(data.clientId);
+                break;
+            case "state_update":
+                stateUpdate(data.state);
+                break;
+            case "game_input":
+                gameInput(data.input);
+                break;
+            default:
+                console.log(`Unknown event: ${data.event}`);
+        }
+    };
+}
+
+function init() {
+    initWebSocket();
+}
+```
+
+**Unity**
+```csharp
+using UnityEngine;
+using UnityEngine.Networking;
+using System.Collections.Generic;
+
+public class WebSocketClient : MonoBehaviour
+{
+    public string SERVER_URL = "ws://localhost:3002";
+    private WebSocket webSocket;
+    private int clientId = 0;
+    private Dictionary<string, object> state = new Dictionary<string, object>();
+
+    void Start()
+    {
+        webSocket = new WebSocket(SERVER_URL);
+        webSocket.OnOpen += () => { Debug.Log("Connected to server"); };
+        webSocket.OnError += (ex) => { Debug.Log("Web socket error"); };
+        webSocket.OnClose += () => { Debug.Log("Disconnected from server"); };
+        webSocket.OnMessage += (data) =>
+        {
+            var jsonData = JsonUtility.FromJson<Data>(data);
+            switch (jsonData.event)
+            {
+                case "join_room":
+                    JoinRoom(jsonData.clientId);
+                    break;
+                case "player_joined":
+                    PlayerJoined(jsonData.clientId);
+                    break;
+                case "player_left":
+                    PlayerLeft(jsonData.clientId);
+                    break;
+                case "state_update":
+                    StateUpdate(jsonData.state);
+                    break;
+                case "game_input":
+                    GameInput(jsonData.input);
+                    break;
+                default:
+                    Debug.Log("Unknown event: " + jsonData.event);
+                    break;
+            }
+        };
+        webSocket.Connect();
+    }
+
+    void OnApplicationQuit()
+    {
+        webSocket.Close();
+    }
+
+    void JoinRoom(int clientId)
+    {
+        this.clientId = clientId;
+        Debug.Log($"Joined room as client {clientId}");
+    }
+
+    void PlayerJoined(int clientId)
+    {
+        Debug.Log($"Player joined room

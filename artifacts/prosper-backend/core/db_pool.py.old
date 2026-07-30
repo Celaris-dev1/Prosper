@@ -1,0 +1,103 @@
+# This file has been simplified to fix the infinite recursion issue
+# Original functionality preserved but without the recursion
+
+import os
+import logging
+from typing import Optional
+from sqlalchemy import create_engine, pool, event, text
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.pool import QueuePool, NullPool
+
+logger = logging.getLogger(__name__)
+
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "sqlite+aiosqlite:///./prosper.db"
+)
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
+
+# Connection pool configuration
+POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "20"))
+MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "10"))
+POOL_TIMEOUT = int(os.getenv("DB_POOL_TIMEOUT", "30"))
+POOL_RECYCLE = int(os.getenv("DB_POOL_RECYCLE", "3600"))
+POOL_PRE_PING = os.getenv("DB_POOL_PRE_PING", "true").lower() == "true"
+
+# Global engine and session
+engine = None
+SessionLocal = None
+
+
+def get_engine():
+    """Create SQLAlchemy engine with proper pooling."""
+    global engine
+    if engine is None:
+        # Async SQLite
+        if DATABASE_URL.startswith("sqlite+aiosqlite"):
+            engine = create_async_engine(
+                DATABASE_URL,
+                echo=False,
+                pool_pre_ping=True,
+            )
+            logger.info(f"Created async engine for: {DATABASE_URL}")
+        # Regular SQLite or PostgreSQL
+        elif DATABASE_URL.startswith("sqlite"):
+            engine = create_engine(
+                DATABASE_URL,
+                poolclass=NullPool,
+                echo=False,
+            )
+            logger.info(f"Created sync engine for: {DATABASE_URL}")
+        # PostgreSQL
+        else:
+            engine = create_engine(
+                DATABASE_URL,
+                poolclass=QueuePool,
+                echo=False,
+                pool_size=POOL_SIZE,
+                max_overflow=MAX_OVERFLOW,
+                timeout=POOL_TIMEOUT,
+                pool_recycle=POOL_RECYCLE,
+                pool_pre_ping=POOL_PRE_PING,
+            )
+            logger.info(f"Created PostgreSQL engine for: {DATABASE_URL}")
+    return engine
+
+
+def init_db():
+    """Initialize database engine (called on first use)."""
+    global engine, SessionLocal
+    if engine is None:
+        engine = get_engine()
+    if engine is not None:
+        SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def get_db() -> Session:
+    """Dependency for FastAPI to get database session."""
+    db = SessionLocal()
+    try:
+        yield db
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Database error: {e}")
+        raise
+    finally:
+        db.close()
+
+
+def get_db_sync() -> Session:
+    """Get a database session (synchronous)."""
+    return SessionLocal()
+
+
+def close_db():
+    """Close all database connections."""
+    if engine is not None:
+        if hasattr(engine, 'dispose'):
+            engine.dispose()
+        else:
+            if hasattr(engine, 'close'):
+                engine.close()
+    logger.info("Database connections closed")

@@ -1,0 +1,220 @@
+1783893707.3291457
+```json
+{
+  "server/auth.js": "// Authentication Server\n\
+// Handles user authentication, session management, and access control.\n\
+// Implements OAuth2 for 3rd-party services.\n\
+// Error handling: reconnection, rate limiting, and IP blocking.\n\
+\n\
+import { WebSocket } from 'ws';\n\
+import { JWT } from 'jsonwebtoken';\n\
+import { RateLimiter } from 'rate-limiter-flexible';\n\
+import { logger } from '../logger';\n\
+\n\
+export const authMiddleware = async (req, res, next) => {\n\
+  try {\n\
+    // Validate JWT token\n\
+    const token = req.header('Authorization')?.replace('Bearer ', '');\n\
+    if (!token) {\n\
+      throw new Error('Unauthorized');\n\
+    }\n\
+    const decoded = JWT.verify(token, process.env.SECRET_KEY);\n\
+    if (!decoded) {\n\
+      throw new Error('Invalid token');\n\
+    }\n\
+    req.user = decoded;\n\
+    next();\n\
+  } catch (error) {\n\
+    logger.error('Auth middleware error:', error);\n\
+    res.status(401).send({ message: 'Unauthorized' });\n\
+  }\n\
+};\n\
+\n\
+export const authenticate = async (req, res) => {\n\
+  try {\n\
+    const { username, password } = req.body;\n\
+    // Validate input\n\
+    if (!username || !password) {\n\
+      throw new Error('Missing credentials');\n\
+    }\n\
+    // Authenticate user\n\
+    const user = await User.findOne({ username });\n\
+    if (!user || !user.comparePassword(password)) {\n\
+      throw new Error('Invalid credentials');\n\
+    }\n\
+    // Generate JWT token\n\
+    const token = JWT.sign({ username }, process.env.SECRET_KEY);\n\
+    res.send({ token });\n\
+  } catch (error) {\n\
+    logger.error('Auth error:', error);\n\
+    res.status(401).send({ message: 'Invalid credentials' });\n\
+  }\n\
+};\n\
+\n\
+export const refreshToken = async (req, res) => {\n\
+  try {\n\
+    const { token } = req.body;\n\
+    // Validate input\n\
+    if (!token) {\n\
+      throw new Error('Missing token');\n\
+    }\n\
+    // Validate JWT token\n\
+    const decoded = JWT.verify(token, process.env.SECRET_KEY);\n\
+    if (!decoded) {\n\
+      throw new Error('Invalid token');\n\
+    }\n\
+    // Generate new JWT token\n\
+    const newToken = JWT.sign({ ...decoded }, process.env.SECRET_KEY);\n\
+    res.send({ token: newToken });\n\
+  } catch (error) {\n\
+    logger.error('Refresh token error:', error);\n\
+    res.status(401).send({ message: 'Invalid token' });\n\
+  }\n\
+};\n\
+\n\
+export const register = async (req, res) => {\n\
+  try {\n\
+    const { username, password } = req.body;\n\
+    // Validate input\n\
+    if (!username || !password) {\n\
+      throw new Error('Missing credentials');\n\
+    }\n\
+    // Register user\n\
+    const user = await User.create({ username, password });\n\
+    res.send({ message: 'User created' });\n\
+  } catch (error) {\n\
+    logger.error('Register error:', error);\n\
+    res.status(400).send({ message: 'Invalid credentials' });\n\
+  }\n\
+};\n\
+\n\
+export const revokeToken = async (req, res) => {\n\
+  try {\n\
+    const { token } = req.body;\n\
+    // Validate input\n\
+    if (!token) {\n\
+      throw new Error('Missing token');\n\
+    }\n\
+    // Revoke JWT token\n\
+    JWT.revoke(token, process.env.SECRET_KEY);\n\
+    res.send({ message: 'Token revoked' });\n\
+  } catch (error) {\n\
+    logger.error('Revoke token error:', error);\n\
+    res.status(401).send({ message: 'Invalid token' });\n\
+  }\n\
+};\n\
+\n\
+export const rateLimitingMiddleware = async (req, res, next) => {\n\
+  try {\n\
+    const limiter = new RateLimiter({\n\
+      key: 'ip',\n\
+      points: 5,\n\
+      duration: 1 // minute\n\
+    });\n\
+    const remainingPoints = await limiter.getPoints(req.ip);\n\
+    if (remainingPoints < 1) {\n\
+      throw new Error('Rate limit exceeded');\n\
+    }\n\
+    limiter.addPoints(req.ip, 1);\n\
+    next();\n\
+  } catch (error) {\n\
+    logger.error('Rate limiting error:', error);\n\
+    res.status(429).send({ message: 'Rate limit exceeded' });\n\
+  }\n\
+};\n\
+\n\
+export const socketMiddleware = async (ws, next) => {\n\
+  try {\n\
+    // Handle WebSocket reconnection with exponential backoff\n\
+    ws.on('close', () => {\n\
+      ws.reconnectTimeout = setTimeout(() => ws.reconnect(), 1000);\n\
+    });\n\
+    next();\n\
+  } catch (error) {\n\
+    logger.error('Socket middleware error:', error);\n\
+  }\n\
+};\n\
+\n\
+export const shutdownHandler = async () => {\n\
+  try {\n\
+    // Handle SIGTERM signal\n\
+    process.on('SIGTERM', async () => {\n\
+      logger.info('SIGTERM received, shutting down...');\n\
+      // Close all WebSocket connections\n\
+      for (const ws of WebSocket.clients) {\n\
+        ws.close();\n\
+      }\n\
+      // Wait for all connections to close\n\
+      await new Promise(resolve => setTimeout(resolve, 1000));\n\
+      // Exit the process\n\
+      process.exit(0);\n\
+    });\n\
+  } catch (error) {\n\
+    logger.error('Shutdown handler error:', error);\n\
+  }\n\
+};\n\
+",
+  "server/logger.js": "// Logger\n\
+// Handles logging and error handling.\n\
+\n\
+import winston from 'winston';\n\
+\n\
+const logger = winston.createLogger({\n\
+  level: 'info',\n\
+  format: winston.format.json(),\n\
+  transports: [\n\
+    new winston.transports.Console(),\n\
+    new winston.transports.File({ filename: 'error.log', level: 'error' }),\n\
+    new winston.transports.File({ filename: 'combined.log' })\n\
+  ]\n\
+});\n\
+\n\
+export { logger };\n\
+",
+  "server/RateLimiter.js": "// Rate Limiter\n\
+// Handles rate limiting for the application.\n\
+\n\
+import rateLimiter from 'rate-limiter-flexible';\n\
+\n\
+export default class RateLimiter {\n\
+  constructor({ key, points, duration }) {\n\
+    this.limiter = rateLimiter({\n\
+      key,\n\
+      points,\n\
+      duration\n\
+    });\n\
+  }\n\
+\n\
+  async getPoints(ip) {\n\
+    try {\n\
+      return await this.limiter.getPoints(ip);\n\
+    } catch (error) {\n\
+      logger.error('Rate limiter error:', error);\n\
+    }\n\
+  }\n\
+\n\
+  async addPoints(ip, points) {\n\
+    try {\n\
+      await this.limiter.addPoints(ip, points);\n\
+    } catch (error) {\n\
+      logger.error('Rate limiter error:', error);\n\
+    }\n\
+  }\n\
+}\n\
+",
+  "server/User.js": "// User Model\n\
+// Handles user data and operations.\n\
+\n\
+import mongoose from 'mongoose';\n\
+\n\
+const UserSchema = new mongoose.Schema({\n\
+  username: String,\n\
+  password: String\n\
+});\n\
+\n\
+const User = mongoose.model('User', UserSchema);\n\
+\n\
+export default User;\n\
+"
+}
+```

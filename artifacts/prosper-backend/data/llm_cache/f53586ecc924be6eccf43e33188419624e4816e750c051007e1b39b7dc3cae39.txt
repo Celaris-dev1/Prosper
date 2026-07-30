@@ -1,0 +1,53 @@
+1784563031.272084
+extends KinematicBody2D
+
+# Player properties
+@export var health: int = 100 setget set_health
+@export var speed: float = 200.0 setget set_speed
+@export var jump_height: float = 400.0 setget set_jump_height
+
+var velocity = Vector2.ZERO
+
+func set_health(value: int) -> void:
+    health = value
+
+func set_speed(value: float) -> void:
+    speed = value
+
+func set_jump_height(value: float) -> void:
+    jump_height = value
+
+func _physics_process(delta: float) -> void:
+    # Move the player
+    velocity.x = 0
+    if Input.is_action_pressed("ui_right"):
+        velocity.x -= speed
+    if Input.is_action_pressed("ui_left"):
+        velocity.x += speed
+    
+    # Apply gravity
+    velocity.y += 1000 * delta
+    
+    # Jump
+    if Input.is_action_just_pressed("ui_accept") and is_on_floor():
+        velocity.y = -jump_height
+    
+    # Move the player
+    velocity = move_and_slide(velocity, Vector2.UP)
+
+func _on_area_entered(area: Area2D) -> void:
+    # Handle damage
+    if area.is_in_group("Enemy"):
+        health -= area.damage
+
+func _on_health_changed(value: int) -> void:
+    if health <= 0:
+        # Game over
+        QueueFree()
+
+# Usage example:
+# var player = PlayerController.new()
+# player.set_health(50)
+# player.set_speed(300.0)
+# player.set_jump_height(500.0)
+# add_child(player)

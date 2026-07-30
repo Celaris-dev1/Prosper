@@ -1,0 +1,138 @@
+1783894843.0751274
+```json
+{
+  "integration.js": `
+    // Integration Pass
+    // ================
+    //
+    // Wires all systems together, ensuring proper communication and data flow between systems.
+    // Includes error handling, reconnect logic, and system validation.
+
+    import { WebSocket } from 'ws';
+    import jwt from 'jsonwebtoken';
+    import rateLimit from 'express-rate-limit';
+    import helmet from 'helmet';
+    import uuid from 'uuid';
+    import { authenticate } from './auth_server/auth_server.js';
+    import { WebSocketManager } from './world_server/world_server.js';
+    import { persistence } from './persistence_layer/persistence.js';
+    import { PlayerController } from './client/src/systems/player.js';
+    import { InventoryController } from './client/src/systems/inventory.js';
+    import { Resource } from './client/src/systems/resource.js';
+    import { Market } from './client/src/systems/market.js';
+    import { NationSystem } from './client/src/systems/nation.js';
+
+    // Constants
+    const JWT_SECRET = 'your_secret_key_here';
+    const MAX_ATTEMPTS = 5;
+    const BLOCKED_IP_TTL = 60 * 60 * 1000; // 1 hour
+
+    // Authentication Middleware
+    const authenticateMiddleware = authenticate(JWT_SECRET);
+
+    // WebSocket Manager
+    const wsManager = new WebSocketManager();
+
+    // Persistence Layer
+    const persistenceLayer = persistence(JWT_SECRET);
+
+    // Player Controller
+    const playerController = new PlayerController(wsManager, persistenceLayer);
+
+    // Inventory Controller
+    const inventoryController = new InventoryController(playerController);
+
+    // Resource
+    const resource = new Resource();
+
+    // Market
+    const market = new Market();
+
+    // Nation System
+    const nationSystem = new NationSystem(wsManager, persistenceLayer);
+
+    // System Validation
+    const validateSystem = (system) => {
+      if (!system) {
+        throw new Error('System not initialized');
+      }
+    };
+
+    // Integration
+    export default () => {
+      // Connect to WebSocket
+      wsManager.connect().then(() => {
+        console.log('Connected to WebSocket');
+
+        // Authenticate with server
+        wsManager.authenticate().then((authenticated) => {
+          if (authenticated) {
+            // Initialize systems
+            validateSystem(playerController);
+            validateSystem(inventoryController);
+            validateSystem(resource);
+            validateSystem(market);
+            validateSystem(nationSystem);
+
+            // Start game loop
+            gameLoop();
+          } else {
+            console.log('Authentication failed');
+          }
+        });
+      });
+
+      // Game Loop
+      const gameLoop = () => {
+        // Update systems
+        playerController.update();
+        inventoryController.update();
+        resource.update();
+        market.update();
+        nationSystem.update();
+
+        // Check for reconnect
+        if (wsManager.isDisconnected()) {
+          reconnect();
+        }
+
+        // Schedule next loop
+        setTimeout(gameLoop, 16);
+      };
+
+      // Reconnect
+      const reconnect = () => {
+        const backoff = 500; // Initial backoff
+        let connectionAttempts = 0;
+
+        while (connectionAttempts < MAX_ATTEMPTS) {
+          try {
+            // Reconnect to WebSocket
+            wsManager.connect().then(() => {
+              console.log('Reconnected to WebSocket');
+              gameLoop();
+            });
+            break;
+          } catch (error) {
+            // Increment connection attempts
+            connectionAttempts++;
+
+            // Increase backoff
+            backoff *= 2;
+
+            // Wait before reconnecting
+            setTimeout(() => {
+              reconnect();
+            }, backoff);
+          }
+        }
+
+        // Max reconnection attempts reached
+        if (connectionAttempts >= MAX_ATTEMPTS) {
+          console.log('Max reconnection attempts reached');
+        }
+      };
+    };
+  }
+}
+```

@@ -1,0 +1,199 @@
+1784659813.7783654
+```gdscript
+extends CharacterBody2D
+class_name PlayerController
+
+## @section: Signals
+signal state_changed(new_state: State)
+signal jumped(direction: Vector2)
+signal landed()
+
+## @section: Enums
+enum State { IDLE, WALK, RUN, JUMP }
+
+## @section: Exported Parameters
+# Movement Tuning
+@export_group("Movement")
+@export var walk_speed: float = 100.0
+@export var run_speed: float = 200.0
+@export var acceleration: float = 10.0
+@export var deceleration: float = 15.0
+@export var air_control_factor: float = 0.5 # Reduced control in air
+
+# Jumping & Physics
+@export_group("Physics")
+@export var jump_velocity: float = -400.0
+@export var gravity: float = 980.0
+@export var jump_buffer_time: float = 0.15 # Seconds jump press is remembered
+@export var coyote_time: float = 0.10 # Seconds allowed to jump after leaving floor
+
+# Input Actions (Must exist in Project Settings > Input Map)
+@export_group("Inputs")
+@export var action_move_left: String = "move_left"
+@export var action_move_right: String = "move_right"
+@export var action_jump: String = "jump"
+@export var action_sprint: String = "sprint" # Optional toggle for Run state
+
+# Debug
+@export var show_debug: bool = false
+
+## @section: Private Variables
+var _current_state: State = State.IDLE
+var _velocity_x: float = 0.0
+var _horizontal_input: float = 0.0
+var _facing_direction: int = 1 # 1 Right, -1 Left
+
+# Forgiveness Timers
+var _jump_buffer_timer: float = 0.0
+var _coyote_time_timer: float = 0.0
+
+## @section: Initialization
+func _ready():
+	# Ensure we start grounded to reset timers correctly
+	if is_on_floor():
+		_co_yote_time_timer = coyote_time
+
+func _physics_process(delta):
+	# 1. Handle Input Reading
+	_handle_input()
+	
+	# 2. Update Forgiveness Timers
+	_update_timers(delta)
+	
+	# 3. Calculate Horizontal Movement
+	_handle_movement(delta)
+	
+	# 4. Apply Gravity & Vertical Movement
+	_apply_physics(delta)
+	
+	# 5. Execute Move & Slide
+	move_and_slide()
+	
+	# 6. Update State Machine
+	_update_state_machine()
+	
+	# 7. Debug Visualization
+	_draw_debug()
+
+## @section: Input Handling
+func _handle_input():
+	# Read horizontal input
+	var input_dir = Input.get_axis(action_move_left, action_move_right)
+	_horizontal_input = input_dir
+	
+	# Read jump input (consumes buffer immediately)
+	if Input.is_action_just_pressed(action_jump):
+		_jump_buffer_timer = jump_buffer_time
+		
+	# Read sprint input (toggles run state)
+	var is_sprinting = Input.is_action_pressed(action_sprint)
+	if is_sprinting and _current_state != State.RUN:
+		_set_state(State.RUN)
+	elif not is_sprinting and _current_state == State.RUN:
+		# Only revert to walk if moving; otherwise idle
+		if _horizontal_input != 0:
+			_set_state(State.WALK)
+		else:
+			_set_state(State.IDLE)
+
+## @section: Physics & Timers
+func _update_timers(delta):
+	# Coyote Time: Reset if on floor, decay if in air
+	if is_on_floor():
+		_coyote_time_timer = coyote_time
+	else:
+		_coyote_time_timer -= delta
+	
+	# Jump Buffer: Decay if not consumed
+	if _jump_buffer_timer > 0:
+		_jump_buffer_timer -= delta
+
+func _handle_movement(delta):
+	# Determine target speed based on state
+	var target_speed = walk_speed
+	if _current_state == State.RUN:
+		target_speed = run_speed
+	
+	# Apply acceleration / deceleration using move_toward for smoothness
+	# Use air control factor if not on floor
+	var current_accel = acceleration
+	if not is_on_floor():
+		current_accel *= air_control_factor
+		
+	# Prevent sliding to zero when stopped
+	if _horizontal_input == 0:
+		_velocity_x = move_toward(_velocity_x, 0.0, current_accel * delta)
+	else:
+		_velocity_x = move_toward(_velocity_x, _horizontal_input * target_speed, current_accel * delta)
+	
+	# Update facing direction
+	if _horizontal_input != 0:
+		_facing_direction = sign(_horizontal_input)
+		set_flip_h(not is_flip_h()) # Adjust sprite flip if needed
+
+func _apply_physics(delta):
+	# Apply Gravity
+	velocity.y += gravity * delta
+	
+	# Handle Jump Logic
+	if is_on_floor():
+		# Consume jump buffer
+		if _jump_buffer_timer > 0:
+			_jump_buffer_timer = 0
+			_perform_jump()
+	else:
+		# Variable Jump Height (Cut velocity if button released)
+		if not Input.is_action_pressed(action_jump) and velocity.y < 0:
+			velocity.y = jump_velocity * 0.4 # Shorten jump
+
+func _perform_jump():
+	velocity.y = jump_velocity
+	_set_state(State.JUMP)
+	jumped.emit(velocity)
+
+func _update_state_machine():
+	# Transitions
+	if is_on_floor() and velocity.x == 0 and _current_state != State.IDLE:
+		_set_state(State.IDLE)
+	elif is_on_floor() and velocity.x != 0:
+		# If currently in Jump state but landed, transition to Walk/Run
+		if _current_state == State.JUMP:
+			# Landed signal handled here
+			pass 
+			
+	# Update Facing Direction via Sprite (Assumes Sprite2D child)
+	if has_node("Sprite2D"):
+		get_node("Sprite2D").flip_h = (_facing_direction < 0)
+
+func _set_state(new_state: State):
+	if _current_state == new_state:
+		return
+	_current_state = new_state
+	state_changed.emit(new_state)
+	
+	if new_state == State.IDLE:
+		velocity.x = 0.0
+	elif new_state == State.JUMP:
+		pass # Jump handled in perform_jump
+
+func _draw_debug():
+	if not show_debug: return
+	draw_rect(Rect2(global_position, Vector2(100, 100)), Color.RED)
+	draw_string(get_font("font", "Label"), global_position, str(_current_state))
+
+## @section: Public API
+func get_current_state() -> State:
+	return _current_state
+
+func force_jump():
+	if is_on_floor() or _coyote_time_timer > 0:
+		_perform_jump()
+
+# Usage Example:
+# 1. Attach this script to a CharacterBody2D node named "Player".
+# 2. Add a CollisionShape2D child (Capsule or Box).
+# 3. Add a Sprite2D child for visuals.
+# 4. Set up Input Map: "move_left" (A/Left), "move_right" (D/Right), "jump" (Space/W), "sprint" (Shift).
+# 5. Connect signals: player_controller.state_changed.connect(_on_state_changed)
+# 6. Tune export values in Inspector for desired feel.
+```

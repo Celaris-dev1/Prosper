@@ -1,0 +1,246 @@
+1783894808.3867338
+```json
+{
+  "client/src/systems/combat.js": `
+/**
+ * Combat system
+ * @module systems/combat
+ */
+
+import { WebSocket } from 'ws';
+import { PlayerController, World } from './player.js';
+import { InputManager } from './input-manager.js';
+import { jwtAuth } from './auth.js';
+
+export class CombatController {
+  /**
+   * Initializes the combat controller
+   * @param {import('./fleet').FleetController} fleetController
+   * @param {import('./player').PlayerController} playerController
+   * @param {import('./world').World} world
+   */
+  constructor(fleetController, playerController, world) {
+    this.fleetController = fleetController;
+    this.playerController = playerController;
+    this.world = world;
+    this.projectileMap = new Map();
+    this.inputManager = new InputManager();
+  }
+
+  /**
+   * Updates combat state
+   */
+  async updateCombat() {
+    try {
+      const playerId = this.playerController.playerId;
+      const fleet = this.fleetController.fleets.get(playerId);
+      const playerShip = fleet.playerShip;
+
+      if (this.inputManager.isFireButtonPressed(playerId)) {
+        await this.fireProjectile(playerShip);
+      }
+
+      if (this.inputManager.isShieldButtonPressed(playerId)) {
+        await this.activateShield(playerShip);
+      }
+
+      this.projectileMap.forEach((projectile, id) => {
+        projectile.update();
+        if (projectile.outOfBounds) {
+          this.projectileMap.delete(id);
+        }
+      });
+
+      // Handle collisions
+      this.projectileMap.forEach((projectile, id) => {
+        const ship = this.world.getShipByPosition(projectile.position);
+        if (ship && ship !== playerShip && projectile.collisionDistance <= ship.size) {
+          await this.handleCollision(playerShip, ship);
+          this.projectileMap.delete(id);
+        }
+      });
+    } catch (error) {
+      console.error('Error updating combat:', error);
+    }
+  }
+
+  /**
+   * Fires a projectile from the player ship
+   * @param {object} playerShip
+   */
+  async fireProjectile(playerShip) {
+    try {
+      const projectile = await this.world.createProjectile(playerShip.position, playerShip.direction);
+      this.projectileMap.set(projectile.id, projectile);
+    } catch (error) {
+      console.error('Error firing projectile:', error);
+    }
+  }
+
+  /**
+   * Activates the player ship's shield
+   * @param {object} playerShip
+   */
+  async activateShield(playerShip) {
+    try {
+      await this.world.activateShield(playerShip);
+    } catch (error) {
+      console.error('Error activating shield:', error);
+    }
+  }
+
+  /**
+   * Handles a collision between two ships
+   * @param {object} playerShip
+   * @param {object} otherShip
+   */
+  async handleCollision(playerShip, otherShip) {
+    try {
+      await this.world.handleCollision(playerShip, otherShip);
+      if (otherShip.health <= 0) {
+        await this.world.expirePlayer(otherShip.playerId);
+      }
+    } catch (error) {
+      console.error('Error handling collision:', error);
+    }
+  }
+
+  /**
+   * WebSocket connection handler
+   * @param {WebSocket} ws
+   */
+  async handleWebSocketConnection(ws) {
+    try {
+      const jwtToken = jwtAuth.verifyTokenFromWebSocket(ws);
+      const playerId = jwtToken.playerId;
+      const fleet = this.fleetController.fleets.get(playerId);
+      if (fleet) {
+        ws.on('message', async (message) => {
+          try {
+            const input = JSON.parse(message);
+            this.inputManager.processInput(playerId, input);
+          } catch (error) {
+            console.error('Error processing input:', error);
+          }
+        });
+      }
+    } catch (error) {
+      console.error('Error handling WebSocket connection:', error);
+    }
+  }
+}
+
+export default CombatController;
+`,
+  "server/combat.js": `
+/**
+ * Server combat system
+ * @module server/combat
+ */
+
+import { WebSocketServer } from 'ws';
+import { jwtAuth } from './auth.js';
+import { PlayerManager } from './player-manager.js';
+import { World } from './world.js';
+
+const wss = new WebSocketServer({ port: 8080 });
+
+wss.on('connection', async (ws) => {
+  try {
+    const jwtToken = jwtAuth.verifyTokenFromWebSocket(ws);
+    const playerId = jwtToken.playerId;
+    const player = PlayerManager.getPlayer(playerId);
+    if (player) {
+      const combatController = new CombatController();
+      combatController.handleWebSocketConnection(ws);
+    }
+  } catch (error) {
+    console.error('Error handling WebSocket connection:', error);
+  }
+});
+
+wss.on('error', (ws, error) => {
+  try {
+    // Implement WebSocket error handling logic
+  } catch (error) {
+    console.error('Error handling WebSocket error:', error);
+  }
+});
+
+wss.on('close', (ws) => {
+  try {
+    // Implement WebSocket close handling logic
+  } catch (error) {
+    console.error('Error handling WebSocket close:', error);
+  }
+});
+
+process.on('SIGTERM', () => {
+  try {
+    wss.close();
+  } catch (error) {
+    console.error('Error shutting down WebSocket server:', error);
+  }
+});
+
+class CombatController {
+  /**
+   * Initializes the combat controller
+   */
+  constructor() {
+    this.projectileMap = new Map();
+  }
+
+  /**
+   * Updates combat state
+   */
+  async updateCombat() {
+    try {
+      // Handle collisions
+      this.projectileMap.forEach((projectile, id) => {
+        const ship = World.getShipByPosition(projectile.position);
+        if (ship && projectile.collisionDistance <= ship.size) {
+          await this.handleCollision(ship);
+          this.projectileMap.delete(id);
+        }
+      });
+    } catch (error) {
+      console.error('Error updating combat:', error);
+    }
+  }
+
+  /**
+   * Handles a collision between two ships
+   * @param {object} ship
+   */
+  async handleCollision(ship) {
+    try {
+      await World.handleCollision(ship);
+      if (ship.health <= 0) {
+        await PlayerManager.expirePlayer(ship.playerId);
+      }
+    } catch (error) {
+      console.error('Error handling collision:', error);
+    }
+  }
+
+  /**
+   * Creates a new projectile in the world
+   * @param {object} position
+   * @param {object} direction
+   */
+  async createProjectile(position, direction) {
+    try {
+      const projectile = await World.createProjectile(position, direction);
+      this.projectileMap.set(projectile.id, projectile);
+      return projectile;
+    } catch (error) {
+      console.error('Error creating projectile:', error);
+    }
+  }
+}
+
+export default CombatController;
+`,
+}
+```

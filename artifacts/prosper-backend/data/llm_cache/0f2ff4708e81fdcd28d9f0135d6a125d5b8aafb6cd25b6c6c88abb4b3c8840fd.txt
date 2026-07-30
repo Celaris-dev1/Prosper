@@ -1,0 +1,195 @@
+1784615101.2582862
+## Project File & Folder Structure Plan
+
+This plan provides a systematic approach to designing a clean, scalable, and maintainable file and folder hierarchy for a creative or interactive project (e.g., game development, 3D scene assembly, or multimedia application). The structure explicitly covers **main entry**, **scenes**, **assets**, and **utilities**, while incorporating best practices for collaboration and future growth.
+
+---
+
+### Step 1: Clarify Project Type & Core Requirements
+Before creating folders, define the project’s nature and technical constraints:
+- **Project type:** Game (Unity/Unreal/Godot), web app, video editing, 3D animation, or software tool.
+- **Scale:** Solo, small team, or large team; expected number of assets and scenes.
+- **Tooling:** Engine/IDE conventions (e.g., Unity’s `Assets/`, Unreal’s `Content/`, or a custom framework).
+- **Version control:** Git, Perforce, etc. – influences what to ignore and how to handle large binaries.
+
+*Outcome:* A clear brief that guides naming, depth, and separation of concerns.
+
+---
+
+### Step 2: Establish Root Directory & Naming Conventions
+Create a single root folder for the entire project. All content lives inside it, avoiding scattering files across the OS.
+
+**Naming rules:**
+- Use `PascalCase` for folders that represent logical modules (e.g., `Scenes`, `Utilities`).
+- Use `snake_case` or `kebab-case` for asset subfolders if the tooling prefers it (e.g., `texture_maps`, `audio-clips`). Be consistent.
+- No spaces or special characters; use hyphens or underscores.
+- Prefix version‑specific or temporary folders with `_` (e.g., `_Archive`, `_Temp`) so they sort last.
+
+**Root folder name:** `ProjectName/` (replace with actual name).
+
+---
+
+### Step 3: Design the Main Entry Point
+The main entry is the file that launches the project. Its location must be immediately obvious.
+
+- **For games/engines:** Place the main scene/bootstrap file in a dedicated `Scenes/` folder, but name it clearly: `MainMenu.unity`, `Bootstrap.tscn`, or `EntryPoint.ma`.
+- **For applications:** A top‑level `main.py`, `index.html`, or `App.jsx` in the root (or inside a `src/` folder) serves as the entry.
+- **Documentation:** Include a `README.md` at the root explaining how to open/run the project and where the entry point is.
+
+**Recommendation:** Keep the entry file shallow – no deeper than one folder from root – so new contributors find it instantly.
+
+---
+
+### Step 4: Organize the `Scenes/` Folder
+Scenes represent discrete states, levels, or compositions. Structure them to scale easily.
+
+```
+Scenes/
+├── Bootstrap/                 # Initialization, splash, loading
+│   └── Bootstrap.unity
+├── MainMenu/                  # UI scenes
+│   └── MainMenu.unity
+├── Levels/                    # Gameplay or content scenes
+│   ├── Level_01/
+│   │   ├── Level_01.unity
+│   │   └── SubScenes/         # Nested scenes for complex levels
+│   └── Level_02/
+├── UI/                        # Reusable UI scenes (HUD, dialogs)
+│   └── HUD.unity
+└── _Test/                     # Sandbox scenes for debugging
+    └── PhysicsTest.unity
+```
+
+**Key rules:**
+- One scene per file; group related scenes in subfolders.
+- Use a consistent naming pattern: `[Type]_[Descriptor]`.
+- Keep test/scratch scenes isolated in a `_Test` or `Sandbox` folder.
+
+---
+
+### Step 5: Organize the `Assets/` Folder
+Assets are all imported/created resources. Categorize by **type**, not by scene, to promote reuse.
+
+```
+Assets/
+├── Art/
+│   ├── Characters/
+│   │   ├── Player/
+│   │   │   ├── Models/
+│   │   │   ├── Textures/
+│   │   │   ├── Materials/
+│   │   │   └── Animations/
+│   │   └── NPC/
+│   ├── Environments/
+│   │   ├── Props/
+│   │   └── Skyboxes/
+│   └── UI/
+│       ├── Icons/
+│       └── Fonts/
+├── Audio/
+│   ├── Music/
+│   ├── SFX/
+│   └── Voice/
+├── Video/
+├── Prefabs/                   # Reusable game objects (engine-specific)
+├── Data/                      # JSON, XML, CSV, scriptable objects
+│   ├── Configs/
+│   └── Localization/
+└── ThirdParty/                # Assets from external sources (keep untouched)
+    └── [VendorName]/
+```
+
+**Guidelines:**
+- Never mix raw source files (e.g., `.psd`, `.blend`) with engine‑ready assets unless your pipeline demands it; otherwise, store sources in a separate `SourceAssets/` folder at root.
+- Use subfolders to avoid a flat mess – but don’t over‑nest (max 4–5 levels).
+- For large binary files, consider Git LFS or a separate asset server.
+
+---
+
+### Step 6: Organize the `Utilities/` Folder
+Utilities are custom tools, scripts, and helper libraries that support development but are not part of the final build.
+
+```
+Utilities/
+├── Scripts/                   # Editor extensions, build scripts, automation
+│   ├── Build/
+│   │   └── build_pipeline.py
+│   ├── Importers/
+│   └── Validators/
+├── Shaders/                   # If not inside Assets/ (engine-dependent)
+├── Plugins/                   # Third‑party editor plugins
+└── Documentation/             # Auto‑generated docs or internal guides
+```
+
+**For code‑heavy projects** (e.g., a Python app), `Utilities/` might be a `utils/` package inside `src/` with modules like `file_io.py`, `logger.py`, `math_helpers.py`.
+
+**Separation principle:** Keep utilities decoupled from runtime code so they can be excluded from builds and easily shared across projects.
+
+---
+
+### Step 7: Add Support Folders & Config Files
+A complete structure includes housekeeping items at the root level.
+
+```
+ProjectName/
+├── .gitignore                 # Or .p4ignore
+├── README.md
+├── LICENSE
+├── Build/                     # Final builds, never commit these
+├── Docs/                      # Human‑written documentation
+│   ├── Architecture.md
+│   └── StyleGuide.md
+├── Tools/                     # External tools that don’t fit in Utilities/
+└── _Archive/                  # Deprecated but kept for reference
+```
+
+---
+
+### Step 8: Document the Structure
+Create a `STRUCTURE.md` (or a section in the README) that explains:
+- The purpose of each top‑level folder.
+- Naming conventions.
+- Where to put new assets/scenes.
+- How to run utility scripts.
+
+This ensures the structure remains self‑enforcing as the team grows.
+
+---
+
+### Step 9: Review, Iterate & Enforce
+- **Review with the team:** Ensure the structure matches everyone’s workflow (artists, programmers, designers).
+- **Automate checks:** Use linters or custom scripts to flag files placed in wrong directories (e.g., a texture in the root).
+- **Refactor early:** As the project evolves, move things without fear – the documented structure makes refactoring predictable.
+
+---
+
+### Example Final Tree (Unity Game)
+```
+GalaxyExplorer/
+├── README.md
+├── STRUCTURE.md
+├── .gitignore
+├── Assets/
+│   ├── Art/
+│   │   ├── Characters/
+│   │   ├── Environments/
+│   │   └── UI/
+│   ├── Audio/
+│   ├── Prefabs/
+│   ├── Data/
+│   └── ThirdParty/
+├── Packages/                  # Unity Package Manager
+├── ProjectSettings/           # Engine‑generated
+├── Scenes/
+│   ├── Bootstrap/
+│   ├── MainMenu/
+│   ├── Levels/
+│   └── _Test/
+├── Utilities/
+│   ├── Scripts/
+│   └── Shaders/
+├── Docs/
+└── Build/
+```
+
+This plan gives you a robust, self‑documenting foundation that can be adapted to any project type while keeping the main entry, scenes, assets, and utilities clearly separated and easy to navigate.

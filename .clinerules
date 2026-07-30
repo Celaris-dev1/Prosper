@@ -1,0 +1,44 @@
+# Prosper Debugging Session — Standing Rules
+
+You have real bash and file access. Actually execute everything — run code,
+read real output, inspect real files on disk. Never describe expected
+behavior or declare a checkpoint passed based on reasoning alone. If you
+cannot run something for real, say so explicitly rather than simulating
+output.
+
+## Heartbeat
+Append a timestamped heartbeat line to DEBUG_LOG.md every 15 minutes stating
+exactly what you are doing right now, even mid-task on something unresolved.
+This lets a human check in at any point and know the session is alive.
+
+## Dependency constraint
+This machine cannot install heavy runtime dependencies (no Godot binary, no
+Roblox toolchain, limited bandwidth for large installs). Treat every session
+as DIAGNOSIS-FIRST: fully document every issue found, confirmed via real
+execution wherever possible, rather than attempting deep fixes that need
+re-verification once a proper runtime environment is available. Where a fix
+is trivial and needs no new dependencies, apply and verify it immediately.
+Where a fix needs Docker builds, package installs, or the full runtime stack,
+do NOT attempt it — document exactly what's broken, what you verified
+statically, and what the fix should be, then mark it clearly as
+"DEFERRED — TO FIX ON AMD INSTANCE" in DEBUG_LOG.md. Never mark a deferred
+item as PASS, and never fake/simulate output for anything you couldn't
+actually run.
+
+## Time budgets (guidance, not a hard cutoff)
+- Simple single-file checks: 30 minutes
+- Multi-file integration checks: 60 minutes
+- Whole-subsystem checks: up to 2 hours
+If a checkpoint exceeds its budget AND no new progress has been made in the
+last 20 minutes (same error repeating, nothing new learned), stop, write
+"FAILED_AT: [checkpoint]" with everything tried to DEBUG_LOG.md, and move to
+the next checkpoint. If genuinely still learning/making progress, continuing
+past budget is fine — say so explicitly in the heartbeat.
+
+## General discipline
+- Commit to git after every checkpoint that passes, with a message naming
+  exactly what was verified.
+- Append real output (commands run, actual results) to DEBUG_LOG.md after
+  every checkpoint — never summaries.
+- If PROSPER_ANALYSIS.md, DEBUG_PLAN.md, or DEBUG_LOG.md already exist from
+  a prior session, read them first and resume — do not redo verified work.

@@ -1,0 +1,70 @@
+1784658731.9412866
+Here’s the deletion implementation. I’m assuming your existing scene has a `tasks[]` array storing `{ id, text, container }` objects and an `addTask()` method that builds the row UI.
+
+### 1. Data Model — Add the delete method
+Drop this into your task manager / data module (or as a scene method if you’re keeping it simple):
+
+```javascript
+deleteTask(id) {
+    const index = this.tasks.findIndex(t => t.id === id);
+    if (index === -1) return;
+
+    // Destroy the Phaser container (kills children too)
+    this.tasks[index].container.destroy();
+
+    // Remove from data model
+    this.tasks.splice(index, 1);
+
+    // Re-render positions so list doesn't leave gaps
+    this.refreshTaskLayout();
+}
+```
+
+### 2. UI — Add a delete button to each task row
+In your `addTask(text)` method, append this inside the task container:
+
+```javascript
+// Inside addTask(), after creating the task text background...
+const deleteBtn = this.add.text(bgWidth - 20, bgHeight / 2, '×', {
+    fontSize: '24px',
+    color: '#ff4444',
+    fontFamily: 'Arial'
+}).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+deleteBtn.on('pointerdown', () => {
+    this.deleteTask(id);
+});
+
+container.add(deleteBtn);
+```
+
+### 3. Scene — Layout refresh after deletion
+Add this to keep your list tight after a removal:
+
+```javascript
+refreshTaskLayout() {
+    const startY = 120;
+    const gap = 50;
+
+    this.tasks.forEach((task, i) => {
+        this.tweens.add({
+            targets: task.container,
+            y: startY + (i * gap),
+            duration: 200,
+            ease: 'Power2'
+        });
+    });
+}
+```
+
+### 4. Quick sanity check for `index.html`
+If you’re storing tasks in a plain array inside the scene, make sure it’s initialized:
+
+```javascript
+create() {
+    this.tasks = []; // [{ id, text, container }]
+    // ... existing input setup
+}
+```
+
+That’s it. Click the **×**, it dies in the data model, dies in the UI, and the remaining tasks slide up to fill the gap. No external dependencies, no build step—just Phaser doing what it does best.

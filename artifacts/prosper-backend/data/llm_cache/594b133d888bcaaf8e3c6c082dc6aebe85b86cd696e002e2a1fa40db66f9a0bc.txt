@@ -1,0 +1,124 @@
+1783931541.316791
+```json
+{
+  "client/src/systems/combat.js": `
+  // Combat system
+  // ==============
+
+  import { Authentication } from './player_controller.js';
+
+  export function fireProjectile(projectile, position, direction) {
+    try {
+      // Create a new projectile instance
+      const projectileInstance = game.ReplicatedStorage.Projectile:Clone();
+      projectileInstance.Position = position;
+      projectileInstance.Rotation = direction;
+      projectileInstance.Parent = game.Workspace;
+
+      // Fire the projectile
+      projectileInstance.Fire();
+    } catch (e) {
+      warn('Error firing projectile: ', e);
+    }
+  }
+
+  export function handleHit(player, position, damage) {
+    try {
+      // Get the player's character
+      const character = player.Character;
+
+      // Check if the player has a shield
+      if (character:FindFirstChild('Shield')) {
+        // Apply damage to the shield
+        character.Shield.HP = character.Shield.HP - damage;
+        if (character.Shield.HP <= 0) {
+          character.Shield:Destroy();
+        }
+      } else {
+        // Apply damage to the character's health
+        player.Character.Humanoid.Health = player.Character.Humanoid.Health - damage;
+        if (player.Character.Humanoid.Health <= 0) {
+          player.Character.Humanoid:Destroy();
+        }
+      }
+    } catch (e) {
+      warn('Error handling hit: ', e);
+    }
+  }
+
+  export function handleKill(player) {
+    try {
+      // Get the player's character
+      const character = player.Character;
+
+      // Check if the player is in the respawn immunity window
+      if (character.RespawnImmunityWindow && character.RespawnImmunityWindow.Value > 0) {
+        character.RespawnImmunityWindow.Value = character.RespawnImmunityWindow.Value - 1;
+      } else {
+        // Respawn the player
+        character:Destroy();
+      }
+    } catch (e) {
+      warn('Error handling kill: ', e);
+    }
+  }
+  `,
+  "server/combat.js": `
+  // Server combat
+  // =============
+
+  import { PlayerController } from './player_controller.js';
+  import { Authentication } from './auth.js';
+
+  export function validateHit(player, position, direction, damage) {
+    try {
+      // Get the player's character
+      const character = player.Character;
+
+      // Check if the player is in the respawn immunity window
+      if (character.RespawnImmunityWindow && character.RespawnImmunityWindow.Value > 0) {
+        return false;
+      }
+
+      // Check if the projectile is out of bounds
+      if (!game.Workspace:FindPartBounds(position, direction)) {
+        return false;
+      }
+
+      // Validate the hit
+      const hitPart = game.Workspace:FindPartOnRayWithIgnoreList(position, direction, { character });
+      if (hitPart) {
+        // Get the hit player
+        const hitPlayer = hitPart.Parent.Parent;
+
+        // Check if the hit player is the same as the attacking player
+        if (hitPlayer == player) {
+          return false;
+        }
+
+        // Get the hit player's character
+        const hitCharacter = hitPlayer.Character;
+
+        // Check if the hit character is in the respawn immunity window
+        if (hitCharacter.RespawnImmunityWindow && hitCharacter.RespawnImmunityWindow.Value > 0) {
+          return false;
+        }
+
+        // Apply damage to the hit character
+        handleHit(hitCharacter, position, damage);
+
+        // Check if the hit character is dead
+        if (hitCharacter.Humanoid.Health <= 0) {
+          // Handle the kill
+          handleKill(hitCharacter);
+        }
+      }
+
+      return true;
+    } catch (e) {
+      warn('Error validating hit: ', e);
+    }
+  }
+  `
+}
+```

@@ -1,0 +1,156 @@
+1784610176.216979
+Here's the implementation. Drop-in HTML file — builds on your Phase 1 structure and wires up the actual task addition logic.
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phaser Todo - Task Addition</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+        body { margin: 0; background: #0f3460; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #game-container { width: 100vw; height: 100vh; }
+        #task-input {
+            position: absolute;
+            left: 50%; top: 90px;
+            transform: translateX(-50%);
+            width: 320px; padding: 12px;
+            font-size: 16px; color: #fff;
+            background: #16213e; border: 2px solid #e94560;
+            border-radius: 6px; outline: none;
+        }
+        #task-input::placeholder { color: #a0a0a0; }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    <input type="text" id="task-input" placeholder="What needs doing?" autocomplete="off">
+
+    <script>
+        class TodoScene extends Phaser.Scene {
+            constructor() {
+                super({ key: 'TodoScene' });
+                this.tasks = [];
+                this.nextId = 0;
+                this.listYOffset = 150;
+                this.itemHeight = 45;
+            }
+
+            create() {
+                const { width, height } = this.scale;
+                const centerX = width / 2;
+
+                // Background & title
+                this.add.rectangle(centerX, height / 2, width, height, 0x1a1a2e);
+                this.add.text(centerX, 40, 'TASK LIST', {
+                    fontSize: '36px', fontStyle: 'bold', color: '#e94560'
+                }).setOrigin(0.5);
+
+                // Add Button (Phaser graphics + text)
+                const btnX = centerX + 190;
+                const btnY = 96;
+                const btnBg = this.add.rectangle(btnX, btnY, 90, 40, 0xe94560)
+                    .setInteractive({ useHandCursor: true });
+                const btnLabel = this.add.text(btnX, btnY, 'ADD', {
+                    fontSize: '16px', color: '#ffffff', fontStyle: 'bold'
+                }).setOrigin(0.5);
+
+                // Button hover
+                btnBg.on('pointerover', () => btnBg.setFillStyle(0xff5773));
+                btnBg.on('pointerout', () => btnBg.setFillStyle(0xe94560));
+
+                // --- CORE IMPLEMENTATION ---
+                const inputEl = document.getElementById('task-input');
+
+                // Click handler
+                btnBg.on('pointerdown', () => this.addTask(inputEl));
+
+                // Enter key handler
+                inputEl.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') this.addTask(inputEl);
+                });
+                // ---------------------------
+
+                // Empty state hint
+                this.emptyHint = this.add.text(centerX, 250, 'No tasks yet. Add one above.', {
+                    fontSize: '18px', color: '#888888'
+                }).setOrigin(0.5);
+            }
+
+            addTask(inputEl) {
+                const rawText = inputEl.value.trim();
+                if (!rawText) return; // Ignore empty input
+
+                // 1. Capture input & clear field
+                inputEl.value = '';
+                inputEl.focus();
+
+                // 2. Create task object
+                const task = {
+                    id: this.nextId++,
+                    text: rawText,
+                    completed: false,
+                    createdAt: new Date().toISOString()
+                };
+
+                // 3. Add to task list array
+                this.tasks.push(task);
+
+                // UI feedback
+                if (this.emptyHint) this.emptyHint.destroy();
+
+                // 4. Render the new task
+                this.renderTask(task, this.tasks.length - 1);
+            }
+
+            renderTask(task, index) {
+                const centerX = this.scale.width / 2;
+                const y = this.listYOffset + (index * this.itemHeight);
+
+                // Row background
+                const bg = this.add.rectangle(centerX, y, 460, 36, 0x16213e)
+                    .setInteractive({ useHandCursor: true });
+
+                // Task text
+                const textObj = this.add.text(centerX - 210, y, task.text, {
+                    fontSize: '16px', color: '#eeeeee'
+                }).setOrigin(0, 0.5);
+
+                // Store refs on task for later (toggle/delete)
+                task.gameObjects = { bg, text: textObj };
+
+                // Toggle complete on click
+                bg.on('pointerdown', () => {
+                    task.completed = !task.completed;
+                    textObj.setColor(task.completed ? '#66bb6a' : '#eeeeee');
+                    textObj.setText(task.completed ? `✓ ${task.text}` : task.text);
+                });
+            }
+        }
+
+        const config = {
+            type: Phaser.AUTO,
+            parent: 'game-container',
+            width: 800,
+            height: 600,
+            backgroundColor: '#1a1a2e',
+            scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+            scene: TodoScene
+        };
+
+        new Phaser.Game(config);
+    </script>
+</body>
+</html>
+```
+
+**What changed / added:**
+
+1. **Input capture** — Grabs `value.trim()` from the DOM text field, clears it, and refocuses.
+2. **Task object** — `{id, text, completed, createdAt}` with an auto-incrementing ID.
+3. **Array push** — `this.tasks.push(task)` maintains state.
+4. **Rendering** — New tasks appear as clickable rows in the Phaser scene; click to toggle completion.
+
+The `addTask()` method is the heart of it — everything else is wiring. Ready for Phase 3 (delete, edit, or persistence).

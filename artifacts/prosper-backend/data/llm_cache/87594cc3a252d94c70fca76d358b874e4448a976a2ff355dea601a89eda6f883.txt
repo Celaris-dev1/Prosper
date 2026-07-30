@@ -1,0 +1,887 @@
+1785013873.0125146
+=== FILE: project.godot ===
+```ini
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Stellar Armada Tactics"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.0", "Forward Plus")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[input]
+
+move_up={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":87,"key_label":0,"unicode":119,"echo":false,"script":null)
+]
+}
+move_down={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":83,"key_label":0,"unicode":115,"echo":false,"script":null)
+]
+}
+move_left={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":65,"key_label":0,"unicode":97,"echo":false,"script":null)
+]
+}
+move_right={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":68,"key_label":0,"unicode":100,"echo":false,"script":null)
+]
+}
+fire={
+"deadzone": 0.5,
+"events": [Object(InputEventMouseButton,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"button_mask":1,"position":Vector2(0, 0),"global_position":Vector2(0, 0),"factor":1.0,"button_index":1,"canceled":false,"pressed":true,"double_click":false,"script":null)
+]
+}
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+renderer/rendering_method_mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+
+[autoload]
+
+GameManager="*res://autoload/GameManager.gd"
+SaveManager="*res://autoload/SaveManager.gd"
+```
+
+=== FILE: autoload/GameManager.gd ===
+```gdscript
+extends Node
+
+# Signals for global state changes
+signal wave_started(wave_number: int)
+signal wave_completed(wave_number: int)
+signal score_updated(new_score: int)
+signal player_died()
+signal game_paused(paused: bool)
+
+# Game State Variables
+var current_wave: int = 1
+var max_waves: int = 10
+var score: int = 0
+var xp: int = 0
+var xp_to_next_level: int = 100
+var player_level: int = 1
+var active_ship_class: String = "Frigate"
+
+# Wave Configuration
+var enemies_spawned_this_wave: int = 0
+var enemies_remaining_this_wave: int = 0
+
+func _ready() -> void:
+	# Initialize defaults if not saved
+	if SaveManager.has_save():
+		load_progress_from_save()
+	else:
+		reset_progress()
+
+func reset_progress() -> void:
+	current_wave = 1
+	score = 0
+	xp = 0
+	player_level = 1
+	active_ship_class = "Frigate"
+	enemies_spawned_this_wave = 0
+	enemies_remaining_this_wave = 0
+
+func load_progress_from_save() -> void:
+	var data = SaveManager.load_data()
+	if data:
+		current_wave = data.get("current_wave", 1)
+		score = data.get("score", 0)
+		xp = data.get("xp", 0)
+		player_level = data.get("player_level", 1)
+		active_ship_class = data.get("active_ship_class", "Frigate")
+		emit_signal("score_updated", score)
+
+func save_progress() -> void:
+	SaveManager.save_data({
+		"current_wave": current_wave,
+		"score": score,
+		"xp": xp,
+		"player_level": player_level,
+		"active_ship_class": active_ship_class
+	})
+
+func add_score(amount: int) -> void:
+	score += amount
+	emit_signal("score_updated", score)
+	add_xp(amount // 2)
+
+func add_xp(amount: int) -> void:
+	xp += amount
+	if xp >= xp_to_next_level:
+		level_up()
+
+func level_up() -> void:
+	player_level += 1
+	xp -= xp_to_next_level
+	xp_to_next_level = int(xp_to_next_level * 1.5)
+	print("Level Up! New Level: ", player_level)
+
+func start_wave(wave_num: int) -> void:
+	current_wave = wave_num
+	enemies_spawned_this_wave = 0
+	enemies_remaining_this_wave = 5 + wave_num * 2
+	wave_started.emit(current_wave)
+
+func enemy_killed() -> void:
+	enemies_spawned_this_wave += 1
+	add_score(50)
+	if enemies_spawned_this_wave >= enemies_remaining_this_wave:
+		end_wave()
+
+func end_wave() -> void:
+	wave_completed.emit(current_wave)
+	if current_wave < max_waves:
+		await get_tree().create_timer(3.0).timeout
+		start_wave(current_wave + 1)
+	else:
+		game_over()
+
+func game_over() -> void:
+	save_progress()
+	get_tree().change_scene_to_file("res://scenes/Main.tscn")
+
+func pause_game(pause: bool) -> void:
+	get_tree().paused = pause
+	game_paused.emit(pause)
+```
+
+=== FILE: autoload/SaveManager.gd ===
+```gdscript
+extends Node
+
+const SAVE_FILE_PATH := "user://save_data.json"
+
+func has_save() -> bool:
+	return FileAccess.file_exists(SAVE_FILE_PATH)
+
+func save_data(data: Dictionary) -> void:
+	var file := FileAccess.open(SAVE_FILE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_error("Failed to open save file for writing.")
+		return
+	
+	file.store_string(JSON.stringify(data))
+	file.close()
+	print("Game Saved Successfully.")
+
+func load_data() -> Dictionary:
+	if not has_save():
+		return {}
+	
+	var file := FileAccess.open(SAVE_FILE_PATH, FileAccess.READ)
+	if file == null:
+		push_error("Failed to open save file for reading.")
+		return {}
+	
+	var json_string := file.get_as_text()
+	file.close()
+	
+	var parser := JSON.new()
+	var error := parser.parse(json_string)
+	if error != OK:
+		push_error("Failed to parse save data JSON.")
+		return {}
+	
+	return parser.data as Dictionary
+```
+
+=== FILE: scripts/WeaponConfig.gd ===
+```gdscript
+class_name WeaponConfig
+extends Resource
+
+@export_group("Core Stats")
+@export var name: String = "Plasma Rifle"
+@export var damage: float = 10.0
+@export var fire_rate: float = 0.5 # Seconds between shots
+@export var projectile_speed: float = 400.0
+@export var range: float = 800.0
+@export var spread: float = 0.1 # Radians
+
+@export_group("Visuals")
+@export var projectile_color: Color = Color.CYAN
+@export var projectile_shape: Texture2D = null
+
+@export_group("Audio")
+@export var fire_sound: AudioStream = null
+@export var hit_sound: AudioStream = null
+
+func get_fire_delay() -> float:
+	return fire_rate
+```
+
+=== FILE: scripts/ShipStats.gd ===
+```gdscript
+class_name ShipStats
+extends Resource
+
+@export_group("Attributes")
+@export var ship_name: String = "Frigate"
+@export var max_health: float = 100.0
+@export var speed: float = 200.0
+@export var turn_speed: float = 3.0
+@export var rotation_sensitivity: float = 0.1
+
+@export_group("Combat")
+@export var base_damage_multiplier: float = 1.0
+@export var reload_time: float = 1.0
+
+@export_group("Progression")
+@export var xp_reward_base: int = 10
+@export var cost_unlock: int = 0
+```
+
+=== FILE: scenes/Main.tscn ===
+```text
+[gd_scene load_steps=2 format=3 uid="uid://main_menu"]
+
+[ext_resource type="Script" path="res://scenes/Main.gd" id="1_main"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+layout_mode = 2
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Background" type="ColorRect" parent="CanvasLayer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -100.0
+offset_top = -100.0
+offset_right = 1380.0
+offset_bottom = 820.0
+color = Color(0.172549, 0.243137, 0.313726, 1) # Background #2c3e50
+
+[node name="TitleLabel" type="Label" parent="CanvasLayer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 440.0
+offset_top = 150.0
+offset_right = 840.0
+offset_bottom = 250.0
+horizontal_alignment = 1
+vertical_alignment = 1
+font_size = 44
+theme_override_colors/font_color = Color(1.0, 1.0, 1.0, 1) # Text #ecf0f1
+text = "STELLAR ARMADA TACTICS"
+
+[node name="MenuContainer" type="Control" parent="CanvasLayer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 500.0
+offset_top = 350.0
+offset_right = 780.0
+offset_bottom = 550.0
+style_bg = StyleBoxFlat()
+
+[node name="StartButton" type="Button" parent="CanvasLayer/MenuContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 50.0
+offset_top = 50.0
+offset_right = 230.0
+offset_bottom = 100.0
+text = "START MISSION"
+theme_override_font_sizes/font_size = 18
+
+[node name="LoadButton" type="Button" parent="CanvasLayer/MenuContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 50.0
+offset_top = 110.0
+offset_right = 230.0
+offset_bottom = 160.0
+text = "LOAD GAME"
+theme_override_font_sizes/font_size = 18
+
+[node name="QuitButton" type="Button" parent="CanvasLayer/MenuContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 50.0
+offset_top = 170.0
+offset_right = 230.0
+offset_bottom = 220.0
+text = "QUIT"
+theme_override_font_sizes/font_size = 18
+```
+
+=== FILE: scenes/Main.gd ===
+```gdscript
+extends Node2D
+
+@onready var start_button: Button = $CanvasLayer/MenuContainer/StartButton
+@onready var load_button: Button = $CanvasLayer/MenuContainer/LoadButton
+@onready var quit_button: Button = $CanvasLayer/MenuContainer/QuitButton
+
+func _ready() -> void:
+	_apply_theme()
+	start_button.pressed.connect(_on_start_pressed)
+	load_button.pressed.connect(_on_load_pressed)
+	quit_button.pressed.connect(_on_quit_pressed)
+
+func _apply_theme() -> void:
+	var bg_style := StyleBoxFlat.new()
+	bg_style.bg_color = Color("#34495e") # Surface
+	bg_style.corner_radius_top_left = 10
+	bg_style.corner_radius_top_right = 10
+	bg_style.corner_radius_bottom_left = 10
+	bg_style.corner_radius_bottom_right = 10
+	
+	for btn in [start_button, load_button, quit_button]:
+		btn.add_theme_stylebox_override("normal", bg_style)
+		btn.add_theme_stylebox_override("hover", bg_style)
+		btn.add_theme_stylebox_override("pressed", bg_style)
+		btn.theme_override_colors/font_color = Color("#ecf0f1") # Text
+		btn.theme_override_colors/font_color_hover = Color("#3498db") # Primary
+
+func _on_start_pressed() -> void:
+	GameManager.reset_progress()
+	get_tree().change_scene_to_file("res://scenes/GameWorld.tscn")
+
+func _on_load_pressed() -> void:
+	if SaveManager.has_save():
+		get_tree().change_scene_to_file("res://scenes/GameWorld.tscn")
+	else:
+		print("No save found.")
+
+func _on_quit_pressed() -> void:
+	get_tree().quit()
+```
+
+=== FILE: scenes/GameWorld.tscn ===
+```text
+[gd_scene load_steps=2 format=3 uid="uid://game_world"]
+
+[ext_resource type="Script" path="res://scenes/GameWorld.gd" id="1_gw"]
+
+[node name="GameWorld" type="Node2D"]
+script = ExtResource("1_gw")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -100.0
+offset_top = -100.0
+offset_right = 1380.0
+offset_bottom = 820.0
+color = Color(0.172549, 0.243137, 0.313726, 1)
+
+[node name="Stars" type="Sprite2D" parent="."]
+position = Vector2(640, 360)
+
+[node name="PlayerSpawn" type="Marker2D" parent="."]
+position = Vector2(200, 360)
+
+[node name="HUD" parent="." instance=ExtResource("2_hud")]
+
+[node name="Collision" type="StaticBody2D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="Obstacle" type="RectangleShape2D" parent="Collision"]
+position = Vector2(640, 360)
+size = Vector2(100, 100)
+```
+
+=== FILE: scenes/GameWorld.gd ===
+```gdscript
+extends Node2D
+
+@onready var player_spawn: Marker2D = $PlayerSpawn
+@onready var hud: CanvasLayer = $HUD
+
+var player: CharacterBody2D = null
+var enemies: Array[Node2D] = []
+
+func _ready() -> void:
+	GameManager.wave_started.connect(_on_wave_started)
+	GameManager.game_paused.connect(_on_game_paused)
+	hud.score_label.text = str(GameManager.score)
+	hud.level_label.text = str(GameManager.player_level)
+	spawn_player()
+
+func spawn_player() -> void:
+	var player_scene = preload("res://scenes/Ships/PlayerShip.tscn")
+	player = player_scene.instantiate()
+	player.position = player_spawn.position
+	add_child(player)
+	hud.set_player_node(player)
+
+func spawn_enemy() -> void:
+	var enemy_scene = preload("res://scenes/Ships/EnemyShip.tscn")
+	var enemy = enemy_scene.instantiate()
+	
+	# Random spawn position away from player
+	var rand_pos = Vector2(randf_range(800, 1200), randf_range(0, 720))
+	enemy.position = rand_pos
+	add_child(enemy)
+	enemies.append(enemy)
+
+func _on_wave_started(wave_num: int) -> void:
+	hud.wave_label.text = "WAVE " + str(wave_num)
+	var count = GameManager.enemies_remaining_this_wave
+	for i in range(count):
+		await get_tree().create_timer(1.0).timeout
+		spawn_enemy()
+
+func _on_game_paused(paused: bool) -> void:
+	pass
+
+func _process(_delta: float) -> void:
+	if GameManager.current_wave > GameManager.max_waves:
+		GameManager.game_over()
+```
+
+=== FILE: scenes/Ships/PlayerShip.tscn ===
+```text
+[gd_scene load_steps=2 format=3 uid="uid://player_ship"]
+
+[ext_resource type="Script" path="res://scenes/Ships/PlayerShip.gd" id="1_ps"]
+
+[node name="PlayerShip" type="CharacterBody2D"]
+script = ExtResource("1_ps")
+
+[node name="Sprite" type="Sprite2D" parent="."]
+texture = preload("res://assets/ship_frigate.png") # Placeholder texture reference
+
+[node name="WeaponNode" type="Marker2D" parent="."]
+position = Vector2(30, 0)
+
+[node name="HealthBar" type="ProgressBar" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = -50.0
+offset_right = 110.0
+offset_bottom = -30.0
+value = 100
+show_percentage = false
+```
+
+=== FILE: scenes/Ships/PlayerShip.gd ===
+```gdscript
+extends CharacterBody2D
+
+@export var move_speed: float = 200.0
+@export var rot_speed: float = 3.0
+
+@onready var sprite: Sprite2D = $Sprite
+@onready var weapon_node: Marker2D = $WeaponNode
+@onready var health_bar: ProgressBar = $HealthBar
+
+var max_health: float = 100.0
+var current_health: float = 100.0
+var last_shot_time: float = 0.0
+var weapon_config: WeaponConfig = null
+
+func _ready() -> void:
+	health_bar.max_value = max_health
+	health_bar.value = current_health
+	weapon_config = preload("res://scripts/WeaponConfig.tres") # Default resource
+
+func _physics_process(delta: float) -> void:
+	handle_movement(delta)
+	handle_shooting(delta)
+	move_and_slide()
+
+func handle_movement(delta: float) -> void:
+	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	
+	if input_dir.length() > 0:
+		position += input_dir * move_speed * delta
+		rotation = input_dir.angle()
+		
+	velocity = input_dir * move_speed
+
+func handle_shooting(delta: float) -> void:
+	if Input.is_action_just_pressed("fire"):
+		var time_since_last_shot = Time.get_ticks_msec() / 1000.0 - last_shot_time
+		if time_since_last_shot >= weapon_config.fire_rate:
+			fire_weapon()
+			last_shot_time = Time.get_ticks_msec() / 1000.0
+
+func fire_weapon() -> void:
+	var projectile = preload("res://scenes/Ships/Projectile.tscn").instantiate()
+	projectile.position = weapon_node.position
+	projectile.rotation = rotation
+	projectile.damage = weapon_config.damage
+	projectile.speed = weapon_config.projectile_speed
+	projectile.color = weapon_config.projectile_color
+	get_tree().current_scene.add_child(projectile)
+
+func take_damage(amount: float) -> void:
+	current_health -= amount
+	health_bar.value = current_health
+	if current_health <= 0:
+		die()
+
+func die() -> void:
+	GameManager.player_died.emit()
+	queue_free()
+```
+
+=== FILE: scenes/Ships/EnemyShip.tscn ===
+```text
+[gd_scene load_steps=2 format=3 uid="uid://enemy_ship"]
+
+[ext_resource type="Script" path="res://scenes/Ships/EnemyShip.gd" id="1_es"]
+
+[node name="EnemyShip" type="CharacterBody2D"]
+script = ExtResource("1_es")
+
+[node name="Sprite" type="Sprite2D" parent="."]
+texture = preload("res://assets/ship_enemy.png")
+
+[node name="NavAgent" type="NavigationAgent2D" parent="."]
+target_position = Vector2.ZERO
+
+[node name="HealthBar" type="ProgressBar" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = -50.0
+offset_right = 110.0
+offset_bottom = -30.0
+value = 50
+show_percentage = false
+```
+
+=== FILE: scenes/Ships/EnemyShip.gd ===
+```gdscript
+extends CharacterBody2D
+
+enum State { IDLE, PATROL, CHASE, ATTACK }
+
+@export var move_speed: float = 100.0
+@export var detection_range: float = 400.0
+@export var attack_range: float = 200.0
+
+@onready var nav_agent: NavigationAgent2D = $NavAgent
+@onready var sprite: Sprite2D = $Sprite
+@onready var health_bar: ProgressBar = $HealthBar
+
+var state: State = State.IDLE
+var target: Node2D = null
+var patrol_point: Vector2 = Vector2.ZERO
+var max_health: float = 50.0
+var current_health: float = 50.0
+var last_attack_time: float = 0.0
+
+func _ready() -> void:
+	health_bar.max_value = max_health
+	health_bar.value = current_health
+	nav_agent.target_position = position
+
+func _physics_process(delta: float) -> void:
+	update_state_machine(delta)
+	move_and_slide()
+
+func update_state_machine(delta: float) -> void:
+	match state:
+		State.IDLE:
+			idle_behavior(delta)
+		State.PATROL:
+			patrol_behavior(delta)
+		State.CHASE:
+			chase_behavior(delta)
+		State.ATTACK:
+			attack_behavior(delta)
+
+func idle_behavior(_delta: float) -> void:
+	if target and target.is_inside_tree():
+		state = State.CHASE
+	else:
+		state = State.PATROL
+
+func patrol_behavior(delta: float) -> void:
+	if nav_agent.is_navigation_finished():
+		patrol_point = Vector2(randf_range(0, 1280), randf_range(0, 720))
+		nav_agent.target_position = patrol_point
+	velocity = nav_agent.get_next_path_position() - position
+	velocity = velocity.normalized() * move_speed
+
+func chase_behavior(delta: float) -> void:
+	if not target or not target.is_inside_tree():
+		state = State.PATROL
+		return
+	
+	var distance = global_position.distance_to(target.global_position)
+	if distance <= attack_range:
+		state = State.ATTACK
+	else:
+		nav_agent.target_position = target.global_position
+		velocity = nav_agent.get_next_path_position() - position
+		velocity = velocity.normalized() * move_speed
+		sprite.rotation = velocity.angle()
+
+func attack_behavior(delta: float) -> void:
+	var time_since_last_attack = Time.get_ticks_msec() / 1000.0 - last_attack_time
+	if time_since_last_attack >= 1.0:
+		target.take_damage(10)
+		last_attack_time = Time.get_ticks_msec() / 1000.0
+		velocity = Vector2.ZERO
+
+func take_damage(amount: float) -> void:
+	current_health -= amount
+	health_bar.value = current_health
+	if current_health <= 0:
+		die()
+
+func die() -> void:
+	GameManager.enemy_killed()
+	queue_free()
+```
+
+=== FILE: scenes/UI/HUD.tscn ===
+```text
+[gd_scene load_steps=2 format=3 uid="uid://hud"]
+
+[ext_resource type="Script" path="res://scenes/UI/HUD.gd" id="1_hud"]
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="TopBar" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1280.0
+offset_bottom = 100.0
+style_bg = StyleBoxFlat()
+
+[node name="HealthContainer" type="PanelContainer" parent="TopBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = 10.0
+offset_right = 220.0
+offset_bottom = 90.0
+style_bg = StyleBoxFlat()
+
+[node name="HealthLabel" type="Label" parent="TopBar/HealthContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 200.0
+offset_bottom = 80.0
+text = "HP: 100"
+theme_override_colors/font_color = Color("#ecf0f1")
+
+[node name="ScoreContainer" type="PanelContainer" parent="TopBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 1060.0
+offset_top = 10.0
+offset_right = 1260.0
+offset_bottom = 90.0
+style_bg = StyleBoxFlat()
+
+[node name="ScoreLabel" type="Label" parent="TopBar/ScoreContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 190.0
+offset_bottom = 80.0
+text = "SCORE: 0"
+theme_override_colors/font_color = Color("#ecf0f1")
+
+[node name="LevelContainer" type="PanelContainer" parent="TopBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 590.0
+offset_top = 10.0
+offset_right = 690.0
+offset_bottom = 90.0
+style_bg = StyleBoxFlat()
+
+[node name="LevelLabel" type="Label" parent="TopBar/LevelContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 90.0
+offset_bottom = 80.0
+text = "LVL: 1"
+theme_override_colors/font_color = Color("#f1c40f")
+
+[node name="WaveContainer" type="PanelContainer" parent="TopBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 590.0
+offset_top = 100.0
+offset_right = 690.0
+offset_bottom = 180.0
+style_bg = StyleBoxFlat()
+
+[node name="WaveLabel" type="Label" parent="TopBar/WaveContainer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = 10.0
+offset_right = 90.0
+offset_bottom = 80.0
+text = "WAVE: 1"
+theme_override_colors/font_color = Color("#3498db")
+```
+
+=== FILE: scenes/UI/HUD.gd ===
+```gdscript
+extends CanvasLayer
+
+@onready var health_label: Label = $TopBar/HealthContainer/HealthLabel
+@onready var score_label: Label = $TopBar/ScoreContainer/ScoreLabel
+@onready var level_label: Label = $TopBar/LevelContainer/LevelLabel
+@onready var wave_label: Label = $TopBar/WaveContainer/WaveLabel
+
+var player_node: Node2D = null
+
+func _ready() -> void:
+	_apply_design_spec()
+	GameManager.score_updated.connect(_on_score_updated)
+	GameManager.game_paused.connect(_on_game_paused)
+
+func _apply_design_spec() -> void:
+	var hud_bg := StyleBoxFlat.new()
+	hud_bg.bg_color = Color("#2c3e5088") # HUD BG
+	hud_bg.border_width_left = 2
+	hud_bg.border_width_right = 2
+	hud_bg.border_width_top = 2
+	hud_bg.border_width_bottom = 2
+	hud_bg.border_color = Color("#3498db") # Primary
+	
+	var panels = [$TopBar/HealthContainer, $TopBar/ScoreContainer, $TopBar/LevelContainer, $TopBar/WaveContainer]
+	for panel in panels:
+		panel.add_theme_stylebox_override("panel", hud_bg)
+	
+	var labels = [health_label, score_label, level_label, wave_label]
+	for label in labels:
+		label.add_theme_font_size_override("font_size", 18)
+		label.add_theme_color_override("font_color", Color("#ecf0f1")) # HUD Text
+
+func set_player_node(node: Node2D) -> void:
+	player_node = node
+	if player_node:
+		player_node.damaged.connect(_on_player_damaged)
+
+func _on_score_updated(new_score: int) -> void:
+	score_label.text = "SCORE: " + str(new_score)
+
+func _on_player_damaged(damage: float) -> void:
+	pass # Handled in PlayerShip
+
+func _on_game_paused(paused: bool) -> void:
+	if paused:
+		wave_label.text = "PAUSED"
+	else:
+		wave_label.text = "WAVE " + str(GameManager.current_wave)
+```
+
+=== FILE: scenes/Ships/Projectile.tscn ===
+```text
+[gd_scene load_steps=2 format=3 uid="uid://proj"]
+
+[ext_resource type="Script" path="res://scenes/Ships/Projectile.gd" id="1_proj"]
+
+[node name="Projectile" type="Area2D"]
+script = ExtResource("1_proj")
+
+[node name="Sprite" type="Sprite2D" parent="."]
+texture = preload("res://assets/projectile.png")
+
+[node name="Collision" type="CircleShape2D" parent="."]
+radius = 5.0
+```
+
+=== FILE: scenes/Ships/Projectile.gd ===
+```gdscript
+extends Area2D
+
+@export var damage: float = 10.0
+@export var speed: float = 400.0
+@export var color: Color = Color.WHITE
+
+var lifetime: float = 3.0
+
+func _ready() -> void:
+	$Sprite.modulate = color
+	get_tree().create_timer(lifetime).timeout.connect(queue_free)
+
+func _process(delta: float) -> void:
+	position += velocity * delta
+
+func _enter_tree() -> void:
+	velocity = transform.basis.x * speed
+
+func _on_body_entered(body: Node2D) -> void:
+	if body.has_method("take_damage"):
+		body.take_damage(damage)
+	queue_free()
+```

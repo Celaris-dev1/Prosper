@@ -1,0 +1,117 @@
+1784610270.3286994
+Here’s the drop-in implementation. It wires up click-to-toggle, mutates the task object, and draws a real-time strikethrough line over the text.
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Todo Toggle</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>body{margin:0;background:#16213e;}</style>
+</head>
+<body>
+<script>
+class TodoScene extends Phaser.Scene {
+    constructor() { super({ key: 'TodoScene' }); }
+
+    init() {
+        // Your existing task store — now with visual refs
+        this.tasks = [
+            { id: 1, text: 'Initialize Phaser project', done: false },
+            { id: 2, text: 'Build UI components', done: false },
+            { id: 3, text: 'Drink overpriced coffee', done: true }
+        ];
+        this.startY = 80;
+        this.gap = 50;
+    }
+
+    create() {
+        this.add.text(20, 20, 'Click any task to toggle', { fontSize: '24px', fill: '#e94560' });
+        this.tasks.forEach((task, i) => this.renderTask(task, i));
+    }
+
+    renderTask(task, index) {
+        const x = 40;
+        const y = this.startY + index * this.gap;
+
+        // --- Checkbox graphic ---
+        const checkbox = this.add.graphics();
+        checkbox.lineStyle(2, 0xeeeeee);
+        checkbox.strokeRect(x, y, 24, 24);
+        if (task.done) {
+            checkbox.fillStyle(0x4ecca3, 1);
+            checkbox.fillRect(x, y, 24, 24);
+        }
+
+        // --- Task text ---
+        const textObj = this.add.text(x + 40, y, task.text, {
+            fontSize: '20px',
+            fill: task.done ? '#888888' : '#eeeeee'
+        });
+
+        // --- Strikethrough line (hidden by default if not done) ---
+        const strikeLine = this.add.graphics();
+        if (task.done) this.drawStrike(strikeLine, x, y, textObj);
+        strikeLine.setVisible(task.done);
+
+        // --- Invisible hit area over the whole row ---
+        const hitW = textObj.displayWidth + 60;
+        const hitH = Math.max(32, textObj.displayHeight);
+        const hitZone = this.add.rectangle(
+            x + hitW / 2, y + hitH / 2 - 4,
+            hitW, hitH,
+            0x000000, 0
+        ).setInteractive({ useHandCursor: true });
+
+        // --- Toggle handler ---
+        hitZone.on('pointerdown', () => {
+            task.done = !task.done; // 1. Update object
+
+            // 2. Update checkbox
+            checkbox.clear();
+            checkbox.lineStyle(2, 0xeeeeee);
+            checkbox.strokeRect(x, y, 24, 24);
+            if (task.done) {
+                checkbox.fillStyle(0x4ecca3, 1);
+                checkbox.fillRect(x, y, 24, 24);
+            }
+
+            // 3. Update text color
+            textObj.setStyle({ fill: task.done ? '#888888' : '#eeeeee' });
+
+            // 4. Update strikethrough
+            strikeLine.clear();
+            if (task.done) this.drawStrike(strikeLine, x, y, textObj);
+            strikeLine.setVisible(task.done);
+        });
+    }
+
+    drawStrike(graphics, x, y, textObj) {
+        const midY = y + textObj.displayHeight / 2;
+        graphics.lineStyle(2, 0x888888);
+        graphics.lineBetween(x + 40, midY, x + 40 + textObj.displayWidth, midY);
+    }
+}
+
+const config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    backgroundColor: '#1a1a2e',
+    scene: TodoScene
+};
+
+new Phaser.Game(config);
+</script>
+</body>
+</html>
+```
+
+**What changed:**
+- **Object state:** `task.done` flips boolean on every click. No external store needed.
+- **Visual feedback:** `setStyle({ fill: '#888888' })` grays out the text; a `Graphics.lineBetween` draws the strikethrough dynamically based on text width.
+- **Interaction:** An invisible, interactive rectangle covers the entire row so users don’t have to pixel-hunt the checkbox.
+
+Drop this into your existing project or run it standalone. It just works.

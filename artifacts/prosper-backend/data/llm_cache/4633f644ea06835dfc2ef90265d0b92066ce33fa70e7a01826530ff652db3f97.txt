@@ -1,0 +1,499 @@
+1785250838.7289555
+=== FILE: project.godot ===
+```ini
+[application]
+
+config/name="Arena Shooter"
+config/features=PackedStringArray("4.2", "Forward Plus")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[input]
+
+move_forward={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":87,"key_label":0,"unicode":119,"echo":false,"script":null)
+]
+}
+move_left={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":65,"key_label":0,"unicode":97,"echo":false,"script":null)
+]
+}
+move_right={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":68,"key_label":0,"unicode":100,"echo":false,"script":null)
+]
+}
+move_backward={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":83,"key_label":0,"unicode":115,"echo":false,"script":null)
+]
+}
+fire_weapon={
+"deadzone": 0.5,
+"events": [Object(InputEventMouseButton,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"button_mask":1,"position":Vector2(0, 0),"global_position":Vector2(0, 0),"factor":1.0,"button_index":1,"canceled":false,"pressed":true,"double_click":false,"script":null)
+]
+}
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+```
+
+=== FILE: scripts/GameManager.gd ===
+```gdscript
+extends Node
+
+enum GameState { WAITING, PLAYING, GAME_OVER }
+
+var game_state: GameState = GameState.WAITING
+var current_wave: int = 1
+var score: int = 0
+var active_enemies: Array[Node] = []
+
+func _ready():
+	get_tree().root.connect("tree_entered", _on_tree_entered)
+
+func _on_tree_entered():
+	var player_added = get_tree().get_nodes_in_group("players").filter(func(p): return p.has_method("on_player_join"))
+	for player in player_added:
+		player.on_player_join()
+	
+	await get_tree().create_timer(Config.WAIT_TIME_BEFORE_ROUND).timeout
+	start_round()
+
+func start_round():
+	if game_state == GameState.PLAYING:
+		return
+	
+	game_state = GameState.PLAYING
+	current_wave = 1
+	score = 0
+	
+	GameEvents.round_started.emit(current_wave)
+	spawn_wave(current_wave)
+
+func spawn_wave(wave_number: int) -> void:
+	var enemy_count = Config.ENEMY_SPAWN_BASE + (wave_number * Config.ENEMY_SCALING)
+	for i in range(enemy_count):
+		await get_tree().create_timer(0.5).timeout
+		var enemy = create_enemy()
+		if enemy:
+			active_enemies.append(enemy)
+
+func create_enemy() -> Node:
+	var enemy_scene = load("res://scenes/enemy.tscn")
+	var enemy = enemy_scene.instantiate()
+	enemy.position = Vector3(randf_range(-50, 50), 0, randf_range(-50, 50))
+	get_tree().current_scene.add_child(enemy)
+	return enemy
+
+func on_player_join():
+	pass
+
+func on_player_leave():
+	pass
+```
+
+=== FILE: scripts/EnemyAI.gd ===
+```gdscript
+extends CharacterBody3D
+
+var target: Node
+var health: float = Config.ENEMY_HEALTH
+var damage: float = Config.ENEMY_DAMAGE
+var move_speed: float = Config.ENEMY_SPEED
+var path: PoolVector3Array = []
+
+func _ready():
+	target = null
+
+func _physics_process(delta: float) -> void:
+	if not target or not target.is_inside_tree():
+		queue_free()
+		return
+	
+	var distance = global_position.distance_to(target.global_position)
+	
+	if distance > 5:
+		move_towards_target(delta)
+	else:
+		attack()
+
+func move_towards_target(delta: float) -> void:
+	var nav_agent = NavigationServer3D.get_singleton()
+	var map = nav_agent.map_get_map(get_world_3d().navigation_map)
+	var path_result = nav_agent.map_get_path(map, global_position, target.global_position)
+	
+	if path_result.size() > 1:
+		var next_pos = path_result[1]
+		var direction = (next_pos - global_position).normalized()
+		velocity = direction * move_speed
+		look_at(next_pos)
+	
+	move_and_slide()
+
+func attack() -> void:
+	var player = target.get_parent()
+	if player and player.has_method("take_damage"):
+		player.take_damage(damage)
+
+func take_damage(amount: float) -> void:
+	health -= amount
+	if health <= 0:
+		queue_free()
+		GameEvents.enemy_killed.emit()
+```
+
+=== FILE: scripts/WeaponManager.gd ===
+```gdscript
+extends Node
+
+signal weapon_fired(shooter: Player, origin: Vector3, direction: Vector3)
+
+func fire_weapon(shooter: Player, origin: Vector3, direction: Vector3) -> bool:
+	var raycast_params = RaycastParameters.new()
+	raycast_params.exclude = [shooter.character]
+	raycast_params.mask = 1
+	
+	var space_state = get_world_3d().direct_space_state
+	var result = space_state.intersect_ray({
+		"from": origin,
+		"to": origin + direction * Config.WEAPON_RANGE,
+		"collision_mask": 1,
+		"exclude": [shooter.character]
+	})
+	
+	if result:
+		var hit_object = result.collider
+		var humanoid = hit_object.find_child("Humanoid")
+		
+		if humanoid and hit_object != shooter.character:
+			humanoid.take_damage(Config.WEAPON_DAMAGE)
+			return true
+	
+	return false
+
+func apply_damage(target: Node, amount: float) -> void:
+	var humanoid = target.find_child("Humanoid")
+	if humanoid:
+		humanoid.take_damage(amount)
+```
+
+=== FILE: scripts/DataManager.gd ===
+```gdscript
+extends Node
+
+const SCORE_STORE_NAME = "ArenaShooterScores"
+const KILL_STORE_NAME = "ArenaShooterKills"
+
+var score_store: DataStore
+var kill_store: DataStore
+
+func _ready():
+	score_store = DataStoreService.get_data_store(SCORE_STORE_NAME)
+	kill_store = DataStoreService.get_data_store(KILL_STORE_NAME)
+	
+	get_tree().get_root().connect("node_removed", _on_node_removed)
+
+func save_player_data(player: Player) -> void:
+	var user_id = str(player.get_instance_id())
+	var score = player.get_attribute("Score") if player.has_method("get_attribute") else 0
+	var kills = player.get_attribute("Kills") if player.has_method("get_attribute") else 0
+	
+	var success = score_store.set_async(user_id, score)
+	kill_store.set_async(user_id, kills)
+
+func load_player_data(player: Player) -> void:
+	var user_id = str(player.get_instance_id())
+	
+	var score = score_store.get_async(user_id)
+	if score:
+		player.set_attribute("Score", score)
+	
+	var kills = kill_store.get_async(user_id)
+	if kills:
+		player.set_attribute("Kills", kills)
+
+func _on_node_removed(node: Node) -> void:
+	if node is Player:
+		save_player_data(node)
+```
+
+=== FILE: scripts/LeaderboardManager.gd ===
+```gdscript
+extends Node
+
+const LEADERBOARD_STORE_NAME = "ArenaShooterLeaderboard"
+
+var leaderboard_store: OrderedDataStore
+
+func _ready():
+	leaderboard_store = DataStoreService.get_ordered_data_store(LEADERBOARD_STORE_NAME)
+
+func get_top_scores(limit: int) -> Array:
+	var results = leaderboard_store.get_sorted_async(true, limit)
+	var scores: Array = []
+	
+	for entry in results:
+		scores.append({
+			"user_id": entry.key,
+			"score": entry.value
+		})
+	
+	return scores
+
+func update_leaderboard(player: Player) -> void:
+	var score = player.get_attribute("Score") if player.has_method("get_attribute") else 0
+	leaderboard_store.set_async(str(player.get_instance_id()), score)
+```
+
+=== FILE: scripts/GameEvents.gd ===
+```gdscript
+extends Node
+
+signal round_started(wave: int)
+signal score_update(name: String, score: int)
+signal game_over(final_score: int)
+signal enemy_killed()
+
+func _ready():
+	pass
+```
+
+=== FILE: scripts/Config.gd ===
+```gdscript
+extends RefCounted
+
+# Gameplay Constants
+static var WEAPON_DAMAGE: int = 25
+static var WEAPON_RANGE: float = 100.0
+static var WEAPON_COOLDOWN: float = 0.2
+static var ENEMY_HEALTH: float = 50.0
+static var ENEMY_DAMAGE: float = 10.0
+static var ENEMY_SPEED: float = 8.0
+static var ENEMY_SPAWN_BASE: int = 5
+static var ENEMY_SCALING: int = 2
+static var KILL_SCORE: int = 100
+static var WAVE_CLEAR_DELAY: float = 5.0
+static var WAIT_TIME_BEFORE_ROUND: float = 10.0
+
+# UI Constants
+static var HUD_FONT_SIZE: int = 18
+static var TITLE_FONT_SIZE: int = 48
+```
+
+=== FILE: scripts/PlayerController.gd ===
+```gdscript
+extends CharacterBody3D
+
+signal player_joined()
+signal player_left()
+
+@export var move_speed: float = 5.0
+@export var jump_velocity: float = 5.0
+
+var character: Node
+var camera: Camera3D
+var is_firing: bool = false
+var last_fire_time: float = 0.0
+
+func _ready():
+	character = self
+	camera = $Camera3D
+	get_tree().get_root().connect("tree_entered", _on_tree_entered)
+
+func _on_tree_entered():
+	player_joined.emit()
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("fire_weapon"):
+		is_firing = true
+	elif event.is_action_released("fire_weapon"):
+		is_firing = false
+
+func _physics_process(delta: float) -> void:
+	var input_direction = Vector3.ZERO
+	
+	if Input.is_action_pressed("move_forward"):
+		input_direction.z -= 1
+	if Input.is_action_pressed("move_backward"):
+		input_direction.z += 1
+	if Input.is_action_pressed("move_left"):
+		input_direction.x -= 1
+	if Input.is_action_pressed("move_right"):
+		input_direction.x += 1
+	
+	input_direction = input_direction.normalized()
+	
+	if input_direction:
+		velocity.x = input_direction.x * move_speed
+		velocity.z = input_direction.z * move_speed
+	else:
+		velocity.x = lerp(velocity.x, 0, 0.1)
+		velocity.z = lerp(velocity.z, 0, 0.1)
+	
+	velocity.y -= 9.8 * delta
+	
+	move_and_slide()
+	
+	if is_firing and Time.get_ticks_msec() / 1000.0 - last_fire_time >= Config.WEAPON_COOLDOWN:
+		last_fire_time = Time.get_ticks_msec() / 1000.0
+		fire_weapon()
+
+func fire_weapon() -> void:
+	var origin = camera.global_position
+	var direction = camera.global_transform.basis.z * -1
+	WeaponManager.fire_weapon(self, origin, direction)
+
+func take_damage(amount: float) -> void:
+	pass
+
+func set_attribute(key: String, value: Variant) -> void:
+	set(key, value)
+
+func get_attribute(key: String) -> Variant:
+	return get(key)
+```
+
+=== FILE: scripts/HUD.gd ===
+```gdscript
+extends CanvasLayer
+
+var screen_gui: Control
+var health_bar: TextureProgressBar
+var crosshair: TextureRect
+var score_label: Label
+var wave_label: Label
+
+func _ready():
+	screen_gui = $ScreenGUI
+	create_hud_elements()
+
+func create_hud_elements():
+	# Health Bar
+	health_bar = TextureProgressBar.new()
+	health_bar.name = "HealthBar"
+	health_bar.size = Vector2(200, 30)
+	health_bar.position = Vector2(20, 20)
+	health_bar.max_value = 100.0
+	health_bar.value = 100.0
+	health_bar.texture_progress = load("res://assets/hud_health_fill.png")
+	health_bar.texture_empty = load("res://assets/hud_health_bg.png")
+	health_bar.modulate = Color(0, 153, 204)
+	health_bar.visible = true
+	health_bar.parent = screen_gui
+	
+	# Crosshair
+	crosshair = TextureRect.new()
+	crosshair.name = "Crosshair"
+	crosshair.size = Vector2(10, 10)
+	crosshair.position = Vector2(640, 360)
+	crosshair.color = Color(0, 255, 255)
+	crosshair.visible = true
+	crosshair.parent = screen_gui
+	
+	# Score Label
+	score_label = Label.new()
+	score_label.name = "ScoreLabel"
+	score_label.text = "Score: 0"
+	score_label.position = Vector2(20, 60)
+	score_label.font_size = Config.HUD_FONT_SIZE
+	score_label.modulate = Color.WHITE
+	score_label.visible = true
+	score_label.parent = screen_gui
+	
+	# Wave Label
+	wave_label = Label.new()
+	wave_label.name = "WaveLabel"
+	wave_label.text = "Wave: 1"
+	wave_label.position = Vector2(20, 90)
+	wave_label.font_size = Config.HUD_FONT_SIZE
+	wave_label.modulate = Color.WHITE
+	wave_label.visible = true
+	wave_label.parent = screen_gui
+
+func update_score(score: int) -> void:
+	score_label.text = "Score: %d" % score
+
+func update_wave(wave: int) -> void:
+	wave_label.text = "Wave: %d" % wave
+
+func update_health(health: float) -> void:
+	if health_bar:
+		health_bar.value = health
+```
+
+=== FILE: scenes/player.tscn ===
+```
+[gd_scene load_steps=2 format=3 uid="uid://player"]
+
+[ext_resource type="Script" path="res://scripts/PlayerController.gd" id="1_player"]
+
+[node name="Player" type="CharacterBody3D"]
+script = ExtResource("1_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("CapsuleShape3D")
+
+[node name="Head" type="MeshInstance3D" parent="."]
+mesh = SubResource("SphereMesh")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+fov = 75.0
+
+[node name="Humanoid" type="Node3D" parent="."]
+```
+
+=== FILE: scenes/enemy.tscn ===
+```
+[gd_scene load_steps=2 format=3 uid="uid://enemy"]
+
+[ext_resource type="Script" path="res://scripts/EnemyAI.gd" id="1_enemy"]
+
+[node name="Enemy" type="CharacterBody3D"]
+script = ExtResource("1_enemy")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("SphereShape3D")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+mesh = SubResource("SphereMesh")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+target_radius = 1.0
+speed = Config.ENEMY_SPEED
+```
+
+=== FILE: scenes/main.tscn ===
+```
+[gd_scene load_steps=2 format=3 uid="uid://main"]
+
+[ext_resource type="Script" path="res://scripts/GameManager.gd" id="1_game"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_game")
+
+[node name="GameManager" type="Node" parent="."]
+script = ExtResource("1_game")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("res://scripts/HUD.gd")
+
+[node name="GameEvents" type="Node" parent="."]
+script = ExtResource("res://scripts/GameEvents.gd")
+
+[node name="WeaponManager" type="Node" parent="."]
+script = ExtResource("res://scripts/WeaponManager.gd")
+
+[node name="DataManager" type="Node" parent="."]
+script = ExtResource("res://scripts/DataManager.gd")
+
+[node name="LeaderboardManager" type="Node" parent="."]
+script = ExtResource("res://scripts/LeaderboardManager.gd")
+```

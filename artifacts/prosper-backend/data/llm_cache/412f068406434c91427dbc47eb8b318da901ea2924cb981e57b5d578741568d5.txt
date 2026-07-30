@@ -1,0 +1,203 @@
+1783892821.8167684
+{
+  "client/src/controllers/player.js": `
+    import { WebSocket } from 'ws';
+    import jwt from 'jsonwebtoken';
+    import { validateInput } from './utils/input';
+    import { RateLimiterRedis } from 'rate-limiter-flexible';
+
+    /**
+     * Player controller.
+     *
+     * @class PlayerController
+     */
+    export class PlayerController {
+      /**
+       * Constructor.
+       *
+       * @param {object} socket - WebSocket object.
+       * @param {object} rateLimiter - Rate limiter object.
+       */
+      constructor(socket, rateLimiter) {
+        this.socket = socket;
+        this.rateLimiter = rateLimiter;
+      }
+
+      /**
+       * Handles player input.
+       *
+       * @param {object} data - Player input data.
+       * @returns {Promise<void>}
+       */
+      async handleInput(data) {
+        try {
+          const input = validateInput(data);
+          if (!input) return;
+
+          // Handle player input
+          const result = await this.handlePlayerAction(input);
+          this.socket.send(JSON.stringify(result));
+        } catch (error) {
+          this.socket.send(JSON.stringify({ error: 'Invalid input' }));
+          console.error('Error handling player input:', error);
+        }
+      }
+
+      /**
+       * Handles player action.
+       *
+       * @param {object} input - Player input data.
+       * @returns {Promise<object>}
+       */
+      async handlePlayerAction(input) {
+        try {
+          // Perform player action
+          const result = await this.playerAction(input);
+          return result;
+        } catch (error) {
+          console.error('Error handling player action:', error);
+          throw error;
+        }
+      }
+
+      /**
+       * Performs player action.
+       *
+       * @param {object} input - Player input data.
+       * @returns {Promise<object>}
+       */
+      async playerAction(input) {
+        try {
+          // Perform action
+          const result = await this.doAction(input);
+          return result;
+        } catch (error) {
+          console.error('Error performing player action:', error);
+          throw error;
+        }
+      }
+
+      /**
+       * Performs action.
+       *
+       * @param {object} input - Player input data.
+       * @returns {Promise<object>}
+       */
+      async doAction(input) {
+        try {
+          // Perform action
+          return { success: true };
+        } catch (error) {
+          console.error('Error performing action:', error);
+          throw error;
+        }
+      }
+
+      /**
+       * Closes the socket.
+       */
+      close() {
+        this.socket.close();
+      }
+    }
+
+    export { PlayerController };
+  `,
+  "server/player.js": `
+    import { WebSocketServer } from 'ws';
+    import express from 'express';
+    import cors from 'cors';
+    import jwt from 'jsonwebtoken';
+    import { validateInput, rateLimit } from './utils/input';
+    import { createConnectionPool } from './persistence';
+    import { PlayerController } from './controllers/player';
+
+    /**
+     * Player endpoint.
+     *
+     * @class PlayerEndpoint
+     */
+    export class PlayerEndpoint {
+      /**
+       * Constructor.
+       *
+       * @param {object} app - Express app object.
+       * @param {object} pool - PostgreSQL connection pool object.
+       */
+      constructor(app, pool) {
+        this.app = app;
+        this.pool = pool;
+      }
+
+      /**
+       * Handles player input.
+       *
+       * @param {object} req - Express request object.
+       * @param {object} res - Express response object.
+       * @returns {Promise<void>}
+       */
+      async handlePlayerInput(req, res) {
+        try {
+          const token = req.header('Authorization');
+          const decoded = jwt.verify(token, process.env.SECRET);
+          const input = validateInput(req.body);
+          if (!input) {
+            return res.status(400).send({ error: 'Invalid input' });
+          }
+
+          // Handle player input
+          const playerController = new PlayerController();
+          await playerController.handleInput(input);
+          res.send({ success: true });
+        } catch (error) {
+          res.status(401).send({ error: 'Unauthorized' });
+          console.error('Error handling player input:', error);
+        }
+      }
+
+      /**
+       * Handles player action.
+       *
+       * @param {object} req - Express request object.
+       * @param {object} res - Express response object.
+       * @returns {Promise<void>}
+       */
+      async handlePlayerAction(req, res) {
+        try {
+          const token = req.header('Authorization');
+          const decoded = jwt.verify(token, process.env.SECRET);
+          const input = validateInput(req.body);
+          if (!input) {
+            return res.status(400).send({ error: 'Invalid input' });
+          }
+
+          // Handle player action
+          const playerController = new PlayerController();
+          const result = await playerController.handlePlayerAction(input);
+          res.send(result);
+        } catch (error) {
+          res.status(401).send({ error: 'Unauthorized' });
+          console.error('Error handling player action:', error);
+        }
+      }
+
+      /**
+       * Handles WebSocket reconnect.
+       *
+       * @param {object} ws - WebSocket object.
+       * @returns {Promise<void>}
+       */
+      async handleReconnect(ws) {
+        try {
+          // Handle reconnect
+          const playerController = new PlayerController(ws);
+          await playerController.handleInput({ action: 'reconnect' });
+        } catch (error) {
+          console.error('Error handling WebSocket reconnect:', error);
+        }
+      }
+    }
+
+    export { PlayerEndpoint };
+  `
+}

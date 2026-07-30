@@ -1,0 +1,1051 @@
+1784916554.793864
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+-- Configuration module for Simple Coin Simulator
+return {
+    -- Coin Settings
+    COIN_RATE = 1, -- Coins per second base rate
+    VIP_MULTIPLIER = 2, -- Game pass multiplier
+    
+    -- Upgrade Settings
+    UPGRADES = {
+        ["AutoCollector"] = {
+            name = "Auto Collector",
+            baseCost = 50,
+            costMultiplier = 1.5,
+            coinRateBonus = 1,
+            description = "+1 coin/sec"
+        },
+        ["PetSlot"] = {
+            name = "Pet Slot",
+            baseCost = 500,
+            costMultiplier = 2,
+            petSlotsBonus = 1,
+            description = "+1 pet slot"
+        },
+        ["RebirthMultiplier"] = {
+            name = "Rebirth Boost",
+            baseCost = 1000,
+            costMultiplier = 1.8,
+            rebirthBonus = 0.1,
+            description = "+10% rebirth multiplier"
+        }
+    },
+    
+    -- Pet Settings
+    PETS = {
+        ["Basic"] = {
+            name = "Basic Pet",
+            rarity = "Common",
+            multiplier = 1.0,
+            cost = 100,
+            color = Color3.fromRGB(150, 150, 150)
+        },
+        ["Rare"] = {
+            name = "Rare Pet",
+            rarity = "Rare",
+            multiplier = 1.5,
+            cost = 500,
+            color = Color3.fromRGB(100, 149, 237)
+        },
+        ["Epic"] = {
+            name = "Epic Pet",
+            rarity = "Epic",
+            multiplier = 2.0,
+            cost = 2000,
+            color = Color3.fromRGB(148, 0, 211)
+        },
+        ["Legendary"] = {
+            name = "Legendary Pet",
+            rarity = "Legendary",
+            multiplier = 3.0,
+            cost = 10000,
+            color = Color3.fromRGB(255, 215, 0)
+        },
+        ["Mythical"] = {
+            name = "Mythical Pet",
+            rarity = "Mythical",
+            multiplier = 5.0,
+            cost = 50000,
+            color = Color3.fromRGB(255, 69, 0)
+        }
+    },
+    
+    -- Rebirth Settings
+    REBIRTH = {
+        requiredCoins = 10000,
+        baseMultiplier = 1.0,
+        multiplierPerRebirth = 0.5,
+        resetPenalty = 0.1 -- Percentage of coins lost
+    },
+    
+    -- UI Colors (Design Spec Palette)
+    UI_COLORS = {
+        primary = "#F7DC6F",
+        secondary = "#8BC34A",
+        background = "#F2F2F2",
+        surface = "#FFFFFF",
+        text = "#333333",
+        text_muted = "#666666",
+        danger = "#FF3737",
+        success = "#34C759",
+        hud_bg = "#FFFFFFCC",
+        hud_text = "#333333"
+    },
+    
+    -- Font Settings
+    FONTS = {
+        primary = "Arial",
+        mono = "JetBrains Mono",
+        hud_size = 18,
+        title_size = 36
+    }
+}
+```
+
+=== FILE: ReplicatedStorage/Modules/PetCatalog.lua ===
+```lua
+-- Complete pet catalog with rarities and multipliers
+return {
+    PET_RARITIES = {
+        Common = { weight = 50, color = Color3.fromRGB(150, 150, 150), auraColor = Color3.fromRGB(100, 100, 100) },
+        Rare = { weight = 30, color = Color3.fromRGB(100, 149, 237), auraColor = Color3.fromRGB(135, 206, 250) },
+        Epic = { weight = 15, color = Color3.fromRGB(148, 0, 211), auraColor = Color3.fromRGB(186, 85, 211) },
+        Legendary = { weight = 4, color = Color3.fromRGB(255, 215, 0), auraColor = Color3.fromRGB(255, 215, 0) },
+        Mythical = { weight = 1, color = Color3.fromRGB(255, 69, 0), auraColor = Color3.fromRGB(255, 140, 0) }
+    },
+    
+    PET_DEFINITIONS = {
+        ["Basic"] = {
+            name = "Basic Pet",
+            rarity = "Common",
+            multiplier = 1.0,
+            cost = 100,
+            eggCost = 50,
+            spawnName = "BasicPet",
+            description = "A simple companion"
+        },
+        ["Slime"] = {
+            name = "Slime Buddy",
+            rarity = "Common",
+            multiplier = 1.1,
+            cost = 150,
+            eggCost = 75,
+            spawnName = "SlimePet",
+            description = "Bouncy and friendly"
+        },
+        ["Rock"] = {
+            name = "Rock Guardian",
+            rarity = "Common",
+            multiplier = 1.2,
+            cost = 200,
+            eggCost = 100,
+            spawnName = "RockPet",
+            description = "Solid as a rock"
+        },
+        ["Fire"] = {
+            name = "Fire Spirit",
+            rarity = "Rare",
+            multiplier = 1.5,
+            cost = 500,
+            eggCost = 250,
+            spawnName = "FirePet",
+            description = "Burns bright"
+        },
+        ["Water"] = {
+            name = "Water Spirit",
+            rarity = "Rare",
+            multiplier = 1.5,
+            cost = 500,
+            eggCost = 250,
+            spawnName = "WaterPet",
+            description = "Flowing power"
+        },
+        ["Wind"] = {
+            name = "Wind Spirit",
+            rarity = "Rare",
+            multiplier = 1.5,
+            cost = 500,
+            eggCost = 250,
+            spawnName = "WindPet",
+            description = "Swift and free"
+        },
+        ["Earth"] = {
+            name = "Earth Spirit",
+            rarity = "Rare",
+            multiplier = 1.5,
+            cost = 500,
+            eggCost = 250,
+            spawnName = "EarthPet",
+            description = "Grounded strength"
+        },
+        ["Dragon"] = {
+            name = "Dragon Hatchling",
+            rarity = "Epic",
+            multiplier = 2.0,
+            cost = 2000,
+            eggCost = 1000,
+            spawnName = "DragonPet",
+            description = "Ancient power"
+        },
+        ["Phoenix"] = {
+            name = "Phoenix Feather",
+            rarity = "Epic",
+            multiplier = 2.0,
+            cost = 2000,
+            eggCost = 1000,
+            spawnName = "PhoenixPet",
+            description = "Rising from ashes"
+        },
+        ["Unicorn"] = {
+            name = "Unicorn Horn",
+            rarity = "Epic",
+            multiplier = 2.0,
+            cost = 2000,
+            eggCost = 1000,
+            spawnName = "UnicornPet",
+            description = "Magical grace"
+        },
+        ["Golden Dragon"] = {
+            name = "Golden Dragon",
+            rarity = "Legendary",
+            multiplier = 3.0,
+            cost = 10000,
+            eggCost = 5000,
+            spawnName = "GoldenDragonPet",
+            description = "Ultimate treasure"
+        },
+        ["Crystal Phoenix"] = {
+            name = "Crystal Phoenix",
+            rarity = "Legendary",
+            multiplier = 3.0,
+            cost = 10000,
+            eggCost = 5000,
+            spawnName = "CrystalPhoenixPet",
+            description = "Pure energy"
+        },
+        ["Void Walker"] = {
+            name = "Void Walker",
+            rarity = "Legendary",
+            multiplier = 3.0,
+            cost = 10000,
+            eggCost = 5000,
+            spawnName = "VoidWalkerPet",
+            description = "From beyond"
+        },
+        ["Cosmic Entity"] = {
+            name = "Cosmic Entity",
+            rarity = "Mythical",
+            multiplier = 5.0,
+            cost = 50000,
+            eggCost = 25000,
+            spawnName = "CosmicEntityPet",
+            description = "Universe itself"
+        },
+        ["Time Lord"] = {
+            name = "Time Lord",
+            rarity = "Mythical",
+            multiplier = 5.0,
+            cost = 50000,
+            eggCost = 25000,
+            spawnName = "TimeLordPet",
+            description = "Beyond time"
+        },
+        ["Reality Bender"] = {
+            name = "Reality Bender",
+            rarity = "Mythical",
+            multiplier = 5.0,
+            cost = 50000,
+            eggCost = 25000,
+            spawnName = "RealityBenderPet",
+            description = "Changes everything"
+        }
+    },
+    
+    EGG_TYPES = {
+        ["Basic"] = {
+            name = "Basic Egg",
+            cost = 100,
+            possiblePets = {"Basic", "Slime", "Rock"},
+            dropRates = { Basic = 0.6, Slime = 0.3, Rock = 0.1 }
+        },
+        ["Rare"] = {
+            name = "Rare Egg",
+            cost = 500,
+            possiblePets = {"Fire", "Water", "Wind", "Earth"},
+            dropRates = { Fire = 0.3, Water = 0.3, Wind = 0.2, Earth = 0.2 }
+        },
+        ["Epic"] = {
+            name = "Epic Egg",
+            cost = 2000,
+            possiblePets = {"Dragon", "Phoenix", "Unicorn"},
+            dropRates = { Dragon = 0.4, Phoenix = 0.3, Unicorn = 0.3 }
+        },
+        ["Legendary"] = {
+            name = "Legendary Egg",
+            cost = 10000,
+            possiblePets = {"Golden Dragon", "Crystal Phoenix", "Void Walker"},
+            dropRates = { ["Golden Dragon"] = 0.4, ["Crystal Phoenix"] = 0.3, ["Void Walker"] = 0.3 }
+        },
+        ["Mythical"] = {
+            name = "Mythical Egg",
+            cost = 50000,
+            possiblePets = {"Cosmic Entity", "Time Lord", "Reality Bender"},
+            dropRates = { ["Cosmic Entity"] = 0.4, ["Time Lord"] = 0.3, ["Reality Bender"] = 0.3 }
+        }
+    },
+    
+    function getRandomPet(rarity)
+        local pets = {}
+        for petId, data in pairs(self.PET_DEFINITIONS) do
+            if data.rarity == rarity then
+                table.insert(pets, petId)
+            end
+        end
+        return pets[math.random(#pets)]
+    end,
+    
+    function getDropRate(petId)
+        local petData = self.PET_DEFINITIONS[petId]
+        local rarityData = self.PET_RARITIES[petData.rarity]
+        return rarityData.weight / 100
+    end
+}
+```
+
+=== FILE: ReplicatedStorage/Remotes/SimEvents.lua ===
+```lua
+-- RemoteEvents for client-server communication
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SimEvents = Instance.new("Folder")
+SimEvents.Name = "SimEvents"
+SimEvents.Parent = ReplicatedStorage
+
+-- Create RemoteEvents
+local events = {
+    ["CoinUpdate"] = Instance.new("RemoteEvent"),
+    ["UpgradePurchase"] = Instance.new("RemoteFunction"),
+    ["PetEquip"] = Instance.new("RemoteFunction"),
+    ["PetUnlock"] = Instance.new("RemoteFunction"),
+    ["RebirthRequest"] = Instance.new("RemoteFunction"),
+    ["ShopOpen"] = Instance.new("RemoteEvent"),
+    ["HUDUpdate"] = Instance.new("RemoteEvent"),
+    ["PlayerDataLoad"] = Instance.new("RemoteFunction"),
+    ["DataSave"] = Instance.new("RemoteEvent")
+}
+
+for eventName, event in pairs(events) do
+    event.Name = eventName
+    event.Parent = SimEvents
+end
+
+return SimEvents
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+-- DataStore management for saving/loading player data
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SimEvents = require(ReplicatedStorage.Remotes.SimEvents)
+
+local DataManager = {}
+DataManager.__index = DataManager
+
+-- Initialize DataStores
+local CoinsStore = DataStoreService:GetDataStore("SimpleCoin_Simulator_Coins")
+local MetaStore = DataStoreService:GetDataStore("SimpleCoin_Simulator_Meta")
+
+function DataManager.new(player)
+    local self = setmetatable({}, DataManager)
+    self.player = player
+    self.data = {
+        coins = 0,
+        totalCoinsEarned = 0,
+        rebirths = 0,
+        rebirthMultiplier = 1.0,
+        upgrades = {},
+        pets = {},
+        equippedPet = nil,
+        petSlots = 1,
+        lastSaveTime = os.time(),
+        vipActive = false
+    }
+    return self
+end
+
+function DataManager:loadData()
+    local success, result = pcall(function()
+        local coinsData = CoinsStore:GetAsync(self.player.UserId)
+        local metaData = MetaStore:GetAsync(self.player.UserId)
+        
+        if coinsData then
+            self.data.coins = coinsData.coins or 0
+            self.data.totalCoinsEarned = coinsData.totalCoinsEarned or 0
+        end
+        
+        if metaData then
+            self.data.rebirths = metaData.rebirths or 0
+            self.data.rebirthMultiplier = metaData.rebirthMultiplier or 1.0
+            self.data.upgrades = metaData.upgrades or {}
+            self.data.pets = metaData.pets or {}
+            self.data.equippedPet = metaData.equippedPet or nil
+            self.data.petSlots = metaData.petSlots or 1
+            self.data.vipActive = metaData.vipActive or false
+        end
+    end)
+    
+    if not success then
+        warn("Failed to load data for player " .. self.player.Name .. ": " .. tostring(result))
+    end
+    
+    return self.data
+end
+
+function DataManager:saveData()
+    local success, result = pcall(function()
+        local coinsData = {
+            coins = self.data.coins,
+            totalCoinsEarned = self.data.totalCoinsEarned
+        }
+        
+        local metaData = {
+            rebirths = self.data.rebirths,
+            rebirthMultiplier = self.data.rebirthMultiplier,
+            upgrades = self.data.upgrades,
+            pets = self.data.pets,
+            equippedPet = self.data.equippedPet,
+            petSlots = self.data.petSlots,
+            vipActive = self.data.vipActive
+        }
+        
+        CoinsStore:SetAsync(self.player.UserId, coinsData)
+        MetaStore:SetAsync(self.player.UserId, metaData)
+    end)
+    
+    if not success then
+        warn("Failed to save data for player " .. self.player.Name .. ": " .. tostring(result))
+    end
+    
+    self.data.lastSaveTime = os.time()
+end
+
+function DataManager:addCoins(amount)
+    self.data.coins = self.data.coins + amount
+    self.data.totalCoinsEarned = self.data.totalCoinsEarned + amount
+    return self.data.coins
+end
+
+function DataManager:getCoins()
+    return self.data.coins
+end
+
+function DataManager:spendCoins(amount)
+    if self.data.coins >= amount then
+        self.data.coins = self.data.coins - amount
+        return true
+    end
+    return false
+end
+
+function DataManager:hasEnoughCoins(amount)
+    return self.data.coins >= amount
+end
+
+function DataManager:setVip(active)
+    self.data.vipActive = active
+end
+
+function DataManager:getVipStatus()
+    return self.data.vipActive
+end
+
+function DataManager:getRebirthMultiplier()
+    return self.data.rebirthMultiplier
+end
+
+function DataManager:getTotalRebirths()
+    return self.data.rebirths
+end
+
+function DataManager:incrementRebirths()
+    self.data.rebirths = self.data.rebirths + 1
+    self.data.rebirthMultiplier = self.data.rebirthMultiplier + 0.5
+end
+
+function DataManager:resetForRebirth()
+    local penalty = 0.1
+    self.data.coins = math.floor(self.data.coins * (1 - penalty))
+    self.data.upgrades = {}
+    self.data.pets = {}
+    self.data.equippedPet = nil
+    self.data.petSlots = 1
+end
+
+function DataManager:getUpgrades()
+    return self.data.upgrades
+end
+
+function DataManager:addUpgrade(upgradeId, level)
+    self.data.upgrades[upgradeId] = level or 1
+end
+
+function DataManager:getUpgradeLevel(upgradeId)
+    return self.data.upgrades[upgradeId] or 0
+end
+
+function DataManager:getPets()
+    return self.data.pets
+end
+
+function DataManager:addPet(petId)
+    if not self.data.pets[petId] then
+        self.data.pets[petId] = 1
+    else
+        self.data.pets[petId] = self.data.pets[petId] + 1
+    end
+end
+
+function DataManager:equipPet(petId)
+    if self.data.pets[petId] and self.data.pets[petId] > 0 then
+        self.data.equippedPet = petId
+        return true
+    end
+    return false
+end
+
+function DataManager:getEquippedPet()
+    return self.data.equippedPet
+end
+
+function DataManager:getPetSlots()
+    return self.data.petSlots
+end
+
+function DataManager:addPetSlot()
+    self.data.petSlots = self.data.petSlots + 1
+end
+
+function DataManager:calculateMultiplier()
+    local baseMultiplier = 1.0
+    local petMultiplier = 1.0
+    
+    if self.data.equippedPet then
+        local petDef = require(game.ReplicatedStorage.Modules.PetCatalog).PET_DEFINITIONS[self.data.equippedPet]
+        if petDef then
+            petMultiplier = petMultiplier * petDef.multiplier
+        end
+    end
+    
+    local upgradeMultiplier = 1.0
+    local autoCollectorLevel = self.data.upgrades["AutoCollector"] or 0
+    upgradeMultiplier = upgradeMultiplier + (autoCollectorLevel * 0.1)
+    
+    local finalMultiplier = baseMultiplier * petMultiplier * upgradeMultiplier
+    
+    if self.data.vipActive then
+        finalMultiplier = finalMultiplier * 2
+    end
+    
+    return finalMultiplier
+end
+
+-- Save on player leaving
+Players.PlayerRemoving:Connect(function(player)
+    local dm = DataManager.new(player)
+    dm:loadData()
+    dm:saveData()
+end)
+
+-- Save periodically on close
+game:BindToClose(function()
+    for _, player in ipairs(Players:GetPlayers()) do
+        local dm = DataManager.new(player)
+        dm:loadData()
+        dm:saveData()
+    end
+end)
+
+return DataManager
+```
+
+=== FILE: ServerScriptService/PetManager.server.lua ===
+```lua
+-- Pet management system
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SimEvents = require(ReplicatedStorage.Remotes.SimEvents)
+local PetCatalog = require(ReplicatedStorage.Modules.PetCatalog)
+
+local PetManager = {}
+PetManager.__index = PetManager
+
+function PetManager.new(player)
+    local self = setmetatable({}, PetManager)
+    self.player = player
+    self.dataManager = require(script.Parent.DataManager).new(player)
+    return self
+end
+
+function PetManager:unlockPet(petId)
+    local petData = PetCatalog.PET_DEFINITIONS[petId]
+    if not petData then
+        return false, "Invalid pet"
+    end
+    
+    local hasPet = self.dataManager:getPets()[petId]
+    if hasPet and hasPet > 0 then
+        return false, "Already owned"
+    end
+    
+    if self.dataManager:spendCoins(petData.cost) then
+        self.dataManager:addPet(petId)
+        return true, "Pet unlocked successfully"
+    end
+    
+    return false, "Not enough coins"
+end
+
+function PetManager:buyEgg(eggType)
+    local eggData = PetCatalog.EGG_TYPES[eggType]
+    if not eggData then
+        return false, "Invalid egg type"
+    end
+    
+    if not self.dataManager:spendCoins(eggData.cost) then
+        return false, "Not enough coins"
+    end
+    
+    -- Roll for pet based on drop rates
+    local roll = math.random(1, 100)
+    local cumulative = 0
+    local selectedPet = nil
+    
+    for petId, rate in pairs(eggData.dropRates) do
+        cumulative = cumulative + rate * 100
+        if roll <= cumulative then
+            selectedPet = petId
+            break
+        end
+    end
+    
+    if not selectedPet then
+        selectedPet = eggData.possiblePets[1]
+    end
+    
+    self.dataManager:addPet(selectedPet)
+    return true, selectedPet
+end
+
+function PetManager:equipPet(petId)
+    local petData = PetCatalog.PET_DEFINITIONS[petId]
+    if not petData then
+        return false, "Invalid pet"
+    end
+    
+    local pets = self.dataManager:getPets()
+    if not pets[petId] or pets[petId] <= 0 then
+        return false, "Pet not owned"
+    end
+    
+    if self.dataManager:equipPet(petId) then
+        return true, "Pet equipped successfully"
+    end
+    
+    return false, "Failed to equip pet"
+end
+
+function PetManager:getAvailablePets()
+    local available = {}
+    for petId, petData in pairs(PetCatalog.PET_DEFINITIONS) do
+        local owned = self.dataManager:getPets()[petId] or 0
+        table.insert(available, {
+            id = petId,
+            name = petData.name,
+            rarity = petData.rarity,
+            multiplier = petData.multiplier,
+            cost = petData.cost,
+            owned = owned > 0,
+            equipped = self.dataManager:getEquippedPet() == petId
+        })
+    end
+    return available
+end
+
+function PetManager:getOwnedPets()
+    local owned = {}
+    for petId, count in pairs(self.dataManager:getPets()) do
+        if count > 0 then
+            local petData = PetCatalog.PET_DEFINITIONS[petId]
+            table.insert(owned, {
+                id = petId,
+                name = petData.name,
+                rarity = petData.rarity,
+                multiplier = petData.multiplier,
+                count = count,
+                equipped = self.dataManager:getEquippedPet() == petId
+            })
+        end
+    end
+    return owned
+end
+
+function PetManager:getMultiplier()
+    return self.dataManager:calculateMultiplier()
+end
+
+function PetManager:getAuraColor()
+    local equippedPet = self.dataManager:getEquippedPet()
+    if not equippedPet then
+        return Color3.fromRGB(255, 255, 255)
+    end
+    
+    local petData = PetCatalog.PET_DEFINITIONS[equippedPet]
+    if not petData then
+        return Color3.fromRGB(255, 255, 255)
+    end
+    
+    local rarityData = PetCatalog.PET_RARITIES[petData.rarity]
+    return rarityData.auraColor
+end
+
+function PetManager:canAffordPet(petId)
+    local petData = PetCatalog.PET_DEFINITIONS[petId]
+    if not petData then
+        return false
+    end
+    return self.dataManager:hasEnoughCoins(petData.cost)
+end
+
+function PetManager:canBuyEgg(eggType)
+    local eggData = PetCatalog.EGG_TYPES[eggType]
+    if not eggData then
+        return false
+    end
+    return self.dataManager:hasEnoughCoins(eggData.cost)
+end
+
+return PetManager
+```
+
+=== FILE: ServerScriptService/RebirthManager.server.lua ===
+```lua
+-- Rebirth progression system
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SimEvents = require(ReplicatedStorage.Remotes.SimEvents)
+
+local RebirthManager = {}
+RebirthManager.__index = RebirthManager
+
+function RebirthManager.new(player)
+    local self = setmetatable({}, RebirthManager)
+    self.player = player
+    self.dataManager = require(script.Parent.DataManager).new(player)
+    return self
+end
+
+function RebirthManager:canRebirth()
+    local config = require(ReplicatedStorage.Modules.Config)
+    local currentCoins = self.dataManager:getCoins()
+    local requiredCoins = config.REBIRTH.requiredCoins
+    
+    -- Scale requirement with rebirths
+    local scaledRequirement = requiredCoins * (1 + (self.dataManager:getTotalRebirths() * 0.5))
+    
+    return currentCoins >= scaledRequirement
+end
+
+function RebirthManager:getRebirthRequirement()
+    local config = require(ReplicatedStorage.Modules.Config)
+    local requiredCoins = config.REBIRTH.requiredCoins
+    local currentRebirths = self.dataManager:getTotalRebirths()
+    
+    local scaledRequirement = requiredCoins * (1 + (currentRebirths * 0.5))
+    return scaledRequirement
+end
+
+function RebirthManager:rebirth()
+    if not self:canRebirth() then
+        return false, "Not enough coins for rebirth"
+    end
+    
+    -- Reset progress but keep multiplier
+    self.dataManager:resetForRebirth()
+    self.dataManager:incrementRebirths()
+    
+    -- Give bonus coins based on rebirths
+    local bonusCoins = self.dataManager:getTotalRebirths() * 1000
+    self.dataManager:addCoins(bonusCoins)
+    
+    return true, "Rebirth successful! Multiplier increased."
+end
+
+function RebirthManager:getMultiplier()
+    return self.dataManager:getRebirthMultiplier()
+end
+
+function RebirthManager:getProgress()
+    local currentCoins = self.dataManager:getCoins()
+    local requirement = self:getRebirthRequirement()
+    
+    local progress = math.min(1, currentCoins / requirement)
+    return progress, requirement
+end
+
+function RebirthManager:getNextRequirement()
+    return self:getRebirthRequirement()
+end
+
+return RebirthManager
+```
+
+=== FILE: ServerScriptService/SimulatorManager.server.lua ===
+```lua
+-- Core simulation manager - main game loop
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local SimEvents = require(ReplicatedStorage.Remotes.SimEvents)
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local SimulatorManager = {}
+SimulatorManager.__index = SimulatorManager
+
+-- Store active managers per player
+local playerManagers = {}
+
+function SimulatorManager.new(player)
+    local self = setmetatable({}, SimulatorManager)
+    self.player = player
+    self.dataManager = require(script.Parent.DataManager).new(player)
+    self.petManager = require(script.Parent.PetManager).new(player)
+    self.rebirthManager = require(script.Parent.RebirthManager).new(player)
+    self.coinRate = Config.COIN_RATE
+    self.running = true
+    return self
+end
+
+function SimulatorManager:startSimulation()
+    -- Start coin collection loop
+    task.spawn(function()
+        while self.running do
+            task.wait(1)
+            self:collectCoins()
+        end
+    end)
+end
+
+function SimulatorManager:collectCoins()
+    local multiplier = self.petManager:getMultiplier()
+    local coinsCollected = self.coinRate * multiplier
+    
+    self.dataManager:addCoins(coinsCollected)
+    self:updateClient()
+end
+
+function SimulatorManager:updateClient()
+    local data = self.dataManager:getData()
+    SimEvents.CoinUpdate:FireClient(self.player, {
+        coins = data.coins,
+        totalCoins = data.totalCoinsEarned,
+        rebirths = data.rebirths,
+        multiplier = self.petManager:getMultiplier()
+    })
+end
+
+function SimulatorManager:purchaseUpgrade(upgradeId)
+    local upgrades = Config.UPGRADES[upgradeId]
+    if not upgrades then
+        return false, "Invalid upgrade"
+    end
+    
+    local currentLevel = self.dataManager:getUpgradeLevel(upgradeId)
+    local cost = upgrades.baseCost * math.pow(upgrades.costMultiplier, currentLevel)
+    
+    if not self.dataManager:spendCoins(cost) then
+        return false, "Not enough coins"
+    end
+    
+    self.dataManager:addUpgrade(upgradeId, currentLevel + 1)
+    
+    -- Apply upgrade effects
+    if upgradeId == "AutoCollector" then
+        self.coinRate = self.coinRate + upgrades.coinRateBonus
+    elseif upgradeId == "PetSlot" then
+        self.dataManager:addPetSlot()
+    end
+    
+    return true, "Upgrade purchased!"
+end
+
+function SimulatorManager:checkVIP()
+    -- Check for game pass ownership
+    local MarketplaceService = game:GetService("MarketplaceService")
+    local gamePassId = 123456789 -- Replace with actual Game Pass ID
+    
+    local hasPass = MarketplaceService:UserOwnsGamePassAsync(self.player.UserId, gamePassId)
+    self.dataManager:setVip(hasPass)
+    
+    return hasPass
+end
+
+function SimulatorManager:getData()
+    return {
+        coins = self.dataManager:getCoins(),
+        totalCoins = self.dataManager:getCoins(),
+        rebirths = self.dataManager:getTotalRebirths(),
+        rebirthMultiplier = self.dataManager:getRebirthMultiplier(),
+        multiplier = self.petManager:getMultiplier(),
+        upgrades = self.dataManager:getUpgrades(),
+        pets = self.dataManager:getPets(),
+        equippedPet = self.dataManager:getEquippedPet(),
+        petSlots = self.dataManager:getPetSlots(),
+        vipActive = self.dataManager:getVipStatus()
+    }
+end
+
+function SimulatorManager:stopSimulation()
+    self.running = false
+    self.dataManager:saveData()
+end
+
+-- Player joining
+Players.PlayerAdded:Connect(function(player)
+    local simMgr = SimulatorManager.new(player)
+    playerManagers[player] = simMgr
+    
+    -- Load data
+    simMgr.dataManager:loadData()
+    
+    -- Start simulation
+    simMgr:startSimulation()
+    
+    -- Initial update
+    simMgr:updateClient()
+    
+    -- Check VIP
+    simMgr:checkVIP()
+    
+    print(player.Name .. " joined simulator")
+end)
+
+-- Player leaving
+Players.PlayerRemoving:Connect(function(player)
+    if playerManagers[player] then
+        playerManagers[player]:stopSimulation()
+        playerManagers[player] = nil
+        print(player.Name .. " left simulator")
+    end
+end)
+
+-- Periodic save
+task.spawn(function()
+    while true do
+        task.wait(60) -- Save every minute
+        for player, simMgr in pairs(playerManagers) do
+            simMgr.dataManager:saveData()
+        end
+    end
+end)
+
+return SimulatorManager
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+-- Client-side simulation loop and interaction
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local SimEvents = require(ReplicatedStorage.Remotes.SimEvents)
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local player = Players.LocalPlayer
+local mouse = player:GetMouse()
+local ui = script.Parent:WaitForChild("SimHUD")
+local shopUI = script.Parent:WaitForChild("ShopGui"):WaitForChild("ShopUI")
+
+-- Local state
+local localData = {
+    coins = 0,
+    totalCoins = 0,
+    rebirths = 0,
+    multiplier = 1.0,
+    upgrades = {},
+    pets = {},
+    equippedPet = nil,
+    petSlots = 1,
+    vipActive = false
+}
+
+-- UI References
+local coinLabel = ui:FindFirstChild("CoinCounter")
+local rebirthButton = ui:FindFirstChild("RebirthButton")
+local petDisplay = ui:FindFirstChild("PetDisplay")
+local multiplierLabel = ui:FindFirstChild("MultiplierDisplay")
+
+-- Auto collect visual effect
+local coinParticles = Instance.new("ParticleEmitter")
+coinParticles.Color = ColorSequence.new(Color3.fromRGB(255, 215, 0))
+coinParticles.Size = NumberSequence.new(0.5)
+coinParticles.Speed = NumberSequence.new(1, 2)
+coinParticles.Lifetime = NumberRange.new(0.5, 1)
+coinParticles.Rate = 10
+coinParticles.Transparency = NumberSequence.new(1, 0)
+coinParticles.VelocitySpread = 90
+coinParticles.Parent = workspace
+
+function updateUI()
+    if coinLabel then
+        coinLabel.Text = string.format("%d", math.floor(localData.coins))
+    end
+    
+    if multiplierLabel then
+        multiplierLabel.Text = string.format("x%.2f", localData.multiplier)
+    end
+    
+    if rebirthButton then
+        local canRebirth = checkRebirthEligibility()
+        rebirthButton.Enabled = canRebirth
+        rebirthButton.Text = canRebirth and "Rebirth" or "Need more coins"
+    end
+end
+
+function checkRebirthEligibility()
+    -- Simplified check - actual logic in server
+    return localData.coins >= 10000
+end
+
+function openShop()
+    if shopUI then
+        shopUI.Visible = not shopUI.Visible
+    end
+end
+
+-- Remote Event Connections
+SimEvents.CoinUpdate.OnClientEvent:Connect(function(data)
+    localData.coins = data.coins
+    localData.totalCoins = data.totalCoins
+    localData.rebirths = data.rebirths
+    localData.multiplier = data.multiplier
+    updateUI()
+end)
+
+SimEvents.HUDUpdate.OnClientEvent:Connect(function(data)
+    localData.upgrades = data.upgrades or {}
+    localData.pets = data.pets or {}
+    localData.equippedPet = data.equippedPet
+    localData.petSlots = data.petSlots
+    localData.vipActive = data.vipActive or false
+    updateUI()
+end)
+
+-- Input handling
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    
+    if input.KeyCode == Enum.KeyCode.E then
+        openShop()
+    elseif input.KeyCode == Enum.KeyCode.B then
+        -- Toggle rebirth prompt
+        if check

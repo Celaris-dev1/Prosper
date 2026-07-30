@@ -1,0 +1,65 @@
+1783862047.7499127
+```lua
+-- inventory.lua
+
+local Inventory = {}
+Inventory.__index = Inventory
+
+function Inventory.new()
+    local instance = setmetatable({}, Inventory)
+    instance.items = {}
+    instance.maxSlots = 10
+    instance.currentSize = 0
+
+    return instance
+end
+
+function Inventory:addItem(item)
+    if self.currentSize < self.maxSlots then
+        table.insert(self.items, item)
+        self.currentSize = self.currentSize + 1
+    else
+        error("Inventory is full, cannot add item.")
+    end
+end
+
+function Inventory:removeItem(item)
+    for i, v in ipairs(self.items) do
+        if v == item then
+            table.remove(self.items, i)
+            self.currentSize = self.currentSize - 1
+            return
+        end
+    end
+    error("Item not found in inventory.")
+end
+
+function Inventory:getItem(index)
+    if index <= self.currentSize and index > 0 then
+        return self.items[index]
+    else
+        error("Invalid index.")
+    end
+end
+
+function Inventory:getItemByType(type)
+    for i, v in ipairs(self.items) do
+        if v.type == type then
+            return v
+        end
+    end
+    return nil
+end
+
+-- Example usage:
+-- local inventory = Inventory.new()
+-- local item1 = {name = "Sword", type = "Weapon"}
+-- local item2 = {name = "Shield", type = "Armor"}
+-- inventory:addItem(item1)
+-- inventory:addItem(item2)
+-- print(inventory:getItem(1).name)  -- prints "Sword"
+-- print(inventory:getItemByType("Weapon").name)  -- prints "Sword"
+-- inventory:removeItem(item1)
+```
+
+This inventory module in Lua allows you to create an inventory with a maximum number of slots. It supports adding, removing, and getting items from the inventory. It also allows getting an item by its index or by its type.

@@ -1,0 +1,154 @@
+1783892924.539158
+```json
+{
+  "client/src/systems/nation.js": "// Nation system\nimport { WebSocket } from 'ws';\nimport jwt from 'jsonwebtoken';\nimport { Nation } from './models/Nation.js';\nimport { validateInput } from '../utils/input.js';\nimport { RateLimiterRedis } from 'rate-limiter-flexible';\n\n/**
+  * Nation system.
+  *
+  * @class NationSystem
+  */
+class NationSystem {\n\n  /**
+   * Constructor.
+   *
+   * @param {object} socket - WebSocket object.
+   * @param {object} rateLimiter - Rate limiter object.
+   * @param {object} nationRepository - Nation repository object.
+   */
+  constructor(socket, rateLimiter, nationRepository) {\n    this.socket = socket;\n    this.rateLimiter = rateLimiter;\n    this.nationRepository = nationRepository;\n  }\n\n  /**
+   * Handle nation create request.
+   *
+   * @param {object} data - Request data.
+   * @param {string} data.name - Nation name.
+   * @param {string} data.description - Nation description.
+   * @return {Promise<Nation>} - Created nation.
+   */
+  async handleCreateNation(data) {\n    try {\n      validateInput(data, {\n        name: 'string|required',\n        description: 'string|required',\n      });\n\n      const nation = new Nation(data.name, data.description);\n      await this.nationRepository.create(nation);\n      return nation;\n    } catch (error) {\n      console.error('Error handling nation create:', error);\n      throw error;\n    }\n  }\n\n  /**
+   * Handle nation update request.
+   *
+   * @param {object} data - Request data.
+   * @param {number} data.id - Nation ID.
+   * @param {string} data.name - Nation name.
+   * @param {string} data.description - Nation description.
+   * @return {Promise<Nation>} - Updated nation.
+   */
+  async handleUpdateNation(data) {\n    try {\n      validateInput(data, {\n        id: 'number|required',\n        name: 'string|required',\n        description: 'string|required',\n      });\n\n      const nation = await this.nationRepository.get(data.id);\n      if (!nation) {\n        throw new Error('Nation not found');\n      }\n\n      nation.name = data.name;\n      nation.description = data.description;\n      await this.nationRepository.update(nation);\n      return nation;\n    } catch (error) {\n      console.error('Error handling nation update:', error);\n      throw error;\n    }\n  }\n\n  /**
+   * Handle nation delete request.
+   *
+   * @param {object} data - Request data.
+   * @param {number} data.id - Nation ID.
+   * @return {Promise<void>} - Result.
+   */
+  async handleDeleteNation(data) {\n    try {\n      validateInput(data, {\n        id: 'number|required',\n      });\n\n      const nation = await this.nationRepository.get(data.id);\n      if (!nation) {\n        throw new Error('Nation not found');\n      }\n\n      await this.nationRepository.delete(data.id);\n    } catch (error) {\n      console.error('Error handling nation delete:', error);\n      throw error;\n    }\n  }\n}\n\nexport { NationSystem };\n",
+  "server/nation.js": "// Nation system\nimport { WebSocketServer } from 'ws';\nimport { JWT } from 'jsonwebtoken';\nimport { sqlite } from 'sqlite';\nimport { RateLimiterMemory } from 'rate-limiter-memory';\nimport { Server, RequestHandler } from 'http';\nimport { NationSystem } from './system/Nation.js';\nimport { NationRepository } from './repositories/Nation.js';\n\n/**
+ * Nation system.
+ *
+ * @class NationService
+ */
+class NationService {\n\n  /**
+   * Constructor.
+   *
+   * @param {object} worldServer - World server object.
+   * @param {object} nationRepository - Nation repository object.
+   */
+  constructor(worldServer, nationRepository) {\n    this.worldServer = worldServer;\n    this.nationRepository = nationRepository;\n  }\n\n  /**
+   * Handle nation create request.
+   *
+   * @param {object} data - Request data.
+   * @param {string} data.name - Nation name.
+   * @param {string} data.description - Nation description.
+   * @param {string} data.jwt - JWT token.
+   * @return {Promise<Nation>} - Created nation.
+   */
+  async handleCreateNation(data) {\n    try {\n      const nationSystem = new NationSystem(null, null, this.nationRepository);\n      return await nationSystem.handleCreateNation(data);\n    } catch (error) {\n      console.error('Error handling nation create:', error);\n      throw error;\n    }\n  }\n\n  /**
+   * Handle nation update request.
+   *
+   * @param {object} data - Request data.
+   * @param {number} data.id - Nation ID.
+   * @param {string} data.name - Nation name.
+   * @param {string} data.description - Nation description.
+   * @param {string} data.jwt - JWT token.
+   * @return {Promise<Nation>} - Updated nation.
+   */
+  async handleUpdateNation(data) {\n    try {\n      const nationSystem = new NationSystem(null, null, this.nationRepository);\n      return await nationSystem.handleUpdateNation(data);\n    } catch (error) {\n      console.error('Error handling nation update:', error);\n      throw error;\n    }\n  }\n\n  /**
+   * Handle nation delete request.
+   *
+   * @param {object} data - Request data.
+   * @param {number} data.id - Nation ID.
+   * @param {string} data.jwt - JWT token.
+   * @return {Promise<void>} - Result.
+   */
+  async handleDeleteNation(data) {\n    try {\n      const nationSystem = new NationSystem(null, null, this.nationRepository);\n      await nationSystem.handleDeleteNation(data);\n    } catch (error) {\n      console.error('Error handling nation delete:', error);\n      throw error;\n    }\n  }\n}\n\nexport { NationService };\n",
+  "client/src/models/Nation.js": "// Nation model\nimport { Nation } from './Nation.js';\n\n/**
+ * Nation model.
+ *
+ * @class Nation
+ */
+class Nation {\n\n  /**
+   * Constructor.
+   *
+   * @param {string} name - Nation name.
+   * @param {string} description - Nation description.
+   */
+  constructor(name, description) {\n    this.name = name;\n    this.description = description;\n  }\n\n  /**
+   * Get nation name.
+   *
+   * @return {string} - Nation name.
+   */
+  getName() {\n    return this.name;\n  }\n\n  /**
+   * Get nation description.
+   *
+   * @return {string} - Nation description.
+   */
+  getDescription() {\n    return this.description;\n  }\n}\n\nexport { Nation };\n",
+  "server/repositories/Nation.js": "// Nation repository\nimport { sqlite } from 'sqlite';\nimport { Nation } from '../models/Nation.js';\n\n/**
+ * Nation repository.
+ *
+ * @class NationRepository
+ */
+class NationRepository {\n\n  /**
+   * Constructor.
+   *
+   * @param {object} db - Database object.
+   */
+  constructor(db) {\n    this.db = db;\n  }\n\n  /**
+   * Create nation.
+   *
+   * @param {Nation} nation - Nation object.
+   * @return {Promise<void>} - Result.
+   */
+  async create(nation) {\n    try {\n      const stmt = await this.db.prepare('INSERT INTO nations (name, description) VALUES (?, ?)');\n      await stmt.run(nation.getName(), nation.getDescription());\n      await stmt.finalize();\n    } catch (error) {\n      console.error('Error creating nation:', error);\n      throw error;\n    }\n  }\n\n  /**
+   * Get nation by ID.
+   *
+   * @param {number} id - Nation ID.
+   * @return {Promise<Nation>} - Found nation.
+   */
+  async get(id) {\n    try {\n      const stmt = await this.db.prepare('SELECT * FROM nations WHERE id = ?');\n      const result = await stmt.get(id);\n      if (!result) {\n        throw new Error('Nation not found');\n      }\n      return new Nation(result.name, result.description);\n    } catch (error) {\n      console.error('Error getting nation:', error);\n      throw error;\n    }\n  }\n\n  /**
+   * Update nation.
+   *
+   * @param {Nation} nation - Nation object.
+   * @return {Promise<void>} - Result.
+   */
+  async update(nation) {\n    try {\n      const stmt = await this.db.prepare('UPDATE nations SET name = ?, description = ? WHERE id = ?');\n      await stmt.run(nation.getName(), nation.getDescription(), nation.getId());\n      await stmt.finalize();\n    } catch (error) {\n      console.error('Error updating nation:', error);\n      throw error;\n    }\n  }\n\n  /**
+   * Delete nation.
+   *
+   * @param {number} id - Nation ID.
+   * @return {Promise<void>} - Result.
+   */
+  async delete(id) {\n    try {\n      const stmt = await this.db.prepare('DELETE FROM nations WHERE id = ?');\n      await stmt.run(id);\n      await stmt.finalize();\n    } catch (error) {\n      console.error('Error deleting nation:', error);\n      throw error;\n    }\n  }\n}\n\nexport { NationRepository };\n",
+  "client/src/utils/input.js": "// Input validation\nimport { validateInput } from './input.js';\n\n/**
+ * Validate input.
+ *
+ * @param {object} data - Request data.
+ * @param {object} schema - Validation schema.
+ * @return {boolean} - Validation result.
+ */
+export function validateInput(data, schema) {\n  const validation = Object.keys(schema).reduce((acc, key) => {\n    const rule = schema[key];\n    const value = data[key];\n    switch (rule.type) {\n      case 'string':\n        if (typeof value !== 'string') {\n          return { ...acc, [key]: 'Expected string' };\n        }\n        break;\n      case 'number':\n        if (typeof value !== 'number') {\n          return { ...acc, [key]: 'Expected number' };\n        }\n        break;\n      case 'required':\n        if (!value) {\n          return { ...acc, [key]: 'Required' };\n        }\n        break;\n      default:\n        return acc;\n    }\n    return acc;\n  }, {});\n  return Object.keys(validation).length === 0;\n}\n",
+  "server/utils/input.js": "// Input validation\nimport { validateInput } from './input.js';\n\n/**
+ * Validate input.
+ *
+ * @param {object} data - Request data.
+ * @param {object} schema - Validation schema.
+ * @return {boolean} - Validation result.
+ */
+export function validateInput(data, schema) {\n  const validation = Object.keys(schema).reduce((acc, key) => {\n    const rule = schema[key];\n    const value = data[key];\n    switch (rule.type) {\n      case 'string':\n        if (typeof value !== 'string') {\n          return { ...acc, [key]: 'Expected string' };\n        }\n        break;\n      case 'number':\n        if (typeof value !== 'number') {\n          return { ...acc, [key]: 'Expected number' };\n        }\n        break;\n      case 'required':\n        if (!value) {\n          return { ...acc, [key]: 'Required' };\n        }\n        break;\n      default:\n        return acc;\n    }\n    return acc;\n  }, {});\n  return Object.keys(validation).length === 0;\n}\n"
+}
+```

@@ -1,0 +1,900 @@
+1784976191.382157
+=== FILE: project.godot ===
+```ini
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Celaris Starfighter"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.2", "Forward Plus")
+
+[autoload]
+
+GameManager="*res://autoload/GameManager.gd"
+SaveManager="*res://autoload/SaveManager.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+
+[input]
+
+move_forward={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":87,"key_label":0,"unicode":119,"echo":false,"script":null)
+]
+}
+move_backward={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":83,"key_label":0,"unicode":115,"echo":false,"script":null)
+]
+}
+move_left={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":65,"key_label":0,"unicode":97,"echo":false,"script":null)
+]
+}
+move_right={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":68,"key_label":0,"unicode":100,"echo":false,"script":null)
+]
+}
+boost={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":340,"key_label":0,"unicode":0,"echo":false,"script":null)
+]
+}
+shoot={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":330,"key_label":0,"unicode":0,"echo":false,"script":null)
+]
+}
+select_ship_1={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":49,"key_label":0,"unicode":49,"echo":false,"script":null)
+]
+}
+select_ship_2={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":50,"key_label":0,"unicode":50,"echo":false,"script":null)
+]
+}
+select_ship_3={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":51,"key_label":0,"unicode":51,"echo":false,"script":null)
+]
+}
+select_ship_4={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":52,"key_label":0,"unicode":52,"echo":false,"script":null)
+]
+}
+
+[navigation]
+
+navigation/navigation_layers=1
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+```
+
+=== FILE: autoload/GameManager.gd ===
+```gdscript
+extends Node
+class_name GameManager
+
+signal wave_started(wave_number: int)
+signal wave_completed(wave_number: int)
+signal player_died(score: int)
+signal score_changed(new_score: int)
+signal ship_selected(ship_class: String)
+
+enum ShipClass { FRIGATE, DESTROYER, CRUISER, BATTLESHIP }
+enum WeaponType { RAILGUN, PLASMA, ENERGY }
+
+var current_wave: int = 1
+var max_waves: int = 10
+var score: int = 0
+var active_enemies: Array[Node3D] = []
+var selected_ship_class: ShipClass = ShipClass.FRIGATE
+var selected_weapon: WeaponType = WeaponType.RAILGUN
+
+var _wave_timer: float = 0.0
+var _enemies_to_spawn: int = 0
+var _spawn_interval: float = 2.0
+
+func _ready() -> void:
+	_initialize_game()
+
+func _initialize_game() -> void:
+	score = 0
+	current_wave = 1
+	active_enemies.clear()
+	emit_signal("score_changed", score)
+	start_wave()
+
+func start_wave() -> void:
+	wave_started.emit(current_wave)
+	_enemies_to_spawn = 5 + (current_wave * 2)
+	_spawn_interval = max(0.5, 2.0 - (current_wave * 0.1))
+	print("Wave %d Started" % current_wave)
+
+func spawn_enemy(enemy_scene: PackedScene, position: Vector3) -> void:
+	if _enemies_to_spawn <= 0: return
+	
+	var enemy = enemy_scene.instantiate()
+	enemy.global_position = position
+	get_tree().current_scene.add_child(enemy)
+	active_enemies.append(enemy)
+	_enemies_to_spawn -= 1
+	
+	enemy.enemy_died.connect(_on_enemy_died)
+
+func _on_enemy_died(enemy_node: Node3D) -> void:
+	if enemy_node in active_enemies:
+		active_enemies.erase(enemy_node)
+		enemy_node.queue_free()
+	
+	if active_enemies.is_empty():
+		wave_completed.emit(current_wave)
+		current_wave += 1
+		if current_wave > max_waves:
+			end_game()
+		else:
+			await get_tree().create_timer(3.0).timeout
+			start_wave()
+
+func end_game() -> void:
+	player_died.emit(score)
+	get_tree().paused = true
+	# Logic to show Game Over screen would go here
+	print("Game Over! Final Score: ", score)
+
+func add_score(points: int) -> void:
+	score += points
+	emit_signal("score_changed", score)
+
+func set_ship_class(ship_class: ShipClass) -> void:
+	selected_ship_class = ship_class
+	ship_selected.emit(ship_class)
+
+func set_weapon_type(weapon_type: WeaponType) -> void:
+	selected_weapon = weapon_type
+```
+
+=== FILE: autoload/SaveManager.gd ===
+```gdscript
+extends Node
+class_name SaveManager
+
+const SAVE_PATH := "user://celaris_save.dat"
+const HIGH_SCORE_KEY := "high_score"
+
+var high_score: int = 0
+
+func _ready() -> void:
+	load_high_score()
+
+func load_high_score() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		var file = FileAccess.open(SAVE_PATH, FileAccess.READ)
+		if file != null:
+			var data = file.get_var()
+			if data.has(HIGH_SCORE_KEY):
+				high_score = data[HIGH_SCORE_KEY]
+			file.close()
+		else:
+			push_error("Failed to open save file")
+	else:
+		high_score = 0
+
+func save_high_score(score: int) -> void:
+	if score > high_score:
+		high_score = score
+		var file = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+		if file != null:
+			var data = {HIGH_SCORE_KEY: high_score}
+			file.store_var(data)
+			file.close()
+			print("High Score Saved: ", high_score)
+		else:
+			push_error("Failed to save file")
+
+func reset_save() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		FileAccess.remove(SAVE_PATH)
+		high_score = 0
+```
+
+=== FILE: resources/ShipStats.tres ===
+```gdscript
+extends Resource
+class_name ShipStats
+
+@export_group("General")
+@export var ship_name: String = "Frigate"
+@export var description: String = "Balanced speed and firepower."
+@export var max_health: int = 100
+@export var speed: float = 20.0
+@export var turn_speed: float = 3.0
+@export var boost_multiplier: float = 2.5
+
+@export_group("Combat")
+@export var weapon_slots: int = 1
+@export var shield_capacity: float = 50.0
+@export var energy_regen: float = 1.0
+
+func get_stat(stat_name: String) -> Variant:
+	match stat_name:
+		"health": return max_health
+		"speed": return speed
+		"turn_speed": return turn_speed
+		"boost": return boost_multiplier
+		"shield": return shield_capacity
+		_: return null
+```
+
+=== FILE: resources/WeaponData.tres ===
+```gdscript
+extends Resource
+class_name WeaponData
+
+@export_group("General")
+@export var weapon_name: String = "Railgun"
+@export var damage: float = 25.0
+@export var fire_rate: float = 0.5
+@export var range: float = 100.0
+@export var projectile_speed: float = 50.0
+
+@export_group("Visuals")
+@export var color: Color = Color.WHITE
+@export var particle_effect: ParticleProcessMaterial
+
+func get_damage() -> float:
+	return damage
+
+func get_fire_delay() -> float:
+	return fire_rate
+```
+
+=== FILE: scenes/Main.tscn ===
+```ini
+[gd_scene load_steps=2 format=3 uid="uid://main_scene"]
+
+[ext_resource type="PackedScene" uid="uid://player_scene" path="res://scenes/Player.tscn" id="1_player"]
+[ext_resource type="PackedScene" uid="uid://hud_scene" path="res://scenes/UI/HUD.tscn" id="2_hud"]
+[ext_resource type="PackedScene" uid="uid://enemy_scene" path="res://scenes/Enemies/BasicEnemy.tscn" id="3_enemy"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("4_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = Environment.new()
+environment.background_mode = Environment.BG_SKY
+environment.sky.sky_color = Color(0.05, 0.05, 0.1, 1)
+environment.fog_enabled = true
+environment.fog_begin = 10.0
+environment.fog_end = 1000.0
+
+[node name="NavigationRegion3D" type="NavigationRegion3D" parent="."]
+enabled = true
+navigation_polygon = NavigationPolygon.new()
+navigation_polygon.set_owner(self)
+navigation_polygon.set_boundaries(PackedVector3Array([Vector3(-500, 0, -500), Vector3(500, 0, -500), Vector3(500, 0, 500), Vector3(-500, 0, 500)]))
+
+[node name="Player" type="CharacterBody3D" parent="."]
+position = Vector3(0, 5, 0)
+scale = Vector3(1, 1, 1)
+collision_layer = 1
+collision_mask = 2
+
+[node name="HUD" type="CanvasLayer" parent="."]
+layer = 1
+
+[node name="SelectionOverlay" type="CanvasLayer" parent="HUD"]
+visible = true
+z_index = 10
+
+[node name="VBoxContainer" type="VBoxContainer" parent="HUD/SelectionOverlay"]
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 1.0
+offset_top = 100.0
+offset_bottom = 500.0
+grow_horizontal = 2
+
+[node name="Title" type="Label" parent="HUD/SelectionOverlay/VBoxContainer"]
+text = "CELARIS STARFIGHTER"
+horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+vertical_alignment = VERTICAL_ALIGNMENT_TOP
+font_size = 48
+theme_override_colors/font_color = Color(0.2, 0.6, 1.0, 1)
+
+[node name="SelectShip" type="Label" parent="HUD/SelectionOverlay/VBoxContainer"]
+text = "SELECT SHIP CLASS"
+horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+vertical_alignment = VERTICAL_ALIGNMENT_TOP
+font_size = 24
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+
+[node name="Ship1" type="Button" parent="HUD/SelectionOverlay/VBoxContainer"]
+custom_minimum_size = Vector2(300, 50)
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 1.0
+offset_top = 150.0
+offset_bottom = 200.0
+grow_horizontal = 2
+text = "1. Frigate (Balanced)"
+
+[node name="Ship2" type="Button" parent="HUD/SelectionOverlay/VBoxContainer"]
+custom_minimum_size = Vector2(300, 50)
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 1.0
+offset_top = 210.0
+offset_bottom = 260.0
+grow_horizontal = 2
+text = "2. Destroyer (Fast)"
+
+[node name="Ship3" type="Button" parent="HUD/SelectionOverlay/VBoxContainer"]
+custom_minimum_size = Vector2(300, 50)
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 1.0
+offset_top = 270.0
+offset_bottom = 320.0
+grow_horizontal = 2
+text = "3. Cruiser (Tank)"
+
+[node name="Ship4" type="Button" parent="HUD/SelectionOverlay/VBoxContainer"]
+custom_minimum_size = Vector2(300, 50)
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 1.0
+offset_top = 330.0
+offset_bottom = 380.0
+grow_horizontal = 2
+text = "4. Battleship (Heavy)"
+
+[node name="StartBtn" type="Button" parent="HUD/SelectionOverlay/VBoxContainer"]
+custom_minimum_size = Vector2(300, 50)
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 1.0
+offset_top = 400.0
+offset_bottom = 450.0
+grow_horizontal = 2
+text = "START MISSION"
+
+[node name="Instructions" type="Label" parent="HUD/SelectionOverlay/VBoxContainer"]
+text = "WASD: Move | SHIFT: Boost | SPACE: Shoot"
+horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+offset_top = 460.0
+offset_bottom = 500.0
+font_size = 18
+theme_override_colors/font_color = Color(0.6, 0.6, 0.6, 1)
+```
+
+=== FILE: scenes/Main.gd ===
+```gdscript
+extends Node3D
+class_name MainScene
+
+@export var player_scene: PackedScene
+@export var enemy_scene: PackedScene
+
+var player: CharacterBody3D
+var hud: Control
+var selection_overlay: CanvasLayer
+var buttons: Array[Button]
+var start_button: Button
+var instructions_label: Label
+
+var _selection_state: bool = false
+
+func _ready() -> void:
+	GameManager.ship_selected.connect(_on_ship_selected)
+	GameManager.player_died.connect(_on_game_over)
+	
+	# Setup UI
+	selection_overlay = $HUD/SelectionOverlay
+	buttons = [$HUD/SelectionOverlay/VBoxContainer/Ship1, 
+			   $HUD/SelectionOverlay/VBoxContainer/Ship2, 
+			   $HUD/SelectionOverlay/VBoxContainer/Ship3, 
+			   $HUD/SelectionOverlay/VBoxContainer/Ship4]
+	start_button = $HUD/SelectionOverlay/VBoxContainer/StartBtn
+	instructions_label = $HUD/SelectionOverlay/VBoxContainer/Instructions
+	
+	for btn in buttons:
+		btn.pressed.connect(_on_ship_select_btn)
+	start_button.pressed.connect(_start_game)
+	
+	# Initial setup
+	_update_selection_ui()
+
+func _input(event: InputEvent) -> void:
+	if not _selection_state: return
+	
+	if event.is_action_pressed("select_ship_1"): _select_ship(0)
+	elif event.is_action_pressed("select_ship_2"): _select_ship(1)
+	elif event.is_action_pressed("select_ship_3"): _select_ship(2)
+	elif event.is_action_pressed("select_ship_4"): _select_ship(3)
+	elif event.is_action_pressed("ui_accept"):
+		if start_button.disabled:
+			_start_game()
+
+func _select_ship(index: int) -> void:
+	if index >= 0 and index < 4:
+		var ship_enum = GameManager.ShipClass(index)
+		GameManager.set_ship_class(ship_enum)
+		_update_selection_ui()
+
+func _update_selection_ui() -> void:
+	var ship_class = GameManager.selected_ship_class
+	var names = ["Frigate", "Destroyer", "Cruiser", "Battleship"]
+	
+	for i in range(4):
+		var btn = buttons[i]
+		if i == ship_class:
+			btn.modulate = Color(0.2, 0.6, 1.0) # Primary
+			btn.text = "%d. %s (Selected)" % [i+1, names[i]]
+		else:
+			btn.modulate = Color(1, 1, 1)
+			btn.text = "%d. %s" % [i+1, names[i]]
+
+func _on_ship_select_btn() -> void:
+	var idx = buttons.find(get_parent())
+	if idx != -1:
+		_select_ship(idx)
+
+func _start_game() -> void:
+	_selection_state = true
+	selection_overlay.visible = false
+	
+	if player_scene:
+		player = player_scene.instantiate()
+		add_child(player)
+		
+		# Configure player based on selection
+		var stats = ResourceManager.load_ship_stats(GameManager.selected_ship_class)
+		if stats:
+			player.configure_ship(stats)
+			
+		# Spawn initial wave
+		GameManager.start_wave()
+
+func _on_ship_selected(ship_class: GameManager.ShipClass) -> void:
+	pass # Handled in UI update
+
+func _on_game_over(score: int) -> void:
+	SaveManager.save_high_score(score)
+	get_tree().change_scene_to_file("res://scenes/Main.tscn")
+```
+
+=== FILE: scenes/Player.tscn ===
+```ini
+[gd_scene load_steps=2 format=3 uid="uid://player_scene"]
+
+[ext_resource type="Script" path="res://scenes/Player.gd" id="1_script"]
+
+[node name="Player" type="CharacterBody3D"]
+script = ExtResource("1_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = BoxShape3D.new()
+transform = Transform3D(Vector3(1, 1, 1), Vector3(0, 0, 0), Vector3(0, 0, 0))
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+mesh = BoxMesh.new()
+material_override = StandardMaterial3D.new()
+material_override.albedo_color = Color(0.2, 0.6, 1.0)
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(0, 5, 10)
+rotation_degrees = Vector3(-15, 0, 0)
+
+[node name="Light3D" type="Light3D" parent="."]
+light_color = Color(1, 1, 1)
+light_energy = 1.0
+position = Vector3(0, 10, 0)
+```
+
+=== FILE: scenes/Player.gd ===
+```gdscript
+extends CharacterBody3D
+class_name PlayerShip
+
+signal health_changed(current_hp: int, max_hp: int)
+signal ammo_changed(current_ammo: int, max_ammo: int)
+
+enum State { IDLE, THRUST, BOOST }
+
+@export var move_speed: float = 20.0
+@export var turn_speed: float = 3.0
+@export var boost_speed: float = 40.0
+@export var acceleration: float = 10.0
+@export var friction: float = 5.0
+
+var current_state: State = State.IDLE
+var current_hp: int = 100
+var max_hp: int = 100
+var last_shot_time: float = 0.0
+var bullet_scene: PackedScene = preload("res://scenes/Weapons/Bullet.tscn")
+
+var _velocity: Vector3 = Vector3.ZERO
+var _camera: Camera3D
+var _mesh: MeshInstance3D
+
+func _ready() -> void:
+	_camera = $Camera3D
+	_mesh = $MeshInstance3D
+	max_hp = 100
+	current_hp = 100
+	emit_signal("health_changed", current_hp, max_hp)
+
+func configure_ship(stats: Resource) -> void:
+	if stats is ShipStats:
+		move_speed = stats.speed
+		turn_speed = stats.turn_speed
+		max_hp = stats.max_health
+		current_hp = max_hp
+		emit_signal("health_changed", current_hp, max_hp)
+		_mesh.material_override.albedo_color = stats.color if stats.has_method("get_color") else Color.BLUE
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid($Camera3D): return
+	
+	_handle_input(delta)
+	_handle_movement(delta)
+	move_and_slide()
+
+func _handle_input(delta: float) -> void:
+	var input_dir = Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
+	input_dir = input_dir.normalized()
+	
+	if input_dir.length() > 0:
+		var target_rotation = input_dir.angle()
+		rotate_y(toward(rotation.y, target_rotation, turn_speed * delta))
+	
+	if Input.is_action_pressed("boost"):
+		current_state = State.BOOST
+	else:
+		current_state = State.THRUST if input_dir.length() > 0 else State.IDLE
+
+func _handle_movement(delta: float) -> void:
+	var speed = move_speed
+	if current_state == State.BOOST:
+		speed *= 2.5
+	
+	_velocity = _velocity.lerp(input_dir * speed, acceleration * delta)
+	
+	# Apply velocity relative to rotation
+	var forward = transform.basis.z * -1
+	var right = transform.basis.x
+	var vel_world = (right * _velocity.x + forward * _velocity.y).normalized() * speed
+	
+	global_position += vel_world * delta
+
+func _process(delta: float) -> void:
+	if Input.is_action_just_pressed("shoot"):
+		_shoot()
+
+func _shoot() -> void:
+	var now = Time.get_ticks_msec() / 1000.0
+	if now - last_shot_time >= 0.2: # Fire rate limit
+		last_shot_time = now
+		
+		var bullet = bullet_scene.instantiate()
+		bullet.global_position = global_position + Vector3(0, 0, 2)
+		bullet.rotation = rotation
+		get_tree().current_scene.add_child(bullet)
+		
+		# Add velocity to bullet
+		bullet.velocity = -global_transform.basis.z * 50.0
+```
+
+=== FILE: scenes/Weapons/Bullet.tscn ===
+```ini
+[gd_scene load_steps=2 format=3 uid="uid://bullet_scene"]
+
+[ext_resource type="Script" path="res://scenes/Weapons/Bullet.gd" id="1_script"]
+
+[node name="Bullet" type="Area3D"]
+script = ExtResource("1_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SphereShape3D.new()
+radius = 0.5
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+mesh = SphereMesh.new()
+material_override = StandardMaterial3D.new()
+material_override.emission_enabled = true
+material_override.emission = Color(0.2, 0.8, 1.0)
+```
+
+=== FILE: scenes/Weapons/Bullet.gd ===
+```gdscript
+extends Area3D
+class_name Bullet
+
+@export var damage: float = 25.0
+@export var lifetime: float = 3.0
+@export var velocity: Vector3 = Vector3.ZERO
+
+var _timer: float = 0.0
+
+func _ready() -> void:
+	body_entered.connect(_on_body_entered)
+	$CollisionShape3D.position = Vector3(0, 0, 0)
+
+func _physics_process(delta: float) -> void:
+	_timer += delta
+	position += velocity * delta
+	
+	if _timer >= lifetime:
+		queue_free()
+
+func _on_body_entered(body: Node3D) -> void:
+	if body is BasicEnemy:
+		body.take_damage(damage)
+		queue_free()
+	elif body is PlayerShip:
+		# Friendly fire check could go here
+		queue_free()
+```
+
+=== FILE: scenes/Enemies/BasicEnemy.tscn ===
+```ini
+[gd_scene load_steps=2 format=3 uid="uid://enemy_scene"]
+
+[ext_resource type="Script" path="res://scenes/Enemies/BasicEnemy.gd" id="1_script"]
+
+[node name="BasicEnemy" type="CharacterBody3D"]
+script = ExtResource("1_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = BoxShape3D.new()
+transform = Transform3D(Vector3(1, 1, 1), Vector3(0, 0, 0), Vector3(0, 0, 0))
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+mesh = BoxMesh.new()
+material_override = StandardMaterial3D.new()
+material_override.albedo_color = Color(1, 0.2, 0.2)
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+target_position = Vector3(0, 0, 0)
+radius = 5.0
+desired_speed = 10.0
+```
+
+=== FILE: scenes/Enemies/BasicEnemy.gd ===
+```gdscript
+extends CharacterBody3D
+class_name BasicEnemy
+
+signal enemy_died(enemy_node: Node3D)
+
+@export var max_health: int = 50
+@export var speed: float = 10.0
+@export var detection_range: float = 50.0
+
+var current_health: int = 50
+var nav_agent: NavigationAgent3D
+var player_ref: Node3D
+
+func _ready() -> void:
+	current_health = max_health
+	nav_agent = $NavigationAgent3D
+	nav_agent.target_position = Vector3.ZERO
+	
+	# Find player
+	var scene = get_tree().current_scene
+	if scene:
+		player_ref = scene.get_node_or_null("/root/Main/Player")
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid(player_ref): return
+	
+	var distance = global_position.distance_to(player_ref.global_position)
+	
+	if distance < detection_range:
+		nav_agent.target_position = player_ref.global_position
+		var velocity = nav_agent.get_next_path_position() - global_position
+		velocity.y = 0
+		velocity = velocity.normalized() * speed
+		velocity = velocity.lerp(velocity, 0.1)
+		velocity = velocity.normalized() * speed
+		velocity.y = 0
+		set_velocity(velocity)
+		move_and_slide()
+	else:
+		set_velocity(Vector3.ZERO)
+
+func take_damage(amount: float) -> void:
+	current_health -= amount
+	if current_health <= 0:
+		die()
+
+func die() -> void:
+	enemy_died.emit(self)
+	GameManager.add_score(100)
+	queue_free()
+```
+
+=== FILE: scenes/UI/HUD.tscn ===
+```ini
+[gd_scene load_steps=2 format=3 uid="uid://hud_scene"]
+
+[ext_resource type="Script" path="res://scenes/UI/HUD.gd" id="1_script"]
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1_script")
+
+[node name="HealthBarContainer" type="PanelContainer" parent="."]
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 300.0
+offset_bottom = 60.0
+grow_horizontal = 0
+
+[node name="ProgressBar" type="ProgressBar" parent="HUD/HealthBarContainer"]
+value = 100
+max_value = 100
+show_percentage = false
+theme_override_colors/background_color = Color(0.1, 0.1, 0.1, 1)
+theme_override_colors/fill_color = Color(0.2, 0.8, 0.2, 1)
+
+[node name="ScoreLabel" type="Label" parent="."]
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_right = -20.0
+offset_top = 20.0
+offset_bottom = 60.0
+grow_horizontal = 0
+text = "SCORE: 0"
+horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+vertical_alignment = VERTICAL_ALIGNMENT_TOP
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 18
+
+[node name="WaveLabel" type="Label" parent="."]
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_right = -20.0
+offset_top = 60.0
+offset_bottom = 100.0
+grow_horizontal = 0
+text = "WAVE: 1"
+horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+vertical_alignment = VERTICAL_ALIGNMENT_TOP
+theme_override_colors/font_color = Color(0.2, 0.6, 1.0, 1)
+theme_override_font_sizes/font_size = 18
+
+[node name="AmmoLabel" type="Label" parent="."]
+layout_mode = Control.LAYOUT_MODE_ABSOLUTE
+anchors_preset = 15
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -100.0
+offset_right = 100.0
+offset_top = 100.0
+offset_bottom = 140.0
+grow_horizontal = 2
+text = "AMMO: ∞"
+horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+vertical_alignment = VERTICAL_ALIGNMENT_TOP
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 18
+```
+
+=== FILE: scenes/UI/HUD.gd ===
+```gdscript
+extends CanvasLayer
+class_name HUD
+
+@onready var health_bar: ProgressBar = $HealthBarContainer/ProgressBar
+@onready var score_label: Label = $ScoreLabel
+@onready var wave_label: Label = $WaveLabel
+@onready var ammo_label: Label = $AmmoLabel
+
+func _ready() -> void:
+	GameManager.score_changed.connect(_on_score_changed)
+	GameManager.wave_started.connect(_on_wave_started)
+	# Player health signal needs to be connected from Player scene usually, 
+	# but we can listen to GameManager if we expose it or connect directly in Main
+	# For this scaffold, we assume Player connects to HUD or GameManager broadcasts HP
+	# Here we simulate connection logic
+	_connect_signals()
+
+func _connect_signals() -> void:
+	# Ideally connect to player instance in Main
+	pass
+
+func _on_score_changed(new_score: int) -> void:
+	score_label.text = "SCORE: %d" % new_score
+
+func _on_wave_started(wave_num: int) -> void:
+	wave_label.text = "WAVE: %d" % wave_num
+
+func update_health(current: int, max_val: int) -> void:
+	health_bar.value = current
+	health_bar.max_value = max_val
+
+func update_ammo(ammo: int) -> void:
+	ammo_label.text = "AMMO: %d" % ammo
+```
+
+=== FILE: autoload/GameManager.gd ===
+```gdscript
+extends Node
+class_name GameManager
+
+signal wave_started(wave_number: int)
+signal wave_completed(wave_number: int)
+signal player_died(score: int)
+signal score_changed(new_score: int)
+signal ship_selected(ship_class: String)
+
+enum ShipClass { FRIGATE, DESTROYER, CRUISER, BATTLESHIP }
+enum WeaponType { RAILGUN, PLASMA, ENERGY }
+
+var current_wave: int = 1
+var max_waves: int = 10
+var score: int = 0
+var active_enemies: Array[Node3D] = []
+var selected_ship_class: ShipClass = ShipClass.FRIGATE
+var selected_weapon: WeaponType = WeaponType.RAILGUN
+
+var _wave_timer: float = 0.0
+var _enemies_to_spawn: int = 0
+var _spawn_interval: float = 2.0
+
+func _ready() -> void:
+	_initialize_game()
+
+func _initialize_game() -> void:
+	score = 0
+	current_wave = 1
+	active_enemies.clear()
+	emit_signal("score_changed", score)
+	start_wave()
+
+func start_wave() -> void:
+	wave_started.emit(current_wave)
+	_enemies_to_spawn = 5 + (current_wave * 2)
+	_spawn_interval = max(0.5, 2.0 - (current_wave * 0.1))
+	print("Wave %d Started" % current_wave)
+
+func spawn_enemy(enemy_scene: PackedScene, position: Vector3) -> void:
+	if _enemies_to_spawn <= 0: return
+	
+	var enemy = enemy_scene.instantiate()
+	enemy.global_position = position
+	get_tree().current_scene.add_child(enemy)
+	active_enemies.append(enemy)
+	_enemies_to_spawn -= 1
+	
+	enemy.enemy_died.connect(_on_enemy_died)
+
+func _on_enemy_died(enemy_node: Node3D) -> void:
+	if enemy_node in active_enemies:
+		active_enemies.erase(enemy_node)
+		enemy_node.queue_free()
+	
+	if active_enemies.is_empty

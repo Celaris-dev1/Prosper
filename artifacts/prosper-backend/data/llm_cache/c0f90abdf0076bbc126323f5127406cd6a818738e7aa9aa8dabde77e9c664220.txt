@@ -1,0 +1,47 @@
+1784563322.1838565
+# PlayerController.gd
+
+extends KinematicBody2D
+
+# Inspector-visible properties
+export var health: int = 100 setget set_health
+export var speed: float = 200.0 setget set_speed
+export var jump_height: float = 400.0 setget set_jump_height
+
+var velocity: Vector2 = Vector2.ZERO
+
+func _physics_process(delta):
+    # Update velocity based on user input
+    velocity.x = speed if Input.is_action_pressed("ui_right") else -speed if Input.is_action_pressed("ui_left") else 0
+    
+    # Apply gravity
+    velocity.y += 1000 * delta
+    
+    # Jump
+    if Input.is_action_just_pressed("ui_accept") and is_on_floor():
+        velocity.y = -jump_height
+    
+    # Move and apply gravity
+    velocity = move_and_slide(velocity, Vector2.UP)
+
+func _on_damage_taken(amount):
+    health -= amount
+    if health <= 0:
+        $AnimatedSprite.play("death")
+        yield(get_tree().create_timer(1), "timeout")
+        queue_free()
+
+func set_health(value):
+    health = value
+    if health < 0:
+        health = 0
+
+func set_speed(value):
+    speed = value
+
+func set_jump_height(value):
+    jump_height = value
+
+# Example usage:
+# Call this script in the Godot editor by attaching it to a KinematicBody2D node
+# Set up the inspector-visible properties in the Godot editor

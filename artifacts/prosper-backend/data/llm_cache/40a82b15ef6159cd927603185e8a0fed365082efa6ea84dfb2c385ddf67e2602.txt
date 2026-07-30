@@ -1,0 +1,92 @@
+1783893007.594411
+```json
+{
+  "README.md": "### Project Overview
+Celaris v1 is a Godot-based multiplayer game built using independently scaffolded systems.
+
+#### Prerequisites
+- Node.js (14.x or higher)
+- Godot 4.x (or higher)
+- Python 3.x (for server-side scripts)
+- npm and pip package managers
+
+#### Installation Steps
+
+1. Clone the repository
+2. Install dependencies: `npm install` and `pip install -r requirements.txt`
+3. Create a `.env` file and populate it with environment variables (see below)
+
+#### How to Run
+- **Development Mode**: `npm run dev`
+- **Production Mode**: `npm run build` followed by `npm run start`
+
+#### Environment Variables
+
+| Variable | Description | Example |
+| --- | --- | --- |
+| PORT | Server port | 3000 |
+| DB_URL | Database URL | postgres://username:password@host:port/database |
+| SECRET_KEY | Secret key for authentication | your_secret_key_here |
+| AUTH_SERVER | URL of authentication server | http://localhost:3001 |
+| WORLD_SERVER | URL of world server | http://localhost:3002 |
+
+#### WebSocket Server Setup
+
+To set up the WebSocket server, follow these steps:
+
+1. Install a serverless platform (e.g., Railway, Render, Fly.io)
+2. Create a new project and set up the environment variables (PORT, DB_URL, SECRET_KEY, etc.)
+3. Deploy the server code (server/index.js) to the platform
+4. Update the client-side code to connect to the deployed WebSocket server
+
+#### Controls / How to Play
+
+- Movement: W, A, S, D keys or arrow keys
+- Combat: Left mouse button
+- Inventory: E key
+- Market: M key
+- Nation: N key
+
+### Controls
+
+| Key | Action |
+| --- | --- |
+| W | Move forward |
+| A | Move left |
+| S | Move backward |
+| D | Move right |
+| Left mouse button | Attack |
+| E | Open inventory |
+| M | Open market |
+| N | Open nation menu |",
+  "server/index.js": "const express = require('express');
+const { createServer } = require('http');
+const { Server } = require('socket.io');
+const authServer = require('./auth.js');
+const worldServer = require('./world.js');
+const fs = require('fs');
+
+const app = express();
+const httpServer = createServer(app);
+const io = new Server(httpServer);
+
+const PORT = process.env.PORT || 3000;
+
+app.use(express.json());
+
+authServer.start(io, httpServer);
+worldServer.start(io, httpServer);
+
+httpServer.listen(PORT, () => {
+  console.log(`Server listening on port ${PORT}`);
+});
+
+process.on('SIGTERM', () => {
+  console.log('Received SIGTERM signal');
+  httpServer.close(() => {
+    console.log('Server closed');
+    process.exit(0);
+  });
+});"
+}
+```

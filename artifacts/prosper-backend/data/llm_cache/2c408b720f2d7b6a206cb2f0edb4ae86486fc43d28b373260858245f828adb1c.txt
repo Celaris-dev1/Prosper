@@ -1,0 +1,65 @@
+1784658753.278634
+Here's the toggle implementation. Drop this into your `MainScene`:
+
+```javascript
+toggleTask(task) {
+    // Flip the data model
+    task.completed = !task.completed;
+    
+    // Update visuals
+    task.checkObj.setText(task.completed ? '[x]' : '[ ]');
+    task.textObj.setAlpha(task.completed ? 0.5 : 1);
+    task.strikeLine
+        .setVisible(task.completed)
+        .setSize(task.textObj.width, 2); // ensure line matches text width
+    
+    // Optional: tiny haptic-like tween
+    this.tweens.add({
+        targets: task.container,
+        scale: { from: 1, to: 1.02 },
+        duration: 80,
+        yoyo: true
+    });
+}
+
+renderTask(task, index) {
+    const y = index * 50;
+    const container = this.add.container(50, y).setSize(700, 40);
+    
+    // Checkbox
+    const checkObj = this.add.text(0, 0, '[ ]', { fontSize: '24px', color: '#e0e0e0' });
+    
+    // Task text
+    const textObj = this.add.text(40, 0, task.text, { 
+        fontSize: '24px', 
+        color: '#ffffff',
+        fontFamily: 'monospace'
+    });
+    
+    // Strikethrough (hidden initially)
+    const strikeLine = this.add.rectangle(
+        textObj.x + textObj.width / 2,
+        textObj.y + textObj.height / 2 - 1,
+        textObj.width,
+        2,
+        0xffffff
+    ).setVisible(false);
+    
+    container.add([checkObj, textObj, strikeLine]);
+    container.setInteractive({ useHandCursor: true });
+    
+    // Wire up the toggle
+    container.on('pointerdown', () => this.toggleTask(task));
+    
+    // Store refs on the data object for easy access
+    Object.assign(task, { container, checkObj, textObj, strikeLine });
+    this.taskContainer.add(container);
+}
+```
+
+**What changed:**
+- Each task row is now an interactive `Container` with a hit area
+- `toggleTask` mutates the boolean on the data object, then syncs three visual elements: checkbox state, text opacity, and strikethrough visibility
+- References are stored directly on the task object so you don't need to hunt through the display list
+
+Click a task. It toggles. Data and pixels stay in sync. Done.

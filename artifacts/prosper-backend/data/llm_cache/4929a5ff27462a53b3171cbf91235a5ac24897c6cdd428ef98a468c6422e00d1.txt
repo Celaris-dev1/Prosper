@@ -1,0 +1,875 @@
+1785063113.8471007
+=== FILE: ServerScriptService/Main.server.lua ===
+```lua
+-- @file Main.server.lua
+-- @brief Game initialization, manager orchestration, BindToClose handler
+
+local GameManager = require(script.GameManager)
+local SaveManager = require(script.SaveManager)
+local DataStoreService = game:GetService("DataStoreService")
+
+local function onPlayerRemoving(player: Player)
+    -- Save player data on PlayerRemoving
+    SaveManager:SavePlayerData(player)
+end
+
+local function onBindToClose()
+    -- Save player data on BindToClose
+    SaveManager:SavePlayerData(game.Players.LocalPlayer)
+end
+
+game.Players.PlayerRemoving:Connect(onPlayerRemoving)
+game:GetService("BindableEvent"):Get("BindToClose"):Connect(onBindToClose)
+
+-- Initialize game managers
+GameManager:Initialize()
+
+-- Run game loop
+while task.wait() do
+    -- Update game state
+    GameManager:Update()
+end
+```
+
+=== FILE: ServerScriptService/CombatManager.server.lua ===
+```lua
+-- @file CombatManager.server.lua
+-- @brief Hit detection, damage, death, respawn
+
+local CombatManager = {}
+CombatManager.__index = CombatManager
+
+function CombatManager:new()
+    local instance = setmetatable({}, CombatManager)
+    return instance
+end
+
+function CombatManager:OnHit(attacker: Player, defender: Player, damage: number)
+    -- Handle hit detection and damage
+    local defenderData = DataStoreService:GetPlayerData(defender.UserId)
+    defenderData.XP += damage
+    DataStoreService:SetPlayerData(defender.UserId, defenderData)
+end
+
+function CombatManager:OnDeath(player: Player)
+    -- Handle death and respawn
+    local playerData = DataStoreService:GetPlayerData(player.UserId)
+    playerData.Level += 1
+    DataStoreService:SetPlayerData(player.UserId, playerData)
+end
+
+local combatManager = CombatManager:new()
+
+-- Connect to RemoteEvents
+game.ReplicatedStorage.Remotes.RPGEvents.OnHit:Connect(combatManager.OnHit)
+game.ReplicatedStorage.Remotes.RPGEvents.OnDeath:Connect(combatManager.OnDeath)
+```
+
+=== FILE: ServerScriptService/QuestManager.server.lua ===
+```lua
+-- @file QuestManager.server.lua
+-- @brief Quest tracking, completion, rewards
+
+local QuestManager = {}
+QuestManager.__index = QuestManager
+
+function QuestManager:new()
+    local instance = setmetatable({}, QuestManager)
+    return instance
+end
+
+function QuestManager:OnQuestComplete(player: Player, questId: string)
+    -- Handle quest completion and rewards
+    local playerData = DataStoreService:GetPlayerData(player.UserId)
+    playerData.XP += 100
+    DataStoreService:SetPlayerData(player.UserId, playerData)
+end
+
+function QuestManager:OnQuestStart(player: Player, questId: string)
+    -- Handle quest start
+    local playerData = DataStoreService:GetPlayerData(player.UserId)
+    playerData.Quests[questId] = true
+    DataStoreService:SetPlayerData(player.UserId, playerData)
+end
+
+local questManager = QuestManager:new()
+
+-- Connect to RemoteEvents
+game.ReplicatedStorage.Remotes.RPGEvents.OnQuestComplete:Connect(questManager.OnQuestComplete)
+game.ReplicatedStorage.Remotes.RPGEvents.OnQuestStart:Connect(questManager.OnQuestStart)
+```
+
+=== FILE: ServerScriptService/NPCManager.server.lua ===
+```lua
+-- @file NPCManager.server.lua
+-- @brief NPC spawning, dialogue, pathfinding
+
+local NPCManager = {}
+NPCManager.__index = NPCManager
+
+function NPCManager:new()
+    local instance = setmetatable({}, NPCManager)
+    return instance
+end
+
+function NPCManager:SpawnNPC(npcId: string, position: Vector3)
+    -- Handle NPC spawning
+    local npc = Instance.new("Model")
+    npc.Name = npcId
+    npc.Position = position
+    game.Workspace:AddChild(npc)
+end
+
+function NPCManager:OnDialogue(player: Player, npcId: string)
+    -- Handle NPC dialogue
+    local npc = game.Workspace[npcId]
+    local dialogue = npc:GetChildren()[1]
+    player:Chat(dialogue.Text)
+end
+
+local npcManager = NPCManager:new()
+
+-- Connect to RemoteEvents
+game.ReplicatedStorage.Remotes.RPGEvents.OnDialogue:Connect(npcManager.OnDialogue)
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+-- @file DataManager.server.lua
+-- @brief DataStore: level, XP, inventory, quest states
+
+local DataManager = {}
+DataManager.__index = DataManager
+
+function DataManager:new()
+    local instance = setmetatable({}, DataManager)
+    return instance
+end
+
+function DataManager:GetPlayerData(playerId: number)
+    -- Get player data from DataStore
+    local data = DataStoreService:GetPlayerData(playerId)
+    if not data then
+        data = {
+            Level = 1,
+            XP = 0,
+            Inventory = {},
+            Quests = {}
+        }
+        DataStoreService:SetPlayerData(playerId, data)
+    end
+    return data
+end
+
+function DataManager:SetPlayerData(playerId: number, data: table)
+    -- Set player data in DataStore
+    DataStoreService:SetPlayerData(playerId, data)
+end
+
+local dataManager = DataManager:new()
+
+-- Connect to RemoteEvents
+game.ReplicatedStorage.Remotes.RPGEvents.OnGetPlayerData:Connect(dataManager.GetPlayerData)
+game.ReplicatedStorage.Remotes.RPGEvents.OnSetPlayerData:Connect(dataManager.SetPlayerData)
+```
+
+=== FILE: ServerScriptService/InventoryManager.server.lua ===
+```lua
+-- @file InventoryManager.server.lua
+-- @brief Item pickups, drops, equipment logic
+
+local InventoryManager = {}
+InventoryManager.__index = InventoryManager
+
+function InventoryManager:new()
+    local instance = setmetatable({}, InventoryManager)
+    return instance
+end
+
+function InventoryManager:PickupItem(player: Player, itemId: string)
+    -- Handle item pickup
+    local playerData = DataStoreService:GetPlayerData(player.UserId)
+    playerData.Inventory[itemId] = true
+    DataStoreService:SetPlayerData(player.UserId, playerData)
+end
+
+function InventoryManager:DropItem(player: Player, itemId: string)
+    -- Handle item drop
+    local playerData = DataStoreService:GetPlayerData(player.UserId)
+    playerData.Inventory[itemId] = nil
+    DataStoreService:SetPlayerData(player.UserId, playerData)
+end
+
+function InventoryManager:EquipItem(player: Player, itemId: string)
+    -- Handle item equipment
+    local playerData = DataStoreService:GetPlayerData(player.UserId)
+    playerData.Equipment[itemId] = true
+    DataStoreService:SetPlayerData(player.UserId, playerData)
+end
+
+local inventoryManager = InventoryManager:new()
+
+-- Connect to RemoteEvents
+game.ReplicatedStorage.Remotes.RPGEvents.OnPickupItem:Connect(inventoryManager.PickupItem)
+game.ReplicatedStorage.Remotes.RPGEvents.OnDropItem:Connect(inventoryManager.DropItem)
+game.ReplicatedStorage.Remotes.RPGEvents.OnEquipItem:Connect(inventoryManager.EquipItem)
+```
+
+=== FILE: ServerScriptService/PartyManager.server.lua ===
+```lua
+-- @file PartyManager.server.lua
+-- @brief Party formation, shared XP, group quests
+
+local PartyManager = {}
+PartyManager.__index = PartyManager
+
+function PartyManager:new()
+    local instance = setmetatable({}, PartyManager)
+    return instance
+end
+
+function PartyManager:CreateParty(player: Player)
+    -- Handle party creation
+    local party = {}
+    party.Players = {}
+    party.XP = 0
+    party.Quests = {}
+    DataStoreService:SetPartyData(player.UserId, party)
+end
+
+function PartyManager:JoinParty(player: Player, partyId: string)
+    -- Handle party join
+    local party = DataStoreService:GetPartyData(partyId)
+    party.Players[player.UserId] = true
+    DataStoreService:SetPartyData(partyId, party)
+end
+
+function PartyManager:LeaveParty(player: Player, partyId: string)
+    -- Handle party leave
+    local party = DataStoreService:GetPartyData(partyId)
+    party.Players[player.UserId] = nil
+    DataStoreService:SetPartyData(partyId, party)
+end
+
+local partyManager = PartyManager:new()
+
+-- Connect to RemoteEvents
+game.ReplicatedStorage.Remotes.MPEvents.OnCreateParty:Connect(partyManager.CreateParty)
+game.ReplicatedStorage.Remotes.MPEvents.OnJoinParty:Connect(partyManager.JoinParty)
+game.ReplicatedStorage.Remotes.MPEvents.OnLeaveParty:Connect(partyManager.LeaveParty)
+```
+
+=== FILE: ServerScriptService/TradeManager.server.lua ===
+```lua
+-- @file TradeManager.server.lua
+-- @brief Player-to-player item trading
+
+local TradeManager = {}
+TradeManager.__index = TradeManager
+
+function TradeManager:new()
+    local instance = setmetatable({}, TradeManager)
+    return instance
+end
+
+function TradeManager:StartTrade(player1: Player, player2: Player)
+    -- Handle trade start
+    local trade = {}
+    trade.Player1 = player1.UserId
+    trade.Player2 = player2.UserId
+    trade.Items = {}
+    DataStoreService:SetTradeData(trade)
+end
+
+function TradeManager:OfferItem(tradeId: string, itemId: string)
+    -- Handle item offer
+    local trade = DataStoreService:GetTradeData(tradeId)
+    trade.Items[itemId] = true
+    DataStoreService:SetTradeData(tradeId, trade)
+end
+
+function TradeManager:AcceptTrade(tradeId: string)
+    -- Handle trade acceptance
+    local trade = DataStoreService:GetTradeData(tradeId)
+    -- Exchange items between players
+    DataStoreService:SetTradeData(tradeId, nil)
+end
+
+local tradeManager = TradeManager:new()
+
+-- Connect to RemoteEvents
+game.ReplicatedStorage.Remotes.MPEvents.OnStartTrade:Connect(tradeManager.StartTrade)
+game.ReplicatedStorage.Remotes.MPEvents.OnOfferItem:Connect(tradeManager.OfferItem)
+game.ReplicatedStorage.Remotes.MPEvents.OnAcceptTrade:Connect(tradeManager.AcceptTrade)
+```
+
+=== FILE: ReplicatedStorage/Remotes/RPGEvents.lua ===
+```lua
+-- @file RPGEvents.lua
+-- @brief RemoteEvents for combat, quests, inventory
+
+local RemoteEvents = {}
+RemoteEvents.__index = RemoteEvents
+
+function RemoteEvents:new()
+    local instance = setmetatable({}, RemoteEvents)
+    return instance
+end
+
+function RemoteEvents:OnHit(player: Player, attacker: Player, damage: number)
+    -- Emit OnHit event
+    game.ReplicatedStorage.Remotes.RPGEvents.OnHit:FireServer(player, attacker, damage)
+end
+
+function RemoteEvents:OnDeath(player: Player)
+    -- Emit OnDeath event
+    game.ReplicatedStorage.Remotes.RPGEvents.OnDeath:FireServer(player)
+end
+
+function RemoteEvents:OnQuestComplete(player: Player, questId: string)
+    -- Emit OnQuestComplete event
+    game.ReplicatedStorage.Remotes.RPGEvents.OnQuestComplete:FireServer(player, questId)
+end
+
+function RemoteEvents:OnQuestStart(player: Player, questId: string)
+    -- Emit OnQuestStart event
+    game.ReplicatedStorage.Remotes.RPGEvents.OnQuestStart:FireServer(player, questId)
+end
+
+function RemoteEvents:OnPickupItem(player: Player, itemId: string)
+    -- Emit OnPickupItem event
+    game.ReplicatedStorage.Remotes.RPGEvents.OnPickupItem:FireServer(player, itemId)
+end
+
+function RemoteEvents:OnDropItem(player: Player, itemId: string)
+    -- Emit OnDropItem event
+    game.ReplicatedStorage.Remotes.RPGEvents.OnDropItem:FireServer(player, itemId)
+end
+
+function RemoteEvents:OnEquipItem(player: Player, itemId: string)
+    -- Emit OnEquipItem event
+    game.ReplicatedStorage.Remotes.RPGEvents.OnEquipItem:FireServer(player, itemId)
+end
+
+local remoteEvents = RemoteEvents:new()
+
+-- Connect to RemoteEvents
+game.ReplicatedStorage.Remotes.RPGEvents.OnHit:Connect(remoteEvents.OnHit)
+game.ReplicatedStorage.Remotes.RPGEvents.OnDeath:Connect(remoteEvents.OnDeath)
+game.ReplicatedStorage.Remotes.RPGEvents.OnQuestComplete:Connect(remoteEvents.OnQuestComplete)
+game.ReplicatedStorage.Remotes.RPGEvents.OnQuestStart:Connect(remoteEvents.OnQuestStart)
+game.ReplicatedStorage.Remotes.RPGEvents.OnPickupItem:Connect(remoteEvents.OnPickupItem)
+game.ReplicatedStorage.Remotes.RPGEvents.OnDropItem:Connect(remoteEvents.OnDropItem)
+game.ReplicatedStorage.Remotes.RPGEvents.OnEquipItem:Connect(remoteEvents.OnEquipItem)
+```
+
+=== FILE: ReplicatedStorage/Remotes/MPEvents.lua ===
+```lua
+-- @file MPEvents.lua
+-- @brief RemoteEvents for party, trade, guild
+
+local RemoteEvents = {}
+RemoteEvents.__index = RemoteEvents
+
+function RemoteEvents:new()
+    local instance = setmetatable({}, RemoteEvents)
+    return instance
+end
+
+function RemoteEvents:OnCreateParty(player: Player)
+    -- Emit OnCreateParty event
+    game.ReplicatedStorage.Remotes.MPEvents.OnCreateParty:FireServer(player)
+end
+
+function RemoteEvents:OnJoinParty(player: Player, partyId: string)
+    -- Emit OnJoinParty event
+    game.ReplicatedStorage.Remotes.MPEvents.OnJoinParty:FireServer(player, partyId)
+end
+
+function RemoteEvents:OnLeaveParty(player: Player, partyId: string)
+    -- Emit OnLeaveParty event
+    game.ReplicatedStorage.Remotes.MPEvents.OnLeaveParty:FireServer(player, partyId)
+end
+
+function RemoteEvents:OnStartTrade(player1: Player, player2: Player)
+    -- Emit OnStartTrade event
+    game.ReplicatedStorage.Remotes.MPEvents.OnStartTrade:FireServer(player1, player2)
+end
+
+function RemoteEvents:OnOfferItem(tradeId: string, itemId: string)
+    -- Emit OnOfferItem event
+    game.ReplicatedStorage.Remotes.MPEvents.OnOfferItem:FireServer(tradeId, itemId)
+end
+
+function RemoteEvents:OnAcceptTrade(tradeId: string)
+    -- Emit OnAcceptTrade event
+    game.ReplicatedStorage.Remotes.MPEvents.OnAcceptTrade:FireServer(tradeId)
+end
+
+local remoteEvents = RemoteEvents:new()
+
+-- Connect to RemoteEvents
+game.ReplicatedStorage.Remotes.MPEvents.OnCreateParty:Connect(remoteEvents.OnCreateParty)
+game.ReplicatedStorage.Remotes.MPEvents.OnJoinParty:Connect(remoteEvents.OnJoinParty)
+game.ReplicatedStorage.Remotes.MPEvents.OnLeaveParty:Connect(remoteEvents.OnLeaveParty)
+game.ReplicatedStorage.Remotes.MPEvents.OnStartTrade:Connect(remoteEvents.OnStartTrade)
+game.ReplicatedStorage.Remotes.MPEvents.OnOfferItem:Connect(remoteEvents.OnOfferItem)
+game.ReplicatedStorage.Remotes.MPEvents.OnAcceptTrade:Connect(remoteEvents.OnAcceptTrade)
+```
+
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+-- @file Config.lua
+-- @brief Stats formulas, XP table, item definitions
+
+local Config = {}
+Config.__index = Config
+
+function Config:new()
+    local instance = setmetatable({}, Config)
+    return instance
+end
+
+function Config:GetStatsFormulas()
+    -- Return stats formulas
+    return {
+        Strength = 1.2,
+        Agility = 1.5,
+        Intelligence = 1.8
+    }
+end
+
+function Config:GetXPTable()
+    -- Return XP table
+    return {
+        [1] = 100,
+        [2] = 200,
+        [3] = 300,
+        [4] = 400,
+        [5] = 500
+    }
+end
+
+function Config:GetItemDefinitions()
+    -- Return item definitions
+    return {
+        Sword = {
+            Damage = 10,
+            Rarity = "Common"
+        },
+        Shield = {
+            Defense = 5,
+            Rarity = "Uncommon"
+        }
+    }
+end
+
+local config = Config:new()
+
+-- Return config
+return config
+```
+
+=== FILE: ReplicatedStorage/Modules/ItemCatalog.lua ===
+```lua
+-- @file ItemCatalog.lua
+-- @brief All item definitions: weapons, armor, consumables
+
+local ItemCatalog = {}
+ItemCatalog.__index = ItemCatalog
+
+function ItemCatalog:new()
+    local instance = setmetatable({}, ItemCatalog)
+    return instance
+end
+
+function ItemCatalog:GetItemDefinitions()
+    -- Return item definitions
+    return {
+        Sword = {
+            Damage = 10,
+            Rarity = "Common"
+        },
+        Shield = {
+            Defense = 5,
+            Rarity = "Uncommon"
+        },
+        HealthPotion = {
+            Healing = 20,
+            Rarity = "Rare"
+        },
+        ManaPotion = {
+            ManaRestoration = 10,
+            Rarity = "Uncommon"
+        }
+    }
+end
+
+local itemCatalog = ItemCatalog:new()
+
+-- Return item catalog
+return itemCatalog
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+-- @file LocalMain.client.lua
+-- @brief Client combat input, camera, dialogue
+
+local LocalMain = {}
+LocalMain.__index = LocalMain
+
+function LocalMain:new()
+    local instance = setmetatable({}, LocalMain)
+    return instance
+end
+
+function LocalMain:OnInputBegan(input: InputEvent)
+    -- Handle client input
+    if input.KeyCode == Enum.KeyCode.E then
+        -- Cast spell
+        local player = game.Players.LocalPlayer
+        local character = player.Character
+        local spell = character:FindFirstChild("Spell")
+        if spell then
+            spell:FireServer()
+        end
+    elseif input.KeyCode == Enum.KeyCode.Q then
+        -- Attack
+        local player = game.Players.LocalPlayer
+        local character = player.Character
+        local sword = character:FindFirstChild("Sword")
+        if sword then
+            sword:FireServer()
+        end
+    end
+end
+
+function LocalMain:OnCameraChanged(camera: Camera)
+    -- Handle camera change
+    local player = game.Players.LocalPlayer
+    local character = player.Character
+    local head = character:FindFirstChild("Head")
+    if head then
+        head.CFrame = camera.CFrame
+    end
+end
+
+function LocalMain:OnDialogueStarted(dialogue: Dialogue)
+    -- Handle dialogue start
+    local player = game.Players.LocalPlayer
+    local character = player.Character
+    local head = character:FindFirstChild("Head")
+    if head then
+        head.CFrame = dialogue.CFrame
+    end
+end
+
+local localMain = LocalMain:new()
+
+-- Connect to events
+game:GetService("UserInputService").InputBegan:Connect(localMain.OnInputBegan)
+game:GetService("RunService").RenderStepped:Connect(function()
+    localMain:OnCameraChanged(game.Workspace.CurrentCamera)
+end)
+game.ReplicatedStorage.Remotes.RPGEvents.OnDialogue:Connect(localMain.OnDialogueStarted)
+```
+
+=== FILE: StarterGui/HUD/StatsDisplay.lua ===
+```lua
+-- @file StatsDisplay.lua
+-- @brief Health, XP bar, level UI
+
+local StatsDisplay = {}
+StatsDisplay.__index = StatsDisplay
+
+function StatsDisplay:new()
+    local instance = setmetatable({}, StatsDisplay)
+    return instance
+end
+
+function StatsDisplay:DrawStats(player: Player)
+    -- Draw player stats
+    local character = player.Character
+    local health = character:FindFirstChild("Health")
+    local xpBar = character:FindFirstChild("XPBar")
+    local level = character:FindFirstChild("Level")
+    local statsDisplay = Instance.new("ScreenGui")
+    statsDisplay.Name = "StatsDisplay"
+    statsDisplay.Parent = player.PlayerGui
+    local healthText = Instance.new("TextLabel")
+    healthText.Name = "HealthText"
+    healthText.Text = "Health: " .. health.Value
+    healthText.Font = Enum.Font.SourceSans
+    healthText.FontSize = Enum.FontSize.Size24
+    healthText.TextColor3 = Color3.new(1, 1, 1)
+    healthText.BackgroundTransparency = 1
+    healthText.Parent = statsDisplay
+    local xpBarText = Instance.new("TextLabel")
+    xpBarText.Name = "XPBarText"
+    xpBarText.Text = "XP: " .. xpBar.Value
+    xpBarText.Font = Enum.Font.SourceSans
+    xpBarText.FontSize = Enum.FontSize.Size24
+    xpBarText.TextColor3 = Color3.new(1, 1, 1)
+    xpBarText.BackgroundTransparency = 1
+    xpBarText.Parent = statsDisplay
+    local levelText = Instance.new("TextLabel")
+    levelText.Name = "LevelText"
+    levelText.Text = "Level: " .. level.Value
+    levelText.Font = Enum.Font.SourceSans
+    levelText.FontSize = Enum.FontSize.Size24
+    levelText.TextColor3 = Color3.new(1, 1, 1)
+    levelText.BackgroundTransparency = 1
+    levelText.Parent = statsDisplay
+end
+
+local statsDisplay = StatsDisplay:new()
+
+-- Connect to events
+game.Players.PlayerAdded:Connect(function(player)
+    statsDisplay:DrawStats(player)
+end)
+```
+
+=== FILE: StarterGui/InventoryGui/InventoryUI.lua ===
+```lua
+-- @file InventoryUI.lua
+-- @brief Inventory grid UI with drag and drop
+
+local InventoryUI = {}
+InventoryUI.__index = InventoryUI
+
+function InventoryUI:new()
+    local instance = setmetatable({}, InventoryUI)
+    return instance
+end
+
+function InventoryUI:DrawInventory(player: Player)
+    -- Draw player inventory
+    local character = player.Character
+    local inventory = character:FindFirstChild("Inventory")
+    local inventoryUI = Instance.new("ScreenGui")
+    inventoryUI.Name = "InventoryUI"
+    inventoryUI.Parent = player.PlayerGui
+    local inventoryGrid = Instance.new("Frame")
+    inventoryGrid.Name = "InventoryGrid"
+    inventoryGrid.Size = UDim2.new(0, 200, 0, 200)
+    inventoryGrid.Position = UDim2.new(0, 100, 0, 100)
+    inventoryGrid.BackgroundTransparency = 0.5
+    inventoryGrid.Parent = inventoryUI
+    for i, item in pairs(inventory:GetChildren()) do
+        local itemFrame = Instance.new("Frame")
+        itemFrame.Name = "ItemFrame"
+        itemFrame.Size = UDim2.new(0, 50, 0, 50)
+        itemFrame.Position = UDim2.new(0, (i - 1) * 50, 0, 0)
+        itemFrame.BackgroundTransparency = 0.5
+        itemFrame.Parent = inventoryGrid
+        local itemName = Instance.new("TextLabel")
+        itemName.Name = "ItemName"
+        itemName.Text = item.Name
+        itemName.Font = Enum.Font.SourceSans
+        itemName.FontSize = Enum.FontSize.Size24
+        itemName.TextColor3 = Color3.new(1, 1, 1)
+        itemName.BackgroundTransparency = 1
+        itemName.Parent = itemFrame
+        local itemImage = Instance.new("ImageLabel")
+        itemImage.Name = "ItemImage"
+        itemImage.Image = "rbxassetid://"
+        itemImage.Size = UDim2.new(0, 50, 0, 50)
+        itemImage.Position = UDim2.new(0, 0, 0, 0)
+        itemImage.BackgroundTransparency = 0.5
+        itemImage.Parent = itemFrame
+    end
+end
+
+local inventoryUI = InventoryUI:new()
+
+-- Connect to events
+game.Players.PlayerAdded:Connect(function(player)
+    inventoryUI:DrawInventory(player)
+end)
+```
+
+=== FILE: StarterGui/QuestGui/QuestUI.lua ===
+```lua
+-- @file QuestUI.lua
+-- @brief Quest log UI
+
+local QuestUI = {}
+QuestUI.__index = QuestUI
+
+function QuestUI:new()
+    local instance = setmetatable({}, QuestUI)
+    return instance
+end
+
+function QuestUI:DrawQuests(player: Player)
+    -- Draw player quests
+    local character = player.Character
+    local quests = character:FindFirstChild("Quests")
+    local questUI = Instance.new("ScreenGui")
+    questUI.Name = "QuestUI"
+    questUI.Parent = player.PlayerGui
+    local questGrid = Instance.new("Frame")
+    questGrid.Name = "QuestGrid"
+    questGrid.Size = UDim2.new(0, 200, 0, 200)
+    questGrid.Position = UDim2.new(0, 100, 0, 100)
+    questGrid.BackgroundTransparency = 0.5
+    questGrid.Parent = questUI
+    for i, quest in pairs(quests:GetChildren()) do
+        local questFrame = Instance.new("Frame")
+        questFrame.Name = "QuestFrame"
+        questFrame.Size = UDim2.new(0, 50, 0, 50)
+        questFrame.Position = UDim2.new(0, (i - 1) * 50, 0, 0)
+        questFrame.BackgroundTransparency = 0.5
+        questFrame.Parent = questGrid
+        local questName = Instance.new("TextLabel")
+        questName.Name = "QuestName"
+        questName.Text = quest.Name
+        questName.Font = Enum.Font.SourceSans
+        questName.FontSize = Enum.FontSize.Size24
+        questName.TextColor3 = Color3.new(1, 1, 1)
+        questName.BackgroundTransparency = 1
+        questName.Parent = questFrame
+        local questImage = Instance.new("ImageLabel")
+        questImage.Name = "QuestImage"
+        questImage.Image = "rbxassetid://"
+        questImage.Size = UDim2.new(0, 50, 0, 50)
+        questImage.Position = UDim2.new(0, 0, 0, 0)
+        questImage.BackgroundTransparency = 0.5
+        questImage.Parent = questFrame
+    end
+end
+
+local questUI = QuestUI:new()
+
+-- Connect to events
+game.Players.PlayerAdded:Connect(function(player)
+    questUI:DrawQuests(player)
+end)
+```
+
+=== FILE: StarterGui/PartyGui/PartyUI.lua ===
+```lua
+-- @file PartyUI.lua
+-- @brief Party member list with health bars
+
+local PartyUI = {}
+PartyUI.__index = PartyUI
+
+function PartyUI:new()
+    local instance = setmetatable({}, PartyUI)
+    return instance
+end
+
+function PartyUI:DrawParty(player: Player)
+    -- Draw party members
+    local character = player.Character
+    local party = character:FindFirstChild("Party")
+    local partyUI = Instance.new("ScreenGui")
+    partyUI.Name = "PartyUI"
+    partyUI.Parent = player.PlayerGui
+    local partyGrid = Instance.new("Frame")
+    partyGrid.Name = "PartyGrid"
+    partyGrid.Size = UDim2.new(0, 200, 0, 200)
+    partyGrid.Position = UDim2.new(0, 100, 0, 100)
+    partyGrid.BackgroundTransparency = 0.5
+    partyGrid.Parent = partyUI
+    for i, member in pairs(party:GetChildren()) do
+        local memberFrame = Instance.new("Frame")
+        memberFrame.Name = "MemberFrame"
+        memberFrame.Size = UDim2.new(0, 50, 0, 50)
+        memberFrame.Position = UDim2.new(0, (i - 1) * 50, 0, 0)
+        memberFrame.BackgroundTransparency = 0.5
+        memberFrame.Parent = partyGrid
+        local memberName = Instance.new("TextLabel")
+        memberName.Name = "MemberName"
+        memberName.Text = member.Name
+        memberName.Font = Enum.Font.SourceSans
+        memberName.FontSize = Enum.FontSize.Size24
+        memberName.TextColor3 = Color3.new(1, 1, 1)
+        memberName.BackgroundTransparency = 1
+        memberName.Parent = memberFrame
+        local healthBar = Instance.new("Frame")
+        healthBar.Name = "HealthBar"
+        healthBar.Size = UDim2.new(0, 50, 0, 10)
+        healthBar.Position = UDim2.new(0, 0, 0, 40)
+        healthBar.BackgroundTransparency = 0.5
+        healthBar.Parent = memberFrame
+        local healthText = Instance.new("TextLabel")
+        healthText.Name = "HealthText"
+        healthText.Text = "Health: " .. member.Health.Value
+        healthText.Font = Enum.Font.SourceSans
+        healthText.FontSize = Enum.FontSize.Size24
+        healthText.TextColor3 = Color3.new(1, 1, 1)
+        healthText.BackgroundTransparency = 1
+        healthText.Parent = healthBar
+    end
+end
+
+local partyUI = PartyUI:new()
+
+-- Connect to events
+game.Players.PlayerAdded:Connect(function(player)
+    partyUI:DrawParty(player)
+end)
+```
+
+=== FILE: StarterGui/TradeGui/TradeUI.lua ===
+```lua
+-- @file TradeUI.lua
+-- @brief Trade window UI
+
+local TradeUI = {}
+TradeUI.__index = TradeUI
+
+function TradeUI:new()
+    local instance = setmetatable({}, TradeUI)
+    return instance
+end
+
+function TradeUI:DrawTrade(player: Player)
+    -- Draw trade window
+    local character = player.Character
+    local trade = character:FindFirstChild("Trade")
+    local tradeUI = Instance.new("ScreenGui")
+    tradeUI.Name = "TradeUI"
+    tradeUI.Parent = player.PlayerGui
+    local tradeGrid = Instance.new("Frame")
+    tradeGrid.Name = "TradeGrid"
+    tradeGrid.Size = UDim2.new(0, 200, 0, 200)
+    tradeGrid.Position = UDim2.new(0, 100, 0, 100)
+    tradeGrid.BackgroundTransparency = 0.5
+    tradeGrid.Parent = tradeUI
+    for i, item in pairs(trade:GetChildren()) do
+        local itemFrame = Instance.new("Frame")
+        itemFrame.Name = "ItemFrame"
+        itemFrame.Size = UDim2.new(0, 50, 0, 50)
+        itemFrame.Position = UDim2.new(0, (i - 1) * 50, 0, 0)
+        itemFrame.BackgroundTransparency = 0.5
+        itemFrame.Parent = tradeGrid
+        local itemName = Instance.new("TextLabel")
+        itemName.Name = "ItemName"
+        itemName.Text = item.Name
+        itemName.Font = Enum.Font.SourceSans
+        itemName.FontSize = Enum.FontSize.Size24
+        itemName.TextColor3 = Color3.new(1, 1, 1)
+        itemName.BackgroundTransparency = 1
+        itemName.Parent = itemFrame
+        local itemImage = Instance.new("ImageLabel")
+        itemImage.Name = "ItemImage"
+        itemImage.Image = "rbxassetid://"
+        itemImage.Size = UDim2.new(0, 50, 0, 50)
+        itemImage.Position = UDim2.new(0, 0, 0, 0)
+        itemImage.BackgroundTransparency = 0.5
+        itemImage.Parent = itemFrame
+    end
+end
+
+local tradeUI = TradeUI:new()
+
+-- Connect to events
+game.Players.PlayerAdded:Connect(function(player)
+    tradeUI:DrawTrade(player)
+end)
+```

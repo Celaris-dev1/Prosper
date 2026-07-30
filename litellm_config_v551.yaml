@@ -1,0 +1,99 @@
+"""
+LiteLLM Configuration for Prosper v5.51
+==========================================
+H6 — LiteLLM Virtual Keys
+
+Separate virtual keys for each agent (Hermes, CC1, CC2) with TPM limits
+to prevent rate limit sharing.
+"""
+
+# Virtual Keys for each agent
+# Each agent gets its own key with separate rate limits
+virtual_key_list:
+  # Hermes Agent - UI, config, documentation, GDD upload
+  - key_name: hermes_key
+    model_name: mistral-medium
+    litellm_params:
+      model: nvidia_nim/mistralai/mistral-medium-3.5-128b
+      api_base: https://integrate.api.nvidia.com/v1
+      api_key: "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"
+    tpm_limit: 1000000  # 1M tokens per minute for Hermes
+    request_timeout: 900
+
+  # CC1 Agent - GDD analysis, manifest generation
+  - key_name: cc1_key
+    model_name: mistral-medium
+    litellm_params:
+      model: nvidia_nim/mistralai/mistral-medium-3.5-128b
+      api_base: https://integrate.api.nvidia.com/v1
+      api_key: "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"
+    tpm_limit: 1500000  # 1.5M tokens per minute for CC1
+    request_timeout: 900
+
+  # CC2 Agent - Backend fixes, multi-file generation
+  - key_name: cc2_key
+    model_name: mistral-medium
+    litellm_params:
+      model: nvidia_nim/mistralai/mistral-medium-3.5-128b
+      api_base: https://integrate.api.nvidia.com/v1
+      api_key: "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"
+    tpm_limit: 2000000  # 2M tokens per minute for CC2
+    request_timeout: 900
+
+# Main model list (fallback)
+model_list:
+  # Hermes default model
+  - model_name: hermes_default
+    litellm_params:
+      model: nvidia_nim/mistralai/mistral-medium-3.5-128b
+      api_base: https://integrate.api.nvidia.com/v1
+      api_key: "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"
+    tpm_limit: 1000000
+    request_timeout: 900
+
+  # CC1 default model
+  - model_name: cc1_default
+    litellm_params:
+      model: nvidia_nim/mistralai/mistral-medium-3.5-128b
+      api_base: https://integrate.api.nvidia.com/v1
+      api_key: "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"
+    tpm_limit: 1500000
+    request_timeout: 900
+
+  # CC2 default model
+  - model_name: cc2_default
+    litellm_params:
+      model: nvidia_nim/mistralai/mistral-medium-3.5-128b
+      api_base: https://integrate.api.nvidia.com/v1
+      api_key: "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"
+    tpm_limit: 2000000
+    request_timeout: 900
+
+# Global LiteLLM settings
+litellm_settings:
+  drop_params: true
+  num_retries: 13
+  request_timeout: 900
+  stream: false
+
+# Routing configuration for agents
+routing_config:
+  # Route Hermes requests to hermes_key
+  hermes_routing:
+    - model_name: hermes_default
+      virtual_key: hermes_key
+
+  # Route CC1 requests to cc1_key
+  cc1_routing:
+    - model_name: cc1_default
+      virtual_key: cc1_key
+
+  # Route CC2 requests to cc2_key
+  cc2_routing:
+    - model_name: cc2_default
+      virtual_key: cc2_key
+
+# Usage instructions for agents:
+# Hermes: Use model "hermes_default" or virtual key "hermes_key"
+# CC1: Use model "cc1_default" or virtual key "cc1_key"
+# CC2: Use model "cc2_default" or virtual key "cc2_key"

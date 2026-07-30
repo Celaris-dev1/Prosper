@@ -1,0 +1,236 @@
+1783890357.5671566
+{
+  "server/world_server.js": `
+/**
+ * @fileoverview World Server
+ * @author Prosper
+ */
+
+import { Server } from 'socket.io';
+import { WorldState } from './world_state.js';
+import { Player } from './player.js';
+import { EventManager } from './event_manager.js';
+import { PhysicsEngine } from './physics_engine.js';
+
+/**
+ * World Server class
+ */
+export class WorldServer {
+  constructor(io) {
+    this.io = io;
+    this.worldState = new WorldState();
+    this.playerRegistry = new Map();
+    this.eventManager = new EventManager();
+    this.physicsEngine = new PhysicsEngine();
+  }
+
+  /**
+   * Handle client connection
+   * @param {Socket} socket
+   */
+  handleConnect(socket) {
+    try {
+      const player = new Player();
+      this.playerRegistry.set(socket.id, player);
+      this.worldState.registerPlayer(player);
+      this.io.to(socket.id).emit('playerCreated', player);
+    } catch (error) {
+      this.handleError(error, socket);
+    }
+  }
+
+  /**
+   * Handle client disconnection
+   * @param {Socket} socket
+   */
+  handleDisconnect(socket) {
+    try {
+      const player = this.playerRegistry.get(socket.id);
+      if (player) {
+        this.worldState.unregisterPlayer(player);
+        this.playerRegistry.delete(socket.id);
+      }
+    } catch (error) {
+      this.handleError(error, socket);
+    }
+  }
+
+  /**
+   * Handle client update
+   * @param {Socket} socket
+   * @param {object} data
+   */
+  handleUpdate(socket, data) {
+    try {
+      const player = this.playerRegistry.get(socket.id);
+      if (player) {
+        player.update(data);
+        this.eventManager.update(data);
+        this.physicsEngine.update(data);
+        this.worldState.update();
+      }
+    } catch (error) {
+      this.handleError(error, socket);
+    }
+  }
+
+  /**
+   * Handle hit validation
+   * @param {Socket} socket
+   * @param {object} data
+   */
+  handleHitValidation(socket, data) {
+    try {
+      const player = this.playerRegistry.get(socket.id);
+      if (player) {
+        const hitResult = this.physicsEngine.validateHit(player, data);
+        this.io.to(socket.id).emit('hitResult', hitResult);
+      }
+    } catch (error) {
+      this.handleError(error, socket);
+    }
+  }
+
+  /**
+   * Handle error
+   * @param {Error} error
+   * @param {Socket} socket
+   */
+  handleError(error, socket) {
+    console.error(error);
+    socket.emit('error', error.message);
+  }
+
+  /**
+   * Start server
+   */
+  start() {
+    this.io.on('connection', (socket) => {
+      this.handleConnect(socket);
+      socket.on('disconnect', () => {
+        this.handleDisconnect(socket);
+      });
+      socket.on('update', (data) => {
+        this.handleUpdate(socket, data);
+      });
+      socket.on('hitValidation', (data) => {
+        this.handleHitValidation(socket, data);
+      });
+    });
+  }
+}
+`,
+  "server/world_state.js": `
+/**
+ * @fileoverview World State
+ * @author Prosper
+ */
+
+export class WorldState {
+  constructor() {
+    this.players = new Map();
+    this.events = new Map();
+  }
+
+  /**
+   * Register player
+   * @param {Player} player
+   */
+  registerPlayer(player) {
+    this.players.set(player.id, player);
+  }
+
+  /**
+   * Unregister player
+   * @param {Player} player
+   */
+  unregisterPlayer(player) {
+    this.players.delete(player.id);
+  }
+
+  /**
+   * Update world state
+   */
+  update() {
+    this.players.forEach((player) => {
+      player.update();
+    });
+  }
+}
+`,
+  "server/player.js": `
+/**
+ * @fileoverview Player
+ * @author Prosper
+ */
+
+export class Player {
+  constructor(id) {
+    this.id = id;
+    this.position = new Vector3(0, 0, 0);
+    this.velocity = new Vector3(0, 0, 0);
+  }
+
+  /**
+   * Update player
+   */
+  update() {
+    this.position.x += this.velocity.x;
+    this.position.y += this.velocity.y;
+    this.position.z += this.velocity.z;
+  }
+}
+`,
+  "server/event_manager.js": `
+/**
+ * @fileoverview Event Manager
+ * @author Prosper
+ */
+
+export class EventManager {
+  constructor() {
+    this.events = new Map();
+  }
+
+  /**
+   * Update events
+   * @param {object} data
+   */
+  update(data) {
+    this.events.forEach((event) => {
+      event.update(data);
+    });
+  }
+}
+`,
+  "server/physics_engine.js": `
+/**
+ * @fileoverview Physics Engine
+ * @author Prosper
+ */
+
+export class PhysicsEngine {
+  constructor() {
+    this.objects = new Map();
+  }
+
+  /**
+   * Validate hit
+   * @param {Player} player
+   * @param {object} data
+   */
+  validateHit(player, data) {
+    // TO BE IMPLEMENTED
+  }
+
+  /**
+   * Update physics engine
+   * @param {object} data
+   */
+  update(data) {
+    this.objects.forEach((object) => {
+      object.update(data);
+    });
+  }
+}
+`

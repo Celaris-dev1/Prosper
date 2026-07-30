@@ -1,0 +1,91 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: prosper
+      POSTGRES_USER: prosper
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-prosper_dev_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prosper"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for job queue and caching
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Prosper Backend API
+  prosper-api:
+    build:
+      context: ./artifacts/prosper-backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgresql://prosper:${DB_PASSWORD:-prosper_dev_password}@postgres:5432/prosper
+      REDIS_URL: redis://redis:6379
+      PROSPER_ENV: production
+      PROSPER_DEV_MODE: ${PROSPER_DEV_MODE:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # LLM Provider keys (from .env)
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      TOKENMIX_API_KEY: ${TOKENMIX_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      CLAUDE_API_KEY: ${CLAUDE_API_KEY}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./artifacts/prosper-backend:/app
+    command: uvicorn main:_fastapi_app --host 0.0.0.0 --port 8000 --reload
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - prosper-api
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  default:
+    name: prosper-network

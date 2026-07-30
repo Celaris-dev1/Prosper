@@ -1,0 +1,172 @@
+1785065302.452482
+```javascript
+/**
+ * Node.js WebSocket server for Chronicles of Aethelgard.
+ * @module server
+ */
+
+const WebSocket = require('ws');
+const wss = new WebSocket.Server({ noServer: true });
+const uuid = require('uuid');
+const rooms = require('./rooms');
+
+// WebSocket handlers
+const handlers = {
+  /**
+   * Handle a new WebSocket connection.
+   * @param {WebSocket} ws The WebSocket connection.
+   */
+  onConnection: (ws) => {
+    console.log(`New connection from ${ws._socket.remoteAddress}`);
+
+    // Handle incoming messages
+    ws.on('message', (message) => {
+      const json = JSON.parse(message);
+      handleEvent(json, ws);
+    });
+
+    // Handle disconnections
+    ws.on('close', () => {
+      console.log('Connection closed');
+    });
+
+    // Handle errors
+    ws.on('error', (error) => {
+      console.error('Error:', error);
+    });
+  },
+
+  /**
+   * Handle an incoming event.
+   * @param {Object} json The event as a JSON object.
+   * @param {WebSocket} ws The WebSocket connection.
+   */
+  handleEvent: (json, ws) => {
+    const { type, payload } = json;
+
+    switch (type) {
+      case 'join_room':
+        joinRoom(ws, payload.roomId);
+        break;
+      case 'leave_room':
+        leaveRoom(ws);
+        break;
+      case 'input':
+        handleInput(ws, payload);
+        break;
+      case 'ping':
+        ws.send(JSON.stringify({ type: 'pong' }));
+        break;
+      case 'chat':
+        handleChat(ws, payload);
+        break;
+      default:
+        console.error(`Unknown event type: ${type}`);
+    }
+  },
+
+  /**
+   * Join a room.
+   * @param {WebSocket} ws The WebSocket connection.
+   * @param {string} roomId The ID of the room to join.
+   */
+  joinRoom: (ws, roomId) => {
+    const room = rooms.getRoom(roomId);
+    if (!room) {
+      console.error(`Room not found: ${roomId}`);
+      return;
+    }
+
+    room.addPlayer(ws);
+    ws.roomId = roomId;
+    console.log(`Player joined room: ${roomId}`);
+
+    // Broadcast player joined event
+    const playerJoined = { type: 'player_joined', payload: { id: ws.id, name: ws.name } };
+    room.broadcast(playerJoined);
+  },
+
+  /**
+   * Leave a room.
+   * @param {WebSocket} ws The WebSocket connection.
+   */
+  leaveRoom: (ws) => {
+    const roomId = ws.roomId;
+    if (!roomId) {
+      return;
+    }
+
+    const room = rooms.getRoom(roomId);
+    if (!room) {
+      console.error(`Room not found: ${roomId}`);
+      return;
+    }
+
+    room.removePlayer(ws);
+    console.log(`Player left room: ${roomId}`);
+
+    // Broadcast player left event
+    const playerLeft = { type: 'player_left', payload: { id: ws.id, name: ws.name } };
+    room.broadcast(playerLeft);
+  },
+
+  /**
+   * Handle a game input event.
+   * @param {WebSocket} ws The WebSocket connection.
+   * @param {Object} payload The input event payload.
+   */
+  handleInput: (ws, payload) => {
+    const roomId = ws.roomId;
+    if (!roomId) {
+      return;
+    }
+
+    const room = rooms.getRoom(roomId);
+    if (!room) {
+      console.error(`Room not found: ${roomId}`);
+      return;
+    }
+
+    room.applyInput(ws, payload);
+  },
+
+  /**
+   * Handle a chat message event.
+   * @param {WebSocket} ws The WebSocket connection.
+   * @param {Object} payload The chat message payload.
+   */
+  handleChat: (ws, payload) => {
+    const roomId = ws.roomId;
+    if (!roomId) {
+      return;
+    }
+
+    const room = rooms.getRoom(roomId);
+    if (!room) {
+      console.error(`Room not found: ${roomId}`);
+      return;
+    }
+
+    room.broadcast({ type: 'chat', payload });
+  },
+};
+
+// Initialize rooms
+rooms.init();
+
+// Set up WebSocket server
+const port = process.env.PORT || 3002;
+wss.on('connection', handlers.onConnection);
+
+// Broadcast game state at a fixed tick rate (20 Hz)
+setInterval(() => {
+  rooms.forEach((room) => {
+    room.broadcast({ type: 'tick' });
+  });
+}, 50);
+
+// Start WebSocket server
+wss.listen(port, () => {
+  console.log(`Server listening on port ${port}`);
+});
+```

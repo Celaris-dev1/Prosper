@@ -1,0 +1,426 @@
+1785063433.6845698
+=== FILE: package.json ===
+```json
+{
+  "name": "starfield-defender",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "vite",
+    "build": "vite build",
+    "serve": "vite serve"
+  },
+  "dependencies": {
+    "phaser": "^3.70.0",
+    "vite": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/phaser": "^3.70.0",
+    "@types/vite": "^5.0.0"
+  }
+}
+```
+
+=== FILE: src/index.ts ===
+```typescript
+import { Game } from './scenes/Game';
+import { Menu } from './scenes/Menu';
+import { Preload } from './scenes/Preload';
+import { GameOver } from './scenes/GameOver';
+import { config } from './config';
+
+const game = new Phaser.Game({
+  type: Phaser.AUTO,
+  parent: 'game',
+  width: 800,
+  height: 600,
+  scene: [Preload, Menu, Game, GameOver],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  input: {
+    keyboard: true,
+    mouse: true,
+    touch: true
+  },
+  scene: {
+    preload: Preload,
+    create: Menu,
+    update: Game
+  }
+});
+
+game.config = config;
+```
+
+=== FILE: src/scenes/Preload.ts ===
+```typescript
+import { Scene } from 'phaser';
+import { config } from '../config';
+
+export class Preload extends Scene {
+  constructor() {
+    super('Preload');
+  }
+
+  preload() {
+    this.load.image('starfield', 'assets/starfield.png');
+    this.load.image('ship', 'assets/ship.png');
+    this.load.image('enemy', 'assets/enemy.png');
+    this.load.image('power-up', 'assets/power-up.png');
+  }
+
+  create() {
+    this.scene.start('Menu');
+  }
+}
+```
+
+=== FILE: src/scenes/Menu.ts ===
+```typescript
+import { Scene } from 'phaser';
+import { config } from '../config';
+
+export class Menu extends Scene {
+  constructor() {
+    super('Menu');
+  }
+
+  create() {
+    const startButton = this.add.text(100, 100, 'Start', {
+      fontSize: 24,
+      fill: '#ffffff'
+    });
+    startButton.setOrigin(0.5, 0.5);
+    startButton.setPosition(400, 300);
+    startButton.setInteractive();
+
+    startButton.on('pointerdown', () => {
+      this.scene.start('Game');
+    });
+  }
+}
+```
+
+=== FILE: src/scenes/Game.ts ===
+```typescript
+import { Scene } from 'phaser';
+import { config } from '../config';
+
+export class Game extends Scene {
+  private player: Phaser.Physics.Arcade.Sprite;
+  private enemies: Phaser.Physics.Arcade.Group;
+  private powerUps: Phaser.Physics.Arcade.Group;
+  private score: number;
+  private lives: number;
+
+  constructor() {
+    super('Game');
+  }
+
+  create() {
+    this.score = 0;
+    this.lives = 3;
+
+    this.player = this.physics.add.sprite(100, 100, 'ship');
+    this.player.setCollideWorldBounds(true);
+
+    this.enemies = this.physics.add.group();
+    this.powerUps = this.physics.add.group();
+
+    this.physics.add.collider(this.player, this.enemies, (player, enemy) => {
+      this.lives--;
+      enemy.destroy();
+    });
+
+    this.physics.add.collider(this.player, this.powerUps, (player, powerUp) => {
+      this.score++;
+      powerUp.destroy();
+    });
+
+    this.add.text(10, 10, `Score: ${this.score}`, {
+      fontSize: 24,
+      fill: '#ffffff'
+    });
+
+    this.add.text(10, 40, `Lives: ${this.lives}`, {
+      fontSize: 24,
+      fill: '#ffffff'
+    });
+
+    this.add.text(10, 70, `Wave: 1`, {
+      fontSize: 24,
+      fill: '#ffffff'
+    });
+
+    this.taskWait(1000, () => {
+      this.enemies.createMultiple({
+        key: 'enemy',
+        frameQuantity: 10,
+        setXY: { x: Math.random() * 800, y: Math.random() * 600 }
+      });
+    });
+  }
+
+  update(time, delta) {
+    this.enemies.children.each((enemy) => {
+      enemy.setVelocityX(Math.random() * 200);
+      enemy.setVelocityY(Math.random() * 200);
+    });
+
+    this.powerUps.children.each((powerUp) => {
+      powerUp.setVelocityX(Math.random() * 200);
+      powerUp.setVelocityY(Math.random() * 200);
+    });
+  }
+
+  taskWait(ms: number, callback: () => void) {
+    setTimeout(() => {
+      callback();
+    }, ms);
+  }
+}
+```
+
+=== FILE: src/scenes/GameOver.ts ===
+```typescript
+import { Scene } from 'phaser';
+import { config } from '../config';
+
+export class GameOver extends Scene {
+  constructor() {
+    super('GameOver');
+  }
+
+  create() {
+    const restartButton = this.add.text(100, 100, 'Restart', {
+      fontSize: 24,
+      fill: '#ffffff'
+    });
+    restartButton.setOrigin(0.5, 0.5);
+    restartButton.setPosition(400, 300);
+    restartButton.setInteractive();
+
+    restartButton.on('pointerdown', () => {
+      this.scene.start('Menu');
+    });
+
+    this.add.text(10, 10, `Game Over!`, {
+      fontSize: 24,
+      fill: '#ffffff'
+    });
+
+    this.add.text(10, 40, `Score: ${this.score}`, {
+      fontSize: 24,
+      fill: '#ffffff'
+    });
+
+    this.add.text(10, 70, `Lives: ${this.lives}`, {
+      fontSize: 24,
+      fill: '#ffffff'
+    });
+  }
+}
+```
+
+=== FILE: src/config.ts ===
+```typescript
+export const config = {
+  type: Phaser.AUTO,
+  parent: 'game',
+  width: 800,
+  height: 600,
+  scene: {
+    preload: 'Preload',
+    create: 'Menu',
+    update: 'Game'
+  },
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  input: {
+    keyboard: true,
+    mouse: true,
+    touch: true
+  },
+  palette: {
+    primary: '#3498db',
+    secondary: '#e74c3c',
+    background: '#1a1d23',
+    surface: '#2c3e50',
+    text: '#ecf0f1',
+    text_muted: '#95a5a6',
+    danger: '#c0392b',
+    success: '#2ecc71',
+    hud_bg: '#00000088',
+    hud_text: '#ffffff'
+  },
+  hud_layout: {
+    top_left: 'lives_display',
+    top_right: 'score',
+    top_center: 'wave_number',
+    bottom_center: 'empty',
+    bottom_right: 'empty',
+    font_size_hud: 20,
+    font_size_title: 48
+  }
+};
+```
+
+=== FILE: src/PlayerData.ts ===
+```typescript
+export interface PlayerData {
+  score: number;
+  lives: number;
+}
+```
+
+=== FILE: src/LeaderboardManager.ts ===
+```typescript
+import { DataStore } from 'roblox';
+import { PlayerData } from './PlayerData';
+
+export class LeaderboardManager {
+  private leaderboard: DataStore;
+
+  constructor() {
+    this.leaderboard = DataStoreService:GetServerStore();
+  }
+
+  async getLeaderboard(): Promise<PlayerData[]> {
+    return this.leaderboard:GetSorted('score', true);
+  }
+
+  async updateLeaderboard(playerData: PlayerData): Promise<void> {
+    this.leaderboard:Set(playerData);
+  }
+}
+```
+
+=== FILE: src/GameManager.ts ===
+```typescript
+import { DataStore } from 'roblox';
+import { PlayerData } from './PlayerData';
+import { LeaderboardManager } from './LeaderboardManager';
+
+export class GameManager {
+  private playerData: PlayerData;
+  private leaderboardManager: LeaderboardManager;
+
+  constructor() {
+    this.playerData = {
+      score: 0,
+      lives: 3
+    };
+    this.leaderboardManager = new LeaderboardManager();
+  }
+
+  async getLeaderboard(): Promise<PlayerData[]> {
+    return this.leaderboardManager.getLeaderboard();
+  }
+
+  async updateLeaderboard(): Promise<void> {
+    this.leaderboardManager.updateLeaderboard(this.playerData);
+  }
+
+  async savePlayerData(): Promise<void> {
+    DataStoreService:GetServerStore():Set(this.playerData);
+  }
+
+  async loadPlayerData(): Promise<void> {
+    this.playerData = await DataStoreService:GetServerStore():Get();
+  }
+}
+```
+
+=== FILE: src/EnemyAI.ts ===
+```typescript
+import { Phaser } from 'phaser';
+
+export class EnemyAI {
+  private enemy: Phaser.Physics.Arcade.Sprite;
+
+  constructor(enemy: Phaser.Physics.Arcade.Sprite) {
+    this.enemy = enemy;
+  }
+
+  update(): void {
+    this.enemy.setVelocityX(Math.random() * 200);
+    this.enemy.setVelocityY(Math.random() * 200);
+  }
+}
+```
+
+=== FILE: src/WeaponManager.ts ===
+```typescript
+import { Phaser } from 'phaser';
+
+export class WeaponManager {
+  private player: Phaser.Physics.Arcade.Sprite;
+
+  constructor(player: Phaser.Physics.Arcade.Sprite) {
+    this.player = player;
+  }
+
+  hit(enemy: Phaser.Physics.Arcade.Sprite): void {
+    enemy.destroy();
+  }
+}
+```
+
+=== FILE: src/DataManager.ts ===
+```typescript
+import { DataStore } from 'roblox';
+
+export class DataManager {
+  private dataStore: DataStore;
+
+  constructor() {
+    this.dataStore = DataStoreService:GetServerStore();
+  }
+
+  async saveData(): Promise<void> {
+    this.dataStore:Set({
+      score: 0,
+      lives: 3
+    });
+  }
+
+  async loadData(): Promise<void> {
+    const data = await this.dataStore:Get();
+    this.data = data;
+  }
+}
+```
+
+=== FILE: src/MarketplaceService.ts ===
+```typescript
+import { MarketplaceService } from 'roblox';
+
+export class MarketplaceService {
+  private marketplaceService: MarketplaceService;
+
+  constructor() {
+    this.marketplaceService = MarketplaceService:GetService();
+  }
+
+  async processReceipt(receipt: string): Promise<void> {
+    this.marketplaceService:ProcessReceipt(receipt);
+  }
+}
+```

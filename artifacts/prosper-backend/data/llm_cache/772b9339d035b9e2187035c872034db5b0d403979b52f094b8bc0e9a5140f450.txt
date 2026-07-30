@@ -1,0 +1,253 @@
+1784658413.241654
+## App Architecture Plan: To‑Do List Application
+
+This plan outlines the data flow, state management, and scene layout for a to‑do list app. The design is framework‑agnostic but assumes a unidirectional data flow pattern (similar to Redux, Vuex, or React’s `useReducer`). The app will have a single source of truth for the to‑do items array, and all UI updates will be derived from that state.
+
+---
+
+### 1. Data Flow
+
+The data flow follows a strict unidirectional cycle: **User Action → State Mutation → UI Re‑render**. Persistence is handled as a side effect after state changes.
+
+```
+User Interaction (tap, type, swipe)
+        │
+        ▼
+   Action Dispatched (e.g., ADD_TODO, TOGGLE_TODO, DELETE_TODO, EDIT_TODO)
+        │
+        ▼
+   State Reducer / Store Update (immutable update of the to‑do items array)
+        │
+        ▼
+   UI Re‑renders (components subscribe to the relevant parts of state)
+        │
+        ▼
+   Side Effects (save to localStorage / remote API, if needed)
+```
+
+**Detailed Steps:**
+
+1. **User triggers an action**  
+   - Example: User taps “Add” after typing a task.
+   - The view component calls a dispatch function (e.g., `dispatch({ type: 'ADD_TODO', payload: { text: 'Buy milk' } })`).
+
+2. **Action is processed by the state manager**  
+   - A reducer function receives the current state and the action, then returns a new state object with an updated to‑do items array.
+   - The update is always immutable (new array, new objects for changed items).
+
+3. **State change notifies subscribers**  
+   - The UI layer (components) that depend on the to‑do array re‑render with the new data.
+   - No direct DOM manipulation; the view is a pure function of state.
+
+4. **Persistence side effect**  
+   - After the state is updated, a middleware or a subscription saves the new to‑do array to `localStorage` (or sends it to a backend).
+   - On app startup, the initial state is hydrated from `localStorage` (or fetched from an API).
+
+5. **Optimistic updates (optional)**  
+   - For remote persistence, the UI updates immediately, then syncs with the server. If the server fails, the action is rolled back.
+
+---
+
+### 2. State Management (To‑Do Items Array)
+
+The core state is an array of to‑do item objects. Each item has a minimal shape, extensible for future features.
+
+**State Shape:**
+
+```typescript
+interface TodoItem {
+  id: string;            // unique identifier (UUID or timestamp)
+  text: string;          // task description
+  completed: boolean;    // completion status
+  createdAt: number;     // timestamp (ms)
+  dueDate?: number;      // optional due date timestamp
+  priority?: 'low' | 'medium' | 'high';
+}
+
+type AppState = {
+  todos: TodoItem[];
+  filter: 'all' | 'active' | 'completed';  // current view filter
+  // other UI state (e.g., editingItemId, isLoading)
+};
+```
+
+**Actions & Reducers:**
+
+| Action Type       | Payload                          | Reducer Logic                                                                 |
+|-------------------|----------------------------------|-------------------------------------------------------------------------------|
+| `ADD_TODO`        | `{ text: string, dueDate?, priority? }` | Append a new `TodoItem` with `id`, `completed: false`, `createdAt: now`.      |
+| `TOGGLE_TODO`     | `{ id: string }`                 | Map over array; toggle `completed` of the matching item.                      |
+| `DELETE_TODO`     | `{ id: string }`                 | Filter out the item with the given `id`.                                      |
+| `EDIT_TODO`       | `{ id: string, text: string }`   | Map over array; update `text` of the matching item.                           |
+| `CLEAR_COMPLETED` | none                             | Remove all items where `completed === true`.                                  |
+| `SET_FILTER`      | `{ filter: 'all'|'active'|'completed' }` | Update `filter` property in state.                                            |
+| `LOAD_TODOS`      | `{ todos: TodoItem[] }`          | Replace the entire `todos` array (used on app init from storage).             |
+
+**Derived Data (Selectors):**
+
+- `filteredTodos`: based on `state.filter`, returns a subset of `todos`.
+- `activeCount`: number of items where `completed === false`.
+- `completedCount`: number of items where `completed === true`.
+
+**State Management Implementation Options:**
+
+- **React:** `useReducer` + Context, or Redux Toolkit.
+- **Vue:** Vuex / Pinia store.
+- **Angular:** Service with BehaviorSubject, or NgRx.
+- **Vanilla JS:** Custom observable store with a reducer.
+
+**Persistence Strategy:**
+
+- On every state change, serialize the `todos` array to `localStorage` (debounced to avoid excessive writes).
+- On app load, read from `localStorage` and dispatch `LOAD_TODOS`. If no data exists, start with an empty array.
+- For multi‑device sync, replace `localStorage` with a REST/GraphQL API and handle optimistic updates.
+
+---
+
+### 3. Scene Layout
+
+The app consists of three main scenes (screens). Each scene is a self‑contained view with its own layout and components.
+
+#### Scene 1: To‑Do List (Main Screen)
+
+**Purpose:** Display the list of to‑dos, allow filtering, and provide quick actions.
+
+**Layout (top to bottom):**
+
+```
+┌─────────────────────────────┐
+│  Header                     │
+│  "My Tasks"          [⚙️]   │  ← Settings icon (optional)
+├─────────────────────────────┤
+│  Filter Tabs                │
+│  [All] [Active] [Completed] │
+├─────────────────────────────┤
+│  Progress Bar (optional)    │
+│  ████████░░░░ 5/10 done     │
+├─────────────────────────────┤
+│                             │
+│  To‑Do List (ScrollView)    │
+│  ┌───────────────────────┐  │
+│  │ ☐ Buy milk           │  │  ← Swipe left to delete
+│  │    Due: Tomorrow      │  │  ← Tap to toggle complete
+│  │                       │  │
+│  │ ☑ Walk the dog       │  │  ← Completed style (strikethrough)
+│  │                       │  │
+│  │ ☐ Read a book        │  │
+│  └───────────────────────┘  │
+│                             │
+│  Empty State (if no items)  │
+│  "No tasks yet. Add one!"   │
+│                             │
+├─────────────────────────────┤
+│  [FAB +] (Add new to‑do)    │  ← Floating Action Button
+└─────────────────────────────┘
+```
+
+**Components & Interactions:**
+
+- **Header:** Title and optional settings gear icon (navigates to Settings scene).
+- **Filter Tabs:** Three buttons; tapping dispatches `SET_FILTER`. The active tab is highlighted.
+- **Progress Bar:** Shows `activeCount` / `totalCount` as a visual indicator.
+- **To‑Do Item Row:**
+  - Checkbox (toggle) on the left.
+  - Task text (strikethrough if completed).
+  - Due date / priority badge (if present).
+  - Swipe‑to‑delete gesture (dispatches `DELETE_TODO`).
+  - Tap on text navigates to Edit scene (passing the item’s `id`).
+- **FAB:** Navigates to Add/Edit scene with no `id` (create mode).
+- **Empty State:** Shown when the filtered list is empty; includes an illustration and a prompt.
+
+#### Scene 2: Add / Edit To‑Do
+
+**Purpose:** Create a new task or edit an existing one.
+
+**Layout:**
+
+```
+┌─────────────────────────────┐
+│  Header                     │
+│  [← Cancel]   "New Task"    │  ← Title changes to "Edit Task" if editing
+├─────────────────────────────┤
+│                             │
+│  Text Input                 │
+│  ┌───────────────────────┐  │
+│  │ What needs to be done?│  │  ← Auto‑focused, pre‑filled if editing
+│  └───────────────────────┘  │
+│                             │
+│  Optional Fields            │
+│  Due Date: [Date Picker]    │
+│  Priority: [Low] [Med] [Hi] │
+│                             │
+│  [Save] button              │  ← Dispatches ADD_TODO or EDIT_TODO
+│                             │
+└─────────────────────────────┘
+```
+
+**Interactions:**
+
+- **Cancel:** Navigates back without saving.
+- **Save:** Validates that text is not empty, then dispatches the appropriate action and navigates back.
+- **Date Picker:** Opens a calendar or native date input.
+- **Priority Selector:** Segmented control or radio buttons.
+- If editing, the existing item’s data is loaded from the store using the `id` passed via navigation params.
+
+#### Scene 3: Settings (Optional)
+
+**Purpose:** App preferences, data management.
+
+**Layout:**
+
+```
+┌─────────────────────────────┐
+│  Header                     │
+│  [← Back]     "Settings"    │
+├─────────────────────────────┤
+│  Theme: [Light] [Dark]      │
+│  Sort by: [Date] [Priority] │
+│                             │
+│  Data                       │
+│  [Export Todos]             │
+│  [Clear All Completed]      │  ← Dispatches CLEAR_COMPLETED
+│  [Reset All Data]           │  ← With confirmation dialog
+└─────────────────────────────┘
+```
+
+**Interactions:**
+
+- Theme and sort preferences can be stored in a separate part of the state or in `localStorage`.
+- `Clear All Completed` directly dispatches the action.
+- `Reset All Data` shows a confirmation dialog, then dispatches a reset action that sets `todos` to `[]`.
+
+---
+
+### 4. Summary of the Complete Flow
+
+1. **App Launch:**  
+   - Hydrate state from `localStorage` (or API).  
+   - Render the To‑Do List scene with the loaded items and default filter “all”.
+
+2. **User Adds a Task:**  
+   - Taps FAB → navigates to Add scene.  
+   - Fills in text, optional due date/priority → taps Save.  
+   - `ADD_TODO` dispatched → reducer appends new item → state updated → list re‑renders with new item.  
+   - State saved to `localStorage`.
+
+3. **User Toggles a Task:**  
+   - Taps checkbox → `TOGGLE_TODO` dispatched → item’s `completed` toggled → UI updates (strikethrough).  
+   - Progress bar and counters update accordingly.
+
+4. **User Deletes a Task:**  
+   - Swipes left → `DELETE_TODO` dispatched → item removed → list re‑renders.
+
+5. **User Edits a Task:**  
+   - Taps on task text → navigates to Edit scene with item data.  
+   - Modifies text → Save dispatches `EDIT_TODO` → item updated → list reflects changes.
+
+6. **User Filters:**  
+   - Taps “Active” → `SET_FILTER` dispatched → `filteredTodos` recalculated → only active items shown.
+
+7. **User Clears Completed:**  
+   - From Settings or a button on the main scene → `CLEAR_COMPLETED` dispatched → all completed items removed.
+
+This plan ensures a predictable, maintainable structure where the UI is a pure reflection of the state, and all changes flow through a single, immutable update cycle.

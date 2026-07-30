@@ -1,0 +1,874 @@
+1784659071.4734445
+=== FILE: index.html ===
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D Platformer Controller</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #1a1a2e;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        .game-container {
+            display: flex;
+            gap: 20px;
+        }
+        
+        canvas {
+            border: 3px solid #4a4a6a;
+            border-radius: 8px;
+            background: #0f0f1a;
+        }
+        
+        .controls-panel {
+            width: 280px;
+            background: #16213e;
+            padding: 20px;
+            border-radius: 8px;
+            color: #eaeaea;
+        }
+        
+        .controls-panel h2 {
+            margin-bottom: 15px;
+            color: #00d9ff;
+            font-size: 18px;
+        }
+        
+        .control-group {
+            margin-bottom: 15px;
+        }
+        
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 12px;
+            color: #888;
+        }
+        
+        .control-group input[type="range"] {
+            width: 100%;
+            cursor: pointer;
+        }
+        
+        .control-group span {
+            font-size: 11px;
+            color: #00d9ff;
+        }
+        
+        .state-display {
+            background: #0f0f1a;
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 15px;
+        }
+        
+        .state-display p {
+            margin: 5px 0;
+            font-size: 12px;
+        }
+        
+        .key-info {
+            margin-top: 20px;
+            padding-top: 15px;
+            border-top: 1px solid #333;
+        }
+        
+        .key-info h3 {
+            font-size: 14px;
+            margin-bottom: 10px;
+            color: #00d9ff;
+        }
+        
+        .key-item {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            padding: 3px 0;
+        }
+        
+        .key-key {
+            background: #333;
+            padding: 2px 8px;
+            border-radius: 3px;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div class="controls-panel">
+            <h2>🎮 Tunable Parameters</h2>
+            
+            <div class="control-group">
+                <label>Run Speed</label>
+                <input type="range" id="runSpeed" min="100" max="500" value="260">
+                <span id="runSpeedVal">260</span>
+            </div>
+            
+            <div class="control-group">
+                <label>Acceleration</label>
+                <input type="range" id="acceleration" min="500" max="3000" value="1600">
+                <span id="accelerationVal">1600</span>
+            </div>
+            
+            <div class="control-group">
+                <label>Deceleration</label>
+                <input type="range" id="deceleration" min="1000" max="4000" value="2200">
+                <span id="decelerationVal">2200</span>
+            </div>
+            
+            <div class="control-group">
+                <label>Jump Speed</label>
+                <input type="range" id="jumpSpeed" min="200" max="600" value="430">
+                <span id="jumpSpeedVal">430</span>
+            </div>
+            
+            <div class="control-group">
+                <label>Gravity</label>
+                <input type="range" id="gravity" min="500" max="2000" value="1200">
+                <span id="gravityVal">1200</span>
+            </div>
+            
+            <div class="control-group">
+                <label>Coyote Time</label>
+                <input type="range" id="coyoteTime" min="0.05" max="0.3" step="0.01" value="0.10">
+                <span id="coyoteTimeVal">0.10</span>
+            </div>
+            
+            <div class="control-group">
+                <label>Jump Buffer</label>
+                <input type="range" id="jumpBuffer" min="0.05" max="0.3" step="0.01" value="0.10">
+                <span id="jumpBufferVal">0.10</span>
+            </div>
+            
+            <div class="control-group">
+                <label>Jump Cut Multiplier</label>
+                <input type="range" id="jumpCut" min="0.1" max="0.8" step="0.05" value="0.45">
+                <span id="jumpCutVal">0.45</span>
+            </div>
+            
+            <div class="control-group">
+                <label>Air Control</label>
+                <input type="range" id="airControl" min="0.1" max="1.0" step="0.1" value="0.8">
+                <span id="airControlVal">0.8</span>
+            </div>
+            
+            <div class="state-display">
+                <p><strong>State:</strong> <span id="currentState">IDLE</span></p>
+                <p><strong>Velocity X:</strong> <span id="velocityX">0</span></p>
+                <p><strong>Velocity Y:</strong> <span id="velocityY">0</span></p>
+                <p><strong>Floor:</strong> <span id="onFloor">Yes</span></p>
+                <p><strong>Wall:</strong> <span id="onWall">None</span></p>
+            </div>
+            
+            <div class="key-info">
+                <h3>Controls</h3>
+                <div class="key-item">
+                    <span>Move Left</span>
+                    <span class="key-key">A / ←</span>
+                </div>
+                <div class="key-item">
+                    <span>Move Right</span>
+                    <span class="key-key">D / →</span>
+                </div>
+                <div class="key-item">
+                    <span>Jump</span>
+                    <span class="key-key">Space / W / ↑</span>
+                </div>
+                <div class="key-item">
+                    <span>Reset Position</span>
+                    <span class="key-key">R</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================
+        // GAME CONFIGURATION & CONSTANTS
+        // ============================================
+        const CONFIG = {
+            runSpeed: 260.0,
+            acceleration: 1600.0,
+            deceleration: 2200.0,
+            jumpSpeed: 430.0,
+            gravity: 1200.0,
+            coyoteTime: 0.10,
+            jumpBufferTime: 0.10,
+            jumpCutMultiplier: 0.45,
+            airControlMultiplier: 0.8,
+            wallSlideSpeed: 80.0,
+            wallJumpForce: { x: 350.0, y: 450.0 },
+            wallCheckDistance: 2.0,
+            groundCheckDistance: 2.0,
+            playerWidth: 32,
+            playerHeight: 48,
+            playerColor: '#00d9ff',
+            wallColor: '#ff6b6b'
+        };
+
+        // ============================================
+        // FINITE STATE MACHINE ENUMS
+        // ============================================
+        const PlayerState = {
+            IDLE: 'IDLE',
+            RUN: 'RUN',
+            JUMP: 'JUMP',
+            FALL: 'FALL',
+            WALL_SLIDE: 'WALL_SLIDE',
+            WALL_JUMP: 'WALL_JUMP'
+        };
+
+        const WallDirection = {
+            NONE: 'NONE',
+            LEFT: 'LEFT',
+            RIGHT: 'RIGHT'
+        };
+
+        // ============================================
+        // INPUT HANDLING
+        // ============================================
+        class InputHandler {
+            constructor() {
+                this.keys = {};
+                this.jumpPressed = false;
+                this.jumpReleased = false;
+                
+                window.addEventListener('keydown', (e) => this.onKeyDown(e));
+                window.addEventListener('keyup', (e) => this.onKeyUp(e));
+            }
+            
+            onKeyDown(e) {
+                this.keys[e.code] = true;
+                
+                if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') {
+                    this.jumpPressed = true;
+                }
+                
+                if (e.code === 'KeyR') {
+                    game.resetPlayer();
+                }
+            }
+            
+            onKeyUp(e) {
+                this.keys[e.code] = false;
+                
+                if (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') {
+                    this.jumpReleased = true;
+                }
+            }
+            
+            getAxis() {
+                let axis = 0;
+                if (this.keys['KeyA'] || this.keys['ArrowLeft']) axis -= 1;
+                if (this.keys['KeyD'] || this.keys['ArrowRight']) axis += 1;
+                return axis;
+            }
+            
+            isJumping() {
+                return this.jumpPressed;
+            }
+            
+            resetJumpFlags() {
+                this.jumpPressed = false;
+                this.jumpReleased = false;
+            }
+        }
+
+        // ============================================
+        // COLLISION DETECTION
+        // ============================================
+        class CollisionChecker {
+            constructor(player, platforms) {
+                this.player = player;
+                this.platforms = platforms;
+            }
+            
+            checkGround() {
+                const bottom = this.player.y + this.player.height;
+                const left = this.player.x;
+                const right = this.player.x + this.player.width;
+                
+                for (const platform of this.platforms) {
+                    if (bottom >= platform.y && 
+                        bottom <= platform.y + CONFIG.groundCheckDistance &&
+                        left < platform.x + platform.width &&
+                        right > platform.x) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            
+            checkWall() {
+                const top = this.player.y;
+                const bottom = this.player.y + this.player.height;
+                const centerX = this.player.x + this.player.width / 2;
+                
+                for (const platform of this.platforms) {
+                    // Check right wall
+                    if (centerX + CONFIG.wallCheckDistance >= platform.x &&
+                        centerX + CONFIG.wallCheckDistance <= platform.x + 10 &&
+                        top < platform.y + platform.height &&
+                        bottom > platform.y) {
+                        return WallDirection.RIGHT;
+                    }
+                    
+                    // Check left wall
+                    if (centerX - CONFIG.wallCheckDistance <= platform.x + platform.width &&
+                        centerX - CONFIG.wallCheckDistance >= platform.x + platform.width - 10 &&
+                        top < platform.y + platform.height &&
+                        bottom > platform.y) {
+                        return WallDirection.LEFT;
+                    }
+                }
+                return WallDirection.NONE;
+            }
+            
+            resolveCollision(direction) {
+                if (direction === WallDirection.RIGHT) {
+                    this.player.x = this.player.x + this.player.width - 10;
+                } else if (direction === WallDirection.LEFT) {
+                    this.player.x = this.player.x + 10;
+                }
+            }
+        }
+
+        // ============================================
+        // PLAYER CONTROLLER WITH FSM
+        // ============================================
+        class PlayerController {
+            constructor(canvas, ctx) {
+                this.canvas = canvas;
+                this.ctx = ctx;
+                this.input = new InputHandler();
+                
+                // Player state
+                this.x = 100;
+                this.y = 300;
+                this.velocity = { x: 0, y: 0 };
+                this.state = PlayerState.IDLE;
+                this.wallDirection = WallDirection.NONE;
+                
+                // Forgiveness windows
+                this.coyoteTimer = 0;
+                this.jumpBufferTimer = 0;
+                
+                // Jump release tracking
+                this.jumpReleasedWhileInAir = false;
+                
+                // Platforms for collision
+                this.platforms = [];
+                this.setupTestRoom();
+                
+                // Collision checker
+                this.collisionChecker = new CollisionChecker(this, this.platforms);
+                
+                // Animation frame
+                this.frameCount = 0;
+            }
+            
+            setupTestRoom() {
+                // Main floor
+                this.platforms.push({ x: 0, y: 550, width: 800, height: 50 });
+                
+                // Steps
+                this.platforms.push({ x: 150, y: 450, width: 100, height: 20 });
+                this.platforms.push({ x: 300, y: 380, width: 100, height: 20 });
+                this.platforms.push({ x: 450, y: 320, width: 100, height: 20 });
+                
+                // Wall for wall slide/jump testing
+                this.platforms.push({ x: 650, y: 200, width: 50, height: 350 });
+                
+                // Floating platforms
+                this.platforms.push({ x: 50, y: 250, width: 80, height: 20 });
+                this.platforms.push({ x: 200, y: 180, width: 80, height: 20 });
+                this.platforms.push({ x: 350, y: 120, width: 80, height: 20 });
+                
+                // Ledge for coyote time testing
+                this.platforms.push({ x: 500, y: 280, width: 150, height: 20 });
+            }
+            
+            resetPlayer() {
+                this.x = 100;
+                this.y = 300;
+                this.velocity = { x: 0, y: 0 };
+                this.state = PlayerState.IDLE;
+                this.wallDirection = WallDirection.NONE;
+                this.coyoteTimer = 0;
+                this.jumpBufferTimer = 0;
+                this.jumpReleasedWhileInAir = false;
+            }
+            
+            update(delta) {
+                this.updateInput();
+                this.updateForgivenessWindows(delta);
+                this.updatePhysics(delta);
+                this.updateStateMachine(delta);
+                this.updateVisuals();
+            }
+            
+            updateInput() {
+                const inputAxis = this.input.getAxis();
+                this.input.resetJumpFlags();
+                return inputAxis;
+            }
+            
+            updateForgivenessWindows(delta) {
+                // Coyote time - allows jump after leaving ground
+                if (this.isOnFloor()) {
+                    this.coyoteTimer = CONFIG.coyoteTime;
+                } else {
+                    this.coyoteTimer = Math.max(0, this.coyoteTimer - delta);
+                }
+                
+                // Jump buffer - stores jump input before landing
+                if (this.input.isJumping()) {
+                    this.jumpBufferTimer = CONFIG.jumpBufferTime;
+                } else {
+                    this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - delta);
+                }
+            }
+            
+            updatePhysics(delta) {
+                const inputAxis = this.updateInput();
+                
+                switch (this.state) {
+                    case PlayerState.IDLE:
+                        this.handleIdle(inputAxis, delta);
+                        break;
+                    case PlayerState.RUN:
+                        this.handleRun(inputAxis, delta);
+                        break;
+                    case PlayerState.JUMP:
+                        this.handleJump(delta);
+                        break;
+                    case PlayerState.FALL:
+                        this.handleFall(delta);
+                        break;
+                    case PlayerState.WALL_SLIDE:
+                        this.handleWallSlide(delta);
+                        break;
+                    case PlayerState.WALL_JUMP:
+                        this.handleWallJump(delta);
+                        break;
+                }
+                
+                // Apply gravity in non-wall states
+                if (this.state !== PlayerState.WALL_SLIDE && 
+                    this.state !== PlayerState.WALL_JUMP) {
+                    this.velocity.y += CONFIG.gravity * delta;
+                }
+                
+                // Update position
+                this.x += this.velocity.x * delta;
+                this.y += this.velocity.y * delta;
+                
+                // Screen boundaries
+                this.x = Math.max(0, Math.min(this.x, this.canvas.width - CONFIG.playerWidth));
+                this.y = Math.max(0, Math.min(this.y, this.canvas.height - CONFIG.playerHeight));
+                
+                // Check collisions
+                this.checkCollisions();
+            }
+            
+            handleIdle(inputAxis, delta) {
+                // Decelerate to stop
+                if (Math.abs(this.velocity.x) > 1) {
+                    this.velocity.x = this.moveToward(
+                        this.velocity.x, 0, CONFIG.deceleration * delta
+                    );
+                } else {
+                    this.velocity.x = 0;
+                }
+                
+                // Try to transition to RUN
+                if (Math.abs(inputAxis) > 0.1) {
+                    this.transitionTo(PlayerState.RUN);
+                }
+                
+                // Try to jump
+                if (this.canJump()) {
+                    this.performJump();
+                }
+                
+                // Fall off ledge
+                if (!this.isOnFloor()) {
+                    this.transitionTo(PlayerState.FALL);
+                }
+            }
+            
+            handleRun(inputAxis, delta) {
+                const targetSpeed = CONFIG.runSpeed * inputAxis;
+                const accelRate = Math.abs(inputAxis) > 0.1 ? CONFIG.acceleration : CONFIG.deceleration;
+                
+                this.velocity.x = this.moveToward(
+                    this.velocity.x, targetSpeed, accelRate * delta
+                );
+                
+                // Try to transition back to IDLE
+                if (Math.abs(inputAxis) < 0.1 && Math.abs(this.velocity.x) < 10) {
+                    this.transitionTo(PlayerState.IDLE);
+                }
+                
+                // Try to jump
+                if (this.canJump()) {
+                    this.performJump();
+                }
+                
+                // Fall off ledge
+                if (!this.isOnFloor()) {
+                    this.transitionTo(PlayerState.FALL);
+                }
+            }
+            
+            handleJump(delta) {
+                this.velocity.y = -CONFIG.jumpSpeed;
+                
+                // Immediately transition to FALL for air control
+                this.transitionTo(PlayerState.FALL);
+            }
+            
+            handleFall(delta) {
+                const inputAxis = this.updateInput();
+                
+                // Air control
+                const airControl = CONFIG.airControlMultiplier;
+                const targetSpeed = CONFIG.runSpeed * inputAxis * airControl;
+                
+                this.velocity.x = this.moveToward(
+                    this.velocity.x, targetSpeed, CONFIG.acceleration * delta * airControl
+                );
+                
+                // Check for wall slide
+                const wallDir = this.collisionChecker.checkWall();
+                if (wallDir !== WallDirection.NONE && this.velocity.y > 0) {
+                    this.transitionTo(PlayerState.WALL_SLIDE);
+                    this.wallDirection = wallDir;
+                }
+                
+                // Try to land
+                if (this.isOnFloor()) {
+                    this.velocity.y = 0;
+                    this.transitionTo(PlayerState.IDLE);
+                }
+            }
+            
+            handleWallSlide(delta) {
+                const inputAxis = this.updateInput();
+                
+                // Slide down at controlled speed
+                if (this.velocity.y < CONFIG.wallSlideSpeed) {
+                    this.velocity.y += CONFIG.gravity * delta;
+                }
+                
+                // Can jump from wall
+                if (this.canJump()) {
+                    this.performWallJump();
+                }
+                
+                // Fall off wall
+                if (this.collisionChecker.checkWall() === WallDirection.NONE) {
+                    this.transitionTo(PlayerState.FALL);
+                }
+                
+                // Try to climb up wall
+                if (inputAxis !== 0 && Math.abs(inputAxis) > 0.1) {
+                    this.velocity.x = CONFIG.runSpeed * inputAxis * 0.5;
+                }
+            }
+            
+            handleWallJump(delta) {
+                // Apply wall jump force
+                const jumpForce = CONFIG.wallJumpForce;
+                
+                if (this.wallDirection === WallDirection.RIGHT) {
+                    this.velocity.x = -jumpForce.x;
+                } else {
+                    this.velocity.x = jumpForce.x;
+                }
+                
+                this.velocity.y = -jumpForce.y;
+                
+                // Transition to fall after jump
+                setTimeout(() => {
+                    if (this.state === PlayerState.WALL_JUMP) {
+                        this.transitionTo(PlayerState.FALL);
+                    }
+                }, 100);
+            }
+            
+            updateStateMachine(delta) {
+                // Handle variable jump height
+                if (this.state === PlayerState.FALL && 
+                    this.jumpReleasedWhileInAir && 
+                    this.velocity.y < 0) {
+                    this.velocity.y *= CONFIG.jumpCutMultiplier;
+                }
+                
+                // Reset jump release flag when grounded
+                if (this.isOnFloor()) {
+                    this.jumpReleasedWhileInAir = false;
+                }
+            }
+            
+            updateVisuals() {
+                this.frameCount++;
+            }
+            
+            // ============================================
+            // STATE TRANSITIONS
+            // ============================================
+            transitionTo(newState) {
+                if (this.state === newState) return;
+                
+                console.log(`Transition: ${this.state} → ${newState}`);
+                this.state = newState;
+                
+                // Consume forgiveness timers on jump
+                if (newState === PlayerState.JUMP || newState === PlayerState.WALL_JUMP) {
+                    this.coyoteTimer = 0;
+                    this.jumpBufferTimer = 0;
+                }
+            }
+            
+            canJump() {
+                // Grounded jump
+                if (this.isOnFloor()) {
+                    return true;
+                }
+                
+                // Coyote time jump
+                if (this.coyoteTimer > 0) {
+                    return true;
+                }
+                
+                // Jump buffer jump
+                if (this.jumpBufferTimer > 0) {
+                    return true;
+                }
+                
+                return false;
+            }
+            
+            performJump() {
+                this.transitionTo(PlayerState.JUMP);
+            }
+            
+            performWallJump() {
+                this.transitionTo(PlayerState.WALL_JUMP);
+            }
+            
+            // ============================================
+            // HELPER METHODS
+            // ============================================
+            moveToward(current, target, rate) {
+                if (current < target) {
+                    return Math.min(target, current + rate);
+                } else if (current > target) {
+                    return Math.max(target, current - rate);
+                }
+                return current;
+            }
+            
+            isOnFloor() {
+                return this.collisionChecker.checkGround();
+            }
+            
+            checkCollisions() {
+                const wallDir = this.collisionChecker.checkWall();
+                if (wallDir !== WallDirection.NONE) {
+                    this.collisionChecker.resolveCollision(wallDir);
+                }
+            }
+            
+            // ============================================
+            // RENDERING
+            // ============================================
+            render() {
+                // Clear canvas
+                this.ctx.fillStyle = '#0f0f1a';
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                // Draw platforms
+                this.renderPlatforms();
+                
+                // Draw player
+                this.renderPlayer();
+                
+                // Draw debug info
+                this.renderDebugInfo();
+            }
+            
+            renderPlatforms() {
+                this.ctx.fillStyle = '#3a3a5a';
+                for (const platform of this.platforms) {
+                    this.ctx.fillRect(
+                        platform.x, 
+                        platform.y, 
+                        platform.width, 
+                        platform.height
+                    );
+                    
+                    // Highlight walls
+                    if (platform.width < 30) {
+                        this.ctx.fillStyle = CONFIG.wallColor;
+                        this.ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+                        this.ctx.fillStyle = '#3a3a5a';
+                    }
+                }
+            }
+            
+            renderPlayer() {
+                const bounce = Math.sin(this.frameCount * 0.1) * 2;
+                
+                // Player body
+                this.ctx.fillStyle = CONFIG.playerColor;
+                this.ctx.fillRect(
+                    this.x, 
+                    this.y + bounce, 
+                    CONFIG.playerWidth, 
+                    CONFIG.playerHeight
+                );
+                
+                // Eyes based on direction
+                const eyeOffset = this.velocity.x > 0 ? 4 : this.velocity.x < 0 ? -4 : 0;
+                this.ctx.fillStyle = '#fff';
+                this.ctx.fillRect(this.x + 8 + eyeOffset, this.y + 10 + bounce, 6, 6);
+                this.ctx.fillRect(this.x + 18 + eyeOffset, this.y + 10 + bounce, 6, 6);
+                
+                // Direction indicator
+                this.ctx.strokeStyle = '#fff';
+                this.ctx.lineWidth = 2;
+                this.ctx.beginPath();
+                this.ctx.moveTo(this.x + 16, this.y + 30 + bounce);
+                this.ctx.lineTo(this.x + 16 + this.velocity.x * 0.1, this.y + 35 + bounce);
+                this.ctx.stroke();
+            }
+            
+            renderDebugInfo() {
+                this.ctx.font = '10px monospace';
+                this.ctx.fillStyle = '#888';
+                
+                const lines = [
+                    `Pos: ${Math.round(this.x)}, ${Math.round(this.y)}`,
+                    `Vel: ${Math.round(this.velocity.x)}, ${Math.round(this.velocity.y)}`,
+                    `State: ${this.state}`,
+                    `Coyote: ${this.coyoteTimer.toFixed(2)}s`,
+                    `Buffer: ${this.jumpBufferTimer.toFixed(2)}s`
+                ];
+                
+                let y = 20;
+                for (const line of lines) {
+                    this.ctx.fillText(line, 10, y);
+                    y += 15;
+                }
+            }
+        }
+
+        // ============================================
+        // MAIN GAME CLASS
+        // ============================================
+        class Game {
+            constructor() {
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.lastTime = 0;
+                this.delta = 0;
+                
+                this.player = null;
+                this.setupUI();
+                this.init();
+            }
+            
+            init() {
+                this.player = new PlayerController(this.canvas, this.ctx);
+                this.gameLoop = this.gameLoop.bind(this);
+                requestAnimationFrame(this.gameLoop);
+            }
+            
+            resetPlayer() {
+                this.player.resetPlayer();
+            }
+            
+            setupUI() {
+                // Parameter sliders
+                const params = ['runSpeed', 'acceleration', 'deceleration', 'jumpSpeed', 
+                               'gravity', 'coyoteTime', 'jumpBuffer', 'jumpCut', 'airControl'];
+                
+                for (const param of params) {
+                    const slider = document.getElementById(param);
+                    const display = document.getElementById(param + 'Val');
+                    
+                    slider.addEventListener('input', () => {
+                        const value = parseFloat(slider.value);
+                        display.textContent = value;
+                        
+                        // Update config
+                        if (param === 'runSpeed') CONFIG.runSpeed = value;
+                        if (param === 'acceleration') CONFIG.acceleration = value;
+                        if (param === 'deceleration') CONFIG.deceleration = value;
+                        if (param === 'jumpSpeed') CONFIG.jumpSpeed = value;
+                        if (param === 'gravity') CONFIG.gravity = value;
+                        if (param === 'coyoteTime') CONFIG.coyoteTime = value;
+                        if (param === 'jumpBuffer') CONFIG.jumpBufferTime = value;
+                        if (param === 'jumpCut') CONFIG.jumpCutMultiplier = value;
+                        if (param === 'airControl') CONFIG.airControlMultiplier = value;
+                    });
+                }
+            }
+            
+            updateUI() {
+                if (!this.player) return;
+                
+                document.getElementById('currentState').textContent = this.player.state;
+                document.getElementById('velocityX').textContent = Math.round(this.player.velocity.x);
+                document.getElementById('velocityY').textContent = Math.round(this.player.velocity.y);
+                document.getElementById('onFloor').textContent = this.player.isOnFloor() ? 'Yes' : 'No';
+                document.getElementById('onWall').textContent = this.player.wallDirection;
+            }
+            
+            gameLoop(timestamp) {
+                // Calculate delta time
+                this.delta = (timestamp - this.lastTime) / 1000;
+                this.lastTime = timestamp;
+                
+                // Cap delta to prevent huge jumps
+                this.delta = Math.min(this.delta, 0.05);
+                
+                // Update
+                this.player.update(this.delta);
+                this.updateUI();
+                
+                // Render
+                this.player.render();
+                
+                requestAnimationFrame(this.gameLoop);
+            }
+        }
+
+        // ============================================
+        // START GAME
+        // ============================================
+        window.onload = () => {
+            const game = new Game();
+        };
+    </script>
+</body>
+</html>
+```

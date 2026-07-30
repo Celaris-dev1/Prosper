@@ -1,0 +1,1088 @@
+1784658029.510185
+=== FILE: index.html ===
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D Platformer Character Controller</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="debug-info"></div>
+    </div>
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>
+```
+
+=== FILE: style.css ===
+```css
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background-color: #1a1a2e;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+#game-container {
+    position: relative;
+    width: 800px;
+    height: 600px;
+    background-color: #16213e;
+    border: 4px solid #0f3460;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+#gameCanvas {
+    display: block;
+}
+
+#debug-info {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    color: #00ff88;
+    font-size: 12px;
+    background-color: rgba(0, 0, 0, 0.7);
+    padding: 10px;
+    border-radius: 4px;
+    pointer-events: none;
+}
+```
+
+=== FILE: js/main.js ===
+```javascript
+import { InputHandler } from './InputHandler.js';
+import { PlayerController } from './PlayerController.js';
+import { GameStateMachine } from './StateMachine.js';
+import { TestRoom } from './TestRoom.js';
+
+// Game configuration constants
+const CONFIG = {
+    // Movement parameters
+    RUN_SPEED: 260,
+    ACCELERATION: 1600,
+    DECELERATION: 2200,
+    AIR_ACCELERATION_MULTIPLIER: 0.5,
+    
+    // Gravity and jump parameters
+    GRAVITY: 1200,
+    JUMP_SPEED: 430,
+    JUMP_CUT_MULTIPLIER: 0.45,
+    WALL_JUMP_HORIZONTAL: 300,
+    WALL_JUMP_VERTICAL: 400,
+    
+    // Forgiveness mechanics
+    COYOTE_TIME: 0.10,
+    JUMP_BUFFER_TIME: 0.10,
+    
+    // Wall sliding
+    WALL_SLIDE_GRAVITY_MULTIPLIER: 0.5,
+    WALL_SLIDE_TERMINAL_VELOCITY: 100,
+    
+    // Wall jump lockout
+    WALL_JUMP_LOCKOUT: 0.15,
+};
+
+class Game {
+    constructor() {
+        this.canvas = document.getElementById('gameCanvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.debugInfo = document.getElementById('debug-info');
+        
+        this.canvas.width = 800;
+        this.canvas.height = 600;
+        
+        this.inputHandler = new InputHandler();
+        this.stateMachine = new GameStateMachine();
+        this.player = null;
+        this.testRoom = null;
+        
+        this.lastTime = 0;
+        this.isRunning = false;
+        
+        this.init();
+    }
+    
+    init() {
+        this.setupInput();
+        this.createTestRoom();
+        this.createPlayer();
+        this.startGameLoop();
+    }
+    
+    setupInput() {
+        this.inputHandler.addEventListener('move_left', () => {
+            this.player.handleMoveLeft();
+        });
+        
+        this.inputHandler.addEventListener('move_right', () => {
+            this.player.handleMoveRight();
+        });
+        
+        this.inputHandler.addEventListener('jump', () => {
+            this.player.handleJump();
+        });
+        
+        this.inputHandler.addEventListener('jump_release', () => {
+            this.player.handleJumpRelease();
+        });
+    }
+    
+    createTestRoom() {
+        this.testRoom = new TestRoom(this.canvas.width, this.canvas.height);
+    }
+    
+    createPlayer() {
+        const startX = 100;
+        const startY = 300;
+        
+        this.player = new PlayerController(
+            startX,
+            startY,
+            32,
+            48,
+            CONFIG
+        );
+        
+        this.player.setTestRoom(this.testRoom);
+    }
+    
+    startGameLoop() {
+        this.isRunning = true;
+        this.lastTime = performance.now();
+        this.gameLoop();
+    }
+    
+    gameLoop(currentTime = 0) {
+        if (!this.isRunning) return;
+        
+        const deltaTime = Math.min((currentTime - this.lastTime) / 1000, 0.033);
+        this.lastTime = currentTime;
+        
+        this.update(deltaTime);
+        this.render();
+        
+        requestAnimationFrame((t) => this.gameLoop(t));
+    }
+    
+    update(deltaTime) {
+        this.inputHandler.update(deltaTime);
+        this.player.update(deltaTime);
+        this.updateDebugInfo();
+    }
+    
+    render() {
+        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        
+        this.testRoom.render(this.ctx);
+        this.player.render(this.ctx);
+    }
+    
+    updateDebugInfo() {
+        const info = [
+            `State: ${this.player.currentState}`,
+            `Velocity: (${this.player.velocity.x.toFixed(0)}, ${this.player.velocity.y.toFixed(0)})`,
+            `On Floor: ${this.player.isOnFloor ? 'Yes' : 'No'}`,
+            `On Wall: ${this.player.isOnWall ? 'Yes' : 'No'}`,
+            `Coyote Time: ${(this.player.coyoteTimer).toFixed(2)}s`,
+            `Jump Buffer: ${(this.player.jumpBufferTimer).toFixed(2)}s`,
+            `Wall Slide: ${this.player.isWallSliding ? 'Yes' : 'No'}`
+        ];
+        
+        this.debugInfo.innerHTML = info.join('<br>');
+    }
+}
+
+// Initialize game when DOM is ready
+document.addEventListener('DOMContentLoaded', () => {
+    window.game = new Game();
+});
+
+export { Game, CONFIG };
+```
+
+=== FILE: js/InputHandler.js ===
+```javascript
+/**
+ * InputHandler class manages keyboard input for the game
+ * Uses named actions for consistent input mapping
+ */
+export class InputHandler {
+    constructor() {
+        this.keys = new Set();
+        this.actions = {
+            move_left: false,
+            move_right: false,
+            jump: false,
+            jump_released: false
+        };
+        
+        this.jumpPressedTime = 0;
+        this.jumpHeldDuration = 0;
+        
+        this.listeners = new Map();
+        
+        this.bindEvents();
+    }
+    
+    bindEvents() {
+        document.addEventListener('keydown', (e) => this.onKeyDown(e));
+        document.addEventListener('keyup', (e) => this.onKeyUp(e));
+    }
+    
+    onKeyDown(event) {
+        const key = event.code;
+        
+        if (key === 'KeyA' || key === 'ArrowLeft') {
+            this.keys.add(key);
+            this.actions.move_left = true;
+            this.emit('move_left');
+        }
+        
+        if (key === 'KeyD' || key === 'ArrowRight') {
+            this.keys.add(key);
+            this.actions.move_right = true;
+            this.emit('move_right');
+        }
+        
+        if (key === 'Space' || key === 'KeyW' || key === 'ArrowUp') {
+            if (!this.keys.has(key)) {
+                this.keys.add(key);
+                this.actions.jump = true;
+                this.jumpPressedTime = performance.now();
+                this.emit('jump');
+            }
+        }
+    }
+    
+    onKeyUp(event) {
+        const key = event.code;
+        
+        if (key === 'KeyA' || key === 'ArrowLeft') {
+            this.keys.delete(key);
+            this.actions.move_left = false;
+        }
+        
+        if (key === 'KeyD' || key === 'ArrowRight') {
+            this.keys.delete(key);
+            this.actions.move_right = false;
+        }
+        
+        if (key === 'Space' || key === 'KeyW' || key === 'ArrowUp') {
+            if (this.keys.has(key)) {
+                this.keys.delete(key);
+                this.actions.jump = false;
+                
+                const heldDuration = (performance.now() - this.jumpPressedTime) / 1000;
+                this.jumpHeldDuration = heldDuration;
+                
+                this.emit('jump_release');
+            }
+        }
+    }
+    
+    update(deltaTime) {
+        this.jumpHeldDuration -= deltaTime;
+        if (this.jumpHeldDuration < 0) {
+            this.jumpHeldDuration = 0;
+        }
+    }
+    
+    isMovingLeft() {
+        return this.actions.move_left;
+    }
+    
+    isMovingRight() {
+        return this.actions.move_right;
+    }
+    
+    isJumping() {
+        return this.actions.jump;
+    }
+    
+    getJumpHeldDuration() {
+        return this.jumpHeldDuration;
+    }
+    
+    addEventListener(action, callback) {
+        if (!this.listeners.has(action)) {
+            this.listeners.set(action, []);
+        }
+        this.listeners.get(action).push(callback);
+    }
+    
+    emit(action) {
+        if (this.listeners.has(action)) {
+            this.listeners.get(action).forEach(callback => callback());
+        }
+    }
+}
+```
+
+=== FILE: js/PlayerController.js ===
+```javascript
+/**
+ * PlayerController handles all player physics and state management
+ * Implements smooth movement, forgiveness mechanics, and wall interactions
+ */
+export class PlayerController {
+    constructor(x, y, width, height, config) {
+        this.position = { x, y };
+        this.velocity = { x: 0, y: 0 };
+        this.size = { width, height };
+        this.config = config;
+        
+        // State properties
+        this.isOnFloor = false;
+        this.isOnWall = false;
+        this.isWallSliding = false;
+        this.wallDirection = 0; // -1 for left wall, 1 for right wall
+        
+        // Forgiveness mechanics timers
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        this.wallJumpLockoutTimer = 0;
+        
+        // Jump state
+        this.isJumping = false;
+        this.jumpInputConsumed = false;
+        
+        // Current state
+        this.currentState = 'idle';
+        
+        // Camera offset
+        this.cameraOffset = 0;
+    }
+    
+    setTestRoom(testRoom) {
+        this.testRoom = testRoom;
+    }
+    
+    handleMoveLeft() {
+        if (this.currentState === 'wall_sliding') {
+            this.wallDirection = -1;
+        }
+    }
+    
+    handleMoveRight() {
+        if (this.currentState === 'wall_sliding') {
+            this.wallDirection = 1;
+        }
+    }
+    
+    handleJump() {
+        this.jumpBufferTimer = this.config.JUMP_BUFFER_TIME;
+    }
+    
+    handleJumpRelease() {
+        if (this.isJumping && this.velocity.y < 0) {
+            this.velocity.y *= this.config.JUMP_CUT_MULTIPLIER;
+        }
+    }
+    
+    update(deltaTime) {
+        this.updateTimers(deltaTime);
+        this.detectCollisions();
+        this.applyPhysics(deltaTime);
+        this.updateState();
+    }
+    
+    updateTimers(deltaTime) {
+        // Update coyote timer
+        if (this.isOnFloor) {
+            this.coyoteTimer = this.config.COYOTE_TIME;
+        } else {
+            this.coyoteTimer = Math.max(0, this.coyoteTimer - deltaTime);
+        }
+        
+        // Update jump buffer timer
+        if (this.jumpBufferTimer > 0) {
+            this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - deltaTime);
+        }
+        
+        // Update wall jump lockout
+        if (this.wallJumpLockoutTimer > 0) {
+            this.wallJumpLockoutTimer = Math.max(0, this.wallJumpLockoutTimer - deltaTime);
+        }
+    }
+    
+    detectCollisions() {
+        this.checkFloorCollision();
+        this.checkWallCollision();
+    }
+    
+    checkFloorCollision() {
+        const bottomY = this.position.y + this.size.height;
+        let onFloor = false;
+        
+        for (const platform of this.testRoom.platforms) {
+            if (
+                this.position.x + this.size.width > platform.x &&
+                this.position.x < platform.x + platform.width &&
+                Math.abs(bottomY - platform.y) < 5 &&
+                this.velocity.y >= 0
+            ) {
+                onFloor = true;
+                this.position.y = platform.y - this.size.height;
+                this.velocity.y = 0;
+                break;
+            }
+        }
+        
+        this.isOnFloor = onFloor;
+    }
+    
+    checkWallCollision() {
+        this.isOnWall = false;
+        this.wallDirection = 0;
+        
+        const leftX = this.position.x;
+        const rightX = this.position.x + this.size.width;
+        const topY = this.position.y;
+        const bottomY = this.position.y + this.size.height;
+        
+        for (const wall of this.testRoom.walls) {
+            // Check left wall
+            if (
+                rightX >= wall.x &&
+                rightX <= wall.x + wall.width &&
+                bottomY > wall.y &&
+                topY < wall.y + wall.height
+            ) {
+                if (this.velocity.x > 0) {
+                    this.isOnWall = true;
+                    this.wallDirection = 1;
+                    this.position.x = wall.x - this.size.width;
+                }
+            }
+            
+            // Check right wall
+            if (
+                leftX <= wall.x + wall.width &&
+                leftX >= wall.x &&
+                bottomY > wall.y &&
+                topY < wall.y + wall.height
+            ) {
+                if (this.velocity.x < 0) {
+                    this.isOnWall = true;
+                    this.wallDirection = -1;
+                    this.position.x = wall.x + wall.width;
+                }
+            }
+        }
+    }
+    
+    applyPhysics(deltaTime) {
+        const horizontalSpeed = this.calculateHorizontalSpeed();
+        this.velocity.x += horizontalSpeed * deltaTime;
+        this.velocity.x = this.clampVelocity(this.velocity.x, -this.config.RUN_SPEED, this.config.RUN_SPEED);
+        
+        // Apply gravity
+        let gravity = this.config.GRAVITY;
+        
+        if (this.isWallSliding) {
+            gravity *= this.config.WALL_SLIDE_GRAVITY_MULTIPLIER;
+            this.velocity.y = Math.min(this.velocity.y, this.config.WALL_SLIDE_TERMINAL_VELOCITY);
+        }
+        
+        this.velocity.y += gravity * deltaTime;
+        
+        // Apply velocity
+        this.position.x += this.velocity.x * deltaTime;
+        this.position.y += this.velocity.y * deltaTime;
+        
+        // Handle jump consumption
+        if (this.jumpInputConsumed) {
+            this.jumpInputConsumed = false;
+        }
+        
+        // Try to consume buffered jump
+        if (this.jumpBufferTimer > 0 && (this.isOnFloor || this.coyoteTimer > 0)) {
+            this.performJump();
+        }
+    }
+    
+    calculateHorizontalSpeed() {
+        let acceleration = this.config.ACCELERATION;
+        let deceleration = this.config.DECELERATION;
+        
+        if (!this.isOnFloor) {
+            acceleration *= this.config.AIR_ACCELERATION_MULTIPLIER;
+            deceleration *= this.config.AIR_ACCELERATION_MULTIPLIER;
+        }
+        
+        if (this.isWallSliding) {
+            acceleration *= 0.3;
+            deceleration *= 0.3;
+        }
+        
+        if (this.velocity.x < 0) {
+            return -deceleration;
+        } else if (this.velocity.x > 0) {
+            return -acceleration;
+        }
+        
+        return 0;
+    }
+    
+    clampVelocity(value, min, max) {
+        return Math.max(min, Math.min(max, value));
+    }
+    
+    performJump() {
+        if (this.isOnFloor) {
+            this.velocity.y = -this.config.JUMP_SPEED;
+            this.jumpInputConsumed = true;
+            this.jumpBufferTimer = 0;
+            this.isJumping = true;
+        } else if (this.coyoteTimer > 0) {
+            this.velocity.y = -this.config.JUMP_SPEED;
+            this.jumpInputConsumed = true;
+            this.coyoteTimer = 0;
+            this.isJumping = true;
+        } else if (this.isOnWall && this.wallJumpLockoutTimer <= 0) {
+            this.performWallJump();
+        }
+    }
+    
+    performWallJump() {
+        const jumpDirection = this.wallDirection;
+        this.velocity.x = jumpDirection * this.config.WALL_JUMP_HORIZONTAL;
+        this.velocity.y = -this.config.WALL_JUMP_VERTICAL;
+        this.wallJumpLockoutTimer = this.config.WALL_JUMP_LOCKOUT;
+        this.jumpInputConsumed = true;
+        this.isJumping = true;
+        this.currentState = 'wall_jumping';
+    }
+    
+    updateState() {
+        if (this.isWallSliding) {
+            this.currentState = 'wall_sliding';
+        } else if (this.isJumping) {
+            if (this.velocity.y < 0) {
+                this.currentState = 'jumping';
+            } else {
+                this.currentState = 'falling';
+            }
+        } else if (Math.abs(this.velocity.x) > 1) {
+            this.currentState = 'running';
+        } else {
+            this.currentState = 'idle';
+        }
+    }
+    
+    render(ctx) {
+        ctx.fillStyle = '#00ff88';
+        ctx.fillRect(
+            this.position.x,
+            this.position.y,
+            this.size.width,
+            this.size.height
+        );
+        
+        // Draw eyes based on direction
+        const eyeSize = 6;
+        const eyeOffset = 8;
+        
+        if (this.wallDirection === 1) {
+            // Facing right
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(this.position.x + this.size.width - eyeOffset - eyeSize, this.position.y + 10, eyeSize, eyeSize);
+        } else if (this.wallDirection === -1) {
+            // Facing left
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(this.position.x + eyeOffset, this.position.y + 10, eyeSize, eyeSize);
+        } else if (this.velocity.x > 0) {
+            // Moving right
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(this.position.x + this.size.width - eyeOffset - eyeSize, this.position.y + 10, eyeSize, eyeSize);
+        } else if (this.velocity.x < 0) {
+            // Moving left
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(this.position.x + eyeOffset, this.position.y + 10, eyeSize, eyeSize);
+        } else {
+            // Idle - look forward
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(this.position.x + this.size.width / 2 - eyeOffset, this.position.y + 10, eyeSize, eyeSize);
+        }
+        
+        // Draw wall slide indicator
+        if (this.isWallSliding) {
+            ctx.strokeStyle = '#ff6b6b';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(
+                this.position.x - 5,
+                this.position.y - 5,
+                this.size.width + 10,
+                this.size.height + 10
+            );
+        }
+    }
+}
+```
+
+=== FILE: js/StateMachine.js ===
+```javascript
+/**
+ * GameStateMachine provides a modular state management system
+ * for the player controller with clear state transitions
+ */
+export class GameStateMachine {
+    constructor() {
+        this.states = new Map();
+        this.currentState = null;
+        this.previousState = null;
+        
+        this.initializeStates();
+    }
+    
+    initializeStates() {
+        // Define available states
+        const stateDefinitions = {
+            idle: {
+                enter: () => {},
+                exit: () => {},
+                update: (player, deltaTime) => this.updateIdle(player, deltaTime),
+                canTransitionTo: ['running', 'jumping', 'falling']
+            },
+            running: {
+                enter: () => {},
+                exit: () => {},
+                update: (player, deltaTime) => this.updateRunning(player, deltaTime),
+                canTransitionTo: ['idle', 'jumping', 'falling', 'wall_sliding']
+            },
+            jumping: {
+                enter: () => {},
+                exit: () => {},
+                update: (player, deltaTime) => this.updateJumping(player, deltaTime),
+                canTransitionTo: ['falling', 'wall_sliding']
+            },
+            falling: {
+                enter: () => {},
+                exit: () => {},
+                update: (player, deltaTime) => this.updateFalling(player, deltaTime),
+                canTransitionTo: ['idle', 'running', 'wall_sliding']
+            },
+            wall_sliding: {
+                enter: () => {},
+                exit: () => {},
+                update: (player, deltaTime) => this.updateWallSliding(player, deltaTime),
+                canTransitionTo: ['falling', 'wall_jumping', 'running']
+            },
+            wall_jumping: {
+                enter: () => {},
+                exit: () => {},
+                update: (player, deltaTime) => this.updateWallJumping(player, deltaTime),
+                canTransitionTo: ['falling', 'jumping']
+            }
+        };
+        
+        for (const [name, definition] of Object.entries(stateDefinitions)) {
+            this.states.set(name, definition);
+        }
+    }
+    
+    setState(newState) {
+        if (this.currentState === newState) return;
+        
+        if (this.currentState) {
+            const currentStateDef = this.states.get(this.currentState);
+            if (currentStateDef.exit) {
+                currentStateDef.exit();
+            }
+        }
+        
+        this.previousState = this.currentState;
+        this.currentState = newState;
+        
+        const newStateDef = this.states.get(newState);
+        if (newStateDef.enter) {
+            newStateDef.enter();
+        }
+    }
+    
+    canTransitionTo(targetState) {
+        if (!this.currentState) return false;
+        
+        const currentStateDef = this.states.get(this.currentState);
+        return currentStateDef.canTransitionTo.includes(targetState);
+    }
+    
+    update(player, deltaTime) {
+        if (!this.currentState) return;
+        
+        const stateDef = this.states.get(this.currentState);
+        if (stateDef.update) {
+            stateDef.update(player, deltaTime);
+        }
+    }
+    
+    updateIdle(player, deltaTime) {
+        if (player.isWallSliding) {
+            this.setState('wall_sliding');
+        } else if (Math.abs(player.velocity.x) > 1) {
+            this.setState('running');
+        }
+    }
+    
+    updateRunning(player, deltaTime) {
+        if (player.isWallSliding) {
+            this.setState('wall_sliding');
+        } else if (player.isJumping) {
+            this.setState('jumping');
+        } else if (Math.abs(player.velocity.x) <= 1) {
+            this.setState('idle');
+        }
+    }
+    
+    updateJumping(player, deltaTime) {
+        if (player.isWallSliding) {
+            this.setState('wall_sliding');
+        } else if (player.velocity.y >= 0) {
+            this.setState('falling');
+        }
+    }
+    
+    updateFalling(player, deltaTime) {
+        if (player.isWallSliding) {
+            this.setState('wall_sliding');
+        } else if (player.isOnFloor) {
+            if (Math.abs(player.velocity.x) > 1) {
+                this.setState('running');
+            } else {
+                this.setState('idle');
+            }
+        }
+    }
+    
+    updateWallSliding(player, deltaTime) {
+        if (!player.isOnWall) {
+            this.setState('falling');
+        } else if (player.wallJumpLockoutTimer <= 0 && player.jumpBufferTimer > 0) {
+            this.setState('wall_jumping');
+        }
+    }
+    
+    updateWallJumping(player, deltaTime) {
+        if (player.velocity.y >= 0) {
+            this.setState('falling');
+        }
+    }
+    
+    getCurrentState() {
+        return this.currentState;
+    }
+    
+    getPreviousState() {
+        return this.previousState;
+    }
+}
+```
+
+=== FILE: js/TestRoom.js ===
+```javascript
+/**
+ * TestRoom creates a comprehensive test environment for the player controller
+ * Includes various platforms, walls, and obstacles to test all mechanics
+ */
+export class TestRoom {
+    constructor(width, height) {
+        this.width = width;
+        this.height = height;
+        this.platforms = [];
+        this.walls = [];
+        
+        this.createTestEnvironment();
+    }
+    
+    createTestEnvironment() {
+        // Main floor
+        this.platforms.push({
+            x: 0,
+            y: 500,
+            width: 800,
+            height: 100,
+            color: '#4a90a4'
+        });
+        
+        // Gap in floor (requires jump)
+        this.platforms.push({
+            x: 0,
+            y: 500,
+            width: 200,
+            height: 100,
+            color: '#4a90a4'
+        });
+        
+        this.platforms.push({
+            x: 300,
+            y: 500,
+            width: 500,
+            height: 100,
+            color: '#4a90a4'
+        });
+        
+        // Low ceiling (requires crouch/jump under)
+        this.platforms.push({
+            x: 100,
+            y: 350,
+            width: 200,
+            height: 50,
+            color: '#6c5ce7'
+        });
+        
+        // Short ledge (requires precise jump)
+        this.platforms.push({
+            x: 400,
+            y: 400,
+            width: 100,
+            height: 20,
+            color: '#fd79a8'
+        });
+        
+        // Landing platform (for wall jump testing)
+        this.platforms.push({
+            x: 600,
+            y: 300,
+            width: 150,
+            height: 20,
+            color: '#ffeaa7'
+        });
+        
+        // High platform (requires multiple jumps/wall jumps)
+        this.platforms.push({
+            x: 50,
+            y: 200,
+            width: 120,
+            height: 20,
+            color: '#00cec9'
+        });
+        
+        // Vertical walls for wall jumping
+        this.walls.push({
+            x: 250,
+            y: 200,
+            width: 30,
+            height: 300,
+            color: '#e17055'
+        });
+        
+        this.walls.push({
+            x: 550,
+            y: 150,
+            width: 30,
+            height: 350,
+            color: '#e17055'
+        });
+        
+        // Additional wall for complex wall jumping
+        this.walls.push({
+            x: 700,
+            y: 250,
+            width: 30,
+            height: 250,
+            color: '#e17055'
+        });
+        
+        // Corner wall (testing corner cases)
+        this.walls.push({
+            x: 350,
+            y: 300,
+            width: 50,
+            height: 200,
+            color: '#e17055'
+        });
+        
+        // Small floating platforms (for precision jumping)
+        this.platforms.push({
+            x: 200,
+            y: 300,
+            width: 60,
+            height: 15,
+            color: '#fab1a0'
+        });
+        
+        this.platforms.push({
+            x: 320,
+            y: 250,
+            width: 60,
+            height: 15,
+            color: '#fab1a0'
+        });
+        
+        this.platforms.push({
+            x: 440,
+            y: 200,
+            width: 60,
+            height: 15,
+            color: '#fab1a0'
+        });
+    }
+    
+    render(ctx) {
+        // Render platforms
+        for (const platform of this.platforms) {
+            ctx.fillStyle = platform.color;
+            ctx.fillRect(platform.x, platform.y, platform.width, platform.height);
+            
+            // Add border
+            ctx.strokeStyle = '#2d3436';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(platform.x, platform.y, platform.width, platform.height);
+        }
+        
+        // Render walls
+        for (const wall of this.walls) {
+            ctx.fillStyle = wall.color;
+            ctx.fillRect(wall.x, wall.y, wall.width, wall.height);
+            
+            // Add border
+            ctx.strokeStyle = '#2d3436';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(wall.x, wall.y, wall.width, wall.height);
+        }
+        
+        // Draw grid lines for reference
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+        ctx.lineWidth = 1;
+        
+        for (let x = 0; x <= this.width; x += 50) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, this.height);
+            ctx.stroke();
+        }
+        
+        for (let y = 0; y <= this.height; y += 50) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(this.width, y);
+            ctx.stroke();
+        }
+    }
+}
+```
+
+=== FILE: tests/test_player_controller.js ===
+```javascript
+/**
+ * Unit tests for PlayerController functionality
+ * Run with: npx jest tests/
+ */
+
+import { PlayerController } from '../js/PlayerController.js';
+import { InputHandler } from '../js/InputHandler.js';
+
+describe('PlayerController', () => {
+    const mockConfig = {
+        RUN_SPEED: 260,
+        ACCELERATION: 1600,
+        DECELERATION: 2200,
+        AIR_ACCELERATION_MULTIPLIER: 0.5,
+        GRAVITY: 1200,
+        JUMP_SPEED: 430,
+        JUMP_CUT_MULTIPLIER: 0.45,
+        WALL_JUMP_HORIZONTAL: 300,
+        WALL_JUMP_VERTICAL: 400,
+        COYOTE_TIME: 0.10,
+        JUMP_BUFFER_TIME: 0.10,
+        WALL_SLIDE_GRAVITY_MULTIPLIER: 0.5,
+        WALL_SLIDE_TERMINAL_VELOCITY: 100,
+        WALL_JUMP_LOCKOUT: 0.15
+    };
+    
+    describe('initialization', () => {
+        test('should create player with correct initial position', () => {
+            const player = new PlayerController(100, 200, 32, 48, mockConfig);
+            
+            expect(player.position.x).toBe(100);
+            expect(player.position.y).toBe(200);
+            expect(player.size.width).toBe(32);
+            expect(player.size.height).toBe(48);
+        });
+        
+        test('should initialize with zero velocity', () => {
+            const player = new PlayerController(100, 200, 32, 48, mockConfig);
+            
+            expect(player.velocity.x).toBe(0);
+            expect(player.velocity.y).toBe(0);
+        });
+        
+        test('should initialize timers to zero', () => {
+            const player = new PlayerController(100, 200, 32, 48, mockConfig);
+            
+            expect(player.coyoteTimer).toBe(0);
+            expect(player.jumpBufferTimer).toBe(0);
+            expect(player.wallJumpLockoutTimer).toBe(0);
+        });
+    });
+    
+    describe('movement', () => {
+        test('should accelerate horizontally when moving', () => {
+            const player = new PlayerController(100, 200, 32, 48, mockConfig);
+            player.isOnFloor = true;
+            
+            const deltaTime = 0.016;
+            player.velocity.x = 0;
+            
+            // Simulate applying acceleration
+            player.velocity.x += mockConfig.ACCELERATION * deltaTime;
+            
+            expect(player.velocity.x).toBeGreaterThan(0);
+        });
+        
+        test('should decelerate when not moving', () => {
+            const player = new PlayerController(100, 200, 32, 48, mockConfig);
+            player.isOnFloor = true;
+            player.velocity.x = 100;
+            
+            const deltaTime = 0.016;
+            player.velocity.x -= mockConfig.DECELERATION * deltaTime;
+            
+            expect(player.velocity.x).toBeLessThan(100);
+        });
+        
+        test('should clamp velocity to run speed', () => {
+            const player = new PlayerController(100, 200, 32, 48, mockConfig);
+            
+            const clamped = player.clampVelocity(500, -mockConfig.RUN_SPEED, mockConfig.RUN_SPEED);
+            
+            expect(clamped).toBe(mockConfig.RUN_SPEED);
+        });
+    });
+    
+    describe('gravity', () => {
+        test('should apply gravity when in air', () => {
+            const player = new PlayerController(100, 200, 32, 48, mockConfig);
+            player.isOnFloor = false;
+            
+            const deltaTime = 0.016;
+            const initialY = player.velocity.y;
+            
+            player.velocity.y += mockConfig.GRAVITY * deltaTime;
+            
+            expect(player.velocity.y).toBeGreaterThan(initialY);
+        });
+        
+        test('should reduce gravity when wall sliding', () => {
+            const player = new PlayerController(100, 200, 32, 48, mockConfig);
+            player.isWallSliding = true;
+            
+            const deltaTime = 0.016;
+            const effectiveGravity = mockConfig.GRAVITY * mockConfig.WALL_SLIDE_GRAVITY_MULTIPLIER;
+            
+            player.velocity.y += effectiveGravity *

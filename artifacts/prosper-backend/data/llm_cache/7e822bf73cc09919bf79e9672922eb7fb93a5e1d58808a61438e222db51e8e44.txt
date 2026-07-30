@@ -1,0 +1,68 @@
+1784657309.940273
+## 🎯 GOAL
+Design and implement a complete Flappy Bird clone using Phaser 3, featuring realistic bird physics (gravity + flap), procedurally generated scrolling pipes, collision detection with pipes/ground/ceiling, score tracking, and a polished game loop with menu and game over states.
+
+## 📋 PHASES
+### Phase 1: Project Scaffold & Asset Pipeline
+**Steps:**
+- [ ] Step 1.1 — Initialize a Phaser 3 project using a simple HTML/JS structure (e.g., Webpack or plain script tags). Configure game canvas (e.g., 400x600) and physics (Arcade).
+- [ ] Step 1.2 — Create scene files: `BootScene.js`, `PreloadScene.js`, `MenuScene.js`, `GameScene.js`, `GameOverScene.js`.
+- [ ] Step 1.3 — Source or create placeholder assets: bird sprite (simple colored rectangle), pipe sprite (green rectangle), background (gradient sky), and sound effects (flap, score, hit, die). Use free resources (e.g., Kenney assets) or generate programmatically as fallback.
+- [ ] Step 1.4 — Implement `BootScene` to set basic settings, then transition to `PreloadScene`.
+- [ ] Step 1.5 — In `PreloadScene`, load all assets and show a loading bar; transition to `MenuScene` on complete.
+**Checkpoint:** All assets load without errors; the game transitions from Boot → Preload → Menu scene.
+
+### Phase 2: Bird Physics & Flap Input
+**Steps:**
+- [ ] Step 2.1 — In `GameScene`, create the bird as a sprite with Arcade physics body. Set gravity (e.g., 800–1200) and disable world bounds collision (bird can go off-screen top).
+- [ ] Step 2.2 — Implement flap: on spacebar/tap, set bird’s vertical velocity to a negative value (e.g., -350). Add a slight upward rotation tween on flap, then rotate downward based on velocity.
+- [ ] Step 2.3 — Clamp bird’s maximum fall speed to prevent tunneling through pipes.
+- [ ] Step 2.4 — Add a ceiling collision: if bird’s y < 0, trigger death (or just kill when hitting top).
+**Checkpoint:** Bird falls with gravity, flaps on input, and rotates appropriately; hitting the top of the screen ends the game.
+
+### Phase 3: Pipe Generation & Scrolling
+**Steps:**
+- [ ] Step 3.1 — Create a Pipe class or group: each pipe pair consists of a top pipe (flipped) and bottom pipe, with a fixed gap size (e.g., 150px). Pipes are spawned off-screen right and move left at constant speed.
+- [ ] Step 3.2 — Implement a timed spawner (e.g., every 1.5 seconds) that creates a pipe pair at a random vertical position within bounds (ensuring gap stays fully on screen).
+- [ ] Step 3.3 — Use object pooling for pipes to avoid garbage collection stutter: recycle pipes that move off-screen left.
+- [ ] Step 3.4 — Add a scrolling ground (tiled sprite) that moves left at the same speed to create parallax effect.
+**Checkpoint:** Pipes spawn regularly, scroll left, and are removed/recycled when off-screen; ground scrolls seamlessly.
+
+### Phase 4: Collision Detection & Game Over
+**Steps:**
+- [ ] Step 4.1 — Enable Arcade physics overlap/collide between bird and pipe group. On collision, trigger death sequence.
+- [ ] Step 4.2 — Add ground collision: if bird touches the ground, trigger death.
+- [ ] Step 4.3 — Death sequence: play hit sound, stop physics, show death animation (bird flash or fall), then transition to `GameOverScene` after a short delay.
+- [ ] Step 4.4 — In `GameOverScene`, display final score, high score (stored in localStorage), and a restart button that returns to `GameScene`.
+**Checkpoint:** Game ends on pipe/ground collision, death animation plays, and game over screen shows with score and restart option.
+
+### Phase 5: Scoring & UI
+**Steps:**
+- [ ] Step 5.1 — Add an invisible “score zone” between each pipe pair (a thin vertical rectangle). When the bird passes this zone, increment score and play score sound.
+- [ ] Step 5.2 — Display current score in the top center of `GameScene` using a bitmap text or styled text.
+- [ ] Step 5.3 — Implement high score persistence using `localStorage`; update and display on game over screen.
+- [ ] Step 5.4 — Add a “Get Ready” message and countdown (optional) before the game starts in `GameScene`.
+**Checkpoint:** Score increments correctly when passing pipes, displays in-game, and high score is saved/loaded.
+
+### Phase 6: Polish & Deployment
+**Steps:**
+- [ ] Step 6.1 — Add background parallax layers (clouds, buildings) for depth.
+- [ ] Step 6.2 — Fine-tune physics values (gravity, flap strength, pipe speed) for a satisfying feel.
+- [ ] Step 6.3 — Add sound effects for all actions (flap, score, hit, die) and a looping background music (optional).
+- [ ] Step 6.4 — Make the game responsive: scale canvas to fit screen using Phaser’s Scale Manager (FIT mode).
+- [ ] Step 6.5 — Test on mobile devices, ensure touch input works (tap to flap).
+- [ ] Step 6.6 — Build for production (minify, bundle) and deploy to a static host (GitHub Pages, Netlify).
+**Checkpoint:** Fully playable, polished game with sound, responsive scaling, and deployed online.
+
+## ⚡ FIRST ACTION
+Use `/code` to scaffold the Phaser 3 project: create `index.html`, `main.js` with Phaser config, and the five scene stubs (`BootScene.js`, etc.), ensuring the game boots into `BootScene`.
+
+## ⚠️ RISKS & UNKNOWNS
+- **Asset licensing:** Using placeholder art may look unpolished; source royalty-free assets (e.g., Kenney’s animal pack) or create simple geometric shapes programmatically.
+- **Physics tunneling:** At high speeds, the bird might pass through pipes without collision. Mitigate by using `checkCollision` with larger physics bodies or continuous collision detection (Phaser’s `overlap` vs `collide`).
+- **Pipe gap randomness:** If the gap is placed too high or low, it may be impossible to reach. Constrain vertical spawn range to keep the gap within playable area.
+- **Mobile performance:** Object pooling is essential; also limit particle effects and use sprite sheets.
+- **Input latency:** Touch/click events must be responsive; use `input.on('pointerdown')` for immediate flap.
+
+## 📊 ESTIMATED COMPLEXITY
+**Medium** — The game mechanics are well-understood, but integrating multiple Phaser systems (physics, groups, tweens, scenes, audio) requires careful orchestration. Asset creation and fine-tuning physics add time, but the modular scene structure keeps it manageable.

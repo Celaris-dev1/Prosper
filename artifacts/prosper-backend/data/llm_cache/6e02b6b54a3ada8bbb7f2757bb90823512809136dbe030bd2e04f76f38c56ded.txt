@@ -1,0 +1,68 @@
+1784657661.7652097
+## 🎯 GOAL
+Design and implement a complete Flappy Bird clone in Phaser 3 using TypeScript and Vite, with programmatic SVG assets, a four-scene architecture, realistic bird physics, procedurally generated scrolling pipes with difficulty scaling, forgiving collision detection, score tracking, and a polished game over state with high score persistence.
+
+## 📋 PHASES
+### Phase 1: Project Setup & Configuration
+**Steps:**
+- [ ] Step 1.1 — Scaffold a Vite + TypeScript project (`npm create vite@latest flappy-bird -- --template vanilla-ts`), install Phaser via npm.
+- [ ] Step 1.2 — Configure Phaser game instance: 400×600 canvas, Arcade physics with global gravity `{ x: 0, y: 0 }` (gravity applied per-body later), scale mode `FIT` with `autoCenter: CENTER_BOTH`.
+- [ ] Step 1.3 — Create scene files: `BootScene.ts`, `MenuScene.ts`, `GameScene.ts`, `GameOverScene.ts`. Set up scene list in config.
+- [ ] Step 1.4 — Implement `BootScene` to load all SVG-generated textures (bird, pipes, ground, background, clouds) and show a loading bar; transition to `MenuScene`.
+**Checkpoint:** Project compiles, Phaser boots, and transitions from Boot → Menu scene with all assets loaded.
+
+### Phase 2: Asset Generation & Menu Scene
+**Steps:**
+- [ ] Step 2.1 — Write a utility function to create textures from inline SVG strings (e.g., `createTextureFromSVG(scene, key, svgString)`). Use it to generate: bird (simple bird shape), pipe (green rectangle), ground (brown strip), background (blue gradient), clouds (white ellipses).
+- [ ] Step 2.2 — In `MenuScene`, display the background, scrolling ground (tiled sprite), and animated bird preview (floating up/down with wing flap animation using tweens).
+- [ ] Step 2.3 — Add title text (“Flappy Bird”), high score display (from localStorage), and a pulsing “Tap or Press SPACE” prompt.
+- [ ] Step 2.4 — On input (pointerdown or spacebar), transition to `GameScene`.
+**Checkpoint:** Menu scene is visually complete with animated bird, scrolling ground, and functional start trigger.
+
+### Phase 3: Core Gameplay Mechanics
+**Steps:**
+- [ ] Step 3.1 — In `GameScene`, create the bird sprite at fixed X = 80, with Arcade physics body. Set `body.setGravityY(750)` (gravity constant). Disable world bounds collision (bird can go above screen).
+- [ ] Step 3.2 — Implement flap: on pointerdown/spacebar, set `bird.body.velocity.y = -280`. Add rotation tweens: rotate upward on flap, then gradually rotate downward based on velocity.
+- [ ] Step 3.3 — Create a Pipe class/group with object pooling. Each pipe pair consists of a top pipe (flipped) and bottom pipe, with a gap size (start at 150px). Spawn pipes off-screen right every 1.5 seconds at random vertical positions (constrained to keep gap fully visible). Move pipes left at constant speed (e.g., 200 px/s).
+- [ ] Step 3.4 — Implement difficulty scaling: as score increases, reduce the gap size (e.g., by 2px per point) and slightly increase pipe speed.
+- [ ] Step 3.5 — Add a scrolling ground (tiled sprite) moving left at the same speed as pipes.
+**Checkpoint:** Bird falls with gravity, flaps on input, pipes spawn and scroll left with increasing difficulty, ground scrolls.
+
+### Phase 4: Collision Detection & Scoring
+**Steps:**
+- [ ] Step 4.1 — Set the bird’s physics body to a smaller size than the visual sprite (e.g., 70% of width/height) for forgiving collisions.
+- [ ] Step 4.2 — Add Arcade overlap between bird and pipe group; on collision, trigger death sequence.
+- [ ] Step 4.3 — Add ground collision: if bird touches the ground (y > ground level), trigger death.
+- [ ] Step 4.4 — Add an invisible “score zone” (thin rectangle) between each pipe pair. When bird overlaps this zone, increment score, play sound, and destroy the zone to prevent double-counting.
+- [ ] Step 4.5 — Display current score in top center of `GameScene` using a bitmap text or styled text.
+**Checkpoint:** Score increments correctly when passing pipes, collisions with pipes/ground end the game, and score is displayed.
+
+### Phase 5: Game Over & High Score
+**Steps:**
+- [ ] Step 5.1 — On death: stop physics, play hit sound, show death animation (bird flash or fall), then after 1 second transition to `GameOverScene`.
+- [ ] Step 5.2 — In `GameOverScene`, display final score with a count-up animation (tween from 0 to final score). Check if new high score; if so, update localStorage and show gold particle celebration.
+- [ ] Step 5.3 — Show “Tap to Retry” and “Menu” buttons. Retry restarts `GameScene`; Menu goes to `MenuScene`.
+- [ ] Step 5.4 — Ensure high score persists across sessions and is displayed on both Menu and GameOver scenes.
+**Checkpoint:** Game over screen shows animated score, high score tracking works, and restart/menu navigation functions correctly.
+
+### Phase 6: Polish & Deployment
+**Steps:**
+- [ ] Step 6.1 — Add sound effects (flap, score, hit, die) using Phaser’s sound manager. Generate simple sounds programmatically or use free SFX.
+- [ ] Step 6.2 — Add background parallax layers (clouds moving slower than ground) for depth.
+- [ ] Step 6.3 — Fine-tune physics values for a satisfying feel (gravity, flap strength, pipe speed, gap size).
+- [ ] Step 6.4 — Make the game responsive: ensure `Scale.FIT` works on mobile, test touch input.
+- [ ] Step 6.5 — Build for production (`npm run build`) and deploy to a static host (GitHub Pages, Netlify).
+**Checkpoint:** Fully playable, polished game with sound, parallax, responsive scaling, and deployed online.
+
+## ⚡ FIRST ACTION
+Use `/code` to scaffold the Vite + TypeScript project, install Phaser, and create the initial `main.ts` with Phaser config and scene stubs (`BootScene.ts`, `MenuScene.ts`, `GameScene.ts`, `GameOverScene.ts`), ensuring the game boots into `BootScene`.
+
+## ⚠️ RISKS & UNKNOWNS
+- **SVG texture generation:** Inline SVG to canvas texture conversion may have cross-browser quirks; test on multiple browsers. Fallback: use simple colored rectangles drawn via Phaser Graphics.
+- **Physics tunneling:** At high pipe speeds or low frame rates, the bird might pass through pipes. Mitigate by using `checkCollision` with larger physics bodies or continuous collision detection (Phaser’s `overlap` vs `collide`).
+- **Object pooling complexity:** Properly recycling pipes requires careful management to avoid memory leaks; use Phaser’s built-in group `get()` and `kill()` methods.
+- **Difficulty curve balance:** Gap narrowing and speed increase must be tested to ensure the game remains playable; implement configurable parameters and playtest extensively.
+- **Mobile input latency:** Touch events must be responsive; use `this.input.on('pointerdown')` for immediate flap, and consider adding a slight input buffer.
+
+## 📊 ESTIMATED COMPLEXITY
+**Medium** — The game mechanics are well-understood, but integrating multiple Phaser systems (physics, groups, tweens, scenes, audio, SVG textures) requires careful orchestration. The four-scene architecture and difficulty scaling add moderate complexity, but the modular structure and existing tutorial resources (Source 1) provide a solid reference, reducing risk.

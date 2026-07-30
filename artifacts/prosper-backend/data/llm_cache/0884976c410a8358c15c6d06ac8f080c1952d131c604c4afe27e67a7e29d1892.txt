@@ -1,0 +1,334 @@
+1783894706.7594445
+```json
+{
+  "client/src/systems/market.js": `
+    // Market System
+    // ================
+    //
+    // Manages player-run markets, including buy/sell orders, market prices, and tax calculation.
+    // Includes input validation, order management, and price updates.
+
+    import { WebSocketManager } from '../../networking/websocket.js';
+    import { jwtAuthMiddleware } from '../../persistence_layer/persistence.js';
+    import { Resource } from './resource.js';
+
+    export class Market {
+      /**
+       * @class Market
+       * @extends {Object}
+       */
+      constructor() {
+        this.orders = {};
+        this.prices = {};
+        this.taxRate = 0.1;
+      }
+
+      /**
+       * Creates a buy order.
+       * @param {string} playerId - The ID of the player creating the order.
+       * @param {string} resourceType - The type of resource being bought.
+       * @param {number} amount - The amount of resources to buy.
+       * @returns {Promise<Object>} The created order.
+       */
+      async createBuyOrder(playerId, resourceType, amount) {
+        try {
+          const resource = await Resource.get(resourceType);
+          if (!resource) {
+            throw new Error(`Resource not found: ${resourceType}`);
+          }
+
+          const order = {
+            playerId,
+            resourceType,
+            amount,
+            timestamp: Date.now(),
+          };
+
+          this.orders[order.resourceType] = order;
+
+          return order;
+        } catch (error) {
+          console.error(error);
+          throw error;
+        }
+      }
+
+      /**
+       * Creates a sell order.
+       * @param {string} playerId - The ID of the player creating the order.
+       * @param {string} resourceType - The type of resource being sold.
+       * @param {number} amount - The amount of resources to sell.
+       * @returns {Promise<Object>} The created order.
+       */
+      async createSellOrder(playerId, resourceType, amount) {
+        try {
+          const resource = await Resource.get(resourceType);
+          if (!resource) {
+            throw new Error(`Resource not found: ${resourceType}`);
+          }
+
+          const order = {
+            playerId,
+            resourceType,
+            amount,
+            timestamp: Date.now(),
+          };
+
+          this.orders[order.resourceType] = order;
+
+          return order;
+        } catch (error) {
+          console.error(error);
+          throw error;
+        }
+      }
+
+      /**
+       * Updates the market price of a resource.
+       * @param {string} resourceType - The type of resource to update.
+       * @param {number} price - The new market price.
+       * @returns {Promise<void>}
+       */
+      async updatePrice(resourceType, price) {
+        try {
+          if (!this.prices[resourceType]) {
+            this.prices[resourceType] = price;
+          } else {
+            this.prices[resourceType] = price;
+          }
+        } catch (error) {
+          console.error(error);
+          throw error;
+        }
+      }
+
+      /**
+       * Calculates the tax for a transaction.
+       * @param {number} amount - The amount of resources being transacted.
+       * @returns {number} The tax amount.
+       */
+      calculateTax(amount) {
+        return amount * this.taxRate;
+      }
+    }
+
+    /**
+     * 
+     * @typedef {Object} MarketData
+     * @property {string} resourceType
+     * @property {number} amount
+     * @property {string} timestamp
+     */
+
+    export const marketDataHandler = async (ws, data) => {
+      try {
+        const authResult = await jwtAuthMiddleware(ws, data);
+        if (!authResult) {
+          return { error: 'Authentication failed' };
+        }
+
+        const market = new Market();
+
+        switch (data.type) {
+          case 'createBuyOrder':
+            const buyOrder = await market.createBuyOrder(
+              data.playerId,
+              data.resourceType,
+              data.amount
+            );
+            return buyOrder;
+          case 'createSellOrder':
+            const sellOrder = await market.createSellOrder(
+              data.playerId,
+              data.resourceType,
+              data.amount
+            );
+            return sellOrder;
+          case 'updatePrice':
+            await market.updatePrice(data.resourceType, data.price);
+            return { success: true };
+          default:
+            return { error: 'Invalid data type' };
+        }
+      } catch (error) {
+        console.error(error);
+        return { error: 'Internal server error' };
+      }
+    };
+  }
+}
+```
+
+```json
+{
+  "client/src/systems/resource.js": `
+    // Resource System
+    // ================
+    //
+    // Manages game resources, including metal, gas, and crystal mining,
+    // refining, and trading. Includes support for market prices, resource
+    // validation, and tax calculation.
+
+    import { WebSocket } from '../../networking/websocket.js';
+    import { jwtAuthMiddleware } from '../../persistence_layer/persistence.js';
+
+    /**
+     * 
+     * @typedef {Object} Resource
+     * @property {string} type
+     * @property {number} amount
+     */
+
+    export class Resource {
+      /**
+       * @class Resource
+       * @extends {Object}
+       */
+      constructor(type, amount) {
+        this.type = type;
+        this.amount = amount;
+      }
+
+      /**
+       * Retrieves a resource by type.
+       * @static
+       * @param {string} type - The type of resource to retrieve.
+       * @returns {Promise<Resource>} The resource.
+       */
+      static async get(type) {
+        try {
+          // Simulate resource retrieval from database or storage
+          const resources = [
+            { type: 'metal', amount: 100 },
+            { type: 'gas', amount: 200 },
+            { type: 'crystal', amount: 300 },
+          ];
+
+          const resource = resources.find((r) => r.type === type);
+          if (!resource) {
+            throw new Error(`Resource not found: ${type}`);
+          }
+
+          return resource;
+        } catch (error) {
+          console.error(error);
+          throw error;
+        }
+      }
+    }
+
+    export { Resource };
+  }
+}
+```
+
+```json
+{
+  "server/middleware/jwtAuthMiddleware.js": `
+    // JWT Authentication Middleware
+    // ===========================
+    //
+    // Verifies JWT tokens and checks user permissions.
+
+    import jwt from 'jsonwebtoken';
+    import { WebSocketManager } from '../../networking/websocket.js';
+
+    /**
+     * 
+     * @typedef {Object} AuthResult
+     * @property {boolean} success
+     * @property {string} userId
+     */
+
+    export const jwtAuthMiddleware = async (ws, data) => {
+      try {
+        const token = data.token;
+        if (!token) {
+          return { success: false, error: 'Token not provided' };
+        }
+
+        const decoded = jwt.verify(token, process.env.SECRET_KEY);
+        if (!decoded) {
+          return { success: false, error: 'Invalid token' };
+        }
+
+        const userId = decoded.userId;
+        const user = await User.findOne({ where: { id: userId } });
+        if (!user) {
+          return { success: false, error: 'User not found' };
+        }
+
+        return { success: true, userId };
+      } catch (error) {
+        console.error(error);
+        return { success: false, error: 'Internal server error' };
+      }
+    };
+  }
+}
+```
+
+```json
+{
+  "server/middleware/websocketReconnect.js": `
+    // WebSocket Reconnection Middleware
+    // ===============================
+    //
+    // Reconnects to the WebSocket server with exponential backoff.
+
+    import WebSocket from 'ws';
+    import { jwtAuthMiddleware } from './jwtAuthMiddleware.js';
+
+    /**
+     * 
+     * @typedef {Object} ReconnectOptions
+     * @property {number} initialDelay - The initial delay in milliseconds.
+     * @property {number} maxDelay - The maximum delay in milliseconds.
+     */
+
+    export const websocketReconnect = async (ws, reconnectOptions) => {
+      try {
+        let delay = reconnectOptions.initialDelay;
+        while (true) {
+          try {
+            const authResult = await jwtAuthMiddleware(ws, {});
+            if (authResult.success) {
+              break;
+            }
+          } catch (error) {
+            console.error(error);
+          }
+
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          delay = Math.min(delay * 2, reconnectOptions.maxDelay);
+        }
+      } catch (error) {
+        console.error(error);
+      }
+    };
+  }
+}
+```
+
+```json
+{
+  "server/middleware/signalHandler.js": `
+    // Signal Handler Middleware
+    // =======================
+    //
+    // Handles SIGTERM signals and performs a graceful shutdown.
+
+    import process from 'process';
+
+    export const signalHandler = (app) => {
+      process.on('SIGTERM', () => {
+        console.log('Received SIGTERM signal');
+        app.close(() => {
+          console.log('Server closed');
+          process.exit(0);
+        });
+      });
+    };
+  }
+}
+```

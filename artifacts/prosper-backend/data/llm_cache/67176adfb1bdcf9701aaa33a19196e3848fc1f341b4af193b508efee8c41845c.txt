@@ -1,0 +1,398 @@
+1785066523.6909244
+=== FILE: ServerScriptService/GameManager.server.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Modules.Config)
+local PlayerData = require(ReplicatedStorage.Modules.PlayerData)
+local DataManager = require(ReplicatedStorage.ServerScriptService.DataManager)
+local LeaderboardManager = require(ReplicatedStorage.ServerScriptService.LeaderboardManager)
+
+local function spawnWave()
+    task.wait(Config.waveSpawnDelay)
+    for _ = 1, Config.waveSize do
+        local enemy = Instance.new("Model")
+        enemy.Name = "Enemy"
+        enemy.Parent = game.Workspace.Enemies
+        local enemyAI = require(game.ServerScriptService.EnemyAI).new(enemy)
+        enemyAI:start()
+    end
+end
+
+local function updateGameState()
+    task.wait(Config.waveInterval)
+    spawnWave()
+end
+
+local function onPlayerJoin(player)
+    local playerData = PlayerData.new(player)
+    DataManager:savePlayerData(playerData)
+end
+
+local function onPlayerLeave(player)
+    local playerData = DataManager:loadPlayerData(player.UserId)
+    if playerData then
+        DataManager:deletePlayerData(player.UserId)
+    end
+end
+
+local function onPlayerRemoving(player)
+    local playerData = DataManager:loadPlayerData(player.UserId)
+    if playerData then
+        DataManager:deletePlayerData(player.UserId)
+    end
+end
+
+local function onBindToClose()
+    DataManager:saveAllData()
+end
+
+local function onGameStart()
+    spawnWave()
+    while true do
+        updateGameState()
+    end
+end
+
+game.Players.PlayerAdded:Connect(onPlayerJoin)
+game.Players.PlayerRemoving:Connect(onPlayerLeave)
+game.Players.PlayerRemoving:Connect(onPlayerRemoving)
+game:GetService("BindableEvent"):Get("BindToClose"):Connect(onBindToClose)
+game:GetService("BindableEvent"):Get("GameStarted"):Connect(onGameStart)
+```
+
+=== FILE: ServerScriptService/EnemyAI.server.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Modules.Config)
+local PlayerData = require(ReplicatedStorage.Modules.PlayerData)
+
+local function new(enemy)
+    local enemyAI = {}
+    enemyAI.enemy = enemy
+    enemyAI.player = nil
+    enemyAI.speed = Config.enemySpeed
+    enemyAI.damage = Config.enemyDamage
+
+    local function targetPlayer()
+        local players = game.Players:GetPlayers()
+        for _, player in pairs(players) do
+            if player.Character and player.Character:FindFirstChild("Humanoid") then
+                enemyAI.player = player
+                break
+            end
+        end
+    end
+
+    local function moveAndAttack()
+        if enemyAI.player then
+            local direction = (enemyAI.player.Character.HumanoidRootPart.Position - enemyAI.enemy.HumanoidRootPart.Position).Unit
+            enemyAI.enemy.HumanoidRootPart.CFrame = enemyAI.enemy.HumanoidRootPart.CFrame + direction * enemyAI.speed
+            if enemyAI.enemy.HumanoidRootPart.Position - enemyAI.player.Character.HumanoidRootPart.Position < Config.attackRange then
+                local hit = game.Workspace:FindPartInRayWithIgnoreList(enemyAI.enemy.HumanoidRootPart.Position, (enemyAI.player.Character.HumanoidRootPart.Position - enemyAI.enemy.HumanoidRootPart.Position).Unit, {enemyAI.enemy})
+                if hit then
+                    local playerData = DataManager:loadPlayerData(enemyAI.player.UserId)
+                    if playerData then
+                        playerData.kills = playerData.kills + 1
+                        DataManager:savePlayerData(playerData)
+                    end
+                    enemyAI.player.Character.Humanoid:TakeDamage(enemyAI.damage)
+                end
+            end
+        end
+    end
+
+    local function start()
+        targetPlayer()
+        while true do
+            moveAndAttack()
+            task.wait(Config.enemyInterval)
+        end
+    end
+
+    return {
+        new = new,
+        start = start,
+        enemy = enemyAI.enemy,
+        player = enemyAI.player,
+        speed = enemyAI.speed,
+        damage = enemyAI.damage
+    }
+end
+
+return {
+    new = new
+}
+```
+
+=== FILE: ServerScriptService/WeaponManager.server.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Modules.Config)
+
+local function onHit(hit)
+    if hit.Parent:FindFirstChild("Humanoid") then
+        local playerData = DataManager:loadPlayerData(hit.Parent.Owner.UserId)
+        if playerData then
+            playerData.kills = playerData.kills + 1
+            DataManager:savePlayerData(playerData)
+        end
+        hit.Parent.Humanoid:TakeDamage(Config.playerDamage)
+    end
+end
+
+game.Workspace:WaitForChild("ShootingRange"):GetDescendants():Connect(onHit)
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+
+local function savePlayerData(playerData)
+    local dataStore = DataStoreService:GetDataStore("PlayerData")
+    dataStore:SetAsync(playerData.UserId, playerData)
+end
+
+local function loadPlayerData(playerId)
+    local dataStore = DataStoreService:GetDataStore("PlayerData")
+    local playerData = dataStore:GetAsync(playerId)
+    return playerData
+end
+
+local function deletePlayerData(playerId)
+    local dataStore = DataStoreService:GetDataStore("PlayerData")
+    dataStore:DeleteAsync(playerId)
+end
+
+local function saveAllData()
+    for _, player in pairs(Players:GetPlayers()) do
+        local playerData = loadPlayerData(player.UserId)
+        if playerData then
+            savePlayerData(playerData)
+        end
+    end
+end
+
+return {
+    savePlayerData = savePlayerData,
+    loadPlayerData = loadPlayerData,
+    deletePlayerData = deletePlayerData,
+    saveAllData = saveAllData
+}
+```
+
+=== FILE: ServerScriptService/LeaderboardManager.server.lua ===
+```lua
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+
+local function saveScore(playerId, score)
+    local dataStore = DataStoreService:GetOrderedDataStore("Leaderboard")
+    dataStore:SetAsync(playerId, score)
+end
+
+local function loadLeaderboard()
+    local dataStore = DataStoreService:GetOrderedDataStore("Leaderboard")
+    local leaderboard = dataStore:GetAll()
+    return leaderboard
+end
+
+local function updateLeaderboard()
+    local leaderboard = loadLeaderboard()
+    table.sort(leaderboard, function(a, b) return a.Value > b.Value end)
+    for i, player in pairs(leaderboard) do
+        saveScore(player.Key, player.Value)
+    end
+end
+
+return {
+    saveScore = saveScore,
+    loadLeaderboard = loadLeaderboard,
+    updateLeaderboard = updateLeaderboard
+}
+```
+
+=== FILE: ReplicatedStorage/Remotes/GameEvents.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local function onGameStart(player)
+    local event = game.ReplicatedStorage.Remotes.GameEvents:Wait()
+    event:FireClient(player)
+end
+
+local function onPlayerJoin(player)
+    local event = game.ReplicatedStorage.Remotes.GameEvents:Wait()
+    event:FireClient(player)
+end
+
+local function onPlayerLeave(player)
+    local event = game.ReplicatedStorage.Remotes.GameEvents:Wait()
+    event:FireClient(player)
+end
+
+game.Players.PlayerAdded:Connect(onPlayerJoin)
+game.Players.PlayerRemoving:Connect(onPlayerLeave)
+game:GetService("BindableEvent"):Get("GameStarted"):Connect(onGameStart)
+```
+
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = {
+    waveSpawnDelay = 5,
+    waveSize = 5,
+    waveInterval = 10,
+    enemySpeed = 5,
+    enemyDamage = 10,
+    playerDamage = 10,
+    attackRange = 5,
+    enemyInterval = 1
+}
+
+return Config
+```
+
+=== FILE: ReplicatedStorage/Modules/PlayerData.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local PlayerData = {
+    new = function(player)
+        return {
+            UserId = player.UserId,
+            kills = 0,
+            score = 0
+        }
+    end
+}
+
+return PlayerData
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local function onInputBegan(input)
+    if input.KeyCode == Enum.KeyCode.FireServer then
+        local event = game.ReplicatedStorage.Remotes.GameEvents:FireServer()
+        event:Wait()
+    end
+end
+
+UserInputService.InputBegan:Connect(onInputBegan)
+
+local function onGameStart()
+    local event = game.ReplicatedStorage.Remotes.GameEvents:Wait()
+    event:FireClient(game.Players.LocalPlayer)
+end
+
+game:GetService("BindableEvent"):Get("GameStarted"):Connect(onGameStart)
+```
+
+=== FILE: StarterGui/HUD/HealthBar.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local function updateHealthBar(player)
+    local healthBar = player.PlayerGui.HealthBar
+    local health = player.Character.Humanoid.Health
+    healthBar.Frame.Bar.Size = UDim2.new(health / 100, 0, 0, 20)
+end
+
+local function onPlayerJoin(player)
+    updateHealthBar(player)
+end
+
+local function onPlayerLeave(player)
+    player.PlayerGui.HealthBar:Destroy()
+end
+
+game.Players.PlayerAdded:Connect(onPlayerJoin)
+game.Players.PlayerRemoving:Connect(onPlayerLeave)
+
+local function onHealthChanged(player)
+    updateHealthBar(player)
+end
+
+player.Character.Humanoid.HealthChanged:Connect(onHealthChanged)
+```
+
+=== FILE: StarterGui/HUD/Crosshair.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local function updateCrosshair(player)
+    local crosshair = player.PlayerGui.Crosshair
+    local camera = player.Character:WaitForChild("Camera")
+    local mousePosition = UserInputService:GetMouseLocation()
+    local raycast = camera:Raycast(mousePosition, camera.CFrame.LookVector)
+    if raycast then
+        crosshair.Frame.Position = UDim2.new(0, raycast.Position.X, 0, raycast.Position.Y)
+    end
+end
+
+local function onPlayerJoin(player)
+    updateCrosshair(player)
+end
+
+local function onPlayerLeave(player)
+    player.PlayerGui.Crosshair:Destroy()
+end
+
+game.Players.PlayerAdded:Connect(onPlayerJoin)
+game.Players.PlayerRemoving:Connect(onPlayerLeave)
+```
+
+=== FILE: StarterGui/LeaderboardGui/LeaderboardUI.lua ===
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local function updateLeaderboard()
+    local leaderboard = game.ReplicatedStorage.ServerScriptService.LeaderboardManager:loadLeaderboard()
+    local leaderboardUI = game.Players.LocalPlayer.PlayerGui.LeaderboardUI
+    for i, player in pairs(leaderboard) do
+        local entry = leaderboardUI.Frame.List[i]
+        entry.Text = player.Key .. ": " .. player.Value
+    end
+end
+
+local function onPlayerJoin(player)
+    updateLeaderboard()
+end
+
+local function onPlayerLeave(player)
+    player.PlayerGui.LeaderboardUI:Destroy()
+end
+
+game.Players.PlayerAdded:Connect(onPlayerJoin)
+game.Players.PlayerRemoving:Connect(onPlayerLeave)
+
+local function onScoreChanged()
+    updateLeaderboard()
+end
+
+game.ReplicatedStorage.ServerScriptService.LeaderboardManager:loadLeaderboard():Connect(onScoreChanged)
+```

@@ -1,0 +1,455 @@
+# CELARIS - Full Space MMO (Tier 4)
+# -----------------------------------------------------------------------------
+# Platform: godot+gdscript
+# Genre: space_mmo
+# Multiplayer: true (thousands of players per server)
+# -----------------------------------------------------------------------------
+
+## Core Concept
+Celaris is a persistent space MMO where thousands of players build nations, command fleets, wage wars, and explore a vast galaxy. Players start with a single ship and build up to controlling massive Mother Ships that serve as mobile national bases.
+
+## Gameplay Pillars
+1. **Nation Building** - Form/join nations, claim territory, manage population
+2. **Fleet Command** - Design ships, organize fleets, engage in tactical combat
+3. **Economy & Trade** - Mine resources, refine, trade, build markets
+4. **Exploration** - Discover systems, anomalies, ancient ruins
+5. **Diplomacy & War** - Alliances, trade agreements, declarations of war
+
+## Ship Classes (6 Classes)
+
+### Frigate
+- Role: Scout, Harassment, Evasion Tank
+- Base Warp Speed: 20 AU/hr
+- Base Evasion: 40%
+- HP: 5,000 Hull + 2,000 Shields + 1,500 Armor = 8,500 Total
+- Damage: 5,000-10,000
+- Blueprint Count: 15 total + variants
+- Slot Layout: H/M/L varies by model
+- Weapons: Railgun, Plasma, Energy
+
+### Destroyer
+- Role: Anti-Frigate, Escort, Fire Support
+- Base Warp Speed: 15 AU/hr
+- Base Evasion: 30%
+- HP: 15,000 Hull + 5,000 Shields + 3,000 Armor = 23,000 Total
+- Damage: 10,000-20,000
+- Blueprint Count: 10 total + variants
+- Special: "Little Destroyers with special features"
+
+### Cruiser
+- Role: Fleet Workhorse, Versatile Combatant
+- Base Warp Speed: 10 AU/hr
+- Base Evasion: 20%
+- HP: 50,000 Hull + 15,000 Shields + 10,000 Armor = 75,000 Total
+- Damage: 20,000-40,000
+- Blueprint Count: 10 total + variants
+
+### Battleship (5 Named Models)
+- Role: Heavy Firepower, Siege Platform
+- Base Warp Speed: 5 AU/hr
+- Base Evasion: 10%
+- HP: 400,000 Hull + 120,000 Shields + 80,000 Armor = 600,000 Total
+- Damage: 60,000-150,000
+- Blueprint Count: 5 named models + weapon mods
+
+#### Battleship Models:
+1. **Leviathan** - Dreadnought: 450,000 Hull, Speed 5, Slots 8/6/6, Trait: +15% Hull HP
+2. **Apocalypse** - Energy Beam: 380,000 Hull, Speed 6, Slots 9/5/6, Trait: +20% Plasma Damage
+3. **Iron-Duke** - Kinetic Wall: 420,000 Hull, Speed 5, Slots 8/5/7, Trait: +20% Railgun Accuracy
+4. **Tsunami** - Missile Boat: 400,000 Hull, Speed 5, Slots 10/4/6, Trait: +25% Missile Fire Rate
+5. **Sentinel** - Fortress: 500,000 Hull, Speed 4, Slots 6/8/6, Trait: +20% All Resistances
+
+### Carrier (5 Named Models)
+- Role: Drone/Fighter Hub, Fleet Support
+- Base Warp Speed: 4 AU/hr
+- Base Evasion: 5%
+- HP: 600,000 Hull + 180,000 Shields + 120,000 Armor = 900,000 Total
+- Damage: 150,000-300,000 (via fighters/drones)
+- Blueprint Count: 5 named models
+- Features: Drones (bombers) and repair drones
+- Drop Chance: Incredibly low
+
+#### Carrier Models:
+1. **Hive-Mother** - Swarm: 550,000 Hull, Speed 4, Slots 4/8/8, Trait: +50% Drone Capacity
+2. **Sky-Marshal** - Fighter Lead: 600,000 Hull, Speed 4, Slots 6/6/8, Trait: +20% Fighter Damage
+3. **Archangel** - Logistics: 650,000 Hull, Speed 3, Slots 4/10/6, Trait: +40% Remote Shield Repair
+4. **Void-Reaver** - Assault: 580,000 Hull, Speed 4, Slots 8/6/6, Trait: +20% Drone Tracking
+5. **Colossus** - Tank: 750,000 Hull, Speed 3, Slots 4/8/10, Trait: +25% Shield/Armor HP
+
+### Mother Ship (National Asset - One Per Nation)
+- Role: Mobile National Base, Ultimate Endgame Asset
+- Base Warp Speed: 2 AU/hr
+- Base Evasion: 1%
+- HP: 2,500,000+ Hull, 750,000 Shields, 500,000 Armor
+- Deployment: Costs huge resources, requires 40,000 "actors" (contributions), once every 2 weeks
+- Max Actors: 40,000
+- Nation Population Cap: 10,000
+- Coalition Cap: 2,000
+- Community Cap: 100
+- Squad Cap: 20
+
+## Combat Mechanics
+
+### Damage Triad (Rock-Paper-Scissors)
+| Damage Type | vs Shields | vs Armor | vs Hull | Primary Weapons |
+|-------------|------------|----------|---------|-----------------|
+| Kinetic     | 150%       | 50%      | 100%    | Railguns, Assault Rifles |
+| Energy      | 50%        | 150%     | 100%    | Plasma Cannons, Lasers |
+| Explosive   | 100%       | 100%     | 100%    | Missiles, Rockets, Grenades |
+
+### Mitigation Layers (Sequential)
+1. **Shields** - Regenerates after 5s delay, vulnerable to Kinetic
+2. **Armor** - Does not regenerate, must repair, vulnerable to Energy
+3. **Hull** - Final integrity, neutral to all, ship destroyed at 0
+
+### To-Hit Calculation
+```
+Final Hit Chance = (Base Accuracy + Module Bonuses + 5% Player Bonus)
+                 - (Base Evasion + Module Bonuses + 5% Player Bonus)
+
+Base Accuracy:
+- Railguns (Kinetic): 85%
+- Plasma Cannons (Energy): 75%
+- Missile Pods (Explosive): 65%
+
+Base Evasion by Class:
+- Frigate: 40%
+- Destroyer: 30%
+- Cruiser: 20%
+- Battleship: 10%
+- Carrier: 5%
+- Mother Ship: 1%
+```
+
+### Combat Flow
+1. Hit Chance determined by Accuracy vs Evasion
+2. Damage applied sequentially: Shields → Armor → Hull
+3. Ship destroyed if Hull reaches 0
+4. Wreck remains with 40% chance to salvage modules
+
+### Fleet Combat
+- Fleets move together (combination of ships)
+- Actions: Blockade, Attack Target, Auto-Retreat
+- If flagship near death, fleet auto-retreats
+- 1 player controls flagship, others AI-controlled
+- Fleets rank up with more battles
+- Officers can deploy fleets to cities for offline commanders
+
+## Modules & Fitting System
+
+### Fitting Slots
+- **High Slots**: Offensive weapons (Railguns, Plasma, Missiles)
+- **Medium Slots**: Defensive & EWAR (Shield Boosters, Jammers)
+- **Low Slots**: Engineering & Hull (Armor Plates, Warp Drives, Overdrives)
+
+### Powergrid & CPU
+Every module consumes Powergrid (MW) and CPU (tf). Ship cannot undock if exceeded.
+
+### Module Rarity
+| Rarity | Color | Bonus |
+|--------|-------|-------|
+| Common | White | Standard stats |
+| Uncommon | Green | +10% stats |
+| Rare | Blue | +25% stats, lower resource cost |
+| Epic | Purple | +50% stats, unique secondary effects |
+| Legendary | Gold | Game-changing stats, extremely rare |
+
+### Module Examples
+- **M-1 Railgun** (Kinetic): High accuracy, high vs shields
+- **P-4 Plasma Cannon** (Energy): Moderate accuracy, high vs armor
+- **X-9 Missile Pod** (Explosive): Low accuracy, consistent vs all
+- **S-1 Shield Booster** (Shield): Restores portion of shields (consumes energy)
+
+### Fitting Strategies
+- **Evasion Tank**: Frigate with Signal Jammers + Overdrives — near unhittable
+- **Glass Cannon**: Destroyer with max High weapons + Targeting Computers — high DPS, no defense
+- **Logistics Hub**: Cruiser with Shield Transporters — repairs allies
+
+### Salvage
+Destroyed ships leave a Wreck. Players can salvage modules with 40% chance.
+
+## Blueprints & Tech Crates
+
+### Tech Crate Tiers
+- **Basic**: 100 Celaris → Frigates & Destroyers
+- **Rare**: 200 Celaris → Better variants
+- **Legendary**: 500 Celaris → Cruisers
+- **Mystic**: 1000 Celaris → Battleships
+- **Elite**: 2800 Celaris → Carriers only
+
+## Nations & Politics
+
+### Nation Structure
+- **Nation**: Up to 10,000 players
+- **Coalition**: Up to 2,000 players (sub-group within nation)
+- **Community**: Up to 100 players
+- **Squad**: Up to 20 players
+
+### Nation Features
+- Territory claiming (systems/sectors)
+- Tech tree research (shared by nation)
+- Diplomacy: Alliances, NAPs, Trade Agreements, War Declarations
+- Shared storage and resources
+- Nation chat and communications
+- Capital system designation
+
+### Diplomacy System
+- Alliance: Mutual defense, shared intel
+- Non-Aggression Pact (NAP): No fighting, limited cooperation
+- Trade Agreement: Reduced market taxes between nations
+- War Declaration: Formal war, victory conditions, reparations
+
+## Economy
+
+### Resources
+- **Ore Types**: Common, Uncommon, Rare, Exotic (tiered by system security)
+- **Refining**: Refinery efficiency L1 50% → L5 90%
+- **Celaris**: Premium currency (tech crates, cosmetics)
+
+### Production
+- Mining: Extract ore from asteroids/planets
+- Refining: Convert ore to minerals at refineries
+- Manufacturing: Build ships/modules from blueprints + minerals
+- Research: Improve blueprint efficiency (ME/TE)
+
+### Markets
+- Local markets per station/system
+- Buy/sell orders with broker fees
+- Nation market networks (shared across territory)
+- Price history and volume tracking
+
+## Intelligence & Espionage
+
+### Intelligence System
+- Sensor Range: Varies by ship/module
+- Stealth Model: Signature radius vs sensor strength
+- Detection Threshold: Signal-to-noise ratio
+- Interdiction Types: Warp disruption, gate camping, bubble fields
+
+### Espionage Actions
+- Infiltrate enemy nation (requires agent)
+- Steal blueprints/research
+- Sabotage infrastructure
+- Counter-intelligence to detect spies
+
+## Personal Combat (Ground/Station)
+
+### Personal Weapons
+- **AR-7** (Kinetic): 12 damage/shot
+- **PL-5** (Energy): 18 damage/shot
+- **GL-4** (Explosive AoE): 60 damage/shot
+- **RL-1** (Explosive Direct): 150 damage/shot
+
+### Mech Suits
+- **Basic**: +250 Shield, +150 Armor
+- **Heavy**: +1000 Shield, +800 Armor
+
+## Timers & Cooldowns
+- City Surrender: 1 hour
+- Shield Duration: 1 day
+- Shield Recharge: 3 hours
+- Mother Ship Cooldown: 2 weeks
+- Warp Spool: 5-30 seconds
+- Cold Start: 10-20 seconds
+
+## Technology & Fitting
+
+### Module Rarity Bonuses
+- Common/Uncommon: +10%
+- Green: +10%
+- Rare: +25%
+- Epic: +50%
+- Legendary: Game-changing
+
+### Fitting System
+- Slot Types: High / Medium / Low
+- Powergrid Model: MW capacity per ship
+- CPU Model: tf capacity per ship
+- Rarity Tiers: 5 tiers as above
+- Salvage Chance: 40% on wreck
+
+## Player Characters
+- 30 distinct character portraits/archetypes
+- Customizable appearance
+- Skills trained in real-time (EVE-style)
+- Implants for attribute boosts
+
+## Stations & Structures
+- Player-owned stations (citadels)
+- Refineries, Factories, Research Labs
+- Defensive structures (guns, jammers, dampeners)
+- Gate networks for fast travel
+
+## Exploration
+- Anomalies (combat sites, data sites, relic sites)
+- Wormholes (unstable connections to distant systems)
+- Ancient ruins (lore, unique rewards)
+- Gas clouds (boosters manufacturing)
+
+## Services (Tier 3+)
+- **Auth Service**: JWT-based auth, OAuth integration
+- **World Server**: WebSocket-based, zone/interest management, 20Hz tick
+- **Persistence Service**: SQLite WAL mode, player data, world state
+- **Fleet Service**: Fleet management, combat resolution
+- **Market Service**: Order matching, price history
+- **Nation Service**: Territory, diplomacy, politics
+- **Intelligence Service**: Sensor data, espionage resolution
+
+## Platform-Specific (Roblox)
+- DataStores: player_data, nation_data, fleet_data, market_data
+- RemoteEvents: combat_event, fleet_command, market_update, chat_message
+- RemoteFunctions: get_player_stats, get_market_prices, request_fleet_join
+- Game Passes: Premium Subscription (monthly), Ship Skin Packs, Cosmetic Bundles
+- Dev Products: Resource Packs, Time Accelerators, Blueprint Unlocks
+- Studio Services: ServerScriptService, ReplicatedStorage, StarterGui, ServerStorage, StarterPlayerScripts
+- Anti-Cheat: Server-side validation, rate limiting, speed hack detection
+
+## Open World (Space)
+- Map Size: 1000+ systems across galaxy
+- Chunk Size: 1 system (procedurally generated)
+- Biomes: High-sec, Low-sec, Null-sec, Wormhole
+- POI Types: Stations, Asteroid Belts, Planets, Gates, Anomalies, Wormholes
+- Procedural: Yes (system layout, resources)
+- Fast Travel: Gate network, Wormholes, Jump Drives (capital ships)
+
+## RTS Elements (Fleet Command)
+- Factions: Player nations + NPC pirates/factions
+- Unit Types: All 6 ship classes + fighters/drones
+- Pathfinding: A* for system navigation, Flow-field for fleet movement
+- Fog of War: Sensor-based visibility
+- Tech Tree Depth: 5 tiers (Basic → Elite)
+- Max Concurrent Units: 1000 per fleet, 50 fleets per nation
+
+## Numeric Tables (Complete Celaris Data)
+
+### Ship HP Table (ship_hp)
+| Ship Class | Hull | Shields | Armor | Total |
+|------------|------|---------|-------|-------|
+| Frigate | 5000 | 2000 | 1500 | 8500 |
+| Destroyer | 15000 | 5000 | 3000 | 23000 |
+| Cruiser | 50000 | 15000 | 10000 | 75000 |
+| Battleship | 400000 | 120000 | 80000 | 600000 |
+| Carrier | 600000 | 180000 | 120000 | 900000 |
+| Mother Ship | 2500000 | 750000 | 500000 | 3750000 |
+
+### Ship Damage Table (ship_damage)
+| Ship Class | Min Damage | Max Damage | Damage Type |
+|------------|------------|------------|-------------|
+| Frigate | 5000 | 10000 | Kinetic/Energy/Explosive |
+| Destroyer | 10000 | 20000 | Kinetic/Energy/Explosive |
+| Cruiser | 20000 | 40000 | Kinetic/Energy/Explosive |
+| Battleship | 60000 | 150000 | Kinetic/Energy/Explosive |
+| Carrier | 150000 | 300000 | Explosive (fighters) |
+| Mother Ship | 500000 | 1000000 | All |
+
+### Ship Speed Table (ship_speed)
+| Ship Class | Warp Speed (AU/hr) | Max Warp Multiplier |
+|------------|-------------------|---------------------|
+| Frigate | 20 | 5.0 |
+| Destroyer | 15 | 4.0 |
+| Cruiser | 10 | 3.0 |
+| Battleship | 5 | 2.0 |
+| Carrier | 4 | 1.5 |
+| Mother Ship | 2 | 1.5 |
+
+### Ship Evasion Table (ship_evasion)
+| Ship Class | Base Evasion % |
+|------------|----------------|
+| Frigate | 40 |
+| Destroyer | 30 |
+| Cruiser | 20 |
+| Battleship | 10 |
+| Carrier | 5 |
+| Mother Ship | 1 |
+
+### Battleship Models (battleship_models)
+| Model | Specialty | Hull HP | Speed | High/Med/Low Slots | Unique Trait |
+|-------|-----------|---------|-------|---------------------|--------------|
+| Leviathan | Dreadnought | 450000 | 5 | 8/6/6 | +15% Hull HP |
+| Apocalypse | Energy Beam | 380000 | 6 | 9/5/6 | +20% Plasma Damage |
+| Iron-Duke | Kinetic Wall | 420000 | 5 | 8/5/7 | +20% Railgun Accuracy |
+| Tsunami | Missile Boat | 400000 | 5 | 10/4/6 | +25% Missile Fire Rate |
+| Sentinel | Fortress | 500000 | 4 | 6/8/6 | +20% All Resistances |
+
+### Carrier Models (carrier_models)
+| Model | Specialty | Hull HP | Speed | High/Med/Low Slots | Unique Trait |
+|-------|-----------|---------|-------|---------------------|--------------|
+| Hive-Mother | Swarm | 550000 | 4 | 4/8/8 | +50% Drone Capacity |
+| Sky-Marshal | Fighter Lead | 600000 | 4 | 6/6/8 | +20% Fighter Damage |
+| Archangel | Logistics | 650000 | 3 | 4/10/6 | +40% Remote Shield Repair |
+| Void-Reaver | Assault | 580000 | 4 | 8/6/6 | +20% Drone Tracking |
+| Colossus | Tank | 750000 | 3 | 4/8/10 | +25% Shield/Armor HP |
+
+### Damage Triad (damage_triad)
+| Damage Type | vs Shields | vs Armor | vs Hull |
+|-------------|------------|----------|---------|
+| Kinetic | 150% | 50% | 100% |
+| Energy | 50% | 150% | 100% |
+| Explosive | 100% | 100% | 100% |
+
+### Hit Chance (hit_chance)
+| Weapon Type | Damage Type | Base Accuracy % |
+|-------------|-------------|-----------------|
+| Railgun | Kinetic | 85 |
+| Plasma Cannon | Energy | 75 |
+| Missile Pod | Explosive | 65 |
+
+### Tech Crate Prices (tech_crate_prices)
+| Tier | Name | Price (Celaris) | Unlocks |
+|------|------|-----------------|---------|
+| 1 | Basic | 100 | Frigates, Destroyers |
+| 2 | Rare | 200 | Better variants |
+| 3 | Legendary | 500 | Cruisers |
+| 4 | Mystic | 1000 | Battleships |
+| 5 | Elite | 2800 | Carriers |
+
+### Population Caps (population_caps)
+| Group Type | Max Members |
+|------------|-------------|
+| Nation | 10000 |
+| Coalition | 2000 |
+| Community | 100 |
+| Squad | 20 |
+| Mother Ship Actors | 40000 |
+
+### Timers (timers)
+| Timer | Duration |
+|-------|----------|
+| City Surrender | 1 hour |
+| Shield Duration | 1 day |
+| Shield Recharge | 3 hours |
+| Mother Ship Cooldown | 2 weeks |
+| Warp Spool | 5-30 seconds |
+| Cold Start | 10-20 seconds |
+
+### Refinery Efficiency (refinery)
+| Level | Efficiency % |
+|-------|--------------|
+| L1 | 50 |
+| L2 | 60 |
+| L3 | 70 |
+| L4 | 80 |
+| L5 | 90 |
+
+### Module Rarity (module_rarity)
+| Rarity | Color | Stat Bonus |
+|--------|-------|------------|
+| Common | White | 0% |
+| Uncommon | Green | +10% |
+| Rare | Blue | +25% |
+| Epic | Purple | +50% |
+| Legendary | Gold | Game-changing |
+
+### Personal Weapons (personal_weapons)
+| Weapon | Damage/Shot | Damage Type | Notes |
+|--------|-------------|-------------|-------|
+| AR-7 | 12 | Kinetic | Assault rifle |
+| PL-5 | 18 | Energy | Plasma rifle |
+| GL-4 | 60 | Explosive | Grenade launcher, AoE |
+| RL-1 | 150 | Explosive | Rocket launcher, direct |
+
+### Mech Suits (mech_suits)
+| Suit | Shield Bonus | Armor Bonus |
+|------|--------------|-------------|
+| Basic | +250 | +150 |
+| Heavy | +1000 | +800 |

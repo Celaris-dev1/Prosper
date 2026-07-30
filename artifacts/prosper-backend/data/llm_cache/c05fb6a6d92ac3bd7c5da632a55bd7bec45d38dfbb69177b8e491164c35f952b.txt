@@ -1,0 +1,26 @@
+1783862379.0830836
+```javascript
+import http from 'k6/http';
+import { sleep, check } from 'k6';
+
+export let options = {
+  stages: [
+    { target: 0, duration: '10s' },
+    { target: 10, duration: '10s' },
+    { target: 0, duration: '10s' },
+  ],
+  thresholds: {
+    'http_req_duration': ['avg<1000'],
+  },
+};
+
+export default function() {
+  let response = http.get('http://localhost:8000');
+  check(response, {
+    'is status 200': (r) => r.status === 200,
+  });
+  sleep(0.1);
+}
+```
+
+This script will start with 0 requests per second for 10 seconds, then ramp up to 10 requests per second for 10 seconds, and finally ramp down to 0 requests per second for the remaining 10 seconds. It will check that the response status is 200 and that the average response time is under 1000ms. The `sleep(0.1)` call is used to ensure that the script doesn't send too many requests in a short amount of time.

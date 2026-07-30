@@ -1,0 +1,767 @@
+1785063078.5505579
+=== FILE: ServerScriptService/GameManager.server.lua ===
+```lua
+local GameManager = {}
+GameManager.__index = GameManager
+
+-- Dependencies
+local Config = require(script.Parent.Parent.ReplicatedStorage.Modules.Config)
+local EnemyAI = require(script.Parent.EnemyAI)
+local WeaponManager = require(script.Parent.WeaponManager)
+local DataManager = require(script.Parent.DataManager)
+local LeaderboardManager = require(script.Parent.LeaderboardManager)
+
+-- Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+-- State
+local gameState = {
+	wave = 1,
+	score = 0,
+	isPlaying = false,
+	enemiesAlive = 0,
+	totalEnemies = 0
+}
+
+function GameManager.new()
+	local self = setmetatable({}, GameManager)
+	self.waveTimer = nil
+	self.spawnTimer = nil
+	return self
+end
+
+function GameManager:StartRound(player)
+	if gameState.isPlaying then return end
+	
+	gameState.isPlaying = true
+	gameState.score = 0
+	gameState.wave = 1
+	
+	-- Notify clients
+	local remote = ReplicatedStorage:FindFirstChild("GameEvents")
+	if remote then
+		remote:FireAllClients("RoundStarted", gameState.wave)
+	end
+	
+	task.spawn(function()
+		while gameState.isPlaying do
+			self:SpawnWave()
+			self:WaitForWaveClear()
+			
+			if gameState.isPlaying then
+				gameState.wave += 1
+				-- Boss Logic
+				if gameState.wave % 3 == 0 then
+					self:SpawnBoss()
+				else
+					self:SpawnWave()
+				end
+			end
+		end
+	end)
+end
+
+function GameManager:SpawnWave()
+	local waveSize = Config.WAVE_SIZE[math.min(gameState.wave, #Config.WAVE_SIZE)]
+	if not waveSize then waveSize = 5 end -- Fallback
+	
+	gameState.totalEnemies = waveSize
+	gameState.enemiesAlive = waveSize
+	
+	for i = 1, waveSize do
+		task.spawn(function()
+			EnemyAI.SpawnEnemy(Config.ENEMY_TYPES[math.random(1, #CONFIG.ENEMY_TYPES)])
+		end)
+		task.wait(Config.SPAWN_INTERVAL)
+	end
+end
+
+function GameManager:SpawnBoss()
+	task.spawn(function()
+		EnemyAI.SpawnBoss()
+	end)
+end
+
+function GameManager:WaitForWaveClear()
+	while gameState.enemiesAlive > 0 and gameState.isPlaying do
+		task.wait(1)
+	end
+end
+
+function GameManager:EndRound(success)
+	gameState.isPlaying = false
+	
+	if success then
+		DataManager.SaveScore(gameState.score)
+		LeaderboardManager.UpdateLeaderboard()
+	end
+	
+	-- Notify clients
+	local remote = ReplicatedStorage:FindFirstChild("GameEvents")
+	if remote then
+		remote:FireAllClients("RoundEnded", success, gameState.score)
+	end
+end
+
+function GameManager:OnPlayerAdded(player)
+	player.CharacterAdded:Connect(function(character)
+		character:WaitForChild("Humanoid").Died:Connect(function()
+			self:HandlePlayerDeath(player)
+		end)
+	end)
+end
+
+function GameManager:HandlePlayerDeath(player)
+	if gameState.isPlaying then
+		-- Penalty logic could go here
+		DataManager.DecrementLives(player.UserId)
+	end
+end
+
+return GameManager
+```
+
+=== FILE: ServerScriptService/EnemyAI.server.lua ===
+```lua
+local EnemyAI = {}
+local Config = require(script.Parent.Parent.ReplicatedStorage.Modules.Config)
+local WeaponManager = require(script.Parent.WeaponManager)
+
+local Enemies = {}
+local EnemyCounter = 0
+
+function EnemyAI.SpawnEnemy(type)
+	EnemyCounter += 1
+	local enemyId = EnemyCounter
+	
+	local enemy = Instance.new("Model")
+	local part = Instance.new("Part")
+	part.Name = "Core"
+	part.Size = Vector3.new(2, 2, 2)
+	part.Color = Config.COLORS.enemy
+	part.Anchored = true
+	part.CanCollide = false
+	part.Parent = enemy
+	
+	local humanoid = Instance.new("Humanoid")
+	humanoid.Health = type.health
+	humanoid.MaxHealth = type.health
+	humanoid.Parent = enemy
+	
+	enemy:SetPrimaryPartCFrame(CFrame.new(math.random(-50, 50), 10, math.random(-50, 50)))
+	enemy.Parent = workspace
+	
+	Enemies[enemyId] = {
+		Model = enemy,
+		Type = type,
+		Target = nil,
+		Alive = true
+	}
+	
+	task.spawn(function()
+		while Enemies[enemyId] and Enemies[enemyId].Alive do
+			local target = self:GetNearestPlayer()
+			if target then
+				local char = target.Character
+				if char then
+					local root = char:FindFirstChild("HumanoidRootPart")
+					if root then
+						Enemies[enemyId].Target = root
+					end
+				end
+			end
+			
+			if Enemies[enemyId].Target then
+				local model = Enemies[enemyId].Model
+				model.PrimaryPart.CFrame = model.PrimaryPart.CFrame:Lerp(
+					Enemies[enemyId].Target.CFrame, 
+					Config.ENEMY_SPEED * task.wait(0.1)
+				)
+				
+				-- Attack logic handled by WeaponManager
+				if Enemies[enemyId].Model.PrimaryPart.Position.Magnitude < 10 then
+					WeaponManager.FireProjectile(Enemies[enemyId].Model.PrimaryPart, target)
+				end
+			end
+			
+			task.wait(0.1)
+		end
+	end)
+end
+
+function EnemyAI.SpawnBoss()
+	EnemyCounter += 1
+	local bossId = EnemyCounter
+	
+	local boss = Instance.new("Model")
+	local part = Instance.new("Part")
+	part.Name = "Core"
+	part.Size = Vector3.new(5, 5, 5)
+	part.Color = Config.COLORS.boss
+	part.Anchored = true
+	part.CanCollide = false
+	part.Parent = boss
+	
+	local humanoid = Instance.new("Humanoid")
+	humanoid.Health = Config.BOSS_HEALTH
+	humanoid.MaxHealth = Config.BOSS_HEALTH
+	humanoid.Parent = boss
+	
+	boss:SetPrimaryPartCFrame(CFrame.new(0, 20, 0))
+	boss.Parent = workspace
+	
+	Enemies[bossId] = {
+		Model = boss,
+		Type = "BOSS",
+		Target = nil,
+		Alive = true
+	}
+	
+	task.spawn(function()
+		while Enemies[bossId] and Enemies[bossId].Alive do
+			local target = self:GetNearestPlayer()
+			if target then
+				local char = target.Character
+				if char then
+					local root = char:FindFirstChild("HumanoidRootPart")
+					if root then
+						Enemies[bossId].Target = root
+					end
+				end
+			end
+			
+			if Enemies[bossId].Target then
+				local model = Enemies[bossId].Model
+				model.PrimaryPart.CFrame = model.PrimaryPart.CFrame:Lerp(
+					Enemies[bossId].Target.CFrame, 
+					Config.BOSS_SPEED * task.wait(0.1)
+				)
+				
+				if Enemies[bossId].Model.PrimaryPart.Position.Magnitude < 20 then
+					WeaponManager.FireProjectile(Enemies[bossId].Model.PrimaryPart, target, true)
+				end
+			end
+			
+			task.wait(0.1)
+		end
+	end)
+end
+
+function EnemyAI:GetNearestPlayer()
+	local players = game:GetService("Players"):GetPlayers()
+	local nearest = nil
+	local minDist = math.huge
+	
+	for _, p in ipairs(players) do
+		local char = p.Character
+		if char and char:FindFirstChild("HumanoidRootPart") then
+			local dist = (workspace.CurrentCamera.CFrame.Position - char.HumanoidRootPart.Position).Magnitude
+			if dist < minDist then
+				minDist = dist
+				nearest = p
+			end
+		end
+	end
+	
+	return nearest
+end
+
+function EnemyAI:DamageEnemy(enemyId, damage)
+	if Enemies[enemyId] and Enemies[enemyId].Alive then
+		local model = Enemies[enemyId].Model
+		local hum = model:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum:TakeDamage(damage)
+			if hum.Health <= 0 then
+				Enemies[enemyId].Alive = false
+				-- Cleanup
+				task.wait(2)
+				Enemies[enemyId].Model:Destroy()
+				Enemies[enemyId] = nil
+				
+				-- Update Game Manager Score
+				local gm = require(script.Parent.GameManager)
+				gm.gameState.score += Config.SCORE_PER_KILL
+				gm.gameState.enemiesAlive -= 1
+			end
+		end
+	end
+end
+
+return EnemyAI
+```
+
+=== FILE: ServerScriptService/WeaponManager.server.lua ===
+```lua
+local WeaponManager = {}
+local Config = require(script.Parent.Parent.ReplicatedStorage.Modules.Config)
+
+local ProjectilePool = {}
+
+function WeaponManager.FireProjectile(source, target, isBoss)
+	local projectile = Instance.new("Part")
+	projectile.Shape = Enum.PartType.Ball
+	projective.Size = Vector3.new(0.5, 0.5, 0.5)
+	projectile.Color = isBoss and Config.COLORS.bossBullet or Config.COLORS.playerBullet
+	projectile.Anchored = true
+	projectile.CanCollide = true
+	projectile.Transparency = 0.5
+	projectile.Parent = workspace
+	
+	local velocity = (target.CFrame.Position - source.CFrame.Position).Unit * (isBoss and Config.BOSS_BULLET_SPEED or Config.PLAYER_BULLET_SPEED)
+	
+	task.spawn(function()
+		local startTime = tick()
+		while true do
+			local elapsed = tick() - startTime
+			if elapsed > 5 then break end -- Despawn after 5s
+			
+			local currentPos = source.CFrame.Position + velocity * elapsed
+			projectile.CFrame = CFrame.new(currentPos)
+			
+			-- Simple collision detection
+			local hitParts = workspace:GetPartBoundsInBox(projectile.CFrame, Vector3.new(1,1,1))
+			for _, part in ipairs(hitParts) do
+				if part ~= projectile and part.Parent ~= workspace then
+					local parent = part.Parent
+					if parent:FindFirstChild("Humanoid") then
+						parent.Humanoid:TakeDamage(isBoss and Config.BOSS_DAMAGE or Config.PLAYER_DAMAGE)
+						projectile:Destroy()
+						break
+					end
+				end
+			end
+			
+			task.wait(0.1)
+		end
+		projectile:Destroy()
+	end)
+end
+
+return WeaponManager
+```
+
+=== FILE: ServerScriptService/DataManager.server.lua ===
+```lua
+local DataManager = {}
+local DataStoreService = game:GetService("DataStoreService")
+
+local ScoresStore = DataStoreService:GetDataStore("VoidVanguard_Scores")
+local LivesStore = DataStoreService:GetDataStore("VoidVanguard_Lives")
+
+function DataManager.SaveScore(score)
+	local success, err = pcall(function()
+		ScoresStore:Increment("GlobalScore", score)
+	end)
+	if not success then
+		warn("Failed to save global score:", err)
+	end
+end
+
+function DataManager.LoadScore(userId)
+	local success, data = pcall(function()
+		return ScoresStore:GetAsync(tostring(userId))
+	end)
+	if success then
+		return data or 0
+	end
+	return 0
+end
+
+function DataManager.DecrementLives(userId)
+	local success, lives = pcall(function()
+		return LivesStore:GetAsync(tostring(userId))
+	end)
+	
+	if success then
+		lives = lives or 3
+		if lives > 0 then
+			LivesStore:SetAsync(tostring(userId), lives - 1)
+		else
+			-- Handle Game Over state
+		end
+	end
+end
+
+function DataManager.SavePlayerData(player)
+	local userId = tostring(player.UserId)
+	local success, err = pcall(function()
+		ScoresStore:SetAsync(userId, DataManager.LoadScore(userId))
+	end)
+	if not success then
+		warn("Failed to save player data:", err)
+	end
+end
+
+-- BindToClose handler
+game:GetService("RunService").Heartbeat:Connect(function()
+	-- Periodic save could go here
+end)
+
+game:GetService("RunService").RenderStepped:Connect(function()
+	-- Not used for saving
+end)
+
+return DataManager
+```
+
+=== FILE: ServerScriptService/LeaderboardManager.server.lua ===
+```lua
+local LeaderboardManager = {}
+local DataStoreService = game:GetService("DataStoreService")
+
+local TopScoresStore = DataStoreService:GetOrderedDataStore("VoidVanguard_TopScores")
+
+function LeaderboardManager.UpdateLeaderboard()
+	-- Fetch top 10 scores
+	local success, data = pcall(function()
+		return TopScoresStore:GetSortedAsync(10, true)
+	end)
+	
+	if success then
+		local leaderboard = {}
+		for i = 1, 10 do
+			local entry = data:GetCurrentPage()[i]
+			if entry then
+				table.insert(leaderboard, {
+					UserId = entry.Key,
+					Score = entry.Value
+				})
+			end
+		end
+		
+		-- Fire event to update client UI
+		local ReplicatedStorage = game:GetService("ReplicatedStorage")
+		local remote = ReplicatedStorage:FindFirstChild("GameEvents")
+		if remote then
+			remote:FireAllClients("LeaderboardUpdated", leaderboard)
+		end
+	end
+end
+
+function LeaderboardManager.AddScore(userId, score)
+	local success, err = pcall(function()
+		TopScoresStore:Increment(tostring(userId), score)
+	end)
+	if not success then
+		warn("Failed to update leaderboard:", err)
+	end
+end
+
+return LeaderboardManager
+```
+
+=== FILE: ReplicatedStorage/Remotes/GameEvents.lua ===
+```lua
+-- ModuleScript defining RemoteEvent and RemoteFunction instances
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local GameEvents = {}
+
+-- Create RemoteEvents if they don't exist
+if not ReplicatedStorage:FindFirstChild("GameEvents") then
+	local container = Instance.new("Folder")
+	container.Name = "GameEvents"
+	container.Parent = ReplicatedStorage
+	
+	-- Round Started
+	local roundStarted = Instance.new("RemoteEvent")
+	roundStarted.Name = "RoundStarted"
+	roundStarted.Parent = container
+	
+	-- Round Ended
+	local roundEnded = Instance.new("RemoteEvent")
+	roundEnded.Name = "RoundEnded"
+	roundEnded.Parent = container
+	
+	-- Leaderboard Updated
+	local leaderboardUpdated = Instance.new("RemoteEvent")
+	leaderboardUpdated.Name = "LeaderboardUpdated"
+	leaderboardUpdated.Parent = container
+	
+	-- Damage Received
+	local damageReceived = Instance.new("RemoteEvent")
+	damageReceived.Name = "DamageReceived"
+	damageReceived.Parent = container
+	
+	GameEvents.Container = container
+else
+	GameEvents.Container = ReplicatedStorage:FindFirstChild("GameEvents")
+end
+
+return GameEvents
+```
+
+=== FILE: ReplicatedStorage/Modules/Config.lua ===
+```lua
+local Config = {}
+
+-- Colors from Design Spec
+Config.COLORS = {
+	primary = Color3.fromHex("#3498db"),
+	secondary = Color3.fromHex("#f1c40f"),
+	background = Color3.fromHex("#1a1d23"),
+	surface = Color3.fromHex("#2c3e50"),
+	text = Color3.fromHex("#ecf0f1"),
+	text_muted = Color3.fromHex("#95a5a6"),
+	danger = Color3.fromHex("#e74c3c"),
+	success = Color3.fromHex("#2ecc71"),
+	hud_bg = Color3.fromHex("#00000088"),
+	hud_text = Color3.fromHex("#ffffff"),
+	
+	-- Game Specific
+	enemy = Color3.fromHex("#e74c3c"),
+	boss = Color3.fromHex("#8e44ad"),
+	playerBullet = Color3.fromHex("#2ecc71"),
+	bossBullet = Color3.fromHex("#e74c3c")
+}
+
+-- Gameplay Constants
+Config.WAVE_SIZE = {5, 8, 10, 12, 15}
+Config.SPAWN_INTERVAL = 1.5
+Config.ENEMY_SPEED = 0.05
+Config.BOSS_SPEED = 0.02
+Config.BOSS_HEALTH = 1000
+Config.PLAYER_BULLET_SPEED = 50
+Config.BOSS_BULLET_SPEED = 30
+Config.PLAYER_DAMAGE = 25
+Config.BOSS_DAMAGE = 50
+Config.SCORE_PER_KILL = 100
+
+-- UI Constants
+Config.UI = {
+	font_primary = "Arial",
+	font_mono = "JetBrains Mono",
+	font_size_hud = 20,
+	font_size_title = 48
+}
+
+return Config
+```
+
+=== FILE: ReplicatedStorage/Modules/PlayerData.lua ===
+```lua
+local PlayerData = {}
+
+-- Shared type definitions for client-server communication
+PlayerData.PlayerStats = {
+	UserId = 0,
+	Score = 0,
+	Wave = 0,
+	Lives = 3,
+	Kills = 0
+}
+
+PlayerData.GameState = {
+	IsPlaying = false,
+	WaveNumber = 0,
+	Score = 0
+}
+
+return PlayerData
+```
+
+=== FILE: StarterPlayerScripts/LocalMain.client.lua ===
+```lua
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
+
+local GameEvents = ReplicatedStorage:FindFirstChild("GameEvents")
+local Config = require(ReplicatedStorage:FindFirstChild("Modules"):FindFirstChild("Config"))
+
+local Camera = workspace.CurrentCamera
+
+-- Input Handling
+local mouse = {
+	X = 0,
+	Y = 0
+}
+
+UserInputService.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		mouse.X = input.Position.X
+		mouse.Y = input.Position.Y
+	end
+end)
+
+-- Camera Setup
+Camera.FieldOfView = 75
+Camera.CameraType = Enum.CameraType.Scriptable
+
+-- Event Listeners
+if GameEvents then
+	GameEvents.RoundStarted.OnClientEvent:Connect(function(wave)
+		print("Wave Started: " .. wave)
+	end)
+	
+	GameEvents.RoundEnded.OnClientEvent:Connect(function(success, score)
+		print("Round Ended. Success: " .. tostring(success) .. ", Score: " .. score)
+	end)
+	
+	GameEvents.LeaderboardUpdated.OnClientEvent:Connect(function(data)
+		print("Leaderboard Updated")
+	end)
+end
+
+-- Main Loop
+while true do
+	task.wait(1)
+	-- Heartbeat logic
+end
+```
+
+=== FILE: StarterGui/HUD/HealthBar.lua ===
+```lua
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "HUD_HealthBar"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = game:GetService("StarterGui")
+
+-- Background
+local bg = Instance.new("Frame")
+bg.Name = "Background"
+bg.Size = UDim2.new(0, 400, 0, 50)
+bg.Position = UDim2.new(0, 10, 0, 10)
+bg.BackgroundColor3 = Config.COLORS.hud_bg
+bg.BackgroundTransparency = 0.5
+bg.BorderSizePixel = 0
+bg.Parent = ScreenGui
+
+-- Lives Display (Top Left)
+local livesLabel = Instance.new("TextLabel")
+livesLabel.Name = "LivesDisplay"
+livesLabel.Size = UDim2.new(0, 150, 0, 30)
+livesLabel.Position = UDim2.new(0, 10, 0, 10)
+livesLabel.BackgroundTransparency = 1
+livesLabel.Text = "Lives: 3"
+livesLabel.TextColor3 = Config.COLORS.text
+livesLabel.TextSize = Config.UI.font_size_hud
+livesLabel.Font = Enum.Font.Arial
+livesLabel.Parent = ScreenGui
+
+-- Wave Number (Top Center)
+local waveLabel = Instance.new("TextLabel")
+waveLabel.Name = "WaveNumber"
+waveLabel.Size = UDim2.new(0, 100, 0, 30)
+waveLabel.Position = UDim2.new(0.5, -50, 0, 10)
+waveLabel.BackgroundTransparency = 1
+waveLabel.Text = "Wave: 1"
+waveLabel.TextColor3 = Config.COLORS.secondary
+waveLabel.TextSize = Config.UI.font_size_hud
+waveLabel.Font = Enum.Font.Arial
+waveLabel.Parent = ScreenGui
+
+-- Score (Top Right)
+local scoreLabel = Instance.new("TextLabel")
+scoreLabel.Name = "Score"
+scoreLabel.Size = UDim2.new(0, 150, 0, 30)
+waveLabel.Position = UDim2.new(1, -160, 0, 10)
+scoreLabel.BackgroundTransparency = 1
+scoreLabel.Text = "Score: 0"
+scoreLabel.TextColor3 = Config.COLORS.text
+scoreLabel.TextSize = Config.UI.font_size_hud
+scoreLabel.Font = Enum.Font.Arial
+scoreLabel.Parent = ScreenGui
+
+return ScreenGui
+```
+
+=== FILE: StarterGui/HUD/Crosshair.lua ===
+```lua
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "HUD_Crosshair"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = game:GetService("StarterGui")
+
+local crosshair = Instance.new("Frame")
+crosshair.Name = "Crosshair"
+crosshair.Size = UDim2.new(0, 20, 0, 20)
+crosshair.Position = UDim2.new(0.5, -10, 0.5, -10)
+crosshair.BackgroundColor3 = Config.COLORS.primary
+crosshair.BorderSizePixel = 0
+crosshair.Parent = ScreenGui
+
+local centerDot = Instance.new("Frame")
+centerDot.Name = "CenterDot"
+centerDot.Size = UDim2.new(0, 4, 0, 4)
+centerDot.Position = UDim2.new(0.5, -2, 0.5, -2)
+centerDot.BackgroundColor3 = Config.COLORS.danger
+centerDot.BorderSizePixel = 0
+centerDot.Parent = crosshair
+
+return ScreenGui
+```
+
+=== FILE: StarterGui/LeaderboardGui/LeaderboardUI.lua ===
+```lua
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "LeaderboardGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = game:GetService("StarterGui")
+
+local frame = Instance.new("Frame")
+frame.Name = "LeaderboardFrame"
+frame.Size = UDim2.new(0, 300, 0, 400)
+frame.Position = UDim2.new(1, -320, 0, 10)
+frame.BackgroundColor3 = Config.COLORS.surface
+frame.BackgroundTransparency = 0.2
+frame.BorderSizePixel = 0
+frame.Parent = ScreenGui
+
+local title = Instance.new("TextLabel")
+title.Name = "Title"
+title.Size = UDim2.new(1, 0, 0, 40)
+title.Position = UDim2.new(0, 0, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "Top Scores"
+title.TextColor3 = Config.COLORS.secondary
+title.TextSize = Config.UI.font_size_title
+title.Font = Enum.Font.Arial
+title.Parent = frame
+
+local scrollFrame = Instance.new("ScrollingFrame")
+scrollFrame.Name = "ScrollFrame"
+scrollFrame.Size = UDim2.new(1, -20, 1, -60)
+scrollFrame.Position = UDim2.new(0, 10, 0, 50)
+scrollFrame.BackgroundTransparency = 1
+scrollFrame.ScrollBarThickness = 8
+scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+scrollFrame.Parent = frame
+
+return ScreenGui
+```
+
+=== FILE: package.json ===
+```json
+{
+  "name": "void-vanguard",
+  "version": "1.0.0",
+  "description": "Void Vanguard - Space Shooter",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [
+    "game",
+    "shooter",
+    "phaser"
+  ],
+  "author": "Prosper 3.3",
+  "license": "MIT",
+  "dependencies": {
+    "phaser": "^3.70.0"
+  },
+  "devDependencies": {
+    "vite": "^5.0.0"
+  }
+}
+```

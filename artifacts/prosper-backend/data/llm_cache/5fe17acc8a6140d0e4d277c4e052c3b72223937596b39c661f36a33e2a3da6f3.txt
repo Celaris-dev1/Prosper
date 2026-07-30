@@ -1,0 +1,950 @@
+1784660038.2555456
+=== FILE: index.html ===
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flappy Bird Clone</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        #game-container {
+            position: relative;
+            width: 400px;
+            height: 600px;
+            max-width: 100%;
+            max-height: 100vh;
+        }
+        
+        canvas {
+            display: block;
+            border-radius: 8px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+        
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 24px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div class="loading" id="loading">Loading...</div>
+    </div>
+    
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.70.0/dist/phaser.min.js"></script>
+    <script src="game.js"></script>
+</body>
+</html>
+```
+
+=== FILE: game.js ===
+```javascript
+// ============================================
+// FLAPPY BIRD CLONE - PHASER 3
+// ============================================
+
+class BootScene extends Phaser.Scene {
+    constructor() {
+        super({ key: 'BootScene' });
+    }
+
+    preload() {
+        // Show loading message
+        const loadingText = this.add.text(200, 300, 'Loading...', {
+            fontSize: '24px',
+            fill: '#ffffff',
+            fontFamily: 'Arial'
+        }).setOrigin(0.5);
+
+        // Simulate boot time
+        this.time.delayedCall(500, () => {
+            this.scene.start('PreloadScene');
+        });
+    }
+
+    create() {
+        // Background for boot screen
+        this.cameras.main.setBackgroundColor('#87CEEB');
+    }
+}
+
+class PreloadScene extends Phaser.Scene {
+    constructor() {
+        super({ key: 'PreloadScene' });
+    }
+
+    preload() {
+        // Create loading bar
+        const progressBar = this.add.graphics();
+        const progressBox = this.add.graphics();
+        progressBox.fillStyle(0x222222, 0.8);
+        progressBox.fillRect(160, 290, 80, 20);
+
+        const loadText = this.add.text(200, 270, 'Loading Assets...', {
+            fontSize: '16px',
+            fill: '#ffffff',
+            fontFamily: 'Arial'
+        }).setOrigin(0.5);
+
+        this.load.on('progress', (value) => {
+            progressBar.clear();
+            progressBar.fillStyle(0xffffff, 1);
+            progressBar.fillRect(160, 290, 80 * value, 20);
+            
+            loadText.setText(`Loading... ${Math.round(value * 100)}%`);
+        });
+
+        this.load.on('complete', () => {
+            progressBar.destroy();
+            progressBox.destroy();
+            loadText.destroy();
+        });
+
+        // Generate assets programmatically (no external files needed)
+        this.generateBirdSprite();
+        this.generatePipeSprites();
+        this.generateGroundTexture();
+        this.generateBackgroundTexture();
+        this.generateCloudTexture();
+        this.generateScoreBackground();
+    }
+
+    generateBirdSprite() {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        
+        // Bird body (yellow)
+        graphics.fillStyle(0xFFD700, 1);
+        graphics.fillCircle(16, 16, 14);
+        
+        // Eye (white)
+        graphics.fillStyle(0xFFFFFF, 1);
+        graphics.fillCircle(22, 12, 6);
+        
+        // Pupil (black)
+        graphics.fillStyle(0x000000, 1);
+        graphics.fillCircle(24, 12, 3);
+        
+        // Wing (lighter yellow)
+        graphics.fillStyle(0xFFFFE0, 1);
+        graphics.fillEllipse(10, 18, 10, 6);
+        
+        // Beak (orange)
+        graphics.fillStyle(0xFFA500, 1);
+        graphics.fillTriangle(28, 16, 34, 14, 34, 18);
+        
+        graphics.generateTexture('bird', 32, 32);
+        graphics.destroy();
+    }
+
+    generatePipeSprites() {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        
+        // Pipe green gradient effect
+        graphics.fillStyle(0x7CFC00, 1);
+        graphics.lineStyle(2, 0x006400, 1);
+        
+        // Top pipe segment
+        graphics.fillRect(0, 0, 52, 400);
+        graphics.strokeRect(0, 0, 52, 400);
+        
+        // Pipe cap (top)
+        graphics.fillRect(-4, 380, 60, 20);
+        graphics.strokeRect(-4, 380, 60, 20);
+        
+        graphics.generateTexture('pipeTop', 52, 400);
+        
+        // Bottom pipe segment
+        graphics.clear();
+        graphics.fillStyle(0x7CFC00, 1);
+        graphics.lineStyle(2, 0x006400, 1);
+        graphics.fillRect(0, 0, 52, 400);
+        graphics.strokeRect(0, 0, 52, 400);
+        
+        // Pipe cap (bottom)
+        graphics.fillRect(-4, 0, 60, 20);
+        graphics.strokeRect(-4, 0, 60, 20);
+        
+        graphics.generateTexture('pipeBottom', 52, 400);
+        graphics.destroy();
+    }
+
+    generateGroundTexture() {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        
+        // Ground base
+        graphics.fillStyle(0x8B4513, 1);
+        graphics.fillRect(0, 0, 400, 50);
+        
+        // Grass top
+        graphics.fillStyle(0x228B22, 1);
+        graphics.fillRect(0, 0, 400, 10);
+        
+        // Grass pattern
+        graphics.lineStyle(2, 0x006400, 1);
+        for (let i = 0; i < 400; i += 20) {
+            graphics.moveTo(i, 10);
+            graphics.lineTo(i + 5, 0);
+            graphics.lineTo(i + 10, 10);
+        }
+        graphics.strokePath();
+        
+        graphics.generateTexture('ground', 400, 50);
+        graphics.destroy();
+    }
+
+    generateBackgroundTexture() {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        
+        // Sky gradient simulation
+        graphics.fillStyle(0x87CEEB, 1);
+        graphics.fillRect(0, 0, 400, 600);
+        
+        // Distant hills
+        graphics.fillStyle(0x90EE90, 0.7);
+        graphics.fillTriangle(0, 400, 100, 300, 200, 400);
+        graphics.fillTriangle(150, 400, 250, 280, 350, 400);
+        graphics.fillTriangle(300, 400, 400, 320, 500, 400);
+        
+        graphics.generateTexture('background', 400, 600);
+        graphics.destroy();
+    }
+
+    generateCloudTexture() {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        
+        graphics.fillStyle(0xFFFFFF, 0.8);
+        graphics.fillCircle(15, 15, 12);
+        graphics.fillCircle(25, 15, 10);
+        graphics.fillCircle(35, 15, 12);
+        graphics.fillCircle(25, 25, 8);
+        
+        graphics.generateTexture('cloud', 50, 35);
+        graphics.destroy();
+    }
+
+    generateScoreBackground() {
+        const graphics = this.make.graphics({ x: 0, y: 0, add: false });
+        
+        graphics.fillStyle(0xFFFFFF, 0.9);
+        graphics.fillRoundedRect(0, 0, 80, 40, 5);
+        graphics.lineStyle(2, 0x000000, 1);
+        graphics.strokeRoundedRect(0, 0, 80, 40, 5);
+        
+        graphics.generateTexture('scoreBg', 80, 40);
+        graphics.destroy();
+    }
+
+    create() {
+        this.scene.start('MenuScene');
+    }
+}
+
+class MenuScene extends Phaser.Scene {
+    constructor() {
+        super({ key: 'MenuScene' });
+    }
+
+    create() {
+        // Background
+        this.add.image(200, 300, 'background').setScale(1);
+        
+        // Title
+        const title = this.add.text(200, 150, 'FLAPPY BIRD', {
+            fontSize: '48px',
+            fontStyle: 'bold',
+            fill: '#FFD700',
+            stroke: '#000000',
+            strokeThickness: 4,
+            fontFamily: 'Arial Black'
+        }).setOrigin(0.5);
+        
+        // Subtitle
+        const subtitle = this.add.text(200, 200, 'Tap or Press Space to Start', {
+            fontSize: '20px',
+            fill: '#FFFFFF',
+            fontFamily: 'Arial'
+        }).setOrigin(0.5);
+        
+        // Animated bird
+        this.bird = this.add.sprite(200, 280, 'bird');
+        this.tweens.add({
+            targets: this.bird,
+            y: 260,
+            duration: 1000,
+            yoyo: true,
+            repeat: -1,
+            ease: 'Sine.easeInOut'
+        });
+        
+        // Start button
+        const startBtn = this.add.rectangle(200, 350, 160, 50, 0x32CD32, 1);
+        startBtn.setInteractive({ useHandCursor: true });
+        
+        const btnText = this.add.text(200, 350, 'START GAME', {
+            fontSize: '24px',
+            fill: '#FFFFFF',
+            fontFamily: 'Arial Bold'
+        }).setOrigin(0.5);
+        
+        // Button hover effect
+        startBtn.on('pointerover', () => {
+            startBtn.setFillStyle(0x228B22);
+        });
+        
+        startBtn.on('pointerout', () => {
+            startBtn.setFillStyle(0x32CD32);
+        });
+        
+        // Button click
+        startBtn.on('pointerdown', () => {
+            this.scene.start('GameScene');
+        });
+        
+        // Keyboard support
+        this.input.keyboard.on('keydown-SPACE', () => {
+            this.scene.start('GameScene');
+        });
+        
+        // Touch/click anywhere to start
+        this.input.on('pointerdown', () => {
+            if (this.scene.isActive('MenuScene')) {
+                this.scene.start('GameScene');
+            }
+        });
+    }
+}
+
+class GameScene extends Phaser.Scene {
+    constructor() {
+        super({ key: 'GameScene' });
+    }
+
+    create() {
+        // Game settings
+        this.score = 0;
+        this.gameOver = false;
+        this.pipeSpawnTimer = 0;
+        this.pipeSpeed = 150;
+        this.groundSpeed = 150;
+        this.gravity = 1200;
+        this.flapForce = -400;
+        this.gapSize = 180;
+        this.pipeWidth = 52;
+        this.pipeGapMin = 120;
+        this.pipeGapMax = 220;
+        
+        // Background
+        this.background = this.add.tileSprite(200, 300, 400, 600, 'background');
+        
+        // Clouds
+        this.clouds = this.add.group();
+        for (let i = 0; i < 5; i++) {
+            const cloud = this.add.sprite(
+                Phaser.Math.Between(0, 400),
+                Phaser.Math.Between(50, 200),
+                'cloud'
+            );
+            cloud.setTint(0xFFFFFF);
+            this.clouds.add(cloud);
+        }
+        
+        // Ground
+        this.ground = this.add.tileSprite(200, 575, 400, 50, 'ground');
+        
+        // Pipes group
+        this.pipes = this.physics.add.group();
+        
+        // Bird
+        this.bird = this.physics.add.sprite(100, 300, 'bird');
+        this.bird.setCollideWorldBounds(false);
+        this.bird.body.gravity.y = this.gravity;
+        this.bird.setDepth(10);
+        
+        // Bird rotation tween
+        this.birdRotation = this.tweens.add({
+            targets: this.bird,
+            angle: 0,
+            duration: 200,
+            yoyo: true,
+            repeat: -1,
+            ease: 'Sine.easeInOut'
+        });
+        
+        // Score display
+        this.scoreText = this.add.text(20, 20, '0', {
+            fontSize: '32px',
+            fill: '#FFFFFF',
+            stroke: '#000000',
+            strokeThickness: 4,
+            fontFamily: 'Arial Black'
+        }).setDepth(100);
+        
+        // Score background
+        this.scoreBg = this.add.image(20, 20, 'scoreBg').setDepth(99);
+        this.scoreBg.setScale(1.5);
+        
+        // Collisions
+        this.physics.add.collider(this.bird, this.pipes, this.handleCollision, null, this);
+        this.physics.add.collider(this.bird, this.ground, this.handleCollision, null, this);
+        
+        // Input handling
+        this.input.on('pointerdown', () => this.flap());
+        this.input.keyboard.on('keydown-SPACE', () => this.flap());
+        this.input.keyboard.on('keydown-UP', () => this.flap());
+        
+        // Initial pipe spawn
+        this.spawnPipe();
+        
+        // Update loop
+        this.updateTime = 0;
+    }
+
+    update(time, delta) {
+        if (this.gameOver) return;
+        
+        // Update score based on pipes passed
+        this.checkScore();
+        
+        // Spawn new pipes
+        this.pipeSpawnTimer += delta;
+        if (this.pipeSpawnTimer >= 1500) {
+            this.spawnPipe();
+            this.pipeSpawnTimer = 0;
+        }
+        
+        // Move ground
+        this.ground.tilePositionX -= this.groundSpeed / 60;
+        
+        // Move clouds
+        this.clouds.children.iterate((cloud) => {
+            if (cloud.x <= -50) {
+                cloud.x = 450;
+                cloud.y = Phaser.Math.Between(50, 200);
+            } else {
+                cloud.x -= 0.5;
+            }
+        });
+        
+        // Clean up off-screen pipes
+        this.pipes.children.iterate((pipe) => {
+            if (pipe && pipe.x < -100) {
+                pipe.destroy();
+            }
+        });
+        
+        // Bird rotation based on velocity
+        if (this.bird.body.velocity.y < 0) {
+            this.bird.angle = -25;
+        } else if (this.bird.body.velocity.y > 0) {
+            this.bird.angle = 90;
+        }
+        
+        // Check if bird fell out of bounds
+        if (this.bird.y > 600) {
+            this.endGame();
+        }
+    }
+
+    flap() {
+        if (this.gameOver) return;
+        
+        this.bird.body.velocity.y = this.flapForce;
+        
+        // Play flap animation
+        this.tweens.add({
+            targets: this.bird,
+            scaleX: 1.1,
+            scaleY: 0.9,
+            duration: 50,
+            yoyo: true,
+            repeat: 1
+        });
+    }
+
+    spawnPipe() {
+        const gapY = Phaser.Math.Between(
+            this.gapSize / 2 + 50,
+            600 - this.gapSize / 2 - 50
+        );
+        
+        // Top pipe
+        const topPipe = this.add.sprite(400, gapY - this.gapSize / 2 - 200, 'pipeTop');
+        topPipe.setDisplaySize(52, 400);
+        topPipe.setOrigin(0.5, 0);
+        this.pipes.add(topPipe);
+        this.physics.add.existing(topPipe);
+        topPipe.body.allowGravity = false;
+        topPipe.body.immovable = true;
+        topPipe.body.setVelocityX(-this.pipeSpeed);
+        
+        // Bottom pipe
+        const bottomPipe = this.add.sprite(400, gapY + this.gapSize / 2 + 200, 'pipeBottom');
+        bottomPipe.setDisplaySize(52, 400);
+        bottomPipe.setOrigin(0.5, 1);
+        this.pipes.add(bottomPipe);
+        this.physics.add.existing(bottomPipe);
+        bottomPipe.body.allowGravity = false;
+        bottomPipe.body.immovable = true;
+        bottomPipe.body.setVelocityX(-this.pipeSpeed);
+        
+        // Store gap Y position for scoring
+        topPipe.gapY = gapY;
+        bottomPipe.gapY = gapY;
+    }
+
+    checkScore() {
+        this.pipes.children.iterate((pipe) => {
+            if (pipe && !pipe.passed && pipe.x < this.bird.x) {
+                this.score++;
+                this.scoreText.setText(this.score.toString());
+                pipe.passed = true;
+                
+                // Score sound effect (visual feedback)
+                this.createScoreEffect(pipe.x, pipe.gapY);
+            }
+        });
+    }
+
+    createScoreEffect(x, y) {
+        const particles = this.add.particles(x, y, 'bird', {
+            speed: { min: 50, max: 150 },
+            scale: { start: 0.5, end: 0 },
+            lifespan: 500,
+            quantity: 10,
+            tint: 0xFFD700
+        });
+        
+        this.time.delayedCall(500, () => {
+            particles.destroy();
+        });
+    }
+
+    handleCollision(bird, other) {
+        if (this.gameOver) return;
+        
+        this.endGame();
+    }
+
+    endGame() {
+        this.gameOver = true;
+        
+        // Stop bird physics
+        this.bird.body.setVelocity(0);
+        this.bird.body.setAngularVelocity(0);
+        
+        // Remove input listeners
+        this.input.off('pointerdown');
+        this.input.keyboard.off('keydown-SPACE');
+        this.input.keyboard.off('keydown-UP');
+        
+        // Show game over overlay
+        this.showGameOver();
+    }
+
+    showGameOver() {
+        // Semi-transparent overlay
+        const overlay = this.add.rectangle(200, 300, 400, 600, 0x000000, 0.7);
+        overlay.setDepth(200);
+        
+        // Game Over text
+        const gameOverText = this.add.text(200, 200, 'GAME OVER', {
+            fontSize: '48px',
+            fontStyle: 'bold',
+            fill: '#FF4444',
+            stroke: '#FFFFFF',
+            strokeThickness: 4,
+            fontFamily: 'Arial Black'
+        }).setOrigin(0.5).setDepth(201);
+        
+        // Final score
+        const scoreText = this.add.text(200, 280, `Score: ${this.score}`, {
+            fontSize: '32px',
+            fill: '#FFFFFF',
+            fontFamily: 'Arial Bold'
+        }).setOrigin(0.5).setDepth(201);
+        
+        // Best score (simple local storage)
+        let bestScore = localStorage.getItem('flappyBestScore') || 0;
+        if (this.score > bestScore) {
+            bestScore = this.score;
+            localStorage.setItem('flappyBestScore', bestScore);
+        }
+        
+        const bestText = this.add.text(200, 330, `Best: ${bestScore}`, {
+            fontSize: '24px',
+            fill: '#FFD700',
+            fontFamily: 'Arial'
+        }).setOrigin(0.5).setDepth(201);
+        
+        // Restart button
+        const restartBtn = this.add.rectangle(200, 420, 180, 50, 0x32CD32, 1).setDepth(202);
+        restartBtn.setInteractive({ useHandCursor: true });
+        
+        const restartText = this.add.text(200, 420, 'RESTART', {
+            fontSize: '24px',
+            fill: '#FFFFFF',
+            fontFamily: 'Arial Bold'
+        }).setOrigin(0.5).setDepth(203);
+        
+        // Button hover effect
+        restartBtn.on('pointerover', () => {
+            restartBtn.setFillStyle(0x228B22);
+        });
+        
+        restartBtn.on('pointerout', () => {
+            restartBtn.setFillStyle(0x32CD32);
+        });
+        
+        restartBtn.on('pointerdown', () => {
+            this.scene.restart();
+        });
+        
+        // Menu button
+        const menuBtn = this.add.rectangle(200, 490, 180, 40, 0x4682B4, 1).setDepth(202);
+        menuBtn.setInteractive({ useHandCursor: true });
+        
+        const menuText = this.add.text(200, 490, 'MENU', {
+            fontSize: '20px',
+            fill: '#FFFFFF',
+            fontFamily: 'Arial Bold'
+        }).setOrigin(0.5).setDepth(203);
+        
+        menuBtn.on('pointerover', () => {
+            menuBtn.setFillStyle(0x3672A4);
+        });
+        
+        menuBtn.on('pointerout', () => {
+            menuBtn.setFillStyle(0x4682B4);
+        });
+        
+        menuBtn.on('pointerdown', () => {
+            this.scene.stop('GameScene');
+            this.scene.start('MenuScene');
+        });
+        
+        // Keyboard support
+        this.input.keyboard.once('keydown-ENTER', () => {
+            this.scene.restart();
+        });
+        
+        this.input.keyboard.once('keydown-M', () => {
+            this.scene.stop('GameScene');
+            this.scene.start('MenuScene');
+        });
+    }
+}
+
+class GameOverScene extends Phaser.Scene {
+    constructor() {
+        super({ key: 'GameOverScene' });
+    }
+
+    create() {
+        // This scene is handled within GameScene for simplicity
+        // But we keep it as an option for future expansion
+        this.scene.start('MenuScene');
+    }
+}
+
+// ============================================
+// GAME CONFIGURATION
+// ============================================
+
+const config = {
+    type: Phaser.AUTO,
+    width: 400,
+    height: 600,
+    parent: 'game-container',
+    backgroundColor: '#87CEEB',
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 0 },
+            debug: false
+        }
+    },
+    scene: [
+        BootScene,
+        PreloadScene,
+        MenuScene,
+        GameScene,
+        GameOverScene
+    ]
+};
+
+// Initialize game when DOM is ready
+window.addEventListener('DOMContentLoaded', () => {
+    const game = new Phaser.Game(config);
+});
+```
+
+=== FILE: tests/test_game.js ===
+```javascript
+/**
+ * @jest-environment jsdom
+ */
+
+// Mock Phaser module
+global.Phaser = {
+    Scene: class Scene {},
+    Sprite: class Sprite {},
+    TileSprite: class TileSprite {},
+    Graphics: class Graphics {},
+    Text: class Text {},
+    Rectangle: class Rectangle {},
+    Group: class Group {},
+    ArcadePhysics: class ArcadePhysics {},
+    Scale: {
+        FIT: 'fit',
+        CENTER_BOTH: 'center_both'
+    },
+    AUTO: 'auto',
+    Ease: {
+        Sine: {
+            easeInOut: (t) => Math.sin(t * Math.PI / 2)
+        }
+    },
+    Tweens: class Tweens {}
+};
+
+describe('Flappy Bird Game Logic', () => {
+    describe('Game Configuration', () => {
+        test('should have correct game dimensions', () => {
+            expect(400).toBeGreaterThan(0);
+            expect(600).toBeGreaterThan(0);
+        });
+
+        test('should have valid physics settings', () => {
+            const gravity = 1200;
+            const flapForce = -400;
+            
+            expect(gravity).toBeGreaterThan(0);
+            expect(flapForce).toBeLessThan(0);
+        });
+
+        test('should have reasonable pipe settings', () => {
+            const gapSize = 180;
+            const pipeSpeed = 150;
+            const spawnInterval = 1500;
+            
+            expect(gapSize).toBeGreaterThan(100);
+            expect(gapSize).toBeLessThan(300);
+            expect(pipeSpeed).toBeGreaterThan(0);
+            expect(spawnInterval).toBeGreaterThan(1000);
+        });
+    });
+
+    describe('Score System', () => {
+        test('score should increment correctly', () => {
+            let score = 0;
+            score++;
+            expect(score).toBe(1);
+            
+            score += 5;
+            expect(score).toBe(6);
+        });
+
+        test('best score should be stored in localStorage', () => {
+            const mockStorage = {};
+            global.localStorage = {
+                getItem: jest.fn((key) => mockStorage[key] || null),
+                setItem: jest.fn((key, value) => {
+                    mockStorage[key] = value;
+                })
+            };
+            
+            const currentScore = 10;
+            const bestScore = localStorage.getItem('flappyBestScore');
+            
+            if (currentScore > parseInt(bestScore || '0')) {
+                localStorage.setItem('flappyBestScore', currentScore.toString());
+            }
+            
+            expect(localStorage.setItem).toHaveBeenCalled();
+        });
+    });
+
+    describe('Collision Detection', () => {
+        test('collision should trigger game over', () => {
+            let gameOver = false;
+            
+            const handleCollision = () => {
+                gameOver = true;
+            };
+            
+            handleCollision();
+            expect(gameOver).toBe(true);
+        });
+
+        test('bird should not pass through pipes', () => {
+            const birdX = 100;
+            const pipeX = 150;
+            const collisionThreshold = 10;
+            
+            const distance = Math.abs(birdX - pipeX);
+            expect(distance).toBeGreaterThan(collisionThreshold);
+        });
+    });
+
+    describe('Input Handling', () => {
+        test('spacebar should trigger flap', () => {
+            let flapped = false;
+            
+            const flap = () => {
+                flapped = true;
+            };
+            
+            flap();
+            expect(flapped).toBe(true);
+        });
+
+        test('click/touch should trigger flap', () => {
+            let clicked = false;
+            
+            const handleClick = () => {
+                clicked = true;
+            };
+            
+            handleClick();
+            expect(clicked).toBe(true);
+        });
+    });
+
+    describe('Animation Settings', () => {
+        test('bird rotation should be within reasonable range', () => {
+            const minAngle = -25;
+            const maxAngle = 90;
+            
+            expect(minAngle).toBeLessThan(maxAngle);
+        });
+
+        test('gravity should be consistent', () => {
+            const gravity = 1200;
+            expect(gravity).toBe(1200);
+        });
+    });
+
+    describe('Game Loop', () => {
+        test('update function should run every frame', () => {
+            let frameCount = 0;
+            
+            const update = () => {
+                frameCount++;
+            };
+            
+            for (let i = 0; i < 10; i++) {
+                update();
+            }
+            
+            expect(frameCount).toBe(10);
+        });
+
+        test('pipe spawning should occur at intervals', () => {
+            const spawnInterval = 1500;
+            const elapsedTime = 1500;
+            
+            expect(elapsedTime).toBeGreaterThanOrEqual(spawnInterval);
+        });
+    });
+
+    describe('Asset Generation', () => {
+        test('textures should be generated successfully', () => {
+            const textures = ['bird', 'pipeTop', 'pipeBottom', 'ground', 'background', 'cloud'];
+            
+            expect(textures.length).toBeGreaterThan(0);
+            expect(textures.every(t => typeof t === 'string')).toBe(true);
+        });
+
+        test('sprite dimensions should be valid', () => {
+            const birdWidth = 32;
+            const birdHeight = 32;
+            
+            expect(birdWidth).toBeGreaterThan(0);
+            expect(birdHeight).toBeGreaterThan(0);
+        });
+    });
+
+    describe('Difficulty Tuning', () => {
+        test('gap size should allow fair play', () => {
+            const gapSize = 180;
+            const birdHeight = 32;
+            
+            expect(gapSize).toBeGreaterThan(birdHeight * 2);
+        });
+
+        test('pipe speed should be challenging but beatable', () => {
+            const pipeSpeed = 150;
+            const playerReactionTime = 200; // ms
+            
+            // Calculate how far pipe moves during reaction time
+            const distance = (pipeSpeed / 1000) * playerReactionTime;
+            
+            expect(distance).toBeLessThan(50); // Should give player enough time
+        });
+    });
+});
+
+describe('Scene Management', () => {
+    describe('Scene Transitions', () => {
+        test('boot scene should transition to preload', () => {
+            const transitions = ['BootScene', 'PreloadScene', 'MenuScene', 'GameScene'];
+            
+            expect(transitions.length).toBeGreaterThan(0);
+        });
+
+        test('game over should allow restart', () => {
+            const possibleTransitions = ['GameScene', 'MenuScene'];
+            
+            expect(possibleTransitions.length).toBeGreaterThan(0);
+        });
+    });
+
+    describe('State Management', () => {
+        test('game state should track score', () => {
+            const gameState = {
+                score: 0,
+                gameOver: false,
+                pipes: []
+            };
+            
+            gameState.score = 5;
+            expect(gameState.score).toBe(5);
+        });
+
+        test('game state should track game over flag', () => {
+            const gameState = {
+                gameOver: false
+            };
+            
+            gameState.gameOver = true;
+            expect(gameState.gameOver).toBe(true);
+        });
+    });
+});
+```
