@@ -235,7 +235,7 @@ class Decomposer:
         self.client     = client
         self.max_retries = max_retries
 
-    def plan(self, spec: ProjectSpec, platform: str = "generic", domains: list = None) -> ProjectPlan:
+    async def plan(self, spec: ProjectSpec, platform: str = "generic", domains: list = None) -> ProjectPlan:
         """
         Plan decomposition with optional platform and domain context.
 
@@ -251,7 +251,7 @@ class Decomposer:
 
         for attempt in range(self.max_retries + 1):
             goal = _build_goal(self, spec, last_err)
-            res  = self.client.think(goal=goal, constraints=spec.constraints)
+            res  = await self.client.think(goal=goal, constraints=spec.constraints)
             text = res.get("response") or res.get("plan") or res.get("output") or json.dumps(res)
 
             try:
@@ -272,6 +272,7 @@ class Decomposer:
                 for unit in units:
                     unit.domain = self._determine_unit_domain(unit, domains)
                     unit.platform = platform
+                    unit.genre = getattr(spec, 'genre', '') or platform
 
                 plan = ProjectPlan(
                     spec=spec, units=units,
@@ -358,6 +359,147 @@ class GameDecomposer:
             self._design_subagent = DesignSubagent
         return self._design_subagent
 
+    def _classify_scale(
+        self,
+        description: str,
+        genre: str,
+        multiplayer: bool,
+        max_players: int,
+    ) -> dict:
+        """
+        Classify game scale before decomposition.
+        Returns a dict with tier, unit_count_range, files_per_unit, max_tokens.
+        """
+        desc_lower = description.lower()
+        word_count = len(description.split())
+
+        # max_players is None for solo builds — coerce to a numeric capacity so
+        # the tier comparisons below never TypeError. (multip layer bool is
+        # already handled as a flag.)
+        player_capacity = int(max_players or 0)
+
+        # Signal detection
+        has_economy = any(w in desc_lower for w in ["economy", "market", "trade", "currency", "shop", "buy", "sell"])
+        has_factions = any(w in desc_lower for w in ["guild", "faction", "nation", "clan", "alliance"])
+        has_open_world = any(w in desc_lower for w in ["open world", "open-world", "sandbox", "procedural", "biome", "chunk"])
+        has_persistence = any(w in desc_lower for w in ["save", "persist", "account", "login", "profile", "progress"])
+        has_multiple_services = any(w in desc_lower for w in ["microservice", "service", "server", "backend", "database"])
+        is_mmo = any(w in desc_lower for w in ["mmo", "massively", "persistent world", "thousands", "10,000", "millions"])
+        system_count_hint = sum(1 for w in [
+            "combat", "inventory", "economy", "quest", "crafting", "building",
+            "trading", "faction", "guild", "world", "auth", "chat", "matchmaking",
+            "leaderboard", "achievement", "progression", "physics", "ai", "npc"
+        ] if w in desc_lower)
+
+        # MMO tier
+        if is_mmo or (player_capacity >= 500) or (has_factions and has_economy and multiplayer):
+            return {
+                "tier": 4,
+                "name": "mmo",
+                "unit_count_min": 18,
+                "unit_count_max": 25,
+                "files_per_unit": 10,
+                "max_tokens": 6000,
+            }
+
+        # Large tier
+        if (system_count_hint >= 8) or (has_open_world and multiplayer) or (player_capacity >= 50 and has_economy):
+            return {
+                "tier": 3,
+                "name": "large",
+                "unit_count_min": 12,
+                "unit_count_max": 18,
+                "files_per_unit": 7,
+                "max_tokens": 4800,
+            }
+
+        # Medium tier
+        if (multiplayer and has_persistence) or (system_count_hint >= 4) or (player_capacity >= 10):
+            return {
+                "tier": 2,
+                "name": "medium",
+                "unit_count_min": 8,
+                "unit_count_max": 12,
+                "files_per_unit": 5,
+                "max_tokens": 3600,
+            }
+
+        # Small tier
+        if (system_count_hint >= 2) or multiplayer or has_persistence or (word_count >= 50):
+            return {
+                "tier": 1,
+                "name": "small",
+                "unit_count_min": 5,
+                "unit_count_max": 8,
+                "files_per_unit": 5,
+                "max_tokens": 2800,
+            }
+
+        # Micro tier
+        return {
+            "tier": 0,
+            "name": "micro",
+            "unit_count_min": 3,
+            "unit_count_max": 5,
+            "files_per_unit": 3,
+            "max_tokens": 2000,
+        }
+
+    def _required_units(
+        self,
+        platform: str,
+        genre: str,
+        multiplayer: bool,
+        tier: int,
+    ) -> list[str]:
+        """
+        Returns list of unit IDs that MUST be present.
+        Missing any triggers a re-prompt before fallback.
+        """
+        required = ["design_subagent", "integration_pass"]
+
+        # Multiplayer always needs backend
+        if multiplayer:
+            required += ["auth_server", "world_server", "persistence_layer"]
+
+        # Genre-specific requirements by tier
+        if genre in ("shooter", "rpg", "survival", "racing", "fighting",
+                     "platformer", "battle_royale", "moba", "space_mmo"):
+            required.append("player_controller")
+            if tier >= 1:
+                required.append("combat_system")
+            if tier >= 2:
+                required.append("enemy_ai")
+
+        if genre == "platformer":
+            required.append("level_system")
+
+        if genre in ("tycoon", "idle", "simulator"):
+            required.append("economy_engine")
+            required.append("ui_system")
+
+        if genre in ("rts", "real-time strategy"):
+            required += ["grid_system", "pathfinding_system", "unit_controller"]
+
+        if genre in ("space_mmo",) or tier >= 4:
+            required += ["combat_system", "economy_engine", "player_controller"]
+            if multiplayer:
+                required += ["matchmaking", "chat_system"]
+
+        if genre == "open_world" or (tier >= 3 and "world" in genre):
+            required += ["chunk_loader", "biome_generator"]
+
+        return list(dict.fromkeys(required))  # deduplicate preserving order
+
+    def _check_required_units(
+        self,
+        systems: list[GameSystemUnit],
+        required: list[str],
+    ) -> list[str]:
+        """Returns list of required unit IDs that are missing."""
+        present_ids = {s.id for s in systems}
+        return [r for r in required if r not in present_ids]
+
     async def decompose(
         self,
         title: str,
@@ -367,24 +509,77 @@ class GameDecomposer:
         multiplayer: bool = False,
         max_players: int = 4,
         extra_systems: list[str] = None,
-    ) -> list[GameSystemUnit]:
+    ) -> tuple[list[GameSystemUnit], dict]:
         """
-        Decompose a game into a list of GameSystemUnit in topological order.
+        Decompose a game into (topologically-ordered GameSystemUnits, frontend_plan).
+        Scale-aware: classifies game size first, then constrains decomposition accordingly.
         """
+        extra_systems = extra_systems or []
+
+        # Step 1: classify scale
+        scale = self._classify_scale(description, genre, multiplayer, max_players)
+
+        # Step 2: get required units for this game
+        required = self._required_units(platform, genre, multiplayer, scale["tier"])
+
+        # Step 3a: derive the frontend scene graph (frontend_plan contract) so
+        # the decomposer prompt can specify the exact scenes/UI pages the game
+        # will have BEFORE any code is written. This is what lets a Godot or
+        # Phaser build decompose "how many scenes / UI pages" a spec needs.
+        frontend_plan = self._derive_frontend_plan(genre, platform, scale, description)
+
+        # Step 3b: build scale-aware prompt
         prompt = self._build_prompt(
             title, description, platform, genre,
-            multiplayer, max_players, extra_systems or [],
+            multiplayer, max_players, extra_systems, scale, required, frontend_plan,
         )
+
+        # Step 4: LLM call with scale-appropriate token budget
         from core.llm import llm_call
-        raw = await llm_call(prompt, max_tokens=2400)
-        systems = self._parse(raw)
+        raw = await llm_call(prompt, max_tokens=scale["max_tokens"])
+        systems = self._parse(raw, platform, genre, multiplayer)
 
-        if not systems:
-            systems = self._fallback(platform, genre, multiplayer, max_players, extra_systems or [])
+        # Step 5: validate required units
+        if systems:
+            missing = self._check_required_units(systems, required)
+            if missing:
+                # One re-prompt with explicit missing list
+                retry_prompt = (
+                    prompt +
+                    f"\n\nCRITICAL: Your previous response was missing these required systems: {missing}.\n"
+                    f"You MUST include ALL of them. Return the COMPLETE list again with these systems added.\n"
+                    f"Do not remove any systems from your previous response. Only add the missing ones."
+                )
+                raw2 = await llm_call(retry_prompt, max_tokens=scale["max_tokens"])
+                systems2 = self._parse(raw2, platform, genre, multiplayer)
+                if systems2 and not self._check_required_units(systems2, required):
+                    systems = systems2
+                else:
+                    # Re-prompt failed — use fallback and merge LLM systems on top
+                    fallback_systems = self._fallback(platform, genre, multiplayer, max_players, extra_systems, scale)
+                    # Keep any LLM systems that aren't in fallback
+                    fallback_ids = {s.id for s in fallback_systems}
+                    extra_llm = [s for s in (systems2 or systems) if s.id not in fallback_ids]
+                    systems = fallback_systems + extra_llm
+        else:
+            systems = self._fallback(platform, genre, multiplayer, max_players, extra_systems, scale)
 
-        # Topological sort
+        # Step 6: ensure every unit has non-empty, scale-appropriate output_files
+        # using the platform's extension (LLM-emitted units often leave
+        # output_files=[] — e.g. matchmaking/chat/faction — and the fallback was
+        # hard-coding ".js" for backend units regardless of platform).
+        systems = self._backfill_output_files(systems, platform, scale)
+
+        # Step 7: ensure design_subagent and integration_pass always present
+        systems = self._ensure_bookend_units(systems, platform, genre, multiplayer)
+
+        # Step 8: topological sort
         systems = self._topo_sort(systems)
-        return systems
+
+        # Step 9: attach the first-class frontend scene plan. The scene graph
+        # travels with the plan (ProjectPlan.frontend_plan) so the gate and the
+        # node.js play-agent can validate scene flow against it later.
+        return systems, frontend_plan
 
     def _build_prompt(
         self,
@@ -395,59 +590,183 @@ class GameDecomposer:
         multiplayer: bool,
         max_players: int,
         extra_systems: list[str],
+        scale: dict,
+        required: list[str],
+        frontend_plan: dict | None = None,
     ) -> str:
-        multi_note = (
-            f"\nThis is a MULTIPLAYER game (up to {max_players} players). "
-            "You MUST include backend systems: auth_server, world_server, persistence_layer. "
-            "The world_server uses WebSocket (Node.js ws library). "
-            "persistence_layer uses SQLite (better-sqlite3) for easy self-hosting, Postgres-compatible schema."
-            if multiplayer else ""
-        )
+        p_map = {
+            "phaser+js": (
+                "Phaser 3 (JavaScript). Files: .js extension. "
+                "Each system produces: systems/{id}/index.js, systems/{id}/constants.js, "
+                "systems/{id}/handlers.js, systems/{id}/schema.js, tests/{id}.test.js"
+            ),
+            "godot+gdscript": (
+                "Godot 4 (GDScript). Files: .gd extension. "
+                "Each system produces: {id}/{id}.gd, {id}/constants.gd, "
+                "{id}/signals.gd, {id}/state.gd, tests/{id}_test.gd"
+            ),
+            "roblox+lua": (
+                "Roblox Studio (Lua). Files: .lua extension. "
+                "Each system produces scripts tagged by Studio service. "
+                "Each system: ServerScriptService/{id}.lua, ReplicatedStorage/{id}_shared.lua, "
+                "StarterPlayerScripts/{id}_client.lua (if client-side), tests/{id}.test.lua"
+            ),
+            "pygame": (
+                "Pygame (Python). Files: .py extension. "
+                "Each system produces: {id}/__init__.py, {id}/core.py, "
+                "{id}/constants.py, {id}/handlers.py, tests/test_{id}.py"
+            ),
+        }
+        platform_guidance = p_map.get(platform, f"{platform} native format, 5 files per system minimum.")
+
+        multi_note = ""
+        if multiplayer:
+            multi_note = (
+                f"\nThis is a MULTIPLAYER game supporting up to {max_players} players.\n"
+                "REQUIRED BACKEND SYSTEMS — you MUST include ALL THREE with NO exceptions:\n"
+                "  - auth_server (priority 1, platform_layer: backend): JWT register/login/refresh, bcrypt, rate limiting\n"
+                "  - persistence_layer (priority 1, platform_layer: backend): SQLite schema, CRUD helpers, WAL mode\n"
+                "  - world_server (priority 2, platform_layer: backend): WebSocket server, room management, 20Hz tick loop\n"
+                "These three must have no cross-dependencies between them."
+            )
+
+        required_note = (
+            f"\nREQUIRED SYSTEMS — your response MUST include ALL of these IDs:\n"
+            + "\n".join(f"  - {r}" for r in required if r not in ("design_subagent", "integration_pass"))
+            + "\nDo not omit any of these. design_subagent and integration_pass will be injected automatically."
+        ) if len(required) > 2 else ""
+
         extra_note = (
-            f"\nAdditional systems requested by user: {', '.join(extra_systems)}."
+            f"\nAdditional systems requested: {', '.join(extra_systems)}."
             if extra_systems else ""
         )
 
-        return f"""
-You are an expert game architect. Decompose the following game into a list of self-contained build systems.
+        unit_count_note = (
+            f"\nSCALE: This is a {scale['name']} game. "
+            f"Produce {scale['unit_count_min']}–{scale['unit_count_max']} systems. "
+            f"Each system must produce exactly {scale['files_per_unit']} files minimum."
+        )
+
+        plan_note = ""
+        if frontend_plan:
+            plan_note = (
+                "\nFRONTEND_SCENE_PLAN (REQUIRED — the frontend MUST implement exactly these "
+                "scenes; do not invent or omit any):\n"
+                + json.dumps(frontend_plan, indent=2)
+                + "\nThe boot scene is the first scene the player sees. Each scene's "
+                "transitions_to lists the scene keys that scene may navigate to. "
+                "Overlays are persistent HUD/panels shown above scenes. Every "
+                "client/shared system's output_files must include the scene files it "
+                f"implements (for {frontend_plan['engine']}: scenes as .tscn/.gd, scripts "
+                f"as .gd; for phaser: scene files as .js). The unit producing the boot "
+                "scene MUST declare the boot entrypoint file for your engine "
+                "(Godot: a scene containing the boot scene + a game.gd autoload; "
+                "Phaser: src/main.js creating a new Phaser.Game whose scene config "
+                "array references EVERY scene key from this plan)."
+            )
+
+        return f"""You are an expert game architect. Decompose the following game into self-contained build systems.
 
 Game Title: {title}
 Genre: {genre}
 Platform: {platform}
 Description: {description}
 {multi_note}
+{required_note}
 {extra_note}
+{unit_count_note}
+
+Platform file format: {platform_guidance}
 
 Rules:
-1. Each system is ONE coherent unit of functionality (e.g. "Combat System", "Inventory System").
-2. List 6–12 systems maximum. Do not split too fine.
-3. Each system must have: id (snake_case), name, description (2-3 sentences of what to build),
-   depends_on (list of ids it imports from), output_files (list of file paths it produces),
-   platform_layer ("backend" | "client" | "shared"), priority (int, lower = earlier).
-4. Each system MUST produce at least 5 files: index.js (main logic), constants.js (all numerical values),
-   handlers.js (event/message handlers), schema.js (data structures), tests/[system].test.js (basic test coverage).
-4. Dependencies must always have a lower priority number than the systems that depend on them.
-5. A final system with id "integration_pass" must always be last — it wires all systems together.
-6. For multiplayer: auth_server (priority 1), world_server (priority 2), persistence_layer (priority 2)
-   must be backend systems with no cross-dependencies between them.
-7. Production-quality: each system description should specify error handling, reconnection,
-   input validation, and any relevant security concerns.
+1. Each system is ONE coherent unit of functionality.
+2. Each system must have:
+   - id (snake_case, unique)
+   - name (human readable title)
+   - description (3-4 sentences: what to build, error handling, edge cases, security concerns)
+   - depends_on (list of system ids this imports from)
+   - output_files (list of exact file paths this system produces — minimum {scale['files_per_unit']} files)
+   - platform_layer ("backend" | "client" | "shared")
+   - priority (integer, lower = built earlier; dependencies always have lower priority than dependents)
+3. Dependencies must have lower priority numbers than the systems depending on them.
+4. integration_pass must always be last (priority 99) and depend on all other systems.
+5. Production quality: every system description must specify error handling, input validation, and edge cases.
+6. Do NOT include design_subagent or integration_pass — these are injected automatically.
+7. Return ONLY a JSON array. No markdown fences, no prose, no explanation. Every system's
+description must reference its scene keys from the FRONTEND_SCENE_PLAN above where
+applicable (e.g. "the galaxy_map scene (boot) renders..." / "implements the combat_hud overlay").
 
-Return a JSON array of system objects. No markdown, no prose — just the JSON array.
-
-Example entry:
+Example system entry:
 {{
   "id": "combat_system",
   "name": "Combat System",
-  "description": "Implements weapon firing, projectile physics, hit detection, shield/health management, and kill events. Includes server-side hit validation for multiplayer anti-cheat. Handles edge cases: simultaneous kills, respawn immunity window, out-of-bounds projectiles.",
+  "description": "Weapon firing, projectile physics, hit detection, shield/health. Server-side validation prevents client-side cheating. Handles simultaneous kills, respawn immunity (2s), out-of-bounds projectile cleanup. Rate-limited to prevent spam. All damage values from constants.js — never hardcoded.",
   "depends_on": ["player_controller", "world_server"],
-  "output_files": ["client/src/systems/combat/index.js", "client/src/systems/combat/constants.js", "client/src/systems/combat/handlers.js", "client/src/systems/combat/schema.js", "tests/combat.test.js"],
+  "output_files": ["systems/combat/index.js", "systems/combat/constants.js", "systems/combat/handlers.js", "systems/combat/schema.js", "tests/combat.test.js"],
   "platform_layer": "shared",
   "priority": 3
-}}
-""".strip()
+}}""".strip()
 
-    def _parse(self, raw: str) -> list[GameSystemUnit]:
+    def _derive_frontend_plan(
+        self,
+        genre: str,
+        platform: str,
+        scale: dict,
+        description: str,
+    ) -> dict:
+        """Build the frontend scene-graph contract the decomposer prompt emits.
+
+        Starts from the genre's canonical FrontendPlan (deterministic floor),
+        then refines scene membership from the actual spec text via
+        `scene_planner.refine_plan` (Task 36) when available. `engine` is the
+        resolved frontend engine (godot/phaser/threejs/...), not the platform
+        string — frontend_plan is engine-agnostic. The LLM then decomposes to
+        exactly the declared scene inventory instead of improvising one.
+        """
+        from core.game_genre_profile import get_profile, detect_genre, PROFILES, FrontendScene
+
+        # `genre` may be a known canonical key OR an LLM "Best Guess" label.
+        # get_profile() falls back to an empty default profile for unknown keys —
+        # map those through detect_genre so we land on a real genre plane.
+        resolved = get_profile(genre if genre in PROFILES else detect_genre(genre or ""))
+        plan = resolved.frontend_plan
+        # Unknown/unclassified genre → seed a minimal floor so the plan is never
+        # empty (every game has at least a boot scene, whatever its engine).
+        if not plan.scenes:
+            plan = type(plan)(
+                scenes=[FrontendScene(key="main_menu")],
+                boot="main_menu",
+                engine=resolved.frontend_engine or "godot",
+                scale=scale.get("name", "small"),
+            )
+
+        # Optional spec-driven refinement (scene_planner, Task 36): a game whose
+        # description names extra pages/scenes not in the genre baseline can add
+        # them here — still validated as scene keys with the boot intact.
+        specification = {"genre": resolved.genre, "description": description, "plan": plan.to_dict()}
+        try:
+            from core.scene_planner import refine_plan
+            refined = refine_plan(specification)
+            if refined and refined.get("scenes"):
+                plan = type(plan)(**{**plan.to_dict(), **refined})
+        except (ImportError, Exception):
+            pass  # scene_planner optional — genre baseline is the floor.
+
+        base_scale = plan.scale or "small"
+        targets = {"small": (3, 6), "medium": (5, 9), "large": (7, 14)}.get(
+            base_scale, (3, 6)
+        )
+        return {
+            "engine": resolved.frontend_engine,
+            "platform": platform,
+            "scale": plan.scale or scale.get("name", "small"),
+            "boot": plan.boot,
+            "scenes": plan.to_dict()["scenes"],
+            "min_scenes": targets[0],
+            "max_scenes": targets[1],
+        }
+
+    def _parse(self, raw: str, platform: str, genre: str, multiplayer: bool) -> list[GameSystemUnit]:
         raw = raw.strip()
         if raw.startswith("```"):
             lines = raw.splitlines()
@@ -468,14 +787,27 @@ Example entry:
             try:
                 systems.append(GameSystemUnit(
                     id=item["id"],
-                    name=item["name"],
-                    description=item["description"],
+                    title=item["name"],
+                    kind=UnitKind.SERVICE,
+                    summary=item["description"],
+                    deliverables=item.get("output_files", []),
                     depends_on=item.get("depends_on", []),
-                    output_files=item.get("output_files", []),
+                    contracts_in=[],
+                    contracts_out=[],
+                    estimated_endpoints=0,
+                    estimated_files=len(item.get("output_files", [])),
+                    notes="",
+                    platform=platform,
+                    genre=genre,
                     platform_layer=item.get("platform_layer", "shared"),
+                    output_files=item.get("output_files", []),
+                    patch_budget=12,
+                    verify_after_build=True,
                     priority=item.get("priority", 99),
-                    platform=item.get("platform", "godot+gdscript"),
-                    genre=item.get("genre", "shooter"),
+                    description=item["description"],
+                    extra={},
+                    external_dependencies=[],
+                    multiplayer=multiplayer,
                 ))
             except (KeyError, TypeError):
                 continue
@@ -489,55 +821,14 @@ Example entry:
         multiplayer: bool,
         max_players: int,
         extra_systems: list[str],
+        scale: dict,
     ) -> list[GameSystemUnit]:
-        """Genre-appropriate default system list if LLM output fails."""
+        """
+        Genre and scale-appropriate default system list.
+        Called when LLM decomposition fails or produces incomplete output.
+        """
         from core.game_genre_profile import get_profile, detect_genre
-
         profile = get_profile(detect_genre(genre))
-        systems = []
-
-        if multiplayer:
-            systems += [
-                GameSystemUnit(
-                    id="auth_server",
-                    title="Auth Server",
-                    kind=UnitKind.SERVICE,
-                    summary="JWT register/login/refresh. Password hashing with bcrypt. Rate-limited endpoints. Token blacklist for logout.",
-                    description="JWT register/login/refresh. Password hashing with bcrypt. Rate-limited endpoints. Token blacklist for logout.",
-                    depends_on=[],
-                    output_files=["server/auth.js", "server/auth_middleware.js"],
-                    platform_layer="backend",
-                    priority=1,
-                    platform=platform,
-                    genre=genre,
-                ),
-                GameSystemUnit(
-                    id="persistence_layer",
-                    title="Persistence Layer",
-                    kind=UnitKind.SERVICE,
-                    summary="SQLite schema (better-sqlite3). Tables: players, sessions, inventory, world_state. CRUD helpers. Postgres-compatible DDL. WAL mode for concurrent reads.",
-                    description="SQLite schema (better-sqlite3). Tables: players, sessions, inventory, world_state. CRUD helpers. Postgres-compatible DDL. WAL mode for concurrent reads.",
-                    depends_on=[],
-                    output_files=["server/db.js", "server/schema.sql"],
-                    platform_layer="backend",
-                    priority=1,
-                    platform=platform,
-                    genre=genre,
-                ),
-                GameSystemUnit(
-                    id="world_server",
-                    title="World Server",
-                    kind=UnitKind.SERVICE,
-                    summary="Node.js ws WebSocket server. Room/zone management, interest management, 20 Hz tick loop. Reconnection with 30s slot hold.",
-                    description="Node.js ws WebSocket server. Room/zone management, interest management (only broadcast nearby entities). 20 Hz tick loop. Reconnection with 30s slot hold. Rate limiting per connection.",
-                    depends_on=["auth_server", "persistence_layer"],
-                    output_files=["server/world.js", "server/rooms.js", "server/package.json"],
-                    platform_layer="backend",
-                    priority=2,
-                    platform=platform,
-                    genre=genre,
-                ),
-            ]
 
         p_map = {
             "phaser+js": "Phaser 3 (JavaScript)",
@@ -546,6 +837,128 @@ Example entry:
             "pygame": "Pygame (Python)",
         }
         p_label = p_map.get(platform, platform)
+        n = scale["files_per_unit"]  # files per unit for this scale
+
+        def files(system_id: str, ext: str, count: int) -> list[str]:
+            """Generate the correct number of output files for a system at this scale."""
+            base = [
+                f"systems/{system_id}/index.{ext}",
+                f"systems/{system_id}/constants.{ext}",
+                f"systems/{system_id}/handlers.{ext}",
+                f"systems/{system_id}/schema.{ext}",
+                f"tests/{system_id}.test.{ext}",
+            ]
+            if count >= 7:
+                base += [
+                    f"systems/{system_id}/events.{ext}",
+                    f"systems/{system_id}/validators.{ext}",
+                ]
+            if count >= 10:
+                base += [
+                    f"systems/{system_id}/middleware.{ext}",
+                    f"systems/{system_id}/types.{ext}",
+                    f"systems/{system_id}/utils.{ext}",
+                ]
+            return base[:count]
+
+        ext = _ext(platform)
+        systems = []
+
+        # ── Backend systems (multiplayer only) ──────────────────────────────────
+        if multiplayer:
+            systems += [
+                GameSystemUnit(
+                    id="auth_server",
+                    title="Auth Server",
+                    kind=UnitKind.SERVICE,
+                    summary="JWT register/login/refresh. bcrypt password hashing. Rate-limited endpoints. Token blacklist for logout.",
+                    description="JWT register/login/refresh. bcrypt password hashing. Rate-limited endpoints (10 req/min on auth). Token blacklist for logout. Refresh token rotation. Returns 401 on invalid, 429 on rate limit.",
+                    depends_on=[],
+                    output_files=files("auth_server", ext, n),
+                    platform_layer="backend",
+                    priority=1,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ),
+                GameSystemUnit(
+                    id="persistence_layer",
+                    title="Persistence Layer",
+                    kind=UnitKind.SERVICE,
+                    summary="SQLite schema (better-sqlite3). Tables: players, sessions, inventory, world_state. CRUD helpers. WAL mode.",
+                    description="SQLite schema (better-sqlite3). Tables: players, sessions, inventory, world_state. CRUD helpers with prepared statements. Postgres-compatible DDL. WAL mode for concurrent reads. Migrations table for schema versioning.",
+                    depends_on=[],
+                    output_files=files("persistence_layer", ext, n),
+                    platform_layer="backend",
+                    priority=1,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ),
+                GameSystemUnit(
+                    id="world_server",
+                    title="World Server",
+                    kind=UnitKind.SERVICE,
+                    summary="Node.js WebSocket server. Room/zone management, interest management, 20Hz tick loop. Reconnection with 30s slot hold.",
+                    description="Node.js ws WebSocket server. Room/zone management with interest management (only broadcast nearby entities). 20Hz tick loop with delta time. Reconnection with 30s slot hold. Rate limiting per connection. Graceful shutdown with state persistence.",
+                    depends_on=["auth_server", "persistence_layer"],
+                    output_files=files("world_server", ext, n),
+                    platform_layer="backend",
+                    priority=2,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ),
+                GameSystemUnit(
+                    id="multiplayer_scaffold",
+                    title="Multiplayer Scaffold",
+                    kind=UnitKind.SERVICE,
+                    summary="Shared network protocol scaffold: message envelopes, join/leave handshake, room state snapshots, client RPC stubs.",
+                    description="Binds auth_server + world_server + persistence_layer into one reuseable networking scaffold. Defines message envelope schema, join/leave handshake, room state snapshot diffing, and client-side RPC stubs (connect/emit/on). Consumed by every client unit so gameplay code never touches raw sockets.",
+                    depends_on=["auth_server", "world_server", "persistence_layer"],
+                    output_files=files("multiplayer_scaffold", ext, n),
+                    platform_layer="shared",
+                    priority=2,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ),
+            ]
+
+            # Large/MMO tier: add matchmaking and chat
+            if scale["tier"] >= 3:
+                systems += [
+                    GameSystemUnit(
+                        id="matchmaking",
+                        title="Matchmaking Service",
+                        kind=UnitKind.SERVICE,
+                        summary="Skill-based matchmaking queue. ELO rating, region-aware, party support. Redis-backed queue.",
+                        description="Skill-based matchmaking. ELO rating calculation, region-aware server selection, party grouping. Redis-backed queue with 30s timeout. Requeue on disconnect. Returns match room ID and server address.",
+                        depends_on=["auth_server", "world_server"],
+                        output_files=files("matchmaking", ext, n),
+                        platform_layer="backend",
+                        priority=3,
+                        platform=platform,
+                        genre=genre,
+                        multiplayer=True,
+                    ),
+                    GameSystemUnit(
+                        id="chat_system",
+                        title="Chat System",
+                        kind=UnitKind.SERVICE,
+                        summary="Zone, party, and global chat channels. Profanity filter. Rate limiting. Message history.",
+                        description="Zone, party, and global chat channels over WebSocket. Profanity filter with configurable word list. Rate limiting (5 msg/sec). Message history (last 100 per channel). Mute and report system.",
+                        depends_on=["auth_server", "world_server"],
+                        output_files=files("chat_system", ext, n),
+                        platform_layer="backend",
+                        priority=3,
+                        platform=platform,
+                        genre=genre,
+                        multiplayer=True,
+                    ),
+                ]
+
+        # ── Genre branches ───────────────────────────────────────────────────────
 
         if genre in ("shooter", "rpg", "survival", "racing", "fighting"):
             systems += [
@@ -553,24 +966,85 @@ Example entry:
                     id="player_controller",
                     title="Player Controller",
                     kind=UnitKind.SERVICE,
-                    summary=f"{p_label} player movement, input handling, animation state machine, camera follow.",
-                    description=f"{p_label} player movement, input handling, animation state machine, camera follow. Smooth lerp, edge-case handling for diagonal movement and wall clipping.",
+                    summary=f"{p_label} player movement, input handling, animation FSM, camera follow.",
+                    description=f"{p_label} player movement, input handling, animation FSM, camera follow. Smooth lerp, coyote time, edge-case handling for diagonal movement and wall clipping. Delta-time normalized. Input buffering for responsive feel.",
                     depends_on=["world_server"] if multiplayer else [],
-                    output_files=[f"client/src/player.{_ext(platform)}"],
+                    output_files=files("player_controller", ext, n),
                     platform_layer="client",
                     priority=3,
                     platform=platform,
                     genre=genre,
+                    multiplayer=multiplayer,
                 ),
                 GameSystemUnit(
                     id="combat_system",
                     title="Combat System",
                     kind=UnitKind.SERVICE,
                     summary="Weapon firing, projectile physics, hit detection, shield/health. Server-side validation for multiplayer.",
-                    description="Weapon firing, projectile physics, hit detection, shield/health. Server-side validation for multiplayer. Respawn immunity, simultaneous-kill resolution.",
+                    description="Weapon firing, projectile physics, hit detection, shield/health management. Server-side hit validation for anti-cheat. Respawn immunity window (2s). Simultaneous-kill resolution. All damage constants externalized.",
                     depends_on=["player_controller"] + (["world_server"] if multiplayer else []),
-                    output_files=[f"client/src/combat.{_ext(platform)}"] + (["server/combat.js"] if multiplayer else []),
+                    output_files=files("combat_system", ext, n),
                     platform_layer="shared" if multiplayer else "client",
+                    priority=4,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=multiplayer,
+                ),
+                GameSystemUnit(
+                    id="enemy_ai",
+                    title="Enemy AI",
+                    kind=UnitKind.SERVICE,
+                    summary="Patrol, aggro radius, pathfinding, attack patterns, difficulty scaling. Pooled enemies.",
+                    description="Patrol state, aggro radius detection, A* pathfinding, attack patterns (melee/ranged), difficulty scaling (multiplier per level). Object-pooled enemies for performance. Boss variants with multiple phases.",
+                    depends_on=["player_controller", "combat_system"],
+                    output_files=files("enemy_ai", ext, n),
+                    platform_layer="client",
+                    priority=5,
+                    platform=platform,
+                    genre=genre,
+                ),
+            ]
+            if scale["tier"] >= 2:
+                systems.append(GameSystemUnit(
+                    id="inventory_system",
+                    title="Inventory System",
+                    kind=UnitKind.SERVICE,
+                    summary="Item storage, equipment slots, loot drops, item stacking. Persisted to server for multiplayer.",
+                    description="Item storage with slot system, equipment slots (weapon/armor/accessory), loot drop tables with rarity weights, item stacking. Server-authoritative for multiplayer. Drag-and-drop UI. Persistence via persistence_layer.",
+                    depends_on=["player_controller"] + (["persistence_layer"] if multiplayer else []),
+                    output_files=files("inventory_system", ext, n),
+                    platform_layer="shared" if multiplayer else "client",
+                    priority=6,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=multiplayer,
+                ))
+
+        elif genre == "platformer":
+            systems += [
+                GameSystemUnit(
+                    id="player_controller",
+                    title="Player Controller",
+                    kind=UnitKind.SERVICE,
+                    summary=f"{p_label} platformer movement: run, jump, double-jump, wall-slide, coyote time, animation FSM.",
+                    description=f"{p_label} platformer movement: run, jump, double-jump, wall-slide, coyote time (6 frames), jump buffering (8 frames). Animation FSM with 8 states. Smooth lerp on acceleration/deceleration. Edge-case: diagonal movement, wall clipping, slope handling.",
+                    depends_on=["world_server"] if multiplayer else [],
+                    output_files=files("player_controller", ext, n),
+                    platform_layer="client",
+                    priority=3,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=multiplayer,
+                ),
+                GameSystemUnit(
+                    id="level_system",
+                    title="Level System",
+                    kind=UnitKind.SERVICE,
+                    summary="Tilemap loading, collision layers, camera bounds, checkpoint system, level transitions.",
+                    description="Tilemap loading from JSON, collision layer parsing, camera bounds per level, checkpoint/respawn system with state save, level transition animations. Supports parallax backgrounds. Level editor export compatibility.",
+                    depends_on=["player_controller"],
+                    output_files=files("level_system", ext, n),
+                    platform_layer="client",
                     priority=4,
                     platform=platform,
                     genre=genre,
@@ -579,26 +1053,42 @@ Example entry:
                     id="enemy_ai",
                     title="Enemy AI",
                     kind=UnitKind.SERVICE,
-                    summary="Patrol, aggro radius, pathfinding (A* or navmesh), attack patterns, difficulty scaling. Pooled enemies for performance.",
-                    description="Patrol, aggro radius, pathfinding (A* or navmesh), attack patterns, difficulty scaling. Pooled enemies for performance. Boss variants.",
-                    depends_on=["player_controller", "combat_system"],
-                    output_files=[f"client/src/enemy.{_ext(platform)}"],
+                    summary="Patrol, aggro radius, attack patterns. Pooled enemies. Boss variants with multiple phases.",
+                    description="Patrol state machine, aggro radius detection, attack patterns (melee/projectile). Object-pooled enemies for performance. Boss variants with 3+ phases, phase transitions on HP thresholds. Drops loot on death.",
+                    depends_on=["player_controller", "level_system"],
+                    output_files=files("enemy_ai", ext, n),
                     platform_layer="client",
                     priority=5,
                     platform=platform,
                     genre=genre,
                 ),
             ]
+            if multiplayer:
+                systems.append(GameSystemUnit(
+                    id="client_network",
+                    title="Client Network Layer",
+                    kind=UnitKind.SERVICE,
+                    summary="WebSocket client. Auto-reconnect with exponential backoff. Message queue during disconnect. Latency display.",
+                    description="WebSocket client wrapper. Auto-reconnect with exponential backoff (max 5 retries, cap 30s). Message queue during disconnect (max 100 messages). Latency display (ping/pong). Server message handlers for all game events. Input prediction.",
+                    depends_on=["world_server", "player_controller"],
+                    output_files=files("client_network", ext, n),
+                    platform_layer="client",
+                    priority=4,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ))
+
         elif genre in ("tycoon", "idle", "simulator"):
             systems += [
                 GameSystemUnit(
                     id="economy_engine",
                     title="Economy Engine",
                     kind=UnitKind.SERVICE,
-                    summary="Producers, consumers, currency, upgrade tree. Tick-based income calculation. Prestige/reset system. Offline earnings catch-up.",
-                    description="Producers, consumers, currency, upgrade tree. Tick-based income calculation. Prestige/reset system. Offline earnings catch-up.",
+                    summary="Producers, consumers, currency, upgrade tree. Tick-based income. Prestige system. Offline earnings.",
+                    description="Producers/consumers with configurable rates, currency system, upgrade tree with unlock conditions, tick-based income calculation (1Hz). Prestige/reset system preserving permanent bonuses. Offline earnings catch-up (capped at 8 hours).",
                     depends_on=[],
-                    output_files=[f"client/src/economy.{_ext(platform)}"],
+                    output_files=files("economy_engine", ext, n),
                     platform_layer="client",
                     priority=3,
                     platform=platform,
@@ -608,163 +1098,310 @@ Example entry:
                     id="ui_system",
                     title="UI System",
                     kind=UnitKind.FRONTEND,
-                    summary="HUD, shop panel, upgrade buttons, income display, notification toasts. Responsive layout for different screen sizes.",
-                    description="HUD, shop panel, upgrade buttons, income display, notification toasts. Responsive layout for different screen sizes.",
+                    summary="HUD, shop panel, upgrade buttons, income display, notification toasts. Responsive layout.",
+                    description="HUD with income display (per-second, per-minute), shop panel with upgrade buttons and cost display, notification toasts for milestones, responsive layout for different screen sizes. Animated number transitions. Offline earnings popup on return.",
                     depends_on=["economy_engine"],
-                    output_files=[f"client/src/ui.{_ext(platform)}"],
+                    output_files=files("ui_system", ext, n),
                     platform_layer="client",
                     priority=4,
                     platform=platform,
                     genre=genre,
                 ),
             ]
+
+        elif genre in ("space_mmo",) or scale["tier"] >= 4:
+            # Full MMO branch
+            systems += [
+                GameSystemUnit(
+                    id="player_controller",
+                    title="Player Controller",
+                    kind=UnitKind.SERVICE,
+                    summary=f"{p_label} ship/character movement, input, camera, physics.",
+                    description=f"{p_label} ship/character movement with physics-based flight model. Mouse/keyboard input with configurable bindings. Camera with zoom levels. Collision detection. Delta-time normalized. Input prediction for latency compensation.",
+                    depends_on=["world_server"],
+                    output_files=files("player_controller", ext, n),
+                    platform_layer="client",
+                    priority=3,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ),
+                GameSystemUnit(
+                    id="combat_system",
+                    title="Combat System",
+                    kind=UnitKind.SERVICE,
+                    summary="Weapon types, projectile physics, hit detection, shield/hull/armor damage model. Server-authoritative.",
+                    description="Multiple weapon types (kinetic/energy/explosive), projectile physics with travel time, hit detection with damage type vs shield/armor multipliers, server-authoritative damage calculation. Respawn with 10s immunity. All damage tables in constants.",
+                    depends_on=["player_controller", "world_server"],
+                    output_files=files("combat_system", ext, n),
+                    platform_layer="shared",
+                    priority=4,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ),
+                GameSystemUnit(
+                    id="economy_engine",
+                    title="Economy Engine",
+                    kind=UnitKind.SERVICE,
+                    summary="Market system, resource harvesting, player-driven trade, price simulation.",
+                    description="Player-driven market with buy/sell orders, resource harvesting with yield rates, NPC buy/sell at reference prices to prevent collapse, inflation detection, transaction history. All prices server-authoritative.",
+                    depends_on=["persistence_layer", "auth_server"],
+                    output_files=files("economy_engine", ext, n),
+                    platform_layer="backend",
+                    priority=4,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ),
+                GameSystemUnit(
+                    id="faction_system",
+                    title="Faction System",
+                    kind=UnitKind.SERVICE,
+                    summary="Nation/guild/squad hierarchy, reputation, diplomacy, territory control.",
+                    description="Hierarchical faction system: nation > coalition > community > squad. Reputation tracking per player per faction (-1000 to +1000). Diplomacy states: allied/neutral/hostile. Territory control with contested zones. Faction-gated content.",
+                    depends_on=["auth_server", "persistence_layer", "world_server"],
+                    output_files=files("faction_system", ext, n),
+                    platform_layer="backend",
+                    priority=5,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ),
+            ]
+
         else:
+            # Generic genre fallback
             systems += [
                 GameSystemUnit(
                     id="core_gameplay",
                     title="Core Gameplay",
                     kind=UnitKind.SERVICE,
-                    summary=f"Primary game loop, player input, main mechanic implementation for {genre}. Win/lose conditions, scoring.",
-                    description=f"Primary game loop, player input, main mechanic implementation for {genre}. Win/lose conditions, scoring.",
-                    depends_on=[],
-                    output_files=[f"client/src/gameplay.{_ext(platform)}"],
+                    summary=f"Primary game loop, player input, main mechanic for {genre}. Win/lose conditions, scoring.",
+                    description=f"Primary game loop, player input handling, main mechanic implementation for {genre}. Win/lose condition detection, scoring system, difficulty progression. Delta-time normalized. Input validation, edge-case handling.",
+                    depends_on=["world_server"] if multiplayer else [],
+                    output_files=files("core_gameplay", ext, n),
                     platform_layer="client",
                     priority=3,
                     platform=platform,
                     genre=genre,
+                    multiplayer=multiplayer,
                 ),
                 GameSystemUnit(
                     id="ui_system",
                     title="UI System",
                     kind=UnitKind.FRONTEND,
                     summary="HUD, menus, score display, game-over screen. Clean separation from game logic.",
-                    description="HUD, menus, score display, game-over screen. Clean separation from game logic.",
+                    description="HUD with live score/health/timer display, main menu, pause menu, game-over screen with high score. Clean separation from game logic via events. Responsive for different resolutions. Accessibility: keyboard navigation.",
                     depends_on=["core_gameplay"],
-                    output_files=[f"client/src/ui.{_ext(platform)}"],
+                    output_files=files("ui_system", ext, n),
                     platform_layer="client",
                     priority=4,
                     platform=platform,
                     genre=genre,
                 ),
             ]
+            if multiplayer:
+                systems.append(GameSystemUnit(
+                    id="player_controller",
+                    title="Player Controller",
+                    kind=UnitKind.SERVICE,
+                    summary=f"{p_label} player movement, input, animation. Networked for multiplayer.",
+                    description=f"{p_label} player movement, input handling, animation state machine, camera. Networked: sends input to world_server, receives authoritative position. Client-side prediction with server reconciliation.",
+                    depends_on=["world_server"],
+                    output_files=files("player_controller", ext, n),
+                    platform_layer="client",
+                    priority=3,
+                    platform=platform,
+                    genre=genre,
+                    multiplayer=True,
+                ))
 
-        if multiplayer:
-            systems.append(GameSystemUnit(
-                id="multiplayer_scaffold",
-                title="Multiplayer Scaffold",
-                kind=UnitKind.SERVICE,
-                summary="Backend multiplayer infrastructure: auth, world server, persistence, matchmaking.",
-                description="Backend multiplayer infrastructure: JWT auth server, WebSocket world server with room/zone management, SQLite persistence layer with WAL mode, matchmaking service. All production-ready with reconnection, rate limiting, and interest management.",
-                depends_on=["auth_server", "persistence_layer", "world_server"],
-                output_files=["server/multiplayer/index.js", "server/multiplayer/matchmaking.js", "server/multiplayer/rooms.js"],
-                platform_layer="backend",
-                priority=3,
-                platform=platform,
-                genre=genre,
-            ))
+        # ── Cross-genre injections ────────────────────────────────────────────────
 
-            systems.append(GameSystemUnit(
-                id="client_network",
-                title="Client Network Layer",
-                kind=UnitKind.SERVICE,
-                summary="WebSocket client wrapper. Auto-reconnect with exponential backoff (max 5 retries). Message queue during disconnect. Latency display.",
-                description="WebSocket client wrapper. Auto-reconnect with exponential backoff (max 5 retries). Message queue during disconnect. Latency display. Server message handlers for all game events.",
-                depends_on=["world_server", "player_controller"],
-                output_files=[
-                    f"client/src/network/{_ext(platform)}/index.{_ext(platform)}",
-                    f"client/src/network/{_ext(platform)}/constants.{_ext(platform)}",
-                    f"client/src/network/{_ext(platform)}/handlers.{_ext(platform)}",
-                    f"client/src/network/{_ext(platform)}/schema.{_ext(platform)}",
-                    f"tests/network.test.{_ext(platform)}",
-                ],
-                platform_layer="client",
-                priority=4,
-                platform=platform,
-                genre=genre,
-            ))
-
-        # Add genre-specific injected systems based on profile
-        if getattr(profile, "has_economy", False):
+        # Economy simulator for genres with complex economies
+        if getattr(profile, "has_economy", False) and scale["tier"] >= 2:
+            dep = next((s.id for s in systems if s.id in ("economy_engine", "combat_system", "player_controller")), systems[-1].id)
             systems.append(GameSystemUnit(
                 id="economy_simulator",
                 title="Economy Simulator",
                 kind=UnitKind.SERVICE,
-                summary="Monte Carlo economy progression simulation. Validates currency flow, upgrade pricing, inflation curves across 1000+ virtual players.",
-                description="Monte Carlo economy progression simulation. Validates currency flow, upgrade pricing, inflation curves across 1000+ virtual players.",
-                depends_on=["economy_engine"] if "economy_engine" in [s.id for s in systems] else ["core_gameplay"],
-                output_files=["server/economy_sim.py", "reports/economy_report.json"],
+                summary="Monte Carlo economy simulation. Validates currency flow, upgrade pricing, inflation curves.",
+                description="Monte Carlo economy progression simulation across 1000+ virtual players. Validates currency flow, upgrade pricing, inflation curves. Outputs balance_report.json with flagged outliers.",
+                depends_on=[dep],
+                output_files=files("economy_simulator", "py", max(n, 3)),
                 platform_layer="backend",
                 priority=10,
                 platform=platform,
                 genre=genre,
             ))
 
-        # Inject balance_validator for genres with combat formulas
-        if genre in ("shooter", "rpg", "survival", "fighting", "moba", "battle_royale", "space_mmo"):
+        # Balance validator for combat genres
+        if genre in ("shooter", "rpg", "survival", "fighting", "moba", "battle_royale", "space_mmo") and scale["tier"] >= 1:
+            dep = next((s.id for s in systems if s.id in ("combat_system", "player_controller", "enemy_ai")), systems[-1].id)
             systems.append(GameSystemUnit(
                 id="balance_validator",
                 title="Balance Validator",
                 kind=UnitKind.SERVICE,
-                summary="Monte Carlo combat simulation across all weapon/ability combinations. Detects dominant strategies, TTK outliers, and progression pacing issues.",
-                description="Monte Carlo combat simulation across all weapon/ability combinations. Detects dominant strategies, TTK outliers, and progression pacing issues.",
-                depends_on=["combat_system"] if "combat_system" in [s.id for s in systems] else ["core_gameplay"],
-                output_files=["server/balance_validator.py", "reports/balance_report.json"],
+                summary="Monte Carlo combat simulation. Detects dominant strategies, TTK outliers, progression pacing issues.",
+                description="Monte Carlo combat simulation across all weapon/ability combinations. Detects dominant strategies, TTK outliers, progression pacing issues. Outputs balance_report.json. Run as pre-ship check.",
+                depends_on=[dep],
+                output_files=files("balance_validator", "py", max(n, 3)),
                 platform_layer="backend",
                 priority=10,
                 platform=platform,
                 genre=genre,
             ))
 
-        # Add extra user-requested systems
+        # Extra user-requested systems
         for extra in extra_systems:
             systems.append(GameSystemUnit(
                 id=extra,
                 title=extra.replace("_", " ").title(),
                 kind=UnitKind.SERVICE,
-                summary=f"User-requested system: {extra}. Implementation details per genre conventions.",
-                description=f"User-requested system: {extra}. Implementation details per genre conventions.",
+                summary=f"User-requested: {extra}.",
+                description=f"User-requested system: {extra}. Implementation per genre conventions.",
                 depends_on=[],
-                output_files=[f"client/src/{extra}.{_ext(platform)}"],
+                output_files=files(extra, ext, n),
                 platform_layer="shared",
                 priority=50,
                 platform=platform,
                 genre=genre,
             ))
 
-        # DesignSubagent as system 0 (runs before any code system)
-        design_subagent = GameSystemUnit(
-            id="design_subagent",
-            title="Design Subagent",
-            kind=UnitKind.SERVICE,
-            summary="Generates genre-aware color palette, HUD layout, typography, and asset prompts. Output consumed by ALL downstream systems for visual consistency.",
-            description="Generates genre-aware color palette, HUD layout, typography, and asset prompts. Output consumed by ALL downstream systems for visual consistency.",
-            depends_on=[],
-            output_files=["design/spec.json", "design/palette.json", "design/hud_layout.json", "design/asset_prompts.json"],
-            platform_layer="shared",
-            priority=0,
-            platform=platform,
-            genre=genre,
-            patch_budget=0,
-            verify_after_build=False,
-        )
-        systems.insert(0, design_subagent)
+        return systems
 
-        # Integration pass always last
-        systems.append(GameSystemUnit(
-            id="integration_pass",
-            title="Integration Pass",
-            kind=UnitKind.INTEGRATION,
-            summary="Wire all systems together. Ensure all imports resolve. Add entry point (index.js / main scene). Write README with setup instructions, env vars, and deploy guide.",
-            description="Wire all systems together. Ensure all imports resolve. Add entry point (index.js / main scene). Write README with setup instructions, env vars, and deploy guide.",
-            depends_on=[s.id for s in systems],
-            output_files=["README.md", "docker-compose.yml", "package.json"] + (["server/index.js", "server/constants.js"] if multiplayer else [f"client/src/index.{_ext(platform)}", f"client/src/constants.{_ext(platform)}"]),
-            platform_layer="shared",
-            priority=99,
-            platform=platform,
-            genre=genre,
-            patch_budget=0,
-            verify_after_build=False,
-        ))
+    def _backfill_output_files(
+        self,
+        systems: list[GameSystemUnit],
+        platform: str,
+        scale: dict,
+    ) -> list[GameSystemUnit]:
+        """
+        Ensure every unit carries a non-empty, scale-appropriate output_files
+        list using the platform's natural extension.
+
+        LLM decomposition frequently returns units with output_files=[] (e.g.
+        matchmaking, chat_system, faction_system) — a unit with no declared
+        outputs produces an orphaned/failing build and parks at the gate. This
+        also normalizes the extension of any hard-coded backend files so a
+        Godot build generates .gd, a Phaser build .js, etc.
+        """
+        ext = _ext(platform)
+        n = scale.get("files_per_unit", 3)
+        is_js_platform = any(tok in (platform or "").lower() for tok in ("phaser", "javascript", "js"))
+        fixed = []
+        for unit in systems:
+            ofs = list(getattr(unit, "output_files", None) or [])
+            if not ofs:
+                rel = f"systems/{unit.id}/index.{ext}"
+                ofs = [rel]
+            # Normalize any suffix that doesn't match the platform extension
+            # (handles the old hard-coded ".js" backend files on Godot builds).
+            normalized = []
+            for p in ofs:
+                if "." in p and not p.endswith(f".{ext}"):
+                    base = p.rsplit(".", 1)[0]
+                    p = f"{base}.{ext}"
+                normalized.append(p)
+            # CCX runtime-reliability: a Phaser/JS frontend system MUST carry an
+            # index.html entrypoint + api.js API client so the merged game can
+            # run in a plain browser (no bundler). Without them the tree is not
+            # servable and bare ES imports never resolve.
+            is_frontend = (
+                getattr(unit, "kind", None) == UnitKind.FRONTEND
+                or (getattr(unit, "platform_layer", None) or "shared") == "client"
+            )
+            if is_js_platform and is_frontend:
+                for entry in ("index.html", "src/api.js"):
+                    if entry not in normalized:
+                        normalized.append(entry)
+            unit.output_files = normalized
+            # Keep estimated_files consistent with the backfilled file list so
+            # file-heavy units trigger count-based chunking even when output_files
+            # was empty at parse time (LLM-emitted services often omit it).
+            if not (getattr(unit, "estimated_files", None) or 0):
+                unit.estimated_files = len(normalized)
+            fixed.append(unit)
+        return fixed
+
+    def _ensure_bookend_units(
+        self,
+        systems: list[GameSystemUnit],
+        platform: str,
+        genre: str,
+        multiplayer: bool,
+    ) -> list[GameSystemUnit]:
+        """
+        Ensures design_subagent is always first and integration_pass always last.
+        Safe to call even if they're already present.
+        """
+        ext = _ext(platform)
+        ids = {s.id for s in systems}
+
+        if "design_subagent" not in ids:
+            systems.insert(0, GameSystemUnit(
+                id="design_subagent",
+                title="Design Subagent",
+                kind=UnitKind.SERVICE,
+                summary="Genre-aware color palette, HUD layout, typography, asset prompts. Consumed by all downstream systems.",
+                description="Generates genre-aware color palette, HUD layout, typography guidelines, and asset prompts. Output (design/spec.json) consumed by ALL downstream systems for visual consistency.",
+                depends_on=[],
+                output_files=["design/spec.json", "design/palette.json", "design/hud_layout.json", "design/asset_prompts.json"],
+                estimated_files=6,
+                platform_layer="shared",
+                priority=0,
+                platform=platform,
+                genre=genre,
+                patch_budget=0,
+                verify_after_build=False,
+            ))
+
+        if "asset_manifest" not in ids:
+            # Derive the game's NEEDED assets from the design's asset prompts and
+            # REAL-DOWNLOAD them (ships, weapons, enemies, music) instead of
+            # throwing keywords at the router. Runs right after design_subagent —
+            # it consumes design/asset_prompts.json — and before any game system
+            # so every consumer unit sees the manifest.
+            systems.insert(1, GameSystemUnit(
+                id="asset_manifest",
+                title="Asset Manifest & Download",
+                kind=UnitKind.SERVICE,
+                summary="Resolve the game's needed assets (models, sprites, sfx, music) into assets/manifest.json with real licensed downloads.",
+                description="Derives the concrete asset list from the design subagent's asset prompts (design/asset_prompts.json), routes each through the tiered asset router (Kenney -> OpenGameArt -> itch -> generation fallback), downloads a bounded set of real licensed files, and writes assets/manifest.json. All downstream system units read this manifest to know which actual files they can reference.",
+                depends_on=["design_subagent"],
+                output_files=["assets/manifest.json", "assets/credits.md"],
+                estimated_files=2,
+                platform_layer="shared",
+                priority=1,
+                platform=platform,
+                genre=genre,
+                patch_budget=0,
+                verify_after_build=False,
+            ))
+
+        if "integration_pass" not in ids:
+            all_ids = [s.id for s in systems if s.id != "integration_pass"]
+            systems.append(GameSystemUnit(
+                id="integration_pass",
+                title="Integration Pass",
+                kind=UnitKind.INTEGRATION,
+                summary="Wire all systems. Ensure all imports resolve. Entry point. README with setup, env vars, deploy guide.",
+                description="Wire all systems together. Ensure all imports resolve. Add entry point. Write README with setup instructions, environment variables, and deploy guide. Generate docker-compose.yml for multiplayer builds.",
+                depends_on=all_ids,
+                output_files=(
+                    ["README.md", "docker-compose.yml", "server/index.js", "server/constants.js", ".env.example"]
+                    if multiplayer else
+                    [f"client/src/index.{ext}", f"client/src/constants.{ext}", "README.md", ".env.example"]
+                ),
+                estimated_files=6,
+                platform_layer="shared",
+                priority=99,
+                platform=platform,
+                genre=genre,
+                patch_budget=0,
+                verify_after_build=False,
+            ))
 
         return systems
 
@@ -808,7 +1445,20 @@ Example entry:
 
 
 def _ext(platform: str) -> str:
-    return {"phaser+js": "js", "godot+gdscript": "gd", "roblox+lua": "lua", "pygame": "py", "unity+csharp": "cs"}.get(platform, "js")
+    if not platform:
+        return "js"
+    p = platform.lower()
+    if any(tok in p for tok in ("godot", "gdscript")):
+        return "gd"
+    if any(tok in p for tok in ("roblox", "luau", "lua")):
+        return "lua"
+    if any(tok in p for tok in ("phaser", "javascript", "js")):
+        return "js"
+    if any(tok in p for tok in ("unity", "csharp", "cs")):
+        return "cs"
+    if "pygame" in p or p in ("py", "python"):
+        return "py"
+    return "js"
 
 
 def apply_roblox_decomposition_rules(units: List[Unit], platform: str = "roblox") -> List[Unit]:
