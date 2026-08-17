@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,13 +27,20 @@ from typing import Callable, Dict, List, Optional, Set
 from .builder import UnitBuilder
 from .gate import Gate
 from .models import (
-    BuildEvent, ProjectPlan, Unit, UnitBuildResult, UnitState,
+    BuildEvent, ProjectPlan, Unit, UnitBuildResult, UnitKind, UnitState,
 )
 from .registry import ContractRegistry
 from .state import Store
+from .state_machine import transition
+from .verification_record import VerificationRecord
 
 MAX_PARALLEL = int(os.getenv("PROSPER_CONDUCTOR_PARALLEL", "3"))
 UNIT_TIMEOUT_S = float(os.getenv("PROSPER_UNIT_TIMEOUT_S", "900"))
+# BUG-019: bounded retry for units that FAIL from transient provider causes
+# (network drop, 429 quota, breaker-open, empty/truncated response). These are
+# NOT genuine unit defects: a failed run should retry, not permanently halt the
+# build. Cap retries per unit to avoid infinite loop on a persistent outage.
+RETRY_TRANSIENT_CAP = int(os.getenv("PROSPER_UNIT_RETRY_CAP", "3"))
 
 
 @dataclass
@@ -44,6 +52,8 @@ class BuildQueue:
     gate:           Gate
     workspace_root: Path
     _lock:          threading.Lock = field(default_factory=threading.Lock, repr=False)
+    # Per-unit retry counter for transient FAILED recovery (BUG-019).
+    _retries:       Dict[str, int] = field(default_factory=dict, repr=False)
 
     def next_ready(self) -> Optional[Unit]:
         """Return the next unit whose all deps are APPROVED, or None."""
@@ -54,7 +64,7 @@ class BuildQueue:
             current = states.get(u.id, UnitState.PENDING)
             if current not in (UnitState.PENDING, UnitState.READY):
                 continue
-            if not all(states.get(d) == UnitState.APPROVED for d in u.depends_on):
+            if not all(self._dep_satisfied(states, d) for d in u.depends_on):
                 continue
 
             blocking = self.store.open_change_requests(self.plan.spec.id)
@@ -70,6 +80,49 @@ class BuildQueue:
             return u
         return None
 
+    def _dep_satisfied(self, states: Dict[str, UnitState], dep_id: str) -> bool:
+        """True when a dependency no longer blocks downstream dispatch.
+
+        APPROVED always satisfies. A hard-parked FRONTEND/UI unit in
+        AWAITING_REVIEW also satisfies (BUG-021): the merger's fallback-boot
+        guard produces a runnable game from the approved core_gameplay regardless
+        of a parked polish unit, so it must not stall an otherwise-finished
+        build (e.g. integration_pass waiting on a parked ui_system forever).
+        """
+        st = states.get(dep_id)
+        if st == UnitState.APPROVED:
+            return True
+        if st == UnitState.AWAITING_REVIEW:
+            dep = next((x for x in self.plan.units if x.id == dep_id), None)
+            if dep is not None and getattr(dep, "kind", None) == UnitKind.FRONTEND:
+                return True
+        return False
+
+    def _persist_regen_evidence(self, project_id, unit_id, gate, verdict, detail) -> None:
+        """#7: persist per-unit park evidence to <project>/regen-evidence.json so a
+        REPLAY regenerates WITH the exact failure embedded (same file the builder
+        reads into its build prompt). Called when a unit parks (verification
+        incomplete / security quarantine / reject). Pure advisory — never raises.
+        """
+        import json as _json
+        try:
+            ev_path = self.workspace_root / "projects" / project_id / "regen-evidence.json"
+            ev_path.parent.mkdir(parents=True, exist_ok=True)
+            merged = {}
+            try:
+                if ev_path.exists():
+                    merged = _json.loads(ev_path.read_text(encoding="utf-8"))
+            except Exception:
+                merged = {}
+            latest = {"gate": gate, "verdict": verdict, "detail": str(detail)[:1200],
+                      "unit": unit_id}
+            merged["latest"] = latest
+            merged["history"] = (merged.get("history") or [])[-9:] + [latest]
+            ev_path.write_text(_json.dumps(merged, indent=2), encoding="utf-8")
+            print(f"[conductor] #7 per-unit regen-evidence persisted for {unit_id} ({gate}/{verdict})")
+        except Exception as _e:
+            print(f"[conductor] #7 queue regen-evidence skipped for {unit_id}: {_e}")
+
     def ready_batch(self) -> List[Unit]:
         """Return all units that can be built in parallel right now."""
         states = self.store.all_unit_states(self.plan.spec.id)
@@ -80,7 +133,7 @@ class BuildQueue:
             current = states.get(u.id, UnitState.PENDING)
             if current not in (UnitState.PENDING, UnitState.READY):
                 continue
-            if not all(states.get(d) == UnitState.APPROVED for d in u.depends_on):
+            if not all(self._dep_satisfied(states, d) for d in u.depends_on):
                 continue
 
             blocking = self.store.open_change_requests(self.plan.spec.id)
@@ -101,22 +154,18 @@ class BuildQueue:
 
     async def drive(
         self,
-        max_units: Optional[int] = None,
         on_event: Optional[Callable[[BuildEvent], None]] = None,
         parallel: bool = True,
     ) -> List[UnitBuildResult]:
         """
         Drive the build queue to completion.
         When parallel=True (default), builds independent units concurrently.
+        The whole unit graph builds — no ceiling caps the pipeline.
         """
         results: List[UnitBuildResult] = []
-        built   = 0
         research_done = False
 
         while True:
-            if max_units is not None and built >= max_units:
-                break
-
             # Auto-recover stale BUILDING units
             stale = self.store.reset_stale_units(self.plan.spec.id, max_age_minutes=30)
             if stale:
@@ -142,27 +191,110 @@ class BuildQueue:
             if len(batch) == 1 or not parallel:
                 result = await self._build_one(batch[0], on_event)
                 results.append(result)
-                built += 1
                 if not self._should_continue(result):
                     break
             else:
                 # Parallel build with asyncio.gather
                 batch_results = await self._build_parallel(batch, on_event)
                 results.extend(batch_results)
-                built += len(batch_results)
-                # Stop if any unit failed the gate and auto_approve is off
-                if not self.gate.auto_approve:
-                    for r in batch_results:
-                        if not self._should_continue(r):
-                            return results
+                # Stop if any unit failed the gate
+                for r in batch_results:
+                    if not self._should_continue(r):
+                        return results
 
         return results
 
     def _should_continue(self, result: UnitBuildResult) -> bool:
-        """Return False if we should halt the queue after this result."""
-        if result.state in (UnitState.REJECTED, UnitState.FAILED):
-            return self.gate.auto_approve
+        """
+        Return False only when the queue genuinely cannot proceed.
+
+        A REJECTED unit is a human veto — halt so the operator can decide.
+        A FAILED unit from a TRANSIENT provider cause (network drop, 429 quota,
+        breaker-open, empty/truncated response) is retried (BUG-019): re-mark it
+        PENDING so the next loop iteration rebuilds it, bounded by RETRY_CAP —
+        a transient quota blip must not permanently sink the build.
+        A FAILED unit from a NON-transient cause (genuine unit defect, exhausted
+        L1 patch budget) is a hard halt.
+        A parked / AWAITING_REVIEW unit does NOT halt: a parked ROOT used to
+        stall every dependent, so independent subtrees keep building.
+        """
+        if result.state == UnitState.REJECTED:
+            print(
+                f"[conductor] queue halting after {result.unit_id} "
+                f"({result.state}); operator or recovery needed"
+            )
+            return False
+        if result.state == UnitState.FAILED:
+            if self._is_transient_failure(result):
+                attempts = self._retries.get(result.unit_id, 0) + 1
+                if attempts <= RETRY_TRANSIENT_CAP:
+                    self._retries[result.unit_id] = attempts
+                    # Re-arm the unit for a fresh build attempt.
+                    self.store.set_unit_state(
+                        self.plan.spec.id, result.unit_id, UnitState.PENDING
+                    )
+                    print(
+                        f"[conductor] transient fail on {result.unit_id}, "
+                        f"retry {attempts}/{RETRY_TRANSIENT_CAP} (BUG-019)"
+                    )
+                    # Backoff before re-attempting so a provider outage (Fireworks
+                    # blip / Gemini 429 / Groq 413) can heal instead of being
+                    # immediately re-hit. Exponential, bounded, configurable via
+                    # PROSPER_UNIT_RETRY_BACKOFF_SEC (0 to disable). This is the
+                    # between-unit-attempt backoff; the within-call provider
+                    # retries already use retry_with_backoff.
+                    #
+                    # Base is 30s so the first wait clearances the per-provider
+                    # circuit breaker's recovery_timeout (also 30s in retry.py).
+                    # Without that, retries re-check a still-open breaker and the
+                    # loop exhausts without ever catching a healed provider — the
+                    # "network problems" case never actually retries into a
+                    # recovered window.
+                    _base = float(
+                        os.getenv("PROSPER_UNIT_RETRY_BACKOFF_SEC", "30.0")
+                    )
+                    if _base > 0:
+                        _sleep = min(_base * (2 ** (attempts - 1)), 120.0)
+                        print(
+                            f"[conductor] retry backoff {_sleep:.1f}s before "
+                            f"re-attempting {result.unit_id}"
+                        )
+                        try:
+                            import time as _time
+                            _time.sleep(_sleep)
+                        except Exception:
+                            pass
+                    return True
+                print(
+                    f"[conductor] transient fail on {result.unit_id} exhausted "
+                    f"{RETRY_TRANSIENT_CAP} retries — halting"
+                )
+                return False
+            print(
+                f"[conductor] queue halting after {result.unit_id} "
+                f"({result.state}); operator or recovery needed"
+            )
+            return False
         return True
+
+    @staticmethod
+    def _is_transient_failure(result: UnitBuildResult) -> bool:
+        """True when the failure is a transient provider/network cause that a
+        retry can overcome — NOT a genuine unit defect. (BUG-019)"""
+        notes = result.notes or ""
+        low = notes.lower()
+        markers = (
+            "circuit breaker", "breaker open", "429", "413", "quota", "too many requests",
+            "rate limit", "payload too large", "too large", "timed out", "timeout",
+            "connection", "unreachable", "network", "empty body", "empty content",
+            "no choices", "no content", "zero file", "malformed", "cut off",
+            "terminator", "transient", "temporarily", "unavailable", "retry",
+            "silent hang", "no response", "hung",
+            "no providers", "all providers", "0 file blocks", "zero complete files",
+            "end of response", "non-json", "non-compliant", "file blocks",
+            "format non", "no files",
+        )
+        return any(m in low for m in markers)
 
     async def _research_hook(self, first_unit: Unit) -> None:
         """
@@ -200,11 +332,13 @@ class BuildQueue:
                 u = units[i]
                 pid = self.plan.spec.id
                 self.store.set_unit_state(pid, u.id, UnitState.FAILED)
-                batch_results.append(UnitBuildResult(
+                failed_result = UnitBuildResult(
                     unit_id=u.id,
                     state=UnitState.FAILED,
                     notes=f"parallel build exception: {result}",
-                ))
+                )
+                transition(failed_result, UnitState.FAILED)
+                batch_results.append(failed_result)
             else:
                 batch_results.append(result)
         return batch_results
@@ -245,6 +379,22 @@ class BuildQueue:
         if "SECURITY_FAILS:" in notes:
             failed_checks = notes.split("SECURITY_FAILS:")[1].split(" ")[0].split(",")
             strict = os.getenv("PROSPER_SECURITY_STRICT", "0") == "1"
+
+            # Backend-only checks that CANNOT apply to a unit with no server
+            # surface. A pure client (Phaser/JS/TS/DOM) unit with no Python or
+            # SQL files has no SQL to interpolate and no endpoints to auth — the
+            # scanner flags them regardless of kind, so treat them as SOFT
+            # warnings for client-only trees instead of a hard quarantine that
+            # stalls the whole DAG. (BUG-015.)
+            produced = [getattr(f, "path", f) if not isinstance(f, str) else f
+                        for f in (getattr(result, "files_changed", None) or [])]
+            produced_s = " ".join(str(p) for p in produced).lower()
+            has_backend_surface = bool(re.search(r"\.(py|sql)$", produced_s))
+            if not has_backend_surface:
+                # Client-only unit: SQL/endpoint checks are N/A.
+                failed_checks = [c for c in failed_checks
+                                 if c not in ("no_raw_sql_interpolation",)]
+
             hard = ["no_hardcoded_secrets", "no_raw_sql_interpolation"]
             is_hard = any(h in ",".join(failed_checks) for h in hard)
 
@@ -253,7 +403,7 @@ class BuildQueue:
                 emit("unit.security_fail", failed_checks=failed_checks, notes=notes)
                 self.store.set_unit_state(pid, unit.id, UnitState.AWAITING_REVIEW)
                 emit("unit.quarantined", reason="security checklist failures")
-                result.state = UnitState.AWAITING_REVIEW
+                transition(result, UnitState.AWAITING_REVIEW)
                 return result
             else:
                 # Soft fail → warn, proceed to normal gate
@@ -279,9 +429,59 @@ class BuildQueue:
         )
 
         self.store.set_unit_state(pid, unit.id, UnitState.AWAITING_REVIEW)
-        approved = self.gate.review(self.plan, unit, result)
-        new_state = UnitState.APPROVED if approved else UnitState.REJECTED
+        decision = self.gate.review(self.plan, unit, result)
+        tier = getattr(unit, "tier", 1) or getattr(result, "tier", 1)
+        record = getattr(result, "verification_record", None)
+
+        # The gate returns True (approve), False (reject), or None (park).
+        # Parked units stay in AWAITING_REVIEW for an operator via the UI —
+        # they are NOT auto-approved, so unverified code never gets blessed.
+        if decision is None:
+            self.store.set_unit_state(pid, unit.id, UnitState.AWAITING_REVIEW)
+            emit("unit.review", approved=False, parked=True, reason="verification_incomplete")
+            # #7: persist the per-unit failure evidence so a REPLAY regenerates
+            # WITH the exact gate/verification failure embedded (the gate parks a
+            # unit precisely when verification is incomplete/failed — the most
+            # important unit to replay-with-context). Notes carry the failing
+            # L1/L2/security checks + liveness defects.
+            self._persist_regen_evidence(
+                pid, unit.id,
+                "unit-gate", "parked",
+                getattr(result, "notes", "") or "verification incomplete",
+            )
+            return result
+
+        # A soft-park auto-approval (gate returned True because L1 passed but
+        # verification was only incomplete by an advisory coverage gap) is
+        # recorded as an audit event so it's visible in the console/status.
+        # A soft-park auto-approval (gate auto-approved because L1 passed but
+        # verification was only incomplete by an advisory coverage gap) is
+        # recorded as an audit event so it's visible in status/console.
+        soft_reason = getattr(self.gate, "last_park_reason", None) or ""
+        if decision is True and soft_reason == "soft":
+            emit(
+                "unit.auto_approved",
+                reason="soft_park",
+                detail=(
+                    "L1 passed; verification incomplete only by advisory "
+                    "coverage gap (no test file / unsupported sandbox). "
+                    "Auto-approved in background mode so the DAG can continue."
+                ),
+            )
+
+        if decision:
+            new_state = UnitState.APPROVED
+        else:
+            new_state = UnitState.REJECTED
         self.store.set_unit_state(pid, unit.id, new_state)
-        emit("unit.review", approved=approved)
-        result.state = new_state
+        emit("unit.review", approved=decision)
+        # A genuine approval (interactive operator "a" or explicit auto_approve)
+        # is the human override that lets APPROVED pass the verification guards.
+        transition(
+            result,
+            new_state,
+            record=record,
+            tier=tier,
+            human_override=decision,
+        )
         return result

@@ -1332,6 +1332,7 @@ class UnitBuilder:
             # prompt to explicitly request FEWER / SMALLER files so the response
             # fits a single completion and the unit converges.
             _empty_escalations = 0
+            _hang_count = 0  # attempts that silently timed out (provider hangs)
             for attempt in range(3):
                 if _empty_escalations > 0:
                     slice_prompt = _escalate_slice_prompt(
@@ -1339,12 +1340,52 @@ class UnitBuilder:
                         _empty_escalations,
                         len((_extract_json_and_files(text)[1]) if attempt else []),
                     )
-                res = await llm_call(
-                    slice_prompt,
-                    system=_BUILD_SYS,
-                    mode="code",
-                    max_tokens=max_tokens_override,
-                )
+                # Hard per-attempt timeout around llm_call. A provider that
+                # silently HANGS (accepts the connection then stalls before an
+                # HTTP response) can otherwise block here past every internal
+                # cap — the builder never receives a response, so it never
+                # reaches the retry/parse logic and never writes a _failed
+                # dump; the queue's builder-timeout path then FAILs the unit
+                # with a non-transient-marked note and HARD-HALTS the whole
+                # DAG (observed: contracts chunk3 -> 4.5 min silence ->
+                # "queue halting after contracts (UnitState.FAILED)"). A
+                # hung attempt is a transient provider condition: turn it into
+                # a TimeoutError so the retry loop escalates for a fresh
+                # attempt AND, if all attempts hang, the final failure notes
+                # carry "timed out" -> _is_transient_failure matches -> the
+                # queue re-attempts the unit (BUG-019) instead of halting.
+                # _CHUNK_LLM_TIMEOUT_S is set above the provider internal
+                # 300s wall-clock so a normally-slow generation isn't falsely
+                # cut, but far below the queue's UNIT_TIMEOUT_S (900s).
+                _CHUNK_LLM_TIMEOUT_S = int(os.getenv("CHUNK_LLM_TIMEOUT_S", "330"))
+                try:
+                    res = await asyncio.wait_for(
+                        llm_call(
+                            slice_prompt,
+                            system=_BUILD_SYS,
+                            mode="code",
+                            max_tokens=max_tokens_override,
+                        ),
+                        timeout=_CHUNK_LLM_TIMEOUT_S,
+                    )
+                except asyncio.TimeoutError:
+                    # A silent provider hang. This is a TRANSIENT condition. We
+                    # do NOT raise (that would propagate out of _emit_slice on
+                    # attempt 1 and fail the unit) — instead we count it and
+                    # `continue` so the for-loop issues a FRESH attempt. A
+                    # single hung call must not fail the unit; only if ALL
+                    # attempts hang does the loop fall through, and the tail
+                    # raises a transient-labeled error (so the queue's
+                    # _is_transient_failure matches -> the unit is re-attempted,
+                    # BUG-019, instead of a DAG halt).
+                    _hang_count += 1
+                    print(
+                        f"[conductor] Unit {unit.id}{chunk_label}: llm_call HUNG "
+                        f"(no response in {_CHUNK_LLM_TIMEOUT_S}s) on attempt "
+                        f"{attempt+1}/3 — transient, retrying."
+                    )
+                    res = ""
+                    continue
                 try:
                     _is_empty = _extract_json_and_files(res)[1]
                     _empty_escalations = _empty_escalations + 1 if not _is_empty else 0
@@ -1556,7 +1597,16 @@ class UnitBuilder:
                             "blocks. Output a SHORT JSON header followed by EVERY file."
                         )
                     _time.sleep(2 ** attempt)
-            # unreachable (loop raises) but satisfy the type checker
+            # All 3 attempts fell through without returning. If the failures were
+            # silent provider hangs, raise a TRANSIENT-labeled error so the queue's
+            # _is_transient_failure matches and the unit is re-attempted (BUG-019)
+            # instead of the whole DAG hard-halting on a transient outage.
+            if _hang_count == 3:
+                raise RuntimeError(
+                    f"Unit {unit.id}{chunk_label}: all 3 attempts were silent "
+                    f"provider TIMEOUTS (no response in {_CHUNK_LLM_TIMEOUT_S}s each) "
+                    f"— transient, unit should be re-attempted"
+                )
             raise RuntimeError(f"Unit {unit.id}: emit failed")
 
         max_tokens_override = 16384
