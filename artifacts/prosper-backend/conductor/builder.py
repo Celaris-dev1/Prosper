@@ -1368,20 +1368,25 @@ class UnitBuilder:
                         ),
                         timeout=_CHUNK_LLM_TIMEOUT_S,
                     )
-                except asyncio.TimeoutError:
-                    # A silent provider hang. This is a TRANSIENT condition. We
-                    # do NOT raise (that would propagate out of _emit_slice on
-                    # attempt 1 and fail the unit) — instead we count it and
-                    # `continue` so the for-loop issues a FRESH attempt. A
-                    # single hung call must not fail the unit; only if ALL
-                    # attempts hang does the loop fall through, and the tail
-                    # raises a transient-labeled error (so the queue's
-                    # _is_transient_failure matches -> the unit is re-attempted,
-                    # BUG-019, instead of a DAG halt).
+                except (asyncio.TimeoutError, asyncio.CancelledError) as _hang_exc:
+                    # A silent provider hang OR the wall-clock timeout that the
+                    # provider layer re-raises as a CancelledError when the inner
+                    # wait_for's cancellation lands in retry_with_backoff's backoff
+                    # sleep (no except around `await asyncio.sleep`), where it
+                    # escapes llm_call as a bare CancelledError with empty str()
+                    # instead of TimeoutError. BOTH are TRANSIENT conditions. We do
+                    # NOT raise (that would propagate out of _emit_slice on attempt
+                    # 1 and fail the unit) — instead we count it and `continue` so
+                    # the for-loop issues a FRESH attempt. A single hung call must
+                    # not fail the unit; only if ALL attempts hang does the loop
+                    # fall through, and the tail raises a transient-labeled error
+                    # (so the queue's _is_transient_failure matches -> the unit is
+                    # re-attempted, BUG-019, instead of a DAG halt).
                     _hang_count += 1
+                    _hang_kind = "CancelledError" if isinstance(_hang_exc, asyncio.CancelledError) else "no response"
                     print(
                         f"[conductor] Unit {unit.id}{chunk_label}: llm_call HUNG "
-                        f"(no response in {_CHUNK_LLM_TIMEOUT_S}s) on attempt "
+                        f"({_hang_kind} in {_CHUNK_LLM_TIMEOUT_S}s) on attempt "
                         f"{attempt+1}/3 — transient, retrying."
                     )
                     res = ""
