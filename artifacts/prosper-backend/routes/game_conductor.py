@@ -156,7 +156,7 @@ async def start_conductor_job(req: ConductorStartRequest, background_tasks: Back
 
     # Decompose first so we can return the plan immediately
     decomposer = GameDecomposer()
-    game = await decomposer.decompose(
+    decomposed = await decomposer.decompose(
         title=req.title,
         description=description,
         platform=req.platform,
@@ -165,6 +165,8 @@ async def start_conductor_job(req: ConductorStartRequest, background_tasks: Back
         max_players=req.max_players,
         extra_systems=req.extra_systems,
     )
+    systems, _frontend_plan = decomposed if isinstance(decomposed, tuple) else (decomposed, {})
+    game = systems
 
     job: Dict[str, Any] = {
         "id":          job_id,
@@ -173,7 +175,6 @@ async def start_conductor_job(req: ConductorStartRequest, background_tasks: Back
         "platform":    req.platform,
         "genre":       req.genre,
         "multiplayer": req.multiplayer,
-        "game":        game.to_dict(),
         "systems":     [
             {
                 "id":             s.id,
@@ -184,7 +185,7 @@ async def start_conductor_job(req: ConductorStartRequest, background_tasks: Back
                 "started_at":     None,
                 "ended_at":       None,
             }
-            for s in game.systems
+            for s in systems
         ],
         "events":      [],
         "file_tree":   {},
@@ -199,9 +200,9 @@ async def start_conductor_job(req: ConductorStartRequest, background_tasks: Back
 
     return ConductorStartResponse(
         job_id=job_id,
-        system_count=len(game.systems),
-        systems=[s.to_dict() for s in game.systems],
-        message=f"Conductor job started — {len(game.systems)} systems queued",
+        system_count=len(systems),
+        systems=[s.to_dict() for s in systems],
+        message=f"Conductor job started — {len(systems)} systems queued",
     )
 
 
@@ -364,6 +365,52 @@ async def _run_conductor(job: Dict[str, Any], game: DecomposedGame):
         )
         job["file_tree"] = file_tree
 
+        # ── PHASE 1: a merger that failed must FAIL the job, not ship a stub. ──
+        # The merger may repair, or it may refuse; it never substitutes. If the
+        # merge result carries a MERGE_FAILED manifest (unresolved imports / dead
+        # gameplay stubs), the user's game did NOT materialize — surface the
+        # diagnostic and mark the job failed instead of writing a non-game.
+        _mf = file_tree.get("__MERGE_MANIFEST__.json")
+        if _mf:
+            try:
+                _mf_data = json.loads(_mf)
+            except Exception:
+                _mf_data = {"outcome": "MERGE_FAILED", "reason": _mf}
+            if _mf_data.get("outcome") == "MERGE_FAILED":
+                reason = _mf_data.get("reason", "unknown")
+                emit(f"⛔ MERGE_FAILED: {reason}", "Regenerate the failing units; no fabricated game shipped")
+                job["status"] = "failed"
+                job["error"] = f"MERGE_FAILED: {reason}"
+                job["ended_at"] = time.time()
+                _persist_job(job)
+                raise RuntimeError(f"MERGE_FAILED: {reason}")
+        # ── (end Phase 1 block) ────────────────────────────────────────────────
+
+
+        # ── CCX runtime-reliability gate: surface post-merge integrity issues ─
+        integrity_report = file_tree.get("__INTEGRITY_REPORT__.json")
+        if integrity_report:
+            try:
+                ir = json.loads(integrity_report)
+                if not ir.get("passed", True):
+                    err_count = sum(1 for i in ir.get("issues", []) if i.get("severity") == "error")
+                    warn_count = sum(1 for i in ir.get("issues", []) if i.get("severity") != "error")
+                    emit(
+                        f"⚠️ Build completed but failed post-merge integrity check "
+                        f"({err_count} errors, {warn_count} warnings)",
+                        "See __INTEGRITY_REPORT__.json in the build",
+                    )
+                    for i in ir.get("issues", [])[:8]:
+                        emit(f"  - [{i.get('kind')}] {i.get('message', '')}", i.get("path", ""))
+                    # Never let a verifier crash the build, but do surface it:
+                    # if every runtime-affecting reference is missing, this game
+                    # will not run and should not be reported as "done + working".
+                    job["integrity_errors"] = [i for i in ir.get("issues", []) if i.get("severity") == "error"]
+            except Exception as _ir_e:
+                job["integrity_errors"] = [{"kind": "integrity", "message": f"could not parse report: {_ir_e}"}]
+        else:
+            job["integrity_errors"] = None
+
         # ── MCP: write output files to filesystem via MCP server ─────────────
         try:
             from core.mcp_tool_bridge import write_file as _mcp_write
@@ -380,11 +427,20 @@ async def _run_conductor(job: Dict[str, Any], game: DecomposedGame):
             pass  # filesystem write is best-effort
 
         total_lines = sum(len(c.splitlines()) for c in file_tree.values())
-        emit(
-            f"✅ Build complete — {len(file_tree)} files, ~{total_lines:,} lines of code",
-            f"Download ready"
-        )
-        job["status"]   = "done"
+        if job.get("integrity_errors"):
+            emit(
+                f"⚠️ Build complete — {len(file_tree)} files, ~{total_lines:,} lines of code, "
+                f"BUT {len(job['integrity_errors'])} integrity errors (game may not run)",
+                "Fix the reported references before shipping",
+            )
+            job["status"] = "done_with_integrity_errors"
+        else:
+            emit(
+                f"✅ Build complete — {len(file_tree)} files, ~{total_lines:,} lines of code. "
+                f"Integrity check PASSED.",
+                f"Download ready"
+            )
+            job["status"]   = "done"
         job["ended_at"] = time.time()
         _persist_job(job)
 

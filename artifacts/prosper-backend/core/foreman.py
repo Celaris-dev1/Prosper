@@ -319,6 +319,15 @@ class Foreman:
             merge_stats = fault_isolator.merge_successful_stages(job.id, target_dir)
             print(f"[Foreman] Staged merge: {merge_stats}")
 
+            # Phase 0 fix (C.3/C.9): check merge_stats and fail if nothing merged
+            if merge_stats["merged"] == 0:
+                raise RuntimeError(
+                    f"Merge failed: no successful stages to merge "
+                    f"(skipped={merge_stats['skipped']})"
+                )
+            if merge_stats["skipped"] > 0:
+                print(f"[Foreman] Warning: {merge_stats['skipped']} stage(s) skipped due to failure")
+
             # Also run original merger for docker-compose etc
             try:
                 project_results = [

@@ -346,6 +346,26 @@ class ConductorService:
             pid = plan.spec.id
             root = self.workspace / "projects" / pid
             units_dir = root / "units"
+            # ── PHASE 1: a merger that failed must FAIL the build, not be judged. ──
+            # If _ensure_browser_entrypoint recorded .merge_failed, the merged tree
+            # is a diagnostic stub (unresolved imports / dead stubs), NOT a game.
+            # The user's build did not materialize; report MERGE_FAILED and stop
+            # rather than running L3/L4 against a fabricated non-game.
+            mf = units_dir / ".merge_failed" if units_dir else None
+            if mf and mf.is_file():
+                try:
+                    mf_data = json.loads(mf.read_text(encoding="utf-8"))
+                except Exception:
+                    mf_data = {"outcome": "MERGE_FAILED", "reason": "unknown"}
+                print(f"[conductor] ⛔ Blocking: {pid} MERGED to a non-game "
+                      f"({mf_data.get('reason')}) — refusing to run post-merge "
+                      f"verification on a fabricated deliverable.")
+                self._persist_regen_evidence(pid, {
+                    "gate": "merge",
+                    "verdict": "merge-failed",
+                    "detail": f"{mf_data.get('reason')}",
+                })
+                return False
             service_trees = {}
             if units_dir.exists():
                 for unit_dir in units_dir.iterdir():
@@ -606,6 +626,25 @@ class ConductorService:
                     )
         except Exception:
             pass
+        # ── PHASE 1: surface MERGE_FAILED (a merger that refused to fabricate). ──
+        # If the merger wrote a manifest with outcome MERGE_FAILED, the merged
+        # main.js is a diagnostic stub, not the user's game. Record a clear
+        # marker + the reason so post-merge verification short-circuits with a
+        # MERGE_FAILED verdict instead of judging a non-game as playable.
+        manifest_path = units_dir / "__MERGE_MANIFEST__.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if manifest.get("outcome") == "MERGE_FAILED":
+                    reason = manifest.get("reason", "unknown")
+                    print(f"[conductor] ⛔ MERGE_FAILED for {pid}: {reason} — refusing to judge a "
+                          f"non-game as playable; build must regenerate the failing units.")
+                    (units_dir / ".merge_failed").write_text(
+                        json.dumps({"outcome": "MERGE_FAILED", "reason": reason}),
+                        encoding="utf-8",
+                    )
+            except Exception:
+                pass
 
     # ── Scene-graph contract emission (Task 36/37) ────────────────────────────
     @staticmethod
