@@ -76,6 +76,16 @@ class ConductorService:
         self.store = _store()
         self.registry = _registry("")
         self.client = _client()
+        # Single-flight guard: tracks project ids that currently have a
+        # `_full_build` in flight. Multiple /start calls for the SAME
+        # deterministic id (md5(title)[:8]) previously each spawned a fresh
+        # asyncio task that raced the others — every run wrote AND pruned the
+        # same `units/<id>/` dirs, so concurrent runs routinely wiped each
+        # other's files (`written: []`) and the build never settled into a
+        # mergeable game (root cause of snake/stub fallback). Held in the
+        # event-loop thread of this singleton service; asyncio is single-
+        # threaded so mutation is safe without a lock.
+        self._building: set[str] = set()
 
     async def start_build(self, spec: ProjectSpec, options: Dict[str, Any]) -> str:
         """
@@ -86,18 +96,34 @@ class ConductorService:
         awaited the decompose LLM calls inline and the route + status endpoint
         froze for minutes under an NVIDIA blip.
         """
+        # Single-flight: if a build for this project is already running, don't
+        # spawn a second `_full_build` that would race the first over the same
+        # `units/<id>/` dirs (each run writes AND prunes, so a concurrent run
+        # deletes files the other just wrote -> `written: []` -> no game to
+        # merge). Returning the in-flight id immediately lets a repeat /start
+        # for the same title simply observe the running build.
+        if spec.id in self._building:
+            print(f"[conductor] start_build single-flight hit for {spec.id} "
+                  f"({spec.title}) — build already in flight, reusing it.")
+            return spec.id
+
         async def _full_build():
-            plan = await self._decompose(spec)
-            self.store.save_plan(plan)
-            for unit in plan.units:
-                self.store.set_unit_state(spec.id, unit.id, UnitState.PENDING)
-            self.store.append_event(BuildEvent(
-                project_id=spec.id,
-                unit_id=None,
-                kind="build.started",
-                payload={"title": spec.title, "unit_count": len(plan.units)},
-            ))
-            await self._run_build(plan, options)
+            # idempotent: mark in-flight, run, then clear even on error.
+            self._building.add(spec.id)
+            try:
+                plan = await self._decompose(spec)
+                self.store.save_plan(plan)
+                for unit in plan.units:
+                    self.store.set_unit_state(spec.id, unit.id, UnitState.PENDING)
+                self.store.append_event(BuildEvent(
+                    project_id=spec.id,
+                    unit_id=None,
+                    kind="build.started",
+                    payload={"title": spec.title, "unit_count": len(plan.units)},
+                ))
+                await self._run_build(plan, options)
+            finally:
+                self._building.discard(spec.id)
 
         # Fire the full build in the background and return the job_id now.
         asyncio.create_task(_full_build())
