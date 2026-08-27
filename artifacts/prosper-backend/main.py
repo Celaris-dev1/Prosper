@@ -30,16 +30,24 @@ except ImportError:
     pass
 
 # Run startup sequence (setup wizard, license validation, init)
+import sys as _sys
+
+# ── Single source of truth for the application version (v1.txt §3.3) ──
+# All other call sites (FastAPI app, /health JSON, system.started event,
+# /version endpoint) read from APP_VERSION below. Bump here, bump nowhere else.
+APP_VERSION = "5.5.0"
+
 try:
     from core.startup_integration import startup_sequence
     if not startup_sequence():
         print("❌ Startup sequence failed")
-        sys.exit(1)
+        _sys.exit(1)
 except Exception as e:
     print(f"⚠️ Warning during startup: {e}")
     # Don't exit on warning, try to continue
 
 import asyncio
+import sys
 import hmac
 import json
 import os
@@ -241,7 +249,7 @@ async def lifespan(app: FastAPI):
     # ── V29: Emit startup event ────────────────────────────
     try:
         from core.event_bus import publish_sync
-        publish_sync("system.started", version="5.5.0")
+        publish_sync("system.started", version=APP_VERSION)
     except Exception:
         pass
 
@@ -282,8 +290,8 @@ async def lifespan(app: FastAPI):
 # ── App ─────────────────────────────────────────────────────────────
 app = FastAPI(
     title="Prosper Orchestrator",
-    version="5.3.0",
-    description="P.R.O.S.P.E.R — 5.3 | Natural Language Goal Runner · Secure Admin Dashboard",
+    version=APP_VERSION,
+    description=f"P.R.O.S.P.E.R — {APP_VERSION} | Natural Language Goal Runner · Secure Admin Dashboard",
     lifespan=lifespan,
 )
 
@@ -355,13 +363,12 @@ async def auth_middleware(request: Request, call_next):
         return await call_next(request)
 
     # Public paths
-    if path in ["/", "/health", "/status", "/status/summary", "/user/settings/github", "/favicon.ico", "/favicon.png", "/favicon.svg"] or path.startswith("/assets") or path.startswith("/user/settings") or path.startswith("/game/assets") or (os.getenv("PROSPER_DEV_MODE", "").lower() in ("1", "true", "yes") and (path.startswith("/api/chat") or path.startswith("/chat"))):
+    if path in ["/", "/health", "/status", "/status/summary", "/user/settings/github", "/favicon.ico", "/favicon.png", "/favicon.svg"] or path.startswith("/assets") or path.startswith("/user/settings") or path.startswith("/game/assets") or path.startswith("/builds") or (os.getenv("PROSPER_DEV_MODE", "").lower() in ("1", "true", "yes") and (path.startswith("/api/chat") or path.startswith("/chat"))):
         return await call_next(request)
 
     # Auth check — uses PROSPER_SECRET_KEY env var (never hardcoded)
     secret   = request.headers.get("X-Prosper-Secret") or request.query_params.get("secret") or ""
     expected = os.getenv("PROSPER_SECRET_KEY") or ""
-    print(f"DEBUG: Secret header: '{secret}', Expected: '{expected}'")  # DEBUG
     if not expected or not hmac.compare_digest(secret, expected):
         # V29: write to audit log
         try:
@@ -409,6 +416,7 @@ app.include_router(memory_router,  prefix="/memory",  tags=["15. Memory Manageme
 app.include_router(build_router,   prefix="/build",   tags=["16. Builder"])
 app.include_router(foreman_router, prefix="/foreman", tags=["17. Foreman"])
 app.include_router(master_router,  prefix="/master",  tags=["23. Master"])
+app.include_router(payments_admin_router, prefix="/payments_admin", tags=["3.09. Payments Admin"])
 app.include_router(api_integrations_router, prefix="/api-integrations", tags=["24. Universal API"])
 app.include_router(planner_router, prefix="/plan",    tags=["18. Planner"])
 app.include_router(database_router, prefix="/database", tags=["19. Database"])
@@ -443,7 +451,7 @@ app.include_router(llm_providers_router, prefix="/llm", tags=["LLM Providers"])
 app.include_router(run_router, prefix="/run", tags=["3.12. Goal Runner"])
 
 # ── 4.0: Production APIs ──────────────────────────────────────────────
-app.include_router(conductor_api_router, prefix="/api/conductor", tags=["4.0. Conductor API"])
+# app.include_router(conductor_api_router, prefix="/api/conductor", tags=["4.0. Conductor API"])  # DEPRECATED - use conductor_unified
 app.include_router(metrics_api_router, prefix="/api/metrics", tags=["4.0. Metrics API"])
 app.include_router(validation_api_router, prefix="/api", tags=["4.0. Validation API"])
 app.include_router(webhooks_router, prefix="/api/webhooks", tags=["4.0. Webhooks"])
@@ -452,11 +460,10 @@ app.include_router(webhooks_router, prefix="/api/webhooks", tags=["4.0. Webhooks
 # ── 5.0: Game Dev Routes ─────────────────────────────────────────────
 app.include_router(gdd_ingestor_router,      tags=["5.0. GDD Ingestor"])
 app.include_router(gdd_upload_router, tags=["5.0. GDD Upload"])
-app.include_router(conductor_router, tags=["Game Conductor"])
-app.include_router(game_router, prefix="/game", tags=["Game"])
+app.include_router(conductor_router, prefix="", tags=["Game Conductor"])
+app.include_router(game_router, tags=["Game"])  # game.py router already carries prefix="/game"
 app.include_router(game_assets_router, prefix="/game/assets", tags=["Game Assets"])
 app.include_router(roblox_router, prefix="/roblox", tags=["roblox"])
-app.include_router(gdd_ingestor_router, tags=["GDD Ingestor"])
 
 # ── 5.5: MCP Client ──────────────────────────────────────────────────────────
 app.include_router(mcp_router,                               tags=["5.5. MCP Client"])
@@ -540,7 +547,7 @@ async def health(request: Request):
 
     return {
         "status":         overall,
-        "version":        "3.2.0",
+        "version":        APP_VERSION,
         "setup_required": setup_required,
         "cpu":            psutil.cpu_percent(),
         "ram":            psutil.virtual_memory().percent,
@@ -575,10 +582,16 @@ async def serve_ui_root():
     idx = os.path.join(_UI_DIR, "index.html")
     if os.path.isfile(idx):
         return FileResponse(idx)
-    return JSONResponse({"status": "ok", "version": "3.2.0", "service": "Prosper 3.12 Orchestrator"})
+    return JSONResponse({"status": "ok", "version": APP_VERSION, "service": f"Prosper {APP_VERSION} Orchestrator"})
 
 @app.get("/{full_path:path}")
 async def serve_ui_fallback(full_path: str):
+    # Don't serve frontend for API routes or the /builds game-player mount.
+    # NOTE: /builds is mounted in the UI-section block right below; it must be
+    # registered BEFORE this catch-all or this fallback would shadow it.
+    if full_path.startswith("api/") or full_path.startswith("game/") or full_path.startswith("files/") or full_path.startswith("builds/"):
+        return JSONResponse({"error": "not found"}, status_code=404)
+
     file_path = os.path.join(_UI_DIR, full_path)
     if os.path.isfile(file_path):
         return FileResponse(file_path)
@@ -600,7 +613,17 @@ _PREFIX = "/prosper-api"
 _PREFIX_LEN = len(_PREFIX)
 
 class _StripBackendPrefix:
-    """ASGI wrapper: strips /prosper-api prefix so FastAPI routes work without it."""
+    """ASGI wrapper: strips /prosper-api prefix so FastAPI routes work without it.
+
+    v1.txt §3.10: this is the LAST assignment to `app`. The previous
+    `_fastapi_app` variable still holds the real FastAPI instance for
+    in-process route registration, middleware, exception handlers, etc.
+    External callers (TestClient, uvicorn) get the wrapper, which is a
+    pure ASGI3 callable — do NOT add FastAPI-specific methods
+    (add_middleware / include_router / openapi / exception_handler) to
+    this class. If you need to register anything, use `_fastapi_app`
+    (defined just above) BEFORE this wrap is created.
+    """
     async def __call__(self, scope, receive, send):
         if scope.get("type") in ("http", "websocket"):
             path = scope.get("path", "")
@@ -612,7 +635,30 @@ class _StripBackendPrefix:
 
 app = _StripBackendPrefix()
 
+# ── Build output static serving (in-browser game player) ──────────────
+import fastapi.staticfiles as _staticfiles
+from starlette.routing import Mount as _Mount
+_builds_root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "conductor", "projects")
+if os.path.isdir(_builds_root):
+    _builds_mount = _Mount("/builds", _staticfiles.StaticFiles(directory=_builds_root, html=True), name="builds")
+    # Insert at the FRONT of the route list so it always precedes the
+    # /{full_path:path} SPA catch-all (registered earlier -> shadows mounts).
+    _fastapi_app.router.routes.insert(0, _builds_mount)
+
+
 # Mount static assets on the inner FastAPI app (before wrapping)
 _assets_dir = os.path.join(_UI_DIR, "assets")
 if os.path.isdir(_assets_dir):
     _fastapi_app.mount("/assets", StaticFiles(directory=_assets_dir), name="assets")
+
+
+# COOP/COEP headers for /builds (SharedArrayBuffer for WASM heavy lifts)
+import fastapi as _fastapi
+
+@_fastapi_app.middleware("http")
+async def add_build_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/builds/"):
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
+    return response

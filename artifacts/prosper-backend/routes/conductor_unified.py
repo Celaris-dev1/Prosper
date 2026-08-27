@@ -34,8 +34,6 @@ class ConductorStartRequest(BaseModel):
     max_players: int = Field(default=4, ge=1, le=100)
     extra_systems: List[str] = Field(default_factory=list, description="Extra system names to include")
     gdd_id: Optional[str] = Field(None, description="Optional GDD ID for context injection")
-    auto_approve: bool = Field(default=False, description="Auto-approve all units (dangerous)")
-    max_units: Optional[int] = Field(None, description="Max units to build this run")
 
 
 class ConductorStartResponse(BaseModel):
@@ -115,6 +113,10 @@ def _req_to_spec(req: ConductorStartRequest) -> "ProjectSpec":
             "database": "sqlite",
             "orchestration": "docker-compose",
         },
+        genre=req.genre,
+        platform=req.platform,
+        multiplayer=req.multiplayer,
+        max_players=req.max_players,
     )
 
 
@@ -136,8 +138,6 @@ async def start_conductor_build(req: ConductorStartRequest, background_tasks: Ba
     # Get service and start build
     service = get_conductor_service()
     job_id = await service.start_build(spec, {
-        "auto_approve": req.auto_approve,
-        "max_units": req.max_units,
         "multiplayer": req.multiplayer,
         "platform": req.platform,
         "genre": req.genre,
@@ -225,6 +225,16 @@ async def replay_unit(req: UnitActionRequest):
     return {"ok": True, "message": f"Unit {req.unit_id} marked for rebuild"}
 
 
+@router.post("/continue")
+async def continue_build(req: UnitActionRequest):
+    """Continue a stalled build from current state."""
+    service = get_conductor_service()
+    ok = await service.continue_build(req.project_id, {})
+    if not ok:
+        raise HTTPException(status_code=400, detail="Failed to continue build")
+    return {"ok": True, "message": f"Build {req.project_id} continued"}
+
+
 @router.get("/contracts/{project_id}", response_model=ContractListResponse)
 async def list_contracts(project_id: str):
     """List all contracts for a project."""
@@ -245,11 +255,20 @@ async def get_contract(project_id: str, contract_id: str):
 
 @router.get("/download/{project_id}")
 async def download_build(project_id: str):
-    """Download the completed build as ZIP."""
+    """Download the completed build as ZIP.
+
+    Fail-closed (v1.txt §1.3): if the build was refused, MERGE_FAILED, or
+    never reached a "playable" post-merge verdict, the endpoint returns 410
+    Gone with the real reason — NOT a zip of the dead build.
+    """
     service = get_conductor_service()
     zip_bytes = service.download_zip(project_id)
     if not zip_bytes:
-        raise HTTPException(status_code=404, detail="Build not ready or not found")
+        reason = _download_refusal_reason(service, project_id)
+        raise HTTPException(
+            status_code=410,
+            detail={"reason": reason, "project_id": project_id},
+        )
 
     # Get project title for filename
     status = get_conductor_service().get_status(project_id)
@@ -260,6 +279,44 @@ async def download_build(project_id: str):
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+def _download_refusal_reason(service, project_id: str) -> str:
+    """Best-effort explanation for why a zip is not being served."""
+    import json
+    import sqlite3
+    from pathlib import Path
+    try:
+        root = service.workspace / "projects" / project_id / "units"
+        if (root / ".merge_failed").is_file():
+            return "merge_failed"
+        manifest_path = root / "__MERGE_MANIFEST__.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if manifest.get("outcome") == "MERGE_FAILED":
+                    return f"merge_failed: {manifest.get('reason', 'unknown')}"
+            except Exception:
+                pass
+        state_db = service.workspace / "conductor" / "state.db"
+        if state_db.is_file():
+            con = sqlite3.connect(str(state_db))
+            con.row_factory = sqlite3.Row
+            row = con.execute(
+                "SELECT payload FROM events WHERE project_id=? AND kind='build.failed' "
+                "ORDER BY created_at DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
+            con.close()
+            if row is not None:
+                try:
+                    p = json.loads(row["payload"])
+                    return f"refused_to_ship: {p.get('error', 'gate failure')}"
+                except Exception:
+                    return "refused_to_ship"
+        return "build_not_playable_or_not_found"
+    except Exception:
+        return "unknown"
 
 
 @router.get("/projects")
@@ -300,4 +357,87 @@ async def project_health(project_id: str):
         "stuck_building": buckets.get("building", []),
         "awaiting_review": buckets.get("awaiting_review", []),
         "failed": buckets.get("failed", []),
+    }
+
+
+class RebuildRequest(BaseModel):
+    project_id: str
+
+
+@router.get("/results/{project_id}")
+async def get_verification_results(project_id: str):
+    """Per-unit verification summary (verdicts + notes) for the UI."""
+    from conductor.service import get_conductor_service
+    service = get_conductor_service()
+    status = service.get_status(project_id)
+    if "error" in status:
+        raise HTTPException(status_code=404, detail=status["error"])
+    return {
+        "project_id": project_id,
+        "title": status.get("title", ""),
+        "units": service.store.verification_summary(project_id),
+    }
+
+
+@router.get("/events/{project_id}")
+async def get_events(project_id: str, limit: int = 50):
+    """Recent build/unit events, newest-first (for the UI Events tab)."""
+    from conductor.service import get_conductor_service
+    service = get_conductor_service()
+    status = service.get_status(project_id)
+    if "error" in status:
+        raise HTTPException(status_code=404, detail=status["error"])
+    events = service.store.recent_events(project_id, limit=limit)
+    return {
+        "project_id": project_id,
+        "events": [
+            {
+                "id": i,
+                "kind": ev.kind,
+                "unit_id": ev.unit_id,
+                "created_at": ev.created_at.isoformat() if ev.created_at else None,
+                "payload": ev.payload,
+            }
+            for i, ev in enumerate(events)
+        ],
+    }
+
+
+@router.post("/rebuild")
+async def rebuild_project(req: RebuildRequest):
+    """Clone an existing project's spec into a fresh project id and rebuild."""
+    import uuid
+    from conductor.service import get_conductor_service
+    from conductor.models import ProjectSpec
+
+    service = get_conductor_service()
+    old = service.store.get_plan(req.project_id)
+    if not old:
+        raise HTTPException(status_code=404, detail=f"project {req.project_id} not found")
+
+    spec = old.spec
+    fresh_id = f"{spec.title.lower().replace(' ', '-')[:24]}-{uuid.uuid4().hex[:10]}"
+    fresh = ProjectSpec(
+        id=fresh_id,
+        title=f"{spec.title}",  # keep the same title
+        one_liner=spec.one_liner,
+        description=spec.description,
+        constraints=spec.constraints,
+        target_stack=spec.target_stack,
+        genre=spec.genre,
+        platform=spec.platform,
+        multiplayer=spec.multiplayer,
+        max_players=spec.max_players,
+    )
+    job_id = await service.start_build(fresh, {
+        "multiplayer": fresh.multiplayer,
+        "platform": fresh.platform,
+        "genre": fresh.genre,
+    })
+    return {
+        "job_id": job_id,
+        "project_id": fresh_id,
+        "poll_url": f"/api/conductor/status/{fresh_id}",
+        "download_url": f"/api/conductor/download/{fresh_id}",
+        "message": f"Fresh rebuild of '{fresh.title}' queued — {fresh_id}",
     }

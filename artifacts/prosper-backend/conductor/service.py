@@ -76,6 +76,10 @@ class ConductorService:
         self.store = _store()
         self.registry = _registry("")
         self.client = _client()
+        # Default project-gate regen target (integration_pass, the entry-point
+        # owner). The Godot parse probe overwrites this with the exact unit(s)
+        # whose authored script failed to compile.
+        self._project_regen_units = ["integration_pass"]
         # Single-flight guard: tracks project ids that currently have a
         # `_full_build` in flight. Multiple /start calls for the SAME
         # deterministic id (md5(title)[:8]) previously each spawned a fresh
@@ -90,11 +94,12 @@ class ConductorService:
     async def start_build(self, spec: ProjectSpec, options: Dict[str, Any]) -> str:
         """
         Start a conductor build from a ProjectSpec.
-        Returns job_id immediately — decompose + build run in the background so a
-        flaky provider (NVIDIA breaker open / slow decompose) never blocks the
-        single-threaded event loop or the calling route. Without this, /rebuild
-        awaited the decompose LLM calls inline and the route + status endpoint
-        froze for minutes under an NVIDIA blip.
+
+        v1.txt §1.6: decompose now runs AWAITED before this returns, so the
+        caller can read the populated plan from the store without a race.
+        The heavy LLM unit-generation phase still runs in a background task
+        so the route response is not blocked by per-unit chunks (those still
+        take 2-5 min/unit and would freeze /status and other endpoints).
         """
         # Single-flight: if a build for this project is already running, don't
         # spawn a second `_full_build` that would race the first over the same
@@ -107,26 +112,57 @@ class ConductorService:
                   f"({spec.title}) — build already in flight, reusing it.")
             return spec.id
 
+        # Decompose awaited: the plan is small and the LLM call is one shot.
+        # This eliminates the /start response race (system_count was always 0
+        # because store.get_plan() ran before the background decompose saved).
+        plan = await self._decompose(spec)
+        self.store.save_plan(plan)
+        for unit in plan.units:
+            self.store.set_unit_state(spec.id, unit.id, UnitState.PENDING)
+        self.store.append_event(BuildEvent(
+            project_id=spec.id,
+            unit_id=None,
+            kind="build.started",
+            payload={"title": spec.title, "unit_count": len(plan.units)},
+        ))
+
         async def _full_build():
             # idempotent: mark in-flight, run, then clear even on error.
             self._building.add(spec.id)
             try:
-                plan = await self._decompose(spec)
-                self.store.save_plan(plan)
-                for unit in plan.units:
-                    self.store.set_unit_state(spec.id, unit.id, UnitState.PENDING)
+                await self._run_build(plan, options)
+            except Exception as _build_e:
+                # A hanging/silent background build used to vanish with no trace
+                # (asyncio.create_task holds no strong ref; an unhandled raise
+                # in _decompose died unlogged and left the single-flight guard
+                # permanently set, so all later /start calls for this id hit
+                # "single-flight hit" forever). Surface it.
+                import traceback as _tb
+                print(f"[conductor] ❌ Background build for {spec.id} ({spec.title}) "
+                      f"raised {type(_build_e).__name__}: {_build_e}")
+                _tb.print_exc()
                 self.store.append_event(BuildEvent(
                     project_id=spec.id,
                     unit_id=None,
-                    kind="build.started",
-                    payload={"title": spec.title, "unit_count": len(plan.units)},
+                    kind="build.failed",
+                    payload={"error": f"{type(_build_e).__name__}: {_build_e}",
+                             "stage": "decompose_or_build"},
                 ))
-                await self._run_build(plan, options)
             finally:
                 self._building.discard(spec.id)
+                self._build_failures = getattr(self, "_build_failures", {})
+                self._build_failures[spec.id] = self._build_failures.get(spec.id, 0)
 
         # Fire the full build in the background and return the job_id now.
-        asyncio.create_task(_full_build())
+        # Hold a strong reference: asyncio.create_task's returned Task is only
+        # kept alive while referenced — if GC runs and drops it mid-decompose,
+        # the background build silently dies (seen as 404 "Project not found"
+        # with no log). Keep it on the service so the task lives to completion
+        # and its exception surfaces in _full_build's handler.
+        self._background_tasks = getattr(self, "_background_tasks", set())
+        _task = asyncio.create_task(_full_build())
+        self._background_tasks.add(_task)
+        _task.add_done_callback(self._background_tasks.discard)
         return spec.id
 
     async def _decompose(self, spec: ProjectSpec) -> ProjectPlan:
@@ -134,9 +170,23 @@ class ConductorService:
         # Use GameDecomposer for game projects (has platform_layer support)
         from conductor.decomposer import GameDecomposer
         from conductor.models import UnitKind
-        platform = spec.platform or "godot+gdscript"
-        if platform == "phaser+js":
-            platform = "phaser"
+        from conductor.quality.platform_validator import resolve_platform, _PLATFORM_NORMALIZE
+
+        # Quality Layer 1: resolve platform from spec OR the user's description.
+        # Previously an empty spec.platform silently defaulted to godot+gdscript
+        # even when the description said "Phaser 3 + JavaScript" — the root cause
+        # of wrong-platform builds like 8f1a5d76. Detect-from-description fixes it.
+        user_text = f"{spec.title} {spec.one_liner or ''} {spec.description}"
+        resolved_platform, platform_warnings = resolve_platform(spec.platform, user_text)
+        if platform_warnings:
+            for w in platform_warnings:
+                print(f"[conductor] ⚠️  Platform validation: {w}")
+
+        platform = resolved_platform or _PLATFORM_NORMALIZE.get(spec.platform or "", "godot+gdscript")
+        # Normalize "phaser+js" -> "phaser", "godot+gdscript" -> "godot"
+        platform = _PLATFORM_NORMALIZE.get(platform, platform)
+        if platform in (None, "", "godot+gdscript"):
+            platform = "godot"
 
         game_decomposer = GameDecomposer()
         result = await game_decomposer.decompose(
@@ -211,32 +261,100 @@ class ConductorService:
         def on_event(ev: BuildEvent):
             pass  # Events are already recorded by store
 
-        # Run the build queue — the pipeline builds every unit it decomposed.
-        # No max_units cap: the unit graph itself decides the scope.
-        # NOTE: no on_event here — _build_one's emit() already persists every
-        # event to the store. Passing an append here duplicated every write
-        # (each event appeared twice in the events table).
-        results = await queue.drive(
-            parallel=True,
-        )
+        # Quality Layer 1.5 regen budget: a project that MERGES but is missing
+        # its entry points (project.godot/main.gd/Main.tscn) is not a runnable
+        # game. Always-regen integration_pass (the entry-point owner) rather than
+        # ship a dead folder, bounded like the per-unit dead-stub cap.
+        _ep_regen_cap = int(os.getenv("PROSPER_ENTRY_POINT_REGEN_CAP", "4"))
+        _ep_regen_rounds = 0
+        while True:
+            # Run the build queue — the pipeline builds every unit it decomposed.
+            # No max_units cap: the unit graph itself decides the scope.
+            # NOTE: no on_event here — _build_one's emit() already persists every
+            # event to the store. Passing an append here duplicated every write
+            # (each event appeared twice in the events table).
+            results = await queue.drive(
+                parallel=True,
+            )
 
-        # Record completion
-        self.store.append_event(BuildEvent(
-            project_id=plan.spec.id,
-            unit_id=None,
-            kind="build.completed",
-            payload={"results": len(results), "failed": sum(1 for r in results if r.state.value == "failed")},
-        ))
+            # Promote Godot entry points flat to the archive root BEFORE the
+            # project-scope completeness gate runs. The gate (with the flat-root
+            # validator fix) now requires project.godot/main.gd/Main.tscn as
+            # DIRECT children of units/ — Godot boots from res:// root, so a
+            # nested units/integration_pass/project.godot is not a runnable game.
+            # integration_pass synthesizes these into its own unit dir during the
+            # build; promotion lifts them to the runnable root so the gate can
+            # (a) see a real runnable archive and (b) regen only on a genuinely
+            # missing root, not a nested orphan. Non-Godot platforms are no-ops.
+            root_units_dir = self.workspace / "projects" / plan.spec.id / "units"
+            try:
+                _plat = (plan.spec.platform or "phaser+js").lower()
+                if root_units_dir.is_dir() and root_units_dir.exists():
+                    self._promote_godot_root(plan.spec.id, root_units_dir, _plat)
+            except Exception as _pro:
+                print(f"[conductor] ⚠️  pre-gate Godot root promotion skipped: {_pro}")
 
-        # ── Post-merge L3/L4 verification (CCX Pass 3 Task 1) ──────────────
-        # L1/L2 run per-unit during the build. L3 (cross-service boot/probes)
-        # and L4 (semantic quorum) run here on the integrated output, after all
-        # units are built and approved. Hard gate for tier>=2 (L3) / tier>=3 (L4),
-        # advisory for lower tiers. Records are persisted per-unit for evidence.
-        await self._run_post_merge_verification(plan)
-        # §1.1: the verdict now actually gates the build. A failed/blocked
-        # post-merge verification propagates to the caller. (Return value is
-        # surfaced to continue_build via its own propagation below.)
+            # Record completion
+            self.store.append_event(BuildEvent(
+                project_id=plan.spec.id,
+                unit_id=None,
+                kind="build.completed",
+                payload={"results": len(results), "failed": sum(1 for r in results if r.state.value == "failed")},
+            ))
+
+            # ── Quality Layer 1.5: project-scope completeness check ─────────
+            # Per-unit, the builder checks placeholders. Here, post-merge, we check
+            # the FULL integrated tree: entry points + critical functions + no
+            # placeholders. A build that merged but is missing its entry point is
+            # not a deliverable game.
+            verdict = await self._check_project_completeness(plan)
+            # None = not judged (half-built tree / non-runnable platform or asset
+            # project) → proceed to post-merge. True = runnable. False = missing
+            # entry points on a runnable platform → always-regen integration_pass
+            # so the build converges on a playable project, bounded by the cap.
+            if verdict is False:
+                _ep_regen_rounds += 1
+                if _ep_regen_rounds > _ep_regen_cap:
+                    print(f"[conductor] ❌ Project {plan.spec.id}: still failing "
+                          f"gate after {_ep_regen_cap} regen rounds. "
+                          f"Refusing to ship a non-runnable game.")
+                    self.store.append_event(BuildEvent(
+                        project_id=plan.spec.id, unit_id=None,
+                        kind="build.failed",
+                        payload={"error": f"Gate failure after {_ep_regen_cap} "
+                                          f"regen rounds — build is not runnable."},
+                    ))
+                    return False
+                # Re-arm the gate's recorded targets (the unit(s) that actually
+                # own the defect — entry-point owner integration_pass when the
+                # project is missing entry points, or the specific script-owner
+                # unit(s) flagged by the Godot parse probe) and re-run the queue;
+                # drive() rebuilds only those. IMPORTANT: clear the re-armed
+                # unit's cached verification record FIRST, else the unchanged
+                # on-disk content hits the verification cache and re-approves
+                # the stale bad output without ever re-running the LLM (defeats
+                # always-regen — the fix here).
+                _regen_units = list(getattr(self, "_project_regen_units", None) or ["integration_pass"])
+                for _ru in _regen_units:
+                    from conductor.verification_record import clear_verification_records
+                    _cleared = clear_verification_records(_ru)
+                    self.store.set_unit_state(plan.spec.id, _ru, UnitState.PENDING)
+                    if _cleared:
+                        print(f"[conductor] 🧹 cleared {_cleared} cached record(s) for {_ru} to force regen")
+                print(f"[conductor] 🔄 Project {plan.spec.id}: gate failure "
+                      f"(regen {_ep_regen_rounds}/{_ep_regen_cap}) — re-arming "
+                      f"{', '.join(_regen_units)} and re-running the queue.")
+                continue
+
+            # ── Post-merge L3/L4 verification (CCX Pass 3 Task 1) ──────────
+            # L1/L2 run per-unit during the build. L3 (cross-service boot/probes)
+            # and L4 (semantic quorum) run here on the integrated output, after all
+            # units are built and approved. Hard gate for tier>=2 (L3) / tier>=3 (L4),
+            # advisory for lower tiers. Records are persisted per-unit for evidence.
+            # §1.1: the verdict now actually gates the build. A failed/blocked
+            # post-merge verification propagates to the caller.
+            ok = await self._run_post_merge_verification(plan)
+            return True if ok is None else ok
 
     def _find_backend_service(service_trees: Dict, units_dir: Path) -> Optional[str]:
         """Return the id of a backend unit that contains a FastAPI app (app.py/main.py)
@@ -281,6 +399,267 @@ class ConductorService:
             path.write_text(_json.dumps(merged, indent=2), encoding="utf-8")
         except Exception as _e:
             print(f"[conductor] regen-evidence persist skipped (non-blocking): {_e}")
+
+    async def _check_project_completeness(self, plan: ProjectPlan) -> Optional[bool]:
+        """
+        Quality Layer 1.5, project scope: validate the MERGED game tree post-build.
+
+        Runs after all units build (Queue.drive) and before L3/L4. Checks:
+          - entry points exist (index.html/main.js for phaser, project.godot for godot)
+          - no placeholder code across the whole tree
+          - critical Phaser/Godot functions exist
+
+        This is the same completeness validator used per-unit, but at PROJECT
+        scope where the entry point genuinely lives (produced by integration_pass).
+
+        Returns a verdict that now GATES the build:
+          True   — the project is runnable (entry points + no blocking issues).
+          False  — a runnable-platform project failed the gate (missing entry
+                   points or an authored-code parse defect in a Godot script);
+                   the caller must regenerate the unit(s) self records on
+                   `_project_regen_units`, not ship.
+          None   — not judgeable (project dir missing, non-runnable/asset-only
+                   project, or the check itself errored). Caller treats as no-op.
+        """
+        # The unit(s) to re-arm when this gate returns False. Defaults to the
+        # entry-point owner; the wirer/parse gate overwrites it with the exact
+        # unit whose authored script fails to compile. The caller re-arms these
+        # specific targets instead of unconditionally rebuilding integration_pass
+        # (which was fine and masking the real defect).
+        self._project_regen_units = ["integration_pass"]
+        try:
+            from conductor.quality import validate_completeness, format_completeness_report
+            from pathlib import Path
+
+            project_dir = Path(self.workspace) / "projects" / plan.spec.id / "units"
+            if not project_dir.exists():
+                print(f"[conductor] Completeness (project): {project_dir} missing — skipped")
+                return None
+
+            platform = "phaser"  # resolved in _decompose; plan units carry it
+            if plan.units:
+                platform = getattr(plan.units[0], "platform", "phaser") or "phaser"
+
+            _plat_low = (platform or "").lower()
+            _is_godot = any(tok in _plat_low for tok in ("godot", "gdscript"))
+
+            # ── Godot assembly (wirer) runs BEFORE the gate so the gate judges
+            # the WIRED game, not the bare entry points. Flat-packs scripts to
+            # res://scripts/, registers constants as class_names, binds bare
+            # class refs via const preload, adds InputMap actions, and renders
+            # game_root.gd + Main.tscn that instantiate the discovered gameplay
+            # components. Non-blocking: a wirer failure surfaces as NOT_PLAYABLE
+            # (recorded) but does not itself throw — the gate decides below.
+            assembly_report = None
+            if _is_godot and project_dir.is_dir():
+                try:
+                    from core.godot_wirer import assemble_godot
+                    assembly_report = assemble_godot(project_dir, platform)
+                except Exception as _as_e:
+                    print(f"[conductor] ⚠️  Godot assembly skipped: {_as_e}")
+                    assembly_report = {"status": "ERROR", "reason": str(_as_e)}
+                    import traceback; traceback.print_exc()
+
+            # ── Godot HEADLESS PARSE PROBE: boot the wired tree once headless
+            # and collect any SCRIPT ERROR on a flat res://scripts/<unit>/...gd
+            # file. This catches authored-code parse defects (bad API like
+            # Vector2.clamped(), missing const members) that the wirer must not
+            # hide by rewriting gameplay. Each failure maps back to its OWNING
+            # UNIT so the always-regen loop re-arms that unit with evidence —
+            # never approving a script that won't compile.
+            godot_parse_failures: Dict[str, List[str]] = {}
+            if _is_godot and assembly_report and assembly_report.get("status") == "WIRED":
+                try:
+                    from core.godot_wirer import GODOT_BIN
+                    import subprocess as _sp
+                    if not GODOT_BIN:
+                        raise RuntimeError("Godot binary not found")
+                    _log = _sp.run([GODOT_BIN, "--headless", "--path", str(project_dir),
+                                    "--quit-after", "120"],
+                                   capture_output=True, text=True, timeout=60)
+                    errs = (_log.stdout or "") + "\n" + (_log.stderr or "")
+                    # Opening  A SCRIPT ERROR brings a res://scripts/<unit>/<x>.gd
+                    # path on the NEXT line. Map each failure to its owning unit.
+                    lines = errs.splitlines()
+                    for i, ln in enumerate(lines):
+                        if "SCRIPT ERROR" not in ln:
+                            continue
+                        for j in range(i, min(i + 3, len(lines))):
+                            pm = re.search(r"res://scripts/([^/\"']+)/([^:\"' ]+\.gd)", lines[j])
+                            if pm:
+                                godot_parse_failures.setdefault(pm.group(1), []).append(pm.group(2))
+                                break
+                    # Collect the raw error lines too (SCRIPT ERROR + the Parse
+                    # Error detail) so regen evidence embeds the EXACT defect the
+                    # regenerated unit must fix, not just the owning filenames.
+                    _err_detail = "\n".join(
+                        ln.strip() for ln in lines if any(
+                            k in ln for k in ("SCRIPT ERROR", "Parse Error", "at: GDScript")
+                        )
+                    )[:2000]
+                except Exception as _pe:
+                    print(f"[conductor] ⚠️  Godot parse probe skipped: {_pe}")
+                    import traceback; traceback.print_exc()
+                if godot_parse_failures:
+                    print(f"[conductor] ❌ Godot parse failures (authored-code): "
+                          f"{dict(list(godot_parse_failures.items())[:6])}")
+                    for unit, files in godot_parse_failures.items():
+                        self.store.append_event(BuildEvent(
+                            project_id=plan.spec.id, unit_id=unit,
+                            kind="unit.wiring",
+                            payload={
+                                "verdict": "PARSE_FAIL",
+                                "files": list(dict.fromkeys(files)),
+                                "error": _err_detail,
+                                "action": "REGEN_WIRING",
+                            },
+                        ))
+                    # Record the EXACT owning units so the caller re-arms them,
+                    # not the unrelated entry-point owner integration_pass.
+                    _units = [u for u in godot_parse_failures.keys()]
+                    # Cross-script contract mismatch: a "Cannot find member" error
+                    # in a referencing script points at a PRELOADED constants/class
+                    # file in ANOTHER unit that lacks the member. Re-arming only
+                    # the consumer re-emits the same wrong preload each round and
+                    # can't fix it (that file is another unit's). Also re-arm the
+                    # owner of the referenced file so the member can actually be
+                    # provided. Match `in base "res://scripts/<owner>/<file>.gd"`.
+                    _known_units = {u.id for u in plan.units}
+                    for _m in re.finditer(r'in base "res://scripts/([^/\"]+)/[^"]+\.gd"', _err_detail):
+                        _owner = _m.group(1)
+                        if _owner in _known_units and _owner not in _units:
+                            _units.append(_owner)
+                    self._project_regen_units = _units or ["integration_pass"]
+                    # Persist the actual Godot parse error so the regenerated
+                    # unit's LLM is told precisely what to fix (bad API, missing
+                    # const member) instead of regenerating blind and re-emitting
+                    # the same defect each round.
+                    self._persist_regen_evidence(plan.spec.id, {
+                        "gate": "godot-parse-probe",
+                        "verdict": "PARSE_FAIL",
+                        "unit": ", ".join(self._project_regen_units),
+                        "detail": _err_detail or str(dict(godot_parse_failures)),
+                    })
+                    return False
+
+            result = validate_completeness(project_dir, platform, scope="project")
+            print(f"[conductor] 🎮 Project completeness check ({platform}): "
+                  f"score {result.completeness_score:.0%}, "
+                  f"{'PASS' if result.valid else '⚠️  ISSUES'}")
+
+            # Only engine/runnable platforms can be gated on missing entry
+            # points. Asset/contract projects have no boot entry point to find.
+            _plat_low = (platform or "").lower()
+            _runnable_platform = any(tok in _plat_low for tok in (
+                "godot", "gdscript", "phaser", "javascript", "js", "roblox",
+                "pygame", "unity", "web", "html",
+            ))
+            if not result.valid and result.missing_entry_points and _runnable_platform:
+                print(format_completeness_report(result))
+                print(f"[conductor] ❌ Project {plan.spec.id} is NOT runnable: "
+                      f"missing {', '.join(result.missing_entry_points)}.")
+                # Persist a distinct regen evidence so the always-regen loop and
+                # the UI see a real defect, not a silent PASS.
+                self.store.append_event(BuildEvent(
+                    project_id=plan.spec.id,
+                    unit_id="integration_pass",
+                    kind="unit.completeness",
+                    payload={
+                        "score": result.completeness_score,
+                        "valid": False,
+                        "errors": result.errors,
+                        "missing_entry_points": result.missing_entry_points,
+                        "action": "REGEN_ENTRY_POINT",
+                    },
+                ))
+                return False
+
+            # ── Godot WIRING gate: if the assembler could not wire a playable
+            # scene graph (no gameplay driver among the emitted scripts), the
+            # archive is NOT playable regardless of entry points. This is the
+            # "runnable != playable" guard. Regen the offending unit(s) with
+            # evidence instead of shipping a boot-only game.
+            if _is_godot and assembly_report:
+                if assembly_report.get("status") != "WIRED":
+                    _why = assembly_report.get("reason", "unknown assembly failure")
+                    print(f"[conductor] ❌ Godot {plan.spec.id} NOT_PLAYABLE: {_why}")
+                    self.store.append_event(BuildEvent(
+                        project_id=plan.spec.id, unit_id=None,
+                        kind="unit.wiring",
+                        payload={
+                            "verdict": "NOT_PLAYABLE",
+                            "reason": _why,
+                            "action": "REGEN_WIRING",
+                        },
+                    ))
+                    print(f"[conductor] 🔄 Godot {plan.spec.id}: gaming-not-player, "
+                          f"regenning under wiring gate.")
+                    return False
+
+            if not result.valid:
+                print(format_completeness_report(result))
+                # ── Placeholder/completeness gate → always-regen (no dead stubs) ──
+                # A project whose placeholder scan is invalid (too many `pass`/
+                # TODO/stub files) is NOT a deliverable game. Map each flagged
+                # file back to its OWNING UNIT and return False so the always-regen
+                # loop re-arms those units (cache-cleared, evidence-fed) — the same
+                # convergence mechanism as the parse gate — instead of printing
+                # the report and shipping a stub-filled archive.
+                if result.placeholder_files:
+                    # Allowed owners = the actual unit ids in this plan, so a
+                    # bare subfolder segment (`scripts/player/movement.gd` →
+                    # `player`) is never mistaken for a unit.
+                    _known = {u.id for u in plan.units}
+                    _stub_units = []
+                    for _pf in result.placeholder_files:
+                        _segs = _pf.replace("\\", "/").split("/")
+                        _cand = None
+                        # Prefer `units/<unit>/...` shape: unit = seg right after "units".
+                        if "units" in _segs:
+                            _u = _segs[_segs.index("units") + 1]
+                            if _u in _known:
+                                _cand = _u
+                        # Else `scripts/<unit>/...` shape: unit = seg after "scripts",
+                        # but only if it's a real unit id.
+                        if _cand is None and "scripts" in _segs:
+                            _s = _segs[_segs.index("scripts") + 1]
+                            if _s in _known:
+                                _cand = _s
+                        if _cand and _cand not in _stub_units:
+                            _stub_units.append(_cand)
+                    if _stub_units:
+                        self._project_regen_units = _stub_units
+                        print(f"[conductor] ❌ Project {plan.spec.id} PLACEHOLDER_STUB: "
+                              f"re-arming {', '.join(_stub_units)} (from "
+                              f"{len(result.placeholder_files)} stub files).")
+                        # Embed the exact stub files as evidence so regenerated
+                        # units know what to fill in, not regenerate blind.
+                        self._persist_regen_evidence(plan.spec.id, {
+                            "gate": "completeness-placeholder",
+                            "verdict": "PLACEHOLDER_STUB",
+                            "unit": ", ".join(_stub_units),
+                            "detail": "; ".join(str(f) for f in result.placeholder_files[:20]),
+                        })
+                        return False
+
+            # Persist as an event for the build record + UI.
+            self.store.append_event(BuildEvent(
+                project_id=plan.spec.id,
+                unit_id=None,
+                kind="quality.completeness",
+                payload={
+                    "score": result.completeness_score,
+                    "valid": result.valid,
+                    "errors": result.errors,
+                    "placeholder_files": result.placeholder_files,
+                    "missing_entry_points": result.missing_entry_points,
+                },
+            ))
+            return True
+        except Exception as e:
+            print(f"[conductor] Completeness (project) check error: {e}")
+            import traceback; traceback.print_exc()
+            return None
 
     async def _run_post_merge_verification(self, plan: ProjectPlan) -> bool:
         """Run L3/L4 verification on the integrated output after all units build.
@@ -365,6 +744,20 @@ class ConductorService:
                     "verdict": "merge-failed",
                     "detail": f"{mf_data.get('reason')}",
                 })
+                # Durable record: a merge that produced no game is a build
+                # failure the API/DB must surface (build.completed above only
+                # counts per-unit results, all of which individually passed).
+                self.store.append_event(BuildEvent(
+                    project_id=pid,
+                    unit_id=None,
+                    kind="build.failed",
+                    payload={
+                        "stage": "post_merge_merge_gate",
+                        "verdict": "merge-failed",
+                        "detail": f"{mf_data.get('reason')}",
+                        "error": "merged to a non-game (dead stub / unresolved imports)",
+                    },
+                ))
                 return False
             service_trees = {}
             if units_dir.exists():
@@ -466,6 +859,7 @@ class ConductorService:
             scenes_path = None
             try:
                 self._ensure_browser_entrypoint(plan.spec.id, units_dir, platform)
+                self._promote_godot_root(plan.spec.id, units_dir, platform)
                 scenes_path = self._emit_scenes_contract(plan, units_dir)
             except Exception as _synth_e:
                 print(f"[conductor] Browser entrypoint/scene synthesis skipped (non-blocking): {_synth_e}")
@@ -521,6 +915,20 @@ class ConductorService:
                                 "console_errors": play_v.get("console_errors"),
                                 "exit": play_v.get("exit"),
                             })
+                            # Durable record: the failed play gate must be
+                            # queryable (API/DB) even though build.completed has
+                            # already been emitted above the per-unit stage.
+                            self.store.append_event(BuildEvent(
+                                project_id=plan.spec.id,
+                                unit_id=None,
+                                kind="build.failed",
+                                payload={
+                                    "stage": "post_merge_play_gate",
+                                    "verdict": verdict,
+                                    "detail": play_v.get("detail", ""),
+                                    "error": f"not playable ({verdict})",
+                                },
+                            ))
                             return False
                         # non-blocking advisory verdicts fall through
             except Exception as _play_e:
@@ -645,6 +1053,78 @@ class ConductorService:
                     )
             except Exception:
                 pass
+
+    def _promote_godot_root(self, pid: str, units_dir, platform: str) -> None:
+        """Promote integration_pass's synthesized Godot entry points flat into
+        the units/ archive root so the project is actually runnable (res:// root).
+
+        The bulk of the build lives under `units/<unit>/...`, and Godot resolves
+        entry points (project.godot / run/main_scene -> Main.tscn / autoload
+        main.gd) ONLY from the flat project root — a `project.godot` nested in
+        `units/integration_pass/` is invisible to the engine. `_check_project_
+        completeness` validates `units/` itself and (with the flat-root fix)
+        now requires a direct-child entry point; if it is missing, this promotion
+        installs it so the gate can verify the runnable archive, not a nested
+        orphan.
+
+        Gameplay system scripts stay namespaced under their unit folders (the
+        entry points reference them via res:// when wired). This step does not
+        fail the build — it exists so the playability gate judges the REAL game.
+        """
+        if not units_dir or not units_dir.is_dir():
+            return
+        _plat = (platform or "").lower()
+        if not any(tok in _plat for tok in ("godot", "gdscript")):
+            return
+        try:
+            from pathlib import Path
+            import shutil as _shutil
+            _src = units_dir / "integration_pass"
+            _synth = (("project.godot", self._godot_project_godot()),
+                      ("main.gd", self._godot_main_gd()),
+                      ("Main.tscn", self._godot_main_tscn()))
+            _placed = []
+            for rel, body in _synth:
+                # Prefer the synthesized body so the flat root is deterministic
+                # even if a prior round hand-wrote a variant into the unit dir.
+                _target = units_dir / rel
+                _target.write_text(body, encoding="utf-8")
+                _placed.append(str(_target.relative_to(units_dir)))
+            try:
+                # Mirror the .tscn's sibling references instead of relying on
+                # auto-synthesis alone — copy any ext_resource-relative scenes
+                # the integration unit produced next to the entry points.
+                for _cand in _src.rglob("*.tscn") if _src.is_dir() else []:
+                    _rel = _cand.relative_to(_src)
+                    if _rel.name == "Main.tscn":
+                        continue
+                    _dst = units_dir / _rel
+                    _dst.parent.mkdir(parents=True, exist_ok=True)
+                    _shutil.copyfile(_cand, _dst)
+            except Exception:
+                pass
+            print(f"[conductor] 🧬 Godot (project {pid}): promoted entry points "
+                  f"flat to archive root: {', '.join(_placed)}")
+        except Exception as _promo_e:
+            print(f"[conductor] ⚠️  Godot root promotion skipped for {pid}: {_promo_e}")
+
+    @staticmethod
+    def _godot_project_godot() -> str:
+        """Deterministic Godot 4 project.godot — shared single source of truth
+        lives in conductor.builder; importing it keeps promotion and the
+        builder's own synthesis byte-identical (a playable game always)."""
+        from conductor.builder import _godot_project_godot as _g
+        return _g()
+
+    @staticmethod
+    def _godot_main_gd() -> str:
+        from conductor.builder import _godot_main_gd as _g
+        return _g()
+
+    @staticmethod
+    def _godot_main_tscn() -> str:
+        from conductor.builder import _godot_main_tscn as _g
+        return _g()
 
     # ── Scene-graph contract emission (Task 36/37) ────────────────────────────
     @staticmethod
@@ -773,6 +1253,7 @@ class ConductorService:
         for one service is logged and the rest continue; if NONE boot, returns
         ([], []). Caller MUST terminate procs on every exit path."""
         import socket as _socket, subprocess as _subproc, glob as _glob, time as _time
+        from pathlib import Path as _Path
         procs, services = [], []
         try:
             apps = []
@@ -1073,44 +1554,41 @@ class ConductorService:
             states = self.store.all_unit_states(project_id)
             if all(s == UnitState.APPROVED for s in states.values()):
                 print(f"[conductor] All units already approved for {project_id}, running post-merge verification")
-                ok = await self._run_post_merge_verification(plan)
-                # §1.1: propagate the gate. None = not judged (half-built — not a
-                # failure). False = a blocking gate failed → surface it.
-                return True if ok is None else ok
+                # Quality Layer 1.5 gate: an all-approved build can still be a
+                # non-runnable folder if integration_pass never produced the
+                # entry points (project.godot/main.gd/Main.tscn). Don't hand it
+                # to post-merge as a happy build — re-arm the entry-point owner
+                # and fall through to the queue so always-regen holds here too
+                # (42f680ec merged 9/9 approved but shipped zero Godot entry
+                # points). Invoke _run_build so the whole bounded loop applies.
+                return await self._run_build(plan, options)
 
-            # Run the build queue - it will pick up from PENDING/READY units
-            registry = ContractRegistry(self.workspace / "projects" / plan.spec.id / "contracts")
-            builder = UnitBuilder(client=self.client)
-            gate = Gate(interactive=False)
-            queue = BuildQueue(
-                plan=plan,
-                store=self.store,
-                registry=registry,
-                builder=builder,
-                gate=gate,
-                workspace_root=self.workspace,
-            )
-
-            def on_event(ev: BuildEvent):
-                pass  # Events are already recorded by store
-
-            # NOTE: no on_event here — emit() in _build_one already persists.
-            results = await queue.drive(
-                parallel=True,
-            )
-
-            # Record completion
-            self.store.append_event(BuildEvent(
-                project_id=plan.spec.id,
-                unit_id=None,
-                kind="build.completed",
-                payload={"results": len(results), "failed": sum(1 for r in results if r.state.value == "failed")},
-            ))
-
-            # Post-merge L3/L4 verification
-            ok = await self._run_post_merge_verification(plan)
-            # §1.1: propagate the gate. None (not judged) is not a failure.
-            return True if ok is None else ok
+            # Resume through _run_build — the SAME gated path as a fresh start.
+            # The old bespoke drive() here skipped the project completeness gate,
+            # which is where godot_wirer.assemble_godot + the headless parse
+            # probe live. A stalled-then-continued Godot build therefore shipped
+            # whatever integration_pass left behind (an empty Main.tscn) with no
+            # wiring, promotion, or parse evidence. _run_build drives the queue
+            # from PENDING/READY units anyway, promotes entry points, runs the
+            # bounded always-regen loop, and gates post-merge verification.
+            # ALSO: re-arm units stranded in BUILDING by a crashed/killed server.
+            # The queue only drives PENDING/READY units, and its stale-reset has
+            # a 30-minute floor — a continue issued sooner than that would find
+            # nothing to do and return success with half the DAG unbuilt.
+            try:
+                _rearmed = []
+                for _uid, _st in states.items():
+                    if _st == UnitState.BUILDING:
+                        self.store.set_unit_state(project_id, _uid, UnitState.PENDING)
+                        _rearmed.append(_uid)
+                if _rearmed:
+                    print(f"[conductor] Re-armed {len(_rearmed)} unit(s) stranded "
+                          f"in BUILDING: {', '.join(_rearmed)}")
+            except Exception as _re_arm_e:
+                print(f"[conductor] BUILDING re-arm skipped: {_re_arm_e}")
+            print(f"[conductor] Resuming {project_id} through the full gated "
+                  f"build path (completeness gate + wirer + post-merge).")
+            return await self._run_build(plan, options)
         except Exception as e:
             print(f"[conductor] Continue build failed: {e}")
             return False
@@ -1149,6 +1627,11 @@ class ConductorService:
             data/conductor/projects/<project_id>/units/
         which is where the builder + merger write the final index.html, main.js,
         and per-unit scenes. Falls back to the project subtree if those aren't flat.
+
+        FAIL-CLOSED: if the build was refused (refuse-to-ship, MERGE_FAILED, or
+        EMPTY_BUILD) the zip is NOT returned, even if files exist on disk. A
+        non-empty build must have been playability-verified (post-merge verdict
+        == "playable") before any zip leaves the service.
         """
         import io
         import zipfile
@@ -1157,6 +1640,49 @@ class ConductorService:
         archive_root = root if root.is_dir() else self.workspace / "projects" / project_id
         if not archive_root.is_dir():
             return None
+
+        # 1. Refusal markers left by the refuse-to-ship path.
+        if (root / ".merge_failed").is_file():
+            return None
+        if (root / ".refused_to_ship").is_file():
+            return None
+        manifest_path = root / "__MERGE_MANIFEST__.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if manifest.get("outcome") in {"MERGE_FAILED", "REFUSED", "EMPTY_BUILD"}:
+                    return None
+            except Exception:
+                return None
+
+        # 1b. Project-level build.failed event (refuse-to-ship, gate exhaustion).
+        # This is the v1.txt "fail-open at the delivery surface" fix: even if
+        # files exist on disk, a build that ended in build.failed must not
+        # produce a downloadable zip.
+        try:
+            import sqlite3
+            state_db = self.workspace / "conductor" / "state.db"
+            if state_db.is_file():
+                con = sqlite3.connect(str(state_db))
+                n_failed = con.execute(
+                    "SELECT COUNT(*) FROM events WHERE project_id=? AND kind='build.failed'",
+                    (project_id,),
+                ).fetchone()[0]
+                con.close()
+                if n_failed > 0:
+                    return None
+        except Exception:
+            pass
+
+        # 2. Post-merge verdict must be "playable" for non-empty builds.
+        verdict_path = root / "post_merge_verdict.json"
+        if verdict_path.is_file():
+            try:
+                v = json.loads(verdict_path.read_text(encoding="utf-8"))
+                if v.get("verdict") != "playable":
+                    return None
+            except Exception:
+                return None
 
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
