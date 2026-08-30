@@ -2494,10 +2494,32 @@ class UnitBuilder:
                     pass
                 _unit_breadth = "\n".join(_unit_breadth_parts)
                 for _rel, _body in gen:
+                    # v1.txt §1.2 / §7 P0 follow-up: the liveness probe runs
+                    # against the LLM's emitted body BEFORE the write loop calls
+                    # _ensure_phaser_lifecycle. Without normalization here, the
+                    # probe sees the LLM's half-formed scene (no preload, or
+                    # duplicated create/update) and flags it DEAD STUB even
+                    # though the on-disk file (post-scaffold) is liveness-valid.
+                    # Apply the same normalization the write path uses so the
+                    # probe agrees with what ends up on disk.
+                    if _rel.endswith((".js", ".ts")):
+                        _norm_body, _norm_log = _ensure_phaser_lifecycle(_body)
+                        if _norm_log:
+                            _body = _norm_body
                     _bl = _body.lower()
                     _scope = _body
+                    # v1.txt §1.2 follow-up: the old "class" in _bl AND
+                    # "phaser.scene" in _bl.replace(...) check was a substring
+                    # match — it fired on ANY class that imported Phaser or had
+                    # `private scene: Phaser.Scene`, even helper classes like
+                    # `UIManager` that take a Phaser.Scene as a constructor arg
+                    # but are NOT themselves Phaser.Scene subclasses. The fix
+                    # is to require the literal `extends Phaser.Scene` pattern.
+                    _is_phaser_scene_class = bool(re.search(
+                        r"class\s+\w+\s+extends\s+Phaser\.Scene\b", _body
+                    ))
                     # 1. class scenes need preload/create/update lifecycle.
-                    if "class" in _bl and "phaser.scene" in _bl.replace(" ", ""):
+                    if _is_phaser_scene_class:
                         _scene_life_keys = re.findall(r'super\(\s*["\']([^"\']+)["\']', _body) or ["GameScene"]
                         _is_gameplay = any(
                             not re.search(r"boot|load|init|preload", k, re.I)
@@ -2532,7 +2554,11 @@ class UnitBuilder:
                     # 3. Dead-stub heuristic: gameplay scene with no input, no movement, empty update.
                     # Mirrors the merger's _gamplay_is_dead_stub check so we catch it PRE-merge
                     # and surface it to the patch loop instead of only discovering it post-merge.
-                    if "class" in _bl and "phaser.scene" in _bl.replace(" ", ""):
+                    # v1.txt §1.2 follow-up: use the strict extends-Phaser.Scene check
+                    # (computed above as _is_phaser_scene_class) so helper classes
+                    # like UIManager that take a Phaser.Scene as a constructor arg
+                    # are not falsely flagged as dead-stub scenes.
+                    if _is_phaser_scene_class:
                         # Only flag gameplay scenes (not boot/preload/init placeholders)
                         _keys = re.findall(r'super\(\s*["\']([^"\']+)["\']', _body) or ["GameScene"]
                         _gameplay_keys = [k for k in _keys if not re.search(r"boot|load|init|preload", k, re.I)]
