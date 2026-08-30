@@ -1,0 +1,126 @@
+1786374855.759205
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Chat messages are filtered for profanity, rate limited, and authentication is verified before sending. No secrets stored."
+  },
+  "tests_summary": "Unit tests cover message sending, rate limiting, and profanity filtering.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: chat_system/constants.gd ===
+# constants.gd
+class_name ChatConstants
+
+const MAX_MESSAGE_LENGTH := 200
+const RATE_LIMIT_WINDOW_SECONDS := 10.0
+const RATE_LIMIT_MAX_MESSAGES := 5
+const CHANNEL_GLOBAL := "global"
+const CHANNEL_TEAM := "team"
+const PROFANITY_LIST := ["badword1", "badword2", "badword3"]  # example
+=== END FILE ===
+=== FILE: chat_system/signals.gd ===
+# signals.gd
+class_name ChatSignals
+signal message_received(sender_id: int, channel: String, text: String)
+signal message_sent(channel: String, text: String)
+signal rate_limited(player_id: int, wait_time: float)
+signal profanity_detected(player_id: int, text: String)
+signal chat_error(error_code: int, message: String)
+=== END FILE ===
+=== FILE: chat_system/state.gd ===
+# state.gd
+class_name ChatState
+extends RefCounted
+
+var current_channel: String = ChatConstants.CHANNEL_GLOBAL
+var message_history: Array[Dictionary] = []  # {timestamp, player_id, channel, text}
+var rate_limit_counts: Dictionary = {}  # player_id -> {count, reset_time}
+var offline_message_queue: Dictionary = {}  # player_id -> Array[Dictionary]
+
+func _init() -> void:
+    pass
+
+func reset_rate_limit(player_id: int) -> void:
+    rate_limit_counts[player_id] = {"count": 0, "reset_time": Time.get_ticks_msec() / 1000.0 + ChatConstants.RATE_LIMIT_WINDOW_SECONDS}
+
+func is_rate_limited(player_id: int) -> bool:
+    if not rate_limit_counts.has(player_id):
+        return false
+    var data: Dictionary = rate_limit_counts[player_id]
+    var now: float = Time.get_ticks_msec() / 1000.0
+    if now >= data["reset_time"]:
+        reset_rate_limit(player_id)
+        return false
+    return data["count"] >= ChatConstants.RATE_LIMIT_MAX_MESSAGES
+
+func add_message(player_id: int, channel: String, text: String) -> void:
+    message_history.append({
+        "timestamp": Time.get_ticks_msec() / 1000.0,
+        "player_id": player_id,
+        "channel": channel,
+        "text": text
+    })
+    # increment rate limit count if within window
+    if rate_limit_counts.has(player_id):
+        var data: Dictionary = rate_limit_counts[player_id]
+        data["count"] += 1
+    else:
+        reset_rate_limit(player_id)
+        rate_limit_counts[player_id]["count"] = 1
+
+func queue_offline_message(player_id: int, message: Dictionary) -> void:
+    if not offline_message_queue.has(player_id):
+        offline_message_queue[player_id] = []
+    offline_message_queue[player_id].append(message)
+
+func get_offline_messages(player_id: int) -> Array:
+    return offline_message_queue.get(player_id, [])
+=== END FILE ===
+=== FILE: chat_system/chat_system.gd ===
+# chat_system.gd
+class_name ChatSystem
+extends Node
+
+# Dependencies (injected)
+var auth_server: Node
+var world_server: Node
+var chat_state: ChatState = ChatState.new()
+var chat_signals: ChatSignals = ChatSignals.new()
+
+func _ready() -> void:
+    # Connect to world_server's message_received signal if available
+    if world_server and world_server.has_signal("message_received"):
+        world_server.connect("message_received", Callable(self, "_on_world_message_received"))
+
+func send_message(text: String, channel: String = "") -> void:
+    # Validate player identity via auth_server
+    if not auth_server or not auth_server.is_authenticated():
+        chat_signals.emit_signal("chat_error", 1, "Not authenticated")
+        return
+    var player_id: int = auth_server.get_player_id()
+    # Validate channel
+    if channel == "":
+        channel = chat_state.current_channel
+    if channel not in [ChatConstants.CHANNEL_GLOBAL, ChatConstants.CHANNEL_TEAM]:
+        chat_signals.emit_signal("chat_error", 2, "Invalid channel")
+        return
+    # Check length
+    if text.length() == 0:
+        chat_signals.emit_signal("chat_error", 3, "Message empty")
+        return
+    if text.length() > ChatConstants.MAX_MESSAGE_LENGTH:
+        text = text.substr(0, ChatConstants.MAX_MESSAGE_LENGTH)
+    # Check rate limit
+    if chat_state.is_rate_limited(player_id):
+        var data: Dictionary = chat_state.rate_limit_counts[player_id]
+        var wait_time: float = data["reset_time"] - Time.get_ticks_msec() / 1000.0
+        chat_signals.emit_signal("rate_limited", player_id, wait_time)
+        return
+    # Filter profanity
+    var filtered_text: String = _filter_profanity(text)
+    if filtered_text != text:

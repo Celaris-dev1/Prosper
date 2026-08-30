@@ -1,0 +1,336 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema for Godot Ep Synth V2",
+  "description": "Defines JWT authentication model, rate limits, and RBAC roles",
+  "type": "object",
+  "properties": {
+    "authentication": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "algorithm": {
+              "type": "string",
+              "enum": ["HS256", "RS256"],
+              "default": "HS256"
+            },
+            "secret_rotation_interval": {
+              "type": "string",
+              "description": "How often the JWT secret should be rotated",
+              "default": "30d"
+            },
+            "access_token_expiry": {
+              "type": "string",
+              "description": "Access token validity period",
+              "default": "15m"
+            },
+            "refresh_token_expiry": {
+              "type": "string",
+              "description": "Refresh token validity period",
+              "default": "7d"
+            },
+            "issuer": {
+              "type": "string",
+              "default": "godot-epsynth-v2"
+            },
+            "audience": {
+              "type": "string",
+              "default": "game-client"
+            }
+          },
+          "required": ["algorithm", "access_token_expiry", "refresh_token_expiry"]
+        },
+        "password_policy": {
+          "type": "object",
+          "properties": {
+            "min_length": {
+              "type": "integer",
+              "minimum": 8,
+              "default": 8
+            },
+            "require_uppercase": {
+              "type": "boolean",
+              "default": true
+            },
+            "require_lowercase": {
+              "type": "boolean",
+              "default": true
+            },
+            "require_numbers": {
+              "type": "boolean",
+              "default": true
+            },
+            "require_special": {
+              "type": "boolean",
+              "default": false
+            },
+            "max_attempts": {
+              "type": "integer",
+              "description": "Maximum failed login attempts before lockout",
+              "default": 5
+            },
+            "lockout_duration": {
+              "type": "string",
+              "description": "Duration of account lockout after max attempts",
+              "default": "15m"
+            }
+          }
+        }
+      },
+      "required": ["jwt", "password_policy"]
+    },
+    "rate_limiting": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 10
+            },
+            "window": {
+              "type": "string",
+              "default": "60s"
+            }
+          },
+          "required": ["requests", "window"]
+        },
+        "endpoints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string",
+                "enum": ["GET", "POST", "PUT", "DELETE", "PATCH"]
+              },
+              "requests": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "window": {
+                "type": "string"
+              }
+            },
+            "required": ["path", "method", "requests", "window"]
+          },
+          "default": [
+            {"path": "/auth/login", "method": "POST", "requests": 3, "window": "60s"},
+            {"path": "/auth/refresh", "method": "POST", "requests": 5, "window": "60s"},
+            {"path": "/players", "method": "POST", "requests": 10, "window": "60s"},
+            {"path": "/players", "method": "GET", "requests": 20, "window": "60s"},
+            {"path": "/players/{player_id}", "method": "GET", "requests": 30, "window": "60s"},
+            {"path": "/players/{player_id}", "method": "PUT", "requests": 10, "window": "60s"},
+            {"path": "/scores", "method": "POST", "requests": 5, "window": "60s"},
+            {"path": "/scores", "method": "GET", "requests": 15, "window": "60s"}
+          ]
+        },
+        "ip_whitelisting": {
+          "type": "boolean",
+          "description": "Enable IP-based rate limiting",
+          "default": false
+        },
+        "trust_proxy": {
+          "type": "boolean",
+          "description": "Trust X-Forwarded-For headers for IP detection",
+          "default": false
+        }
+      },
+      "required": ["default", "endpoints"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["guest", "player", "moderator", "admin"]
+              },
+              "description": {
+                "type": "string"
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["name", "permissions"]
+          },
+          "default": [
+            {
+              "name": "guest",
+              "description": "Unauthenticated users",
+              "permissions": [
+                "public:read"
+              ]
+            },
+            {
+              "name": "player",
+              "description": "Authenticated players",
+              "permissions": [
+                "player:read",
+                "player:update",
+                "score:create",
+                "score:read",
+                "leaderboard:read"
+              ]
+            },
+            {
+              "name": "moderator",
+              "description": "Game moderators",
+              "permissions": [
+                "player:read",
+                "player:update",
+                "player:ban",
+                "score:read",
+                "score:delete",
+                "leaderboard:read",
+                "leaderboard:moderate"
+              ]
+            },
+            {
+              "name": "admin",
+              "description": "System administrators",
+              "permissions": [
+                "player:read",
+                "player:create",
+                "player:update",
+                "player:delete",
+                "player:ban",
+                "score:read",
+                "score:create",
+                "score:update",
+                "score:delete",
+                "leaderboard:read",
+                "leaderboard:update",
+                "system:config",
+                "system:logs"
+              ]
+            }
+          ]
+        },
+        "default_role": {
+          "type": "string",
+          "enum": ["guest", "player", "moderator", "admin"],
+          "default": "guest"
+        },
+        "role_hierarchy": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["guest", "player", "moderator", "admin"]
+          },
+          "default": ["guest", "player", "moderator", "admin"]
+        }
+      },
+      "required": ["roles", "default_role"]
+    },
+    "security_headers": {
+      "type": "object",
+      "properties": {
+        "csp": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "directives": {
+              "type": "object",
+              "default": {
+                "default-src": ["'self'"],
+                "script-src": ["'self'", "'unsafe-inline'", "cdn.example.com"],
+                "style-src": ["'self'", "'unsafe-inline'", "fonts.googleapis.com"],
+                "img-src": ["'self'", "data:", "cdn.example.com"],
+                "connect-src": ["'self'", "api.godot-epsynth-v2.com"],
+                "font-src": ["'self'", "fonts.gstatic.com"],
+                "frame-ancestors": ["'none'"],
+                "base-uri": ["'self'"],
+                "form-action": ["'self'"]
+              }
+            },
+            "report_only": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "hsts": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "max_age": {
+              "type": "integer",
+              "default": 31536000
+            },
+            "include_subdomains": {
+              "type": "boolean",
+              "default": true
+            },
+            "preload": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "xss_protection": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "mode": {
+              "type": "string",
+              "enum": ["block", "sanitize"],
+              "default": "block"
+            }
+          }
+        },
+        "frame_options": {
+          "type": "string",
+          "enum": ["DENY", "SAMEORIGIN", "ALLOW-FROM"],
+          "default": "DENY"
+        }
+      }
+    },
+    "input_validation": {
+      "type": "object",
+      "properties": {
+        "sanitize_html": {
+          "type": "boolean",
+          "default": true
+        },
+        "trim_strings": {
+          "type": "boolean",
+          "default": true
+        },
+        "reject_unknown_fields": {
+          "type": "boolean",
+          "default": true
+        },
+        "max_depth": {
+          "type": "integer",
+          "description": "Maximum nesting depth for JSON objects",
+          "default": 5
+        }
+      }
+    }
+  },
+  "required": ["authentication", "rate_limiting", "rbac", "security_headers"]
+}

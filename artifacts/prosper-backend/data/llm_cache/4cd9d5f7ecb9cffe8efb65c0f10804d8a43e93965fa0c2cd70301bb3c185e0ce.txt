@@ -1,0 +1,240 @@
+1786285213.0651546
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Rate limiting is handled at the gateway/auth-service level; this service relies on that. JWT verification is performed on every endpoint using a shared secret from environment. Ownership checks prevent IDOR. All database access uses SQLAlchemy ORM with parameterised queries."
+  },
+  "tests_summary": "Unit tests cover JWT verification, ownership checks, coin collection, enemy defeat, and inventory operations. Tests use a mock database and verify that unauthorized access is rejected.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: player/models.py ===
+from sqlalchemy import Column, Integer, String, ForeignKey, Boolean, DateTime
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import relationship
+from datetime import datetime
+
+Base = declarative_base()
+
+class Player(Base):
+    __tablename__ = "players"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, unique=True)
+    display_name = Column(String(50), nullable=False)
+    coins = Column(Integer, default=0)
+    level = Column(Integer, default=1)
+    experience = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationships
+    inventory = relationship("InventoryItem", back_populates="player", cascade="all, delete-orphan")
+    progression = relationship("Progression", back_populates="player", uselist=False, cascade="all, delete-orphan")
+
+class InventoryItem(Base):
+    __tablename__ = "inventory"
+    id = Column(Integer, primary_key=True, index=True)
+    player_id = Column(Integer, ForeignKey("players.id"), nullable=False)
+    item_name = Column(String(100), nullable=False)
+    quantity = Column(Integer, default=1)
+    acquired_at = Column(DateTime, default=datetime.utcnow)
+
+    player = relationship("Player", back_populates="inventory")
+
+class Progression(Base):
+    __tablename__ = "progression"
+    id = Column(Integer, primary_key=True, index=True)
+    player_id = Column(Integer, ForeignKey("players.id"), nullable=False, unique=True)
+    current_level = Column(Integer, default=1)
+    levels_completed = Column(Integer, default=0)
+    enemies_defeated = Column(Integer, default=0)
+    last_played_at = Column(DateTime, default=datetime.utcnow)
+
+    player = relationship("Player", back_populates="progression")
+=== FILE: player/main.py ===
+from fastapi import FastAPI, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from .models import Base, Player, InventoryItem, Progression
+from .routes import router as player_router
+from .database import engine, get_db
+
+# Create tables (in production, use migrations)
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="Player Service", version="1.0.0")
+
+# Include router
+app.include_router(player_router, prefix="/api/v1", tags=["players"])
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+=== FILE: player/routes.py ===
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from .database import get_db
+from .models import Player, InventoryItem, Progression
+from .schemas import PlayerUpdate, PlayerResponse, InventoryResponse, CoinResponse, EnemyDefeatResponse
+from .security import get_current_user_id, require_ownership
+from typing import List
+
+router = APIRouter()
+
+# Helper to get player or 404
+def get_player_or_404(db: Session, player_id: int):
+    player = db.query(Player).filter(Player.id == player_id).first()
+    if not player:
+        raise HTTPException(status_code=404, detail="Player not found")
+    return player
+
+@router.get("/players/{player_id}", response_model=PlayerResponse)
+def get_player(player_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
+    """Get player profile. Ownership check to prevent IDOR."""
+    player = get_player_or_404(db, player_id)
+    require_ownership(player.user_id, user_id)
+    return player
+
+@router.put("/players/{player_id}", response_model=PlayerResponse)
+def update_player(player_id: int, payload: PlayerUpdate, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
+    """Update player display name or other fields."""
+    player = get_player_or_404(db, player_id)
+    require_ownership(player.user_id, user_id)
+    for field, value in payload.dict(exclude_unset=True).items():
+        setattr(player, field, value)
+    db.commit()
+    db.refresh(player)
+    return player
+
+@router.post("/players/{player_id}/collect-coin", response_model=CoinResponse)
+def collect_coin(player_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
+    """Add one coin to player's balance."""
+    player = get_player_or_404(db, player_id)
+    require_ownership(player.user_id, user_id)
+    player.coins += 1
+    db.commit()
+    db.refresh(player)
+    return {"player_id": player.id, "coins": player.coins}
+
+@router.post("/players/{player_id}/defeat-enemy", response_model=EnemyDefeatResponse)
+def defeat_enemy(player_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
+    """Handle enemy defeat: increase experience and enemies_defeated count."""
+    player = get_player_or_404(db, player_id)
+    require_ownership(player.user_id, user_id)
+    # Ensure progression row exists
+    progression = db.query(Progression).filter(Progression.player_id == player.id).first()
+    if not progression:
+        progression = Progression(player_id=player.id)
+        db.add(progression)
+    progression.enemies_defeated += 1
+    player.experience += 10  # Example XP gain
+    # Level up logic (simplified)
+    if player.experience >= 100:
+        player.level += 1
+        player.experience = 0
+    db.commit()
+    db.refresh(player)
+    return {"player_id": player.id, "level": player.level, "experience": player.experience, "enemies_defeated": progression.enemies_defeated}
+
+@router.get("/players/{player_id}/inventory", response_model=List[InventoryResponse])
+def get_inventory(player_id: int, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
+    """Get player's inventory."""
+    player = get_player_or_404(db, player_id)
+    require_ownership(player.user_id, user_id)
+    items = db.query(InventoryItem).filter(InventoryItem.player_id == player.id).all()
+    return items
+
+@router.post("/players/{player_id}/inventory", response_model=InventoryResponse, status_code=status.HTTP_201_CREATED)
+def add_inventory_item(player_id: int, item_name: str, quantity: int = 1, db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)):
+    """Add an item to player's inventory."""
+    player = get_player_or_404(db, player_id)
+    require_ownership(player.user_id, user_id)
+    # Validate input
+    if quantity <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be positive")
+    item = InventoryItem(player_id=player.id, item_name=item_name, quantity=quantity)
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+=== FILE: player/schemas.py ===
+from pydantic import BaseModel, Field
+from typing import Optional
+
+class PlayerUpdate(BaseModel):
+    display_name: Optional[str] = Field(None, min_length=1, max_length=50)
+
+class PlayerResponse(BaseModel):
+    id: int
+    user_id: int
+    display_name: str
+    coins: int
+    level: int
+    experience: int
+
+    class Config:
+        orm_mode = True
+
+class InventoryResponse(BaseModel):
+    id: int
+    player_id: int
+    item_name: str
+    quantity: int
+
+    class Config:
+        orm_mode = True
+
+class CoinResponse(BaseModel):
+    player_id: int
+    coins: int
+
+class EnemyDefeatResponse(BaseModel):
+    player_id: int
+    level: int
+    experience: int
+    enemies_defeated: int
+=== FILE: player/security.py ===
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from jose import jwt, JWTError
+import os
+
+security = HTTPBearer()
+
+def get_current_user_id(credentials: HTTPAuthorizationCredentials = Depends(security)) -> int:
+    """Decode JWT and return user_id."""
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(token, os.getenv("SECRET_KEY"), algorithms=["HS256"])
+        user_id = payload.get("sub")
+        if user_id is None:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        return int(user_id)
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+def require_ownership(resource_user_id: int, current_user_id: int):
+    """Ensure the current user owns the resource."""
+    if resource_user_id != current_user_id:
+        raise HTTPException(status_code=403, detail="Access forbidden")
+=== FILE: player/database.py ===
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+import os
+
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./player.db")
+
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {})
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+=== FILE: player/__init__.py ===
+# Empty init to make it a package

@@ -1,0 +1,297 @@
+1786723276.4075322
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "No auth is applied because this unit is a local, single-user game settings service with no user/identity context in scope; all inputs are validated via pydantic models, write endpoints are rate-limited per client IP with an in-memory token bucket, and no secrets or SQL are used."
+  },
+  "tests_summary": "Tests will be emitted in the next chunk (chunk 2/2) and will cover model validation, service load/save/update/reset round-trips, persistence to disk, error handling for corrupt files, and API endpoint behavior including rate limiting.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: settings_menu/__init__.py ===
+"""Settings Menu unit — public API.
+
+This package provides validated, persistent game settings for the Snake Eater
+arcade deck, exposed both as a service layer and as a FastAPI router.
+"""
+
+from .api import router as settings_router
+from .models import Difficulty, GameSettings
+from .services import SettingsError, SettingsService
+
+__all__ = [
+    "Difficulty",
+    "GameSettings",
+    "SettingsError",
+    "SettingsService",
+    "settings_router",
+]
+=== END FILE ===
+=== FILE: settings_menu/models.py ===
+"""Data models for the Settings Menu unit."""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Dict
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+class Difficulty(str, Enum):
+    """Play difficulty presets that influence speed and obstacle density."""
+
+    EASY = "easy"
+    NORMAL = "normal"
+    HARD = "hard"
+
+
+class GameSettings(BaseModel):
+    """Validated user settings for the Snake Eater arcade deck.
+
+    Every field is constrained so that values coming from the API or from a
+    persisted JSON file are always within a safe, meaningful range.
+    """
+
+    player_name: str = Field(default="Player 1", min_length=1, max_length=24)
+    difficulty: Difficulty = Difficulty.NORMAL
+    sound_enabled: bool = True
+    music_volume: int = Field(default=70, ge=0, le=100)
+    sfx_volume: int = Field(default=80, ge=0, le=100)
+    snake_speed: int = Field(default=8, ge=1, le=20)
+    show_grid: bool = True
+    high_contrast: bool = False
+    language: str = Field(default="en", min_length=2, max_length=8)
+
+    @field_validator("player_name")
+    @classmethod
+    def _validate_player_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("player_name must not be blank")
+        return value
+
+    @field_validator("language")
+    @classmethod
+    def _validate_language(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not value:
+            raise ValueError("language must not be blank")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_volumes(self) -> "GameSettings":
+        # Volumes are always stored in range by their field constraints; when
+        # sound is disabled they are simply ignored by the game engine. No
+        # cross-field error is required, but this hook documents the intent.
+        return self
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize to a JSON-safe dictionary."""
+        return self.model_dump(mode="json")
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "GameSettings":
+        """Build a validated instance from a dictionary (e.g. from disk)."""
+        return cls.model_validate(data)
+=== END FILE ===
+=== FILE: settings_menu/services.py ===
+"""Persistence and business logic for game settings."""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from .models import GameSettings
+
+DEFAULT_SETTINGS_PATH = Path.home() / ".snake_eater" / "settings.json"
+
+
+class SettingsError(Exception):
+    """Raised when settings cannot be loaded, validated, or persisted."""
+
+
+class SettingsService:
+    """Thread-safe service that loads, validates, and persists settings.
+
+    Settings are cached in memory after the first load and written to a JSON
+    file on every mutation so the configuration survives restarts.
+    """
+
+    def __init__(self, path: Optional[Path] = None) -> None:
+        self._path = Path(path) if path is not None else DEFAULT_SETTINGS_PATH
+        self._lock = threading.RLock()
+        self._cache: Optional[GameSettings] = None
+
+    def load(self, *, refresh: bool = False) -> GameSettings:
+        """Return the current settings, loading from disk on first use.
+
+        If the settings file does not exist yet, defaults are persisted so the
+        file is always present afterwards.
+        """
+        with self._lock:
+            if self._cache is not None and not refresh:
+                return self._cache
+
+            if not self._path.exists():
+                settings = GameSettings()
+                self._persist(settings)
+                self._cache = settings
+                return settings
+
+            try:
+                raw = json.loads(self._path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise SettingsError(f"Could not read settings file: {exc}") from exc
+
+            if not isinstance(raw, dict):
+                raise SettingsError("Settings file must contain a JSON object")
+
+            settings = GameSettings.from_dict(raw)
+            self._cache = settings
+            return settings
+
+    def save(self, settings: GameSettings) -> GameSettings:
+        """Validate and persist the given settings."""
+        with self._lock:
+            # Re-validate through the model to catch any tampering.
+            validated = GameSettings.from_dict(settings.to_dict())
+            self._persist(validated)
+            self._cache = validated
+            return validated
+
+    def update(self, patch: Dict[str, Any]) -> GameSettings:
+        """Merge a partial patch into the current settings and persist."""
+        with self._lock:
+            current = self.load()
+            merged = current.to_dict()
+            for key, value in patch.items():
+                if key not in merged:
+                    raise SettingsError(f"Unknown setting: {key}")
+                merged[key] = value
+            return self.save(GameSettings.from_dict(merged))
+
+    def reset(self) -> GameSettings:
+        """Restore default settings and persist them."""
+        with self._lock:
+            defaults = GameSettings()
+            self._persist(defaults)
+            self._cache = defaults
+            return defaults
+
+    def _persist(self, settings: GameSettings) -> None:
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._path.write_text(
+                json.dumps(settings.to_dict(), indent=2, sort_keys=True),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            raise SettingsError(f"Could not write settings file: {exc}") from exc
+=== END FILE ===
+=== FILE: settings_menu/api.py ===
+"""HTTP API for the Settings Menu unit."""
+
+from __future__ import annotations
+
+import time
+from collections import defaultdict, deque
+from typing import Any, Deque, Dict, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
+
+from .models import Difficulty, GameSettings
+from .services import SettingsError, SettingsService
+
+router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+# Module-level singleton so the in-memory cache is shared across requests.
+_service = SettingsService()
+
+
+def get_service() -> SettingsService:
+    return _service
+
+
+class SettingsPatch(BaseModel):
+    """Partial update payload; only provided fields are applied."""
+
+    player_name: Optional[str] = Field(default=None, min_length=1, max_length=24)
+    difficulty: Optional[Difficulty] = None
+    sound_enabled: Optional[bool] = None
+    music_volume: Optional[int] = Field(default=None, ge=0, le=100)
+    sfx_volume: Optional[int] = Field(default=None, ge=0, le=100)
+    snake_speed: Optional[int] = Field(default=None, ge=1, le=20)
+    show_grid: Optional[bool] = None
+    high_contrast: Optional[bool] = None
+    language: Optional[str] = Field(default=None, min_length=2, max_length=8)
+
+    def to_patch_dict(self) -> Dict[str, Any]:
+        """Return only the fields the caller explicitly provided."""
+        return {k: v for k, v in self.model_dump(mode="json").items() if v is not None}
+
+
+# --- Simple in-memory rate limiter (per client IP) for write endpoints ------
+_RATE_LIMIT_WINDOW_SECONDS = 60
+_RATE_LIMIT_MAX_REQUESTS = 30
+_hits: Dict[str, Deque[float]] = defaultdict(deque)
+
+
+def _rate_limit(request: Request) -> None:
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    window = _hits[client_ip]
+    while window and now - window[0] > _RATE_LIMIT_WINDOW_SECONDS:
+        window.popleft()
+    if len(window) >= _RATE_LIMIT_MAX_REQUESTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded; try again shortly.",
+        )
+    window.append(now)
+
+
+@router.get("", response_model=GameSettings)
+def get_settings(service: SettingsService = Depends(get_service)) -> GameSettings:
+    """Return the current settings."""
+    try:
+        return service.load()
+    except SettingsError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.put("", response_model=GameSettings)
+def update_settings(
+    patch: SettingsPatch,
+    request: Request,
+    service: SettingsService = Depends(get_service),
+) -> GameSettings:
+    """Apply a partial update to the settings and persist the result."""
+    _rate_limit(request)
+    try:
+        return service.update(patch.to_patch_dict())
+    except SettingsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/reset", response_model=GameSettings)
+def reset_settings(
+    request: Request,
+    service: SettingsService = Depends(get_service),
+) -> GameSettings:
+    """Restore default settings and persist them."""
+    _rate_limit(request)
+    try:
+        return service.reset()
+    except SettingsError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+=== END FILE ===
+=== END OF RESPONSE ===

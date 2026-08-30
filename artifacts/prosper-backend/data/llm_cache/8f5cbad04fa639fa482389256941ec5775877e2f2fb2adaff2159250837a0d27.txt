@@ -1,0 +1,150 @@
+1786722469.9281454
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Frontend UI unit. Security considerations for user input validation and API interaction will be addressed in subsequent chunks as features are implemented. Authentication, input validation, and rate limiting are primarily backend concerns or will be handled when interacting with the backend API."
+  },
+  "tests_summary": "No tests are written in this chunk. The focus is on establishing the basic Phaser application structure and browser-native module loading. Future chunks will include unit tests for UI components and scene logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Eater Arcade Deck</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <script>
+        // Set the API base URL before the module scripts load
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+    <!-- Load the main game module -->
+    <script type="module" src="./main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * Shim to allow `import Phaser from 'phaser'` in a browser-native module environment
+ * when Phaser is loaded globally via a <script> tag.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { BootScene } from './scenes/BootScene';
+
+/**
+ * Main game configuration.
+ */
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    parent: 'game-container', // ID of the DOM element to add the game canvas to
+    backgroundColor: '#000000',
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    scene: [
+        BootScene,
+        // Add other scenes here as they are created
+    ],
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false, // Set to true for physics debugging
+        },
+    },
+};
+
+/**
+ * The main game instance.
+ */
+export class Game extends Phaser.Game {
+    constructor(config: Phaser.Types.Core.GameConfig) {
+        super(config);
+    }
+}
+
+// Create a new game instance when the window loads
+window.addEventListener('load', () => {
+    new Game(config);
+});
+=== END FILE ===
+=== FILE: scenes/BootScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * The BootScene is responsible for preloading initial assets
+ * and transitioning to the main game scene.
+ */
+export class BootScene extends Phaser.Scene {
+    constructor() {
+        super('BootScene');
+    }
+
+    preload(): void {
+        // Load any initial assets needed for a loading screen or the first scene
+        // For now, we'll just add a simple placeholder.
+        this.load.image('logo', 'assets/phaser3-logo.png'); // Example asset
+        console.log('BootScene: Preloading assets...');
+    }
+
+    create(): void {
+        // Display a simple logo or loading text
+        const logo = this.add.image(this.cameras.main.centerX, this.cameras.main.centerY - 50, 'logo');
+        logo.setScale(0.5); // Adjust scale as needed
+
+        this.add.text(this.cameras.main.centerX, this.cameras.main.centerY + 50, 'Loading...', {
+            fontSize: '32px',
+            color: '#ffffff',
+        }).setOrigin(0.5);
+
+        console.log('BootScene: Assets preloaded. Starting game...');
+
+        // In a real game, you might transition to a PreloadScene here
+        // which loads all game-specific assets, then to the MainMenuScene.
+        // For now, we'll just log and assume the game is ready.
+        // This is where you would typically start your main menu or game scene.
+        // For this chunk, we don't have a MainMenuScene yet, so we'll just stay here
+        // or transition to a placeholder.
+        // Example: this.scene.start('MainMenuScene');
+    }
+}
+=== END FILE ===
+```
+=== END OF RESPONSE ===

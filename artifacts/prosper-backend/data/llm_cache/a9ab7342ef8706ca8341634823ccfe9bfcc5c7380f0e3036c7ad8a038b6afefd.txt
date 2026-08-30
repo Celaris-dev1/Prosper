@@ -1,0 +1,46 @@
+1787387638.5677521
+{"unit": "core_assets", "action": "create_missing_module", "target": "core_assets/services.py"}
+
+=== FILE: core_assets/services.py ===
+"""Core services module for asset management operations."""
+
+from typing import Any, Dict, List, Optional
+from core_assets.models import Asset
+from core_assets.exceptions import AssetError
+from core_assets.config import ASSET_CONFIG
+
+class AssetService:
+    """Service class for handling asset operations."""
+
+    @staticmethod
+    def validate_asset(asset_data: Dict[str, Any]) -> bool:
+        """Validate asset data against configuration."""
+        required_fields = ASSET_CONFIG.get("required_fields", [])
+        return all(field in asset_data for field in required_fields)
+
+    @staticmethod
+    def create_asset(asset_data: Dict[str, Any]) -> Asset:
+        """Create a new asset instance."""
+        if not AssetService.validate_asset(asset_data):
+            raise AssetError("Invalid asset data: missing required fields")
+        return Asset(**asset_data)
+
+    @staticmethod
+    def list_assets(assets: List[Asset]) -> List[Dict[str, Any]]:
+        """Convert list of assets to dictionary representation."""
+        return [asset.to_dict() for asset in assets]
+
+=== END FILE ===
+
+=== FILE: core_assets/__init__.py ===
+"""Core assets package initialization."""
+
+from core_assets.models import Asset
+from core_assets.exceptions import AssetError
+from core_assets.config import ASSET_CONFIG
+from core_assets.services import AssetService
+
+__all__ = ["Asset", "AssetError", "ASSET_CONFIG", "AssetService"]
+=== END FILE ===
+
+=== END OF RESPONSE ===

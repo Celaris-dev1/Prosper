@@ -1,0 +1,348 @@
+1786378110.262689
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All chat operations require token validation via AuthService. Input length and content sanitized. Rate limiting per user per channel. SQLite uses parameterized queries."
+  },
+  "tests_summary": "Unit tests cover profanity filtering, rate limiting, channel subscription/broadcast, message persistence, and token validation integration.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: chat_system/interfaces.py ===
+"""
+Interfaces for external dependencies (AuthService, WorldService).
+These are abstract base classes to be implemented by the actual services.
+"""
+from abc import ABC, abstractmethod
+from typing import Dict, Any, List, Optional
+
+class UserInfo:
+    """Represents a validated user."""
+    def __init__(self, user_id: str, username: str, roles: List[str] = []):
+        self.user_id = user_id
+        self.username = username
+        self.roles = roles
+
+class AuthService(ABC):
+    """Validates JWT tokens and returns user info."""
+    @abstractmethod
+    def validate_token(self, token: str) -> Optional[UserInfo]:
+        """Return UserInfo if token valid, else None."""
+        pass
+
+class WorldService(ABC):
+    """Provides world state information for chat routing."""
+    @abstractmethod
+    def get_player_zone(self, player_id: str) -> Optional[str]:
+        """Return current zone ID for player, or None if offline."""
+        pass
+
+    @abstractmethod
+    def get_party_members(self, player_id: str) -> List[str]:
+        """Return list of player IDs in the same party as player_id."""
+        pass
+
+# Usage example (commented)
+# auth = ConcreteAuthService()
+# world = ConcreteWorldService()
+# chat = ChatManager(auth, world)
+=== END FILE ===
+=== FILE: chat_system/profanity_filter.py ===
+"""
+Profanity filter using a configurable list of blocked words.
+Replaces blocked words with asterisks of equal length.
+"""
+import re
+from typing import List
+
+class ProfanityFilter:
+    def __init__(self, blocked_words: List[str] = None):
+        self.blocked_words = blocked_words or ["badword1", "badword2", "badword3"]
+        # Build regex pattern with word boundaries
+        pattern = r'\b(' + '|'.join(re.escape(w) for w in self.blocked_words) + r')\b'
+        self._regex = re.compile(pattern, re.IGNORECASE)
+
+    def sanitize(self, text: str) -> str:
+        """Replace blocked words with asterisks."""
+        def replace(match):
+            word = match.group(0)
+            return '*' * len(word)
+        return self._regex.sub(replace, text)
+
+# Usage example:
+# filter = ProfanityFilter(["badword1"])
+# clean = filter.sanitize("This is a badword1 test")
+=== END FILE ===
+=== FILE: chat_system/rate_limiter.py ===
+"""
+Sliding window rate limiter.
+Allows a maximum number of requests in a given time window per key.
+"""
+import time
+from typing import Dict, Tuple, List
+from collections import defaultdict, deque
+
+class RateLimiter:
+    def __init__(self):
+        self._requests: Dict[str, deque] = defaultdict(deque)
+
+    def allow(self, key: str, limit: int, window_seconds: float) -> bool:
+        """
+        Check if request is allowed. Returns True if under limit.
+        key: unique identifier (e.g., player_id + channel)
+        limit: max requests per window
+        window_seconds: window length in seconds
+        """
+        now = time.time()
+        # Remove timestamps older than window
+        dq = self._requests[key]
+        while dq and dq[0] <= now - window_seconds:
+            dq.popleft()
+        if len(dq) >= limit:
+            return False
+        dq.append(now)
+        return True
+
+# Usage example:
+# limiter = RateLimiter()
+# if limiter.allow("player1:global", 5, 10):
+#     # send message
+=== END FILE ===
+=== FILE: chat_system/message_store.py ===
+"""
+SQLite-backed message store for chat history.
+Uses parameterized queries to prevent SQL injection.
+"""
+import sqlite3
+import threading
+from typing import List, Dict, Any
+
+class MessageStore:
+    def __init__(self, db_path: str = ":memory:"):
+        self._db_path = db_path
+        self._lock = threading.Lock()
+        self._init_db()
+
+    def _init_db(self):
+        with self._lock:
+            conn = sqlite3.connect(self._db_path)
+            try:
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS messages (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        channel_type TEXT NOT NULL,
+                        channel_id TEXT NOT NULL,
+                        sender_id TEXT NOT NULL,
+                        sender_name TEXT NOT NULL,
+                        text TEXT NOT NULL,
+                        timestamp REAL NOT NULL
+                    )
+                """)
+                conn.commit()
+            finally:
+                conn.close()
+
+    def add_message(self, channel_type: str, channel_id: str,
+                    sender_id: str, sender_name: str, text: str) -> None:
+        """Insert a new message."""
+        with self._lock:
+            conn = sqlite3.connect(self._db_path)
+            try:
+                conn.execute(
+                    "INSERT INTO messages (channel_type, channel_id, sender_id, sender_name, text, timestamp) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (channel_type, channel_id, sender_id, sender_name, text, time.time())
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def get_recent(self, channel_type: str, channel_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+        """Retrieve most recent messages for a channel."""
+        with self._lock:
+            conn = sqlite3.connect(self._db_path)
+            try:
+                cursor = conn.execute(
+                    "SELECT sender_id, sender_name, text, timestamp FROM messages "
+                    "WHERE channel_type = ? AND channel_id = ? "
+                    "ORDER BY timestamp DESC LIMIT ?",
+                    (channel_type, channel_id, limit)
+                )
+                rows = cursor.fetchall()
+                # Reverse to chronological order
+                rows.reverse()
+                return [
+                    {
+                        "sender_id": r[0],
+                        "sender_name": r[1],
+                        "text": r[2],
+                        "timestamp": r[3]
+                    }
+                    for r in rows
+                ]
+            finally:
+                conn.close()
+
+# Usage example:
+# store = MessageStore("chat.db")
+# store.add_message("global", "all", "p1", "Player1", "Hello")
+# history = store.get_recent("global", "all", 10)
+=== END FILE ===
+=== FILE: chat_system/channels.py ===
+"""
+Channel implementations for zone, party, and global chat.
+Each channel manages subscribers and broadcasts messages.
+"""
+from abc import ABC, abstractmethod
+from typing import Dict, Set, Callable, List, Any
+from .interfaces import WorldService
+
+class Channel(ABC):
+    def __init__(self, channel_id: str, world_service: WorldService):
+        self.channel_id = channel_id
+        self.world_service = world_service
+        self._subscribers: Set[str] = set()  # player IDs
+
+    def subscribe(self, player_id: str) -> None:
+        self._subscribers.add(player_id)
+
+    def unsubscribe(self, player_id: str) -> None:
+        self._subscribers.discard(player_id)
+
+    @abstractmethod
+    def can_send(self, player_id: str) -> bool:
+        """Check if player is allowed to send to this channel."""
+        pass
+
+    @abstractmethod
+    def get_recipients(self, sender_id: str) -> List[str]:
+        """Return list of player IDs who should receive a message."""
+        pass
+
+    def broadcast(self, sender_id: str, message: str, sender_name: str) -> List[str]:
+        """
+        Send a message to all eligible recipients.
+        Returns list of recipient IDs (for delivery via WebSocket).
+        """
+        if not self.can_send(sender_id):
+            raise PermissionError("Player not allowed to send to this channel")
+        recipients = self.get_recipients(sender_id)
+        return recipients
+
+class GlobalChannel(Channel):
+    def can_send(self, player_id: str) -> bool:
+        # Any authenticated player can send to global
+        return True
+
+    def get_recipients(self, sender_id: str) -> List[str]:
+        # All subscribers (global channel subscribers are all online players)
+        return list(self._subscribers)
+
+class ZoneChannel(Channel):
+    def can_send(self, player_id: str) -> bool:
+        # Must be in the zone this channel represents
+        zone = self.world_service.get_player_zone(player_id)
+        return zone == self.channel_id
+
+    def get_recipients(self, sender_id: str) -> List[str]:
+        # Only subscribers in the same zone (we rely on world service to filter)
+        # For simplicity, we return all subscribers; actual filtering done by world server.
+        return list(self._subscribers)
+
+class PartyChannel(Channel):
+    def can_send(self, player_id: str) -> bool:
+        # Must be a member of the party (channel_id is party ID)
+        members = self.world_service.get_party_members(player_id)
+        return player_id in members
+
+    def get_recipients(self, sender_id: str) -> List[str]:
+        # Return all party members (we can fetch via world service)
+        return self.world_service.get_party_members(sender_id)
+
+# Usage example:
+# world = ConcreteWorldService()
+# zone_ch = ZoneChannel("zone1", world)
+# zone_ch.subscribe("player1")
+# recipients = zone_ch.broadcast("player1", "hello", "Player1")
+=== END FILE ===
+=== FILE: chat_system/chat_manager.py ===
+"""
+Main chat manager that coordinates channels, rate limiting, profanity filtering,
+and message persistence.
+"""
+from typing import Dict, List, Optional, Any
+from .interfaces import AuthService, WorldService, UserInfo
+from .channels import Channel, GlobalChannel, ZoneChannel, PartyChannel
+from .profanity_filter import ProfanityFilter
+from .rate_limiter import RateLimiter
+from .message_store import MessageStore
+import time
+
+class ChatManager:
+    def __init__(self, auth_service: AuthService, world_service: WorldService,
+                 db_path: str = "chat.db",
+                 rate_limit: int = 5, rate_window: float = 10.0):
+        self.auth_service = auth_service
+        self.world_service = world_service
+        self.profanity = ProfanityFilter()
+        self.rate_limiter = RateLimiter()
+        self.message_store = MessageStore(db_path)
+        self.rate_limit = rate_limit
+        self.rate_window = rate_window
+
+        # Channel registry: (channel_type, channel_id) -> Channel instance
+        self._channels: Dict[tuple, Channel] = {}
+        self._init_default_channels()
+
+    def _init_default_channels(self):
+        # Global channel
+        self._channels[("global", "all")] = GlobalChannel("all", self.world_service)
+
+    def _get_channel(self, channel_type: str, channel_id: str) -> Channel:
+        key = (channel_type, channel_id)
+        if key not in self._channels:
+            # Create on demand based on type
+            if channel_type == "zone":
+                ch = ZoneChannel(channel_id, self.world_service)
+            elif channel_type == "party":
+                ch = PartyChannel(channel_id, self.world_service)
+            elif channel_type == "global":
+                ch = GlobalChannel(channel_id, self.world_service)
+            else:
+                raise ValueError(f"Unknown channel type: {channel_type}")
+            self._channels[key] = ch
+        return self._channels[key]
+
+    def validate_token(self, token: str) -> Optional[UserInfo]:
+        """Validate token and return user info."""
+        return self.auth_service.validate_token(token)
+
+    def send_message(self, token: str, channel_type: str, channel_id: str, text: str) -> Dict[str, Any]:
+        """
+        Send a chat message. Returns a dict with success status and recipients.
+        """
+        user = self.validate_token(token)
+        if not user:
+            raise PermissionError("Invalid token")
+
+        # Input validation
+        if not text or len(text) > 500:
+            raise ValueError("Message must be between 1 and 500 characters")
+        if not channel_type or not channel_id:
+            raise ValueError("Channel type and ID are required")
+
+        # Rate limiting per user per channel
+        rate_key = f"{user.user_id}:{channel_type}:{channel_id}"
+        if not self.rate_limiter.allow(rate_key, self.rate_limit, self.rate_window):
+            raise RateLimitExceededError("Rate limit exceeded")
+
+        # Profanity filter
+        clean_text = self.profanity.sanitize(text)
+
+        # Get channel and validate permission
+        channel = self._get_channel(channel_type, channel_id)
+        recipients

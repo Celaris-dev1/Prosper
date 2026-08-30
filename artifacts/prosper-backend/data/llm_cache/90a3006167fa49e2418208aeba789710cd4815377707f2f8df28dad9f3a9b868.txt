@@ -1,0 +1,329 @@
+1786988827.1952157
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Auth endpoints (/auth/register, /auth/login) are intentionally public; leaderboard GET is public read-only. All other endpoints require JWT. Rate limits defined per endpoint group in security.schema.json."
+  },
+  "tests_summary": "No tests written; contracts are declarative and validated by schema.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0.3 spec for all endpoints"},
+    {"id": "ddl.sql", "kind": "sql", "body": "DDL for users and scores tables"},
+    {"id": "security.schema.json", "kind": "types", "body": "JWT, rate limits, RBAC, CSP configuration"},
+    {"id": "schemas/User.json", "kind": "jsonschema", "body": "JSON Schema for User object"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Space Defender Wave API
+  version: 1.0.0
+  description: API for Space Defender Wave game - authentication, score submission, and leaderboard.
+servers:
+  - url: https://api.spacedefenderwave.com/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login and obtain JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /scores:
+    post:
+      summary: Submit a score
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmission'
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid score
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /scores/leaderboard:
+    get:
+      summary: Get top scores
+      tags: [Scores]
+      parameters:
+        - name: limit
+          in: query
+          description: Number of entries to return (default 10, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          description: Offset for pagination
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+          description: JWT token
+        user:
+          $ref: '#/components/schemas/User'
+    User:
+      type: object
+      required: [id, username, role]
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        role:
+          type: string
+          enum: [player, admin]
+    ScoreSubmission:
+      type: object
+      required: [score, wave]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        wave:
+          type: integer
+          minimum: 1
+    Score:
+      type: object
+      required: [id, userId, username, score, wave, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        username:
+          type: string
+        score:
+          type: integer
+        wave:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    LeaderboardEntry:
+      type: object
+      required: [rank, username, score, wave, createdAt]
+      properties:
+        rank:
+          type: integer
+        username:
+          type: string
+        score:
+          type: integer
+        wave:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        code:
+          type: integer
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Space Defender Wave Database Schema
+
+CREATE TABLE IF NOT EXISTS users (
+    id BIGSERIAL PRIMARY KEY,
+    username VARCHAR(20) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    wave INTEGER NOT NULL CHECK (wave >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_scores_score ON scores(score DESC);
+CREATE INDEX idx_scores_user_id ON scores(user_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "jwt": {
+    "algorithm": "HS256",
+    "secret_env_var": "JWT_SECRET",
+    "expires_in": "15m",
+    "refresh_expires_in": "7d"
+  },
+  "rate_limits": {
+    "auth": {
+      "window_ms": 60000,
+      "max_requests": 10
+    },
+    "scores": {
+      "window_ms": 60000,
+      "max_requests": 30
+    },
+    "leaderboard": {
+      "window_ms": 60000,
+      "max_requests": 60
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": ["submit_score", "view_leaderboard"],
+      "admin": ["submit_score", "view_leaderboard", "delete_score", "manage_users"]
+    }
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self'",
+    "img-src": "'self' data:"
+  }
+}
+=== END FILE ===
+=== FILE: schemas/User.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "username": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string",
+      "enum": ["player", "admin"]
+    }
+  },
+  "required": ["id", "username", "role"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

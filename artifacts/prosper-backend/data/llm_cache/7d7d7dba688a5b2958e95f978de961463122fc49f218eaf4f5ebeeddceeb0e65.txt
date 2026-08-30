@@ -1,0 +1,235 @@
+1786723176.8497488
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No API endpoints exposed; service is internal. Input validation performed on all public methods."
+  },
+  "tests_summary": "Tests cover powerup spawning with validation, applying effects to snake state, and expiration of timed effects.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: powerups/__init__.py ===
+from .models import PowerUp, PowerUpType, Position, SnakeState
+from .services import PowerUpService
+
+__all__ = ["PowerUp", "PowerUpType", "Position", "SnakeState", "PowerUpService"]
+=== END FILE ===
+=== FILE: powerups/models.py ===
+from enum import Enum
+from dataclasses import dataclass, field
+from typing import Optional, List
+import uuid
+from datetime import datetime, timedelta
+
+
+class PowerUpType(Enum):
+    GROW = "grow"
+    SLOW = "slow"
+    SHIELD = "shield"
+
+
+@dataclass
+class Position:
+    x: int
+    y: int
+
+
+@dataclass
+class PowerUp:
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    type: PowerUpType
+    position: Position
+    magnitude: float = 1.0
+    duration: Optional[float] = None
+    created_at: datetime = field(default_factory=datetime.utcnow)
+    expires_at: Optional[datetime] = None
+
+    def __post_init__(self):
+        if self.duration is not None:
+            self.expires_at = self.created_at + timedelta(seconds=self.duration)
+        else:
+            self.expires_at = None
+
+
+@dataclass
+class SnakeState:
+    length: int = 1
+    shield_active: bool = False
+    speed_multiplier: float = 1.0
+    active_effects: List[PowerUp] = field(default_factory=list)
+
+    def apply_powerup(self, powerup: PowerUp):
+        if powerup.type == PowerUpType.GROW:
+            self.length += int(powerup.magnitude)
+        elif powerup.type == PowerUpType.SLOW:
+            self.speed_multiplier *= powerup.magnitude
+            self.active_effects.append(powerup)
+        elif powerup.type == PowerUpType.SHIELD:
+            self.shield_active = True
+            self.active_effects.append(powerup)
+        else:
+            raise ValueError(f"Unknown powerup type: {powerup.type}")
+
+    def remove_expired_effects(self, current_time: datetime):
+        expired = [effect for effect in self.active_effects if effect.expires_at and effect.expires_at <= current_time]
+        for effect in expired:
+            if effect.type == PowerUpType.SLOW:
+                self.speed_multiplier /= effect.magnitude
+            elif effect.type == PowerUpType.SHIELD:
+                self.shield_active = False
+            self.active_effects.remove(effect)
+        return expired
+=== END FILE ===
+=== FILE: powerups/services.py ===
+from .models import PowerUp, PowerUpType, Position, SnakeState
+from datetime import datetime
+from typing import Optional, List
+
+
+class PowerUpService:
+    def __init__(self, grid_width: int, grid_height: int):
+        self.grid_width = grid_width
+        self.grid_height = grid_height
+
+    def spawn_powerup(
+        self,
+        type: PowerUpType,
+        position: Position,
+        magnitude: float = 1.0,
+        duration: Optional[float] = None,
+    ) -> PowerUp:
+        self._validate_position(position)
+        self._validate_type(type)
+        if magnitude <= 0:
+            raise ValueError("Magnitude must be positive")
+        if duration is not None and duration <= 0:
+            raise ValueError("Duration must be positive")
+        return PowerUp(type=type, position=position, magnitude=magnitude, duration=duration)
+
+    def apply_powerup(self, powerup: PowerUp, snake_state: SnakeState) -> None:
+        if not isinstance(powerup, PowerUp):
+            raise TypeError("powerup must be a PowerUp instance")
+        if not isinstance(snake_state, SnakeState):
+            raise TypeError("snake_state must be a SnakeState instance")
+        snake_state.apply_powerup(powerup)
+
+    def update_effects(self, snake_state: SnakeState, current_time: datetime) -> List[PowerUp]:
+        if not isinstance(snake_state, SnakeState):
+            raise TypeError("snake_state must be a SnakeState instance")
+        if not isinstance(current_time, datetime):
+            raise TypeError("current_time must be a datetime instance")
+        return snake_state.remove_expired_effects(current_time)
+
+    def _validate_position(self, position: Position):
+        if not isinstance(position, Position):
+            raise TypeError("position must be a Position")
+        if position.x < 0 or position.x >= self.grid_width or position.y < 0 or position.y >= self.grid_height:
+            raise ValueError("Position out of bounds")
+
+    def _validate_type(self, type: PowerUpType):
+        if not isinstance(type, PowerUpType):
+            raise TypeError("type must be a PowerUpType")
+=== END FILE ===
+=== FILE: tests/test_powerups.py ===
+import pytest
+from datetime import datetime, timedelta
+from powerups.models import PowerUp, PowerUpType, Position, SnakeState
+from powerups.services import PowerUpService
+
+
+@pytest.fixture
+def service():
+    return PowerUpService(grid_width=10, grid_height=10)
+
+
+@pytest.fixture
+def snake_state():
+    return SnakeState(length=3)
+
+
+def test_spawn_grow_powerup(service):
+    pos = Position(1, 2)
+    powerup = service.spawn_powerup(PowerUpType.GROW, pos, magnitude=2)
+    assert powerup.type == PowerUpType.GROW
+    assert powerup.position == pos
+    assert powerup.magnitude == 2
+    assert powerup.duration is None
+    assert powerup.expires_at is None
+
+
+def test_spawn_shield_powerup_with_duration(service):
+    pos = Position(3, 4)
+    powerup = service.spawn_powerup(PowerUpType.SHIELD, pos, duration=5.0)
+    assert powerup.duration == 5.0
+    assert powerup.expires_at is not None
+    assert powerup.expires_at > datetime.utcnow()
+
+
+def test_spawn_invalid_position(service):
+    with pytest.raises(ValueError):
+        service.spawn_powerup(PowerUpType.GROW, Position(10, 0))
+
+
+def test_spawn_invalid_type(service):
+    with pytest.raises(TypeError):
+        service.spawn_powerup("grow", Position(0, 0))
+
+
+def test_spawn_invalid_magnitude(service):
+    with pytest.raises(ValueError):
+        service.spawn_powerup(PowerUpType.GROW, Position(0, 0), magnitude=0)
+
+
+def test_apply_grow(service, snake_state):
+    powerup = service.spawn_powerup(PowerUpType.GROW, Position(0, 0), magnitude=3)
+    service.apply_powerup(powerup, snake_state)
+    assert snake_state.length == 6
+
+
+def test_apply_shield(service, snake_state):
+    powerup = service.spawn_powerup(PowerUpType.SHIELD, Position(0, 0), duration=10)
+    service.apply_powerup(powerup, snake_state)
+    assert snake_state.shield_active is True
+    assert len(snake_state.active_effects) == 1
+
+
+def test_apply_slow(service, snake_state):
+    powerup = service.spawn_powerup(PowerUpType.SLOW, Position(0, 0), magnitude=0.5, duration=10)
+    service.apply_powerup(powerup, snake_state)
+    assert snake_state.speed_multiplier == 0.5
+    assert len(snake_state.active_effects) == 1
+
+
+def test_update_effects_expires_shield(service, snake_state):
+    powerup = service.spawn_powerup(PowerUpType.SHIELD, Position(0, 0), duration=1)
+    service.apply_powerup(powerup, snake_state)
+    future = datetime.utcnow() + timedelta(seconds=2)
+    expired = service.update_effects(snake_state, future)
+    assert len(expired) == 1
+    assert snake_state.shield_active is False
+    assert len(snake_state.active_effects) == 0
+
+
+def test_update_effects_expires_slow(service, snake_state):
+    powerup = service.spawn_powerup(PowerUpType.SLOW, Position(0, 0), magnitude=0.5, duration=1)
+    service.apply_powerup(powerup, snake_state)
+    future = datetime.utcnow() + timedelta(seconds=2)
+    expired = service.update_effects(snake_state, future)
+    assert len(expired) == 1
+    assert snake_state.speed_multiplier == 1.0
+    assert len(snake_state.active_effects) == 0
+
+
+def test_update_effects_no_expiry(service, snake_state):
+    powerup = service.spawn_powerup(PowerUpType.GROW, Position(0, 0), magnitude=1)
+    service.apply_powerup(powerup, snake_state)
+    future = datetime.utcnow() + timedelta(seconds=100)
+    expired = service.update_effects(snake_state, future)
+    assert len(expired) == 0
+    assert snake_state.length == 4
+=== END FILE ===
+=== END OF RESPONSE ===

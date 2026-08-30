@@ -1,0 +1,106 @@
+1786956228.928662
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No external endpoints or database interactions in this unit."
+  },
+  "tests_summary": "Unit tests for color palette, HUD layout, and typography validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import generate_asset_prompt, validate_game_theme
+
+__all__ = ["ColorPalette", "HUDLayout", "Typography", "generate_asset_prompt", "validate_game_theme"]
+
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+class ColorPalette:
+    def __init__(self, primary, secondary, background):
+        self.primary = primary
+        self.secondary = secondary
+        self.background = background
+
+    @classmethod
+    def default_cogame(cls):
+        return cls("#3498db", "#f1c40f", "#2c3e50")
+
+class HUDLayout:
+    def __init__(self, font_size, margin, layout_style):
+        self.font_size = font_size
+        self.margin = margin
+        self.layout_style = layout_style
+
+    @classmethod
+    def standard_cogame(cls):
+        return cls(24, 10, "horizontal")
+
+class Typography:
+    def __init__(self, font_family, font_color, shadow):
+        self.font_family = font_family
+        self.font_color = font_color
+        self.shadow = shadow
+
+    @classmethod
+    def game_default(cls):
+        return cls("Arial", "#ffffff", True)
+
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import Typography, ColorPalette, HUDLayout
+
+def generate_asset_prompt(theme: str) -> str:
+    """Generates an asset creation prompt based on the theme."""
+    if theme == "summer":
+        return "Create vibrant, sunny assets."
+    elif theme == "space":
+        return "Design futuristic, galaxy-themed assets."
+    else:
+        return "Create generic, colorful game assets."
+
+def validate_game_theme(palette: ColorPalette, layout: HUDLayout, typography: Typography) -> bool:
+    """Validates if the game theme elements contrast well."""
+    # Simplified validation for demonstration
+    if palette.primary != palette.background and layout.margin > 5 and typography.font_size > 18:
+        return True
+    return False
+
+=== END FILE ===
+
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent import generate_asset_prompt, validate_game_theme
+from design_subagent.models import ColorPalette, HUDLayout, Typography
+
+class TestDesignSubagent(unittest.TestCase):
+
+    def test_generate_asset_prompt(self):
+        self.assertEqual(generate_asset_prompt("summer"), "Create vibrant, sunny assets.")
+        self.assertEqual(generate_asset_prompt("space"), "Design futuristic, galaxy-themed assets.")
+        self.assertEqual(generate_asset_prompt("other"), "Create generic, colorful game assets.")
+
+    def test_validate_game_theme(self):
+        palette = ColorPalette("black", "white", "gray")
+        layout = HUDLayout(20, 10, "vertical")
+        typography = Typography("Sans", "black", False)
+        
+        self.assertTrue(validate_game_theme(palette, layout, typography))
+        
+        # Edge case
+        palette.background = palette.primary
+        self.assertFalse(validate_game_theme(palette, layout, typography))
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

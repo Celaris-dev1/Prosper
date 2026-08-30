@@ -1,0 +1,205 @@
+1786707856.0421543
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Pure game logic, no network endpoints. Input validation for direction changes."
+  },
+  "tests_summary": "Tests will be written in the next chunk covering movement, collision, food spawning, and edge cases.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: gameplay/snake.py ===
+from typing import List, Tuple
+
+class Snake:
+    def __init__(self, grid_width: int, grid_height: int, start_pos: Tuple[int, int], start_length: int = 3, initial_direction: str = 'right'):
+        self.grid_width = grid_width
+        self.grid_height = grid_height
+        self.direction = initial_direction
+        self.grow_flag = False
+        # Build body: head at start_pos, tail extends opposite direction
+        self.body: List[Tuple[int, int]] = []
+        dx, dy = self._direction_offset(initial_direction)
+        # We'll place head at start_pos, then extend backwards
+        for i in range(start_length):
+            x = start_pos[0] - dx * i
+            y = start_pos[1] - dy * i
+            self.body.append((x, y))
+        # Ensure body is within bounds? We'll assume start_pos is valid.
+        # But we should clamp? Not needed.
+
+    def _direction_offset(self, direction: str) -> Tuple[int, int]:
+        offsets = {
+            'up': (0, -1),
+            'down': (0, 1),
+            'left': (-1, 0),
+            'right': (1, 0)
+        }
+        return offsets[direction]
+
+    def set_direction(self, new_direction: str) -> bool:
+        """Set direction if not reverse of current. Returns True if accepted."""
+        if new_direction not in ('up', 'down', 'left', 'right'):
+            return False
+        # Check reverse
+        opposite = {
+            'up': 'down',
+            'down': 'up',
+            'left': 'right',
+            'right': 'left'
+        }
+        if opposite[new_direction] == self.direction:
+            return False
+        self.direction = new_direction
+        return True
+
+    def get_head(self) -> Tuple[int, int]:
+        return self.body[0]
+
+    def get_body(self) -> List[Tuple[int, int]]:
+        return self.body
+
+    def get_length(self) -> int:
+        return len(self.body)
+
+    def grow(self):
+        """Mark that the snake should grow on next move."""
+        self.grow_flag = True
+
+    def move(self) -> Tuple[int, int]:
+        """Move the snake one step. Returns new head position."""
+        dx, dy = self._direction_offset(self.direction)
+        head = self.body[0]
+        new_head = (head[0] + dx, head[1] + dy)
+        self.body.insert(0, new_head)
+        if not self.grow_flag:
+            self.body.pop()
+        else:
+            self.grow_flag = False
+        return new_head
+=== END FILE ===
+=== FILE: gameplay/food.py ===
+import random
+from typing import List, Tuple, Optional
+
+class Food:
+    def __init__(self, grid_width: int, grid_height: int, rng: random.Random = None):
+        self.grid_width = grid_width
+        self.grid_height = grid_height
+        self.rng = rng if rng else random.Random()
+        self.position: Optional[Tuple[int, int]] = None
+
+    def spawn(self, snake_body: List[Tuple[int, int]], max_attempts: int = 3) -> Optional[Tuple[int, int]]:
+        """Spawn food at a random empty cell, avoiding snake body. Returns position or None."""
+        # Build set of occupied cells
+        occupied = set(snake_body)
+        # If all cells occupied, return None
+        if len(occupied) >= self.grid_width * self.grid_height:
+            return None
+        for _ in range(max_attempts):
+            x = self.rng.randrange(self.grid_width)
+            y = self.rng.randrange(self.grid_height)
+            if (x, y) not in occupied:
+                self.position = (x, y)
+                return self.position
+        # If attempts exhausted, fallback to scanning all cells
+        for y in range(self.grid_height):
+            for x in range(self.grid_width):
+                if (x, y) not in occupied:
+                    self.position = (x, y)
+                    return self.position
+        return None
+
+    def get_position(self) -> Optional[Tuple[int, int]]:
+        return self.position
+=== END FILE ===
+=== FILE: gameplay/collision.py ===
+from typing import List, Tuple
+
+def check_wall(head: Tuple[int, int], grid_width: int, grid_height: int) -> bool:
+    """Return True if head is out of bounds."""
+    x, y = head
+    return x < 0 or x >= grid_width or y < 0 or y >= grid_height
+
+def check_self(head: Tuple[int, int], body: List[Tuple[int, int]]) -> bool:
+    """Return True if head collides with any segment of body (excluding head itself)."""
+    # body[0] is head, so check against body[1:]
+    return head in body[1:]
+=== END FILE ===
+=== FILE: gameplay/scene.py ===
+from typing import List, Tuple, Callable, Optional
+from .snake import Snake
+from .food import Food
+from .collision import check_wall, check_self
+
+class Scene:
+    def __init__(self, grid_width: int, grid_height: int, initial_snake_pos: Tuple[int, int] = (0,0), initial_direction: str = 'right', start_length: int = 3):
+        self.grid_width = grid_width
+        self.grid_height = grid_height
+        self.snake = Snake(grid_width, grid_height, initial_snake_pos, start_length, initial_direction)
+        self.food = Food(grid_width, grid_height)
+        self.score = 0
+        self.game_over = False
+        self.listeners = []  # list of (event_name, callback)
+        # Spawn initial food
+        self.food.spawn(self.snake.get_body())
+
+    def on(self, event_name: str, callback: Callable):
+        """Register event listener."""
+        self.listeners.append((event_name, callback))
+
+    def _emit(self, event_name: str, **kwargs):
+        for name, cb in self.listeners:
+            if name == event_name:
+                cb(**kwargs)
+
+    def tick(self):
+        """Advance one game step."""
+        if self.game_over:
+            return
+        # Move snake
+        new_head = self.snake.move()
+        # Check wall collision
+        if check_wall(new_head, self.grid_width, self.grid_height):
+            self.game_over = True
+            self._emit('game_over', reason='wall')
+            return
+        # Check self collision
+        if check_self(new_head, self.snake.get_body()):
+            self.game_over = True
+            self._emit('game_over', reason='self')
+            return
+        # Check food eaten
+        if self.food.get_position() == new_head:
+            self.snake.grow()
+            self.score += 1
+            self._emit('score', score=self.score)
+            # Spawn new food
+            new_food_pos = self.food.spawn(self.snake.get_body())
+            if new_food_pos is None:
+                # No space left, game over? Or win? We'll emit game_over with reason 'win'
+                self.game_over = True
+                self._emit('game_over', reason='win')
+                return
+        # Emit move event? Not required but could be useful.
+        self._emit('move', head=new_head, body=self.snake.get_body())
+
+    def set_direction(self, direction: str) -> bool:
+        """Set snake direction, returns True if accepted."""
+        return self.snake.set_direction(direction)
+
+    def get_state(self) -> dict:
+        return {
+            'snake': self.snake.get_body(),
+            'food': self.food.get_position(),
+            'score': self.score,
+            'game_over': self.game_over,
+            'grid_width': self.grid_width,
+            'grid_height': self.grid_height
+        }
+=== END FILE ===
+=== END OF RESPONSE ===

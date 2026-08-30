@@ -1,0 +1,514 @@
+1786465683.842367
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except /auth/login and /auth/refresh. Input validation via JSON schemas. SQL uses parameterized queries. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No test files emitted in this chunk; tests will be provided in a later chunk covering schema validation, DDL integrity, and security model.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"},
+    {"id": "security-gd", "kind": "types", "body": "security.gd"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Celaris API
+  version: 1.0.0
+  description: API for Celaris space MMO
+servers:
+  - url: https://api.celaris.game/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Invalid or expired refresh token
+  /ships:
+    get:
+      summary: List player ships
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of ships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Ship'
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a new ship
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipCreate'
+      responses:
+        '201':
+          description: Ship created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+  /ships/{shipId}:
+    parameters:
+      - name: shipId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get ship details
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Ship details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '404':
+          description: Ship not found
+        '401':
+          description: Unauthorized
+    patch:
+      summary: Update ship
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipUpdate'
+      responses:
+        '200':
+          description: Updated ship
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '400':
+          description: Invalid input
+        '404':
+          description: Ship not found
+        '401':
+          description: Unauthorized
+    delete:
+      summary: Delete ship
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Ship deleted
+        '404':
+          description: Ship not found
+        '401':
+          description: Unauthorized
+  /combat/engage:
+    post:
+      summary: Engage in combat
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CombatEngageRequest'
+      responses:
+        '200':
+          description: Combat result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombatResult'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+    LoginResponse:
+      type: object
+      required:
+        - accessToken
+        - refreshToken
+        - expiresIn
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          description: Access token lifetime in seconds
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+    RefreshResponse:
+      type: object
+      required:
+        - accessToken
+        - expiresIn
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+    Ship:
+      type: object
+      required:
+        - id
+        - name
+        - class
+        - ownerId
+        - stats
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+        ownerId:
+          type: string
+          format: uuid
+        stats:
+          $ref: '#/components/schemas/ShipStats'
+    ShipStats:
+      type: object
+      required:
+        - hull
+        - shields
+        - armor
+        - kinetic
+        - energy
+        - explosive
+      properties:
+        hull:
+          type: integer
+          minimum: 0
+        shields:
+          type: integer
+          minimum: 0
+        armor:
+          type: integer
+          minimum: 0
+        kinetic:
+          type: integer
+          minimum: 0
+        energy:
+          type: integer
+          minimum: 0
+        explosive:
+          type: integer
+          minimum: 0
+    ShipCreate:
+      type: object
+      required:
+        - name
+        - class
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+    ShipUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+    CombatEngageRequest:
+      type: object
+      required:
+        - attackerShipId
+        - defenderShipId
+        - weaponType
+      properties:
+        attackerShipId:
+          type: string
+          format: uuid
+        defenderShipId:
+          type: string
+          format: uuid
+        weaponType:
+          type: string
+          enum: [Kinetic, Energy, Explosive]
+    CombatResult:
+      type: object
+      required:
+        - attackerShipId
+        - defenderShipId
+        - damageDealt
+        - defenderHullRemaining
+        - victory
+      properties:
+        attackerShipId:
+          type: string
+          format: uuid
+        defenderShipId:
+          type: string
+          format: uuid
+        damageDealt:
+          type: integer
+          minimum: 0
+        defenderHullRemaining:
+          type: integer
+          minimum: 0
+        victory:
+          type: boolean
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Celaris Database Schema
+-- All tables use UUID primary keys, timestamps, and foreign keys with cascade deletes where appropriate.
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- Users table
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Ships table
+CREATE TABLE ships (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(50) NOT NULL,
+    class VARCHAR(20) NOT NULL CHECK (class IN ('Frigate', 'Destroyer', 'Cruiser', 'Battleship', 'Carrier', 'Mother Ship')),
+    hull INTEGER NOT NULL DEFAULT 100,
+    shields INTEGER NOT NULL DEFAULT 100,
+    armor INTEGER NOT NULL DEFAULT 100,
+    kinetic INTEGER NOT NULL DEFAULT 10,
+    energy INTEGER NOT NULL DEFAULT 10,
+    explosive INTEGER NOT NULL DEFAULT 10,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Combat log table
+CREATE TABLE combat_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    attacker_ship_id UUID NOT NULL REFERENCES ships(id) ON DELETE CASCADE,
+    defender_ship_id UUID NOT NULL REFERENCES ships(id) ON DELETE CASCADE,
+    weapon_type VARCHAR(20) NOT NULL CHECK (weapon_type IN ('Kinetic', 'Energy', 'Explosive')),
+    damage_dealt INTEGER NOT NULL,
+    defender_hull_remaining INTEGER NOT NULL,
+    victory BOOLEAN NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Refresh tokens table (for JWT refresh)
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX idx_ships_owner ON ships(owner_id);
+CREATE INDEX idx_combat_logs_attacker ON combat_logs(attacker_ship_id);
+CREATE INDEX idx_combat_logs_defender ON combat_logs(defender_ship_id);
+CREATE INDEX idx_refresh_tokens_user ON refresh_tokens(user_id);
+CREATE INDEX idx_refresh_tokens_expires ON refresh_tokens(expires_at);
+
+-- Trigger to update updated_at automatically
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users
+FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_ships_updated_at BEFORE UPDATE ON ships
+FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "jwt": {
+    "algorithm": "RS256",
+    "issuer": "celaris-auth",
+    "audience": "celaris-api",
+    "accessTokenLifetime": 900,
+    "refreshTokenLifetime": 604800,
+    "secretEnvVar": "JWT_PRIVATE_KEY",
+    "publicKeyEnvVar": "JWT_PUBLIC_KEY"
+  },
+  "rateLimits": {
+    "global": {
+      "windowMs": 60000,
+      "maxRequests": 100
+    },
+    "auth": {
+      "windowMs": 60000,
+      "maxRequests": 10
+    },
+    "combat": {
+      "windowMs": 60000,
+      "maxRequests": 30
+    }
+  },
+  "rbac": {
+    "roles": ["admin", "moderator", "player"],
+    "permissions": {
+      "admin": ["*"],
+      "moderator": ["ship:read", "ship:write", "combat:engage", "user:read"],
+      "player": ["ship:read", "ship:write", "combat:engage"]
+    }
+  },
+  "securityHeaders": {
+    "Content-Security-Policy": "default-src 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+  }
+}
+=== END FILE ===
+=== FILE: security.gd ===
+extends RefCounted
+## Security schema and validation helpers for Celaris.
+## This class mirrors security.schema.json and provides runtime checks.
+
+const JWT_ALGORITHM := "RS256"
+const JWT_ISSUER := "celaris-auth"
+const JWT_AUDIENCE := "celaris-api"
+const ACCESS_TOKEN_LIFETIME := 900
+const REFRESH_TOKEN_LIFETIME := 604800
+
+const ROLES := ["admin", "moderator", "player"]
+
+const PERMISSIONS := {
+	"admin": ["*"],
+	"moderator": ["ship:read", "ship:write", "combat:engage", "user:read"],
+	"player": ["ship:read", "ship:write", "combat:engage"]
+}
+
+const RATE_LIMITS := {
+	"global": {"window_ms": 60000, "max_requests": 100},
+	"auth": {"window_ms": 60000, "max_requests": 10},
+	"combat": {"window_ms": 60000, "max_requests": 30}
+}
+
+## Check if a role has a specific permission.
+static func has_permission(role: String, permission: String) -> bool:
+	if not role in ROLES:
+		return false
+	var perms: Array = PERMISSIONS[role]
+	if "*" in perms:
+		return true
+	return permission in perms
+
+## Validate a JWT payload (simplified for demonstration).
+static func validate_jwt_payload(payload: Dictionary) -> bool:
+	if not payload.has("iss") or payload["iss"] != JWT_ISSUER:
+		return false
+	if not payload.has("aud") or payload["aud"] != JWT_AUDIENCE:
+		return false
+	if not payload.has("exp") or int(payload["exp"]) < Time.get_unix_time_from_system():
+		return false
+	return true
+
+## Get rate limit for a specific endpoint group.
+static func get_rate_limit(group: String) -> Dictionary:
+	if group in RATE_LIMITS:
+		return RATE_LIMITS[group]
+	return RATE_LIMITS["global"]
+=== END FILE ===
+=== END OF RESPONSE ===

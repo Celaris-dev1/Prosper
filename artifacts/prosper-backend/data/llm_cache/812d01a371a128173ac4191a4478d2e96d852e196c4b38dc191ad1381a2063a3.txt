@@ -1,0 +1,110 @@
+1786988879.7039084
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot game logic; no network endpoints, no secrets, no SQL. Input vector is normalized to prevent speed exploits."
+  },
+  "tests_summary": "No automated tests written; manual testing via Godot editor recommended. Scripts are self-contained and can be attached to a scene for verification.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: player_controller.gd ===
+class_name PlayerController
+extends CharacterBody2D
+
+## Player controller for the space shooter.
+## Handles movement, input, and animation state.
+
+@export var speed: float = 300.0
+@export var acceleration: float = 1000.0
+@export var friction: float = 800.0
+
+@onready var input_handler: PlayerInput = $PlayerInput
+@onready var animation_fsm: PlayerAnimationFSM = $PlayerAnimationFSM
+
+func _ready() -> void:
+    # Ensure we have the required nodes
+    assert(input_handler != null, "PlayerInput node is required")
+    assert(animation_fsm != null, "PlayerAnimationFSM node is required")
+
+func _physics_process(delta: float) -> void:
+    var input_vector: Vector2 = input_handler.get_movement_vector()
+    var target_velocity: Vector2 = input_vector * speed
+    # Smooth movement with acceleration and friction
+    if input_vector.length() > 0:
+        velocity = velocity.move_toward(target_velocity, acceleration * delta)
+    else:
+        velocity = velocity.move_toward(Vector2.ZERO, friction * delta)
+    move_and_slide()
+    # Update animation state based on movement
+    animation_fsm.update_state(input_vector)
+=== END FILE ===
+=== FILE: player_input.gd ===
+class_name PlayerInput
+extends Node
+
+## Handles player input for movement.
+## Uses the Input singleton to read action values.
+
+func get_movement_vector() -> Vector2:
+    var input_vector := Vector2.ZERO
+    input_vector.x = Input.get_axis("move_left", "move_right")
+    input_vector.y = Input.get_axis("move_up", "move_down")
+    return input_vector.normalized()
+=== END FILE ===
+=== FILE: player_animation_fsm.gd ===
+class_name PlayerAnimationFSM
+extends Node
+
+## Simple finite state machine for player animation.
+## States: "idle", "moving"
+
+enum State { IDLE, MOVING }
+
+var current_state: State = State.IDLE
+
+func update_state(input_vector: Vector2) -> void:
+    var new_state: State = State.MOVING if input_vector.length() > 0 else State.IDLE
+    if new_state != current_state:
+        _transition_to(new_state)
+
+func _transition_to(new_state: State) -> void:
+    current_state = new_state
+    # Here you would trigger animation changes, e.g., play animation
+    match current_state:
+        State.IDLE:
+            # Play idle animation
+            pass
+        State.MOVING:
+            # Play moving animation
+            pass
+=== END FILE ===
+=== FILE: camera_follow.gd ===
+class_name CameraFollow
+extends Camera2D
+
+## Camera that smoothly follows a target node.
+
+@export var target_path: NodePath
+@export var smoothing_speed: float = 5.0
+
+var target: Node2D
+
+func _ready() -> void:
+    if target_path:
+        target = get_node(target_path) as Node2D
+    else:
+        # If no target, try to find the player by group
+        var players = get_tree().get_nodes_in_group("player")
+        if players.size() > 0:
+            target = players[0] as Node2D
+
+func _process(delta: float) -> void:
+    if target:
+        global_position = global_position.lerp(target.global_position, smoothing_speed * delta)
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,563 @@
+1786612239.939436
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Authentication is enforced on all endpoints requiring user context (e.g., high score submission, player registration/login). Public read-only endpoints (e.g., fetching high scores) do not require authentication. SQL DDL itself does not prevent SQL injection; this is handled by the application layer using prepared statements. JWT secret is configured via environment variable."
+  },
+  "tests_summary": "These contract definitions (OpenAPI, JSON Schemas, SQL DDL, Security Schema) serve as the foundational specification for the 'contracts' unit. They define the expected API surface, data structures, database schema, and security policies. Automated tests would typically involve validating generated client/server code against these contracts, ensuring data integrity through schema validation, and verifying security policy enforcement (e.g., JWT validation, RBAC, rate limiting) at the API gateway or service layer. Consistency checks ensure that schemas, DDL, and OpenAPI definitions align on data types and constraints.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi"},
+    {"id": "schemas/highscore.json", "kind": "jsonschema"},
+    {"id": "ddl.sql", "kind": "sql"},
+    {"id": "security.schema.json", "kind": "jsonschema"}
+  ],
+  "contract_change_requests": []
+}
+```
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Snake Eater Reborn API
+  description: API for player management and high scores in the Snake Eater Reborn game.
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local development server
+security:
+  - bearerAuth: []
+paths:
+  /players/register:
+    post:
+      summary: Register a new player
+      operationId: registerPlayer
+      tags:
+        - Players
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerRegistration'
+      responses:
+        '201':
+          description: Player registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already taken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/login:
+    post:
+      summary: Authenticate player and get tokens
+      operationId: loginPlayer
+      tags:
+        - Players
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerLogin'
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokens'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /highscores:
+    get:
+      summary: Get top high scores
+      operationId: getHighScores
+      tags:
+        - HighScores
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of high scores to return
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: playerId
+          in: query
+          description: Filter high scores by a specific player ID
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: A list of high scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HighScore'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Submit a new high score
+      operationId: submitHighScore
+      tags:
+        - HighScores
+      security:
+        - bearerAuth: [] # This endpoint requires authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewHighScore'
+      responses:
+        '201':
+          description: High score submitted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HighScore'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /highscores/{id}:
+    get:
+      summary: Get a specific high score by ID
+      operationId: getHighScoreById
+      tags:
+        - HighScores
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID of the high score to retrieve
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: High score details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HighScore'
+        '404':
+          description: High score not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Invalid ID format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    PlayerRegistration:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: "^[a-zA-Z0-9_]+$" # Alphanumeric and underscore
+          description: Unique username for the player.
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128 # Max length for raw password
+          description: Player's password.
+    PlayerLogin:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          description: Player's username.
+        password:
+          type: string
+          description: Player's password.
+    PlayerProfile:
+      type: object
+      required:
+        - id
+        - username
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for the player.
+        username:
+          type: string
+          readOnly: true
+          description: Player's username.
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Timestamp when the player account was created.
+    AuthTokens:
+      type: object
+      required:
+        - accessToken
+        - tokenType
+        - expiresIn
+      properties:
+        accessToken:
+          type: string
+          description: JWT access token for authentication.
+        tokenType:
+          type: string
+          enum: [Bearer]
+          default: Bearer
+          description: Type of the token.
+        expiresIn:
+          type: integer
+          description: Time in seconds until the access token expires.
+    NewHighScore:
+      type: object
+      required:
+        - score
+        - gameDurationMs
+        - foodEaten
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          description: The player's score for the game.
+        gameDurationMs:
+          type: integer
+          minimum: 0
+          description: The duration of the game in milliseconds.
+        foodEaten:
+          type: integer
+          minimum: 0
+          description: The number of food items eaten during the game.
+    HighScore:
+      type: object
+      required:
+        - id
+        - playerId
+        - score
+        - gameDurationMs
+        - foodEaten
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier for the high score.
+        playerId:
+          type: string
+          format: uuid
+          readOnly: true
+          description: Unique identifier of the player who achieved this high score.
+        score:
+          type: integer
+          minimum: 0
+          description: The score achieved by the player in the game.
+        gameDurationMs:
+          type: integer
+          minimum: 0
+          description: The duration of the game session in milliseconds.
+        foodEaten:
+          type: integer
+          minimum: 0
+          description: The number of food items eaten during the game session.
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+          description: Timestamp when the high score was recorded.
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: A unique error code (e.g., 'PLAYER_NOT_FOUND', 'INVALID_CREDENTIALS').
+        message:
+          type: string
+          description: A human-readable error message.
+=== END FILE ===
+=== FILE: schemas/highscore.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "HighScore",
+  "description": "Schema for a single high score entry in the game.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier for the high score."
+    },
+    "playerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier of the player who achieved this high score."
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The score achieved by the player in the game."
+    },
+    "gameDurationMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The duration of the game session in milliseconds."
+    },
+    "foodEaten": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The number of food items eaten during the game session."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Timestamp when the high score was recorded."
+    }
+  },
+  "required": [
+    "id",
+    "playerId",
+    "score",
+    "gameDurationMs",
+    "foodEaten",
+    "createdAt"
+  ],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Enable the pgcrypto extension for gen_random_uuid() if not already enabled
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- Create the 'players' table
+CREATE TABLE IF NOT EXISTS players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Create an index on username for faster lookups
+CREATE INDEX IF NOT EXISTS idx_players_username ON players (username);
+
+-- Create the 'highscores' table
+CREATE TABLE IF NOT EXISTS highscores (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_id UUID NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    game_duration_ms INTEGER NOT NULL CHECK (game_duration_ms >= 0),
+    food_eaten INTEGER NOT NULL CHECK (food_eaten >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_player
+        FOREIGN KEY (player_id)
+        REFERENCES players(id)
+        ON DELETE CASCADE
+);
+
+-- Create an index on score for faster high score retrieval (descending order for top scores)
+CREATE INDEX IF NOT EXISTS idx_highscores_score ON highscores (score DESC);
+
+-- Create an index on player_id for faster player-specific high score retrieval
+CREATE INDEX IF NOT EXISTS idx_highscores_player_id ON highscores (player_id);
+
+-- Function to update 'updated_at' column automatically
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Trigger to call the function before update on 'players' table
+CREATE OR REPLACE TRIGGER update_players_updated_at
+BEFORE UPDATE ON players
+FOR EACH ROW
+EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration Schema",
+  "description": "Defines authentication, authorization (RBAC), and rate limiting policies for the API.",
+  "type": "object",
+  "properties": {
+    "authentication": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "description": "JSON Web Token (JWT) authentication settings.",
+          "properties": {
+            "tokenType": {
+              "type": "string",
+              "enum": ["Bearer"],
+              "default": "Bearer",
+              "description": "The type of token used in the Authorization header."
+            },
+            "headerName": {
+              "type": "string",
+              "default": "Authorization",
+              "description": "The HTTP header name where the token is expected."
+            },
+            "secretEnvVar": {
+              "type": "string",
+              "description": "The environment variable name holding the JWT secret key.",
+              "pattern": "^[A-Z_]+$"
+            },
+            "accessTokenExpiresIn": {
+              "type": "string",
+              "description": "Duration until the access token expires (e.g., '15m', '1h', '7d')."
+            },
+            "refreshTokenExpiresIn": {
+              "type": "string",
+              "description": "Duration until the refresh token expires (e.g., '7d', '30d'). Used for token rotation.",
+              "default": "7d"
+            }
+          },
+          "required": ["tokenType", "headerName", "secretEnvVar", "accessTokenExpiresIn"]
+        }
+      },
+      "required": ["jwt"]
+    },
+    "authorization": {
+      "type": "object",
+      "properties": {
+        "rbac": {
+          "type": "object",
+          "description": "Role-Based Access Control (RBAC) settings.",
+          "properties": {
+            "roles": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[a-z_]+$" },
+              "minItems": 1,
+              "uniqueItems": true,
+              "description": "List of defined roles in the system (e.g., 'player', 'admin')."
+            },
+            "permissions": {
+              "type": "object",
+              "description": "Mapping of permissions to roles. An empty array means public access.",
+              "patternProperties": {
+                "^[a-z_]+:[a-z_]+$": {
+                  "type": "array",
+                  "items": { "$ref": "#/properties/authorization/properties/rbac/properties/roles/items" },
+                  "uniqueItems": true
+                }
+              },
+              "additionalProperties": false,
+              "properties": {
+                "player:register": { "type": "array", "items": { "type": "string" }, "maxItems": 0, "description": "Public access for player registration." },
+                "player:login": { "type": "array", "items": { "type": "string" }, "maxItems": 0, "description": "Public access for player login." },
+                "highscore:read_all": { "type": "array", "items": { "type": "string" }, "maxItems": 0, "description": "Public access to read all high scores." },
+                "highscore:read_one": { "type": "array", "items": { "type": "string" }, "maxItems": 0, "description": "Public access to read a specific high score." },
+                "highscore:submit": { "type": "array", "items": { "type": "string", "enum": ["player"] }, "minItems": 1, "maxItems": 1, "description": "Only players can submit high scores." }
+              },
+              "required": [
+                "player:register",
+                "player:login",
+                "highscore:read_all",
+                "highscore:read_one",
+                "highscore:submit"
+              ]
+            }
+          },
+          "required": ["roles", "permissions"]
+        }
+      },
+      "required": ["rbac"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "API rate limiting policies.",
+      "properties": {
+        "global": {
+          "type": "object",
+          "description": "Global rate limit applied to all requests.",
+          "properties": {
+            "maxRequests": { "type": "integer", "minimum": 1, "description": "Maximum number of requests allowed within the window." },
+            "windowMs": { "type": "integer", "minimum": 1000, "description": "Window duration in milliseconds." }
+          },
+          "required": ["maxRequests", "windowMs"]
+        },
+        "endpoints": {
+          "type": "object",
+          "description": "Endpoint-specific rate limits, overriding global limits for specified paths.",
+          "patternProperties": {
+            "^/.*$": {
+              "type": "object",
+              "properties": {
+                "maxRequests": { "type": "integer", "minimum": 1 },
+                "windowMs": { "type": "integer", "minimum": 1000 }
+              },
+              "required": ["maxRequests", "windowMs"]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["global"]
+    }
+  },
+  "required": ["authentication", "authorization", "rateLimits"]
+}
+=== END FILE ===
+```

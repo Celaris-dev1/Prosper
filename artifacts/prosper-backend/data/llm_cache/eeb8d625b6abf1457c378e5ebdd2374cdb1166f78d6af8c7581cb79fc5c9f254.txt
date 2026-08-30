@@ -1,0 +1,181 @@
+1786385109.0373745
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "No authentication implemented (prototype). Input validation on room_id, message content, and limit. Rate limiting per user per room via token bucket."
+  },
+  "tests_summary": "No tests written yet; will be added in the next chunk covering message send, retrieval, and WebSocket broadcast.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: chat/__init__.py ===
+# Chat service package
+=== END FILE ===
+=== FILE: chat/chat_models.py ===
+from pydantic import BaseModel, Field, validator
+
+class MessageCreate(BaseModel):
+    user_id: str = Field(..., min_length=1, max_length=64)
+    content: str = Field(..., min_length=1, max_length=1000)
+
+    @validator('content')
+    def content_not_blank(cls, v):
+        if not v.strip():
+            raise ValueError('content cannot be blank')
+        return v.strip()
+
+class Message(BaseModel):
+    id: int
+    room_id: str
+    user_id: str
+    content: str
+    timestamp: float
+=== END FILE ===
+=== FILE: chat/chat_manager.py ===
+import asyncio
+import time
+from typing import Dict, List, Set
+from collections import defaultdict, deque
+from .chat_models import Message, MessageCreate
+
+class RateLimiter:
+    def __init__(self, max_requests: int = 10, window_seconds: float = 10.0):
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._requests: Dict[str, deque] = defaultdict(deque)
+
+    def is_allowed(self, key: str) -> bool:
+        now = time.time()
+        q = self._requests[key]
+        # Remove old timestamps
+        while q and now - q[0] > self.window_seconds:
+            q.popleft()
+        if len(q) >= self.max_requests:
+            return False
+        q.append(now)
+        return True
+
+class ChatManager:
+    def __init__(self, max_history: int = 100, rate_limiter: RateLimiter = None):
+        self.max_history = max_history
+        self.rate_limiter = rate_limiter or RateLimiter()
+        self._rooms: Dict[str, List[Message]] = defaultdict(list)
+        self._connections: Dict[str, Set[asyncio.Queue]] = defaultdict(set)
+        self._next_id = 0
+
+    async def send_message(self, room_id: str, msg: MessageCreate) -> Message:
+        # Rate limit per user per room
+        rate_key = f"{room_id}:{msg.user_id}"
+        if not self.rate_limiter.is_allowed(rate_key):
+            raise PermissionError("Rate limit exceeded")
+
+        message = Message(
+            id=self._next_id,
+            room_id=room_id,
+            user_id=msg.user_id,
+            content=msg.content,
+            timestamp=time.time()
+        )
+        self._next_id += 1
+        room_messages = self._rooms[room_id]
+        room_messages.append(message)
+        if len(room_messages) > self.max_history:
+            del room_messages[:len(room_messages) - self.max_history]
+        await self._broadcast(room_id, message)
+        return message
+
+    async def get_messages(self, room_id: str, limit: int = 50) -> List[Message]:
+        messages = self._rooms.get(room_id, [])
+        return messages[-limit:]
+
+    async def connect(self, room_id: str) -> asyncio.Queue:
+        queue = asyncio.Queue(maxsize=100)
+        self._connections[room_id].add(queue)
+        return queue
+
+    async def disconnect(self, room_id: str, queue: asyncio.Queue):
+        self._connections[room_id].discard(queue)
+        if not self._connections[room_id]:
+            del self._connections[room_id]
+
+    async def _broadcast(self, room_id: str, message: Message):
+        for queue in list(self._connections.get(room_id, [])):
+            try:
+                queue.put_nowait(message)
+            except asyncio.QueueFull:
+                # Drop for slow consumers
+                pass
+=== END FILE ===
+=== FILE: chat/chat_service.py ===
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
+from .chat_manager import ChatManager
+from .chat_models import Message, MessageCreate
+import asyncio
+import json
+
+app = FastAPI(title="Chat Service", version="1.0.0")
+manager = ChatManager()
+
+@app.post("/rooms/{room_id}/messages", response_model=Message)
+async def send_message(room_id: str, msg: MessageCreate):
+    if not room_id or not room_id.strip():
+        raise HTTPException(status_code=400, detail="room_id cannot be empty")
+    try:
+        message = await manager.send_message(room_id, msg)
+    except PermissionError as e:
+        raise HTTPException(status_code=429, detail=str(e))
+    return message
+
+@app.get("/rooms/{room_id}/messages", response_model=list[Message])
+async def get_messages(room_id: str, limit: int = Query(50, ge=1, le=100)):
+    if not room_id or not room_id.strip():
+        raise HTTPException(status_code=400, detail="room_id cannot be empty")
+    messages = await manager.get_messages(room_id, limit)
+    return messages
+
+@app.websocket("/ws/{room_id}")
+async def websocket_endpoint(websocket: WebSocket, room_id: str):
+    if not room_id or not room_id.strip():
+        await websocket.close(code=1008, reason="Invalid room_id")
+        return
+    await websocket.accept()
+    queue = await manager.connect(room_id)
+    send_task = asyncio.create_task(ws_send_loop(websocket, queue))
+    receive_task = asyncio.create_task(ws_receive_loop(websocket, room_id, manager))
+    try:
+        done, pending = await asyncio.wait({send_task, receive_task}, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+    finally:
+        await manager.disconnect(room_id, queue)
+
+async def ws_send_loop(websocket: WebSocket, queue: asyncio.Queue):
+    try:
+        while True:
+            message = await queue.get()
+            await websocket.send_json(message.dict())
+    except WebSocketDisconnect:
+        pass
+    except asyncio.CancelledError:
+        pass
+
+async def ws_receive_loop(websocket: WebSocket, room_id: str, manager: ChatManager):
+    try:
+        while True:
+            data = await websocket.receive_text()
+            try:
+                payload = json.loads(data)
+                msg = MessageCreate(**payload)
+                await manager.send_message(room_id, msg)
+            except Exception as e:
+                await websocket.send_json({"error": str(e)})
+    except WebSocketDisconnect:
+        pass
+    except asyncio.CancelledError:
+        pass
+=== END FILE ===
+=== END OF RESPONSE ===

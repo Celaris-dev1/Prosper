@@ -1,0 +1,487 @@
+openapi: 3.0.3
+info:
+  title: Validate Godot Ep Synthesis API
+  description: API for a 2D top-down arena Godot 4 game with ship movement, enemy waves, pickups, and boss fights.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+  - url: https://api.validate-godot-ep-synthesis.com/api/v1
+    description: Production server
+paths:
+  /players:
+    post:
+      tags: [Players]
+      summary: Create a new player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 10
+        window: 60s
+    get:
+      tags: [Players]
+      summary: List all players
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 30
+        window: 60s
+  /players/{player_id}:
+    get:
+      tags: [Players]
+      summary: Get player by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/player_id'
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 60
+        window: 60s
+    put:
+      tags: [Players]
+      summary: Update player
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/player_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Player updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '404':
+          description: Player not found
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 20
+        window: 60s
+  /waves:
+    get:
+      tags: [Waves]
+      summary: List all enemy waves
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: List of waves
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Wave'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 30
+        window: 60s
+    post:
+      tags: [Waves]
+      summary: Create a new enemy wave
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaveCreate'
+      responses:
+        '201':
+          description: Wave created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wave'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 10
+        window: 60s
+  /waves/{wave_id}:
+    get:
+      tags: [Waves]
+      summary: Get wave by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/wave_id'
+      responses:
+        '200':
+          description: Wave data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wave'
+        '404':
+          description: Wave not found
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 60
+        window: 60s
+  /scores:
+    post:
+      tags: [Scores]
+      summary: Submit a new score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmit'
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 5
+        window: 60s
+    get:
+      tags: [Scores]
+      summary: Get leaderboard
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 20
+        window: 60s
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from /auth/login
+  parameters:
+    player_id:
+      name: player_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+      description: ID of the player
+    wave_id:
+      name: wave_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+      description: ID of the wave
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+      description: Maximum number of items to return
+    offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        default: 0
+        minimum: 0
+      description: Number of items to skip
+  schemas:
+    Player:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        ship_type:
+          type: string
+          enum: [scout, fighter, bomber, battleship]
+        level:
+          type: integer
+          minimum: 1
+          maximum: 100
+        xp:
+          type: integer
+          minimum: 0
+        credits:
+          type: integer
+          minimum: 0
+        upgrades:
+          type: array
+          items:
+            $ref: '#/components/schemas/Upgrade'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required: [id, username, ship_type, level, xp, credits, created_at, updated_at]
+    PlayerCreate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        ship_type:
+          type: string
+          enum: [scout, fighter, bomber, battleship]
+          default: scout
+      required: [username]
+    PlayerUpdate:
+      type: object
+      properties:
+        ship_type:
+          type: string
+          enum: [scout, fighter, bomber, battleship]
+        level:
+          type: integer
+          minimum: 1
+          maximum: 100
+        xp:
+          type: integer
+          minimum: 0
+        credits:
+          type: integer
+          minimum: 0
+        upgrades:
+          type: array
+          items:
+            $ref: '#/components/schemas/Upgrade'
+    Upgrade:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [health, speed, damage, firerate, shield]
+        level:
+          type: integer
+          minimum: 1
+          maximum: 10
+      required: [type, level]
+    Wave:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        wave_number:
+          type: integer
+          minimum: 1
+        enemy_types:
+          type: array
+          items:
+            type: string
+            enum: [grunt, shooter, bomber, kamikaze, mini_boss]
+        enemy_count:
+          type: integer
+          minimum: 1
+          maximum: 50
+        spawn_interval:
+          type: number
+          minimum: 0.1
+          maximum: 10.0
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, brutal]
+        boss:
+          type: boolean
+          default: false
+        boss_type:
+          type: string
+          enum: [guardian, destroyer, titan]
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required: [id, wave_number, enemy_types, enemy_count, spawn_interval, difficulty, created_at]
+    WaveCreate:
+      type: object
+      properties:
+        wave_number:
+          type: integer
+          minimum: 1
+        enemy_types:
+          type: array
+          items:
+            type: string
+            enum: [grunt, shooter, bomber, kamikaze, mini_boss]
+          minItems: 1
+        enemy_count:
+          type: integer
+          minimum: 1
+          maximum: 50
+        spawn_interval:
+          type: number
+          minimum: 0.1
+          maximum: 10.0
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, brutal]
+        boss:
+          type: boolean
+          default: false
+        boss_type:
+          type: string
+          enum: [guardian, destroyer, titan]
+      required: [wave_number, enemy_types, enemy_count, spawn_interval, difficulty]
+    Score:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        player_id:
+          type: integer
+          format: int64
+        wave_reached:
+          type: integer
+          minimum: 0
+        enemies_killed:
+          type: integer
+          minimum: 0
+        time_survived:
+          type: number
+          minimum: 0
+        boss_defeated:
+          type: boolean
+          default: false
+        score:
+          type: integer
+          minimum: 0
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required: [id, player_id, wave_reached, enemies_killed, time_survived, score, created_at]
+    ScoreSubmit:
+      type: object
+      properties:
+        player_id:
+          type: integer
+          format: int64
+        wave_reached:
+          type: integer
+          minimum: 0
+        enemies_killed:
+          type: integer
+          minimum: 0
+        time_survived:
+          type: number
+          minimum: 0
+        boss_defeated:
+          type: boolean
+          default: false
+      required: [player_id, wave_reached, enemies_killed, time_survived]

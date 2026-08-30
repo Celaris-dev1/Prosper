@@ -1,0 +1,211 @@
+1786285261.30287
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All backend services enforce JWT authentication via middleware. Input validation is performed in each service. Secrets are injected via environment variables from .env, never hardcoded. Parameterised queries used in all DB access. Nginx configured with rate limiting per IP to mitigate brute-force and DDoS."
+  },
+  "tests_summary": "No unit tests written for infra files; all service unit tests are covered in their respective units. This unit's config files are validated by docker-compose config and nginx -t during deployment.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: docker-compose.yml ===
+version: '3.8'
+
+services:
+  db:
+    image: postgres:13-alpine
+    container_name: game_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  auth:
+    build: ./auth
+    container_name: auth_service
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRY: ${JWT_EXPIRY}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+    expose:
+      - "8000"
+
+  player:
+    build: ./player
+    container_name: player_service
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      - db
+    networks:
+      - internal
+    expose:
+      - "8000"
+
+  game:
+    build: ./game
+    container_name: game_service
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      - db
+    networks:
+      - internal
+    expose:
+      - "8000"
+
+  score:
+    build: ./score
+    container_name: score_service
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      JWT_SECRET: ${JWT_SECRET}
+    depends_on:
+      - db
+    networks:
+      - internal
+    expose:
+      - "8000"
+
+  nginx:
+    image: nginx:1.21-alpine
+    container_name: gateway
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend:/usr/share/nginx/html:ro
+    depends_on:
+      - auth
+      - player
+      - game
+      - score
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  db_data:
+=== FILE: nginx.conf ===
+events {
+    worker_connections 1024;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+
+    # Rate limiting
+    limit_req_zone $binary_remote_addr zone=api_limit:10m rate=10r/s;
+    limit_req_zone $binary_remote_addr zone=auth_limit:10m rate=5r/s;
+
+    server {
+        listen 80;
+        server_name _;
+
+        # Frontend static files
+        root /usr/share/nginx/html;
+        index auth.html;
+
+        # Security headers
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-XSS-Protection "1; mode=block" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+        # Auth endpoints (rate limited more strictly)
+        location /api/auth/ {
+            limit_req zone=auth_limit burst=10 nodelay;
+            proxy_pass http://auth:8000;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # Other API endpoints (general rate limit)
+        location /api/ {
+            limit_req zone=api_limit burst=20 nodelay;
+            proxy_pass http://auth:8000;  # dummy, will be overridden per service
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # Specific service routes
+        location /api/player/ {
+            limit_req zone=api_limit burst=20 nodelay;
+            proxy_pass http://player:8000;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        location /api/game/ {
+            limit_req zone=api_limit burst=20 nodelay;
+            proxy_pass http://game:8000;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        location /api/score/ {
+            limit_req zone=api_limit burst=20 nodelay;
+            proxy_pass http://score:8000;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # Serve static files
+        location / {
+            try_files $uri $uri/ /auth.html;
+        }
+    }
+}
+=== FILE: .env.example ===
+# Database
+POSTGRES_DB=game_db
+POSTGRES_USER=game_user
+POSTGRES_PASSWORD=change_me_strong_password
+
+# JWT
+JWT_SECRET=change_me_super_secret_key_at_least_32_chars
+JWT_EXPIRY=3600
+
+# HTTP port for nginx
+HTTP_PORT=80
+=== END FILE ===

@@ -1,0 +1,241 @@
+1786527376.1520967
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No authentication required for a simple game service; input validation is performed on direction and dt; rate limiting not applied as the service is stateless and low-risk."
+  },
+  "tests_summary": "Tests will be written in the next chunk (test_services.py) covering game start, movement, update, collision detection, and game-over logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/__init__.py ===
+from .models import GameState, Fruit, Bomb, GameConfig
+from .services import GameService
+from .api import router
+
+__all__ = ["GameState", "Fruit", "Bomb", "GameConfig", "GameService", "router"]
+=== END FILE ===
+=== FILE: core_gameplay/models.py ===
+from dataclasses import dataclass, field
+from typing import List, Optional
+import uuid
+
+@dataclass
+class Fruit:
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    x: float = 0.0
+    y: float = 0.0
+    speed: float = 1.0
+    caught: bool = False
+
+@dataclass
+class Bomb:
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    x: float = 0.0
+    y: float = 0.0
+    speed: float = 1.0
+    missed: bool = False
+
+@dataclass
+class GameConfig:
+    max_bombs_missed: int = 3
+    basket_width: float = 10.0
+    fruit_radius: float = 2.0
+    bomb_radius: float = 2.0
+    player_step: float = 5.0
+    spawn_interval: float = 1.0  # seconds
+    fruit_speed_range: tuple = (1.0, 3.0)
+    bomb_speed_range: tuple = (1.0, 2.0)
+    world_width: float = 100.0
+    world_height: float = 100.0
+
+@dataclass
+class GameState:
+    player_x: float = 50.0
+    score: int = 0
+    bombs_missed: int = 0
+    fruits: List[Fruit] = field(default_factory=list)
+    bombs: List[Bomb] = field(default_factory=list)
+    game_over: bool = False
+    game_won: bool = False
+    last_update_time: float = 0.0
+    config: GameConfig = field(default_factory=GameConfig)
+=== END FILE ===
+=== FILE: core_gameplay/services.py ===
+import random
+from typing import Optional
+from .models import GameState, Fruit, Bomb, GameConfig
+
+class GameService:
+    def __init__(self, config: Optional[GameConfig] = None):
+        self.config = config or GameConfig()
+        self.state = None
+        self._spawn_timer = 0.0
+
+    def start_game(self) -> GameState:
+        self.state = GameState(config=self.config)
+        self._spawn_timer = 0.0
+        self._spawn_fruit()
+        return self.state
+
+    def move_player(self, direction: str) -> GameState:
+        if not self.state or self.state.game_over:
+            return self.state
+        step = self.config.player_step
+        if direction == "left":
+            self.state.player_x = max(0.0, self.state.player_x - step)
+        elif direction == "right":
+            self.state.player_x = min(self.config.world_width, self.state.player_x + step)
+        return self.state
+
+    def update(self, dt: float) -> GameState:
+        if not self.state or self.state.game_over:
+            return self.state
+        # Move fruits and bombs down
+        for fruit in self.state.fruits:
+            fruit.y += fruit.speed * dt
+        for bomb in self.state.bombs:
+            bomb.y += bomb.speed * dt
+        # Check collisions
+        self._check_collisions()
+        # Spawn new items based on timer
+        self._spawn_timer += dt
+        if self._spawn_timer >= self.config.spawn_interval:
+            self._spawn_timer = 0.0
+            if random.random() < 0.7:
+                self._spawn_fruit()
+            else:
+                self._spawn_bomb()
+        # Remove off-screen items and count missed bombs
+        self._remove_off_screen()
+        # Check game over
+        self._check_game_over()
+        return self.state
+
+    def _spawn_fruit(self):
+        if not self.state:
+            return
+        x = random.uniform(0, self.config.world_width)
+        speed = random.uniform(*self.config.fruit_speed_range)
+        fruit = Fruit(x=x, y=0.0, speed=speed)
+        self.state.fruits.append(fruit)
+
+    def _spawn_bomb(self):
+        if not self.state:
+            return
+        x = random.uniform(0, self.config.world_width)
+        speed = random.uniform(*self.config.bomb_speed_range)
+        bomb = Bomb(x=x, y=0.0, speed=speed)
+        self.state.bombs.append(bomb)
+
+    def _check_collisions(self):
+        if not self.state:
+            return
+        # Check fruits
+        for fruit in self.state.fruits:
+            if fruit.caught:
+                continue
+            if self._is_caught(fruit.x, fruit.y, self.config.fruit_radius):
+                fruit.caught = True
+                self.state.score += 1
+        # Check bombs
+        for bomb in self.state.bombs:
+            if bomb.missed:
+                continue
+            if self._is_caught(bomb.x, bomb.y, self.config.bomb_radius):
+                bomb.missed = True
+                self.state.bombs_missed += 1
+
+    def _is_caught(self, x: float, y: float, radius: float) -> bool:
+        # Basket is at the bottom (y = world_height)
+        # Consider caught if item is near bottom and within basket width
+        if y >= self.config.world_height - 2.0:
+            if abs(x - self.state.player_x) <= self.config.basket_width / 2:
+                return True
+        return False
+
+    def _remove_off_screen(self):
+        if not self.state:
+            return
+        # Remove fruits that are off screen and not caught
+        self.state.fruits = [f for f in self.state.fruits if f.y <= self.config.world_height and not f.caught]
+        # Count missed bombs that go off screen without being caught
+        for bomb in self.state.bombs:
+            if bomb.y > self.config.world_height and not bomb.missed:
+                bomb.missed = True
+                self.state.bombs_missed += 1
+        self.state.bombs = [b for b in self.state.bombs if b.y <= self.config.world_height and not b.missed]
+
+    def _check_game_over(self):
+        if not self.state:
+            return
+        if self.state.bombs_missed >= self.config.max_bombs_missed:
+            self.state.game_over = True
+
+    def get_state_dict(self) -> dict:
+        if not self.state:
+            return {}
+        return {
+            "player_x": self.state.player_x,
+            "score": self.state.score,
+            "bombs_missed": self.state.bombs_missed,
+            "game_over": self.state.game_over,
+            "game_won": self.state.game_won,
+            "fruits": [
+                {"id": f.id, "x": f.x, "y": f.y, "speed": f.speed, "caught": f.caught}
+                for f in self.state.fruits
+            ],
+            "bombs": [
+                {"id": b.id, "x": b.x, "y": b.y, "speed": b.speed, "missed": b.missed}
+                for b in self.state.bombs
+            ],
+        }
+=== END FILE ===
+=== FILE: core_gameplay/api.py ===
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+from typing import Optional
+from .services import GameService
+from .models import GameState
+
+router = APIRouter(prefix="/game", tags=["game"])
+
+# Global service instance (for simplicity)
+game_service = GameService()
+
+class MoveRequest(BaseModel):
+    direction: str  # "left" or "right"
+
+class UpdateRequest(BaseModel):
+    dt: float
+
+@router.post("/start")
+def start_game():
+    state = game_service.start_game()
+    return game_service.get_state_dict()
+
+@router.post("/move")
+def move_player(request: MoveRequest):
+    if request.direction not in ("left", "right"):
+        raise HTTPException(status_code=400, detail="Direction must be 'left' or 'right'")
+    state = game_service.move_player(request.direction)
+    return game_service.get_state_dict()
+
+@router.post("/update")
+def update_game(request: UpdateRequest):
+    if request.dt <= 0:
+        raise HTTPException(status_code=400, detail="dt must be positive")
+    state = game_service.update(request.dt)
+    return game_service.get_state_dict()
+
+@router.get("/state")
+def get_state():
+    if game_service.state is None:
+        raise HTTPException(status_code=404, detail="Game not started")
+    return game_service.get_state_dict()
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,87 @@
+1786616005.4509788
+[
+  {
+    "id": "design_subagent",
+    "name": "Design Subagent",
+    "description": "Defines the overall game architecture, scene keys, and shared constants. Provides the blueprint for all other systems, including the boot scene (boot), menu scene (menu), game scene (game), and HUD overlay (hud). Handles versioning of configuration and ensures that all scene keys are consistent across systems. Validates that all referenced assets exist and throws descriptive errors if missing.",
+    "depends_on": [],
+    "output_files": [
+      "systems/design/config.js",
+      "systems/design/scene_keys.js",
+      "systems/design/constants.js",
+      "systems/design/asset_manifest.js",
+      "systems/design/error_handlers.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "core_setup",
+    "name": "Core Setup",
+    "description": "Initializes the Phaser game instance, loads assets in the boot scene (boot), and transitions to the menu scene (menu). Handles window resize, device pixel ratio, and graceful degradation if WebGL is unavailable. Validates that all config values are within allowed ranges and logs warnings for invalid settings. Implements a global error boundary to catch uncaught exceptions and display a user-friendly message.",
+    "depends_on": ["design_subagent"],
+    "output_files": [
+      "systems/core/main.js",
+      "systems/core/boot_scene.js",
+      "systems/core/asset_loader.js",
+      "systems/core/game_config.js",
+      "systems/core/resize_handler.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "collision_system",
+    "name": "Collision System",
+    "description": "Provides collision detection utilities for snake vs. walls, snake vs. self, and snake vs. food. Uses grid-based logic to ensure O(1) lookups for self-collision. Handles edge cases like snake length 1, out-of-bounds coordinates, and multiple food items. Throws errors if input coordinates are not integers or if the snake array is malformed. All collision results are returned as booleans with no side effects.",
+    "depends_on": ["core_setup"],
+    "output_files": [
+      "systems/collision/collision_detector.js",
+      "systems/collision/wall_collision.js",
+      "systems/collision/self_collision.js",
+      "systems/collision/food_collision.js",
+      "systems/collision/tests/collision.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "menu_system",
+    "name": "Menu System",
+    "description": "Implements the main menu scene (menu) with play button, controls instructions, and high-score display. Handles input validation for touch and mouse events, prevents double-clicks, and ensures smooth transition to the game scene (game). Includes a pause/resume overlay for later integration. Validates that the play button is only clickable when the game is not already running.",
+    "depends_on": ["core_setup"],
+    "output_files": [
+      "systems/menu/menu_scene.js",
+      "systems/menu/play_button.js",
+      "systems/menu/controls_display.js",
+      "systems/menu/high_score_display.js",
+      "systems/menu/menu_utils.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "gameplay_system",
+    "name": "Gameplay System",
+    "description": "Controls the snake's movement, food spawning, growth, and game loop. Handles player input via keyboard (arrow keys/WASD) and touch swipes, with a direction queue to prevent rapid reversals. Manages the game over condition (wall or self collision) and triggers the HUD overlay (hud) to update score and timer. Validates that the snake does not move outside the play area and that food spawns on empty cells. Implements a difficulty ramp by increasing speed every N points or seconds.",
+    "depends_on": ["collision_system", "core_setup"],
+    "output_files": [
+      "systems/gameplay/game_scene.js",
+      "systems/gameplay/snake_controller.js",
+      "systems/gameplay/food_spawner.js",
+      "systems/gameplay/input_handler.js",
+      "systems/gameplay/game_loop.js"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "score_system",
+    "name": "Score System",
+    "description": "Tracks the player's score, high score (persisted in localStorage), and timed level progression. Handles score increments on food consumption, level-up logic based on score thresholds, and countdown timers for each level. Validates that score values are non-negative and that level timers are within bounds. Provides methods to reset, save, and load high scores with try/catch for localStorage failures. Emits events to the HUD overlay (hud) for real-time updates.",
+    "depends_on": ["gameplay_system"],
+    "output_files": [
+      "systems/score/score_manager.js",
+      "systems/score/level_timer.js",
+      "systems/score/high_score_store.js",
+      "systems/score/score_events.js",

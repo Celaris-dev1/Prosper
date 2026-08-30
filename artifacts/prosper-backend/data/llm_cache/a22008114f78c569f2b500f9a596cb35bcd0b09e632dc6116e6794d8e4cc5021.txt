@@ -1,0 +1,387 @@
+1786445210.081788
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Auth and rate limiting will be enforced in the API layer (api.py) in a later chunk. Core services validate all inputs and use parameterized queries via SQLAlchemy."
+  },
+  "tests_summary": "No tests emitted in this chunk; tests will be added in a later chunk covering order matching, price simulation, and harvesting logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: economy_engine/__init__.py ===
+"""Economy Engine package for Celaris.
+
+Provides market, harvesting, and price simulation services.
+"""
+
+from .models import (
+    ResourceType,
+    OrderSide,
+    OrderStatus,
+    MarketOrder,
+    Trade,
+    PriceHistory,
+    HarvestResult,
+)
+from .market import MarketEngine
+from .harvesting import HarvestingService
+
+__all__ = [
+    "ResourceType",
+    "OrderSide",
+    "OrderStatus",
+    "MarketOrder",
+    "Trade",
+    "PriceHistory",
+    "HarvestResult",
+    "MarketEngine",
+    "HarvestingService",
+]
+=== END FILE ===
+=== FILE: economy_engine/models.py ===
+"""Pydantic models and enums for the economy engine."""
+
+from enum import Enum
+from datetime import datetime
+from typing import Optional
+from pydantic import BaseModel, Field, PositiveInt, condecimal
+
+
+class ResourceType(str, Enum):
+    """Types of resources in the game."""
+
+    MINERALS = "minerals"
+    GAS = "gas"
+    ENERGY = "energy"
+    ORGANIC = "organic"
+    RARE_EARTH = "rare_earth"
+
+
+class OrderSide(str, Enum):
+    """Buy or sell side of a market order."""
+
+    BUY = "buy"
+    SELL = "sell"
+
+
+class OrderStatus(str, Enum):
+    """Lifecycle status of a market order."""
+
+    OPEN = "open"
+    FILLED = "filled"
+    CANCELLED = "cancelled"
+
+
+class MarketOrder(BaseModel):
+    """A player's buy or sell order on the market."""
+
+    id: int
+    player_id: int
+    resource_type: ResourceType
+    side: OrderSide
+    quantity: PositiveInt
+    price: condecimal(gt=0, max_digits=20, decimal_places=2)
+    status: OrderStatus = OrderStatus.OPEN
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    filled_quantity: int = Field(default=0, ge=0)
+
+    class Config:
+        use_enum_values = True
+
+
+class Trade(BaseModel):
+    """A matched transaction between a buy and a sell order."""
+
+    id: int
+    buy_order_id: int
+    sell_order_id: int
+    quantity: PositiveInt
+    price: condecimal(gt=0, max_digits=20, decimal_places=2)
+    executed_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class PriceHistory(BaseModel):
+    """A recorded market price for a resource at a point in time."""
+
+    id: int
+    resource_type: ResourceType
+    price: condecimal(gt=0, max_digits=20, decimal_places=2)
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+
+
+class HarvestResult(BaseModel):
+    """Result of a harvesting action."""
+
+    player_id: int
+    resource_type: ResourceType
+    amount: PositiveInt
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+=== END FILE ===
+=== FILE: economy_engine/market.py ===
+"""Market engine: order matching, price simulation, and market queries."""
+
+import random
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import List, Optional
+
+from sqlalchemy.orm import Session
+
+from .models import (
+    ResourceType,
+    OrderSide,
+    OrderStatus,
+    MarketOrder,
+    Trade,
+    PriceHistory,
+)
+
+
+class MarketEngine:
+    """Handles market orders, matching, and price simulation."""
+
+    def __init__(self, session: Session):
+        self.session = session
+
+    def create_order(
+        self,
+        player_id: int,
+        resource_type: ResourceType,
+        side: OrderSide,
+        quantity: int,
+        price: Decimal,
+    ) -> MarketOrder:
+        """Create a new market order and attempt to match it immediately."""
+        # Validate inputs (Pydantic would do this at API layer, but we enforce here)
+        if quantity <= 0:
+            raise ValueError("Quantity must be positive")
+        if price <= 0:
+            raise ValueError("Price must be positive")
+
+        order = MarketOrder(
+            player_id=player_id,
+            resource_type=resource_type,
+            side=side,
+            quantity=quantity,
+            price=price,
+            status=OrderStatus.OPEN,
+        )
+        self.session.add(order)
+        self.session.flush()  # get order.id
+
+        # Attempt to match this order against existing opposite orders
+        trades = self._match_order(order)
+
+        # If fully filled, mark as filled; otherwise leave open
+        if order.filled_quantity >= order.quantity:
+            order.status = OrderStatus.FILLED
+        self.session.commit()
+        return order
+
+    def cancel_order(self, order_id: int, player_id: int) -> bool:
+        """Cancel an open order if it belongs to the player."""
+        order = self.session.query(MarketOrder).filter_by(id=order_id).first()
+        if not order:
+            return False
+        if order.player_id != player_id:
+            return False
+        if order.status != OrderStatus.OPEN:
+            return False
+        order.status = OrderStatus.CANCELLED
+        self.session.commit()
+        return True
+
+    def get_open_orders(
+        self, resource_type: Optional[ResourceType] = None
+    ) -> List[MarketOrder]:
+        """Return open orders, optionally filtered by resource type."""
+        query = self.session.query(MarketOrder).filter(
+            MarketOrder.status == OrderStatus.OPEN
+        )
+        if resource_type:
+            query = query.filter(MarketOrder.resource_type == resource_type)
+        return query.order_by(MarketOrder.created_at).all()
+
+    def get_price_history(
+        self, resource_type: ResourceType, limit: int = 100
+    ) -> List[PriceHistory]:
+        """Return recent price history for a resource."""
+        return (
+            self.session.query(PriceHistory)
+            .filter(PriceHistory.resource_type == resource_type)
+            .order_by(PriceHistory.timestamp.desc())
+            .limit(limit)
+            .all()
+        )
+
+    def simulate_price_update(self, resource_type: ResourceType) -> Decimal:
+        """Simulate a price tick based on recent trade activity and volatility."""
+        # Get last price
+        last_price = (
+            self.session.query(PriceHistory)
+            .filter(PriceHistory.resource_type == resource_type)
+            .order_by(PriceHistory.timestamp.desc())
+            .first()
+        )
+        base_price = last_price.price if last_price else Decimal("100.00")
+
+        # Volatility factor (could be resource-specific; simplified here)
+        volatility = Decimal("0.02")  # 2% per tick
+
+        # Random walk with drift based on recent trade volume
+        recent_trades = (
+            self.session.query(Trade)
+            .filter(
+                Trade.executed_at >= datetime.utcnow() - timedelta(minutes=5)
+            )
+            .count()
+        )
+        drift = Decimal("0.001") * recent_trades  # slight upward pressure with activity
+
+        change = Decimal(str(random.uniform(-1, 1))) * volatility + drift
+        new_price = base_price * (Decimal("1") + change)
+        new_price = max(new_price, Decimal("0.01"))  # floor at 0.01
+
+        # Record new price
+        price_entry = PriceHistory(
+            resource_type=resource_type,
+            price=new_price,
+        )
+        self.session.add(price_entry)
+        self.session.commit()
+        return new_price
+
+    def _match_order(self, new_order: MarketOrder) -> List[Trade]:
+        """Match a new order against opposite open orders (price-time priority)."""
+        trades: List[Trade] = []
+
+        # Determine opposite side and price condition
+        if new_order.side == OrderSide.BUY:
+            opposite_side = OrderSide.SELL
+            # Buy matches with sell orders at price <= buy price
+            price_filter = MarketOrder.price <= new_order.price
+        else:
+            opposite_side = OrderSide.BUY
+            # Sell matches with buy orders at price >= sell price
+            price_filter = MarketOrder.price >= new_order.price
+
+        # Query opposite open orders for the same resource, ordered by price and time
+        candidates = (
+            self.session.query(MarketOrder)
+            .filter(
+                MarketOrder.resource_type == new_order.resource_type,
+                MarketOrder.side == opposite_side,
+                MarketOrder.status == OrderStatus.OPEN,
+                price_filter,
+            )
+            .order_by(
+                MarketOrder.price.asc()
+                if new_order.side == OrderSide.BUY
+                else MarketOrder.price.desc(),
+                MarketOrder.created_at.asc(),
+            )
+            .all()
+        )
+
+        remaining_qty = new_order.quantity - new_order.filled_quantity
+
+        for candidate in candidates:
+            if remaining_qty <= 0:
+                break
+
+            # Determine trade quantity
+            trade_qty = min(remaining_qty, candidate.quantity - candidate.filled_quantity)
+            if trade_qty <= 0:
+                continue
+
+            # Trade price: use the candidate's price (the resting order's price)
+            trade_price = candidate.price
+
+            # Create trade record
+            trade = Trade(
+                buy_order_id=(
+                    new_order.id if new_order.side == OrderSide.BUY else candidate.id
+                ),
+                sell_order_id=(
+                    new_order.id if new_order.side == OrderSide.SELL else candidate.id
+                ),
+                quantity=trade_qty,
+                price=trade_price,
+            )
+            self.session.add(trade)
+            trades.append(trade)
+
+            # Update filled quantities
+            new_order.filled_quantity += trade_qty
+            candidate.filled_quantity += trade_qty
+
+            # Mark candidate as filled if fully filled
+            if candidate.filled_quantity >= candidate.quantity:
+                candidate.status = OrderStatus.FILLED
+
+            remaining_qty -= trade_qty
+
+        # If new order fully filled, mark it
+        if new_order.filled_quantity >= new_order.quantity:
+            new_order.status = OrderStatus.FILLED
+
+        return trades
+=== END FILE ===
+=== FILE: economy_engine/harvesting.py ===
+"""Resource harvesting service."""
+
+import random
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy.orm import Session
+
+from .models import ResourceType, HarvestResult
+
+
+class HarvestingService:
+    """Handles resource extraction from asteroids, planets, etc."""
+
+    def __init__(self, session: Session):
+        self.session = session
+
+    def harvest(
+        self,
+        player_id: int,
+        resource_type: ResourceType,
+        amount: int,
+    ) -> HarvestResult:
+        """Simulate a harvesting action.
+
+        In a full implementation, this would check player equipment, location,
+        and yield modifiers. Here we simply validate and return the requested
+        amount (subject to a random efficiency factor).
+        """
+        if amount <= 0:
+            raise ValueError("Harvest amount must be positive")
+
+        # Simulate yield efficiency (e.g., 80-120% of requested)
+        efficiency = random.uniform(0.8, 1.2)
+        actual_amount = int(amount * efficiency)
+        if actual_amount < 1:
+            actual_amount = 1
+
+        # In a real system, we would deduct resources from the source and add
+        # to the player's inventory. That logic belongs to the inventory service.
+        # Here we just record the harvest event.
+
+        result = HarvestResult(
+            player_id=player_id,
+            resource_type=resource_type,
+            amount=actual_amount,
+        )
+        # Persist to a harvest log table (not defined in this chunk; would be added later)
+        # self.session.add(result)  # Uncomment when a DB model exists
+        # self.session.commit()
+        return result
+=== END FILE ===
+=== END OF RESPONSE ===

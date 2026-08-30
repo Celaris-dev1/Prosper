@@ -1,0 +1,189 @@
+1787763678.3974526
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "The `platform_layer` specifies `gdscript` for this unit, but the deliverables are platform-agnostic contract definitions (`openapi.yaml`, `schemas/*.json`, `ddl.sql`). These files are generated in their standard formats, as GDScript is not applicable to these specific deliverables. Rate limiting details are specified in `security.schema.json` (to be delivered in a subsequent chunk)."
+  },
+  "tests_summary": "No tests are generated for contract definition files themselves. These contracts define the expected structure for API interactions and database schema, which would be validated by integration tests in other units.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi"},
+    {"id": "schemas/score_submission.json", "kind": "jsonschema"},
+    {"id": "schemas/high_scores_response.json", "kind": "jsonschema"},
+    {"id": "ddl.sql", "kind": "sql"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Pipeline Godot Gate Test API
+  description: API for the Pipeline Godot Gate Test game, primarily for score management.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development server
+  - url: https://api.example.com/api/v1
+    description: Production server
+tags:
+  - name: Scores
+    description: Operations related to game scores.
+paths:
+  /scores:
+    post:
+      summary: Submit a new player score
+      description: Allows players to submit their scores to the leaderboard. Requires authentication.
+      tags:
+        - Scores
+      requestBody:
+        description: Score submission data
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/score_submission.json'
+      responses:
+        '201':
+          description: Score successfully submitted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "Score submitted successfully."
+                  score_id:
+                    type: integer
+                    example: 123
+        '400':
+          description: Invalid input provided.
+        '401':
+          description: Unauthorized. Authentication token is missing or invalid.
+        '429':
+          description: Too Many Requests. Rate limit exceeded.
+      security:
+        - BearerAuth: []
+    get:
+      summary: Retrieve high scores
+      description: Returns a list of high scores, optionally limited by count. Requires authentication.
+      tags:
+        - Scores
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of scores to return.
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: A list of high scores.
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/high_scores_response.json'
+        '401':
+          description: Unauthorized. Authentication token is missing or invalid.
+        '429':
+          description: Too Many Requests. Rate limit exceeded.
+      security:
+        - BearerAuth: []
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ScoreSubmission:
+      $ref: './schemas/score_submission.json'
+    HighScoresResponse:
+      $ref: './schemas/high_scores_response.json'
+=== END FILE ===
+=== FILE: schemas/score_submission.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScoreSubmission",
+  "description": "Schema for submitting a new player score.",
+  "type": "object",
+  "required": ["player_name", "score"],
+  "properties": {
+    "player_name": {
+      "type": "string",
+      "description": "The name of the player submitting the score.",
+      "minLength": 1,
+      "maxLength": 50
+    },
+    "score": {
+      "type": "integer",
+      "description": "The score achieved by the player.",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/high_scores_response.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "HighScoresResponse",
+  "description": "Schema for the response containing a list of high scores.",
+  "type": "object",
+  "required": ["scores"],
+  "properties": {
+    "scores": {
+      "type": "array",
+      "description": "A list of high scores.",
+      "items": {
+        "type": "object",
+        "required": ["id", "player_name", "score", "timestamp"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Unique identifier for the score entry.",
+            "minimum": 1
+          },
+          "player_name": {
+            "type": "string",
+            "description": "The name of the player.",
+            "minLength": 1,
+            "maxLength": 50
+          },
+          "score": {
+            "type": "integer",
+            "description": "The score achieved.",
+            "minimum": 0
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 timestamp of when the score was recorded."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    player_name VARCHAR(50) NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_timestamp ON scores (timestamp DESC);
+=== END FILE ===
+=== END OF RESPONSE ===

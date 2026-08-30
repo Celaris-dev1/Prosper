@@ -1,0 +1,517 @@
+1786431120.4985778
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except /auth/register and /auth/login. Inputs validated via JSON schemas. SQL uses parameterized queries. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this unit; contracts are static specs. Validation will be performed by consumers.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "player-schema", "kind": "jsonschema", "body": "schemas/player.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: ccx_l3test_phaser API
+  version: 1.0.0
+  description: API for the Phaser platformer game.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: player
+  - name: game
+  - name: score
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/player.json#/definitions/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/definitions/RegisterResponse'
+        '400':
+          description: Invalid input
+        '409':
+          description: Username already exists
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login and obtain JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/player.json#/definitions/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/definitions/LoginResponse'
+        '401':
+          description: Invalid credentials
+  /player/{playerId}:
+    get:
+      tags: [player]
+      summary: Get player profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/definitions/Player'
+        '404':
+          description: Player not found
+    put:
+      tags: [player]
+      summary: Update player profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/player.json#/definitions/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/definitions/Player'
+        '400':
+          description: Invalid input
+        '404':
+          description: Player not found
+  /game/save:
+    post:
+      tags: [game]
+      summary: Save game state
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/player.json#/definitions/GameStateSave'
+      responses:
+        '201':
+          description: Game state saved
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/definitions/GameStateSaveResponse'
+        '400':
+          description: Invalid input
+  /game/load/{playerId}:
+    get:
+      tags: [game]
+      summary: Load game state for a player
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Game state loaded
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/definitions/GameState'
+        '404':
+          description: No saved game state
+  /score:
+    post:
+      tags: [score]
+      summary: Submit a score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/player.json#/definitions/ScoreSubmit'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/definitions/ScoreSubmitResponse'
+        '400':
+          description: Invalid input
+  /leaderboard:
+    get:
+      tags: [score]
+      summary: Get top scores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+            maximum: 100
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/player.json#/definitions/LeaderboardEntry'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/player.json#/definitions/Error'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/player.json#/definitions/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/player.json#/definitions/Error'
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/player.json#/definitions/Error'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Database schema for ccx_l3test_phaser
+-- Uses PostgreSQL syntax
+
+CREATE TABLE IF NOT EXISTS users (
+    id BIGSERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS players (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    display_name VARCHAR(100) NOT NULL,
+    avatar_url TEXT,
+    total_score BIGINT NOT NULL DEFAULT 0,
+    games_played INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS game_states (
+    id BIGSERIAL PRIMARY KEY,
+    player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    state_data JSONB NOT NULL,
+    saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(player_id)
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id BIGSERIAL PRIMARY KEY,
+    player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    score BIGINT NOT NULL,
+    level INT NOT NULL,
+    coins_collected INT NOT NULL,
+    time_seconds INT NOT NULL,
+    achieved_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+CREATE INDEX IF NOT EXISTS idx_players_user_id ON players(user_id);
+CREATE INDEX IF NOT EXISTS idx_game_states_player_id ON game_states(player_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "JWT auth model, rate limits, and RBAC roles for the API.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "issuer": { "type": "string", "const": "ccx_l3test_phaser" },
+        "audience": { "type": "string", "const": "ccx_l3test_phaser-client" },
+        "algorithm": { "type": "string", "enum": ["HS256"] },
+        "expiresIn": { "type": "string", "pattern": "^\\d+[smhd]$", "default": "1h" },
+        "secretEnvVar": { "type": "string", "description": "Environment variable name containing the JWT secret. Must not be hardcoded." }
+      },
+      "required": ["issuer", "audience", "algorithm", "expiresIn", "secretEnvVar"],
+      "additionalProperties": false
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 100 }
+          },
+          "required": ["windowMs", "max"],
+          "additionalProperties": false
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 10 }
+          },
+          "required": ["windowMs", "max"],
+          "additionalProperties": false
+        },
+        "game": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 30 }
+          },
+          "required": ["windowMs", "max"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["global", "auth", "game"],
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] },
+          "uniqueItems": true,
+          "default": ["player", "admin"]
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["self:read", "self:write", "game:save", "game:load", "score:submit", "leaderboard:read"] },
+              "uniqueItems": true
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["*"] },
+              "uniqueItems": true
+            }
+          },
+          "required": ["player", "admin"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["roles", "permissions"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 50 },
+        "password": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 }
+      },
+      "required": ["username", "password", "displayName"],
+      "additionalProperties": false
+    },
+    "RegisterResponse": {
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "integer", "format": "int64" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" }
+      },
+      "required": ["playerId", "username", "displayName"],
+      "additionalProperties": false
+    },
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "LoginResponse": {
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "playerId": { "type": "integer", "format": "int64" }
+      },
+      "required": ["token", "playerId"],
+      "additionalProperties": false
+    },
+    "Player": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "format": "int64" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarUrl": { "type": ["string", "null"] },
+        "totalScore": { "type": "integer", "minimum": 0 },
+        "gamesPlayed": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["id", "username", "displayName", "totalScore", "gamesPlayed"],
+      "additionalProperties": false
+    },
+    "PlayerUpdate": {
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "avatarUrl": { "type": ["string", "null"], "format": "uri" }
+      },
+      "additionalProperties": false
+    },
+    "GameStateSave": {
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "integer", "format": "int64" },
+        "stateData": {
+          "type": "object",
+          "description": "Arbitrary game state as JSON object"
+        }
+      },
+      "required": ["playerId", "stateData"],
+      "additionalProperties": false
+    },
+    "GameStateSaveResponse": {
+      "type": "object",
+      "properties": {
+        "gameStateId": { "type": "integer", "format": "int64" },
+        "savedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gameStateId", "savedAt"],
+      "additionalProperties": false
+    },
+    "GameState": {
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "integer", "format": "int64" },
+        "stateData": { "type": "object" },
+        "savedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["playerId", "stateData", "savedAt"],
+      "additionalProperties": false
+    },
+    "ScoreSubmit": {
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "integer", "format": "int64" },
+        "score": { "type": "integer", "minimum": 0 },
+        "level": { "type": "integer", "minimum": 1 },
+        "coinsCollected": { "type": "integer", "minimum": 0 },
+        "timeSeconds": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["playerId", "score", "level", "coinsCollected", "timeSeconds"],
+      "additionalProperties": false
+    },
+    "ScoreSubmitResponse": {
+      "type": "object",
+      "properties": {
+        "scoreId": { "type": "integer", "format": "int64" },
+        "achievedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scoreId", "achievedAt"],
+      "additionalProperties": false
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "integer", "format": "int64" },
+        "displayName": { "type": "string" },
+        "score": { "type": "integer" },
+        "level": { "type": "integer" },
+        "achievedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["playerId", "displayName", "score", "level", "achievedAt"],
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string" }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

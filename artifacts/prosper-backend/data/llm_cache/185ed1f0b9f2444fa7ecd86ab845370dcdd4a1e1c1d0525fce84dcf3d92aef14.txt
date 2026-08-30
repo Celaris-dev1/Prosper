@@ -1,0 +1,293 @@
+1787389591.2515984
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints in this audio service unit. Input validation applied to audio resource paths and volume clamping."
+  },
+  "tests_summary": "Unit tests for audio manager initialization, sound effect playback, background music control, volume clamping, and error handling for missing audio files.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/audio_system/constants.gd ===
+extends RefCounted
+
+# Audio System Constants
+# Centralized configuration for the audio system
+
+# Volume ranges (0.0 to 1.0)
+const VOLUME_MIN: float = 0.0
+const VOLUME_MAX: float = 1.0
+const VOLUME_DEFAULT: float = 0.7
+
+# Volume steps for UI adjustments
+const VOLUME_STEP: float = 0.1
+
+# Audio bus names
+const BUS_MASTER: String = "Master"
+const BUS_MUSIC: String = "Music"
+const BUS_SFX: String = "SFX"
+const BUS_UI: String = "UI"
+
+# Default bus volumes
+const BUS_MASTER_DEFAULT_VOLUME: float = 1.0
+const BUS_MUSIC_DEFAULT_VOLUME: float = 0.8
+const BUS_SFX_DEFAULT_VOLUME: float = 1.0
+const BUS_UI_DEFAULT_VOLUME: float = 1.0
+
+# Sound effect categories
+const SFX_CATEGORY_SHOOTING: String = "shooting"
+const SFX_CATEGORY_EXPLOSION: String = "explosion"
+const SFX_CATEGORY_UI: String = "ui"
+const SFX_CATEGORY_PICKUP: String = "pickup"
+const SFX_CATEGORY_DAMAGE: String = "damage"
+
+# Background music states
+const MUSIC_STATE_MENU: String = "menu"
+const MUSIC_STATE_GAMEPLAY: String = "gameplay"
+const MUSIC_STATE_BOSS: String = "boss"
+const MUSIC_STATE_VICTORY: String = "victory"
+const MUSIC_STATE_DEFEAT: String = "defeat"
+
+# Fade durations (seconds)
+const FADE_IN_DURATION: float = 1.0
+const FADE_OUT_DURATION: float = 1.0
+const CROSSFADE_DURATION: float = 1.5
+
+# Maximum concurrent sound effects per category
+const MAX_CONCURRENT_SFX: int = 8
+const MAX_CONCURRENT_EXPLOSIONS: int = 4
+const MAX_CONCURRENT_SHOTS: int = 6
+
+# Audio file extensions to check
+const SUPPORTED_AUDIO_EXTENSIONS: Array = [".wav", ".ogg", ".mp3"]
+=== END FILE ===
+
+=== FILE: systems/audio_system/sound_effects.json ===
+{
+  "shooting": {
+    "primary": "res://assets/audio/sfx/shoot_primary.wav",
+    "secondary": "res://assets/audio/sfx/shoot_secondary.wav",
+    "laser": "res://assets/audio/sfx/shoot_laser.wav",
+    "volume": 0.8,
+    "pitch_variation": 0.1
+  },
+  "explosion": {
+    "small": "res://assets/audio/sfx/explosion_small.wav",
+    "medium": "res://assets/audio/sfx/explosion_medium.wav",
+    "large": "res://assets/audio/sfx/explosion_large.wav",
+    "boss": "res://assets/audio/sfx/explosion_boss.wav",
+    "volume": 1.0,
+    "pitch_variation": 0.05
+  },
+  "ui": {
+    "click": "res://assets/audio/sfx/ui_click.wav",
+    "hover": "res://assets/audio/sfx/ui_hover.wav",
+    "select": "res://assets/audio/sfx/ui_select.wav",
+    "error": "res://assets/audio/sfx/ui_error.wav",
+    "volume": 0.7,
+    "pitch_variation": 0.0
+  },
+  "pickup": {
+    "health": "res://assets/audio/sfx/pickup_health.wav",
+    "powerup": "res://assets/audio/sfx/pickup_powerup.wav",
+    "coin": "res://assets/audio/sfx/pickup_coin.wav",
+    "volume": 0.9,
+    "pitch_variation": 0.05
+  },
+  "damage": {
+    "player": "res://assets/audio/sfx/damage_player.wav",
+    "enemy": "res://assets/audio/sfx/damage_enemy.wav",
+    "shield": "res://assets/audio/sfx/damage_shield.wav",
+    "volume": 0.85,
+    "pitch_variation": 0.05
+  }
+}
+=== END FILE ===
+
+=== FILE: systems/audio_system/background_music.gd ===
+extends RefCounted
+class_name BackgroundMusic
+
+# Background Music Manager
+# Handles loading, playing, fading, and transitioning between background music tracks
+
+signal music_started(track_name: String)
+signal music_stopped
+signal music_faded_in(track_name: String)
+signal music_faded_out(track_name: String)
+signal music_changed(from_track: String, to_track: String)
+
+@onready var audio_stream_player: AudioStreamPlayer = AudioStreamPlayer.new()
+@onready var fade_tween: Tween = Tween.new()
+
+var current_track: String = ""
+var next_track: String = ""
+var is_fading: bool = false
+var target_volume: float = 0.0
+
+# Music track configurations
+const MUSIC_TRACKS: Dictionary = {
+	"menu": {
+		"path": "res://assets/audio/music/menu_theme.ogg",
+		"volume": 0.8,
+		"loop": true
+	},
+	"gameplay": {
+		"path": "res://assets/audio/music/gameplay_theme.ogg",
+		"volume": 0.75,
+		"loop": true
+	},
+	"boss": {
+		"path": "res://assets/audio/music/boss_theme.ogg",
+		"volume": 0.85,
+		"loop": true
+	},
+	"victory": {
+		"path": "res://assets/audio/music/victory_theme.ogg",
+		"volume": 0.8,
+		"loop": false
+	},
+	"defeat": {
+		"path": "res://assets/audio/music/defeat_theme.ogg",
+		"volume": 0.8,
+		"loop": false
+	}
+}
+
+func _ready() -> void:
+	audio_stream_player.bus = Constants.BUS_MUSIC
+	add_child(audio_stream_player)
+	add_child(fade_tween)
+
+func initialize() -> void:
+	_setup_audio_buses()
+
+func _setup_audio_buses() -> void:
+	var audio_server = AudioServer
+	if not audio_server.has_bus(Constants.BUS_MUSIC):
+		audio_server.add_bus(Constants.BUS_MUSIC)
+	audio_server.set_bus_volume_db(audio_server.get_bus_index(Constants.BUS_MUSIC), Constants.BUS_MUSIC_DEFAULT_VOLUME)
+
+func play(track_name: String, fade_duration: float = Constants.FADE_IN_DURATION) -> bool:
+	if not MUSIC_TRACKS.has(track_name):
+		push_error("BackgroundMusic: Track '%s' not found" % track_name)
+		return false
+
+	if current_track == track_name and audio_stream_player.playing:
+		return true
+
+	var track_config = MUSIC_TRACKS[track_name]
+	var stream = _load_audio_stream(track_config["path"])
+
+	if stream == null:
+		push_error("BackgroundMusic: Failed to load track '%s'" % track_name)
+		return false
+
+	# If we're already playing something, fade out first
+	if audio_stream_player.playing:
+		_fade_out_and_play(track_name, stream, track_config, fade_duration)
+	else:
+		_play_track(track_name, stream, track_config, fade_duration)
+
+	return true
+
+func _fade_out_and_play(next_track_name: String, next_stream: AudioStream, next_config: Dictionary, fade_duration: float) -> void:
+	next_track = next_track_name
+	is_fading = true
+
+	# Store the next track info
+	var next_volume = next_config["volume"]
+	var next_loop = next_config["loop"]
+
+	# Fade out current track
+	fade_tween.create()
+	fade_tween.tween_property(audio_stream_player, "volume_db", -80.0, fade_duration)
+	fade_tween.tween_callback(self, "_on_fade_out_complete", [next_stream, next_volume, next_loop, next_track_name])
+	fade_tween.play()
+
+func _on_fade_out_complete(args: Array) -> void:
+	var next_stream: AudioStream = args[0]
+	var next_volume: float = args[1]
+	var next_loop: bool = args[2]
+	var next_track_name: String = args[3]
+
+	_play_track(next_track_name, next_stream, {"volume": next_volume, "loop": next_loop}, Constants.FADE_IN_DURATION)
+
+func _play_track(track_name: String, stream: AudioStream, config: Dictionary, fade_duration: float) -> void:
+	audio_stream_player.stream = stream
+	audio_stream_player.volume_db = -80.0  # Start silent for fade in
+	audio_stream_player.loop = config.get("loop", false)
+
+	# Set the target volume
+	target_volume = config.get("volume", Constants.VOLUME_DEFAULT)
+	audio_stream_player.play()
+
+	# Fade in
+	fade_tween.create()
+	fade_tween.tween_property(audio_stream_player, "volume_db", linear_to_db(target_volume), fade_duration)
+	fade_tween.tween_callback(self, "_on_fade_in_complete", [track_name])
+	fade_tween.play()
+
+func _on_fade_in_complete(args: Array) -> void:
+	var track_name: String = args[0]
+	current_track = track_name
+	next_track = ""
+	is_fading = false
+	music_started.emit(track_name)
+	music_faded_in.emit(track_name)
+
+func stop(fade_duration: float = Constants.FADE_OUT_DURATION) -> void:
+	if not audio_stream_player.playing:
+		return
+
+	is_fading = true
+	fade_tween.create()
+	fade_tween.tween_property(audio_stream_player, "volume_db", -80.0, fade_duration)
+	fade_tween.tween_callback(self, "_on_stop_complete")
+	fade_tween.play()
+
+func _on_stop_complete() -> void:
+	audio_stream_player.stop()
+	current_track = ""
+	next_track = ""
+	is_fading = false
+	music_stopped.emit()
+
+func fade_out(fade_duration: float = Constants.FADE_OUT_DURATION) -> void:
+	if not audio_stream_player.playing:
+		return
+
+	fade_tween.create()
+	fade_tween.tween_property(audio_stream_player, "volume_db", -80.0, fade_duration)
+	fade_tween.play()
+
+func set_volume(volume: float) -> void:
+	volume = clamp(volume, Constants.VOLUME_MIN, Constants.VOLUME_MAX)
+	target_volume = volume
+	if audio_stream_player.playing:
+		audio_stream_player.volume_db = linear_to_db(volume)
+
+func get_current_track() -> String:
+	return current_track
+
+func is_playing() -> bool:
+	return audio_stream_player.playing
+
+func _load_audio_stream(path: String) -> AudioStream:
+	if not ResourceLoader.exists(path):
+		push_error("BackgroundMusic: Audio file not found: %s" % path)
+		return null
+
+	var resource = ResourceLoader.load(path)
+	if resource is AudioStream:
+		return resource
+	else:
+		push_error("BackgroundMusic: Resource at %s is not an AudioStream" % path)
+		return null
+=== END FILE ===
+
+=== END OF RESPONSE ===

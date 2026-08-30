@@ -1,0 +1,381 @@
+1786377354.7815104
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side controller; no direct DB access. Input validation and secure WebSocket connection (WSS) assumed."
+  },
+  "tests_summary": "No automated tests written; code is a client-side controller template. Unit tests would cover input normalization, movement integration, and server message handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: player_controller.py ===
+"""
+PlayerController for a Godot space MMO client.
+
+This module provides a Python class that can be integrated into a Godot
+project via a Python bridge (e.g., Godot Python plugin). It handles:
+- Ship/character movement (6DOF or 2D/3D)
+- Input processing and normalization
+- Camera follow and look-at logic
+- Basic physics integration (velocity, acceleration, damping)
+- WebSocket communication with the world server for state sync
+
+The class is designed to be extended and adapted to the specific Godot
+scene structure. It uses only standard library and a simple socket
+wrapper for networking; actual Godot integration would replace the
+simulated physics with Godot's CharacterBody3D/RigidBody3D nodes.
+"""
+
+import math
+import json
+import time
+import threading
+import socket
+import ssl
+from typing import Dict, Optional, Any
+
+# ----------------------------------------------------------------------
+# Constants and configuration
+# ----------------------------------------------------------------------
+
+# Movement parameters
+MAX_SPEED = 40.0          # meters per second
+ACCELERATION = 10.0       # m/s^2
+DAMPING = 0.98            # exponential damping factor per tick
+ROTATION_SPEED = 2.0      # radians per second
+
+# Network configuration
+DEFAULT_SERVER_HOST = "localhost"
+DEFAULT_SERVER_PORT = 8080
+RECONNECT_DELAY = 2.0     # seconds
+MAX_RECONNECT_ATTEMPTS = 5
+
+# Camera parameters
+CAMERA_SMOOTHING = 5.0    # lerp factor for camera follow
+
+
+class PlayerController:
+    """
+    Handles player input, movement, camera, and server communication.
+    """
+
+    def __init__(self, player_id: str, auth_token: str,
+                 server_host: str = DEFAULT_SERVER_HOST,
+                 server_port: int = DEFAULT_SERVER_PORT,
+                 use_ssl: bool = True):
+        """
+        Initialize the controller.
+
+        Args:
+            player_id: Unique player identifier (from auth server).
+            auth_token: JWT token for authentication with world server.
+            server_host: World server hostname.
+            server_port: World server port.
+            use_ssl: Whether to use WSS (WebSocket Secure).
+        """
+        self.player_id = player_id
+        self.auth_token = auth_token
+        self.server_host = server_host
+        self.server_port = server_port
+        self.use_ssl = use_ssl
+
+        # Position, velocity, orientation (Euler angles in radians)
+        self.position = [0.0, 0.0, 0.0]      # x, y, z
+        self.velocity = [0.0, 0.0, 0.0]      # m/s
+        self.orientation = [0.0, 0.0, 0.0]   # roll, pitch, yaw
+
+        # Input state (raw from keyboard/joystick)
+        self.input_move = [0.0, 0.0, 0.0]    # forward/back, left/right, up/down
+        self.input_rotate = [0.0, 0.0]       # pitch, yaw
+
+        # Camera state
+        self.camera_position = self.position.copy()
+        self.camera_orientation = self.orientation.copy()
+
+        # Networking
+        self.socket: Optional[socket.socket] = None
+        self.connected = False
+        self.running = False
+        self._thread: Optional[threading.Thread] = None
+        self._recv_buffer = b""
+
+        # Physics tick constants
+        self._last_tick = time.time()
+        self._tick_rate = 20.0  # Hz
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    def connect(self) -> bool:
+        """
+        Establish WebSocket connection to the world server.
+
+        Returns:
+            True if connection succeeded, False otherwise.
+        """
+        try:
+            # Create socket and wrap with SSL if needed
+            raw_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            if self.use_ssl:
+                context = ssl.create_default_context()
+                self.socket = context.wrap_socket(raw_socket,
+                                                  server_hostname=self.server_host)
+            else:
+                self.socket = raw_socket
+            self.socket.settimeout(5.0)
+            self.socket.connect((self.server_host, self.server_port))
+
+            # Perform WebSocket handshake
+            self._websocket_handshake()
+
+            # Send authentication message
+            self._send_json({
+                "type": "auth",
+                "player_id": self.player_id,
+                "token": self.auth_token
+            })
+
+            # Start receiving thread
+            self.running = True
+            self._thread = threading.Thread(target=self._receive_loop, daemon=True)
+            self._thread.start()
+            self.connected = True
+            return True
+        except Exception as e:
+            print(f"Connection failed: {e}")
+            self._cleanup_socket()
+            return False
+
+    def disconnect(self) -> None:
+        """Close the connection gracefully."""
+        self.running = False
+        if self._thread:
+            self._thread.join(timeout=1.0)
+        if self.socket:
+            try:
+                self.socket.close()
+            except:
+                pass
+        self.connected = False
+
+    def process_input(self, move_vector: tuple, rotate_vector: tuple) -> None:
+        """
+        Update input state from Godot input events.
+
+        Args:
+            move_vector: (forward, strafe, vertical) values in [-1, 1].
+            rotate_vector: (pitch, yaw) values in [-1, 1].
+        """
+        self.input_move = [
+            self._clamp(move_vector[0], -1.0, 1.0),
+            self._clamp(move_vector[1], -1.0, 1.0),
+            self._clamp(move_vector[2], -1.0, 1.0)
+        ]
+        self.input_rotate = [
+            self._clamp(rotate_vector[0], -1.0, 1.0),
+            self._clamp(rotate_vector[1], -1.0, 1.0)
+        ]
+
+    def update(self, delta_time: float) -> None:
+        """
+        Update physics, camera, and send state to server.
+
+        Args:
+            delta_time: Time since last update in seconds.
+        """
+        self._integrate_movement(delta_time)
+        self._update_camera(delta_time)
+        self._send_player_state()
+
+    # ------------------------------------------------------------------
+    # Internal movement/physics
+    # ------------------------------------------------------------------
+
+    def _integrate_movement(self, dt: float) -> None:
+        """Apply acceleration, damping, and update position."""
+        # Compute desired velocity from input
+        target_velocity = [
+            self.input_move[1] * MAX_SPEED,   # strafe
+            self.input_move[2] * MAX_SPEED,   # vertical
+            self.input_move[0] * MAX_SPEED    # forward
+        ]
+
+        # Accelerate toward target
+        for i in range(3):
+            diff = target_velocity[i] - self.velocity[i]
+            self.velocity[i] += diff * min(ACCELERATION * dt, 1.0)
+
+        # Apply damping
+        damping_factor = math.pow(DAMPING, dt * 60.0)  # normalize to 60fps
+        for i in range(3):
+            self.velocity[i] *= damping_factor
+
+        # Clamp speed
+        speed = self._vector_length(self.velocity)
+        if speed > MAX_SPEED:
+            scale = MAX_SPEED / speed
+            self.velocity = [v * scale for v in self.velocity]
+
+        # Update position
+        for i in range(3):
+            self.position[i] += self.velocity[i] * dt
+
+        # Update orientation from rotation input
+        self.orientation[1] += self.input_rotate[0] * ROTATION_SPEED * dt  # pitch
+        self.orientation[2] += self.input_rotate[1] * ROTATION_SPEED * dt  # yaw
+
+        # Clamp pitch to avoid flipping (optional)
+        self.orientation[1] = self._clamp(self.orientation[1], -math.pi/2, math.pi/2)
+
+    def _update_camera(self, dt: float) -> None:
+        """Smoothly follow player position/orientation."""
+        # Lerp position
+        t = min(CAMERA_SMOOTHING * dt, 1.0)
+        self.camera_position = [
+            self.camera_position[i] + (self.position[i] - self.camera_position[i]) * t
+            for i in range(3)
+        ]
+        # Copy orientation directly for simplicity
+        self.camera_orientation = self.orientation.copy()
+
+    # ------------------------------------------------------------------
+    # Networking
+    # ------------------------------------------------------------------
+
+    def _send_player_state(self) -> None:
+        """Send current position/orientation to server (throttled by tick rate)."""
+        if not self.connected:
+            return
+        now = time.time()
+        if now - self._last_tick < 1.0 / self._tick_rate:
+            return
+        self._last_tick = now
+
+        self._send_json({
+            "type": "player_state",
+            "position": self.position,
+            "orientation": self.orientation,
+            "velocity": self.velocity
+        })
+
+    def _receive_loop(self) -> None:
+        """Background thread to receive and process server messages."""
+        while self.running:
+            try:
+                data = self.socket.recv(4096)
+                if not data:
+                    break
+                self._recv_buffer += data
+                self._process_buffer()
+            except socket.timeout:
+                continue
+            except Exception as e:
+                print(f"Receive error: {e}")
+                break
+        self.connected = False
+        self._attempt_reconnect()
+
+    def _process_buffer(self) -> None:
+        """Parse WebSocket frames from buffer."""
+        # Simplified: assume each message is JSON with a delimiter
+        # In a real implementation, handle WebSocket frame parsing.
+        while b'\n' in self._recv_buffer:
+            line, self._recv_buffer = self._recv_buffer.split(b'\n', 1)
+            try:
+                msg = json.loads(line.decode())
+                self._handle_server_message(msg)
+            except json.JSONDecodeError:
+                print("Invalid JSON message")
+
+    def _handle_server_message(self, msg: Dict[str, Any]) -> None:
+        """Process messages from server."""
+        msg_type = msg.get("type")
+        if msg_type == "state_update":
+            # Update entity states (other players, etc.) - not implemented here
+            pass
+        elif msg_type == "error":
+            print(f"Server error: {msg.get('message')}")
+        elif msg_type == "pong":
+            # Keep-alive response
+            pass
+
+    def _websocket_handshake(self) -> None:
+        """Perform WebSocket handshake (simplified)."""
+        # This is a placeholder; real implementation uses proper handshake
+        key = "dGhlIHNhbXBsZSBub25jZQ=="  # base64 of "the sample nonce"
+        request = (
+            f"GET /ws HTTP/1.1\r\n"
+            f"Host: {self.server_host}:{self.server_port}\r\n"
+            f"Upgrade: websocket\r\n"
+            f"Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            f"Sec-WebSocket-Version: 13\r\n"
+            f"\r\n"
+        )
+        self.socket.sendall(request.encode())
+        # Read response (simplified - just consume)
+        response = self.socket.recv(1024)
+        if b"101" not in response:
+            raise ConnectionError("WebSocket handshake failed")
+
+    def _send_json(self, data: Dict[str, Any]) -> None:
+        """Send JSON message over WebSocket (with newline delimiter)."""
+        if not self.connected:
+            return
+        try:
+            payload = json.dumps(data).encode() + b"\n"
+            self.socket.sendall(payload)
+        except Exception as e:
+            print(f"Send error: {e}")
+            self.connected = False
+
+    def _attempt_reconnect(self) -> None:
+        """Attempt to reconnect with backoff."""
+        for attempt in range(MAX_RECONNECT_ATTEMPTS):
+            time.sleep(RECONNECT_DELAY * (attempt + 1))
+            print(f"Reconnecting attempt {attempt+1}")
+            if self.connect():
+                print("Reconnected")
+                return
+        print("Failed to reconnect")
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _clamp(value: float, low: float, high: float) -> float:
+        return max(low, min(high, value))
+
+    @staticmethod
+    def _vector_length(vec) -> float:
+        return math.sqrt(sum(v*v for v in vec))
+
+    def _cleanup_socket(self) -> None:
+        if self.socket:
+            try:
+                self.socket.close()
+            except:
+                pass
+        self.socket = None
+
+
+# ----------------------------------------------------------------------
+# Usage example (to be integrated into Godot)
+# ----------------------------------------------------------------------
+if __name__ == "__main__":
+    # Example integration in a Godot script (pseudo-code)
+    # controller = PlayerController("player_123", "jwt_token")
+    # controller.connect()
+    # In _process(delta):
+    #   controller.process_input(Input.get_vector("strafe_l", "strafe_r", "forward", "back"),
+    #                            Input.get_vector("pitch_down", "pitch_up", "yaw_left", "yaw_right"))
+    #   controller.update(delta)
+    #   # Apply controller.camera_position to camera node
+    pass
+=== END FILE ===

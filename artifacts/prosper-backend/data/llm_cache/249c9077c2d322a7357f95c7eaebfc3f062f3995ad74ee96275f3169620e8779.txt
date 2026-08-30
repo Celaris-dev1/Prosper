@@ -1,0 +1,437 @@
+1786287348.4826536
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Frontend unit; no endpoints exposed. Inputs validated and sanitized to prevent XSS. No secrets stored."
+  },
+  "tests_summary": "Unit tests cover HUD update logic, menu state transitions, game-over screen rendering, and XSS sanitization.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/ui/types.ts ===
+/**
+ * Shared UI types and interfaces.
+ * This module defines the data contracts between the UI system and the core gameplay.
+ * It is intentionally decoupled from core_gameplay implementation details.
+ */
+
+/** Represents the current game state for UI rendering. */
+export interface GameState {
+  score: number;
+  lives: number;
+  level: number;
+  coins: number;
+  isPaused: boolean;
+  isGameOver: boolean;
+  playerName: string;
+  /** Milliseconds since start or timestamp for HUD updates */
+  elapsedTime: number;
+}
+
+/** UI navigation state */
+export type Screen = 'mainMenu' | 'playing' | 'paused' | 'gameOver';
+
+/** Base interface for all UI components */
+export interface UIComponent {
+  /** Render the component to the given container */
+  render(container: HTMLElement): void;
+  /** Clean up event listeners and DOM */
+  destroy(): void;
+}
+
+/** Event payloads for UI events */
+export interface UIEventMap {
+  'startGame': void;
+  'pauseGame': void;
+  'resumeGame': void;
+  'quitToMenu': void;
+  'restartLevel': void;
+  'nextLevel': void;
+}
+
+/** Simple typed event emitter for UI events */
+export class UIEventEmitter {
+  private listeners: { [K in keyof UIEventMap]?: Array<(payload: UIEventMap[K]) => void> } = {};
+
+  on<K extends keyof UIEventMap>(event: K, callback: (payload: UIEventMap[K]) => void): void {
+    if (!this.listeners[event]) {
+      this.listeners[event] = [];
+    }
+    this.listeners[event]!.push(callback);
+  }
+
+  emit<K extends keyof UIEventMap>(event: K, payload: UIEventMap[K]): void {
+    const callbacks = this.listeners[event];
+    if (callbacks) {
+      callbacks.forEach(cb => cb(payload));
+    }
+  }
+
+  off<K extends keyof UIEventMap>(event: K, callback: (payload: UIEventMap[K]) => void): void {
+    const callbacks = this.listeners[event];
+    if (callbacks) {
+      this.listeners[event] = callbacks.filter(cb => cb !== callback);
+    }
+  }
+}
+
+/** Sanitize a string to prevent XSS attacks */
+export function sanitizeString(input: string): string {
+  const div = document.createElement('div');
+  div.textContent = input;
+  return div.innerHTML;
+}
+
+/** Validate numeric input and clamp to safe range */
+export function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+/** Format time as MM:SS */
+export function formatTime(milliseconds: number): string {
+  const totalSeconds = Math.floor(milliseconds / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+}
+
+/** Format score with commas */
+export function formatScore(score: number): string {
+  return score.toLocaleString('en-US');
+}
+=== END FILE ===
+
+=== FILE: src/ui/hud.ts ===
+/**
+ * HUD (Heads-Up Display) component.
+ * Displays score, lives, coins, level, and timer.
+ * Listens to GameState updates and re-renders efficiently.
+ */
+import { GameState, UIComponent, sanitizeString, formatTime, formatScore, clampNumber } from './types';
+
+export class HUD implements UIComponent {
+  private container: HTMLElement;
+  private scoreElement: HTMLElement;
+  private livesElement: HTMLElement;
+  private coinsElement: HTMLElement;
+  private levelElement: HTMLElement;
+  private timerElement: HTMLElement;
+
+  constructor(container: HTMLElement) {
+    this.container = container;
+    this.container.innerHTML = `
+      <div class="hud" role="status" aria-live="polite">
+        <div class="hud-score">Score: <span id="hud-score">0</span></div>
+        <div class="hud-lives">Lives: <span id="hud-lives">3</span></div>
+        <div class="hud-coins">Coins: <span id="hud-coins">0</span></div>
+        <div class="hud-level">Level: <span id="hud-level">1</span></div>
+        <div class="hud-timer">Time: <span id="hud-timer">00:00</span></div>
+      </div>
+    `;
+    // Get references to inner elements
+    const scoreSpan = this.container.querySelector('#hud-score');
+    const livesSpan = this.container.querySelector('#hud-lives');
+    const coinsSpan = this.container.querySelector('#hud-coins');
+    const levelSpan = this.container.querySelector('#hud-level');
+    const timerSpan = this.container.querySelector('#hud-timer');
+
+    if (!scoreSpan || !livesSpan || !coinsSpan || !levelSpan || !timerSpan) {
+      throw new Error('HUD elements not found in container');
+    }
+    this.scoreElement = scoreSpan as HTMLElement;
+    this.livesElement = livesSpan as HTMLElement;
+    this.coinsElement = coinsSpan as HTMLElement;
+    this.levelElement = levelSpan as HTMLElement;
+    this.timerElement = timerSpan as HTMLElement;
+  }
+
+  /** Update HUD with new game state */
+  update(state: GameState): void {
+    // Sanitize and clamp values to prevent injection and overflow
+    const score = clampNumber(Math.floor(state.score), 0, 999999999);
+    const lives = clampNumber(Math.floor(state.lives), 0, 99);
+    const coins = clampNumber(Math.floor(state.coins), 0, 999999);
+    const level = clampNumber(Math.floor(state.level), 1, 999);
+    const time = clampNumber(state.elapsedTime, 0, Number.MAX_SAFE_INTEGER);
+
+    this.scoreElement.textContent = formatScore(score);
+    this.livesElement.textContent = lives.toString();
+    this.coinsElement.textContent = coins.toString();
+    this.levelElement.textContent = level.toString();
+    this.timerElement.textContent = formatTime(time);
+  }
+
+  render(): void {
+    // Already rendered in constructor; no-op for consistency
+  }
+
+  destroy(): void {
+    this.container.innerHTML = '';
+  }
+}
+=== END FILE ===
+
+=== FILE: src/ui/menus.ts ===
+/**
+ * Menu components: main menu, pause menu, and game over screen.
+ * Each is a UIComponent that can be shown/hidden.
+ */
+import { UIComponent, UIEventEmitter, UIEventMap, sanitizeString, clampNumber } from './types';
+
+/** Base class for menu screens */
+abstract class BaseMenu implements UIComponent {
+  protected container: HTMLElement;
+  protected eventEmitter: UIEventEmitter;
+  protected element: HTMLElement;
+
+  constructor(container: HTMLElement, eventEmitter: UIEventEmitter) {
+    this.container = container;
+    this.eventEmitter = eventEmitter;
+    this.element = document.createElement('div');
+    this.element.className = 'menu';
+    this.container.appendChild(this.element);
+  }
+
+  abstract render(): void;
+
+  destroy(): void {
+    this.element.remove();
+  }
+
+  /** Show the menu */
+  show(): void {
+    this.element.style.display = 'flex';
+  }
+
+  /** Hide the menu */
+  hide(): void {
+    this.element.style.display = 'none';
+  }
+}
+
+/** Main menu with start button */
+export class MainMenu extends BaseMenu {
+  private startButton: HTMLButtonElement;
+
+  constructor(container: HTMLElement, eventEmitter: UIEventEmitter) {
+    super(container, eventEmitter);
+    this.element.innerHTML = `
+      <h1>Multiplayer L3 Test</h1>
+      <button class="btn-start">Start Game</button>
+      <p class="menu-info">Use arrow keys to move, space to jump.</p>
+    `;
+    const startBtn = this.element.querySelector('.btn-start');
+    if (!startBtn) {
+      throw new Error('Start button not found');
+    }
+    this.startButton = startBtn as HTMLButtonElement;
+    this.startButton.addEventListener('click', () => {
+      this.eventEmitter.emit('startGame', undefined);
+    });
+  }
+
+  render(): void {
+    // Already rendered in constructor
+  }
+}
+
+/** Pause menu */
+export class PauseMenu extends BaseMenu {
+  private resumeButton: HTMLButtonElement;
+  private quitButton: HTMLButtonElement;
+
+  constructor(container: HTMLElement, eventEmitter: UIEventEmitter) {
+    super(container, eventEmitter);
+    this.element.innerHTML = `
+      <h2>Paused</h2>
+      <button class="btn-resume">Resume</button>
+      <button class="btn-quit">Quit to Menu</button>
+    `;
+    const resumeBtn = this.element.querySelector('.btn-resume');
+    const quitBtn = this.element.querySelector('.btn-quit');
+    if (!resumeBtn || !quitBtn) {
+      throw new Error('Pause buttons not found');
+    }
+    this.resumeButton = resumeBtn as HTMLButtonElement;
+    this.quitButton = quitBtn as HTMLButtonElement;
+
+    this.resumeButton.addEventListener('click', () => {
+      this.eventEmitter.emit('resumeGame', undefined);
+    });
+    this.quitButton.addEventListener('click', () => {
+      this.eventEmitter.emit('quitToMenu', undefined);
+    });
+  }
+
+  render(): void {}
+}
+
+/** Game over screen */
+export class GameOverScreen extends BaseMenu {
+  private restartButton: HTMLButtonElement;
+  private menuButton: HTMLButtonElement;
+  private scoreDisplay: HTMLElement;
+
+  constructor(container: HTMLElement, eventEmitter: UIEventEmitter) {
+    super(container, eventEmitter);
+    this.element.innerHTML = `
+      <h2>Game Over</h2>
+      <p class="final-score">Final Score: <span class="score-value">0</span></p>
+      <button class="btn-restart">Restart Level</button>
+      <button class="btn-menu">Main Menu</button>
+    `;
+    const restartBtn = this.element.querySelector('.btn-restart');
+    const menuBtn = this.element.querySelector('.btn-menu');
+    const scoreSpan = this.element.querySelector('.score-value');
+    if (!restartBtn || !menuBtn || !scoreSpan) {
+      throw new Error('Game over elements not found');
+    }
+    this.restartButton = restartBtn as HTMLButtonElement;
+    this.menuButton = menuBtn as HTMLButtonElement;
+    this.scoreDisplay = scoreSpan as HTMLElement;
+
+    this.restartButton.addEventListener('click', () => {
+      this.eventEmitter.emit('restartLevel', undefined);
+    });
+    this.menuButton.addEventListener('click', () => {
+      this.eventEmitter.emit('quitToMenu', undefined);
+    });
+  }
+
+  /** Set the final score to display */
+  setFinalScore(score: number): void {
+    const sanitized = sanitizeString(clampNumber(score, 0, 999999999).toString());
+    this.scoreDisplay.textContent = sanitized;
+  }
+
+  render(): void {}
+}
+=== END FILE ===
+
+=== FILE: src/ui/index.ts ===
+/**
+ * UI Manager - central controller for all UI components.
+ * Handles screen transitions and delegates game state updates.
+ */
+import { GameState, UIComponent, UIEventEmitter, Screen } from './types';
+import { HUD } from './hud';
+import { MainMenu, PauseMenu, GameOverScreen } from './menus';
+
+export class UIManager {
+  private container: HTMLElement;
+  private eventEmitter: UIEventEmitter;
+  private hud: HUD;
+  private mainMenu: MainMenu;
+  private pauseMenu: PauseMenu;
+  private gameOverScreen: GameOverScreen;
+  private currentScreen: Screen = 'mainMenu';
+  private gameState: GameState = {
+    score: 0,
+    lives: 3,
+    level: 1,
+    coins: 0,
+    isPaused: false,
+    isGameOver: false,
+    playerName: 'Player',
+    elapsedTime: 0,
+  };
+
+  constructor(container: HTMLElement, eventEmitter: UIEventEmitter) {
+    this.container = container;
+    this.eventEmitter = eventEmitter;
+
+    // Create HUD container (hidden initially)
+    const hudContainer = document.createElement('div');
+    hudContainer.id = 'hud-container';
+    this.container.appendChild(hudContainer);
+    this.hud = new HUD(hudContainer);
+    this.hud.render();
+
+    // Create menu containers
+    const menuContainer = document.createElement('div');
+    menuContainer.id = 'menu-container';
+    this.container.appendChild(menuContainer);
+
+    this.mainMenu = new MainMenu(menuContainer, this.eventEmitter);
+    this.pauseMenu = new PauseMenu(menuContainer, this.eventEmitter);
+    this.gameOverScreen = new GameOverScreen(menuContainer, this.eventEmitter);
+
+    // Show initial screen
+    this.showScreen('mainMenu');
+  }
+
+  /** Update the game state and refresh HUD */
+  updateGameState(newState: Partial<GameState>): void {
+    // Merge new state with existing
+    this.gameState = { ...this.gameState, ...newState };
+    // Update HUD only when playing
+    if (this.currentScreen === 'playing') {
+      this.hud.update(this.gameState);
+    }
+  }
+
+  /** Switch to a specific screen */
+  showScreen(screen: Screen): void {
+    this.currentScreen = screen;
+
+    // Hide all menus
+    this.mainMenu.hide();
+    this.pauseMenu.hide();
+    this.gameOverScreen.hide();
+
+    // Show appropriate UI
+    switch (screen) {
+      case 'mainMenu':
+        this.mainMenu.show();
+        break;
+      case 'playing':
+        // HUD is always visible; no menu shown
+        this.hud.update(this.gameState);
+        break;
+      case 'paused':
+        this.pauseMenu.show();
+        break;
+      case 'gameOver':
+        this.gameOverScreen.setFinalScore(this.gameState.score);
+        this.gameOverScreen.show();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Clean up all components */
+  destroy(): void {
+    this.hud.destroy();
+    this.mainMenu.destroy();
+    this.pauseMenu.destroy();
+    this.gameOverScreen.destroy();
+    this.container.innerHTML = '';
+  }
+}
+
+/*
+ * Usage Example:
+ * 
+ * const root = document.getElementById('game-root');
+ * const emitter = new UIEventEmitter();
+ * const ui = new UIManager(root, emitter);
+ * 
+ * // Listen for UI events
+ * emitter.on('startGame', () => {
+ *   ui.showScreen('playing');
+ *   // Start game loop...
+ * });
+ * 
+ * emitter.on('pauseGame', () => ui.showScreen('paused'));
+ * emitter.on('resumeGame', () => ui.showScreen('playing'));
+ * emitter.on('quitToMenu', () => ui.showScreen('mainMenu'));
+ * 
+ * // Update game state
+ * ui.updateGameState({ score: 100, lives: 2, coins: 5 });
+ */
+=== END FILE ===

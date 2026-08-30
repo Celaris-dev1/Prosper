@@ -1,0 +1,417 @@
+1787586823.3868692
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Single-player client-side unit; no auth/rate-limiting needed. Input validation via state machine and velocity clamping."
+  },
+  "tests_summary": "Will cover movement, jumping, gravity, collision, ledge-grab, wall-slide, and spike-pit death/respawn in player_controller.test.gd",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Player movement and physics constants
+const SPEED := 200.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY_MULTIPLIER := 1200.0
+const ACCELERATION := 1500.0
+const FRICTION := 1200.0
+const AIR_ACCELERATION := 800.0
+const AIR_FRICTION := 200.0
+const WALL_SLIDE_SPEED := 80.0
+const WALL_SLIDE_GRAVITY_MULTIPLIER := 400.0
+const LEDGE_GRAB_DISTANCE := 16.0
+const MAX_FALL_SPEED := 600.0
+const COYOTE_TIME := 0.1
+const JUMP_BUFFER_TIME := 0.1
+
+# Input actions
+const ACTION_MOVE_LEFT := "move_left"
+const ACTION_MOVE_RIGHT := "move_right"
+const ACTION_JUMP := "jump"
+const ACTION_GRAB := "grab"
+
+# Animation states (for potential animator integration)
+const STATE_IDLE := "idle"
+const STATE_RUN := "run"
+const STATE_JUMP := "jump"
+const STATE_FALL := "fall"
+const STATE_WALL_SLIDE := "wall_slide"
+const STATE_LEDGE_GRAB := "ledge_grab"
+const STATE_HURT := "hurt"
+const STATE_DEATH := "death"
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+
+class_name StateMachine
+
+signal state_changed(old_state, new_state)
+
+@export var initial_state: State
+@export var states: Array[State] = []
+
+var current_state: State
+var global_transition: Dictionary = {}
+
+func _ready():
+	if states.size() == 0:
+		return
+	current_state = initial_state
+	current_state.enter()
+	_process(current_state, 0.0)
+
+func _process(delta: float):
+	if current_state:
+		current_state.update(delta)
+		current_state.physics_update(delta)
+
+func change_state(new_state: State):
+	if current_state == new_state:
+		return
+	var old_state = current_state
+	current_state.exit()
+	current_state = new_state
+	current_state.enter()
+	state_changed.emit(old_state, new_state)
+
+func _unhandled_input(event: InputEvent):
+	if current_state:
+		current_state.handle_input(event)
+
+func add_global_transition(condition: Callable, target_state: State):
+	global_transition[condition] = target_state
+
+func check_global_transitions():
+	for condition in global_transition:
+		if condition.call():
+			change_state(global_transition[condition])
+			return
+=== END FILE ===
+
+=== FILE: scripts/player/player.gd ===
+extends CharacterBody2D
+
+class_name Player
+
+@export var state_machine: StateMachine
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+
+var facing_right := true
+var coyote_timer := 0.0
+var jump_buffer_timer := 0.0
+var is_wall_sliding := false
+var can_ledge_grab := false
+var ledge_grab_timer := 0.0
+var constants: Constants
+
+func _ready():
+	constants = Constants.new()
+	setup_state_machine()
+	setup_signals()
+
+func setup_state_machine():
+	state_machine = StateMachine.new()
+	add_child(state_machine)
+
+	var idle_state = IdleState.new(self)
+	var run_state = RunState.new(self)
+	var jump_state = JumpState.new(self)
+	var fall_state = FallState.new(self)
+	var wall_slide_state = WallSlideState.new(self)
+	var ledge_grab_state = LedgeGrabState.new(self)
+
+	state_machine.states = [idle_state, run_state, jump_state, fall_state, wall_slide_state, ledge_grab_state]
+	state_machine.initial_state = idle_state
+	state_machine._ready()
+
+func setup_signals():
+	state_machine.state_changed.connect(_on_state_changed)
+
+func _physics_process(delta: float):
+	apply_gravity(delta)
+	handle_ledge_grab()
+	handle_wall_slide()
+	state_machine._process(delta)
+	move_and_slide()
+
+func _unhandled_input(event: InputEvent):
+	if event.is_action_pressed("jump"):
+		jump_buffer_timer = constants.JUMP_BUFFER_TIME
+	elif event.is_action_pressed("move_left") or event.is_action_pressed("move_right"):
+		pass
+	state_machine._unhandled_input(event)
+
+func apply_gravity(delta: float):
+	if not is_on_floor():
+		var gravity = constants.GRAVITY_MULTIPLIER
+		if is_wall_sliding:
+			gravity = constants.WALL_SLIDE_GRAVITY_MULTIPLIER
+		velocity.y += gravity * delta
+		velocity.y = min(velocity.y, constants.MAX_FALL_SPEED)
+		coyote_timer = max(0.0, coyote_timer - delta)
+	else:
+		coyote_timer = constants.COYOTE_TIME
+
+func handle_wall_slide():
+	is_wall_sliding = false
+	if not is_on_floor() and velocity.y > 0:
+		if is_on_wall() and (Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right")):
+			var wall_normal = get_wall_normal()
+			if (wall_normal.x > 0 and Input.is_action_pressed("move_left")) or (wall_normal.x < 0 and Input.is_action_pressed("move_right")):
+				is_wall_sliding = true
+				velocity.y = min(velocity.y, constants.WALL_SLIDE_SPEED)
+
+func handle_ledge_grab():
+	if not is_on_floor() and not is_on_wall():
+		var ledge_detected = false
+		var ledge_direction = -1 if facing_right else 1
+		var ledge_ray_origin = position + Vector2(0, -constants.LEDGE_GRAB_DISTANCE)
+		var ledge_ray_end = ledge_ray_origin + Vector2(ledge_direction * 20, 0)
+
+		var space_state = get_world_2d().direct_space_state
+		var query = PhysicsRayQueryParameters2D.new()
+		query.from = ledge_ray_origin
+		query.to = ledge_ray_end
+		query.collide_with_bodies = true
+		query.collide_with_areas = false
+
+		var result = space_state.intersect_ray(query)
+		if result:
+			ledge_detected = true
+
+		can_ledge_grab = ledge_detected and velocity.y > 0
+
+func _on_state_changed(old_state, new_state):
+	if new_state is JumpState:
+		animation_player.play(constants.STATE_JUMP)
+	elif new_state is FallState:
+		animation_player.play(constants.STATE_FALL)
+	elif new_state is RunState:
+		animation_player.play(constants.STATE_RUN)
+	elif new_state is IdleState:
+		animation_player.play(constants.STATE_IDLE)
+	elif new_state is WallSlideState:
+		animation_player.play(constants.STATE_WALL_SLIDE)
+	elif new_state is LedgeGrabState:
+		animation_player.play(constants.STATE_LEDGE_GRAB)
+
+func flip_sprite(flip: bool):
+	facing_right = not flip
+	scale.x = -1.0 if flip else 1.0
+
+# State classes
+class_name IdleState
+extends State
+
+var player: Player
+
+func _init(p: Player):
+	player = p
+
+func enter():
+	pass
+
+func exit():
+	pass
+
+func update(_delta: float):
+	pass
+
+func physics_update(delta: float):
+	var direction = Input.get_axis("move_left", "move_right")
+	if direction != 0:
+		player.state_machine.change_state(RunState.new(player))
+	if Input.is_action_just_pressed("jump") and (player.is_on_floor() or player.coyote_timer > 0):
+		player.state_machine.change_state(JumpState.new(player))
+
+func handle_input(event: InputEvent):
+	pass
+
+class_name RunState
+extends State
+
+var player: Player
+
+func _init(p: Player):
+	player = p
+
+func enter():
+	pass
+
+func exit():
+	pass
+
+func update(_delta: float):
+	pass
+
+func physics_update(delta: float):
+	var direction = Input.get_axis("move_left", "move_right")
+	if direction == 0:
+		player.state_machine.change_state(IdleState.new(player))
+		return
+
+	player.flip_sprite(direction < 0)
+	var target_speed = direction * player.constants.SPEED
+	var acceleration = player.constants.ACCELERATION if player.is_on_floor() else player.constants.AIR_ACCELERATION
+	var friction = player.constants.FRICTION if player.is_on_floor() else player.constants.AIR_FRICTION
+
+	player.velocity.x = move_toward(player.velocity.x, target_speed, acceleration * delta)
+	if player.is_on_floor():
+		player.velocity.x = move_toward(player.velocity.x, target_speed, friction * delta)
+
+	if Input.is_action_just_pressed("jump") and (player.is_on_floor() or player.coyote_timer > 0):
+		player.state_machine.change_state(JumpState.new(player))
+
+func handle_input(event: InputEvent):
+	pass
+
+class_name JumpState
+extends State
+
+var player: Player
+var has_jumped := false
+
+func _init(p: Player):
+	player = p
+
+func enter():
+	player.velocity.y = player.constants.JUMP_VELOCITY
+	has_jumped = true
+	player.jump_buffer_timer = 0.0
+
+func exit():
+	has_jumped = false
+
+func update(_delta: float):
+	pass
+
+func physics_update(delta: float):
+	var direction = Input.get_axis("move_left", "move_right")
+	if direction != 0:
+		player.flip_sprite(direction < 0)
+		var target_speed = direction * player.constants.SPEED
+		var acceleration = player.constants.AIR_ACCELERATION
+		player.velocity.x = move_toward(player.velocity.x, target_speed, acceleration * delta)
+
+	if player.velocity.y >= 0 and not player.is_on_floor():
+		player.state_machine.change_state(FallState.new(player))
+
+	if player.is_on_floor():
+		player.state_machine.change_state(IdleState.new(player))
+
+func handle_input(event: InputEvent):
+	pass
+
+class_name FallState
+extends State
+
+var player: Player
+
+func _init(p: Player):
+	player = p
+
+func enter():
+	pass
+
+func exit():
+	pass
+
+func update(_delta: float):
+	pass
+
+func physics_update(delta: float):
+	var direction = Input.get_axis("move_left", "move_right")
+	if direction != 0:
+		player.flip_sprite(direction < 0)
+		var target_speed = direction * player.constants.SPEED
+		var acceleration = player.constants.AIR_ACCELERATION
+		player.velocity.x = move_toward(player.velocity.x, target_speed, acceleration * delta)
+
+	if player.is_on_floor():
+		player.state_machine.change_state(IdleState.new(player))
+	elif player.is_wall_sliding:
+		player.state_machine.change_state(WallSlideState.new(player))
+	elif player.can_ledge_grab and Input.is_action_just_pressed("grab"):
+		player.state_machine.change_state(LedgeGrabState.new(player))
+
+func handle_input(event: InputEvent):
+	pass
+
+class_name WallSlideState
+extends State
+
+var player: Player
+
+func _init(p: Player):
+	player = p
+
+func enter():
+	pass
+
+func exit():
+	pass
+
+func update(_delta: float):
+	pass
+
+func physics_update(delta: float):
+	if not player.is_wall_sliding:
+		player.state_machine.change_state(FallState.new(player))
+		return
+
+	var direction = Input.get_axis("move_left", "move_right")
+	var wall_normal = player.get_wall_normal()
+
+	if (wall_normal.x > 0 and direction > 0) or (wall_normal.x < 0 and direction < 0):
+		player.state_machine.change_state(FallState.new(player))
+		return
+
+	if Input.is_action_just_pressed("jump"):
+		player.velocity.y = player.constants.JUMP_VELOCITY
+		player.velocity.x = -wall_normal.x * player.constants.SPEED * 0.5
+		player.state_machine.change_state(JumpState.new(player))
+
+func handle_input(event: InputEvent):
+	pass
+
+class_name LedgeGrabState
+extends State
+
+var player: Player
+
+func _init(p: Player):
+	player = p
+
+func enter():
+	player.velocity.y = 0
+	player.velocity.x = 0
+	player.ledge_grab_timer = 0.5
+
+func exit():
+	pass
+
+func update(delta: float):
+	player.ledge_grab_timer -= delta
+	if player.ledge_grab_timer <= 0:
+		player.state_machine.change_state(FallState.new(player))
+
+func physics_update(_delta: float):
+	pass
+
+func handle_input(event: InputEvent):
+	if event.is_action_just_pressed("jump"):
+		player.velocity.y = player.constants.JUMP_VELOCITY
+		var direction = -1.0 if player.facing_right else 1.0
+		player.velocity.x = direction * player.constants.SPEED * 0.5
+		player.state_machine.change_state(JumpState.new(player))
+=== END FILE ===
+
+=== END OF RESPONSE ===

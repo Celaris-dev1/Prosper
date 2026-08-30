@@ -1,0 +1,291 @@
+1787651235.9910421
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no endpoints. Inputs are keyboard events validated by Phaser. No secrets."
+  },
+  "tests_summary": "No automated tests in this unit; manual verification via headless browser. Game logic is exercised by the Phaser scene lifecycle (preload/create/update).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  private paddle!: Phaser.Physics.Arcade.Image;
+  private ball!: Phaser.Physics.Arcade.Image;
+  private bricks!: Phaser.Physics.Arcade.StaticGroup;
+  private scoreText!: Phaser.GameObjects.Text;
+  private livesText!: Phaser.GameObjects.Text;
+  private score = 0;
+  private lives = 3;
+  private ballLaunched = false;
+  private readonly ballSpeed = 300;
+  private readonly paddleSpeed = 400;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload(): void {
+    // No external assets; all textures are generated procedurally in create().
+    // This method is required by the Phaser scene lifecycle.
+  }
+
+  create(): void {
+    // Generate textures for paddle, ball, and brick
+    this.createTextures();
+
+    // Paddle
+    this.paddle = this.physics.add.image(400, 570, 'paddle');
+    this.paddle.setImmovable(true);
+    this.paddle.setCollideWorldBounds(true);
+
+    // Ball
+    this.ball = this.physics.add.image(400, 550, 'ball');
+    this.ball.setCollideWorldBounds(true);
+    this.ball.setBounce(1, 1);
+    this.ball.setVelocity(0, 0);
+
+    // Bricks
+    this.bricks = this.physics.add.staticGroup();
+    this.createBricks();
+
+    // UI
+    this.scoreText = this.add.text(16, 16, 'Score: 0', {
+      fontSize: '20px',
+      color: '#ffffff',
+    });
+    this.livesText = this.add.text(680, 16, 'Lives: 3', {
+      fontSize: '20px',
+      color: '#ffffff',
+    });
+
+    // Collisions
+    this.physics.add.collider(this.ball, this.paddle, this.hitPaddle, undefined, this);
+    this.physics.add.collider(this.ball, this.bricks, this.hitBrick, undefined, this);
+
+    // Input
+    this.input.keyboard?.createCursorKeys();
+  }
+
+  update(): void {
+    // Move paddle with arrow keys
+    const cursors = this.input.keyboard?.createCursorKeys();
+    if (cursors) {
+      if (cursors.left.isDown) {
+        this.paddle.setVelocityX(-this.paddleSpeed);
+      } else if (cursors.right.isDown) {
+        this.paddle.setVelocityX(this.paddleSpeed);
+      } else {
+        this.paddle.setVelocityX(0);
+      }
+    }
+
+    // Launch ball on space or up arrow
+    if (!this.ballLaunched) {
+      this.ball.setPosition(this.paddle.x, this.paddle.y - 20);
+      if (cursors?.space.isDown || cursors?.up.isDown) {
+        this.launchBall();
+      }
+    }
+
+    // Lose life if ball goes below screen
+    if (this.ball.y > 600) {
+      this.loseLife();
+    }
+
+    // Win condition
+    if (this.bricks.countActive(true) === 0) {
+      this.winGame();
+    }
+  }
+
+  private createTextures(): void {
+    // Paddle texture
+    if (!this.textures.exists('paddle')) {
+      const g = this.make.graphics({ x: 0, y: 0 });
+      g.fillStyle(0x00ff00);
+      g.fillRect(0, 0, 100, 20);
+      g.generateTexture('paddle', 100, 20);
+      g.destroy();
+    }
+
+    // Ball texture
+    if (!this.textures.exists('ball')) {
+      const g = this.make.graphics({ x: 0, y: 0 });
+      g.fillStyle(0xffffff);
+      g.fillCircle(10, 10, 10);
+      g.generateTexture('ball', 20, 20);
+      g.destroy();
+    }
+
+    // Brick texture
+    if (!this.textures.exists('brick')) {
+      const g = this.make.graphics({ x: 0, y: 0 });
+      g.fillStyle(0xff0000);
+      g.fillRect(0, 0, 60, 20);
+      g.generateTexture('brick', 60, 20);
+      g.destroy();
+    }
+  }
+
+  private createBricks(): void {
+    const brickWidth = 60;
+    const brickHeight = 20;
+    const gap = 10;
+    const startX = 30;
+    const startY = 80;
+    const cols = 10;
+    const rows = 5;
+
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const x = startX + col * (brickWidth + gap);
+        const y = startY + row * (brickHeight + gap);
+        const brick = this.bricks.create(x, y, 'brick');
+        brick.refreshBody();
+      }
+    }
+  }
+
+  private launchBall(): void {
+    this.ballLaunched = true;
+    const angle = Phaser.Math.FloatBetween(-Math.PI / 4, Math.PI / 4);
+    this.ball.setVelocity(
+      Math.cos(angle) * this.ballSpeed,
+      -Math.sin(angle) * this.ballSpeed
+    );
+  }
+
+  private hitPaddle(): void {
+    // Adjust ball angle based on where it hits the paddle
+    const relativeX = Phaser.Math.Clamp(
+      (this.ball.x - this.paddle.x) / (this.paddle.displayWidth / 2),
+      -1,
+      1
+    );
+    const angle = relativeX * (Math.PI / 3);
+    const speed = Math.hypot(this.ball.body?.velocity.x ?? 0, this.ball.body?.velocity.y ?? 0) || this.ballSpeed;
+    this.ball.setVelocity(
+      Math.cos(angle) * speed,
+      -Math.abs(Math.sin(angle) * speed)
+    );
+  }
+
+  private hitBrick(_ball: Phaser.GameObjects.GameObject, brick: Phaser.GameObjects.GameObject): void {
+    const brickObj = brick as Phaser.Physics.Arcade.Image;
+    brickObj.destroy();
+    this.score += 10;
+    this.scoreText.setText(`Score: ${this.score}`);
+  }
+
+  private loseLife(): void {
+    this.lives--;
+    this.livesText.setText(`Lives: ${this.lives}`);
+    if (this.lives <= 0) {
+      this.gameOver();
+    } else {
+      this.resetBall();
+    }
+  }
+
+  private resetBall(): void {
+    this.ballLaunched = false;
+    this.ball.setVelocity(0, 0);
+    this.ball.setPosition(this.paddle.x, this.paddle.y - 20);
+  }
+
+  private gameOver(): void {
+    this.physics.pause();
+    this.add.text(400, 300, 'GAME OVER', {
+      fontSize: '48px',
+      color: '#ff0000',
+    }).setOrigin(0.5);
+    this.add.text(400, 350, 'Press R to restart', {
+      fontSize: '24px',
+      color: '#ffffff',
+    }).setOrigin(0.5);
+    this.input.keyboard?.once('keydown-R', () => {
+      this.scene.restart();
+    });
+  }
+
+  private winGame(): void {
+    this.physics.pause();
+    this.add.text(400, 300, 'YOU WIN!', {
+      fontSize: '48px',
+      color: '#00ff00',
+    }).setOrigin(0.5);
+    this.add.text(400, 350, 'Press R to restart', {
+      fontSize: '24px',
+      color: '#ffffff',
+    }).setOrigin(0.5);
+    this.input.keyboard?.once('keydown-R', () => {
+      this.scene.restart();
+    });
+  }
+}
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false,
+    },
+  },
+  scene: [GameScene],
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: package.json ===
+{
+  "name": "small-test-breakout-v2",
+  "version": "1.0.0",
+  "description": "A minimal brick breaker arcade game",
+  "main": "main.ts",
+  "scripts": {
+    "start": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "phaser": "^3.60.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "vite": "^4.0.0"
+  }
+}
+=== END FILE ===
+=== FILE: tsconfig.json ===
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "outDir": "./dist",
+    "rootDir": "."
+  },
+  "include": ["*.ts"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

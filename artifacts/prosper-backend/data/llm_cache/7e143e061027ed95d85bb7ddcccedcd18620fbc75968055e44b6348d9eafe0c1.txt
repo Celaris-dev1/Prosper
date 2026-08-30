@@ -1,0 +1,160 @@
+1786698563.638265
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no backend endpoints. Input validation handled via Phaser input handlers and game logic. No secrets stored client-side."
+  },
+  "tests_summary": "Integration tests will be added in a later chunk; this chunk focuses on wiring entry point, config, and barrel exports.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/index.ts ===
+/**
+ * Central barrel for the integration unit.
+ * Re-exports all public APIs from dependency units so that
+ * all imports within this unit resolve to this file.
+ */
+export * from './core_config';
+export * from './core_gameplay';
+export * from './ui_system';
+export * from './input_handler';
+export * from './snake_logic';
+export * from './collision_system';
+export * from './food_system';
+export * from './score_difficulty';
+export * from './timer_levels';
+export * from './ui_manager';
+export * from './asset_manifest';
+export * from './design_subagent';
+=== END FILE ===
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import { GameConfig } from './index';
+
+/**
+ * Central game configuration.
+ * Reads environment variables for optional settings.
+ */
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  parent: 'game-container',
+  width: Number(process.env.GAME_WIDTH || 800),
+  height: Number(process.env.GAME_HEIGHT || 600),
+  backgroundColor: process.env.BG_COLOR || '#1a1a2e',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: process.env.DEBUG === 'true',
+    },
+  },
+  scene: [],
+};
+
+export default gameConfig;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import gameConfig from './config';
+import {
+  BootScene,
+  GameScene,
+  UIScene,
+  // Additional scenes from dependency units
+  // e.g., MenuScene, PauseScene, etc.
+} from './index';
+
+/**
+ * Entry point for the Snake Eater Reborn game.
+ * Initializes the Phaser game with all integrated scenes.
+ */
+export function startGame(): Phaser.Game {
+  // Register scenes in order
+  gameConfig.scene = [BootScene, GameScene, UIScene];
+
+  const game = new Phaser.Game(gameConfig);
+
+  // Global error handling (OWASP: client-side logging)
+  window.addEventListener('error', (event) => {
+    console.error('Uncaught error:', event.error);
+  });
+
+  return game;
+}
+
+// Auto-start if running in a browser environment
+if (typeof window !== 'undefined') {
+  window.addEventListener('DOMContentLoaded', () => {
+    startGame();
+  });
+}
+=== END FILE ===
+=== FILE: README.md ===
+# Snake Eater Reborn v12 — Integration Pass
+
+## Overview
+This unit wires together all previously built systems into a single Phaser game entry point. It provides the central configuration, scene registration, and a barrel export for consistent imports.
+
+## Setup
+
+### Prerequisites
+- Node.js ≥ 16
+- npm or yarn
+
+### Installation
+```bash
+npm install
+```
+
+### Environment Variables
+Create a `.env` file in the project root (or set in your environment):
+
+| Variable       | Default   | Description                          |
+|----------------|-----------|--------------------------------------|
+| `GAME_WIDTH`   | `800`     | Canvas width in pixels               |
+| `GAME_HEIGHT`  | `600`     | Canvas height in pixels              |
+| `BG_COLOR`     | `#1a1a2e` | Background color (hex)               |
+| `DEBUG`        | `false`   | Enable Phaser physics debug          |
+
+### Running Locally
+```bash
+npm run dev
+```
+This starts a development server (e.g., Vite) and serves the game at `http://localhost:5173`.
+
+### Building for Production
+```bash
+npm run build
+```
+Outputs static assets to `dist/`.
+
+## Deployment
+The built game is a static client. Deploy the `dist/` folder to any static host (Netlify, Vercel, S3, etc.).
+
+Example Netlify deploy:
+```bash
+netlify deploy --prod --dir=dist
+```
+
+## Integration Details
+- `src/index.ts` re-exports all public APIs from dependency units, ensuring a single import source.
+- `src/config.ts` centralizes Phaser configuration and reads environment variables.
+- `src/main.ts` registers scenes and starts the game.
+
+## Security Notes
+- No backend endpoints; all logic runs client-side.
+- Input validation is handled by Phaser input handlers and game logic.
+- No secrets are stored in the client; environment variables are only used for non-sensitive configuration.
+
+## Testing
+Unit tests for individual systems are in their respective units. Integration tests will be added in a later chunk.
+=== END FILE ===
+=== END OF RESPONSE ===

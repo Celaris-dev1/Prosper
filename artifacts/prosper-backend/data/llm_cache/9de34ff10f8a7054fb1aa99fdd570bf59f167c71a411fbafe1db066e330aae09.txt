@@ -1,0 +1,530 @@
+1786436464.059809
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except /auth/register and /auth/login. Input validation via JSON schemas. No secrets in code; JWT secret is environment-provided. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written for contracts unit; contracts are validated by schema validation tools and OpenAPI linters.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0 spec for all REST endpoints."},
+    {"id": "ddl.sql", "kind": "sql", "body": "SQL DDL for all tables."},
+    {"id": "security.schema.json", "kind": "types", "body": "Security configuration schema (JWT, rate limits, RBAC)."},
+    {"id": "schemas/common.json", "kind": "jsonschema", "body": "Common JSON schemas (Error, Pagination)."}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: CCX L4 Tier2 V5 API
+  version: 1.0.0
+  description: REST API for the multiplayer arcade MMO.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+    description: Authentication endpoints
+  - name: players
+    description: Player management
+  - name: world
+    description: World state snapshot
+  - name: admin
+    description: Admin-only endpoints
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.json#/RegisterRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.json#/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login and obtain JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.json#/LoginRequest'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.json#/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Refresh JWT token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.json#/RefreshRequest'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.json#/AuthResponse'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Logout and invalidate refresh token
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: No content
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+  /players:
+    get:
+      tags: [players]
+      summary: List players (paginated)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/PlayerList'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+  /players/{playerId}:
+    get:
+      tags: [players]
+      summary: Get player by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/Player'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+    put:
+      tags: [players]
+      summary: Update player (partial)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/player.json#/PlayerUpdate'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/Player'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+  /world/state:
+    get:
+      tags: [world]
+      summary: Get current world state snapshot
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/world.json#/WorldState'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+  /admin/users:
+    get:
+      tags: [admin]
+      summary: List all users (admin only)
+      security:
+        - bearerAuth: []
+        - role: admin
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/auth.json#/User'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    role:
+      type: apiKey
+      in: header
+      name: X-User-Role
+      description: Role claim from JWT (admin, player, guest)
+  responses:
+    UnauthorizedError:
+      description: Authentication information is missing or invalid
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/Error'
+    ForbiddenError:
+      description: Access denied
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/Error'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- CCX L4 Tier2 V5 Database Schema
+-- All tables use UUID primary keys for distributed compatibility.
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- Users table (auth + profile)
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(32) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL, -- bcrypt hash
+    role VARCHAR(16) NOT NULL DEFAULT 'player' CHECK (role IN ('admin', 'player', 'guest')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Refresh tokens (for JWT refresh flow)
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE, -- SHA-256 hash of the token
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_refresh_tokens_user ON refresh_tokens(user_id);
+CREATE INDEX idx_refresh_tokens_expires ON refresh_tokens(expires_at);
+
+-- Player profiles (game-specific data)
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    display_name VARCHAR(32) NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    experience BIGINT NOT NULL DEFAULT 0,
+    gold INTEGER NOT NULL DEFAULT 0,
+    inventory JSONB NOT NULL DEFAULT '[]',
+    stats JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_players_level ON players(level);
+
+-- World state (snapshot for REST, full state via WebSocket)
+CREATE TABLE world_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1), -- singleton row
+    state JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Audit log for admin actions (optional but recommended)
+CREATE TABLE audit_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    action VARCHAR(64) NOT NULL,
+    details JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_audit_log_created ON audit_log(created_at);
+
+-- Trigger to update updated_at automatically
+CREATE OR REPLACE FUNCTION set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_users_updated BEFORE UPDATE ON users
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER trg_players_updated BEFORE UPDATE ON players
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Defines JWT auth model, rate limits, and RBAC roles for the CCX L4 Tier2 V5 project.",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration",
+      "required": ["algorithm", "accessTokenTtl", "refreshTokenTtl", "issuer", "audience"],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "default": "HS256"
+        },
+        "accessTokenTtl": {
+          "type": "integer",
+          "description": "Access token lifetime in seconds",
+          "minimum": 60,
+          "default": 900
+        },
+        "refreshTokenTtl": {
+          "type": "integer",
+          "description": "Refresh token lifetime in seconds",
+          "minimum": 3600,
+          "default": 604800
+        },
+        "issuer": {
+          "type": "string",
+          "default": "ccx-l4-tier2-v5"
+        },
+        "audience": {
+          "type": "string",
+          "default": "ccx-l4-tier2-v5-client"
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint group",
+      "required": ["auth", "players", "world", "admin"],
+      "properties": {
+        "auth": {
+          "type": "object",
+          "description": "Rate limit for /auth/* endpoints",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 10 }
+          }
+        },
+        "players": {
+          "type": "object",
+          "description": "Rate limit for /players/* endpoints",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 60 }
+          }
+        },
+        "world": {
+          "type": "object",
+          "description": "Rate limit for /world/* endpoints",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 30 }
+          }
+        },
+        "admin": {
+          "type": "object",
+          "description": "Rate limit for /admin/* endpoints",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 5 }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "player", "guest"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed endpoint patterns",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/common.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Common Schemas",
+  "definitions": {
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Machine-readable error code"
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable error message"
+        },
+        "details": {
+          "type": "object",
+          "description": "Additional error details"
+        }
+      }
+    },
+    "Pagination": {
+      "type": "object",
+      "required": ["page", "limit", "total"],
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "total": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

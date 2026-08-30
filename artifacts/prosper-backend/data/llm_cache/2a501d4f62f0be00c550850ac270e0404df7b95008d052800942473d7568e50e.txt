@@ -1,0 +1,47 @@
+1787584737.1858463
+{"unit": "hazard_system", "status": "patched", "files": ["scenes/objects/spike.tscn", "scripts/objects/spike.gd", "scripts/objects/hazard_manager.gd"]}
+=== FILE: scenes/objects/spike.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://assets/sprites/spike.png" type="Texture2D" id="1"]
+[ext_resource path="res://scripts/objects/spike.gd" type="Script" id="2"]
+
+[node name="Spike" type="Area2D"]
+script = ExtResource( 2 )
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource( 1 )
+position = Vector2( 0, -8 )
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = RectangleShape2D( 0, 0, 16, 16, 0 )
+
+[connection signal="body_entered" from="." to="." method="_on_body_entered"]
+=== END FILE ===
+
+=== FILE: scripts/objects/spike.gd ===
+extends Area2D
+
+signal hazard_triggered(body: Node2D)
+
+func _ready():
+	connect("body_entered", self, "_on_body_entered")
+
+func _on_body_entered(body: Node2D):
+	emit_signal("hazard_triggered", body)
+=== END FILE ===
+
+=== FILE: scripts/objects/hazard_manager.gd ===
+extends Node
+
+signal hazard_activated(hazard: Node2D, body: Node2D)
+
+func _ready():
+	var spikes = get_tree().get_nodes_in_group("hazards")
+	for spike in spikes:
+		spike.connect("hazard_triggered", self, "_on_hazard_triggered")
+
+func _on_hazard_triggered(body: Node2D):
+	emit_signal("hazard_activated", self, body)
+=== END FILE ===
+=== END OF RESPONSE ===

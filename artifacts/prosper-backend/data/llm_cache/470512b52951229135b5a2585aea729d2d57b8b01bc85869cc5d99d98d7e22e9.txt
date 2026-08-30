@@ -1,0 +1,273 @@
+1786706997.9335623
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; asset_dir is validated against path traversal. No secrets used."
+  },
+  "tests_summary": "Tests will cover asset manifest validation, preloader retry logic, boot scene ready flag and duplicate start guard.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: boot_scene/__init__.py ===
+"""Boot scene system package."""
+
+from .asset_manifest import AssetManifest
+from .preloader import Preloader
+from .scene import BootScene
+
+__all__ = ["AssetManifest", "Preloader", "BootScene"]
+=== END FILE ===
+=== FILE: boot_scene/asset_manifest.py ===
+"""Asset manifest for the boot scene."""
+
+import os
+from typing import Dict, List, Optional
+
+try:
+    from core_config import get_config
+except ImportError:
+    def get_config() -> dict:
+        return {}
+
+
+class AssetManifest:
+    """Defines and validates required assets for the boot scene."""
+
+    REQUIRED_ASSETS = [
+        "snake_head",
+        "snake_body",
+        "food_pellet",
+        "desert_background",
+        "ui_button",
+    ]
+
+    def __init__(self, asset_dir: str, config: Optional[Dict] = None):
+        """
+        Initialize the manifest.
+
+        Args:
+            asset_dir: Base directory where assets are stored.
+            config: Optional configuration overrides (e.g., from core_config).
+        """
+        self.asset_dir = self._validate_asset_dir(asset_dir)
+        self.config = config or get_config()
+        self.assets = self._build_asset_paths()
+
+    def _validate_asset_dir(self, asset_dir: str) -> str:
+        """Ensure asset_dir is an absolute path and does not contain traversal."""
+        if not asset_dir:
+            raise ValueError("asset_dir must not be empty")
+        abs_dir = os.path.abspath(asset_dir)
+        # Reject paths that try to escape the intended root (basic check)
+        if ".." in asset_dir.split(os.sep):
+            raise ValueError("asset_dir must not contain '..'")
+        return abs_dir
+
+    def _build_asset_paths(self) -> Dict[str, str]:
+        """Build a mapping of asset key to file path."""
+        file_names = self.config.get("asset_files", {})
+        paths = {}
+        for key in self.REQUIRED_ASSETS:
+            fname = file_names.get(key, f"{key}.png")
+            paths[key] = os.path.join(self.asset_dir, fname)
+        return paths
+
+    def validate(self) -> List[str]:
+        """
+        Check that all required assets exist.
+
+        Returns:
+            List of missing asset keys. Empty if all present.
+        """
+        missing = []
+        for key, path in self.assets.items():
+            if not os.path.isfile(path):
+                missing.append(key)
+        return missing
+
+    def to_dict(self) -> Dict:
+        """Return the manifest as a dictionary."""
+        return {
+            "asset_dir": self.asset_dir,
+            "assets": self.assets,
+            "required": self.REQUIRED_ASSETS,
+        }
+=== END FILE ===
+=== FILE: boot_scene/preloader.py ===
+"""Preloader for boot scene assets."""
+
+import logging
+import time
+from typing import Callable, Dict, List, Optional
+
+from .asset_manifest import AssetManifest
+
+logger = logging.getLogger(__name__)
+
+
+class Preloader:
+    """
+    Handles asset preloading with failure detection and retry support.
+    """
+
+    def __init__(
+        self,
+        manifest: AssetManifest,
+        load_func: Optional[Callable[[str], bool]] = None,
+        max_retries: int = 3,
+        retry_delay: float = 1.0,
+    ):
+        """
+        Initialize the preloader.
+
+        Args:
+            manifest: AssetManifest instance.
+            load_func: Optional callable that loads a single asset by path.
+                       Should return True on success, False on failure.
+                       If None, uses a default that checks file existence.
+            max_retries: Number of retry attempts per asset.
+            retry_delay: Delay in seconds between retries.
+        """
+        self.manifest = manifest
+        self.load_func = load_func or self._default_load
+        self.max_retries = max_retries
+        self.retry_delay = retry_delay
+        self.loaded: Dict[str, bool] = {}
+        self.errors: List[str] = []
+
+    def _default_load(self, path: str) -> bool:
+        """Default load: check file existence."""
+        import os
+        return os.path.isfile(path)
+
+    def preload(self) -> bool:
+        """
+        Attempt to load all assets.
+
+        Returns:
+            True if all assets loaded successfully, False otherwise.
+        """
+        self.loaded = {}
+        self.errors = []
+        all_success = True
+        for key, path in self.manifest.assets.items():
+            success = self._load_with_retry(key, path)
+            self.loaded[key] = success
+            if not success:
+                all_success = False
+                self.errors.append(f"Failed to load asset '{key}' from {path}")
+        return all_success
+
+    def _load_with_retry(self, key: str, path: str) -> bool:
+        """Load a single asset with retries."""
+        for attempt in range(self.max_retries):
+            try:
+                if self.load_func(path):
+                    logger.info("Loaded asset %s from %s", key, path)
+                    return True
+            except Exception as exc:
+                logger.warning("Error loading asset %s: %s", key, exc)
+            if attempt < self.max_retries - 1:
+                time.sleep(self.retry_delay)
+        logger.error("Failed to load asset %s after %d attempts", key, self.max_retries)
+        return False
+
+    def get_loaded_status(self) -> Dict[str, bool]:
+        """Return the loading status of each asset."""
+        return self.loaded.copy()
+=== END FILE ===
+=== FILE: boot_scene/scene.py ===
+"""Boot scene management."""
+
+import logging
+from typing import Optional
+
+from .asset_manifest import AssetManifest
+from .preloader import Preloader
+
+logger = logging.getLogger(__name__)
+
+
+class BootScene:
+    """
+    Manages the boot scene lifecycle: preload, validate, transition.
+    Guards against duplicate starts via a ready flag.
+    """
+
+    def __init__(
+        self,
+        manifest: AssetManifest,
+        preloader: Optional[Preloader] = None,
+        on_success: Optional[callable] = None,
+        on_failure: Optional[callable] = None,
+    ):
+        """
+        Initialize the boot scene.
+
+        Args:
+            manifest: AssetManifest instance.
+            preloader: Preloader instance. If None, created from manifest.
+            on_success: Callback invoked when boot succeeds (transition to main_menu).
+            on_failure: Callback invoked when boot fails (show retry overlay).
+        """
+        self.manifest = manifest
+        self.preloader = preloader or Preloader(manifest)
+        self.on_success = on_success
+        self.on_failure = on_failure
+        self._ready = False
+        self._started = False
+
+    @property
+    def is_ready(self) -> bool:
+        """Whether the scene is ready to transition."""
+        return self._ready
+
+    def start(self) -> bool:
+        """
+        Start the boot process.
+
+        Returns:
+            True if boot succeeded and scene is ready, False otherwise.
+        """
+        if self._started:
+            logger.warning("Boot scene already started; ignoring duplicate start.")
+            return self._ready
+
+        self._started = True
+        logger.info("Starting boot scene")
+
+        # Preload assets
+        preload_success = self.preloader.preload()
+
+        # Validate manifest (file existence check)
+        missing = self.manifest.validate()
+        if missing:
+            logger.error("Missing assets: %s", missing)
+            preload_success = False
+
+        if preload_success:
+            self._ready = True
+            if self.on_success:
+                self.on_success()
+            logger.info("Boot scene ready")
+        else:
+            self._ready = False
+            if self.on_failure:
+                self.on_failure(self.preloader.errors)
+            logger.error("Boot scene failed")
+
+        return self._ready
+
+    def retry(self) -> bool:
+        """
+        Retry the boot process after a failure.
+        Resets the started flag to allow a fresh attempt.
+        """
+        self._started = False
+        return self.start()
+=== END FILE ===
+=== END OF RESPONSE ===

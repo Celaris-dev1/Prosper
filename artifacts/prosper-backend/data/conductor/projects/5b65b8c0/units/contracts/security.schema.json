@@ -1,0 +1,116 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "secret_env_var": {
+          "type": "string",
+          "description": "Environment variable name containing the JWT secret. Must not be hardcoded.",
+          "example": "JWT_SECRET"
+        },
+        "expires_in": {
+          "type": "string",
+          "description": "Token expiration time (e.g., '1h', '7d').",
+          "example": "1h"
+        },
+        "issuer": {
+          "type": "string",
+          "description": "Token issuer claim.",
+          "example": "pipeline-phaser-gate"
+        }
+      },
+      "required": ["secret_env_var", "expires_in", "issuer"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits (requests per minute).",
+      "properties": {
+        "/auth/register": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 5
+        },
+        "/auth/login": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 10
+        },
+        "/game/score": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 30
+        },
+        "/leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 60
+        },
+        "/health": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 100
+        }
+      },
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions.",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["user", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "user": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_leaderboard"]
+              }
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_leaderboard", "manage_users"]
+              }
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy headers for the client.",
+      "properties": {
+        "default-src": {
+          "type": "string",
+          "example": "'self'"
+        },
+        "script-src": {
+          "type": "string",
+          "example": "'self' 'unsafe-inline'"
+        },
+        "style-src": {
+          "type": "string",
+          "example": "'self' 'unsafe-inline'"
+        },
+        "img-src": {
+          "type": "string",
+          "example": "'self' data:"
+        }
+      }
+    }
+  },
+  "required": ["jwt", "rate_limits", "rbac", "csp"]
+}

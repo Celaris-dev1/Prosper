@@ -1,0 +1,326 @@
+openapi: 3.0.0
+info:
+  title: Celaris API
+  version: 1.0.0
+  description: API for Celaris space MMO
+servers:
+  - url: https://api.celaris.game/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Invalid or expired refresh token
+  /ships:
+    get:
+      summary: List player ships
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of ships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Ship'
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a new ship
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipCreate'
+      responses:
+        '201':
+          description: Ship created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+  /ships/{shipId}:
+    parameters:
+      - name: shipId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get ship details
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Ship details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '404':
+          description: Ship not found
+        '401':
+          description: Unauthorized
+    patch:
+      summary: Update ship
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipUpdate'
+      responses:
+        '200':
+          description: Updated ship
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '400':
+          description: Invalid input
+        '404':
+          description: Ship not found
+        '401':
+          description: Unauthorized
+    delete:
+      summary: Delete ship
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Ship deleted
+        '404':
+          description: Ship not found
+        '401':
+          description: Unauthorized
+  /combat/engage:
+    post:
+      summary: Engage in combat
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CombatEngageRequest'
+      responses:
+        '200':
+          description: Combat result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombatResult'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+    LoginResponse:
+      type: object
+      required:
+        - accessToken
+        - refreshToken
+        - expiresIn
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          description: Access token lifetime in seconds
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+    RefreshResponse:
+      type: object
+      required:
+        - accessToken
+        - expiresIn
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+    Ship:
+      type: object
+      required:
+        - id
+        - name
+        - class
+        - ownerId
+        - stats
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+        ownerId:
+          type: string
+          format: uuid
+        stats:
+          $ref: '#/components/schemas/ShipStats'
+    ShipStats:
+      type: object
+      required:
+        - hull
+        - shields
+        - armor
+        - kinetic
+        - energy
+        - explosive
+      properties:
+        hull:
+          type: integer
+          minimum: 0
+        shields:
+          type: integer
+          minimum: 0
+        armor:
+          type: integer
+          minimum: 0
+        kinetic:
+          type: integer
+          minimum: 0
+        energy:
+          type: integer
+          minimum: 0
+        explosive:
+          type: integer
+          minimum: 0
+    ShipCreate:
+      type: object
+      required:
+        - name
+        - class
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+    ShipUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+    CombatEngageRequest:
+      type: object
+      required:
+        - attackerShipId
+        - defenderShipId
+        - weaponType
+      properties:
+        attackerShipId:
+          type: string
+          format: uuid
+        defenderShipId:
+          type: string
+          format: uuid
+        weaponType:
+          type: string
+          enum: [Kinetic, Energy, Explosive]
+    CombatResult:
+      type: object
+      required:
+        - attackerShipId
+        - defenderShipId
+        - damageDealt
+        - defenderHullRemaining
+        - victory
+      properties:
+        attackerShipId:
+          type: string
+          format: uuid
+        defenderShipId:
+          type: string
+          format: uuid
+        damageDealt:
+          type: integer
+          minimum: 0
+        defenderHullRemaining:
+          type: integer
+          minimum: 0
+        victory:
+          type: boolean

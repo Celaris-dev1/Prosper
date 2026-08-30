@@ -1,0 +1,154 @@
+{
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["username", "password", "email"],
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "password": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "email": { "type": "string", "format": "email" }
+      }
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      }
+    },
+    "RefreshRequest": {
+      "type": "object",
+      "required": ["refresh_token"],
+      "properties": {
+        "refresh_token": { "type": "string" }
+      }
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["access_token", "refresh_token", "token_type", "expires_in"],
+      "properties": {
+        "access_token": { "type": "string" },
+        "refresh_token": { "type": "string" },
+        "token_type": { "type": "string", "enum": ["Bearer"] },
+        "expires_in": { "type": "integer", "minimum": 300, "maximum": 86400 }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "required": ["id", "username", "email", "role", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["admin", "moderator", "player"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ShipClass": {
+      "type": "object",
+      "required": ["id", "name", "hull", "shield", "armor", "kinetic", "energy", "explosive"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "enum": ["Frigate", "Destroyer", "Cruiser", "Battleship", "Carrier", "Mother Ship"] },
+        "hull": { "type": "integer", "minimum": 100 },
+        "shield": { "type": "integer", "minimum": 0 },
+        "armor": { "type": "integer", "minimum": 0 },
+        "kinetic": { "type": "integer", "minimum": 0 },
+        "energy": { "type": "integer", "minimum": 0 },
+        "explosive": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Ship": {
+      "type": "object",
+      "required": ["id", "player_id", "class_id", "name", "hull", "shield", "armor", "kinetic", "energy", "explosive", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "player_id": { "type": "string", "format": "uuid" },
+        "class_id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string" },
+        "hull": { "type": "integer" },
+        "shield": { "type": "integer" },
+        "armor": { "type": "integer" },
+        "kinetic": { "type": "integer" },
+        "energy": { "type": "integer" },
+        "explosive": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "CreateShipRequest": {
+      "type": "object",
+      "required": ["class_id", "name"],
+      "properties": {
+        "class_id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 }
+      }
+    },
+    "UpdateShipRequest": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "kinetic": { "type": "integer", "minimum": 0 },
+        "energy": { "type": "integer", "minimum": 0 },
+        "explosive": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "EngageCombatRequest": {
+      "type": "object",
+      "required": ["attacker_ship_id", "defender_ship_id"],
+      "properties": {
+        "attacker_ship_id": { "type": "string", "format": "uuid" },
+        "defender_ship_id": { "type": "string", "format": "uuid" }
+      }
+    },
+    "CombatResult": {
+      "type": "object",
+      "required": ["id", "attacker_ship_id", "defender_ship_id", "winner_ship_id", "damage_dealt", "damage_taken", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "attacker_ship_id": { "type": "string", "format": "uuid" },
+        "defender_ship_id": { "type": "string", "format": "uuid" },
+        "winner_ship_id": { "type": "string", "format": "uuid" },
+        "damage_dealt": { "type": "integer" },
+        "damage_taken": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "MarketItem": {
+      "type": "object",
+      "required": ["id", "name", "type", "price", "quantity"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["weapon", "shield", "armor", "engine", "cargo"] },
+        "price": { "type": "number", "minimum": 0 },
+        "quantity": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PurchaseRequest": {
+      "type": "object",
+      "required": ["item_id", "quantity"],
+      "properties": {
+        "item_id": { "type": "string", "format": "uuid" },
+        "quantity": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "SellRequest": {
+      "type": "object",
+      "required": ["item_id", "quantity"],
+      "properties": {
+        "item_id": { "type": "string", "format": "uuid" },
+        "quantity": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "TransactionResult": {
+      "type": "object",
+      "required": ["success", "message", "balance"],
+      "properties": {
+        "success": { "type": "boolean" },
+        "message": { "type": "string" },
+        "balance": { "type": "number" }
+      }
+    }
+  }
+}

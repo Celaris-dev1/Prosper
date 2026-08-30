@@ -1,0 +1,308 @@
+1787850905.4334
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Public endpoints (health, get scores) are rate-limited; score submission requires JWT. All inputs validated via JSON schemas."
+  },
+  "tests_summary": "No executable tests for contracts unit; schemas and OpenAPI spec are validated by external tooling (e.g., swagger-cli, ajv).",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas", "kind": "jsonschema", "body": "schemas.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: ScaffoldVerify2 API
+  version: 1.0.0
+  description: Minimal API for the ScaffoldVerify2 platformer game.
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: getHealth
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Health'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+  /scores:
+    get:
+      summary: Get top scores
+      operationId: getTopScores
+      tags:
+        - Scores
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: List of top scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas.json#/Score'
+        '400':
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+    post:
+      summary: Submit a score
+      operationId: submitScore
+      tags:
+        - Scores
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas.json#/ScoreSubmission'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Score'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok]
+      required:
+        - status
+    Error:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+      required:
+        - code
+        - message
+    Score:
+      type: object
+      properties:
+        id:
+          type: integer
+        player_name:
+          type: string
+        score:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - player_name
+        - score
+        - created_at
+    ScoreSubmission:
+      type: object
+      properties:
+        player_name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        score:
+          type: integer
+          minimum: 0
+      required:
+        - player_name
+        - score
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- ScaffoldVerify2 database schema
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS roles (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(20) UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_roles (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, role_id)
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    player_name VARCHAR(50) NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Seed default roles
+INSERT INTO roles (name) VALUES ('admin'), ('player') ON CONFLICT (name) DO NOTHING;
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "JWT",
+    "algorithm": "HS256",
+    "secret_env_var": "JWT_SECRET",
+    "expires_in": "1h",
+    "claims": {
+      "sub": "user_id",
+      "role": "role_name",
+      "iat": "issued_at",
+      "exp": "expiration"
+    }
+  },
+  "rate_limits": {
+    "public": {
+      "requests_per_minute": 100,
+      "scope": "IP"
+    },
+    "authenticated": {
+      "requests_per_minute": 10,
+      "scope": "user"
+    }
+  },
+  "rbac": {
+    "roles": ["admin", "player"],
+    "permissions": {
+      "admin": ["*"],
+      "player": ["submit_score", "view_scores"]
+    }
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self'",
+    "img-src": "'self' data:"
+  }
+}
+=== END FILE ===
+=== FILE: schemas.json ===
+{
+  "Health": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": ["ok"]
+      }
+    },
+    "required": ["status"]
+  },
+  "Error": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "integer"
+      },
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": ["code", "message"]
+  },
+  "Score": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer"
+      },
+      "player_name": {
+        "type": "string"
+      },
+      "score": {
+        "type": "integer"
+      },
+      "created_at": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": ["id", "player_name", "score", "created_at"]
+  },
+  "ScoreSubmission": {
+    "type": "object",
+    "properties": {
+      "player_name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 50
+      },
+      "score": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": ["player_name", "score"]
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

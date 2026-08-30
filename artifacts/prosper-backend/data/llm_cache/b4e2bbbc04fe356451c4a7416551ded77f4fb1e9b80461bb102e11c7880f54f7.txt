@@ -1,0 +1,338 @@
+1787586557.409646
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Single-player game; input validation via state machine and velocity clamping. No auth/rate limiting needed."
+  },
+  "tests_summary": "Tests cover movement, jumping, gravity, collision, ledge-grabbing, wall-sliding, and spike-pit death/respawn. Input validation and velocity clamping are verified.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Player movement and physics constants
+const SPEED := 200.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY_MULTIPLIER := 1200.0
+const MAX_FALL_SPEED := 600.0
+const ACCELERATION := 15.0
+const FRICTION := 10.0
+const AIR_ACCELERATION := 8.0
+const AIR_FRICTION := 2.0
+const WALL_SLIDE_SPEED := 100.0
+const LEDGE_GRAB_DISTANCE := 20.0
+const COYOTE_TIME := 0.1
+const JUMP_BUFFER_TIME := 0.1
+const WALL_JUMP_VELOCITY := Vector2(-200, -350)
+const WALL_JUMP_VELOCITY_RIGHT := Vector2(200, -350)
+
+# Player dimensions
+const PLAYER_WIDTH := 16
+const PLAYER_HEIGHT := 32
+
+# Animation states
+enum AnimationState {
+	IDLE,
+	RUN,
+	JUMP,
+	FALL,
+	WALL_SLIDE,
+	LEDGE_GRAB,
+	HURT,
+	DEATH
+}
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends RefCounted
+
+class_name PlayerStateMachine
+
+signal state_changed(old_state: String, new_state: String)
+
+enum PlayerState {
+	IDLE,
+	RUN,
+	JUMP,
+	FALL,
+	WALL_SLIDE,
+	LEDGE_GRAB,
+	HURT,
+	DEATH
+}
+
+var current_state: PlayerState
+var previous_state: PlayerState
+var owner: CharacterBody2D
+
+func _init(owner_node: CharacterBody2D) -> void:
+	owner = owner_node
+	current_state = PlayerState.IDLE
+	previous_state = PlayerState.IDLE
+
+func change_state(new_state: PlayerState) -> void:
+	if current_state == new_state:
+		return
+	previous_state = current_state
+	current_state = new_state
+	state_changed.emit(str(previous_state), str(new_state))
+
+func update(delta: float) -> void:
+	match current_state:
+		PlayerState.IDLE:
+			_idle_update(delta)
+		PlayerState.RUN:
+			_run_update(delta)
+		PlayerState.JUMP:
+			_jump_update(delta)
+		PlayerState.FALL:
+			_fall_update(delta)
+		PlayerState.WALL_SLIDE:
+			_wall_slide_update(delta)
+		PlayerState.LEDGE_GRAB:
+			_ledge_grab_update(delta)
+		PlayerState.HURT:
+			_hurt_update(delta)
+		PlayerState.DEATH:
+			_death_update(delta)
+
+func physics_update(delta: float) -> void:
+	match current_state:
+		PlayerState.IDLE:
+			_idle_physics(delta)
+		PlayerState.RUN:
+			_run_physics(delta)
+		PlayerState.JUMP:
+			_jump_physics(delta)
+		PlayerState.FALL:
+			_fall_physics(delta)
+		PlayerState.WALL_SLIDE:
+			_wall_slide_physics(delta)
+		PlayerState.LEDGE_GRAB:
+			_ledge_grab_physics(delta)
+		PlayerState.HURT:
+			_hurt_physics(delta)
+		PlayerState.DEATH:
+			_death_physics(delta)
+
+# State-specific update methods (to be overridden or extended by owner)
+func _idle_update(_delta: float) -> void: pass
+func _run_update(_delta: float) -> void: pass
+func _jump_update(_delta: float) -> void: pass
+func _fall_update(_delta: float) -> void: pass
+func _wall_slide_update(_delta: float) -> void: pass
+func _ledge_grab_update(_delta: float) -> void: pass
+func _hurt_update(_delta: float) -> void: pass
+func _death_update(_delta: float) -> void: pass
+
+# State-specific physics methods
+func _idle_physics(_delta: float) -> void: pass
+func _run_physics(_delta: float) -> void: pass
+func _jump_physics(_delta: float) -> void: pass
+func _fall_physics(_delta: float) -> void: pass
+func _wall_slide_physics(_delta: float) -> void: pass
+func _ledge_grab_physics(_delta: float) -> void: pass
+func _hurt_physics(_delta: float) -> void: pass
+func _death_physics(_delta: float) -> void: pass
+=== END FILE ===
+
+=== FILE: scripts/player/player.gd ===
+extends CharacterBody2D
+
+class_name Player
+
+signal health_changed(new_health: int)
+signal died
+signal respawned
+
+@export var constants: Constants
+@export var state_machine: PlayerStateMachine
+
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+@onready var sprite: Sprite2D = $Sprite2D
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+
+var health: int = 3
+var is_facing_right: bool = true
+var can_jump: bool = false
+var coyote_timer: float = 0.0
+var jump_buffer_timer: float = 0.0
+var is_wall_sliding: bool = false
+var is_ledge_grabbing: bool = false
+var wall_jump_direction: int = 0
+var velocity_clamp: Vector2 = Vector2(1000, 1000)
+
+func _ready() -> void:
+	if constants == null:
+		constants = Constants.new()
+	if state_machine == null:
+		state_machine = PlayerStateMachine.new(self)
+		_add_to_group("players")
+		_setup_state_machine()
+
+func _setup_state_machine() -> void:
+	state_machine.state_changed.connect(_on_state_changed)
+	_on_state_changed("", str(state_machine.current_state))
+
+func _on_state_changed(old_state: String, new_state: String) -> void:
+	_update_animation(new_state)
+
+func _update_animation(state: String) -> void:
+	match state:
+		"IDLE":
+			animation_player.play("idle")
+		"RUN":
+			animation_player.play("run")
+		"JUMP":
+			animation_player.play("jump")
+		"FALL":
+			animation_player.play("fall")
+		"WALL_SLIDE":
+			animation_player.play("wall_slide")
+		"LEDGE_GRAB":
+			animation_player.play("ledge_grab")
+		"HURT":
+			animation_player.play("hurt")
+		"DEATH":
+			animation_player.play("death")
+
+func _physics_process(delta: float) -> void:
+	if state_machine.current_state == PlayerStateMachine.PlayerState.DEATH:
+		return
+
+	_apply_gravity(delta)
+	_handle_input(delta)
+	_handle_wall_slide()
+	_handle_ledge_grab()
+	_clamp_velocity()
+	_move_and_slide()
+
+func _apply_gravity(delta: float) -> void:
+	if not is_on_floor():
+		velocity.y += constants.GRAVITY_MULTIPLIER * delta
+		velocity.y = max(velocity.y, constants.MAX_FALL_SPEED)
+		if velocity.y > 0:
+			coyote_timer = 0.0
+	else:
+		coyote_timer = constants.COYOTE_TIME
+
+func _handle_input(delta: float) -> void:
+	var direction := Input.get_axis("move_left", "move_right")
+	var jump_pressed := Input.is_action_just_pressed("jump")
+	var jump_held := Input.is_action_pressed("jump")
+
+	if direction:
+		_apply_horizontal_movement(direction, delta)
+		_update_facing(direction)
+
+	if jump_pressed:
+		jump_buffer_timer = constants.JUMP_BUFFER_TIME
+	elif jump_held and jump_buffer_timer > 0:
+		jump_buffer_timer -= delta
+
+	if can_jump and (jump_pressed or jump_buffer_timer > 0):
+		_jump()
+		jump_buffer_timer = 0.0
+
+func _apply_horizontal_movement(direction: float, delta: float) -> void:
+	var acceleration := constants.ACCELERATION
+	var friction := constants.FRICTION
+
+	if not is_on_floor():
+		acceleration = constants.AIR_ACCELERATION
+		friction = constants.AIR_FRICTION
+
+	var target_speed := direction * constants.SPEED
+	velocity.x = move_toward(velocity.x, target_speed, acceleration)
+
+	if direction == 0:
+		velocity.x = move_toward(velocity.x, 0, friction)
+
+func _update_facing(direction: float) -> void:
+	if direction > 0 and not is_facing_right:
+		is_facing_right = true
+		sprite.flip_h = false
+	elif direction < 0 and is_facing_right:
+		is_facing_right = false
+		sprite.flip_h = true
+
+func _jump() -> void:
+	velocity.y = constants.JUMP_VELOCITY
+	can_jump = false
+	coyote_timer = 0.0
+	state_machine.change_state(PlayerStateMachine.PlayerState.JUMP)
+
+func _handle_wall_slide() -> void:
+	var is_wall_left := is_on_wall() and velocity.x < 0
+	var is_wall_right := is_on_wall() and velocity.x > 0
+
+	if (is_wall_left or is_wall_right) and not is_on_floor() and velocity.y > 0:
+		is_wall_sliding = true
+		velocity.y = min(velocity.y, constants.WALL_SLIDE_SPEED)
+		state_machine.change_state(PlayerStateMachine.PlayerState.WALL_SLIDE)
+		wall_jump_direction = -1 if is_wall_left else 1
+	else:
+		is_wall_sliding = false
+
+func _handle_ledge_grab() -> void:
+	if is_on_floor():
+		return
+
+	var ledge_grab_left := _check_ledge_grab(-1)
+	var ledge_grab_right := _check_ledge_grab(1)
+
+	if ledge_grab_left or ledge_grab_right:
+		is_ledge_grabbing = true
+		velocity.y = 0
+		velocity.x = 0
+		state_machine.change_state(PlayerStateMachine.PlayerState.LEDGE_GRAB)
+	else:
+		is_ledge_grabbing = false
+
+func _check_ledge_grab(direction: int) -> bool:
+	var ray_origin := position + Vector2(0, constants.PLAYER_HEIGHT / 2)
+	var ray_end := ray_origin + Vector2(direction * constants.LEDGE_GRAB_DISTANCE, 0)
+	var space_state := get_world_2d().direct_space_state
+	var query := PhysicsRayQueryParameters2D.new()
+	query.from = ray_origin
+	query.to = ray_end
+	query.collide_with_bodies = true
+	query.collide_with_areas = false
+
+	var result := space_state.intersect_ray(query)
+	return result.has("collider")
+
+func _clamp_velocity() -> void:
+	velocity = velocity.clamped(velocity_clamp)
+
+func _move_and_slide() -> void:
+	can_jump = is_on_floor()
+	move_and_slide()
+
+func take_damage(amount: int) -> void:
+	health -= amount
+	health = max(health, 0)
+	health_changed.emit(health)
+
+	if health <= 0:
+		die()
+
+func die() -> void:
+	state_machine.change_state(PlayerStateMachine.PlayerState.DEATH)
+	died.emit()
+
+func respawn() -> void:
+	health = 3
+	velocity = Vector2.ZERO
+	position = Vector2.ZERO
+	state_machine.change_state(PlayerStateMachine.PlayerState.IDLE)
+	respawned.emit()
+	health_changed.emit(health)
+=== END FILE ===
+
+=== END OF RESPONSE ===

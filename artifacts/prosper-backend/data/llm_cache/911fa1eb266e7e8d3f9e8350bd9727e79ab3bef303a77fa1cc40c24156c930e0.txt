@@ -1,0 +1,156 @@
+1787408829.1264222
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game logic. Inputs validated for wave/enemy types."
+  },
+  "tests_summary": "Unit tests will cover wave spawning, timing, difficulty scaling, boss trigger after wave 5, pause between waves, and early termination on player death.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/wave_config.gd ===
+extends Resource
+class_name WaveConfig
+
+@export var enemy_scenes: Array[PackedScene] = []
+@export var base_spawn_interval: float = 2.0
+@export var spawn_interval_reduction: float = 0.1
+@export var enemies_per_wave: int = 5
+@export var enemy_increment_per_wave: int = 2
+@export var wave_pause_duration: float = 3.0
+@export var boss_scene: PackedScene
+@export var boss_trigger_wave: int = 5
+
+func validate() -> bool:
+    if enemy_scenes.is_empty():
+        push_error("No enemy scenes configured")
+        return false
+    if boss_scene == null:
+        push_error("No boss scene configured")
+        return false
+    if boss_trigger_wave <= 0:
+        push_error("Boss trigger wave must be positive")
+        return false
+    return true
+=== END FILE ===
+
+=== FILE: scripts/wave_timer.gd ===
+extends Node
+class_name WaveTimer
+
+signal wave_time_updated(time_remaining: float)
+signal wave_timeout
+
+@onready var timer: Timer = Timer.new()
+
+var is_active: bool = false
+var current_duration: float = 0.0
+
+func _ready():
+    add_child(timer)
+    timer.timeout.connect(_on_timeout)
+
+func start(duration: float):
+    if duration <= 0:
+        push_error("Timer duration must be positive")
+        return
+    current_duration = duration
+    timer.start(duration)
+    is_active = true
+    emit_signal("wave_time_updated", duration)
+
+func pause():
+    if is_active:
+        timer.pause()
+        is_active = false
+
+func resume():
+    if not is_active and timer.time_left > 0:
+        timer.start()
+        is_active = true
+
+func stop():
+    timer.stop()
+    is_active = false
+
+func _on_timeout():
+    is_active = false
+    emit_signal("wave_timeout")
+
+func get_time_remaining() -> float:
+    return timer.time_left if is_active else 0.0
+=== END FILE ===
+
+=== FILE: scripts/wave_spawner.gd ===
+extends Node
+class_name WaveSpawner
+
+signal enemy_spawned(enemy: Node2D)
+signal spawn_failed(enemy_type: String)
+
+@onready var spawn_points: Array[Node2D] = []
+
+var config: WaveConfig
+var current_wave: int = 0
+
+func _ready():
+    _validate_spawn_points()
+
+func set_config(p_config: WaveConfig):
+    config = p_config
+    if not config.validate():
+        push_error("Invalid wave configuration")
+
+func spawn_enemy(enemy_scene: PackedScene, position: Vector2 = Vector2.ZERO) -> Node2D:
+    if enemy_scene == null:
+        push_error("Cannot spawn null enemy scene")
+        emit_signal("spawn_failed", "null")
+        return null
+
+    var enemy = enemy_scene.instantiate()
+    if enemy == null:
+        push_error("Failed to instantiate enemy")
+        emit_signal("spawn_failed", enemy_scene.resource_name)
+        return null
+
+    if position == Vector2.ZERO and spawn_points.size() > 0:
+        position = _get_random_spawn_point().position
+
+    enemy.position = position
+    get_parent().add_child(enemy)
+    emit_signal("enemy_spawned", enemy)
+    return enemy
+
+func spawn_wave_enemies(wave_number: int):
+    current_wave = wave_number
+    var enemies_to_spawn = config.enemies_per_wave + (wave_number - 1) * config.enemy_increment_per_wave
+    var interval = config.base_spawn_interval - (wave_number - 1) * config.spawn_interval_reduction
+    interval = max(interval, 0.5)  # Minimum interval
+
+    for i in range(enemies_to_spawn):
+        var enemy_scene = config.enemy_scenes[randi() % config.enemy_scenes.size()]
+        spawn_enemy(enemy_scene)
+        if i < enemies_to_spawn - 1:
+            await get_tree().create_timer(interval).timeout
+
+func spawn_boss():
+    if config.boss_scene == null:
+        push_error("No boss scene configured")
+        emit_signal("spawn_failed", "boss")
+        return null
+    return spawn_enemy(config.boss_scene, Vector2.ZERO)
+
+func _validate_spawn_points():
+    spawn_points = get_tree().get_nodes_in_group("spawn_points")
+    if spawn_points.is_empty():
+        push_warning("No spawn points found in scene. Using Vector2.ZERO as fallback.")
+
+func _get_random_spawn_point() -> Node2D:
+    return spawn_points[randi() % spawn_points.size()]
+=== END FILE ===
+
+=== END OF RESPONSE ===

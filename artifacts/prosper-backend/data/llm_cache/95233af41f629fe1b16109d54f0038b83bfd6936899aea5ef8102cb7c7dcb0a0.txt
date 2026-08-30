@@ -1,0 +1,437 @@
+1786445072.4093711
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Persistence layer only; no endpoints. All SQL uses parameterized queries. Inputs are type-checked in CRUD methods. WAL mode enabled for durability."
+  },
+  "tests_summary": "Tests cover schema creation, WAL mode, CRUD for players, sessions, inventory, world_state, foreign key enforcement, and transaction rollback.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: db.py ===
+"""
+Celaris persistence layer using SQLite.
+
+Provides a Database class with CRUD helpers for players, sessions, inventory,
+and world_state tables. Enables WAL mode and foreign key constraints.
+"""
+
+import sqlite3
+from contextlib import contextmanager
+from typing import Any, Dict, List, Optional, Union
+
+
+class Database:
+    """SQLite database wrapper for Celaris persistence."""
+
+    def __init__(self, db_path: str = ":memory:"):
+        """
+        Initialize the database connection.
+
+        Args:
+            db_path: Path to SQLite database file, or ':memory:' for in-memory.
+        """
+        self.db_path = db_path
+        self.conn = sqlite3.connect(db_path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self._configure()
+        self.initialize_schema()
+
+    def _configure(self) -> None:
+        """Set PRAGMA options for WAL mode, foreign keys, and busy timeout."""
+        with self.conn:
+            self.conn.execute("PRAGMA foreign_keys = ON;")
+            self.conn.execute("PRAGMA journal_mode = WAL;")
+            self.conn.execute("PRAGMA busy_timeout = 5000;")
+
+    def initialize_schema(self) -> None:
+        """Create tables if they do not exist."""
+        with self.conn:
+            self.conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS players (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id TEXT PRIMARY KEY,
+                    player_id INTEGER NOT NULL,
+                    token TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    expires_at TIMESTAMP NOT NULL,
+                    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS inventory (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    player_id INTEGER NOT NULL,
+                    item_type TEXT NOT NULL,
+                    quantity INTEGER NOT NULL DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE,
+                    UNIQUE(player_id, item_type)
+                );
+
+                CREATE TABLE IF NOT EXISTS world_state (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_sessions_player_id ON sessions(player_id);
+                CREATE INDEX IF NOT EXISTS idx_inventory_player_id ON inventory(player_id);
+                """
+            )
+
+    @contextmanager
+    def transaction(self):
+        """Context manager for atomic transactions."""
+        try:
+            yield self.conn
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def execute(self, query: str, params: tuple = ()) -> sqlite3.Cursor:
+        """Execute a single SQL statement with parameters."""
+        return self.conn.execute(query, params)
+
+    def query(self, query: str, params: tuple = ()) -> List[sqlite3.Row]:
+        """Execute a SELECT and return all rows."""
+        cursor = self.conn.execute(query, params)
+        return cursor.fetchall()
+
+    def query_one(self, query: str, params: tuple = ()) -> Optional[sqlite3.Row]:
+        """Execute a SELECT and return one row or None."""
+        cursor = self.conn.execute(query, params)
+        return cursor.fetchone()
+
+    # ---------- Players ----------
+    def create_player(self, username: str) -> int:
+        """Insert a new player and return the new ID."""
+        if not isinstance(username, str) or not username.strip():
+            raise ValueError("username must be a non-empty string")
+        with self.transaction():
+            cursor = self.execute(
+                "INSERT INTO players (username) VALUES (?)", (username.strip(),)
+            )
+            return cursor.lastrowid
+
+    def get_player(self, player_id: int) -> Optional[Dict[str, Any]]:
+        """Fetch a player by ID."""
+        row = self.query_one("SELECT * FROM players WHERE id = ?", (player_id,))
+        return dict(row) if row else None
+
+    def get_player_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+        """Fetch a player by username."""
+        row = self.query_one("SELECT * FROM players WHERE username = ?", (username,))
+        return dict(row) if row else None
+
+    def update_player(self, player_id: int, username: Optional[str] = None) -> bool:
+        """Update a player's username. Returns True if a row was updated."""
+        if username is not None:
+            if not isinstance(username, str) or not username.strip():
+                raise ValueError("username must be a non-empty string")
+            with self.transaction():
+                cursor = self.execute(
+                    "UPDATE players SET username = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (username.strip(), player_id),
+                )
+                return cursor.rowcount > 0
+        return False
+
+    def delete_player(self, player_id: int) -> bool:
+        """Delete a player by ID. Returns True if a row was deleted."""
+        with self.transaction():
+            cursor = self.execute("DELETE FROM players WHERE id = ?", (player_id,))
+            return cursor.rowcount > 0
+
+    # ---------- Sessions ----------
+    def create_session(
+        self, session_id: str, player_id: int, token: str, expires_at: str
+    ) -> None:
+        """Insert a new session."""
+        if not isinstance(session_id, str) or not session_id:
+            raise ValueError("session_id must be a non-empty string")
+        if not isinstance(player_id, int):
+            raise ValueError("player_id must be an integer")
+        if not isinstance(token, str) or not token:
+            raise ValueError("token must be a non-empty string")
+        if not isinstance(expires_at, str) or not expires_at:
+            raise ValueError("expires_at must be a non-empty string")
+        with self.transaction():
+            self.execute(
+                "INSERT INTO sessions (id, player_id, token, expires_at) VALUES (?, ?, ?, ?)",
+                (session_id, player_id, token, expires_at),
+            )
+
+    def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+        """Fetch a session by ID."""
+        row = self.query_one("SELECT * FROM sessions WHERE id = ?", (session_id,))
+        return dict(row) if row else None
+
+    def get_sessions_by_player(self, player_id: int) -> List[Dict[str, Any]]:
+        """Fetch all sessions for a player."""
+        rows = self.query("SELECT * FROM sessions WHERE player_id = ?", (player_id,))
+        return [dict(row) for row in rows]
+
+    def update_session_token(self, session_id: str, new_token: str) -> bool:
+        """Update a session's token. Returns True if updated."""
+        if not isinstance(new_token, str) or not new_token:
+            raise ValueError("new_token must be a non-empty string")
+        with self.transaction():
+            cursor = self.execute(
+                "UPDATE sessions SET token = ? WHERE id = ?", (new_token, session_id)
+            )
+            return cursor.rowcount > 0
+
+    def delete_session(self, session_id: str) -> bool:
+        """Delete a session by ID. Returns True if deleted."""
+        with self.transaction():
+            cursor = self.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            return cursor.rowcount > 0
+
+    def delete_expired_sessions(self) -> int:
+        """Delete sessions that have expired. Returns number of deleted rows."""
+        with self.transaction():
+            cursor = self.execute(
+                "DELETE FROM sessions WHERE expires_at < CURRENT_TIMESTAMP"
+            )
+            return cursor.rowcount
+
+    # ---------- Inventory ----------
+    def create_inventory_item(
+        self, player_id: int, item_type: str, quantity: int = 0
+    ) -> int:
+        """Insert a new inventory item. Returns the new ID."""
+        if not isinstance(player_id, int):
+            raise ValueError("player_id must be an integer")
+        if not isinstance(item_type, str) or not item_type.strip():
+            raise ValueError("item_type must be a non-empty string")
+        if not isinstance(quantity, int) or quantity < 0:
+            raise ValueError("quantity must be a non-negative integer")
+        with self.transaction():
+            cursor = self.execute(
+                "INSERT INTO inventory (player_id, item_type, quantity) VALUES (?, ?, ?)",
+                (player_id, item_type.strip(), quantity),
+            )
+            return cursor.lastrowid
+
+    def get_inventory(self, player_id: int) -> List[Dict[str, Any]]:
+        """Fetch all inventory items for a player."""
+        rows = self.query(
+            "SELECT * FROM inventory WHERE player_id = ?", (player_id,)
+        )
+        return [dict(row) for row in rows]
+
+    def get_inventory_item(
+        self, player_id: int, item_type: str
+    ) -> Optional[Dict[str, Any]]:
+        """Fetch a specific inventory item for a player."""
+        row = self.query_one(
+            "SELECT * FROM inventory WHERE player_id = ? AND item_type = ?",
+            (player_id, item_type),
+        )
+        return dict(row) if row else None
+
+    def update_inventory_quantity(
+        self, player_id: int, item_type: str, new_quantity: int
+    ) -> bool:
+        """Update the quantity of an inventory item. Returns True if updated."""
+        if not isinstance(new_quantity, int) or new_quantity < 0:
+            raise ValueError("new_quantity must be a non-negative integer")
+        with self.transaction():
+            cursor = self.execute(
+                "UPDATE inventory SET quantity = ?, updated_at = CURRENT_TIMESTAMP "
+                "WHERE player_id = ? AND item_type = ?",
+                (new_quantity, player_id, item_type),
+            )
+            return cursor.rowcount > 0
+
+    def delete_inventory_item(self, player_id: int, item_type: str) -> bool:
+        """Delete an inventory item. Returns True if deleted."""
+        with self.transaction():
+            cursor = self.execute(
+                "DELETE FROM inventory WHERE player_id = ? AND item_type = ?",
+                (player_id, item_type),
+            )
+            return cursor.rowcount > 0
+
+    # ---------- World State ----------
+    def set_world_state(self, key: str, value: str) -> None:
+        """Upsert a world state key-value pair."""
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("key must be a non-empty string")
+        if not isinstance(value, str):
+            raise ValueError("value must be a string")
+        with self.transaction():
+            self.execute(
+                "INSERT INTO world_state (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+                "updated_at = CURRENT_TIMESTAMP",
+                (key.strip(), value),
+            )
+
+    def get_world_state(self, key: str) -> Optional[str]:
+        """Fetch a world state value by key."""
+        row = self.query_one("SELECT value FROM world_state WHERE key = ?", (key,))
+        return row["value"] if row else None
+
+    def delete_world_state(self, key: str) -> bool:
+        """Delete a world state key. Returns True if deleted."""
+        with self.transaction():
+            cursor = self.execute("DELETE FROM world_state WHERE key = ?", (key,))
+            return cursor.rowcount > 0
+
+    def close(self) -> None:
+        """Close the database connection."""
+        self.conn.close()
+
+    def __enter__(self) -> "Database":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+=== END FILE ===
+=== FILE: test_db.py ===
+"""
+Unit tests for the Celaris persistence layer.
+"""
+
+import sqlite3
+import unittest
+from db import Database
+
+
+class TestDatabase(unittest.TestCase):
+    def setUp(self):
+        self.db = Database(":memory:")
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_wal_mode_enabled(self):
+        row = self.db.query_one("PRAGMA journal_mode;")
+        self.assertEqual(row[0], "wal")
+
+    def test_foreign_keys_enabled(self):
+        row = self.db.query_one("PRAGMA foreign_keys;")
+        self.assertEqual(row[0], 1)
+
+    def test_create_player(self):
+        player_id = self.db.create_player("alice")
+        self.assertIsInstance(player_id, int)
+        player = self.db.get_player(player_id)
+        self.assertEqual(player["username"], "alice")
+
+    def test_create_player_duplicate_username_raises(self):
+        self.db.create_player("bob")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.create_player("bob")
+
+    def test_get_player_by_username(self):
+        self.db.create_player("carol")
+        player = self.db.get_player_by_username("carol")
+        self.assertIsNotNone(player)
+        self.assertEqual(player["username"], "carol")
+
+    def test_update_player(self):
+        player_id = self.db.create_player("dave")
+        self.assertTrue(self.db.update_player(player_id, "david"))
+        player = self.db.get_player(player_id)
+        self.assertEqual(player["username"], "david")
+
+    def test_delete_player(self):
+        player_id = self.db.create_player("eve")
+        self.assertTrue(self.db.delete_player(player_id))
+        self.assertIsNone(self.db.get_player(player_id))
+
+    def test_session_crud(self):
+        player_id = self.db.create_player("frank")
+        session_id = "sess-123"
+        self.db.create_session(session_id, player_id, "token123", "2030-01-01 00:00:00")
+        session = self.db.get_session(session_id)
+        self.assertEqual(session["player_id"], player_id)
+        self.assertEqual(session["token"], "token123")
+
+        self.assertTrue(self.db.update_session_token(session_id, "newtoken"))
+        session = self.db.get_session(session_id)
+        self.assertEqual(session["token"], "newtoken")
+
+        self.assertTrue(self.db.delete_session(session_id))
+        self.assertIsNone(self.db.get_session(session_id))
+
+    def test_session_foreign_key_cascade(self):
+        player_id = self.db.create_player("grace")
+        self.db.create_session("sess-456", player_id, "token", "2030-01-01 00:00:00")
+        self.db.delete_player(player_id)
+        self.assertIsNone(self.db.get_session("sess-456"))
+
+    def test_inventory_crud(self):
+        player_id = self.db.create_player("heidi")
+        item_id = self.db.create_inventory_item(player_id, "laser", 10)
+        self.assertIsInstance(item_id, int)
+        items = self.db.get_inventory(player_id)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["item_type"], "laser")
+        self.assertEqual(items[0]["quantity"], 10)
+
+        self.assertTrue(self.db.update_inventory_quantity(player_id, "laser", 15))
+        item = self.db.get_inventory_item(player_id, "laser")
+        self.assertEqual(item["quantity"], 15)
+
+        self.assertTrue(self.db.delete_inventory_item(player_id, "laser"))
+        self.assertEqual(self.db.get_inventory(player_id), [])
+
+    def test_inventory_unique_constraint(self):
+        player_id = self.db.create_player("ivan")
+        self.db.create_inventory_item(player_id, "shield", 1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.create_inventory_item(player_id, "shield", 2)
+
+    def test_world_state_upsert(self):
+        self.db.set_world_state("server_time", "2025-01-01T00:00:00Z")
+        self.assertEqual(
+            self.db.get_world_state("server_time"), "2025-01-01T00:00:00Z"
+        )
+        self.db.set_world_state("server_time", "2025-01-02T00:00:00Z")
+        self.assertEqual(
+            self.db.get_world_state("server_time"), "2025-01-02T00:00:00Z"
+        )
+        self.assertTrue(self.db.delete_world_state("server_time"))
+        self.assertIsNone(self.db.get_world_state("server_time"))
+
+    def test_transaction_rollback(self):
+        player_id = self.db.create_player("judy")
+        with self.assertRaises(ValueError):
+            with self.db.transaction():
+                self.db.create_player("karl")
+                raise ValueError("force rollback")
+        # karl should not exist
+        self.assertIsNone(self.db.get_player_by_username("karl"))
+        # judy should still exist
+        self.assertIsNotNone(self.db.get_player(player_id))
+
+    def test_invalid_inputs_raise(self):
+        with self.assertRaises(ValueError):
+            self.db.create_player("")
+        with self.assertRaises(ValueError):
+            self.db.create_player(123)
+        with self.assertRaises(ValueError):
+            self.db.create_inventory_item(1, "", 5)
+        with self.assertRaises(ValueError):
+            self.db.create_inventory_item(1, "item", -1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

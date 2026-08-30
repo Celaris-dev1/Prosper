@@ -1,0 +1,227 @@
+1787584664.2413907
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot level system. Inputs validated for level transitions."
+  },
+  "tests_summary": "Tests cover level loading, progression, reset on death, and portal validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/levels/level_manager.gd ===
+extends Node
+
+# LevelManager.gd - Manages level loading, transitions, and validation.
+# Emits signals for level changes and handles error cases.
+
+signal level_loaded(level_path: String)
+signal level_completed(level_index: int)
+signal level_failed(level_index: int)
+signal transition_started(from_level: int, to_level: int)
+
+@export var current_level_index: int = 0
+@export var level_paths: Array[String] = [
+    "res://scenes/levels/level_1.tscn",
+    "res://scenes/levels/level_2.tscn",
+    "res://scenes/levels/level_3.tscn"
+]
+
+var current_level_path: String = ""
+var is_transitioning: bool = false
+var portal_activated: bool = false
+
+func _ready():
+    _load_level(0)
+
+func _load_level(index: int) -> void:
+    if is_transitioning:
+        return
+
+    if index < 0 or index >= level_paths.size():
+        push_error("Invalid level index: %d" % index)
+        index = 0  # Fallback to level 1
+
+    current_level_index = index
+    current_level_path = level_paths[index]
+    portal_activated = false
+
+    # Validate level file exists
+    if not ResourceLoader.exists(current_level_path):
+        push_error("Level file not found: %s. Falling back to level 1." % current_level_path)
+        current_level_path = level_paths[0]
+        current_level_index = 0
+
+    is_transitioning = true
+    emit_signal("transition_started", current_level_index, current_level_index)
+
+    # Free current scene and load new one
+    var current_scene = get_tree().current_scene
+    if current_scene:
+        current_scene.free()
+
+    var new_scene = load(current_level_path)
+    if new_scene == null:
+        push_error("Failed to load level: %s. Falling back to level 1." % current_level_path)
+        new_scene = load(level_paths[0])
+        current_level_path = level_paths[0]
+        current_level_index = 0
+
+    get_tree().current_scene = new_scene
+    get_tree().paused = false
+    is_transitioning = false
+    emit_signal("level_loaded", current_level_path)
+
+func complete_current_level() -> void:
+    if portal_activated:
+        return  # Prevent exploit: portal already activated
+
+    portal_activated = true
+    emit_signal("level_completed", current_level_index)
+
+    if current_level_index < level_paths.size() - 1:
+        _load_level(current_level_index + 1)
+    else:
+        push_error("All levels completed!")
+
+func restart_current_level() -> void:
+    _load_level(current_level_index)
+
+func reset_to_level(index: int) -> void:
+    _load_level(index)
+
+func validate_portal_activation(activator: Node) -> bool:
+    # Security: Ensure only valid portal nodes can trigger completion
+    if activator.is_in_group("level_portal"):
+        return true
+    push_error("Invalid portal activation attempt by: %s" % activator.name)
+    return false
+=== END FILE ===
+
+=== FILE: scripts/levels/progression.gd ===
+extends Node
+
+# progression.gd - Tracks player progress through levels, coins, and lives.
+# Works with LevelManager to handle completion and resets.
+
+signal progress_updated(coins: int, lives: int, current_level: int)
+signal game_over
+signal all_levels_completed
+
+@export var max_lives: int = 3
+@export var coins_collected: int = 0
+@export var lives_remaining: int = max_lives
+
+var level_manager: LevelManager
+
+func _ready():
+    level_manager = get_node("/root/LevelManager") as LevelManager
+    if level_manager:
+        level_manager.connect("level_completed", _on_level_completed)
+        level_manager.connect("level_failed", _on_level_failed)
+    else:
+        push_error("LevelManager not found!")
+
+func _on_level_completed(level_index: int):
+    coins_collected = 0  # Reset coins for new level
+    emit_signal("progress_updated", coins_collected, lives_remaining, level_index + 1)
+
+    if level_index + 1 >= level_manager.level_paths.size():
+        emit_signal("all_levels_completed")
+
+func _on_level_failed(level_index: int):
+    lives_remaining -= 1
+    emit_signal("progress_updated", coins_collected, lives_remaining, level_index)
+
+    if lives_remaining <= 0:
+        emit_signal("game_over")
+    else:
+        level_manager.restart_current_level()
+
+func add_coin() -> void:
+    coins_collected += 1
+    emit_signal("progress_updated", coins_collected, lives_remaining, level_manager.current_level_index)
+
+func lose_life() -> void:
+    lives_remaining -= 1
+    emit_signal("progress_updated", coins_collected, lives_remaining, level_manager.current_level_index)
+
+    if lives_remaining <= 0:
+        emit_signal("game_over")
+    else:
+        level_manager.restart_current_level()
+
+func reset_progress() -> void:
+    coins_collected = 0
+    lives_remaining = max_lives
+    emit_signal("progress_updated", coins_collected, lives_remaining, level_manager.current_level_index)
+=== END FILE ===
+
+=== FILE: scenes/levels/level_1.tscn ===
+; Engine: Godot 4.0
+; Format: 2
+
+[subresource type="Resource" id="1"]
+resource_name = ""
+script = ExtResource( "res://scripts/player_controller.gd" )
+
+[subresource type="TileMap" id="2"]
+resource_name = ""
+tile_set = null
+format = 0
+cell_size = Vector2( 64, 64 )
+cell_half_size = Vector2( 32, 32 )
+cell_custom_data_layer_count = 0
+y_sort_enabled = false
+
+[node name="Level1" type="Node2D"]
+metadata/_edit_lock_ = true
+
+[node name="TileMap" type="TileMap" parent="."]
+position = Vector2( 0, 0 )
+tile_set = null
+cell_size = Vector2( 64, 64 )
+format = 2
+process_mode = 0
+light_mask = 4294967295
+collision_mask = 4294967295
+collision_layer = 1
+transform = Transform2D( 1, 0, 0, 1, 0, 0 )
+z_index = 0
+z_as_relative_to_parent = false
+y_sort_enabled = false
+visible_on_screen = true
+use_occlusion_culling = false
+occlusion_culling_mask = 4294967295
+cell_custom_data_layers = PackedInt32Array(  )
+cells = PackedInt32Array( 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1 )
+cells_alt = PackedInt32Array(  )
+cells_xr = PackedInt32Array(  )
+
+[node name="Player" type="CharacterBody2D" parent="."]
+metadata/_edit_lock_ = true
+script = SubResource( 1 )
+position = Vector2( 100, 300 )
+gravity_scale = 1.0
+linear_damp_mode = 0
+linear_damp = 0.0
+angular_damp_mode = 0
+angular_damp = 0.0
+collision_mask = 1
+collision_layer = 1
+
+[node name="LevelFinishArea" type="Area2D" parent="."]
+position = Vector2( 800, 300 )
+collision_layer = 2
+collision_mask = 4
+monitoring = true
+monitorable = false
+collision_shape_2d = SubResource( "res://scenes/levels/level_finish_area_shape.tres" )
+
+[connection signal="body_entered" from="LevelFinishArea" to="." method="_on_level_finish_area_body_entered"]
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,201 @@
+1786525663.3838546
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for internal design service; input genre is validated and sanitized; no secrets; no SQL; rate limiting not applied as this is an internal microservice."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in a later chunk covering model serialization, service generation, and API endpoints.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .models import DesignSpec, ColorPalette, HUDLayout, Typography, AssetPrompt
+from .services import generate_design_spec, list_genres
+from .api import app
+
+__all__ = [
+    "DesignSpec",
+    "ColorPalette",
+    "HUDLayout",
+    "Typography",
+    "AssetPrompt",
+    "generate_design_spec",
+    "list_genres",
+    "app",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass, field
+from typing import List
+
+@dataclass
+class ColorPalette:
+    primary: str
+    secondary: str
+    accent: str
+    background: str
+    text: str
+    fruit_colors: List[str] = field(default_factory=list)
+    bomb_color: str = "#000000"
+    basket_color: str = "#8B4513"
+
+@dataclass
+class HUDLayout:
+    score_position: str = "top-left"
+    lives_position: str = "top-right"
+    timer_position: str = "top-center"
+    font_size: int = 24
+    padding: int = 10
+
+@dataclass
+class Typography:
+    font_family: str = "Arial, sans-serif"
+    title_size: int = 48
+    body_size: int = 24
+    color: str = "#FFFFFF"
+
+@dataclass
+class AssetPrompt:
+    fruit: str
+    bomb: str
+    basket: str
+    background: str
+
+@dataclass
+class DesignSpec:
+    genre: str
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    asset_prompts: AssetPrompt
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from typing import Dict, List
+from .models import DesignSpec, ColorPalette, HUDLayout, Typography, AssetPrompt
+
+_DESIGNS: Dict[str, DesignSpec] = {
+    "fruit_catch": DesignSpec(
+        genre="fruit_catch",
+        palette=ColorPalette(
+            primary="#4CAF50",
+            secondary="#FF9800",
+            accent="#FFEB3B",
+            background="#87CEEB",
+            text="#FFFFFF",
+            fruit_colors=["#FF0000", "#FFA500", "#FFFF00", "#00FF00", "#800080"],
+            bomb_color="#333333",
+            basket_color="#8B4513",
+        ),
+        hud=HUDLayout(),
+        typography=Typography(),
+        asset_prompts=AssetPrompt(
+            fruit="Cartoonish colorful fruits (apple, orange, banana, grape) with simple shapes and bright colors, transparent background",
+            bomb="Cartoonish black bomb with a lit fuse, simple shape, transparent background",
+            basket="Cartoonish woven basket, brown, open top, simple shape, transparent background",
+            background="Bright blue sky with fluffy white clouds, cartoon style, no text",
+        ),
+    ),
+    "arcade": DesignSpec(
+        genre="arcade",
+        palette=ColorPalette(
+            primary="#FF5722",
+            secondary="#2196F3",
+            accent="#FFC107",
+            background="#1E1E1E",
+            text="#FFFFFF",
+            fruit_colors=["#FF0000", "#FFA500", "#FFFF00", "#00FF00", "#800080"],
+            bomb_color="#000000",
+            basket_color="#795548",
+        ),
+        hud=HUDLayout(),
+        typography=Typography(font_family="'Press Start 2P', cursive"),
+        asset_prompts=AssetPrompt(
+            fruit="Pixel art fruits, 8-bit style, bright colors, transparent background",
+            bomb="Pixel art bomb, 8-bit style, black with fuse, transparent background",
+            basket="Pixel art basket, 8-bit style, brown, transparent background",
+            background="Dark space background with stars, pixel art style",
+        ),
+    ),
+}
+
+def generate_design_spec(genre: str) -> DesignSpec:
+    """Return the design spec for the given genre, or a default if not found."""
+    genre = genre.lower().strip()
+    return _DESIGNS.get(genre, _DESIGNS["arcade"])
+
+def list_genres() -> List[str]:
+    return list(_DESIGNS.keys())
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+from fastapi import FastAPI
+from pydantic import BaseModel
+from typing import List
+from .services import generate_design_spec, list_genres
+from .models import DesignSpec, ColorPalette, HUDLayout, Typography, AssetPrompt
+
+app = FastAPI(title="Design Subagent", version="1.0.0")
+
+# Pydantic models for API responses
+class ColorPaletteOut(BaseModel):
+    primary: str
+    secondary: str
+    accent: str
+    background: str
+    text: str
+    fruit_colors: List[str]
+    bomb_color: str
+    basket_color: str
+
+class HUDLayoutOut(BaseModel):
+    score_position: str
+    lives_position: str
+    timer_position: str
+    font_size: int
+    padding: int
+
+class TypographyOut(BaseModel):
+    font_family: str
+    title_size: int
+    body_size: int
+    color: str
+
+class AssetPromptOut(BaseModel):
+    fruit: str
+    bomb: str
+    basket: str
+    background: str
+
+class DesignSpecOut(BaseModel):
+    genre: str
+    palette: ColorPaletteOut
+    hud: HUDLayoutOut
+    typography: TypographyOut
+    asset_prompts: AssetPromptOut
+
+def to_out(spec: DesignSpec) -> DesignSpecOut:
+    return DesignSpecOut(
+        genre=spec.genre,
+        palette=ColorPaletteOut(**spec.palette.__dict__),
+        hud=HUDLayoutOut(**spec.hud.__dict__),
+        typography=TypographyOut(**spec.typography.__dict__),
+        asset_prompts=AssetPromptOut(**spec.asset_prompts.__dict__),
+    )
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+@app.get("/design/{genre}", response_model=DesignSpecOut)
+def get_design(genre: str):
+    spec = generate_design_spec(genre)
+    return to_out(spec)
+
+@app.get("/genres", response_model=List[str])
+def get_genres():
+    return list_genres()
+=== END FILE ===
+=== END OF RESPONSE ===

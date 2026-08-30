@@ -1,0 +1,465 @@
+1786799590.5119402
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/register and /auth/login require JWT. Input validation via JSON schemas. Rate limiting defined in security.schema.json. SQL uses parameterized queries in implementation (DDL only here)."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in final chunk after all contract files are emitted.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "types", "kind": "types", "body": "types.ts"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Star Striker API
+  version: 1.0.0
+  description: Backend API for Star Striker space shooter game.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: players
+  - name: scores
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login and obtain JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/{playerId}:
+    get:
+      tags: [players]
+      summary: Get player profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /scores:
+    post:
+      tags: [scores]
+      summary: Submit a score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmission'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /leaderboard:
+    get:
+      tags: [scores]
+      summary: Get top scores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, player]
+      properties:
+        token:
+          type: string
+          description: JWT token
+        player:
+          $ref: '#/components/schemas/Player'
+    Player:
+      type: object
+      required: [id, username, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    ScoreSubmission:
+      type: object
+      required: [score, level]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        level:
+          type: integer
+          minimum: 1
+    Score:
+      type: object
+      required: [id, playerId, score, level, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        playerId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+        level:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    LeaderboardEntry:
+      type: object
+      required: [playerId, username, score, rank]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+        rank:
+          type: integer
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Star Striker Database Schema
+-- PostgreSQL
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(20) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE scores (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    level INTEGER NOT NULL CHECK (level >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_scores_player_id ON scores(player_id);
+CREATE INDEX idx_scores_score ON scores(score DESC);
+
+-- Optional: trigger to update leaderboard? Not needed, query on the fly.
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["secret", "expiresIn", "issuer", "audience"],
+      "properties": {
+        "secret": {
+          "type": "string",
+          "description": "JWT signing secret (must be set via environment variable, not hardcoded)"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration, e.g. '1h'",
+          "default": "1h"
+        },
+        "issuer": {
+          "type": "string",
+          "default": "star-striker-api"
+        },
+        "audience": {
+          "type": "string",
+          "default": "star-striker-client"
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["auth", "scores", "leaderboard"],
+      "properties": {
+        "auth": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 10 }
+          }
+        },
+        "scores": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 30 }
+          }
+        },
+        "leaderboard": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 60 }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "enum": ["player", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "enum": ["submit_score", "view_leaderboard", "view_own_profile"] }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "enum": ["submit_score", "view_leaderboard", "view_own_profile", "manage_players"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: types.ts ===
+/**
+ * TypeScript type definitions for Star Striker API contracts.
+ * These mirror the JSON schemas in schemas/ and the OpenAPI spec.
+ */
+
+export interface RegisterRequest {
+  username: string;
+  password: string;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  player: Player;
+}
+
+export interface Player {
+  id: string; // UUID
+  username: string;
+  createdAt: string; // ISO date-time
+}
+
+export interface ScoreSubmission {
+  score: number;
+  level: number;
+}
+
+export interface Score {
+  id: string; // UUID
+  playerId: string; // UUID
+  score: number;
+  level: number;
+  createdAt: string; // ISO date-time
+}
+
+export interface LeaderboardEntry {
+  playerId: string; // UUID
+  username: string;
+  score: number;
+  rank: number;
+}
+
+export interface ErrorResponse {
+  code: string;
+  message: string;
+}
+
+// Security-related types (from security.schema.json)
+export interface JwtConfig {
+  secret: string;
+  expiresIn: string;
+  issuer: string;
+  audience: string;
+}
+
+export interface RateLimitConfig {
+  windowMs: number;
+  max: number;
+}
+
+export interface RateLimits {
+  auth: RateLimitConfig;
+  scores: RateLimitConfig;
+  leaderboard: RateLimitConfig;
+}
+
+export type Role = 'player' | 'admin';
+
+export interface RbacConfig {
+  roles: Role[];
+  permissions: {
+    player: string[];
+    admin: string[];
+  };
+}
+
+export interface SecurityConfig {
+  jwt: JwtConfig;
+  rateLimits: RateLimits;
+  rbac: RbacConfig;
+}
+=== END FILE ===
+=== END OF RESPONSE ===

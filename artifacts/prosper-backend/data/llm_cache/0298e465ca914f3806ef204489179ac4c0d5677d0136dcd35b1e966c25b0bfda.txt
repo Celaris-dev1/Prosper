@@ -1,0 +1,218 @@
+1787577011.6399684
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for local Godot integration tests. Inputs validated via Godot's type system and test assertions."
+  },
+  "tests_summary": "Integration tests covering level transitions, HUD updates, coin collection, spike collisions, exit portal activation, and edge cases like signal conflicts and performance bottlenecks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: tests/integration_test.gd ===
+extends Node
+
+## Integration test suite for Godot Playtest Runner.
+## Tests cross-system interactions: level transitions, HUD, collectibles, hazards, and exit.
+
+signal test_passed(test_name: String)
+signal test_failed(test_name: String, reason: String)
+signal integration_complete(report: Dictionary)
+
+@onready var integration_manager = $IntegrationManager
+@onready var test_world = $TestWorld
+@onready var test_hud = $TestHUD
+
+var passed_tests: int = 0
+var failed_tests: int = 0
+var test_report: Dictionary = {}
+
+func _ready():
+    test_report = {
+        "timestamp": Time.get_unix_time_from_system(),
+        "tests": [],
+        "summary": {"total": 0, "passed": 0, "failed": 0}
+    }
+    run_all_tests()
+
+func run_all_tests():
+    test_level_transitions()
+    test_hud_updates()
+    test_coin_collection()
+    test_spike_collisions()
+    test_exit_portal()
+    test_signal_conflicts()
+    test_performance_bottlenecks()
+    generate_report()
+
+func test_level_transitions():
+    var test_name = "level_transitions"
+    var start_time = Time.get_ticks_usec()
+    var success = true
+    var error_msg = ""
+
+    # Simulate level transition via IntegrationManager
+    integration_manager.transition_to_level("test_level_1")
+    if test_world.current_level != "test_level_1":
+        success = false
+        error_msg = "Failed to transition to test_level_1"
+
+    if success:
+        integration_manager.transition_to_level("test_level_2")
+        if test_world.current_level != "test_level_2":
+            success = false
+            error_msg = "Failed to transition to test_level_2"
+
+    var end_time = Time.get_ticks_usec()
+    var duration_ms = (end_time - start_time) / 1000.0
+
+    _record_test(test_name, success, error_msg, duration_ms)
+
+func test_hud_updates():
+    var test_name = "hud_updates"
+    var start_time = Time.get_ticks_usec()
+    var success = true
+    var error_msg = ""
+
+    # Test score update
+    test_hud.update_score(100)
+    if test_hud.score != 100:
+        success = false
+        error_msg = "HUD score not updated correctly"
+
+    # Test lives update
+    test_hud.update_lives(3)
+    if test_hud.lives != 3:
+        success = false
+        error_msg = "HUD lives not updated correctly"
+
+    var end_time = Time.get_ticks_usec()
+    var duration_ms = (end_time - start_time) / 1000.0
+
+    _record_test(test_name, success, error_msg, duration_ms)
+
+func test_coin_collection():
+    var test_name = "coin_collection"
+    var start_time = Time.get_ticks_usec()
+    var success = true
+    var error_msg = ""
+
+    # Simulate coin collection
+    var initial_score = test_hud.score
+    test_world.emit_signal("coin_collected", 10)
+    await get_tree().process_frame  # Allow signal propagation
+    if test_hud.score != initial_score + 10:
+        success = false
+        error_msg = "Coin collection did not update score"
+
+    var end_time = Time.get_ticks_usec()
+    var duration_ms = (end_time - start_time) / 1000.0
+
+    _record_test(test_name, success, error_msg, duration_ms)
+
+func test_spike_collisions():
+    var test_name = "spike_collisions"
+    var start_time = Time.get_ticks_usec()
+    var success = true
+    var error_msg = ""
+
+    # Simulate spike collision
+    var initial_lives = test_hud.lives
+    test_world.emit_signal("player_hit_spike")
+    await get_tree().process_frame
+    if test_hud.lives != initial_lives - 1:
+        success = false
+        error_msg = "Spike collision did not reduce lives"
+
+    var end_time = Time.get_ticks_usec()
+    var duration_ms = (end_time - start_time) / 1000.0
+
+    _record_test(test_name, success, error_msg, duration_ms)
+
+func test_exit_portal():
+    var test_name = "exit_portal"
+    var start_time = Time.get_ticks_usec()
+    var success = true
+    var error_msg = ""
+
+    # Simulate exit portal activation
+    test_world.emit_signal("exit_portal_activated")
+    await get_tree().process_frame
+    if not test_world.level_completed:
+        success = false
+        error_msg = "Exit portal did not trigger level completion"
+
+    var end_time = Time.get_ticks_usec()
+    var duration_ms = (end_time - start_time) / 1000.0
+
+    _record_test(test_name, success, error_msg, duration_ms)
+
+func test_signal_conflicts():
+    var test_name = "signal_conflicts"
+    var start_time = Time.get_ticks_usec()
+    var success = true
+    var error_msg = ""
+
+    # Test concurrent signal emission
+    var signal_count = 0
+    var signal_handler = func():
+        signal_count += 1
+    test_world.connect("coin_collected", signal_handler)
+    test_world.emit_signal("coin_collected", 5)
+    test_world.emit_signal("coin_collected", 10)
+    await get_tree().process_frame
+    if signal_count != 2:
+        success = false
+        error_msg = "Signal conflict: expected 2 emissions, got %d" % signal_count
+    test_world.disconnect("coin_collected", signal_handler)
+
+    var end_time = Time.get_ticks_usec()
+    var duration_ms = (end_time - start_time) / 1000.0
+
+    _record_test(test_name, success, error_msg, duration_ms)
+
+func test_performance_bottlenecks():
+    var test_name = "performance_bottlenecks"
+    var start_time = Time.get_ticks_usec()
+    var success = true
+    var error_msg = ""
+
+    # Simulate heavy coin collection (100 coins)
+    var initial_time = Time.get_ticks_usec()
+    for i in range(100):
+        test_world.emit_signal("coin_collected", 1)
+    await get_tree().process_frame
+    var end_time = Time.get_ticks_usec()
+    var duration_ms = (end_time - initial_time) / 1000.0
+
+    if duration_ms > 50.0:  # 50ms threshold for 100 coins
+        success = false
+        error_msg = "Performance bottleneck: 100 coin collections took %f ms" % duration_ms
+
+    var final_time = Time.get_ticks_usec()
+    var total_duration_ms = (final_time - start_time) / 1000.0
+    _record_test(test_name, success, error_msg, total_duration_ms)
+
+func _record_test(name: String, passed: bool, reason: String, duration_ms: float):
+    var result = {
+        "name": name,
+        "passed": passed,
+        "reason": reason if not passed else "",
+        "duration_ms": duration_ms
+    }
+    test_report["tests"].append(result)
+    test_report["summary"]["total"] += 1
+    if passed:
+        test_report["summary"]["passed"] += 1
+        test_passed(name)
+    else:
+        test_report["summary"]["failed"] += 1
+        test_failed(name, reason)
+
+func generate_report():
+    integration_manager.generate_report(test_report)
+    integration_complete.emit(test_report)
+=== END FILE ===

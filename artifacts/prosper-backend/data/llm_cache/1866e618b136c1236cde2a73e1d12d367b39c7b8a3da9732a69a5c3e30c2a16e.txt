@@ -1,0 +1,46 @@
+1786527208.0644507
+[
+  {
+    "id": "input_system",
+    "name": "Input System",
+    "description": "Handles keyboard and touch input for controlling the probe. Validates input events, prevents ghosting, and debounces rapid key presses. Handles edge cases like focus loss, multiple keys, and mobile touch. Security: no raw DOM events exposed; all input sanitized through a schema. Errors are logged and ignored to prevent crashes.",
+    "depends_on": [],
+    "output_files": [
+      "systems/input/index.js",
+      "systems/input/constants.js",
+      "systems/input/handlers.js",
+      "systems/input/schema.js",
+      "tests/input.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "world_system",
+    "name": "World System",
+    "description": "Generates and manages the game world, obstacles, and collectibles. Uses seeded random generation for deterministic levels. Handles out-of-bounds cleanup, object pooling, and collision boundaries. Edge cases include empty world, overlapping objects, and performance under many entities. Security: all object data validated against schema; no direct mutation of internal state.",
+    "depends_on": [],
+    "output_files": [
+      "systems/world/index.js",
+      "systems/world/constants.js",
+      "systems/world/generator.js",
+      "systems/world/schema.js",
+      "tests/world.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Controls the probe's movement, physics, and collisions. Uses input system for direction, applies acceleration and friction. Handles wall sliding, death, and respawn. Edge cases include rapid direction changes, zero delta time, and collision with multiple objects. Security: all movement calculations server-validated (if applicable) but here client-side; prevents speed hacks by clamping velocity.",
+    "depends_on": ["input_system", "world_system"],
+    "output_files": [
+      "systems/player/index.js",
+      "systems/player/constants.js",
+      "systems/player/movement.js",
+      "systems/player/collision.js",
+      "tests/player.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2

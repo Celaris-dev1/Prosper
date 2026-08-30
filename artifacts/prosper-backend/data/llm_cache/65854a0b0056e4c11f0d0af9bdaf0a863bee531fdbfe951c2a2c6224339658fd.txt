@@ -1,0 +1,150 @@
+1786199606.926622
+{
+  "rationale": "The product is a simple game but requires secure backend and frontend. We decompose into contracts first to define all interfaces, then auth-service for security, game-service for game logic, frontend for Phaser client, infra for orchestration, and tests for verification.",
+  "security_model": "JWT-based authentication with refresh tokens, RBAC roles: player and admin. Rate limiting per user/IP, CORS configured, input sanitisation to prevent XSS/SQLi. Key threats: XSS, SQLi, CSRF, IDOR, auth-bypass.",
+  "units": [
+    {
+      "id": "contracts",
+      "title": "Contracts and Specifications",
+      "kind": "contracts",
+      "summary": "Defines OpenAPI specs for auth and game APIs, JSON schemas for request/response, SQL DDL for SQLite, and security.schema.json for auth model, rate limits, RBAC roles.",
+      "deliverables": [
+        "openapi.yaml",
+        "schemas/auth.json",
+        "schemas/game.json",
+        "sql/ddl.sql",
+        "security.schema.json"
+      ],
+      "depends_on": [],
+      "contracts_in": [],
+      "contracts_out": [
+        "security-schema",
+        "auth-api",
+        "game-api",
+        "db-schema"
+      ],
+      "estimated_endpoints": 0,
+      "estimated_files": 5,
+      "notes": "Threats: XSS, SQLi, CSRF, IDOR, auth-bypass mitigated by defining strict schemas and security model upfront."
+    },
+    {
+      "id": "auth-service",
+      "title": "Authentication and Authorization Service",
+      "kind": "service",
+      "summary": "Implements JWT/session auth, RBAC middleware, rate limiting, CORS, and input sanitisation middleware as per security.schema.json.",
+      "deliverables": [
+        "auth_routes.py",
+        "middleware.py",
+        "rate_limiter.py",
+        "cors.py",
+        "sanitizer.py"
+      ],
+      "depends_on": [
+        "contracts"
+      ],
+      "contracts_in": [
+        "security-schema",
+        "auth-api"
+      ],
+      "contracts_out": [],
+      "estimated_endpoints": 3,
+      "estimated_files": 5,
+      "notes": "Threats: auth-bypass, CSRF, XSS, SQLi mitigated by JWT validation, RBAC checks, rate limiting, CORS config, and input sanitisation."
+    },
+    {
+      "id": "game-service",
+      "title": "Game State and Scoring Service",
+      "kind": "service",
+      "summary": "Handles game state, player movement, coin collection, and score tracking. Uses SQLite via db-schema and enforces auth via auth-service middleware.",
+      "deliverables": [
+        "game_routes.py",
+        "game_logic.py",
+        "db.py",
+        "models.py"
+      ],
+      "depends_on": [
+        "contracts",
+        "auth-service"
+      ],
+      "contracts_in": [
+        "security-schema",
+        "game-api",
+        "db-schema"
+      ],
+      "contracts_out": [],
+      "estimated_endpoints": 5,
+      "estimated_files": 4,
+      "notes": "Threats: IDOR, SQLi, auth-bypass mitigated by ownership checks, parameterised queries, and JWT middleware."
+    },
+    {
+      "id": "frontend-game",
+      "title": "Phaser Game Frontend",
+      "kind": "frontend",
+      "summary": "Phaser-based 2D game with player movement, coin collection, score display, and API integration for game state and auth.",
+      "deliverables": [
+        "index.html",
+        "game.js",
+        "api_client.js",
+        "assets/"
+      ],
+      "depends_on": [
+        "contracts",
+        "auth-service"
+      ],
+      "contracts_in": [
+        "game-api",
+        "auth-api"
+      ],
+      "contracts_out": [],
+      "estimated_endpoints": 0,
+      "estimated_files": 4,
+      "notes": "Threats: XSS, CSRF mitigated by sanitising user input, using secure cookies, and validating API responses."
+    },
+    {
+      "id": "infra-docker",
+      "title": "Docker Compose Orchestration",
+      "kind": "infra",
+      "summary": "Dockerfiles and docker-compose.yml to run auth-service, game-service, frontend, and SQLite volume.",
+      "deliverables": [
+        "docker-compose.yml",
+        "Dockerfile.auth",
+        "Dockerfile.game",
+        "Dockerfile.frontend"
+      ],
+      "depends_on": [
+        "auth-service",
+        "game-service",
+        "frontend-game"
+      ],
+      "contracts_in": [],
+      "contracts_out": [],
+      "estimated_endpoints": 0,
+      "estimated_files": 4,
+      "notes": "Threats: network exposure mitigated by internal network and limited port exposure."
+    },
+    {
+      "id": "tests-e2e",
+      "title": "End-to-End Tests",
+      "kind": "tests",
+      "summary": "Automated tests covering auth flow, game mechanics, and security checks (rate limiting, input validation).",
+      "deliverables": [
+        "test_auth.py",
+        "test_game.py",
+        "test_security.py"
+      ],
+      "depends_on": [
+        "infra-docker"
+      ],
+      "contracts_in": [
+        "security-schema",
+        "auth-api",
+        "game-api",
+        "db-schema"
+      ],
+      "contracts_out": [],
+      "estimated_endpoints": 0,
+      "estimated_files": 3,
+      "notes": "Threats: regression of security controls mitigated by automated test coverage."
+    }
+  ]
+}

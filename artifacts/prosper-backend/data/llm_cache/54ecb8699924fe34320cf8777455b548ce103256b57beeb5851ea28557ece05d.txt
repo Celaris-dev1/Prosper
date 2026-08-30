@@ -1,0 +1,256 @@
+1787486425.9880772
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit with no endpoints; input validation via Phaser input sanitization and game state checks."
+  },
+  "tests_summary": "No tests in this chunk; tests will be added in subsequent chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/systems/player_controller/constants.ts ===
+export const PLAYER = {
+  // Sprite
+  TEXTURE: 'leaf',
+  FRAME_WIDTH: 32,
+  FRAME_HEIGHT: 32,
+  SCALE: 1.5,
+
+  // Physics
+  GRAVITY: 1200,
+  MAX_VELOCITY_X: 300,
+  MAX_VELOCITY_Y: 1000,
+  ACCELERATION: 1200,
+  DRAG: 800,
+  JUMP_VELOCITY: -500,
+  DOUBLE_JUMP_VELOCITY: -450,
+
+  // Coyote time (frames after leaving ground where jump is still allowed)
+  COYOTE_TIME: 100, // ms
+  // Jump buffer (time before landing where jump input is buffered)
+  JUMP_BUFFER: 100, // ms
+
+  // Animations
+  ANIM_IDLE: 'leaf_idle',
+  ANIM_RUN: 'leaf_run',
+  ANIM_JUMP: 'leaf_jump',
+  ANIM_FALL: 'leaf_fall',
+  ANIM_FRAME_RATE: 12,
+};
+
+export const INPUT = {
+  LEFT: 'left',
+  RIGHT: 'right',
+  JUMP: 'jump',
+};
+=== END FILE ===
+
+=== FILE: src/systems/player_controller/InputHandler.ts ===
+import { INPUT } from './constants';
+
+export class InputHandler {
+  private keys: Record<string, Phaser.Input.Keyboard.Key>;
+  private jumpBufferTimer: number = 0;
+  private readonly jumpBufferDuration: number;
+
+  constructor(scene: Phaser.Scene, jumpBufferDuration: number = 100) {
+    this.jumpBufferDuration = jumpBufferDuration;
+    this.keys = {
+      [INPUT.LEFT]: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT),
+      [INPUT.RIGHT]: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT),
+      [INPUT.JUMP]: scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
+    };
+  }
+
+  isLeftDown(): boolean {
+    return this.keys[INPUT.LEFT].isDown;
+  }
+
+  isRightDown(): boolean {
+    return this.keys[INPUT.RIGHT].isDown;
+  }
+
+  isJumpDown(): boolean {
+    return this.keys[INPUT.JUMP].isDown;
+  }
+
+  isJumpJustDown(): boolean {
+    return Phaser.Input.Keyboard.JustDown(this.keys[INPUT.JUMP]);
+  }
+
+  startJumpBuffer(): void {
+    this.jumpBufferTimer = this.jumpBufferDuration;
+  }
+
+  updateJumpBuffer(delta: number): void {
+    if (this.jumpBufferTimer > 0) {
+      this.jumpBufferTimer -= delta;
+    }
+  }
+
+  hasJumpBuffer(): boolean {
+    return this.jumpBufferTimer > 0;
+  }
+
+  consumeJumpBuffer(): void {
+    this.jumpBufferTimer = 0;
+  }
+}
+=== END FILE ===
+
+=== FILE: src/systems/player_controller/Physics.ts ===
+import { PLAYER } from './constants';
+
+export class PlayerPhysics {
+  private body: Phaser.Physics.Arcade.Body;
+  private coyoteTimeTimer: number = 0;
+  private readonly coyoteTimeDuration: number;
+  private isJumping: boolean = false;
+  private hasDoubleJump: boolean = false;
+  private canCoyoteJump: boolean = false;
+
+  constructor(sprite: Phaser.Physics.Arcade.Sprite, coyoteTimeDuration: number = 100) {
+    this.body = sprite.body as Phaser.Physics.Arcade.Body;
+    this.coyoteTimeDuration = coyoteTimeDuration;
+    this.body.setGravityY(PLAYER.GRAVITY);
+    this.body.setMaxVelocity(PLAYER.MAX_VELOCITY_X, PLAYER.MAX_VELOCITY_Y);
+    this.body.setDrag(PLAYER.DRAG, 0);
+  }
+
+  update(delta: number, isLeftDown: boolean, isRightDown: boolean): void {
+    // Horizontal movement
+    if (isLeftDown) {
+      this.body.setAccelerationX(-PLAYER.ACCELERATION);
+    } else if (isRightDown) {
+      this.body.setAccelerationX(PLAYER.ACCELERATION);
+    } else {
+      this.body.setAccelerationX(0);
+    }
+
+    // Coyote time update
+    if (this.body.onFloor()) {
+      this.coyoteTimeTimer = this.coyoteTimeDuration;
+      this.canCoyoteJump = true;
+      this.isJumping = false;
+      this.hasDoubleJump = false;
+    } else {
+      if (this.coyoteTimeTimer > 0) {
+        this.coyoteTimeTimer -= delta;
+      } else {
+        this.canCoyoteJump = false;
+      }
+    }
+  }
+
+  canJump(): boolean {
+    return this.body.onFloor() || this.canCoyoteJump;
+  }
+
+  canDoubleJump(): boolean {
+    return !this.body.onFloor() && !this.hasDoubleJump && this.isJumping;
+  }
+
+  jump(): boolean {
+    if (this.canJump()) {
+      this.body.setVelocityY(PLAYER.JUMP_VELOCITY);
+      this.isJumping = true;
+      this.hasDoubleJump = true;
+      this.canCoyoteJump = false;
+      this.coyoteTimeTimer = 0;
+      return true;
+    }
+    return false;
+  }
+
+  doubleJump(): boolean {
+    if (this.canDoubleJump()) {
+      this.body.setVelocityY(PLAYER.DOUBLE_JUMP_VELOCITY);
+      this.hasDoubleJump = false;
+      return true;
+    }
+    return false;
+  }
+
+  getVelocityX(): number {
+    return this.body.velocity.x;
+  }
+
+  getVelocityY(): number {
+    return this.body.velocity.y;
+  }
+
+  isOnFloor(): boolean {
+    return this.body.onFloor();
+  }
+
+  isFalling(): boolean {
+    return this.body.velocity.y > 0 && !this.body.onFloor();
+  }
+}
+=== END FILE ===
+
+=== FILE: src/systems/player_controller/Animations.ts ===
+import { PLAYER } from './constants';
+
+export class PlayerAnimations {
+  private sprite: Phaser.Physics.Arcade.Sprite;
+
+  constructor(sprite: Phaser.Physics.Arcade.Sprite) {
+    this.sprite = sprite;
+    this.createAnimations(sprite.anims);
+  }
+
+  private createAnimations(anims: Phaser.Animations.AnimationManager): void {
+    anims.create({
+      key: PLAYER.ANIM_IDLE,
+      frames: anims.generateFrameNumbers(PLAYER.TEXTURE, { start: 0, end: 3 }),
+      frameRate: PLAYER.ANIM_FRAME_RATE,
+      repeat: -1,
+    });
+
+    anims.create({
+      key: PLAYER.ANIM_RUN,
+      frames: anims.generateFrameNumbers(PLAYER.TEXTURE, { start: 4, end: 7 }),
+      frameRate: PLAYER.ANIM_FRAME_RATE,
+      repeat: -1,
+    });
+
+    anims.create({
+      key: PLAYER.ANIM_JUMP,
+      frames: anims.generateFrameNumbers(PLAYER.TEXTURE, { start: 8, end: 8 }),
+      frameRate: 1,
+    });
+
+    anims.create({
+      key: PLAYER.ANIM_FALL,
+      frames: anims.generateFrameNumbers(PLAYER.TEXTURE, { start: 9, end: 9 }),
+      frameRate: 1,
+    });
+  }
+
+  playIdle(): void {
+    this.sprite.anims.play(PLAYER.ANIM_IDLE, true);
+  }
+
+  playRun(): void {
+    this.sprite.anims.play(PLAYER.ANIM_RUN, true);
+  }
+
+  playJump(): void {
+    this.sprite.anims.play(PLAYER.ANIM_JUMP, true);
+  }
+
+  playFall(): void {
+    this.sprite.anims.play(PLAYER.ANIM_FALL, true);
+  }
+
+  flipX(flip: boolean): void {
+    this.sprite.setFlipX(flip);
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

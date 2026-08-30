@@ -1,0 +1,163 @@
+1786612956.8553731
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game logic; no endpoints. Input direction validated in GameScene. No secrets or SQL used."
+  },
+  "tests_summary": "Tests will cover scene lifecycle (preload/create/update/destroy), transitions between scenes, game-over condition, and score updates. Written with unittest.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scene_manager/__init__.py ===
+"""
+Scene Manager package.
+
+Public API for the scene manager unit.
+"""
+
+from .manager import SceneManager
+from .boot_scene import BootScene
+from .game_scene import GameScene
+from .gameover_scene import GameOverScene
+
+__all__ = ["SceneManager", "BootScene", "GameScene", "GameOverScene"]
+=== END FILE ===
+=== FILE: scene_manager/boot_scene.py ===
+"""
+Boot scene: loads assets and transitions to the game scene.
+"""
+
+from .scene_base import Scene
+
+
+class BootScene(Scene):
+    """Handles asset loading and initial setup."""
+
+    def preload(self):
+        """Simulate loading assets (images, audio, etc.)."""
+        # In a real Phaser game, this would load textures and sounds.
+        # Here we just set a flag to indicate completion.
+        self.assets_loaded = True
+        print("BootScene: loading assets...")
+
+    def create(self):
+        """Called after preload; transition to the game scene."""
+        if not getattr(self, "assets_loaded", False):
+            raise RuntimeError("Assets not loaded before create()")
+        print("BootScene: assets loaded, transitioning to GameScene")
+        self.manager.switch_scene("game")
+=== END FILE ===
+=== FILE: scene_manager/game_scene.py ===
+"""
+Main gameplay scene: snake movement, food, collisions, HUD.
+"""
+
+from .scene_base import Scene
+from snake_core import Snake, Direction
+from input_system import InputHandler
+from food_system import Food
+
+
+class GameScene(Scene):
+    """Core game loop scene."""
+
+    def __init__(self, manager):
+        super().__init__(manager)
+        self.snake = None
+        self.food = None
+        self.input_handler = None
+        self.score = 0
+        self.game_over = False
+        self.paused = False
+
+    def create(self):
+        """Initialize game objects and state."""
+        self.snake = Snake()
+        self.food = Food()
+        self.input_handler = InputHandler()
+        self.score = 0
+        self.game_over = False
+        self.paused = False
+        self.food.spawn()
+        print("GameScene: created")
+
+    def update(self, dt):
+        """Advance the game state by one frame."""
+        if self.game_over or self.paused:
+            return
+
+        direction = self.input_handler.get_direction()
+        if direction:
+            self.snake.set_direction(direction)
+
+        self.snake.move()
+
+        # Wall or self collision -> game over
+        if self.snake.check_wall_collision() or self.snake.check_self_collision():
+            self.game_over = True
+            self.manager.switch_scene("gameover", score=self.score)
+            return
+
+        # Food collision -> grow and score
+        if self.snake.head_position() == self.food.position():
+            self.snake.grow()
+            self.score += 10
+            self.food.spawn()
+
+        # Update HUD (simulated)
+        print(f"Score: {self.score}")
+
+    def render(self, ctx):
+        """Draw the scene (no-op in this backend simulation)."""
+        pass
+
+    def destroy(self):
+        """Clean up resources."""
+        self.snake = None
+        self.food = None
+        self.input_handler = None
+
+    def resize(self, width, height):
+        """Handle window resize (no-op for now)."""
+        pass
+=== END FILE ===
+=== FILE: scene_manager/gameover_scene.py ===
+"""
+Game over scene: displays final score and handles restart.
+"""
+
+from .scene_base import Scene
+from input_system import InputHandler
+
+
+class GameOverScene(Scene):
+    """Shows score and waits for restart input."""
+
+    def __init__(self, manager):
+        super().__init__(manager)
+        self.score = 0
+        self.input_handler = None
+
+    def create(self, score=0):
+        """Set up the scene with the final score."""
+        self.score = score
+        self.input_handler = InputHandler()
+        print(f"GameOverScene: final score {self.score}")
+
+    def update(self, dt):
+        """Check for restart input."""
+        if self.input_handler.is_restart_pressed():
+            self.manager.switch_scene("game")
+
+    def render(self, ctx):
+        """Draw the scene (no-op in this backend simulation)."""
+        pass
+
+    def destroy(self):
+        """Clean up resources."""
+        self.input_handler = None
+=== END FILE ===

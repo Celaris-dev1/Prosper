@@ -1,0 +1,1419 @@
+1786465585.5797143
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT bearer auth on all protected endpoints; input validation via JSON schemas; rate limits defined in security.schema.json; SQL uses parameterized queries (DDL only, no interpolation)."
+  },
+  "tests_summary": "No test files emitted in this chunk; contracts are declarative. Validation tests will be added in later chunks.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "schemas", "kind": "jsonschema", "body": "schemas/all.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Celaris API
+  version: 1.0.0
+  description: API for the Celaris space MMO.
+servers:
+  - url: https://api.celaris.game/v1
+tags:
+  - name: Auth
+  - name: Players
+  - name: Ships
+  - name: Fleets
+  - name: Combat
+  - name: Market
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new player account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in and receive JWT tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token using refresh token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/me:
+    get:
+      tags: [Players]
+      summary: Get current player profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/{player_id}:
+    get:
+      tags: [Players]
+      summary: Get a player profile by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: player_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /ships:
+    get:
+      tags: [Ships]
+      summary: List player's ships
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of ships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Ship'
+    post:
+      tags: [Ships]
+      summary: Create a new ship
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipCreateRequest'
+      responses:
+        '201':
+          description: Ship created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /ships/{ship_id}:
+    get:
+      tags: [Ships]
+      summary: Get ship details
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ship_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ship details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '404':
+          description: Ship not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      tags: [Ships]
+      summary: Update ship (e.g., rename, loadout)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ship_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipUpdateRequest'
+      responses:
+        '200':
+          description: Updated ship
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '404':
+          description: Ship not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Ships]
+      summary: Scrap a ship
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ship_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Ship scrapped
+        '404':
+          description: Ship not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /fleets:
+    get:
+      tags: [Fleets]
+      summary: List player's fleets
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of fleets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Fleet'
+    post:
+      tags: [Fleets]
+      summary: Create a new fleet
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FleetCreateRequest'
+      responses:
+        '201':
+          description: Fleet created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fleet'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /fleets/{fleet_id}:
+    get:
+      tags: [Fleets]
+      summary: Get fleet details
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: fleet_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Fleet details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fleet'
+        '404':
+          description: Fleet not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      tags: [Fleets]
+      summary: Update fleet composition
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: fleet_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FleetUpdateRequest'
+      responses:
+        '200':
+          description: Updated fleet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fleet'
+        '404':
+          description: Fleet not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Fleets]
+      summary: Disband a fleet
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: fleet_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Fleet disbanded
+        '404':
+          description: Fleet not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /combat:
+    post:
+      tags: [Combat]
+      summary: Initiate combat between two fleets
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CombatRequest'
+      responses:
+        '202':
+          description: Combat accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombatResult'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /market/orders:
+    get:
+      tags: [Market]
+      summary: List market orders
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: resource
+          in: query
+          schema:
+            type: string
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [buy, sell]
+      responses:
+        '200':
+          description: List of orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+    post:
+      tags: [Market]
+      summary: Place a market order
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCreateRequest'
+      responses:
+        '201':
+          description: Order placed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /market/orders/{order_id}:
+    delete:
+      tags: [Market]
+      summary: Cancel an order
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Order cancelled
+        '404':
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+    AuthResponse:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+          format: int32
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+          format: int32
+    Player:
+      type: object
+      required: [id, username, email, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        created_at:
+          type: string
+          format: date-time
+        ships:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ship'
+        fleets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fleet'
+    Ship:
+      type: object
+      required: [id, name, ship_class, owner_id, hull, shields, armor, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        ship_class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, MotherShip]
+        owner_id:
+          type: string
+          format: uuid
+        hull:
+          type: integer
+          minimum: 0
+        shields:
+          type: integer
+          minimum: 0
+        armor:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+    ShipCreateRequest:
+      type: object
+      required: [name, ship_class]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 30
+        ship_class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, MotherShip]
+    ShipUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 30
+    Fleet:
+      type: object
+      required: [id, name, owner_id, ships, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        owner_id:
+          type: string
+          format: uuid
+        ships:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ship'
+        created_at:
+          type: string
+          format: date-time
+    FleetCreateRequest:
+      type: object
+      required: [name, ship_ids]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 30
+        ship_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+    FleetUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 30
+        ship_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    CombatRequest:
+      type: object
+      required: [attacker_fleet_id, defender_fleet_id]
+      properties:
+        attacker_fleet_id:
+          type: string
+          format: uuid
+        defender_fleet_id:
+          type: string
+          format: uuid
+    CombatResult:
+      type: object
+      required: [combat_id, winner, attacker_losses, defender_losses, timestamp]
+      properties:
+        combat_id:
+          type: string
+          format: uuid
+        winner:
+          type: string
+          enum: [attacker, defender, draw]
+        attacker_losses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ship'
+        defender_losses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ship'
+        timestamp:
+          type: string
+          format: date-time
+    Order:
+      type: object
+      required: [id, player_id, resource, type, quantity, price, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        resource:
+          type: string
+        type:
+          type: string
+          enum: [buy, sell]
+        quantity:
+          type: integer
+          minimum: 1
+        price:
+          type: number
+          format: float
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+    OrderCreateRequest:
+      type: object
+      required: [resource, type, quantity, price]
+      properties:
+        resource:
+          type: string
+        type:
+          type: string
+          enum: [buy, sell]
+        quantity:
+          type: integer
+          minimum: 1
+        price:
+          type: number
+          format: float
+          minimum: 0
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        code:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+security:
+  - bearerAuth: []
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Celaris Security Schema",
+  "description": "Defines JWT authentication, rate limits, and RBAC roles for the Celaris API.",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "description": "JWT authentication model",
+      "required": ["algorithm", "access_token_ttl", "refresh_token_ttl", "issuer", "audience"],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "default": "HS256"
+        },
+        "access_token_ttl": {
+          "type": "integer",
+          "description": "Access token lifetime in seconds",
+          "minimum": 300,
+          "maximum": 86400,
+          "default": 900
+        },
+        "refresh_token_ttl": {
+          "type": "integer",
+          "description": "Refresh token lifetime in seconds",
+          "minimum": 86400,
+          "maximum": 2592000,
+          "default": 604800
+        },
+        "issuer": {
+          "type": "string",
+          "description": "JWT issuer claim",
+          "default": "celaris-api"
+        },
+        "audience": {
+          "type": "string",
+          "description": "JWT audience claim",
+          "default": "celaris-client"
+        }
+      }
+    },
+    "rate_limits": {
+      "type": "object",
+      "description": "Rate limiting configuration per endpoint group",
+      "properties": {
+        "auth": {
+          "type": "object",
+          "description": "Auth endpoints (register, login, refresh)",
+          "required": ["window_ms", "max_requests"],
+          "properties": {
+            "window_ms": {
+              "type": "integer",
+              "description": "Window size in milliseconds",
+              "minimum": 1000,
+              "default": 60000
+            },
+            "max_requests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1,
+              "default": 10
+            }
+          }
+        },
+        "players": {
+          "type": "object",
+          "description": "Player profile endpoints",
+          "required": ["window_ms", "max_requests"],
+          "properties": {
+            "window_ms": {
+              "type": "integer",
+              "description": "Window size in milliseconds",
+              "minimum": 1000,
+              "default": 60000
+            },
+            "max_requests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1,
+              "default": 60
+            }
+          }
+        },
+        "ships": {
+          "type": "object",
+          "description": "Ship management endpoints",
+          "required": ["window_ms", "max_requests"],
+          "properties": {
+            "window_ms": {
+              "type": "integer",
+              "description": "Window size in milliseconds",
+              "minimum": 1000,
+              "default": 60000
+            },
+            "max_requests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1,
+              "default": 30
+            }
+          }
+        },
+        "fleets": {
+          "type": "object",
+          "description": "Fleet management endpoints",
+          "required": ["window_ms", "max_requests"],
+          "properties": {
+            "window_ms": {
+              "type": "integer",
+              "description": "Window size in milliseconds",
+              "minimum": 1000,
+              "default": 60000
+            },
+            "max_requests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1,
+              "default": 30
+            }
+          }
+        },
+        "combat": {
+          "type": "object",
+          "description": "Combat initiation endpoints",
+          "required": ["window_ms", "max_requests"],
+          "properties": {
+            "window_ms": {
+              "type": "integer",
+              "description": "Window size in milliseconds",
+              "minimum": 1000,
+              "default": 60000
+            },
+            "max_requests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1,
+              "default": 5
+            }
+          }
+        },
+        "market": {
+          "type": "object",
+          "description": "Market endpoints",
+          "required": ["window_ms", "max_requests"],
+          "properties": {
+            "window_ms": {
+              "type": "integer",
+              "description": "Window size in milliseconds",
+              "minimum": 1000,
+              "default": 60000
+            },
+            "max_requests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1,
+              "default": 60
+            }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "moderator", "player"]
+          },
+          "default": ["player"]
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of roles to allowed actions",
+          "properties": {
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["*"]
+              }
+            },
+            "moderator": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["player:read", "player:update", "ship:read", "fleet:read", "combat:read", "market:read"]
+              }
+            },
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["player:read", "player:update", "ship:read", "ship:write", "fleet:read", "fleet:write", "combat:initiate", "market:read", "market:write"]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "required": ["auth", "rate_limits", "rbac"]
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Celaris Database Schema
+-- PostgreSQL 14+
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Players (accounts)
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(20) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Ships
+CREATE TABLE ships (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    owner_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    name VARCHAR(30) NOT NULL,
+    ship_class VARCHAR(20) NOT NULL CHECK (ship_class IN ('Frigate', 'Destroyer', 'Cruiser', 'Battleship', 'Carrier', 'MotherShip')),
+    hull INTEGER NOT NULL DEFAULT 100,
+    shields INTEGER NOT NULL DEFAULT 100,
+    armor INTEGER NOT NULL DEFAULT 100,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Fleets
+CREATE TABLE fleets (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    owner_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    name VARCHAR(30) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Fleet membership (many-to-many between fleets and ships)
+CREATE TABLE fleet_ships (
+    fleet_id UUID NOT NULL REFERENCES fleets(id) ON DELETE CASCADE,
+    ship_id UUID NOT NULL REFERENCES ships(id) ON DELETE CASCADE,
+    PRIMARY KEY (fleet_id, ship_id)
+);
+
+-- Combat logs
+CREATE TABLE combat_logs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    attacker_fleet_id UUID NOT NULL REFERENCES fleets(id),
+    defender_fleet_id UUID NOT NULL REFERENCES fleets(id),
+    winner VARCHAR(10) NOT NULL CHECK (winner IN ('attacker', 'defender', 'draw')),
+    attacker_losses JSONB NOT NULL DEFAULT '[]',
+    defender_losses JSONB NOT NULL DEFAULT '[]',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Market orders
+CREATE TABLE market_orders (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    resource VARCHAR(50) NOT NULL,
+    type VARCHAR(4) NOT NULL CHECK (type IN ('buy', 'sell')),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    price NUMERIC(10,2) NOT NULL CHECK (price >= 0),
+    status VARCHAR(10) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'filled', 'cancelled')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX idx_ships_owner ON ships(owner_id);
+CREATE INDEX idx_fleets_owner ON fleets(owner_id);
+CREATE INDEX idx_fleet_ships_fleet ON fleet_ships(fleet_id);
+CREATE INDEX idx_fleet_ships_ship ON fleet_ships(ship_id);
+CREATE INDEX idx_combat_logs_attacker ON combat_logs(attacker_fleet_id);
+CREATE INDEX idx_combat_logs_defender ON combat_logs(defender_fleet_id);
+CREATE INDEX idx_market_orders_resource ON market_orders(resource);
+CREATE INDEX idx_market_orders_type ON market_orders(type);
+CREATE INDEX idx_market_orders_status ON market_orders(status);
+
+-- Trigger to update updated_at
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_players_updated_at BEFORE UPDATE ON players
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_ships_updated_at BEFORE UPDATE ON ships
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_fleets_updated_at BEFORE UPDATE ON fleets
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_market_orders_updated_at BEFORE UPDATE ON market_orders
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: schemas/all.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Celaris API Schemas",
+  "description": "All request/response JSON schemas for the Celaris API.",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["username", "email", "password"],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        }
+      }
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      }
+    },
+    "RefreshRequest": {
+      "type": "object",
+      "required": ["refresh_token"],
+      "properties": {
+        "refresh_token": {
+          "type": "string"
+        }
+      }
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["access_token", "refresh_token", "token_type", "expires_in"],
+      "properties": {
+        "access_token": {
+          "type": "string"
+        },
+        "refresh_token": {
+          "type": "string"
+        },
+        "token_type": {
+          "type": "string",
+          "enum": ["Bearer"]
+        },
+        "expires_in": {
+          "type": "integer",
+          "format": "int32"
+        }
+      }
+    },
+    "TokenResponse": {
+      "type": "object",
+      "required": ["access_token", "token_type", "expires_in"],
+      "properties": {
+        "access_token": {
+          "type": "string"
+        },
+        "token_type": {
+          "type": "string",
+          "enum": ["Bearer"]
+        },
+        "expires_in": {
+          "type": "integer",
+          "format": "int32"
+        }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "required": ["id", "username", "email", "created_at"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "username": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Ship"
+          }
+        },
+        "fleets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Fleet"
+          }
+        }
+      }
+    },
+    "Ship": {
+      "type": "object",
+      "required": ["id", "name", "ship_class", "owner_id", "hull", "shields", "armor", "created_at"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ship_class": {
+          "type": "string",
+          "enum": ["Frigate", "Destroyer", "Cruiser", "Battleship", "Carrier", "MotherShip"]
+        },
+        "owner_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "hull": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shields": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "armor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ShipCreateRequest": {
+      "type": "object",
+      "required": ["name", "ship_class"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "ship_class": {
+          "type": "string",
+          "enum": ["Frigate", "Destroyer", "Cruiser", "Battleship", "Carrier", "MotherShip"]
+        }
+      }
+    },
+    "ShipUpdateRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        }
+      }
+    },
+    "Fleet": {
+      "type": "object",
+      "required": ["id", "name", "owner_id", "ships", "created_at"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string"
+        },
+        "owner_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "ships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Ship"
+          }
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "FleetCreateRequest": {
+      "type": "object",
+      "required": ["name", "ship_ids"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "ship_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "FleetUpdateRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "ship_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      }
+    },
+    "CombatRequest": {
+      "type": "object",
+      "required": ["attacker_fleet_id", "defender_fleet_id"],
+      "properties": {
+        "attacker_fleet_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "defender_fleet_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "CombatResult": {
+      "type": "object",
+      "required": ["combat_id", "winner", "attacker_losses", "defender_losses", "timestamp"],
+      "properties": {
+        "combat_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "winner": {
+          "type": "string",
+          "enum": ["attacker", "defender", "draw"]
+        },
+        "attacker_losses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Ship"
+          }
+        },
+        "defender_losses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Ship"
+          }
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "Order": {
+      "type": "object",
+      "required": ["id", "player_id", "resource", "type", "quantity", "price", "created_at"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "player_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "resource": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["buy", "sell"]
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "price": {
+          "type": "number",
+          "format": "float",
+          "minimum": 0
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "OrderCreateRequest": {
+      "type": "object",
+      "required": ["resource", "type", "quantity", "price"],
+      "properties": {
+        "resource": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["buy", "sell"]
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "price": {
+          "type": "number",
+          "format": "float",
+          "minimum": 0
+        }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

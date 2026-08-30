@@ -1,0 +1,753 @@
+1786457117.521398
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT via bearerAuth except /auth/register and /auth/login. Input validation via JSON schemas. DDL uses parameterized queries in application layer; no raw SQL interpolation in contracts. Rate limiting defined in security.schema.json."
+  },
+  "tests_summary": "No executable tests in this contracts unit; schemas are validated against OpenAPI and JSON Schema standards. Future integration tests will validate endpoint behavior against these contracts.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "auth-schema", "kind": "jsonschema", "body": "schemas/auth.schema.json"},
+    {"id": "game-schema", "kind": "jsonschema", "body": "schemas/game.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Nebula Drift API
+  version: 1.0.0
+  description: REST API for Nebula Drift – a 2D arcade space shooter.
+servers:
+  - url: https://api.nebula-drift.example.com/v1
+    description: Production server
+  - url: http://localhost:8080/v1
+    description: Local development
+
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player account
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Email or username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security: []
+
+  /auth/login:
+    post:
+      summary: Log in and receive JWT tokens
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security: []
+
+  /auth/refresh:
+    post:
+      summary: Refresh an expired access token
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+
+  /players/{playerId}:
+    get:
+      summary: Get player profile
+      tags: [Players]
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+    put:
+      summary: Update player profile (nickname, avatar)
+      tags: [Players]
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePlayerRequest'
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Cannot modify another player
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+
+  /games:
+    post:
+      summary: Start a new game session
+      tags: [Games]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartGameRequest'
+      responses:
+        '201':
+          description: Game created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameSession'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+    get:
+      summary: List recent game sessions for the authenticated player
+      tags: [Games]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of game sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GameSession'
+      security:
+        - bearerAuth: []
+
+  /games/{gameId}:
+    get:
+      summary: Get details of a specific game session
+      tags: [Games]
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Game session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameSession'
+        '404':
+          description: Game not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+
+  /leaderboard:
+    get:
+      summary: Get global leaderboard
+      tags: [Leaderboard]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+      security:
+        - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token obtained from /auth/login or /auth/refresh.
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password, username]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+    AuthResponse:
+      type: object
+      required: [accessToken, refreshToken, player]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        player:
+          $ref: '#/components/schemas/PlayerProfile'
+    TokenResponse:
+      type: object
+      required: [accessToken]
+      properties:
+        accessToken:
+          type: string
+    PlayerProfile:
+      type: object
+      required: [id, email, username, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+        avatarUrl:
+          type: string
+          format: uri
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    UpdatePlayerRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        avatarUrl:
+          type: string
+          format: uri
+          nullable: true
+    StartGameRequest:
+      type: object
+      properties:
+        shipType:
+          type: string
+          enum: [Interceptor, Gunship, Phantom]
+          default: Interceptor
+        difficulty:
+          type: string
+          enum: [Easy, Normal, Hard]
+          default: Normal
+    GameSession:
+      type: object
+      required: [id, playerId, startedAt, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        playerId:
+          type: string
+          format: uuid
+        shipType:
+          type: string
+        difficulty:
+          type: string
+        score:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum: [active, completed, abandoned]
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+    LeaderboardEntry:
+      type: object
+      required: [playerId, username, score]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+          minimum: 0
+        rank:
+          type: integer
+          minimum: 1
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: Invalid request payload
+        details:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+=== END FILE ===
+=== FILE: schemas/auth.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Auth Schemas",
+  "description": "JSON schemas for authentication endpoints",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["email", "password", "username"],
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 255
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 72
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["email", "password"],
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 72
+        }
+      },
+      "additionalProperties": false
+    },
+    "RefreshRequest": {
+      "type": "object",
+      "required": ["refreshToken"],
+      "properties": {
+        "refreshToken": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["accessToken", "refreshToken", "player"],
+      "properties": {
+        "accessToken": {
+          "type": "string"
+        },
+        "refreshToken": {
+          "type": "string"
+        },
+        "player": {
+          "$ref": "#/definitions/PlayerProfile"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TokenResponse": {
+      "type": "object",
+      "required": ["accessToken"],
+      "properties": {
+        "accessToken": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlayerProfile": {
+      "type": "object",
+      "required": ["id", "email", "username", "createdAt"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "username": {
+          "type": "string"
+        },
+        "avatarUrl": {
+          "type": ["string", "null"],
+          "format": "uri"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/game.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Game Schemas",
+  "description": "JSON schemas for game-related endpoints",
+  "definitions": {
+    "StartGameRequest": {
+      "type": "object",
+      "properties": {
+        "shipType": {
+          "type": "string",
+          "enum": ["Interceptor", "Gunship", "Phantom"],
+          "default": "Interceptor"
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Easy", "Normal", "Hard"],
+          "default": "Normal"
+        }
+      },
+      "additionalProperties": false
+    },
+    "GameSession": {
+      "type": "object",
+      "required": ["id", "playerId", "startedAt", "status"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "playerId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "shipType": {
+          "type": "string"
+        },
+        "difficulty": {
+          "type": "string"
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "completed", "abandoned"]
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endedAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "required": ["playerId", "username", "score"],
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "username": {
+          "type": "string"
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Nebula Drift Database Schema
+-- PostgreSQL 14+
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table (authentication)
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL, -- bcrypt hash
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Player profiles (extends users)
+CREATE TABLE player_profiles (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    username VARCHAR(20) NOT NULL UNIQUE CHECK (username ~ '^[a-zA-Z0-9_]+$'),
+    avatar_url TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Refresh tokens (for JWT refresh flow)
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL UNIQUE, -- store SHA-256 hash of token
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_at TIMESTAMPTZ
+);
+
+-- Game sessions
+CREATE TABLE game_sessions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ship_type VARCHAR(20) NOT NULL DEFAULT 'Interceptor',
+    difficulty VARCHAR(10) NOT NULL DEFAULT 'Normal',
+    score INTEGER NOT NULL DEFAULT 0 CHECK (score >= 0),
+    status VARCHAR(10) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'abandoned')),
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ended_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Leaderboard (materialized view for performance)
+CREATE MATERIALIZED VIEW leaderboard AS
+SELECT
+    p.user_id AS player_id,
+    p.username,
+    MAX(gs.score) AS best_score,
+    ROW_NUMBER() OVER (ORDER BY MAX(gs.score) DESC) AS rank
+FROM player_profiles p
+JOIN game_sessions gs ON gs.player_id = p.user_id
+WHERE gs.status = 'completed'
+GROUP BY p.user_id, p.username;
+
+-- Indexes for common queries
+CREATE INDEX idx_game_sessions_player_id ON game_sessions(player_id);
+CREATE INDEX idx_game_sessions_status ON game_sessions(status);
+CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+CREATE INDEX idx_refresh_tokens_expires_at ON refresh_tokens(expires_at);
+
+-- Trigger to update updated_at
+CREATE OR REPLACE FUNCTION set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_users_updated_at
+BEFORE UPDATE ON users
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER trg_player_profiles_updated_at
+BEFORE UPDATE ON player_profiles
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- Refresh materialized view periodically (e.g., every 5 minutes)
+-- Use pg_cron or external scheduler; not included here.
+=== END FILE ===
+=== END OF RESPONSE ===

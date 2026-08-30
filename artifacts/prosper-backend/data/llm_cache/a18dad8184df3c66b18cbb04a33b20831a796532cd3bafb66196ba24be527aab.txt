@@ -1,0 +1,198 @@
+1786378569.7257814
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "No HTTP endpoints exposed; combat manager is an internal service. Input validation is performed on weapon types and player IDs. Rate limiting is implemented per player for weapon firing."
+  },
+  "tests_summary": "Unit tests cover damage model (shield, armor, hull), projectile movement and collision, weapon cooldown, and combat manager firing and hit detection.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: combat_system/__init__.py ===
+from .weapons import Weapon, WeaponType, create_weapon
+from .projectiles import Projectile
+from .damage import ShipDefense
+from .combat_manager import CombatManager
+from .config import WeaponConfig, DEFAULT_WEAPONS
+
+__all__ = [
+    "Weapon",
+    "WeaponType",
+    "create_weapon",
+    "Projectile",
+    "ShipDefense",
+    "CombatManager",
+    "WeaponConfig",
+    "DEFAULT_WEAPONS",
+]
+=== END FILE ===
+=== FILE: combat_system/config.py ===
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class WeaponConfig:
+    name: str
+    damage: float
+    fire_rate: float  # shots per second
+    projectile_speed: float  # units per second
+    range: float  # max range in units
+    projectile_type: str  # 'laser', 'kinetic', 'missile'
+    energy_cost: float = 0.0
+    shield_damage_multiplier: float = 1.0
+    hull_damage_multiplier: float = 1.0
+    armor_damage_multiplier: float = 1.0
+
+DEFAULT_WEAPONS = {
+    "laser": WeaponConfig(
+        name="Laser",
+        damage=10.0,
+        fire_rate=5.0,
+        projectile_speed=500.0,
+        range=1000.0,
+        projectile_type="laser",
+        energy_cost=5.0,
+        shield_damage_multiplier=1.2,
+        hull_damage_multiplier=0.8,
+        armor_damage_multiplier=1.0,
+    ),
+    "kinetic": WeaponConfig(
+        name="Kinetic Cannon",
+        damage=15.0,
+        fire_rate=2.0,
+        projectile_speed=300.0,
+        range=800.0,
+        projectile_type="kinetic",
+        energy_cost=2.0,
+        shield_damage_multiplier=0.8,
+        hull_damage_multiplier=1.2,
+        armor_damage_multiplier=1.0,
+    ),
+    "missile": WeaponConfig(
+        name="Missile Launcher",
+        damage=30.0,
+        fire_rate=0.5,
+        projectile_speed=150.0,
+        range=1500.0,
+        projectile_type="missile",
+        energy_cost=10.0,
+        shield_damage_multiplier=1.0,
+        hull_damage_multiplier=1.0,
+        armor_damage_multiplier=1.0,
+    ),
+}
+=== END FILE ===
+=== FILE: combat_system/weapons.py ===
+from dataclasses import dataclass
+from enum import Enum
+from .config import WeaponConfig, DEFAULT_WEAPONS
+
+class WeaponType(Enum):
+    LASER = "laser"
+    KINETIC = "kinetic"
+    MISSILE = "missile"
+
+@dataclass
+class Weapon:
+    weapon_type: WeaponType
+    config: WeaponConfig
+    last_fire_time: float = 0.0
+
+    def __init__(self, weapon_type: WeaponType, config: WeaponConfig):
+        self.weapon_type = weapon_type
+        self.config = config
+        self.last_fire_time = 0.0
+
+    def can_fire(self, current_time: float) -> bool:
+        return (current_time - self.last_fire_time) >= (1.0 / self.config.fire_rate)
+
+    def fire(self, current_time: float) -> bool:
+        if self.can_fire(current_time):
+            self.last_fire_time = current_time
+            return True
+        return False
+
+def create_weapon(weapon_type: WeaponType) -> Weapon:
+    config = DEFAULT_WEAPONS.get(weapon_type.value)
+    if config is None:
+        raise ValueError(f"Unknown weapon type: {weapon_type}")
+    return Weapon(weapon_type, config)
+=== END FILE ===
+=== FILE: combat_system/projectiles.py ===
+import math
+from dataclasses import dataclass
+from typing import Tuple, Optional
+from .weapons import WeaponType
+
+@dataclass
+class Projectile:
+    id: int
+    owner_id: int
+    weapon_type: WeaponType
+    position: Tuple[float, float, float]  # (x, y, z)
+    velocity: Tuple[float, float, float]  # (vx, vy, vz)
+    damage: float
+    range: float
+    traveled_distance: float = 0.0
+    active: bool = True
+
+    def update(self, dt: float):
+        if not self.active:
+            return
+        # Move projectile
+        self.position = (
+            self.position[0] + self.velocity[0] * dt,
+            self.position[1] + self.velocity[1] * dt,
+            self.position[2] + self.velocity[2] * dt,
+        )
+        # Update traveled distance
+        speed = math.sqrt(sum(v*v for v in self.velocity))
+        self.traveled_distance += speed * dt
+        if self.traveled_distance >= self.range:
+            self.active = False
+
+    def distance_to(self, point: Tuple[float, float, float]) -> float:
+        return math.sqrt(sum((a-b)**2 for a,b in zip(self.position, point)))
+
+    def check_collision(self, target_position: Tuple[float, float, float], target_radius: float) -> bool:
+        return self.distance_to(target_position) <= target_radius
+=== END FILE ===
+=== FILE: combat_system/damage.py ===
+from dataclasses import dataclass
+
+@dataclass
+class ShipDefense:
+    shield: float
+    shield_max: float
+    shield_regen_rate: float  # per second
+    armor: float  # damage reduction percentage (0-1)
+    hull: float
+    hull_max: float
+
+    def apply_damage(self, raw_damage: float, shield_multiplier: float = 1.0, armor_multiplier: float = 1.0, hull_multiplier: float = 1.0) -> float:
+        """
+        Apply damage to shields first, then armor, then hull.
+        Returns the actual damage dealt (for feedback).
+        """
+        remaining_damage = raw_damage
+        actual_damage = 0.0
+
+        # Shields
+        if self.shield > 0:
+            shield_damage = remaining_damage * shield_multiplier
+            if shield_damage >= self.shield:
+                actual_damage += self.shield
+                remaining_damage -= self.shield / shield_multiplier
+                self.shield = 0
+            else:
+                self.shield -= shield_damage
+                actual_damage += shield_damage
+                remaining_damage = 0
+
+        # Armor (reduces damage)
+        if remaining_damage > 0:
+            armor_reduction = self.armor * armor_multiplier
+            reduced_damage = remaining_damage * (

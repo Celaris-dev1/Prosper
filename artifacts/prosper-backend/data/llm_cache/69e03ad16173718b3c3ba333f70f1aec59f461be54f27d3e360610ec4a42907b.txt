@@ -1,0 +1,87 @@
+1787584119.8038318
+{"unit": "player_controller", "patch": true}
+
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Player state constants
+enum PlayerState {
+	IDLE,
+	WALK,
+	RUN,
+	JUMP,
+	FALL,
+	ATTACK,
+	HURT,
+	DEATH
+}
+
+# Movement constants
+const SPEED = 300.0
+const RUN_SPEED = 500.0
+const JUMP_VELOCITY = -400.0
+const GRAVITY = 1200.0
+
+# Input actions
+const INPUT_MOVE_LEFT = "move_left"
+const INPUT_MOVE_RIGHT = "move_right"
+const INPUT_JUMP = "jump"
+const INPUT_ATTACK = "attack"
+const INPUT_RUN = "run"
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+
+signal state_changed(old_state, new_state)
+
+@export var initial_state: PlayerState
+var current_state: PlayerState
+var previous_state: PlayerState
+var states: Dictionary = {}
+
+func _ready():
+	current_state = initial_state
+	previous_state = null
+	for state in states:
+		states[state].state_machine = self
+		if states[state].state_name == initial_state:
+			states[state].enter()
+
+func change_state(new_state: PlayerState):
+	previous_state = current_state
+	states[current_state].exit()
+	current_state = new_state
+	states[current_state].enter()
+	emit_signal("state_changed", previous_state, current_state)
+
+func update(delta: float):
+	states[current_state].update(delta)
+
+func physics_update(delta: float):
+	states[current_state].physics_update(delta)
+
+func unhandled_input(event: InputEvent):
+	states[current_state].unhandled_input(event)
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd ===
+extends Node
+
+signal jump_pressed
+signal attack_pressed
+signal run_pressed
+signal run_released
+
+func _unhandled_input(event: InputEvent):
+	if event.is_action_pressed(Constants.INPUT_JUMP):
+		jump_pressed.emit()
+	if event.is_action_pressed(Constants.INPUT_ATTACK):
+		attack_pressed.emit()
+	if event.is_action_pressed(Constants.INPUT_RUN):
+		run_pressed.emit()
+	if event.is_action_released(Constants.INPUT_RUN):
+		run_released.emit()
+=== END FILE ===
+
+=== END OF RESPONSE ===

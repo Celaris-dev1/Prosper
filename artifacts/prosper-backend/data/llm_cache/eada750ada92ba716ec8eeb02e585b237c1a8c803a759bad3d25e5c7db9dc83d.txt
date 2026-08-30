@@ -1,0 +1,39 @@
+1787389899.7542222
+[
+  {
+    "id": "player_movement",
+    "name": "Player Movement System",
+    "description": "Handles 4-directional movement (WASD/arrow keys), collision detection with static castle walls, and movement speed clamping. Validates input to prevent diagonal speed exploits. Edge cases: wall-sliding, input buffering (100ms). Implements the player scene (player) with physics layers for collision masking.",
+    "depends_on": [],
+    "output_files": ["scenes/player/player.tscn", "scripts/player/player.gd", "scripts/player/movement.gd", "scripts/player/constants.gd", "tests/player_movement.test.gd"],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "castle_gate",
+    "name": "Castle Gate System",
+    "description": "Tracks gate health, visual damage states (cracks, breaches), and emits signals for game-over conditions. Validates damage input (clamped to 0-100). Edge cases: rapid damage bursts, negative values. Implements the castle_gate scene (gate) with animated sprites for damage states.",
+    "depends_on": [],
+    "output_files": ["scenes/castle/gate.tscn", "scripts/castle/gate.gd", "scripts/castle/health_manager.gd", "scripts/castle/constants.gd", "tests/gate_health.test.gd"],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "enemy_spawner",
+    "name": "Enemy Spawner System",
+    "description": "Spawns siege enemies (archers, rams) at designated spawn points, handles wave logic, and despawns out-of-bounds units. Validates spawn positions (no overlaps). Edge cases: max enemy cap (50), cooldown timing. Implements the enemy_spawner scene (spawner) with pathfinding to the gate.",
+    "depends_on": ["castle_gate"],
+    "output_files": ["scenes/enemies/spawner.tscn", "scripts/enemies/spawner.gd", "scripts/enemies/wave_manager.gd", "scripts/enemies/constants.gd", "tests/enemy_spawner.test.gd"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Handles player attacks (melee/ranged), enemy AI targeting, and damage application to both player and gate. Validates hitboxes (no off-screen hits). Edge cases: simultaneous kills, friendly fire prevention. Implements the combat scene (combat) with hitbox visualization in debug mode.",
+    "depends_on": ["player_movement", "castle_gate", "enemy_spawner"],
+    "output_files": ["scenes/combat/combat.tscn", "scripts/combat/attack.gd", "scripts/combat/hit_detection.gd", "scripts/combat/constants.gd", "tests/combat.test.gd"],
+    "platform_layer": "shared",
+    "priority": 4
+  }
+]

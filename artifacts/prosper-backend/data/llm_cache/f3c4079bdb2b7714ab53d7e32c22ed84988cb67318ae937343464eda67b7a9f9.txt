@@ -1,0 +1,413 @@
+1786444899.239906
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; service is a library. Input validation performed on all public functions."
+  },
+  "tests_summary": "Unit tests for design service: verify theme generation, default fallbacks, asset prompt generation, and input validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent package for Celaris."""
+from .design_theme import (
+    ColorPalette,
+    Typography,
+    HUDLayout,
+    AssetPrompt,
+    DesignTheme,
+)
+from .design_service import get_design_theme, generate_asset_prompt
+
+__all__ = [
+    "ColorPalette",
+    "Typography",
+    "HUDLayout",
+    "AssetPrompt",
+    "DesignTheme",
+    "get_design_theme",
+    "generate_asset_prompt",
+]
+=== END FILE ===
+=== FILE: design_subagent/design_theme.py ===
+"""Data models for design themes in Celaris."""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ColorPalette:
+    """Color palette for a design theme."""
+    primary: str
+    secondary: str
+    accent: str
+    background: str
+    foreground: str
+    shield: str
+    armor: str
+    hull: str
+    success: str = "#00ff00"
+    warning: str = "#ffff00"
+    danger: str = "#ff0000"
+
+
+@dataclass(frozen=True)
+class Typography:
+    """Typography settings for a design theme."""
+    font_family: str
+    heading_size: int
+    subheading_size: int
+    body_size: int
+    small_size: int
+    weight_normal: int = 400
+    weight_bold: int = 700
+
+
+@dataclass(frozen=True)
+class HUDLayout:
+    """HUD element positions (normalized 0-1 coordinates)."""
+    health_bar_position: tuple
+    shield_bar_position: tuple
+    armor_bar_position: tuple
+    hull_bar_position: tuple
+    ammo_counter_position: tuple
+    minimap_position: tuple
+    message_log_position: tuple
+    target_info_position: tuple
+    bar_width: float = 0.2
+    bar_height: float = 0.02
+
+
+@dataclass(frozen=True)
+class AssetPrompt:
+    """Prompts for generating visual assets."""
+    ship_prompt: str
+    ui_prompt: str
+    icon_prompt: str
+
+
+@dataclass(frozen=True)
+class DesignTheme:
+    """Complete design theme for a ship class in a genre."""
+    genre: str
+    ship_class: str
+    color_palette: ColorPalette
+    typography: Typography
+    hud_layout: HUDLayout
+    asset_prompt: AssetPrompt
+=== END FILE ===
+=== FILE: design_subagent/design_service.py ===
+"""Service for generating design themes and asset prompts."""
+from typing import Dict
+
+from .design_theme import (
+    ColorPalette,
+    Typography,
+    HUDLayout,
+    AssetPrompt,
+    DesignTheme,
+)
+
+# Default palettes per genre
+GENRE_PALETTES: Dict[str, ColorPalette] = {
+    "sci-fi": ColorPalette(
+        primary="#00d4ff",
+        secondary="#1a1a2e",
+        accent="#ff6b35",
+        background="#0a0a0f",
+        foreground="#e0e0e0",
+        shield="#00aaff",
+        armor="#ffaa00",
+        hull="#888888",
+    ),
+    "fantasy": ColorPalette(
+        primary="#c9a227",
+        secondary="#3e2723",
+        accent="#7b1fa2",
+        background="#1b1b1b",
+        foreground="#f5f5f5",
+        shield="#00e5ff",
+        armor="#ffd700",
+        hull="#8d6e63",
+    ),
+    "cyberpunk": ColorPalette(
+        primary="#ff00ff",
+        secondary="#00ffff",
+        accent="#ffff00",
+        background="#0d0d0d",
+        foreground="#ffffff",
+        shield="#00ffff",
+        armor="#ff00ff",
+        hull="#808080",
+    ),
+    "steampunk": ColorPalette(
+        primary="#b87333",
+        secondary="#4a2c2a",
+        accent="#d4af37",
+        background="#2b1b0e",
+        foreground="#f0e6d2",
+        shield="#00bcd4",
+        armor="#ff8c00",
+        hull="#a0522d",
+    ),
+    "default": ColorPalette(
+        primary="#4fc3f7",
+        secondary="#37474f",
+        accent="#ffb74d",
+        background="#121212",
+        foreground="#ffffff",
+        shield="#4fc3f7",
+        armor="#ffb74d",
+        hull="#9e9e9e",
+    ),
+}
+
+# Typography per genre
+GENRE_TYPOGRAPHY: Dict[str, Typography] = {
+    "sci-fi": Typography(
+        font_family="Orbitron, sans-serif",
+        heading_size=32,
+        subheading_size=24,
+        body_size=16,
+        small_size=12,
+    ),
+    "fantasy": Typography(
+        font_family="Cinzel, serif",
+        heading_size=36,
+        subheading_size=28,
+        body_size=18,
+        small_size=14,
+    ),
+    "cyberpunk": Typography(
+        font_family="Rajdhani, sans-serif",
+        heading_size=30,
+        subheading_size=22,
+        body_size=16,
+        small_size=12,
+    ),
+    "steampunk": Typography(
+        font_family="IM Fell English, serif",
+        heading_size=34,
+        subheading_size=26,
+        body_size=18,
+        small_size=14,
+    ),
+    "default": Typography(
+        font_family="Roboto, sans-serif",
+        heading_size=28,
+        subheading_size=20,
+        body_size=16,
+        small_size=12,
+    ),
+}
+
+# HUD layout per ship class (normalized positions)
+SHIP_CLASS_HUD: Dict[str, HUDLayout] = {
+    "Frigate": HUDLayout(
+        health_bar_position=(0.05, 0.05),
+        shield_bar_position=(0.05, 0.08),
+        armor_bar_position=(0.05, 0.11),
+        hull_bar_position=(0.05, 0.14),
+        ammo_counter_position=(0.9, 0.05),
+        minimap_position=(0.85, 0.85),
+        message_log_position=(0.1, 0.8),
+        target_info_position=(0.7, 0.1),
+    ),
+    "Destroyer": HUDLayout(
+        health_bar_position=(0.05, 0.05),
+        shield_bar_position=(0.05, 0.08),
+        armor_bar_position=(0.05, 0.11),
+        hull_bar_position=(0.05, 0.14),
+        ammo_counter_position=(0.9, 0.05),
+        minimap_position=(0.85, 0.85),
+        message_log_position=(0.1, 0.8),
+        target_info_position=(0.7, 0.1),
+    ),
+    "Cruiser": HUDLayout(
+        health_bar_position=(0.05, 0.05),
+        shield_bar_position=(0.05, 0.08),
+        armor_bar_position=(0.05, 0.11),
+        hull_bar_position=(0.05, 0.14),
+        ammo_counter_position=(0.9, 0.05),
+        minimap_position=(0.85, 0.85),
+        message_log_position=(0.1, 0.8),
+        target_info_position=(0.7, 0.1),
+    ),
+    "Battleship": HUDLayout(
+        health_bar_position=(0.05, 0.05),
+        shield_bar_position=(0.05, 0.08),
+        armor_bar_position=(0.05, 0.11),
+        hull_bar_position=(0.05, 0.14),
+        ammo_counter_position=(0.9, 0.05),
+        minimap_position=(0.85, 0.85),
+        message_log_position=(0.1, 0.8),
+        target_info_position=(0.7, 0.1),
+    ),
+    "Carrier": HUDLayout(
+        health_bar_position=(0.05, 0.05),
+        shield_bar_position=(0.05, 0.08),
+        armor_bar_position=(0.05, 0.11),
+        hull_bar_position=(0.05, 0.14),
+        ammo_counter_position=(0.9, 0.05),
+        minimap_position=(0.85, 0.85),
+        message_log_position=(0.1, 0.8),
+        target_info_position=(0.7, 0.1),
+    ),
+    "Mother Ship": HUDLayout(
+        health_bar_position=(0.05, 0.05),
+        shield_bar_position=(0.05, 0.08),
+        armor_bar_position=(0.05, 0.11),
+        hull_bar_position=(0.05, 0.14),
+        ammo_counter_position=(0.9, 0.05),
+        minimap_position=(0.85, 0.85),
+        message_log_position=(0.1, 0.8),
+        target_info_position=(0.7, 0.1),
+    ),
+}
+
+# Ship class descriptions for asset prompts
+SHIP_CLASS_DESCRIPTIONS: Dict[str, str] = {
+    "Frigate": "small, agile, lightly armored",
+    "Destroyer": "medium, balanced, good firepower",
+    "Cruiser": "medium-large, heavy weapons, moderate armor",
+    "Battleship": "large, heavily armored, massive firepower",
+    "Carrier": "large, carries fighter squadrons, support role",
+    "Mother Ship": "colossal, command vessel, ultimate power",
+}
+
+
+def get_design_theme(genre: str, ship_class: str) -> DesignTheme:
+    """Generate a design theme for a given genre and ship class.
+
+    Args:
+        genre: The genre (e.g., "sci-fi", "fantasy").
+        ship_class: The ship class (e.g., "Frigate", "Battleship").
+
+    Returns:
+        A DesignTheme instance.
+
+    Raises:
+        ValueError: If genre or ship_class is empty or not a string.
+    """
+    if not genre or not isinstance(genre, str):
+        raise ValueError("genre must be a non-empty string")
+    if not ship_class or not isinstance(ship_class, str):
+        raise ValueError("ship_class must be a non-empty string")
+
+    genre_key = genre.lower()
+    ship_class_key = ship_class.lower()
+
+    palette = GENRE_PALETTES.get(genre_key, GENRE_PALETTES["default"])
+    typography = GENRE_TYPOGRAPHY.get(genre_key, GENRE_TYPOGRAPHY["default"])
+    hud = SHIP_CLASS_HUD.get(ship_class_key, SHIP_CLASS_HUD["Frigate"])
+    asset_prompt = generate_asset_prompt(ship_class, genre)
+
+    return DesignTheme(
+        genre=genre,
+        ship_class=ship_class,
+        color_palette=palette,
+        typography=typography,
+        hud_layout=hud,
+        asset_prompt=asset_prompt,
+    )
+
+
+def generate_asset_prompt(ship_class: str, genre: str) -> AssetPrompt:
+    """Generate asset prompts for ship, UI, and icons.
+
+    Args:
+        ship_class: The ship class.
+        genre: The genre.
+
+    Returns:
+        An AssetPrompt instance.
+
+    Raises:
+        ValueError: If ship_class or genre is empty or not a string.
+    """
+    if not ship_class or not isinstance(ship_class, str):
+        raise ValueError("ship_class must be a non-empty string")
+    if not genre or not isinstance(genre, str):
+        raise ValueError("genre must be a non-empty string")
+
+    ship_desc = SHIP_CLASS_DESCRIPTIONS.get(ship_class.lower(), "generic")
+    genre_desc = genre.lower()
+
+    ship_prompt = (
+        f"Spaceship concept art, {ship_desc} {ship_class} class, "
+        f"{genre_desc} style, detailed, high quality, 4k"
+    )
+    ui_prompt = (
+        f"Sci-fi HUD interface design, {genre_desc} theme, "
+        f"with health, shield, armor, hull bars, ammo counter, minimap, "
+        f"clean and readable, high contrast"
+    )
+    icon_prompt = (
+        f"Game icon set for {ship_class} class, {genre_desc} style, "
+        f"weapons, shields, armor, hull, energy, simple, bold"
+    )
+    return AssetPrompt(ship_prompt=ship_prompt, ui_prompt=ui_prompt, icon_prompt=icon_prompt)
+=== END FILE ===
+=== FILE: design_subagent/tests/test_design_service.py ===
+"""Unit tests for the design service."""
+import unittest
+
+from ..design_service import get_design_theme, generate_asset_prompt, SHIP_CLASS_HUD
+from ..design_theme import DesignTheme, ColorPalette, Typography, HUDLayout, AssetPrompt
+
+
+class TestDesignService(unittest.TestCase):
+    def test_get_design_theme_valid(self):
+        theme = get_design_theme("sci-fi", "Frigate")
+        self.assertIsInstance(theme, DesignTheme)
+        self.assertEqual(theme.genre, "sci-fi")
+        self.assertEqual(theme.ship_class, "Frigate")
+        self.assertIsInstance(theme.color_palette, ColorPalette)
+        self.assertIsInstance(theme.typography, Typography)
+        self.assertIsInstance(theme.hud_layout, HUDLayout)
+        self.assertIsInstance(theme.asset_prompt, AssetPrompt)
+
+    def test_get_design_theme_default_genre(self):
+        theme = get_design_theme("unknown", "Frigate")
+        self.assertEqual(theme.genre, "unknown")
+        self.assertEqual(theme.color_palette, ColorPalette(
+            primary="#4fc3f7",
+            secondary="#37474f",
+            accent="#ffb74d",
+            background="#121212",
+            foreground="#ffffff",
+            shield="#4fc3f7",
+            armor="#ffb74d",
+            hull="#9e9e9e",
+        ))
+
+    def test_get_design_theme_default_ship_class(self):
+        theme = get_design_theme("sci-fi", "Unknown")
+        self.assertEqual(theme.ship_class, "Unknown")
+        self.assertEqual(theme.hud_layout, SHIP_CLASS_HUD["Frigate"])
+
+    def test_generate_asset_prompt(self):
+        prompts = generate_asset_prompt("Battleship", "cyberpunk")
+        self.assertIn("Battleship", prompts.ship_prompt)
+        self.assertIn("cyberpunk", prompts.ship_prompt)
+        self.assertIn("HUD", prompts.ui_prompt)
+        self.assertIn("icon", prompts.icon_prompt)
+
+    def test_invalid_inputs(self):
+        with self.assertRaises(ValueError):
+            get_design_theme("", "Frigate")
+        with self.assertRaises(ValueError):
+            get_design_theme("sci-fi", "")
+        with self.assertRaises(ValueError):
+            generate_asset_prompt("", "sci-fi")
+        with self.assertRaises(ValueError):
+            generate_asset_prompt("Frigate", "")
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

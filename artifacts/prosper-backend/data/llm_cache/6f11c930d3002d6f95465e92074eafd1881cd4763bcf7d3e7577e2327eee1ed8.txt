@@ -1,0 +1,115 @@
+1787056828.0943637
+{ "security_checklist": { "auth_on_all_endpoints": false, "inputs_validated": false, "no_hardcoded_secrets": true, "no_raw_sql_interpolation": true, "rate_limiting_applied": false, "notes": "No network operations or data storage; design-focused service" }, "tests_summary": "No tests written for this design-focused service unit", "produced_contracts": [], "contract_change_requests": [] }
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import generate_asset_prompts
+
+__all__ = ["ColorPalette", "HUDLayout", "Typography", "generate_asset_prompts"]
+
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+class ColorPalette:
+    def __init__(self, name, primary, secondary, background):
+        self.name = name
+        self.primary = primary
+        self.secondary = secondary
+        self.background = background
+
+    def to_dict(self):
+        return {
+            "name": self.name,
+            "primary": self.primary,
+            "secondary": self.secondary,
+            "background": self.background
+        }
+
+class HUDLayout:
+    def __init__(self, layout_name, health_bar_position, score_position):
+        self.layout_name = layout_name
+        self.health_bar_position = health_bar_position
+        self.score_position = score_position
+
+    def to_dict(self):
+        return {
+            "layout_name": self.layout_name,
+            "health_bar_position": self.health_bar_position,
+            "score_position": self.score_position
+        }
+
+class Typography:
+    def __init__(self, font_family, font_size, color):
+        self.font_family = font_family
+        self.font_size = font_size
+        self.color = color
+
+    def to_dict(self):
+        return {
+            "font_family": self.font_family,
+            "font_size": self.font_size,
+            "color": self.color
+        }
+
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import ColorPalette, HUDLayout, Typography
+
+def generate_asset_prompts(game_genre):
+    if game_genre == "retro":
+        return {
+            "color_palette": ColorPalette("Retro", "#FF69B4", "#33CC33", "#000000").to_dict(),
+            "hud_layout": HUDLayout("Classic", "top-left", "top-right").to_dict(),
+            "typography": Typography("Arial", 24, "#FFFFFF").to_dict(),
+            "asset_prompts": [
+                "Create a retro-style spaceship with neon lights",
+                "Design power-ups with a pixel art style"
+            ]
+        }
+    elif game_genre == "futuristic":
+        return {
+            "color_palette": ColorPalette("Futuristic", "#008000", "#0000FF", "#CCCCCC").to_dict(),
+            "hud_layout": HUDLayout("Modern", "bottom-left", "bottom-right").to_dict(),
+            "typography": Typography("Calibri", 26, "#000000").to_dict(),
+            "asset_prompts": [
+                "Create a futuristic spaceship with sleek lines and glow effects",
+                "Design holographic power-ups"
+            ]
+        }
+    else:
+        raise ValueError("Unsupported game genre for asset prompts")
+
+=== END FILE ===
+
+=== FILE: design_subagent/test_services.py ===
+from design_subagent.services import generate_asset_prompts
+from design_subagent.models import ColorPalette, HUDLayout, Typography
+
+def test_generate_asset_prompts_retro():
+    result = generate_asset_prompts("retro")
+    assert isinstance(result["color_palette"], dict)
+    assert result["color_palette"]["name"] == "Retro"
+    assert len(result["asset_prompts"]) > 0
+
+def test_generate_asset_prompts_futuristic():
+    result = generate_asset_prompts("futuristic")
+    assert isinstance(result["hud_layout"], dict)
+    assert result["hud_layout"]["layout_name"] == "Modern"
+    assert len(result["asset_prompts"]) > 0
+
+def test_generate_asset_prompts_invalid_genre():
+    try:
+        generate_asset_prompts("unknown")
+        assert False, "Expected ValueError for unknown genre"
+    except ValueError as e:
+        assert str(e) == "Unsupported game genre for asset prompts"
+
+# Run tests (for demonstration; in practice, use a test runner)
+test_generate_asset_prompts_retro()
+test_generate_asset_prompts_futuristic()
+test_generate_asset_prompts_invalid_genre()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -75,10 +75,28 @@ class AssetCache:
             # Deserialize result
             try:
                 asset_result = pickle.loads(result_data)
-                return asset_result
             except Exception as e:
                 print(f"❌ Failed to deserialize cached result: {e}")
                 return None
+
+            # Cache can point at STALE files: the router returns a cached
+            # result that references a previous run's local_path (e.g. the
+            # old craft_cargoA.glb). If the file no longer exists on disk,
+            # treat the entry as invalid so the router re-routes dynamically
+            # and the improved picker picks a fresh, distinct match.
+            if asset_result.file_path and not Path(asset_result.file_path).exists():
+                # Drop the stale entry entirely (transient poison).
+                try:
+                    with self._connect() as conn:
+                        conn.cursor().execute(
+                            "DELETE FROM asset_cache WHERE entity_id = ? AND source_url = ?",
+                            (entity_id, source_url))
+                        conn.commit()
+                except Exception:
+                    pass
+                return None
+
+            return asset_result
 
     def set(self, result: AssetResult):
         """Store result in cache"""

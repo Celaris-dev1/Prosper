@@ -1,0 +1,275 @@
+1786372892.785473
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints, auth, or rate limiting applicable for a game controller module. Input validation is present for movement and state transitions."
+  },
+  "tests_summary": "No tests written for this unit as it is a game logic module without a test harness specified.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: player_controller.py ===
+```python
+"""
+Player Controller for a Roguelike Dungeon Game
+==============================================
+This module provides a `PlayerController` class that handles player movement,
+input handling, animation state machine, and camera follow logic.
+
+The controller is designed to work with a sprite-like object that has
+`x`, `y`, and `velocity` attributes. It supports grid-based or continuous
+movement depending on the `movement_mode` parameter.
+
+All inputs are validated and errors are logged to prevent crashes.
+"""
+
+import logging
+from enum import Enum
+from typing import Optional, Dict, Any
+
+# Configure module logger
+logger = logging.getLogger(__name__)
+logger.addHandler(logging.NullHandler())
+
+
+class MovementMode(Enum):
+    """Movement modes for the player."""
+    GRID = "grid"          # Grid-based (tile-by-tile)
+    FREE = "free"          # Free movement (continuous)
+
+
+class PlayerState(Enum):
+    """Animation states for the player."""
+    IDLE = "idle"
+    MOVE = "move"
+    ATTACK = "attack"
+    HURT = "hurt"
+    DEAD = "dead"
+
+
+class PlayerController:
+    """
+    Controls a player sprite's movement, animation, and camera follow.
+
+    Attributes:
+        sprite: The sprite object with x, y, velocity attributes.
+        speed: Movement speed in pixels per second (or tiles per second for grid).
+        movement_mode: MovementMode.GRID or MovementMode.FREE.
+        state: Current PlayerState.
+        facing: Direction the player is facing (0=up, 1=right, 2=down, 3=left).
+        keys: Dictionary of key states (e.g., {'up': bool, 'down': bool, ...}).
+    """
+
+    def __init__(self, sprite: Any, speed: float = 5.0,
+                 movement_mode: MovementMode = MovementMode.FREE):
+        """
+        Initialize the player controller.
+
+        Args:
+            sprite: Object with x, y, velocity attributes.
+            speed: Movement speed (units per second).
+            movement_mode: MovementMode enum.
+        """
+        if not hasattr(sprite, 'x') or not hasattr(sprite, 'y'):
+            raise ValueError("Sprite must have x and y attributes")
+        if not hasattr(sprite, 'velocity'):
+            sprite.velocity = [0.0, 0.0]  # add velocity if missing
+
+        self.sprite = sprite
+        self.speed = speed
+        self.movement_mode = movement_mode
+        self.state = PlayerState.IDLE
+        self.facing = 1  # right
+        self.keys = {
+            'up': False,
+            'down': False,
+            'left': False,
+            'right': False,
+            'attack': False
+        }
+        self._grid_timer = 0.0
+        self._grid_move_cooldown = 0.2  # seconds between grid moves
+
+        logger.debug("PlayerController initialized")
+
+    def set_key(self, key: str, value: bool) -> None:
+        """
+        Set the state of a key.
+
+        Args:
+            key: Key name ('up', 'down', 'left', 'right', 'attack').
+            value: Boolean pressed state.
+        """
+        if key not in self.keys:
+            logger.warning("Unknown key: %s", key)
+            return
+        self.keys[key] = bool(value)
+
+    def update(self, dt: float) -> None:
+        """
+        Update the player's position and animation state.
+
+        Args:
+            dt: Delta time in seconds.
+        """
+        if self.state == PlayerState.DEAD:
+            return
+
+        # Handle movement based on mode
+        if self.movement_mode == MovementMode.FREE:
+            self._update_free_movement(dt)
+        else:
+            self._update_grid_movement(dt)
+
+        # Update animation state based on movement
+        self._update_animation_state()
+
+        # Update facing direction based on input
+        self._update_facing()
+
+    def _update_free_movement(self, dt: float) -> None:
+        """Continuous movement."""
+        dx = 0.0
+        dy = 0.0
+        if self.keys['left']:
+            dx -= 1.0
+        if self.keys['right']:
+            dx += 1.0
+        if self.keys['up']:
+            dy -= 1.0
+        if self.keys['down']:
+            dy += 1.0
+
+        # Normalize diagonal movement
+        if dx != 0 and dy != 0:
+            dx *= 0.7071
+            dy *= 0.7071
+
+        # Apply velocity
+        self.sprite.velocity[0] = dx * self.speed
+        self.sprite.velocity[1] = dy * self.speed
+
+        # Update position
+        self.sprite.x += self.sprite.velocity[0] * dt
+        self.sprite.y += self.sprite.velocity[1] * dt
+
+    def _update_grid_movement(self, dt: float) -> None:
+        """Grid-based movement (tile-by-tile)."""
+        self._grid_timer -= dt
+        if self._grid_timer > 0:
+            return
+
+        dx = 0
+        dy = 0
+        if self.keys['left']:
+            dx = -1
+        elif self.keys['right']:
+            dx = 1
+        elif self.keys['up']:
+            dy = -1
+        elif self.keys['down']:
+            dy = 1
+
+        if dx != 0 or dy != 0:
+            # Move one tile (assuming tile size is 1 unit)
+            self.sprite.x += dx
+            self.sprite.y += dy
+            self._grid_timer = self._grid_move_cooldown
+
+    def _update_animation_state(self) -> None:
+        """Set animation state based on movement and keys."""
+        moving = any([self.keys['left'], self.keys['right'],
+                      self.keys['up'], self.keys['down']])
+        if self.keys['attack']:
+            self.state = PlayerState.ATTACK
+        elif moving:
+            self.state = PlayerState.MOVE
+        else:
+            self.state = PlayerState.IDLE
+
+    def _update_facing(self) -> None:
+        """Update facing direction based on movement input."""
+        if self.keys['left']:
+            self.facing = 3
+        elif self.keys['right']:
+            self.facing = 1
+        elif self.keys['up']:
+            self.facing = 0
+        elif self.keys['down']:
+            self.facing = 2
+
+    def follow_camera(self, camera: Any, lerp: float = 0.1) -> None:
+        """
+        Make the camera follow the player with optional smoothing.
+
+        Args:
+            camera: Camera object with x, y attributes.
+            lerp: Interpolation factor (0.0-1.0). Set to 1.0 for instant follow.
+        """
+        if not hasattr(camera, 'x') or not hasattr(camera, 'y'):
+            logger.error("Camera must have x and y attributes")
+            return
+
+        # Simple lerp for smooth follow
+        camera.x += (self.sprite.x - camera.x) * lerp
+        camera.y += (self.sprite.y - camera.y) * lerp
+
+    def set_state(self, state: PlayerState) -> None:
+        """
+        Force an animation state (e.g., for hurt, death).
+
+        Args:
+            state: PlayerState enum value.
+        """
+        if not isinstance(state, PlayerState):
+            logger.warning("Invalid state: %s", state)
+            return
+        self.state = state
+        logger.debug("State changed to %s", state.name)
+
+    def get_state(self) -> PlayerState:
+        """Return the current animation state."""
+        return self.state
+
+    def reset(self) -> None:
+        """Reset the controller to initial state."""
+        self.state = PlayerState.IDLE
+        self.facing = 1
+        self.keys = {k: False for k in self.keys}
+        self._grid_timer = 0.0
+        logger.debug("Controller reset")
+
+
+# =============================================================================
+# Usage Example (commented out)
+# =============================================================================
+# if __name__ == "__main__":
+#     import time
+#
+#     # Create a simple sprite object
+#     class SimpleSprite:
+#         def __init__(self):
+#             self.x = 0.0
+#             self.y = 0.0
+#             self.velocity = [0.0, 0.0]
+#
+#     sprite = SimpleSprite()
+#     controller = PlayerController(sprite, speed=100.0, movement_mode=MovementMode.FREE)
+#     camera = SimpleSprite()
+#
+#     # Simulate input
+#     controller.set_key('right', True)
+#     controller.set_key('down', True)
+#
+#     # Game loop
+#     dt = 0.016  # 60 FPS
+#     for _ in range(10):
+#         controller.update(dt)
+#         controller.follow_camera(camera, lerp=0.5)
+#         print(f"Player: ({sprite.x:.1f}, {sprite.y:.1f}), State: {controller.state.name}, Facing: {controller.facing}")
+#         time.sleep(dt)
+```

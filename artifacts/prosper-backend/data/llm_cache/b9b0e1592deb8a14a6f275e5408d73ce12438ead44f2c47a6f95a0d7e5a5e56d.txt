@@ -1,0 +1,232 @@
+1786615446.416719
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Pure service unit; no endpoints, no secrets, no SQL. Input validation prevents invalid state and potential DoS via malformed coordinates."
+  },
+  "tests_summary": "Tests cover wall collision (out-of-bounds vs boundary), self-collision (head overlapping body segment), no-collision case, and input validation errors for invalid head, grid, and body.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: collision_system/__init__.py ===
+"""
+Collision detection system for Snake Eater Reborn.
+
+Provides a single entry point `detect_collision` that checks for wall and
+self collisions given the snake's head, body, and grid dimensions.
+"""
+
+from .walls import check_wall_collision
+from .self_collision import check_self_collision
+
+__all__ = ["detect_collision"]
+
+
+def detect_collision(head, body, grid_width, grid_height):
+    """
+    Determine if the snake's head collides with a wall or its own body.
+
+    Args:
+        head (tuple): (x, y) coordinates of the head.
+        body (list): List of (x, y) tuples representing all snake segments,
+                     with the head at index 0.
+        grid_width (int): Width of the game grid (positive integer).
+        grid_height (int): Height of the game grid (positive integer).
+
+    Returns:
+        str or None: 'wall' if head is out of bounds, 'self' if head overlaps
+                     a body segment (excluding the head), None otherwise.
+
+    Raises:
+        ValueError: If any input is invalid (non-integer coordinates, non-positive
+                    grid dimensions, malformed body list).
+    """
+    # --- Input validation ---
+    if not isinstance(head, (tuple, list)) or len(head) != 2:
+        raise ValueError("head must be a tuple/list of two integers")
+    x, y = head
+    if not isinstance(x, int) or not isinstance(y, int):
+        raise ValueError("head coordinates must be integers")
+
+    if not isinstance(grid_width, int) or not isinstance(grid_height, int):
+        raise ValueError("grid dimensions must be integers")
+    if grid_width <= 0 or grid_height <= 0:
+        raise ValueError("grid dimensions must be positive integers")
+
+    if not isinstance(body, list):
+        raise ValueError("body must be a list of (x, y) tuples")
+    for seg in body:
+        if not isinstance(seg, (tuple, list)) or len(seg) != 2:
+            raise ValueError("each body segment must be a tuple/list of two integers")
+        if not all(isinstance(v, int) for v in seg):
+            raise ValueError("body segment coordinates must be integers")
+
+    # --- Collision checks ---
+    if check_wall_collision(head, grid_width, grid_height):
+        return "wall"
+
+    if check_self_collision(head, body):
+        return "self"
+
+    return None
+=== END FILE ===
+=== FILE: collision_system/walls.py ===
+"""
+Wall collision detection for the snake game.
+"""
+
+
+def check_wall_collision(head, grid_width, grid_height):
+    """
+    Check if the head is outside the grid boundaries.
+
+    Args:
+        head (tuple): (x, y) coordinates of the head.
+        grid_width (int): Width of the grid (positive integer).
+        grid_height (int): Height of the grid (positive integer).
+
+    Returns:
+        bool: True if head is out of bounds, False otherwise.
+    """
+    x, y = head
+    return x < 0 or x >= grid_width or y < 0 or y >= grid_height
+=== END FILE ===
+=== FILE: collision_system/self_collision.py ===
+"""
+Self-collision detection using a spatial hash for O(1) lookups.
+"""
+
+
+class SpatialMap:
+    """A simple spatial hash storing occupied coordinates in a set."""
+
+    def __init__(self):
+        self._cells = set()
+
+    def add(self, x, y):
+        """Add a coordinate to the map."""
+        self._cells.add((x, y))
+
+    def remove(self, x, y):
+        """Remove a coordinate from the map (no-op if absent)."""
+        self._cells.discard((x, y))
+
+    def contains(self, x, y):
+        """Check if a coordinate is present."""
+        return (x, y) in self._cells
+
+
+def check_self_collision(head, body):
+    """
+    Check if the head overlaps any body segment excluding the head itself.
+
+    Args:
+        head (tuple): (x, y) coordinates of the head.
+        body (list): List of (x, y) tuples for all snake segments,
+                     with the head at index 0.
+
+    Returns:
+        bool: True if head is in body[1:], False otherwise.
+    """
+    # Build a spatial map of the tail segments (all except the head)
+    spatial = SpatialMap()
+    for seg in body[1:]:
+        spatial.add(seg[0], seg[1])
+
+    return spatial.contains(head[0], head[1])
+=== END FILE ===
+=== FILE: tests/test_collision.py ===
+"""
+Unit tests for the collision detection system.
+"""
+
+import unittest
+import sys
+import os
+
+# Ensure the package is importable
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from collision_system import detect_collision
+
+
+class TestWallCollision(unittest.TestCase):
+    def test_out_of_bounds_left(self):
+        head = (-1, 5)
+        body = [(0, 5), (1, 5)]
+        self.assertEqual(detect_collision(head, body, 10, 10), "wall")
+
+    def test_out_of_bounds_right(self):
+        head = (10, 5)
+        body = [(9, 5), (8, 5)]
+        self.assertEqual(detect_collision(head, body, 10, 10), "wall")
+
+    def test_out_of_bounds_top(self):
+        head = (5, -1)
+        body = [(5, 0), (5, 1)]
+        self.assertEqual(detect_collision(head, body, 10, 10), "wall")
+
+    def test_out_of_bounds_bottom(self):
+        head = (5, 10)
+        body = [(5, 9), (5, 8)]
+        self.assertEqual(detect_collision(head, body, 10, 10), "wall")
+
+    def test_boundary_inside(self):
+        head = (0, 0)
+        body = [(1, 0), (2, 0)]
+        self.assertIsNone(detect_collision(head, body, 10, 10))
+
+
+class TestSelfCollision(unittest.TestCase):
+    def test_head_overlaps_tail(self):
+        head = (3, 3)
+        body = [(3, 3), (2, 3), (2, 2), (3, 2), (3, 3)]
+        self.assertEqual(detect_collision(head, body, 10, 10), "self")
+
+    def test_no_self_collision(self):
+        head = (0, 0)
+        body = [(0, 0), (1, 0), (2, 0)]
+        self.assertIsNone(detect_collision(head, body, 10, 10))
+
+
+class TestNoCollision(unittest.TestCase):
+    def test_no_collision(self):
+        head = (5, 5)
+        body = [(5, 5), (4, 5), (3, 5)]
+        self.assertIsNone(detect_collision(head, body, 10, 10))
+
+
+class TestInputValidation(unittest.TestCase):
+    def test_invalid_head_type(self):
+        with self.assertRaises(ValueError):
+            detect_collision("bad", [(0, 0)], 10, 10)
+
+    def test_invalid_head_length(self):
+        with self.assertRaises(ValueError):
+            detect_collision((1,), [(0, 0)], 10, 10)
+
+    def test_invalid_head_coordinate_type(self):
+        with self.assertRaises(ValueError):
+            detect_collision((1.5, 2), [(0, 0)], 10, 10)
+
+    def test_invalid_grid_dimension(self):
+        with self.assertRaises(ValueError):
+            detect_collision((0, 0), [(0, 0)], 0, 10)
+
+    def test_invalid_body_type(self):
+        with self.assertRaises(ValueError):
+            detect_collision((0, 0), "notalist", 10, 10)
+
+    def test_invalid_body_segment(self):
+        with self.assertRaises(ValueError):
+            detect_collision((0, 0), [(0, 0), (1,)], 10, 10)
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

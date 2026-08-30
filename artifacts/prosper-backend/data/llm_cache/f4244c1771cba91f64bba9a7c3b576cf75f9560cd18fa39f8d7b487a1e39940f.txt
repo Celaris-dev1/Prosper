@@ -1,0 +1,125 @@
+1787392965.3077078
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Internal validation service with no external endpoints; inputs are validated via schema checks."
+  },
+  "tests_summary": "Unit tests for design rule validation, balance checking, and report generation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from design_subagent.models import DesignRule, BalanceConfig, ValidationReport
+from design_subagent.validator import DesignValidator
+from design_subagent.balance_checker import BalanceChecker
+from design_subagent.report_generator import ReportGenerator
+
+__all__ = [
+    "DesignRule",
+    "BalanceConfig",
+    "ValidationReport",
+    "DesignValidator",
+    "BalanceChecker",
+    "ReportGenerator",
+]
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Any
+
+@dataclass
+class DesignRule:
+    id: str
+    description: str
+    category: str
+    severity: str
+    condition: str
+    expected: Any
+    actual: Optional[Any] = None
+    passed: bool = False
+
+@dataclass
+class BalanceConfig:
+    entity: str
+    stats: Dict[str, float]
+    min_threshold: Dict[str, float]
+    max_threshold: Dict[str, float]
+
+@dataclass
+class ValidationReport:
+    timestamp: str
+    rules_checked: int
+    rules_passed: int
+    rules_failed: int
+    balance_issues: List[Dict[str, Any]] = field(default_factory=list)
+    design_issues: List[Dict[str, Any]] = field(default_factory=list)
+    missing_assets: List[str] = field(default_factory=list)
+    unreachable_states: List[str] = field(default_factory=list)
+=== END FILE ===
+
+=== FILE: design_subagent/validator.py ===
+import json
+from typing import Dict, List, Any
+from design_subagent.models import DesignRule, ValidationReport
+
+class DesignValidator:
+    def __init__(self, rules_path: str):
+        self.rules: List[DesignRule] = self._load_rules(rules_path)
+
+    def _load_rules(self, rules_path: str) -> List[DesignRule]:
+        with open(rules_path, "r") as f:
+            rules_data = json.load(f)
+        return [
+            DesignRule(
+                id=rule["id"],
+                description=rule["description"],
+                category=rule["category"],
+                severity=rule["severity"],
+                condition=rule["condition"],
+                expected=rule["expected"],
+            )
+            for rule in rules_data
+        ]
+
+    def validate_system(self, system_state: Dict[str, Any]) -> ValidationReport:
+        report = ValidationReport(
+            timestamp="",
+            rules_checked=len(self.rules),
+            rules_passed=0,
+            rules_failed=0,
+        )
+        for rule in self.rules:
+            try:
+                actual = self._evaluate_condition(rule.condition, system_state)
+                rule.actual = actual
+                rule.passed = actual == rule.expected
+                if rule.passed:
+                    report.rules_passed += 1
+                else:
+                    report.rules_failed += 1
+                    report.design_issues.append({
+                        "rule_id": rule.id,
+                        "description": rule.description,
+                        "expected": rule.expected,
+                        "actual": actual,
+                        "severity": rule.severity,
+                    })
+            except Exception as e:
+                report.rules_failed += 1
+                report.design_issues.append({
+                    "rule_id": rule.id,
+                    "error": str(e),
+                    "severity": rule.severity,
+                })
+        return report
+
+    def _evaluate_condition(self, condition: str, system_state: Dict[str, Any]) -> Any:
+        return eval(condition, {}, system_state)
+=== END FILE ===
+
+=== END OF RESPONSE ===

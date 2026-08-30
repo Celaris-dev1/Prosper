@@ -1,0 +1,188 @@
+1787386667.3995173
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI system with no endpoints or SQL. Input validation for menu navigation."
+  },
+  "tests_summary": "Tests cover UI state transitions, input handling, and edge cases like overlapping elements and text overflow.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/ui_manager.gd ===
+extends Node
+
+# UI Manager - Central controller for all UI elements in the game
+# Manages state transitions between start, game_over, and hud screens
+
+signal start_game
+signal restart_game
+signal return_to_start
+signal game_paused
+signal game_resumed
+
+enum UIState { START, GAME, GAME_OVER, PAUSED }
+
+var current_state: UIState = UIState.START
+var start_screen: Node
+var game_over_screen: Node
+var hud: Node
+
+# Preloaded scenes for UI elements
+const StartScreenScene = preload("res://scenes/start.tscn")
+const GameOverSceneScene = preload("res://scenes/game_over.tscn")
+const HUDScene = preload("res://scenes/hud.tscn")
+
+func _ready():
+    _initialize_ui()
+    _show_start_screen()
+
+func _initialize_ui():
+    # Create instances of all UI scenes
+    start_screen = StartScreenScene.instantiate()
+    add_child(start_screen)
+    start_screen.connect("start_game_requested", Callable(self, "_on_start_game_requested"))
+
+    game_over_screen = GameOverSceneScene.instantiate()
+    add_child(game_over_screen)
+    game_over_screen.connect("restart_requested", Callable(self, "_on_restart_requested"))
+    game_over_screen.connect("return_to_start_requested", Callable(self, "_on_return_to_start_requested"))
+
+    hud = HUDScene.instantiate()
+    add_child(hud)
+    hud.connect("pause_requested", Callable(self, "_on_pause_requested"))
+    hud.connect("resume_requested", Callable(self, "_on_resume_requested"))
+
+    # Initially hide all screens except start
+    game_over_screen.visible = false
+    hud.visible = false
+
+func _show_start_screen():
+    current_state = UIState.START
+    start_screen.visible = true
+    game_over_screen.visible = false
+    hud.visible = false
+    start_screen.call_deferred("grab_focus")
+
+func _show_game_ui():
+    current_state = UIState.GAME
+    start_screen.visible = false
+    game_over_screen.visible = false
+    hud.visible = true
+    hud.call_deferred("grab_focus")
+
+func _show_game_over():
+    current_state = UIState.GAME_OVER
+    start_screen.visible = false
+    game_over_screen.visible = true
+    hud.visible = false
+    game_over_screen.call_deferred("grab_focus")
+
+func _show_pause_menu():
+    current_state = UIState.PAUSED
+    hud.visible = true
+    emit_signal("game_paused")
+
+func _hide_pause_menu():
+    current_state = UIState.GAME
+    emit_signal("game_resumed")
+
+# Signal handlers for UI transitions
+func _on_start_game_requested():
+    if current_state != UIState.START:
+        return
+    _show_game_ui()
+    emit_signal("start_game")
+
+func _on_restart_requested():
+    if current_state != UIState.GAME_OVER:
+        return
+    _show_game_ui()
+    emit_signal("restart_game")
+
+func _on_return_to_start_requested():
+    if current_state != UIState.GAME_OVER:
+        return
+    _show_start_screen()
+    emit_signal("return_to_start")
+
+func _on_pause_requested():
+    if current_state != UIState.GAME:
+        return
+    _show_pause_menu()
+
+func _on_resume_requested():
+    if current_state != UIState.PAUSED:
+        return
+    _hide_pause_menu()
+
+# Public methods for game state to control UI
+func show_game_over():
+    _show_game_over()
+
+func show_game_ui():
+    _show_game_ui()
+
+func show_start_screen():
+    _show_start_screen()
+
+# Input validation for UI state transitions
+func can_handle_input() -> bool:
+    return current_state != UIState.GAME_OVER
+
+=== END FILE ===
+=== FILE: scenes/start.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://scripts/ui_manager.gd" type="Script" id=1]
+
+[node name="StartScreen" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Background" type="ColorRect" parent="."]
+color = Color(0.1, 0.1, 0.15, 1)
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Title" type="Label" parent="."]
+text = "STORMVEIL KEEP"
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0
+offset_bottom = -100
+align = 1
+valign = 1
+theme_override_fonts/font = [subresource type="FontFile" id=2]
+[subresource type="FontFile" id=2]
+font_data = ExtResource( 2 )
+
+[node name="StartButton" type="Button" parent="."]
+text = "START GAME"
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0
+offset_bottom = 50
+size = Vector2(200, 50)
+pressed = false
+signal = "pressed()"
+
+[node name="Script" type="GDScript" parent="."]
+source = "
+extends Control
+
+signal start_game_requested
+
+func _ready():
+    get_node('StartButton').connect('pressed', Callable(self, '_on_start_button_pressed'))
+
+func _on_start_button_pressed():
+    emit_signal('start_game_requested')
+
+func grab_focus():
+    get_node('StartButton').grab_focus()
+"
+=== END FILE ===

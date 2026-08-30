@@ -1,0 +1,207 @@
+1786525545.5208626
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; service functions only. Input genre is validated via fallback handling."
+  },
+  "tests_summary": "Tests cover design spec generation for known ('fruit catch') and unknown genres, verifying palette, typography, HUD layout, and asset prompts.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, Typography, HUDLayout, AssetPrompt, DesignSpec
+from .services import generate_design_spec, generate_color_palette, generate_typography, generate_hud_layout, generate_asset_prompts
+
+__all__ = [
+    "ColorPalette",
+    "Typography",
+    "HUDLayout",
+    "AssetPrompt",
+    "DesignSpec",
+    "generate_design_spec",
+    "generate_color_palette",
+    "generate_typography",
+    "generate_hud_layout",
+    "generate_asset_prompts",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass, field
+from typing import List, Dict, Optional
+
+@dataclass
+class ColorPalette:
+    primary: str
+    secondary: str
+    accent: str
+    background: str
+    text: str
+    ui: str  # for HUD elements
+
+@dataclass
+class Typography:
+    font_family: str
+    heading_size: int
+    body_size: int
+    ui_size: int
+
+@dataclass
+class HUDLayout:
+    score_position: str  # e.g., "top-left"
+    lives_position: str
+    timer_position: str
+    font_color: str
+
+@dataclass
+class AssetPrompt:
+    name: str
+    description: str
+    style: str
+    dimensions: str  # e.g., "64x64"
+
+@dataclass
+class DesignSpec:
+    genre: str
+    palette: ColorPalette
+    typography: Typography
+    hud: HUDLayout
+    asset_prompts: List[AssetPrompt]
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from .models import ColorPalette, Typography, HUDLayout, AssetPrompt, DesignSpec
+
+def generate_color_palette(genre: str) -> ColorPalette:
+    # For fruit catch, bright and cheerful
+    if genre.lower() == "fruit catch":
+        return ColorPalette(
+            primary="#FF6B35",  # orange
+            secondary="#4CAF50", # green
+            accent="#FFD700",    # gold
+            background="#87CEEB", # sky blue
+            text="#FFFFFF",
+            ui="#FF6B35"
+        )
+    else:
+        # default
+        return ColorPalette(
+            primary="#333333",
+            secondary="#666666",
+            accent="#999999",
+            background="#FFFFFF",
+            text="#000000",
+            ui="#333333"
+        )
+
+def generate_typography(genre: str) -> Typography:
+    if genre.lower() == "fruit catch":
+        return Typography(
+            font_family="'Comic Sans MS', 'Chalkboard SE', cursive",
+            heading_size=48,
+            body_size=24,
+            ui_size=20
+        )
+    else:
+        return Typography(
+            font_family="Arial, sans-serif",
+            heading_size=32,
+            body_size=16,
+            ui_size=14
+        )
+
+def generate_hud_layout(genre: str) -> HUDLayout:
+    if genre.lower() == "fruit catch":
+        return HUDLayout(
+            score_position="top-left",
+            lives_position="top-right",
+            timer_position="top-center",
+            font_color="#FFFFFF"
+        )
+    else:
+        return HUDLayout(
+            score_position="top-left",
+            lives_position="top-right",
+            timer_position="top-center",
+            font_color="#000000"
+        )
+
+def generate_asset_prompts(genre: str) -> List[AssetPrompt]:
+    if genre.lower() == "fruit catch":
+        return [
+            AssetPrompt(
+                name="basket",
+                description="A woven basket, side view, open top, ready to catch fruit.",
+                style="cartoon, bright colors, thick outlines",
+                dimensions="128x128"
+            ),
+            AssetPrompt(
+                name="fruit_apple",
+                description="A red apple with a leaf, falling.",
+                style="cartoon, glossy, bright red",
+                dimensions="64x64"
+            ),
+            AssetPrompt(
+                name="fruit_banana",
+                description="A yellow banana, curved, falling.",
+                style="cartoon, glossy, bright yellow",
+                dimensions="64x64"
+            ),
+            AssetPrompt(
+                name="fruit_orange",
+                description="An orange with a dimpled texture, falling.",
+                style="cartoon, glossy, bright orange",
+                dimensions="64x64"
+            ),
+            AssetPrompt(
+                name="bomb",
+                description="A black bomb with a lit fuse, falling.",
+                style="cartoon, dark, with sparks",
+                dimensions="64x64"
+            ),
+            AssetPrompt(
+                name="background",
+                description="A sunny sky with clouds and a green meadow at the bottom.",
+                style="flat illustration, bright colors",
+                dimensions="800x600"
+            )
+        ]
+    else:
+        return []
+
+def generate_design_spec(genre: str) -> DesignSpec:
+    return DesignSpec(
+        genre=genre,
+        palette=generate_color_palette(genre),
+        typography=generate_typography(genre),
+        hud=generate_hud_layout(genre),
+        asset_prompts=generate_asset_prompts(genre)
+    )
+=== END FILE ===
+=== FILE: design_subagent/test_design_subagent.py ===
+import unittest
+from .models import DesignSpec
+from .services import generate_design_spec
+
+class TestDesignSubagent(unittest.TestCase):
+    def test_generate_design_spec_fruit_catch(self):
+        spec = generate_design_spec("fruit catch")
+        self.assertIsInstance(spec, DesignSpec)
+        self.assertEqual(spec.genre, "fruit catch")
+        self.assertEqual(spec.palette.primary, "#FF6B35")
+        self.assertEqual(spec.typography.heading_size, 48)
+        self.assertEqual(spec.hud.score_position, "top-left")
+        self.assertGreater(len(spec.asset_prompts), 0)
+
+    def test_generate_design_spec_unknown_genre(self):
+        spec = generate_design_spec("unknown")
+        self.assertIsInstance(spec, DesignSpec)
+        self.assertEqual(spec.palette.primary, "#333333")
+        self.assertEqual(len(spec.asset_prompts), 0)
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

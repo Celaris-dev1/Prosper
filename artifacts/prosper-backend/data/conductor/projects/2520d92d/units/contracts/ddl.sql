@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS players (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  email VARCHAR(255) UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS coins (
+  id SERIAL PRIMARY KEY,
+  value INTEGER NOT NULL,
+  x_position INTEGER NOT NULL,
+  y_position INTEGER NOT NULL,
+  player_id INTEGER,
+  FOREIGN KEY (player_id) REFERENCES players(id)
+);
+
+CREATE TABLE IF NOT EXISTS game_states (
+  id SERIAL PRIMARY KEY,
+  player_id INTEGER NOT NULL,
+  current_level INTEGER NOT NULL,
+  lives INTEGER NOT NULL DEFAULT 3,
+  FOREIGN KEY (player_id) REFERENCES players(id)
+);

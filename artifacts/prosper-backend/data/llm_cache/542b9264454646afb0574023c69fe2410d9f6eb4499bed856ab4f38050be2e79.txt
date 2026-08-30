@@ -1,0 +1,374 @@
+1786377483.1243105
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints exposed; input validation via parameter checks and type hints. No external dependencies beyond numpy."
+  },
+  "tests_summary": "Tests cover simulation determinism (with fixed seed), inflation behavior, upgrade affordability validation, and parameter validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: economy_simulator/__init__.py ===
+"""Economy Simulator - Monte Carlo simulation for space_mmo economy validation."""
+
+from .simulator import EconomySimulator, SimulationResult
+
+__all__ = ["EconomySimulator", "SimulationResult"]
+=== END FILE ===
+
+=== FILE: economy_simulator/simulator.py ===
+"""
+Monte Carlo economy simulation engine.
+
+Simulates player wealth accumulation, spending, and upgrade purchases to
+validate currency flow, upgrade pricing, and inflation curves.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+
+
+@dataclass
+class SimulationResult:
+    """Aggregated results from a single simulation run."""
+    final_wealth_per_player: np.ndarray
+    total_currency: float
+    avg_wealth: float
+    upgrades_purchased: int
+    inflation_rate: float  # per tick, based on total currency growth rate
+
+
+@dataclass
+class EconomySimulator:
+    """
+    Monte Carlo simulator for economic validation.
+
+    Parameters
+    ----------
+    num_players : int
+        Number of simulated players.
+    sim_duration_ticks : int
+        Number of simulation ticks (e.g., 1 tick = 1 second of game time).
+    base_income_per_tick : float
+        Base income each player earns per tick.
+    income_variance : float
+        Standard deviation of income per tick (proportional to base).
+    upgrade_cost : float
+        Base cost of the first upgrade tier.
+    upgrade_cost_multiplier : float
+        Multiplier applied to upgrade cost for each subsequent tier.
+    max_upgrade_tiers : int
+        Maximum number of upgrade tiers a player can reach.
+    spending_rate : float
+        Fraction of income spent on consumables (0.0 to 1.0).
+    initial_wealth : float
+        Starting wealth for each player.
+    rng_seed : Optional[int]
+        Seed for reproducibility. If None, uses system entropy.
+    """
+
+    num_players: int = 1000
+    sim_duration_ticks: int = 1000
+    base_income_per_tick: float = 10.0
+    income_variance: float = 2.0
+    upgrade_cost: float = 500.0
+    upgrade_cost_multiplier: float = 1.5
+    max_upgrade_tiers: int = 5
+    spending_rate: float = 0.3
+    initial_wealth: float = 100.0
+    rng_seed: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        """Validate parameters and set up internal state."""
+        if self.num_players <= 0:
+            raise ValueError("num_players must be positive")
+        if self.sim_duration_ticks <= 0:
+            raise ValueError("sim_duration_ticks must be positive")
+        if self.base_income_per_tick <= 0:
+            raise ValueError("base_income_per_tick must be positive")
+        if self.income_variance < 0:
+            raise ValueError("income_variance cannot be negative")
+        if self.upgrade_cost <= 0:
+            raise ValueError("upgrade_cost must be positive")
+        if self.upgrade_cost_multiplier <= 1.0:
+            raise ValueError("upgrade_cost_multiplier must be > 1.0")
+        if self.max_upgrade_tiers <= 0:
+            raise ValueError("max_upgrade_tiers must be positive")
+        if not 0.0 <= self.spending_rate <= 1.0:
+            raise ValueError("spending_rate must be between 0 and 1")
+        if self.initial_wealth < 0:
+            raise ValueError("initial_wealth cannot be negative")
+
+        self._rng = np.random.default_rng(self.rng_seed)
+
+    def _compute_upgrade_costs(self) -> np.ndarray:
+        """Compute cost for each upgrade tier."""
+        costs = np.empty(self.max_upgrade_tiers, dtype=np.float64)
+        costs[0] = self.upgrade_cost
+        for i in range(1, self.max_upgrade_tiers):
+            costs[i] = costs[i - 1] * self.upgrade_cost_multiplier
+        return costs
+
+    def run_single_simulation(self) -> SimulationResult:
+        """
+        Execute one simulation run.
+
+        Returns
+        -------
+        SimulationResult
+            Results for this run.
+        """
+        # Initialize player wealth and upgrade levels
+        wealth = np.full(self.num_players, self.initial_wealth, dtype=np.float64)
+        upgrade_levels = np.zeros(self.num_players, dtype=np.int32)
+        upgrade_costs = self._compute_upgrade_costs()
+        total_upgrades_purchased = 0
+
+        # Track total currency over time to compute inflation
+        total_currency_history = np.empty(self.sim_duration_ticks, dtype=np.float64)
+
+        for tick in range(self.sim_duration_ticks):
+            # Generate income for each player (lognormal to avoid negatives)
+            mu = math.log(self.base_income_per_tick) - 0.5 * (self.income_variance / self.base_income_per_tick) ** 2
+            sigma = self.income_variance / self.base_income_per_tick
+            income = self._rng.lognormal(mean=mu, sigma=sigma, size=self.num_players)
+
+            # Spending (consumables)
+            spend = income * self.spending_rate
+            wealth += income - spend
+
+            # Attempt upgrades
+            for tier_idx in range(self.max_upgrade_tiers):
+                # Players who have not reached this tier yet and can afford it
+                eligible = (upgrade_levels == tier_idx) & (wealth >= upgrade_costs[tier_idx])
+                if np.any(eligible):
+                    # Purchase upgrade
+                    wealth[eligible] -= upgrade_costs[tier_idx]
+                    upgrade_levels[eligible] += 1
+                    total_upgrades_purchased += int(np.sum(eligible))
+
+            # Record total currency in circulation
+            total_currency_history[tick] = np.sum(wealth)
+
+        # Compute inflation rate as average growth rate of total currency
+        if self.sim_duration_ticks > 1:
+            growth = total_currency_history[1:] / total_currency_history[:-1]
+            inflation_rate = float(np.mean(growth) - 1.0)
+        else:
+            inflation_rate = 0.0
+
+        return SimulationResult(
+            final_wealth_per_player=wealth,
+            total_currency=float(np.sum(wealth)),
+            avg_wealth=float(np.mean(wealth)),
+            upgrades_purchased=total_upgrades_purchased,
+            inflation_rate=inflation_rate,
+        )
+
+    def run_monte_carlo(self, num_runs: int = 100) -> Dict[str, np.ndarray]:
+        """
+        Run multiple Monte Carlo simulations and aggregate metrics.
+
+        Parameters
+        ----------
+        num_runs : int
+            Number of independent simulation runs.
+
+        Returns
+        -------
+        Dict[str, np.ndarray]
+            Aggregated arrays:
+            - "avg_wealth": mean wealth per run
+            - "total_currency": total currency per run
+            - "upgrades_purchased": total upgrades per run
+            - "inflation_rate": inflation rate per run
+        """
+        if num_runs <= 0:
+            raise ValueError("num_runs must be positive")
+
+        avg_wealth = np.empty(num_runs, dtype=np.float64)
+        total_currency = np.empty(num_runs, dtype=np.float64)
+        upgrades_purchased = np.empty(num_runs, dtype=np.int32)
+        inflation_rate = np.empty(num_runs, dtype=np.float64)
+
+        for i in range(num_runs):
+            result = self.run_single_simulation()
+            avg_wealth[i] = result.avg_wealth
+            total_currency[i] = result.total_currency
+            upgrades_purchased[i] = result.upgrades_purchased
+            inflation_rate[i] = result.inflation_rate
+
+        return {
+            "avg_wealth": avg_wealth,
+            "total_currency": total_currency,
+            "upgrades_purchased": upgrades_purchased,
+            "inflation_rate": inflation_rate,
+        }
+
+    def validate_pricing(self, target_time_ticks: int = 100, confidence: float = 0.95) -> bool:
+        """
+        Validate that an average player can afford the first upgrade within
+        a target time with a given confidence.
+
+        Parameters
+        ----------
+        target_time_ticks : int
+            Maximum number of ticks allowed to afford the upgrade.
+        confidence : float
+            Required probability (0 to 1) that the player can afford it.
+
+        Returns
+        -------
+        bool
+            True if pricing is acceptable.
+        """
+        if target_time_ticks <= 0:
+            raise ValueError("target_time_ticks must be positive")
+        if not 0.0 < confidence < 1.0:
+            raise ValueError("confidence must be between 0 and 1")
+
+        # Simulate a single player with the same income model for target_time_ticks
+        # Use Monte Carlo over many runs to estimate probability
+        num_trials = 200
+        success_count = 0
+        upgrade_cost = self.upgrade_cost
+
+        for _ in range(num_trials):
+            wealth = self.initial_wealth
+            for _ in range(target_time_ticks):
+                # Income
+                mu = math.log(self.base_income_per_tick) - 0.5 * (self.income_variance / self.base_income_per_tick) ** 2
+                sigma = self.income_variance / self.base_income_per_tick
+                income = self._rng.lognormal(mean=mu, sigma=sigma)
+                wealth += income * (1 - self.spending_rate)
+                if wealth >= upgrade_cost:
+                    success_count += 1
+                    break
+
+        probability = success_count / num_trials
+        return probability >= confidence
+
+    def __repr__(self) -> str:
+        return (
+            f"EconomySimulator(num_players={self.num_players}, "
+            f"sim_duration_ticks={self.sim_duration_ticks}, "
+            f"base_income={self.base_income_per_tick})"
+        )
+
+
+def main() -> None:
+    """CLI entry point for quick simulation runs."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Run economy simulation.")
+    parser.add_argument("--players", type=int, default=1000, help="Number of players")
+    parser.add_argument("--ticks", type=int, default=1000, help="Simulation ticks")
+    parser.add_argument("--runs", type=int, default=100, help="Monte Carlo runs")
+    parser.add_argument("--seed", type=int, default=None, help="Random seed")
+    args = parser.parse_args()
+
+    sim = EconomySimulator(
+        num_players=args.players,
+        sim_duration_ticks=args.ticks,
+        rng_seed=args.seed,
+    )
+
+    print("Running Monte Carlo simulation...")
+    results = sim.run_monte_carlo(num_runs=args.runs)
+
+    print(f"Average wealth: {np.mean(results['avg_wealth']):.2f} ± {np.std(results['avg_wealth']):.2f}")
+    print(f"Total currency: {np.mean(results['total_currency']):.2f} ± {np.std(results['total_currency']):.2f}")
+    print(f"Upgrades purchased: {np.mean(results['upgrades_purchased']):.2f} ± {np.std(results['upgrades_purchased']):.2f}")
+    print(f"Inflation rate per tick: {np.mean(results['inflation_rate']):.6f} ± {np.std(results['inflation_rate']):.6f}")
+
+    # Validate pricing for first upgrade within 100 ticks
+    ok = sim.validate_pricing(target_time_ticks=100, confidence=0.8)
+    print(f"Pricing validation (80% confidence in 100 ticks): {'PASS' if ok else 'FAIL'}")
+
+
+if __name__ == "__main__":
+    main()
+=== END FILE ===
+
+=== FILE: economy_simulator/tests/test_simulator.py ===
+"""
+Unit tests for EconomySimulator.
+"""
+
+import numpy as np
+import pytest
+
+from economy_simulator import EconomySimulator
+
+
+def test_parameter_validation():
+    with pytest.raises(ValueError):
+        EconomySimulator(num_players=0)
+    with pytest.raises(ValueError):
+        EconomySimulator(sim_duration_ticks=0)
+    with pytest.raises(ValueError):
+        EconomySimulator(base_income_per_tick=-1)
+    with pytest.raises(ValueError):
+        EconomySimulator(upgrade_cost_multiplier=1.0)
+    with pytest.raises(ValueError):
+        EconomySimulator(spending_rate=1.5)
+
+
+def test_single_simulation_reproducible():
+    sim1 = EconomySimulator(num_players=10, sim_duration_ticks=50, rng_seed=42)
+    sim2 = EconomySimulator(num_players=10, sim_duration_ticks=50, rng_seed=42)
+    res1 = sim1.run_single_simulation()
+    res2 = sim2.run_single_simulation()
+    assert np.array_equal(res1.final_wealth_per_player, res2.final_wealth_per_player)
+    assert res1.total_currency == res2.total_currency
+    assert res1.inflation_rate == res2.inflation_rate
+
+
+def test_monte_carlo_returns_arrays():
+    sim = EconomySimulator(num_players=20, sim_duration_ticks=100, rng_seed=7)
+    results = sim.run_monte_carlo(num_runs=5)
+    assert results["avg_wealth"].shape == (5,)
+    assert results["total_currency"].shape == (5,)
+    assert results["upgrades_purchased"].shape == (5,)
+    assert results["inflation_rate"].shape == (5,)
+
+
+def test_inflation_rate_bounded():
+    # With no spending and no upgrades, total currency should grow at income rate
+    sim = EconomySimulator(
+        num_players=100,
+        sim_duration_ticks=200,
+        base_income_per_tick=10,
+        income_variance=0,
+        spending_rate=0,
+        upgrade_cost=1e9,  # effectively no upgrades
+        rng_seed=0,
+    )
+    res = sim.run_single_simulation()
+    # Expected inflation: income / initial_wealth = 10/100 = 0.1 per tick
+    assert res.inflation_rate == pytest.approx(0.1, abs=0.01)
+
+
+def test_validate_pricing_high_cost_fails():
+    sim = EconomySimulator(
+        num_players=1,
+        sim_duration_ticks=10,
+        base_income_per_tick=1,
+        income_variance=0,
+        upgrade_cost=10000,
+        spending_rate=0,
+        rng_seed=1,
+    )
+    assert not sim.validate_pricing(target_time_ticks=10, confidence=0.9)
+
+
+def test_validate_pricing_l

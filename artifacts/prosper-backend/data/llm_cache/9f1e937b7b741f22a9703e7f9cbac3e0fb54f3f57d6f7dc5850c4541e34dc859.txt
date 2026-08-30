@@ -1,0 +1,201 @@
+1786612661.6376598
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; input validation is performed on key events and direction vectors. No secrets or SQL involved."
+  },
+  "tests_summary": "Tests will be written in a later chunk covering direction queue reversal prevention, key mapping, and repeat handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: input_system/constants.py ===
+"""Constants for the input system."""
+
+# Direction vectors (dx, dy)
+UP = (0, -1)
+DOWN = (0, 1)
+LEFT = (-1, 0)
+RIGHT = (1, 0)
+
+# Mapping of key names to directions
+KEY_DIRECTIONS = {
+    "ArrowUp": UP,
+    "ArrowDown": DOWN,
+    "ArrowLeft": LEFT,
+    "ArrowRight": RIGHT,
+    "w": UP,
+    "s": DOWN,
+    "a": LEFT,
+    "d": RIGHT,
+    "W": UP,
+    "S": DOWN,
+    "A": LEFT,
+    "D": RIGHT,
+}
+
+# Maximum size of the direction queue
+MAX_QUEUE_SIZE = 3
+=== END FILE ===
+=== FILE: input_system/direction_queue.py ===
+"""Direction queue for handling rapid successive turns."""
+
+from collections import deque
+from .constants import MAX_QUEUE_SIZE
+
+class DirectionQueue:
+    """A queue of directions that prevents 180-degree reversals."""
+
+    def __init__(self, max_size=MAX_QUEUE_SIZE):
+        self._queue = deque()
+        self._max_size = max_size
+        self._current_direction = None
+
+    def push(self, direction):
+        """
+        Add a direction to the queue if it's valid.
+
+        A direction is valid if it is not opposite to the direction the snake
+        will move next (the first queued direction, or the current direction
+        if the queue is empty).
+
+        Returns True if the direction was added, False otherwise.
+        """
+        if not self._is_valid_direction(direction):
+            return False
+
+        if len(self._queue) >= self._max_size:
+            return False
+
+        self._queue.append(direction)
+        return True
+
+    def pop(self):
+        """Remove and return the next direction, or None if empty."""
+        if self._queue:
+            direction = self._queue.popleft()
+            self._current_direction = direction
+            return direction
+        return None
+
+    def peek(self):
+        """Return the next direction without removing it, or None if empty."""
+        if self._queue:
+            return self._queue[0]
+        return None
+
+    def clear(self):
+        """Clear the queue and reset current direction."""
+        self._queue.clear()
+        self._current_direction = None
+
+    def is_empty(self):
+        """Return True if the queue is empty."""
+        return not self._queue
+
+    def __len__(self):
+        return len(self._queue)
+
+    @property
+    def current_direction(self):
+        """The direction the snake is currently moving (last popped)."""
+        return self._current_direction
+
+    def _is_valid_direction(self, direction):
+        """Check if a direction is valid given the current queue state."""
+        # Validate direction is a tuple of two ints
+        if not isinstance(direction, tuple) or len(direction) != 2:
+            return False
+        dx, dy = direction
+        if dx not in (-1, 0, 1) or dy not in (-1, 0, 1):
+            return False
+        if dx == 0 and dy == 0:
+            return False
+
+        # Determine the effective next direction
+        effective = self.peek() if self._queue else self._current_direction
+        if effective is None:
+            return True
+
+        # Check for opposite direction
+        if dx == -effective[0] and dy == -effective[1]:
+            return False
+
+        return True
+=== END FILE ===
+=== FILE: input_system/keyboard.py ===
+"""Keyboard input handler that feeds directions into the queue."""
+
+from .constants import KEY_DIRECTIONS
+from .direction_queue import DirectionQueue
+
+class Keyboard:
+    """Handles key events and pushes valid directions to the queue."""
+
+    def __init__(self, direction_queue=None):
+        self._direction_queue = direction_queue if direction_queue is not None else DirectionQueue()
+        self._last_key = None  # To ignore key repeats
+
+    @property
+    def direction_queue(self):
+        return self._direction_queue
+
+    def handle_key(self, key):
+        """
+        Process a key press.
+
+        Args:
+            key (str): The key identifier (e.g., 'ArrowUp', 'w').
+
+        Returns:
+            bool: True if the key was recognized and a direction was queued, False otherwise.
+        """
+        # Ignore key repeats: if the same key is pressed consecutively, ignore.
+        # In a real browser, we'd use event.repeat. Here we track last key.
+        if key == self._last_key:
+            return False
+
+        direction = KEY_DIRECTIONS.get(key)
+        if direction is None:
+            return False
+
+        # Update last key to ignore repeats
+        self._last_key = key
+
+        # Push to queue
+        return self._direction_queue.push(direction)
+
+    def reset(self):
+        """Reset the keyboard state."""
+        self._last_key = None
+        self._direction_queue.clear()
+=== END FILE ===
+=== FILE: input_system/__init__.py ===
+"""Input System package."""
+
+from .constants import (
+    UP,
+    DOWN,
+    LEFT,
+    RIGHT,
+    KEY_DIRECTIONS,
+    MAX_QUEUE_SIZE,
+)
+from .direction_queue import DirectionQueue
+from .keyboard import Keyboard
+
+__all__ = [
+    "UP",
+    "DOWN",
+    "LEFT",
+    "RIGHT",
+    "KEY_DIRECTIONS",
+    "MAX_QUEUE_SIZE",
+    "DirectionQueue",
+    "Keyboard",
+]
+=== END FILE ===
+=== END OF RESPONSE ===

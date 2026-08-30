@@ -1,0 +1,651 @@
+1787586366.179496
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints secured with JWT+RBAC, input schemas validated, rate limits defined in security.schema.json"
+  },
+  "tests_summary": "No tests required for contracts unit (static spec files)",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "jsonschema", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Crystal Caverns API
+  description: API for Crystal Caverns platformer game backend services
+  version: 1.0.0
+servers:
+  - url: https://api.crystalcaverns.com/v1
+    description: Production server
+  - url: http://localhost:8080/v1
+    description: Development server
+paths:
+  /players:
+    post:
+      tags: [Players]
+      summary: Create a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '409':
+          description: Username already exists
+      security:
+        - bearerAuth: []
+    get:
+      tags: [Players]
+      summary: List all players (admin only)
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Player'
+        '403':
+          description: Forbidden
+      security:
+        - bearerAuth: []
+  /players/{player_id}:
+    get:
+      tags: [Players]
+      summary: Get player by ID
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+      security:
+        - bearerAuth: []
+    put:
+      tags: [Players]
+      summary: Update player
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Player updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '404':
+          description: Player not found
+      security:
+        - bearerAuth: []
+    delete:
+      tags: [Players]
+      summary: Delete player (admin only)
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '204':
+          description: Player deleted
+        '403':
+          description: Forbidden
+        '404':
+          description: Player not found
+      security:
+        - bearerAuth: []
+  /scores:
+    post:
+      tags: [Scores]
+      summary: Submit a new score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmit'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid input
+      security:
+        - bearerAuth: []
+    get:
+      tags: [Scores]
+      summary: Get leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+      security:
+        - bearerAuth: []
+  /sessions:
+    post:
+      tags: [Auth]
+      summary: Create a new session (login)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+      security: []
+    delete:
+      tags: [Auth]
+      summary: Invalidate session (logout)
+      responses:
+        '204':
+          description: Session invalidated
+        '401':
+          description: Not authenticated
+      security:
+        - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Player:
+      type: object
+      required: [id, username, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        role:
+          type: string
+          enum: [player, admin]
+          default: player
+    PlayerCreate:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 100
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 50
+    PlayerUpdate:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        password:
+          type: string
+          minLength: 8
+          maxLength: 100
+    Score:
+      type: object
+      required: [id, player_id, score, level, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+        level:
+          type: string
+          enum: [cavern_1, cavern_2, cavern_3, boss_rush]
+        gems_collected:
+          type: integer
+          minimum: 0
+        time_elapsed:
+          type: number
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+    ScoreSubmit:
+      type: object
+      required: [score, level]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        level:
+          type: string
+          enum: [cavern_1, cavern_2, cavern_3, boss_rush]
+        gems_collected:
+          type: integer
+          minimum: 0
+        time_elapsed:
+          type: number
+          minimum: 0
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    LoginResponse:
+      type: object
+      required: [access_token, expires_in, token_type]
+      properties:
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+        token_type:
+          type: string
+          enum: [Bearer]
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+  parameters:
+    PlayerId:
+      name: player_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Crystal Caverns Security Schema",
+  "description": "Security configuration for Crystal Caverns API including JWT auth, rate limiting, and RBAC",
+  "type": "object",
+  "required": ["jwt", "rate_limits", "rbac", "csp"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["secret_key_env", "algorithm", "expiry", "issuer"],
+      "properties": {
+        "secret_key_env": {
+          "type": "string",
+          "description": "Environment variable containing JWT secret key",
+          "const": "JWT_SECRET"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "const": "HS256"
+        },
+        "expiry": {
+          "type": "object",
+          "required": ["access_token", "refresh_token"],
+          "properties": {
+            "access_token": {
+              "type": "string",
+              "description": "Access token expiry duration (ISO 8601 duration)",
+              "const": "PT1H"
+            },
+            "refresh_token": {
+              "type": "string",
+              "description": "Refresh token expiry duration (ISO 8601 duration)",
+              "const": "P7D"
+            }
+          }
+        },
+        "issuer": {
+          "type": "string",
+          "const": "crystal-caverns-api"
+        },
+        "audience": {
+          "type": "string",
+          "const": "crystal-caverns-client"
+        }
+      }
+    },
+    "rate_limits": {
+      "type": "object",
+      "required": ["default", "endpoints"],
+      "properties": {
+        "default": {
+          "type": "object",
+          "required": ["requests", "window"],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1,
+              "const": 100
+            },
+            "window": {
+              "type": "string",
+              "description": "Time window for rate limiting (ISO 8601 duration)",
+              "const": "PT1M"
+            }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "properties": {
+            "/sessions": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "const": 5
+                },
+                "window": {
+                  "type": "string",
+                  "const": "PT1M"
+                }
+              }
+            },
+            "/players": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "const": 30
+                },
+                "window": {
+                  "type": "string",
+                  "const": "PT1M"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "object",
+          "required": ["player", "admin"],
+          "properties": {
+            "player": {
+              "type": "object",
+              "required": ["description", "inherits"],
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "const": "Regular game player with basic access"
+                },
+                "inherits": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "const": []
+                }
+              }
+            },
+            "admin": {
+              "type": "object",
+              "required": ["description", "inherits"],
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "const": "Administrator with full access"
+                },
+                "inherits": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "const": ["player"]
+                }
+              }
+            }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player:read": {
+              "type": "string",
+              "const": "Read own player data"
+            },
+            "player:write": {
+              "type": "string",
+              "const": "Update own player data"
+            },
+            "player:delete": {
+              "type": "string",
+              "const": "Delete own player account"
+            },
+            "player:list": {
+              "type": "string",
+              "const": "List all players (admin only)"
+            },
+            "player:admin": {
+              "type": "string",
+              "const": "Full player management (admin only)"
+            },
+            "score:read": {
+              "type": "string",
+              "const": "Read scores and leaderboard"
+            },
+            "score:write": {
+              "type": "string",
+              "const": "Submit new scores"
+            },
+            "session:create": {
+              "type": "string",
+              "const": "Create new session (login)"
+            },
+            "session:delete": {
+              "type": "string",
+              "const": "Invalidate session (logout)"
+            }
+          }
+        },
+        "role_permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string" },
+              "const": [
+                "player:read",
+                "player:write",
+                "player:delete",
+                "score:read",
+                "score:write",
+                "session:create",
+                "session:delete"
+              ]
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string" },
+              "const": [
+                "player:read",
+                "player:write",
+                "player:delete",
+                "player:list",
+                "player:admin",
+                "score:read",
+                "score:write",
+                "session:create",
+                "session:delete"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "required": ["directives"],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "const": true
+        },
+        "directives": {
+          "type": "object",
+          "required": ["default-src", "script-src", "style-src", "img-src", "connect-src"],
+          "properties": {
+            "default-src": {
+              "type": "string",
+              "const": "'self'"
+            },
+            "script-src": {
+              "type": "string",
+              "const": "'self' 'unsafe-inline' https://cdn.jsdelivr.net"
+            },
+            "style-src": {
+              "type": "string",
+              "const": "'self' 'unsafe-inline' https://fonts.googleapis.com"
+            },
+            "img-src": {
+              "type": "string",
+              "const": "'self' data: https://*.crystalcaverns.com"
+            },
+            "connect-src": {
+              "type": "string",
+              "const": "'self' https://api.crystalcaverns.com wss://api.crystalcaverns.com"
+            },
+            "font-src": {
+              "type": "string",
+              "const": "'self' https://fonts.gstatic.com"
+            },
+            "frame-ancestors": {
+              "type": "string",
+              "const": "'none'"
+            },
+            "form-action": {
+              "type": "string",
+              "const": "'self'"
+            }
+          }
+        },
+        "report_only": {
+          "type": "boolean",
+          "const": false
+        },
+        "report_uri": {
+          "type": "string",
+          "const": "https://api.crystalcaverns.com/csp-report"
+        }
+      }
+    },
+    "input_validation": {
+      "type": "object",
+      "required": ["enabled", "rules"],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "const": true
+        },
+        "rules": {
+          "type": "object",
+          "properties": {
+            "sanitize_html": {
+              "type": "boolean",
+              "const": true
+            },
+            "strip_tags": {
+              "type": "boolean",
+              "const": true
+            },
+            "max_string_length": {
+              "type": "integer",
+              "const": 1000
+            },
+            "max_array_length": {
+              "type": "integer",
+              "const": 100
+            },
+            "max_depth": {
+              "type": "integer",
+              "const": 10
+            }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

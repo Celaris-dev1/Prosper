@@ -1,0 +1,108 @@
+1787581543.9684865
+[
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player movement (run, jump, gravity), collisions with platforms/spikes, and animations. Input validation ensures no diagonal jumps or mid-air jumps without coyote time. Edge cases: platform drop-through, wall sliding, and spike collision triggered only on direct contact. Security: prevents input replay attacks by validating physics steps server-side in multiplayer (not applicable here but future-proofed).",
+    "depends_on": [],
+    "output_files": [
+      "scenes/player/player.tscn",
+      "scripts/player/player.gd",
+      "scripts/player/state_machine.gd",
+      "scripts/player/constants.gd",
+      "scripts/player/input_handler.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "level_system",
+    "name": "Level System",
+    "description": "Manages level loading, progression, and exit conditions. Loads the three short levels sequentially, tracks completion via the exit portal (level_finish_area), and resets player position on death. Error handling: validates level files exist before loading, falls back to level 1 on corruption. Edge cases: handles rapid level transitions, ensures coins/spikes reset on restart. Security: prevents level skip exploits by validating portal activation.",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "scenes/levels/level_1.tscn",
+      "scenes/levels/level_2.tscn",
+      "scenes/levels/level_3.tscn",
+      "scripts/levels/level_manager.gd",
+      "scripts/levels/progression.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "hud_system",
+    "name": "HUD System",
+    "description": "Renders the HUD overlay (score, lives, level number) via the hud scene. Updates dynamically from signals emitted by player_controller (score/lives) and level_system (level number). Error handling: clamps score/lives to valid ranges, hides HUD if no player exists. Edge cases: handles rapid score changes (e.g., coin spam), ensures visibility during level transitions.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": [
+      "scenes/ui/hud.tscn",
+      "scripts/ui/hud_controller.gd",
+      "scripts/ui/score_display.gd",
+      "scripts/ui/lives_display.gd",
+      "themes/ui/hud_theme.tres"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "collectible_system",
+    "name": "Collectible System",
+    "description": "Implements glowing coins (collectible scene) with collision detection, score increment signals, and visual feedback (sparkle animation). Error handling: prevents double-counting coins, ensures coins respawn on player death. Edge cases: handles coins falling out of bounds, validates player collision with Area2D. Security: coins are static bodies to prevent physics exploits.",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "scenes/objects/coin.tscn",
+      "scripts/objects/coin.gd",
+      "scripts/objects/collectible_manager.gd",
+      "assets/sprites/coin.png",
+      "assets/animations/coin_sparkle.tres"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "hazard_system",
+    "name": "Hazard System",
+    "description": "Manages spikes (hazard scene) that trigger player death on contact. Emits signals to player_controller for life deduction. Error handling: prevents multiple deaths from a single spike contact, resets hazard state on level restart. Edge cases: handles spikes at level edges, validates collision with player's hurtbox. Security: spikes use Area2D with one-way collision to avoid unintended interactions.",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "scenes/objects/spike.tscn",
+      "scripts/objects/spike.gd",
+      "scripts/objects/hazard_manager.gd",
+      "assets/sprites/spike.png",
+      "assets/audio/spike_hit.ogg"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "design_subagent",
+    "name": "Design Subagent",
+    "description": "Validates all systems against the game design document. Ensures player_controller movement feels responsive, level_system progression is fair, and HUD is readable. Error handling: flags deviations (e.g., jump height mismatches). Edge cases: checks for softlocks in level design, validates coin placement reachability. Security: ensures no unintended shortcuts exist in level geometry.",
+    "depends_on": ["player_controller", "level_system", "hud_system", "collectible_system", "hazard_system"],
+    "output_files": [
+      "docs/design_validation.md",
+      "tests/design/player_movement.test.gd",
+      "tests/design/level_progression.test.gd",
+      "tests/design/hud_visibility.test.gd",
+      "tests/design/collectible_placement.test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 4
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass",
+    "description": "Final pass to integrate all systems: binds player_controller to level_system, ensures HUD updates reflect collectible_system/hazard_system events, and validates level transitions. Error handling: catches null references between systems, ensures signal connections are bidirectional. Edge cases: tests rapid input during level load, validates physics consistency across levels. Security: verifies no system exposes debug functions in production.",
+    "depends_on": ["player_controller", "level_system", "hud_system", "collectible_system", "hazard_system", "design_subagent"],
+    "output_files": [
+      "autoloads/game.gd",
+      "tests/integration/all_systems.test.gd",
+      "tests/integration/signal_flow.test.gd",
+      "scripts/integration/validator.gd",
+      "docs/integration_report.md"
+    ],
+    "platform_layer": "shared",
+    "priority": 99
+  }
+]

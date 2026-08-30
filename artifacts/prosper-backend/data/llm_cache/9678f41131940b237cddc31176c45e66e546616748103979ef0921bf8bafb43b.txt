@@ -1,0 +1,514 @@
+1786466220.5835586
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is internal, no endpoints exposed. Input validation via enum and type checks."
+  },
+  "tests_summary": "No tests in this chunk; will be added in next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent package.
+
+Provides genre-aware design specifications for the Celaris project.
+"""
+
+from .models import (
+    AssetPrompt,
+    ColorPalette,
+    DesignSpec,
+    Genre,
+    HUDLayout,
+    Typography,
+)
+from .services import DesignService
+from .api import get_design_spec, list_genres
+
+__all__ = [
+    "AssetPrompt",
+    "ColorPalette",
+    "DesignSpec",
+    "Genre",
+    "HUDLayout",
+    "Typography",
+    "DesignService",
+    "get_design_spec",
+    "list_genres",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+"""Data models for design specifications."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Dict, List, Optional
+
+
+class Genre(str, Enum):
+    """Supported game genres."""
+
+    SPACE = "space"
+    FANTASY = "fantasy"
+    CYBERPUNK = "cyberpunk"
+    POST_APOCALYPTIC = "post_apocalyptic"
+    STEAMPUNK = "steampunk"
+
+
+@dataclass(frozen=True)
+class ColorPalette:
+    """Color palette for UI and assets."""
+
+    primary: str
+    secondary: str
+    accent: str
+    background: str
+    text: str
+    text_muted: str
+    success: str
+    warning: str
+    danger: str
+
+    def to_dict(self) -> Dict[str, str]:
+        """Return palette as a dictionary."""
+        return {
+            "primary": self.primary,
+            "secondary": self.secondary,
+            "accent": self.accent,
+            "background": self.background,
+            "text": self.text,
+            "text_muted": self.text_muted,
+            "success": self.success,
+            "warning": self.warning,
+            "danger": self.danger,
+        }
+
+
+@dataclass(frozen=True)
+class HUDLayout:
+    """Layout specification for HUD elements."""
+
+    minimap_position: str
+    health_bar_position: str
+    inventory_position: str
+    chat_position: str
+    menu_position: str
+    notifications_position: str
+    crosshair_position: str
+    extra_elements: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, object]:
+        """Return layout as a dictionary."""
+        return {
+            "minimap_position": self.minimap_position,
+            "health_bar_position": self.health_bar_position,
+            "inventory_position": self.inventory_position,
+            "chat_position": self.chat_position,
+            "menu_position": self.menu_position,
+            "notifications_position": self.notifications_position,
+            "crosshair_position": self.crosshair_position,
+            "extra_elements": self.extra_elements,
+        }
+
+
+@dataclass(frozen=True)
+class Typography:
+    """Typography specification."""
+
+    font_family_primary: str
+    font_family_secondary: str
+    base_size: int
+    heading_scale: float
+    body_scale: float
+    letter_spacing: float
+
+    def to_dict(self) -> Dict[str, object]:
+        """Return typography as a dictionary."""
+        return {
+            "font_family_primary": self.font_family_primary,
+            "font_family_secondary": self.font_family_secondary,
+            "base_size": self.base_size,
+            "heading_scale": self.heading_scale,
+            "body_scale": self.body_scale,
+            "letter_spacing": self.letter_spacing,
+        }
+
+
+@dataclass(frozen=True)
+class AssetPrompt:
+    """Prompt for generating a specific asset."""
+
+    asset_type: str
+    description: str
+    style_hints: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, object]:
+        """Return prompt as a dictionary."""
+        return {
+            "asset_type": self.asset_type,
+            "description": self.description,
+            "style_hints": self.style_hints,
+        }
+
+
+@dataclass(frozen=True)
+class DesignSpec:
+    """Complete design specification for a genre."""
+
+    genre: Genre
+    palette: ColorPalette
+    hud_layout: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, object]:
+        """Return full spec as a dictionary."""
+        return {
+            "genre": self.genre.value,
+            "palette": self.palette.to_dict(),
+            "hud_layout": self.hud_layout.to_dict(),
+            "typography": self.typography.to_dict(),
+            "asset_prompts": [p.to_dict() for p in self.asset_prompts],
+        }
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+"""Core service for generating design specifications."""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from .models import (
+    AssetPrompt,
+    ColorPalette,
+    DesignSpec,
+    Genre,
+    HUDLayout,
+    Typography,
+)
+
+
+class DesignService:
+    """Provides genre-aware design specifications."""
+
+    # Default palettes per genre (hex values)
+    _PALETTES: Dict[Genre, ColorPalette] = {
+        Genre.SPACE: ColorPalette(
+            primary="#1a2a6c",
+            secondary="#b21f1f",
+            accent="#fdbb2d",
+            background="#0b0d17",
+            text="#e0e6ed",
+            text_muted="#8a94a6",
+            success="#2ecc71",
+            warning="#f39c12",
+            danger="#e74c3c",
+        ),
+        Genre.FANTASY: ColorPalette(
+            primary="#2d5016",
+            secondary="#8b5a2b",
+            accent="#d4af37",
+            background="#1a1a2e",
+            text="#f5f5dc",
+            text_muted="#a9a9a9",
+            success="#27ae60",
+            warning="#f1c40f",
+            danger="#c0392b",
+        ),
+        Genre.CYBERPUNK: ColorPalette(
+            primary="#00f0ff",
+            secondary="#ff00ff",
+            accent="#ffff00",
+            background="#0d0d0d",
+            text="#00ff00",
+            text_muted="#00aa00",
+            success="#00ff00",
+            warning="#ffff00",
+            danger="#ff0000",
+        ),
+        Genre.POST_APOCALYPTIC: ColorPalette(
+            primary="#5d4037",
+            secondary="#795548",
+            accent="#ff7043",
+            background="#2b2b2b",
+            text="#d7ccc8",
+            text_muted="#8d6e63",
+            success="#66bb6a",
+            warning="#ffa726",
+            danger="#e53935",
+        ),
+        Genre.STEAMPUNK: ColorPalette(
+            primary="#6d4c41",
+            secondary="#a1887f",
+            accent="#ffb300",
+            background="#3e2723",
+            text="#efebe9",
+            text_muted="#bcaaa4",
+            success="#4caf50",
+            warning="#ff9800",
+            danger="#f44336",
+        ),
+    }
+
+    # HUD layout templates per genre
+    _HUD_LAYOUTS: Dict[Genre, HUDLayout] = {
+        Genre.SPACE: HUDLayout(
+            minimap_position="bottom_left",
+            health_bar_position="bottom_center",
+            inventory_position="right_side",
+            chat_position="bottom_left_above_minimap",
+            menu_position="top_right",
+            notifications_position="top_center",
+            crosshair_position="center",
+            extra_elements=["shield_indicator", "fuel_gauge", "targeting_retical"],
+        ),
+        Genre.FANTASY: HUDLayout(
+            minimap_position="top_right",
+            health_bar_position="bottom_left",
+            inventory_position="right_side",
+            chat_position="bottom_left",
+            menu_position="top_left",
+            notifications_position="top_center",
+            crosshair_position="center",
+            extra_elements=["mana_bar", "quest_tracker", "compass"],
+        ),
+        Genre.CYBERPUNK: HUDLayout(
+            minimap_position="top_left",
+            health_bar_position="bottom_left",
+            inventory_position="right_side",
+            chat_position="bottom_right",
+            menu_position="top_right",
+            notifications_position="top_center",
+            crosshair_position="center",
+            extra_elements=["hack_timer", "signal_strength", "cyberdeck_status"],
+        ),
+        Genre.POST_APOCALYPTIC: HUDLayout(
+            minimap_position="bottom_left",
+            health_bar_position="bottom_center",
+            inventory_position="right_side",
+            chat_position="bottom_right",
+            menu_position="top_left",
+            notifications_position="top_center",
+            crosshair_position="center",
+            extra_elements=["radiation_meter", "ammo_counter", "scrap_counter"],
+        ),
+        Genre.STEAMPUNK: HUDLayout(
+            minimap_position="top_right",
+            health_bar_position="bottom_left",
+            inventory_position="right_side",
+            chat_position="bottom_left",
+            menu_position="top_left",
+            notifications_position="top_center",
+            crosshair_position="center",
+            extra_elements=["pressure_gauge", "gear_indicator", "steam_level"],
+        ),
+    }
+
+    # Typography per genre
+    _TYPOGRAPHY: Dict[Genre, Typography] = {
+        Genre.SPACE: Typography(
+            font_family_primary="Orbitron",
+            font_family_secondary="Roboto",
+            base_size=16,
+            heading_scale=1.5,
+            body_scale=1.0,
+            letter_spacing=0.05,
+        ),
+        Genre.FANTASY: Typography(
+            font_family_primary="Cinzel",
+            font_family_secondary="Lora",
+            base_size=18,
+            heading_scale=1.4,
+            body_scale=1.0,
+            letter_spacing=0.02,
+        ),
+        Genre.CYBERPUNK: Typography(
+            font_family_primary="Share Tech Mono",
+            font_family_secondary="Rajdhani",
+            base_size=14,
+            heading_scale=1.6,
+            body_scale=1.0,
+            letter_spacing=0.1,
+        ),
+        Genre.POST_APOCALYPTIC: Typography(
+            font_family_primary="Special Elite",
+            font_family_secondary="Cutive Mono",
+            base_size=16,
+            heading_scale=1.3,
+            body_scale=1.0,
+            letter_spacing=0.03,
+        ),
+        Genre.STEAMPUNK: Typography(
+            font_family_primary="IM Fell English",
+            font_family_secondary="Crimson Text",
+            base_size=18,
+            heading_scale=1.4,
+            body_scale=1.0,
+            letter_spacing=0.02,
+        ),
+    }
+
+    # Asset prompt templates per genre
+    _ASSET_PROMPTS: Dict[Genre, List[AssetPrompt]] = {
+        Genre.SPACE: [
+            AssetPrompt(
+                asset_type="starship",
+                description="Sleek, modular starship with glowing engine trails",
+                style_hints=["sci-fi", "clean lines", "metallic", "blue and orange accents"],
+            ),
+            AssetPrompt(
+                asset_type="planet",
+                description="Detailed gas giant with swirling clouds and rings",
+                style_hints=["realistic", "vibrant", "atmospheric"],
+            ),
+            AssetPrompt(
+                asset_type="space_station",
+                description="Massive orbital station with docking bays and solar panels",
+                style_hints=["industrial", "functional", "lighting"],
+            ),
+        ],
+        Genre.FANTASY: [
+            AssetPrompt(
+                asset_type="castle",
+                description="Majestic castle on a cliff with banners and towers",
+                style_hints=["medieval", "stone", "flags", "dramatic sky"],
+            ),
+            AssetPrompt(
+                asset_type="dragon",
+                description="Fierce dragon with scales and wings, breathing fire",
+                style_hints=["mythical", "detailed", "epic"],
+            ),
+            AssetPrompt(
+                asset_type="forest",
+                description="Enchanted forest with glowing flora and ancient trees",
+                style_hints=["magical", "lush", "mystical"],
+            ),
+        ],
+        Genre.CYBERPUNK: [
+            AssetPrompt(
+                asset_type="cityscape",
+                description="Neon-lit cyberpunk city with towering skyscrapers and holograms",
+                style_hints=["neon", "rain", "reflections", "dystopian"],
+            ),
+            AssetPrompt(
+                asset_type="cyborg",
+                description="Augmented human with cybernetic implants and glowing circuits",
+                style_hints=["cyberpunk", "mechanical", "high-tech"],
+            ),
+            AssetPrompt(
+                asset_type="hacking_interface",
+                description="Futuristic HUD with code streams and data visualization",
+                style_hints=["glitch", "matrix", "digital"],
+            ),
+        ],
+        Genre.POST_APOCALYPTIC: [
+            AssetPrompt(
+                asset_type="wasteland",
+                description="Desolate wasteland with ruined buildings and dust storms",
+                style_hints=["desolate", "ruined", "brown and grey"],
+            ),
+            AssetPrompt(
+                asset_type="survivor",
+                description="Rugged survivor with makeshift armor and weapons",
+                style_hints=["scavenged", "practical", "worn"],
+            ),
+            AssetPrompt(
+                asset_type="vehicle",
+                description="Modified vehicle with scrap parts and rust",
+                style_hints=["post-apocalyptic", "jury-rigged", "dirty"],
+            ),
+        ],
+        Genre.STEAMPUNK: [
+            AssetPrompt(
+                asset_type="airship",
+                description="Victorian airship with brass fittings and canvas sails",
+                style_hints=["steampunk", "brass", "leather", "propellers"],
+            ),
+            AssetPrompt(
+                asset_type="clockwork_machine",
+                description="Intricate clockwork machine with gears and steam pipes",
+                style_hints=["mechanical", "brass", "steam", "detailed"],
+            ),
+            AssetPrompt(
+                asset_type="city",
+                description="Victorian city with steam-powered infrastructure and gas lamps",
+                style_hints=["steampunk", "industrial", "brown and gold"],
+            ),
+        ],
+    }
+
+    def get_design_spec(self, genre: Genre) -> DesignSpec:
+        """Return a complete design specification for the given genre.
+
+        Args:
+            genre: The genre for which to generate the spec.
+
+        Returns:
+            A DesignSpec instance.
+
+        Raises:
+            ValueError: If the genre is not supported.
+        """
+        if not isinstance(genre, Genre):
+            try:
+                genre = Genre(genre)
+            except ValueError:
+                raise ValueError(f"Unsupported genre: {genre}")
+
+        palette = self._PALETTES[genre]
+        hud = self._HUD_LAYOUTS[genre]
+        typography = self._TYPOGRAPHY[genre]
+        prompts = self._ASSET_PROMPTS[genre]
+
+        return DesignSpec(
+            genre=genre,
+            palette=palette,
+            hud_layout=hud,
+            typography=typography,
+            asset_prompts=prompts,
+        )
+
+    def list_genres(self) -> List[str]:
+        """Return a list of supported genre names."""
+        return [g.value for g in Genre]
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+"""Public API for the design subagent."""
+
+from __future__ import annotations
+
+from typing import Dict, List, Union
+
+from .models import DesignSpec, Genre
+from .services import DesignService
+
+_service = DesignService()
+
+
+def get_design_spec(genre: Union[str, Genre]) -> Dict[str, object]:
+    """Return a design specification as a dictionary.
+
+    Args:
+        genre: Genre name (string) or Genre enum.
+
+    Returns:
+        Design specification dictionary.
+
+    Raises:
+        ValueError: If genre is invalid.
+    """
+    spec = _service.get_design_spec(genre)
+    return spec.to_dict()
+
+
+def list_genres() -> List[str]:
+    """Return a list of supported genre names."""
+    return _service.list_genres()
+=== END FILE ===
+=== END OF RESPONSE ===

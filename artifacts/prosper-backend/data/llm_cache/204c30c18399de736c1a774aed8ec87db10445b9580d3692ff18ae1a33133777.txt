@@ -1,0 +1,119 @@
+1787764010.5220454
+=== FILE: core_gameplay/ball.gd ===
+class_name Ball
+extends CharacterBody2D
+
+signal ball_lost
+
+@export var speed: float = 400.0
+var active: bool = false
+var direction: Vector2 = Vector2.UP
+var _ball_velocity: Vector2 = Vector2.ZERO
+
+func _physics_process(delta):
+	if not active:
+		var paddle = get_parent().get_node("Paddle")
+		if paddle:
+			position = paddle.position + Vector2(0, -30)
+		return
+	var collision = move_and_collide(_ball_velocity * delta)
+	if collision:
+		var normal = collision.get_normal()
+		_ball_velocity = _ball_velocity.bounce(normal)
+		if normal == Vector2.DOWN:
+			emit_signal("ball_lost")
+			active = false
+		var collider = collision.get_collider()
+		if collider is Brick:
+			collider.hit()
+		elif collider is Paddle:
+			# Adjust angle based on hit position
+			var hit_offset = (position.x - collider.position.x) / (collider.get_node("CollisionShape2D").shape.get_rect().size.x / 2)
+			_ball_velocity = Vector2(hit_offset, -1).normalized() * speed
+
+func launch():
+	active = true
+	_ball_velocity = direction * speed
+=== END FILE ===
+=== FILE: core_gameplay/game.gd ===
+class_name Game
+extends Node2D
+
+signal score_changed(new_score)
+signal lives_changed(new_lives)
+signal game_over
+signal game_won
+
+@export var paddle_scene: PackedScene
+@export var ball_scene: PackedScene
+@export var brick_scene: PackedScene
+
+@export var brick_rows: int = 5
+@export var brick_cols: int = 8
+@export var brick_spacing: Vector2 = Vector2(80, 30)
+@export var brick_offset: Vector2 = Vector2(50, 50)
+
+var score: int = 0
+var lives: int = 3
+var ball: CharacterBody2D
+var paddle: CharacterBody2D
+
+func _ready():
+	_spawn_paddle()
+	_spawn_bricks()
+	_spawn_ball()
+	_update_ui()
+
+func _process(delta):
+	if Input.is_action_just_pressed("ui_accept"):
+		if ball and not ball.active:
+			ball.launch()
+	if lives <= 0:
+		emit_signal("game_over")
+		get_tree().paused = true
+	if get_tree().get_nodes_in_group("bricks").size() == 0:
+		emit_signal("game_won")
+		get_tree().paused = true
+
+func _spawn_paddle():
+	paddle = paddle_scene.instantiate()
+	add_child(paddle)
+	paddle.position = Vector2(get_viewport_rect().size.x / 2, get_viewport_rect().size.y - 50)
+
+func _spawn_ball():
+	ball = ball_scene.instantiate()
+	add_child(ball)
+	ball.position = paddle.position + Vector2(0, -30)
+	ball._ball_velocity = Vector2.ZERO
+	ball.active = false
+	ball.ball_lost.connect(_on_ball_lost)
+
+func _spawn_bricks():
+	for row in range(brick_rows):
+		for col in range(brick_cols):
+			var brick = brick_scene.instantiate()
+			add_child(brick)
+			brick.position = brick_offset + Vector2(col * brick_spacing.x, row * brick_spacing.y)
+			brick.add_to_group("bricks")
+			brick.health = 1 + int(row / 2.0)
+			brick.color = Color(1, 0, 0) if row < 2 else Color(0, 1, 0) if row < 4 else Color(0, 0, 1)
+			brick.brick_destroyed.connect(_on_brick_destroyed)
+
+func _on_brick_destroyed(brick):
+	score += 10
+	emit_signal("score_changed", score)
+	brick.queue_free()
+
+func _on_ball_lost():
+	lives -= 1
+	emit_signal("lives_changed", lives)
+	if lives > 0:
+		_spawn_ball()
+	else:
+		emit_signal("game_over")
+		get_tree().paused = true
+
+func _update_ui():
+	emit_signal("score_changed", score)
+	emit_signal("lives_changed", lives)
+=== END FILE ===

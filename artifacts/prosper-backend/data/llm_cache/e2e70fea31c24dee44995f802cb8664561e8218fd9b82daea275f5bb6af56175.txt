@@ -1,0 +1,969 @@
+1786384962.4163737
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except /auth/register and /auth/login. Input validation via JSON Schema. SQL uses parameterized queries in code (not in DDL). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; this unit defines contracts and security schema only.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "schemas", "kind": "jsonschema", "body": "schemas/all.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: MMO v10 API
+  version: 1.0.0
+  description: API for the MMO v10 prototype.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: players
+  - name: combat
+  - name: factions
+  - name: economy
+  - name: matchmaking
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new player account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in and receive a JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/me:
+    get:
+      tags: [players]
+      summary: Get current player profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/move:
+    post:
+      tags: [players]
+      summary: Move player to a new position
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveRequest'
+      responses:
+        '200':
+          description: Movement accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid position
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/chat:
+    post:
+      tags: [players]
+      summary: Send a chat message
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '201':
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+        '400':
+          description: Invalid message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /combat/attack:
+    post:
+      tags: [combat]
+      summary: Attack another player or NPC
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttackRequest'
+      responses:
+        '200':
+          description: Combat result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombatResult'
+        '400':
+          description: Invalid target
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /factions/create:
+    post:
+      tags: [factions]
+      summary: Create a new faction
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FactionCreateRequest'
+      responses:
+        '201':
+          description: Faction created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faction'
+        '400':
+          description: Invalid name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /factions/join:
+    post:
+      tags: [factions]
+      summary: Join an existing faction
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FactionJoinRequest'
+      responses:
+        '200':
+          description: Joined faction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faction'
+        '404':
+          description: Faction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /factions/{factionId}:
+    get:
+      tags: [factions]
+      summary: Get faction details
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Faction details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faction'
+        '404':
+          description: Faction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /economy/trade:
+    post:
+      tags: [economy]
+      summary: Trade items with another player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TradeRequest'
+      responses:
+        '200':
+          description: Trade completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TradeResult'
+        '400':
+          description: Invalid trade
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /economy/market:
+    get:
+      tags: [economy]
+      summary: Get current market prices
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Market data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketData'
+  /matchmaking/join:
+    post:
+      tags: [matchmaking]
+      summary: Join the matchmaking queue
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchmakingJoinRequest'
+      responses:
+        '202':
+          description: Joined queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchmakingStatus'
+        '409':
+          description: Already in queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /matchmaking/status:
+    get:
+      tags: [matchmaking]
+      summary: Get current matchmaking status
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Matchmaking status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchmakingStatus'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password, email]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+        email:
+          type: string
+          format: email
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, player]
+      properties:
+        token:
+          type: string
+        player:
+          $ref: '#/components/schemas/Player'
+    Player:
+      type: object
+      required: [id, username, position, level, health, factionId]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        position:
+          $ref: '#/components/schemas/Position'
+        level:
+          type: integer
+          minimum: 1
+        health:
+          type: integer
+          minimum: 0
+        factionId:
+          type: string
+          format: uuid
+          nullable: true
+    Position:
+      type: object
+      required: [x, y, z]
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        z:
+          type: number
+    MoveRequest:
+      type: object
+      required: [position]
+      properties:
+        position:
+          $ref: '#/components/schemas/Position'
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 500
+    ChatMessage:
+      type: object
+      required: [id, senderId, message, timestamp]
+      properties:
+        id:
+          type: string
+          format: uuid
+        senderId:
+          type: string
+          format: uuid
+        message:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    AttackRequest:
+      type: object
+      required: [targetId]
+      properties:
+        targetId:
+          type: string
+          format: uuid
+    CombatResult:
+      type: object
+      required: [attackerId, targetId, damage, targetHealth, outcome]
+      properties:
+        attackerId:
+          type: string
+          format: uuid
+        targetId:
+          type: string
+          format: uuid
+        damage:
+          type: integer
+          minimum: 0
+        targetHealth:
+          type: integer
+          minimum: 0
+        outcome:
+          type: string
+          enum: [hit, miss, critical, killed]
+    FactionCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 30
+    FactionJoinRequest:
+      type: object
+      required: [factionId]
+      properties:
+        factionId:
+          type: string
+          format: uuid
+    Faction:
+      type: object
+      required: [id, name, leaderId, members]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        leaderId:
+          type: string
+          format: uuid
+        members:
+          type: array
+          items:
+            type: string
+            format: uuid
+    TradeRequest:
+      type: object
+      required: [targetId, offeredItems, requestedItems]
+      properties:
+        targetId:
+          type: string
+          format: uuid
+        offeredItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemStack'
+        requestedItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemStack'
+    ItemStack:
+      type: object
+      required: [itemId, quantity]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+    TradeResult:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+    MarketData:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MarketItem'
+    MarketItem:
+      type: object
+      required: [itemId, name, price]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        price:
+          type: number
+          minimum: 0
+    MatchmakingJoinRequest:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [pvp, pve]
+    MatchmakingStatus:
+      type: object
+      required: [status, queuePosition]
+      properties:
+        status:
+          type: string
+          enum: [waiting, matched, in_game]
+        queuePosition:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- MMO v10 Database Schema
+-- All tables use UUID primary keys for distributed compatibility.
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- Users (authentication)
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(20) UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Player profiles (linked to users)
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    position_x DOUBLE PRECISION NOT NULL DEFAULT 0,
+    position_y DOUBLE PRECISION NOT NULL DEFAULT 0,
+    position_z DOUBLE PRECISION NOT NULL DEFAULT 0,
+    level INTEGER NOT NULL DEFAULT 1,
+    health INTEGER NOT NULL DEFAULT 100,
+    faction_id UUID REFERENCES factions(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Factions
+CREATE TABLE factions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(30) UNIQUE NOT NULL,
+    leader_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Faction members (many-to-many)
+CREATE TABLE faction_members (
+    faction_id UUID NOT NULL REFERENCES factions(id) ON DELETE CASCADE,
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (faction_id, player_id)
+);
+
+-- Items (catalog)
+CREATE TABLE items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(50) NOT NULL,
+    description TEXT,
+    base_price NUMERIC(10,2) NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Player inventory
+CREATE TABLE inventory (
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    PRIMARY KEY (player_id, item_id)
+);
+
+-- Chat messages
+CREATE TABLE chat_messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sender_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    message TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Combat log
+CREATE TABLE combat_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    attacker_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    target_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    damage INTEGER NOT NULL,
+    target_health_after INTEGER NOT NULL,
+    outcome VARCHAR(20) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Trades
+CREATE TABLE trades (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    initiator_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    target_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ
+);
+
+-- Trade items (items exchanged in a trade)
+CREATE TABLE trade_items (
+    trade_id UUID NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    direction VARCHAR(10) NOT NULL CHECK (direction IN ('offer', 'request'))
+);
+
+-- Matchmaking queue
+CREATE TABLE matchmaking_queue (
+    player_id UUID PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    mode VARCHAR(10) NOT NULL CHECK (mode IN ('pvp', 'pve')),
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX idx_players_faction ON players(faction_id);
+CREATE INDEX idx_inventory_player ON inventory(player_id);
+CREATE INDEX idx_chat_sender ON chat_messages(sender_id);
+CREATE INDEX idx_combat_attacker ON combat_logs(attacker_id);
+CREATE INDEX idx_combat_target ON combat_logs(target_id);
+CREATE INDEX idx_trades_initiator ON trades(initiator_id);
+CREATE INDEX idx_trades_target ON trades(target_id);
+CREATE INDEX idx_matchmaking_mode ON matchmaking_queue(mode);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MMO v10 Security Configuration",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["issuer", "audience", "expiresIn", "algorithm"],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "const": "mmo-v10-auth"
+        },
+        "audience": {
+          "type": "string",
+          "const": "mmo-v10-client"
+        },
+        "expiresIn": {
+          "type": "string",
+          "pattern": "^\\d+[smhd]$",
+          "description": "Token lifetime, e.g. 15m, 1h"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"]
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["global", "endpoints"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "minimum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["windowMs", "max"],
+            "properties": {
+              "windowMs": {
+                "type": "integer",
+                "minimum": 1000
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "moderator", "player"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/all.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MMO v10 API Schemas",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["username", "password", "email"],
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "password": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "email": { "type": "string", "format": "email" }
+      }
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      }
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["token", "player"],
+      "properties": {
+        "token": { "type": "string" },
+        "player": { "$ref": "#/definitions/Player" }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "required": ["id", "username", "position", "level", "health", "factionId"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "position": { "$ref": "#/definitions/Position" },
+        "level": { "type": "integer", "minimum": 1 },
+        "health": { "type": "integer", "minimum": 0 },
+        "factionId": { "type": ["string", "null"], "format": "uuid" }
+      }
+    },
+    "Position": {
+      "type": "object",
+      "required": ["x", "y", "z"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" }
+      }
+    },
+    "MoveRequest": {
+      "type": "object",
+      "required": ["position"],
+      "properties": {
+        "position": { "$ref": "#/definitions/Position" }
+      }
+    },
+    "ChatRequest": {
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    },
+    "ChatMessage": {
+      "type": "object",
+      "required": ["id", "senderId", "message", "timestamp"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "senderId": { "type": "string", "format": "uuid" },
+        "message": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AttackRequest": {
+      "type": "object",
+      "required": ["targetId"],
+      "properties": {
+        "targetId": { "type": "string", "format": "uuid" }
+      }
+    },
+    "CombatResult": {
+      "type": "object",
+      "required": ["attackerId", "targetId", "damage", "targetHealth", "outcome"],
+      "properties": {
+        "attackerId": { "type": "string", "format": "uuid" },
+        "targetId": { "type": "string", "format": "uuid" },
+        "damage": { "type": "integer", "minimum": 0 },
+        "targetHealth": { "type": "integer", "minimum": 0 },
+        "outcome": { "type": "string", "enum": ["hit", "miss", "critical", "killed"] }
+      }
+    },
+    "FactionCreateRequest": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 3, "maxLength": 30 }
+      }
+    },
+    "FactionJoinRequest": {
+      "type": "object",
+      "required": ["factionId"],
+      "properties": {
+        "factionId": { "type": "string", "format": "uuid" }
+      }
+    },
+    "Faction": {
+      "type": "object",
+      "required": ["id", "name", "leaderId", "members"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string" },
+        "leaderId": { "type": "string", "format": "uuid" },
+        "members": {
+          "type": "array",
+          "items": { "type": "string", "format": "uuid" }
+        }
+      }
+    },
+    "TradeRequest": {
+      "type": "object",
+      "required": ["targetId", "offeredItems", "requestedItems"],
+      "properties": {
+        "targetId": { "type": "string", "format": "uuid" },
+        "offeredItems": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ItemStack" }
+        },
+        "requestedItems": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ItemStack" }
+        }
+      }
+    },
+    "ItemStack": {
+      "type": "object",
+      "required": ["itemId", "quantity"],
+      "properties": {
+        "itemId": { "type": "string", "format": "uuid" },
+        "quantity": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "TradeResult": {
+      "type": "object",
+      "required": ["success", "message"],
+      "properties": {
+        "success": { "type": "boolean" },
+        "message": { "type": "string" }
+      }
+    },
+    "MarketData": {
+      "type": "object",
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/MarketItem" }
+        }
+      }
+    },
+    "MarketItem": {
+      "type": "object",
+      "required": ["itemId", "name", "price"],
+      "properties": {
+        "itemId": { "type": "string", "format": "uuid" },
+        "name": { "type": "string" },
+        "price": { "type": "number", "minimum": 0 }
+      }
+    },
+    "MatchmakingJoinRequest": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["pvp", "pve"] }
+      }
+    },
+    "MatchmakingStatus": {
+      "type": "object",
+      "required": ["status", "queuePosition"],
+      "properties": {
+        "status": { "type": "string", "enum": ["waiting", "matched", "in_game"] },
+        "queuePosition": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

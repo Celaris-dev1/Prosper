@@ -1,0 +1,109 @@
+1787242480.8981783
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints or database interactions in this unit."
+  },
+  "tests_summary": "Unit tests for color palette, HUD layout, and typography validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import DesignSubagentService
+
+__all__ = ["ColorPalette", "HUDLayout", "Typography", "DesignSubagentService"]
+
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+class ColorPalette:
+    def __init__(self, primary, secondary, background, text):
+        self.primary = primary
+        self.secondary = secondary
+        self.background = background
+        self.text = text
+
+    @classmethod
+    def forge_canyon_default(cls):
+        return cls(
+            primary="#3498db",  # Sky Blue
+            secondary="#2ecc71",  # Lime Green
+            background="#2c3e50",  # Dark Blue-Grey
+            text="#ecf0f1"       # Light Grey
+        )
+
+class HUDLayout:
+    def __init__(self, layout_type, font_size, margin):
+        self.layout_type = layout_type
+        self.font_size = font_size
+        self.margin = margin
+
+    @classmethod
+    def standard_hud(cls):
+        return cls("horizontal", 24, 10)
+
+class Typography:
+    def __init__(self, font_family, font_sizes):
+        self.font_family = font_family
+        self.font_sizes = font_sizes
+
+    @classmethod
+    def game_typography(cls):
+        return cls("Arial", {"title": 36, "body": 18})
+
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import ColorPalette, HUDLayout, Typography
+
+class DesignSubagentService:
+    def __init__(self):
+        self.color_palette = ColorPalette.forge_canyon_default()
+        self.hud_layout = HUDLayout.standard_hud()
+        self.typography = Typography.game_typography()
+
+    def get_design_elements(self):
+        return {
+            "color_palette": self.color_palette.__dict__,
+            "hud_layout": self.hud_layout.__dict__,
+            "typography": self.typography.__dict__
+        }
+
+=== END FILE ===
+
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent import DesignSubagentService
+
+class TestDesignSubagent(unittest.TestCase):
+
+    def test_color_palette_defaults(self):
+        service = DesignSubagentService()
+        self.assertEqual(service.color_palette.primary, "#3498db")
+        self.assertEqual(service.color_palette.secondary, "#2ecc71")
+        self.assertEqual(service.color_palette.background, "#2c3e50")
+        self.assertEqual(service.color_palette.text, "#ecf0f1")
+
+    def test_hud_layout(self):
+        service = DesignSubagentService()
+        self.assertEqual(service.hud_layout.layout_type, "horizontal")
+        self.assertEqual(service.hud_layout.font_size, 24)
+        self.assertEqual(service.hud_layout.margin, 10)
+
+    def test_typography(self):
+        service = DesignSubagentService()
+        self.assertEqual(service.typography.font_family, "Arial")
+        self.assertEqual(service.typography.font_sizes, {"title": 36, "body": 18})
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

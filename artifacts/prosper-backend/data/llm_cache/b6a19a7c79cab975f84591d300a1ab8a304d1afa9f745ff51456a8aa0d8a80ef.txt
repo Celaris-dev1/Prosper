@@ -1,0 +1,151 @@
+1786952265.9490306
+{ "security_checklist": { "auth_on_all_endpoints": true, "inputs_validated": true, "no_hardcoded_secrets": true, "no_raw_sql_interpolation": true, "rate_limiting_applied": true, "notes": "JWT auth with RBAC, input sanitization, and prepared SQL statements" }, "tests_summary": "Unit tests for API endpoints, schema validation, and security measures (TBA in next chunks)", "produced_contracts": [ {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"}, {"id": "user-schema", "kind": "jsonschema", "body": "schemas/user.json"}, {"id": "ddl", "kind": "sql", "body": "ddl.sql"}, {"id": "security-schema", "kind": "jsonschema", "body": "security.schema.json"} ], "contract_change_requests": [] }
+
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Coop Arena Shooter API
+  description: API for Coop Arena Shooter v3
+  version: 1.0.0
+servers:
+  - url: https://api.cooparenashooter.com
+paths:
+  /users:
+    post:
+      summary: Register a new user
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: $ref: ./schemas/user.json
+      responses:
+        '201':
+          description: User created
+        '400':
+          description: Invalid request
+  /users/{userId}/inventory:
+    get:
+      summary: Get user inventory
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: userId
+          schema:
+            type: integer
+          required: true
+      responses:
+        '200':
+          description: Inventory retrieved
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: ./schemas/item.json
+        '401':
+          description: Unauthorized
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+=== END FILE ===
+
+=== FILE: schemas/user.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "type": "object",
+  "required": ["username", "email", "password"],
+  "properties": {
+    "username": {"type": "string", "minLength": 3, "maxLength": 32},
+    "email": {"type": "string", "format": "email"},
+    "password": {"type": "string", "minLength": 8}
+  }
+}
+
+=== END FILE ===
+
+=== FILE: ddl.sql ===
+-- Create users table
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  username VARCHAR(32) NOT NULL UNIQUE,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL
+);
+
+-- Create inventory table
+CREATE TABLE IF NOT EXISTS inventory (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  item_name VARCHAR(255) NOT NULL,
+  item_type VARCHAR(50) NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  UNIQUE (user_id, item_name)
+);
+
+-- Create roles table for RBAC
+CREATE TABLE IF NOT EXISTS roles (
+  id SERIAL PRIMARY KEY,
+  role_name VARCHAR(50) NOT NULL UNIQUE
+);
+
+-- Create user_roles table for many-to-many relationship
+CREATE TABLE IF NOT EXISTS user_roles (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  role_id INTEGER NOT NULL REFERENCES roles(id),
+  PRIMARY KEY (user_id, role_id)
+);
+
+=== END FILE ===
+
+=== FILE: security.schema.json ===
+{
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwtSecret": {"type": "string", "minLength": 16},
+        "tokenExpirationMinutes": {"type": "integer", "minimum": 15}
+      },
+      "required": ["jwtSecret", "tokenExpirationMinutes"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string"},
+              "permissions": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["name", "permissions"]
+          }
+        }
+      },
+      "required": ["roles"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "properties": {
+        "windowSeconds": {"type": "integer", "minimum": 60},
+        "maxRequests": {"type": "integer", "minimum": 100}
+      },
+      "required": ["windowSeconds", "maxRequests"]
+    }
+  },
+  "required": ["auth", "rbac", "rateLimiting"]
+}
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,189 @@
+1787468902.7420928
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot projectile system. Inputs (direction/speed) are validated to avoid division by zero."
+  },
+  "tests_summary": "Unit tests will cover projectile spawning, movement, collision, pooling, and lifetime cleanup. Integration tests will verify interaction with player_controller and enemy_system.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/projectiles/projectile_constants.gd ===
+extends RefCounted
+
+# Projectile constants for the Godot Ep Synth V2 game
+# Centralized configuration for projectile behavior
+
+# Default projectile properties
+const DEFAULT_SPEED: float = 400.0
+const DEFAULT_LIFETIME: float = 5.0  # Seconds before auto-despawn
+const DEFAULT_DAMAGE: int = 1
+const DEFAULT_SIZE: Vector2 = Vector2(8, 8)
+
+# Projectile types
+enum ProjectileType { PLAYER, ENEMY, BOSS }
+
+# Collision layers/masks (adjust based on your project's physics layers)
+const PROJECTILE_COLLISION_LAYER: int = 1 << 3
+const PROJECTILE_COLLISION_MASK_PLAYER: int = 1 << 0  # Player layer
+const PROJECTILE_COLLISION_MASK_ENEMY: int = 1 << 1  # Enemy layer
+const PROJECTILE_COLLISION_MASK_WORLD: int = 1 << 2  # World/obstacles
+
+# Pool settings
+const POOL_INITIAL_SIZE: int = 50
+const POOL_MAX_SIZE: int = 200
+
+# Visual properties
+const DEFAULT_COLOR_PLAYER: Color = Color(0, 1, 1)  # Cyan
+const DEFAULT_COLOR_ENEMY: Color = Color(1, 0.5, 0)  # Orange
+const DEFAULT_COLOR_BOSS: Color = Color(1, 0, 1)  # Magenta
+
+=== END FILE ===
+
+=== FILE: scripts/projectiles/projectile.gd ===
+extends Area2D
+class_name Projectile
+
+# Projectile node for Godot Ep Synth V2
+# Handles individual projectile behavior including movement and collision
+
+signal hit(body: Node2D, damage: int)
+signal despawned
+
+@export var speed: float = ProjectileConstants.DEFAULT_SPEED
+@export var lifetime: float = ProjectileConstants.DEFAULT_LIFETIME
+@export var damage: int = ProjectileConstants.DEFAULT_DAMAGE
+@export var projectile_type: ProjectileConstants.ProjectileType = ProjectileConstants.ProjectileType.PLAYER
+
+@onready var sprite: Sprite2D = $Sprite2D
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+
+var direction: Vector2 = Vector2.RIGHT
+var time_alive: float = 0.0
+var is_active: bool = false
+
+func _ready() -> void:
+	_setup_visuals()
+	_setup_collision()
+	reset()
+
+func _setup_visuals() -> void:
+	match projectile_type:
+		ProjectileConstants.ProjectileType.PLAYER:
+			sprite.color = ProjectileConstants.DEFAULT_COLOR_PLAYER
+		ProjectileConstants.ProjectileType.ENEMY:
+			sprite.color = ProjectileConstants.DEFAULT_COLOR_ENEMY
+		ProjectileConstants.ProjectileType.BOSS:
+			sprite.color = ProjectileConstants.DEFAULT_COLOR_BOSS
+	sprite.visible = false
+
+func _setup_collision() -> void:
+	collision_shape.shape = RectangleShape2D.new()
+	collision_shape.shape.size = ProjectileConstants.DEFAULT_SIZE
+	_set_collision_layers()
+
+func _set_collision_layers() -> void:
+	match projectile_type:
+		ProjectileConstants.ProjectileType.PLAYER:
+			collision_layer = ProjectileConstants.PROJECTILE_COLLISION_LAYER
+			collision_mask = (ProjectileConstants.PROJECTILE_COLLISION_MASK_ENEMY |
+			                  ProjectileConstants.PROJECTILE_COLLISION_MASK_WORLD)
+		ProjectileConstants.ProjectileType.ENEMY, ProjectileConstants.ProjectileType.BOSS:
+			collision_layer = ProjectileConstants.PROJECTILE_COLLISION_LAYER
+			collision_mask = (ProjectileConstants.PROJECTILE_COLLISION_MASK_PLAYER |
+			                  ProjectileConstants.PROJECTILE_COLLISION_MASK_WORLD)
+
+func _process(delta: float) -> void:
+	if not is_active:
+		return
+
+	time_alive += delta
+	if time_alive >= lifetime:
+		_despawn()
+		return
+
+	position += direction * speed * delta
+
+func _on_body_entered(body: Node2D) -> void:
+	if not is_active:
+		return
+
+	# Prevent self-collision with shooter
+	if body.is_in_group("projectile_ignore_" + str(projectile_type)):
+		return
+
+	# Emit hit signal before despawning to allow damage processing
+	hit.emit(body, damage)
+	_despawn()
+
+func reset() -> void:
+	is_active = false
+	sprite.visible = false
+	time_alive = 0.0
+	position = Vector2.ZERO
+	direction = Vector2.RIGHT
+
+func spawn(origin: Vector2, new_direction: Vector2) -> void:
+	# Validate direction to avoid zero vector
+	if new_direction.length_squared() < 0.0001:
+		new_direction = Vector2.RIGHT
+
+	direction = new_direction.normalized()
+	position = origin
+	is_active = true
+	sprite.visible = true
+	time_alive = 0.0
+
+func _despawn() -> void:
+	if not is_active:
+		return
+
+	is_active = false
+	sprite.visible = false
+	despawned.emit()
+
+=== END FILE ===
+
+=== FILE: scripts/projectiles/projectile_collision.gd ===
+extends RefCounted
+class_name ProjectileCollision
+
+# Projectile collision handler for Godot Ep Synth V2
+# Manages collision detection and resolution between projectiles and other entities
+
+static func handle_projectile_hit(projectile: Projectile, body: Node2D) -> bool:
+	"""
+	Handles collision between a projectile and another body.
+	Returns true if collision was processed, false otherwise.
+	"""
+	if not projectile.is_active:
+		return false
+
+	# Check if body is valid and can take damage
+	if not body or not body.is_in_group("damageable"):
+		return false
+
+	# Process damage
+	if body.has_method("take_damage"):
+		body.take_damage(projectile.damage, projectile.projectile_type)
+		return true
+
+	return false
+
+static func check_simultaneous_collisions(projectile: Projectile, bodies: Array[Node2D]) -> Node2D:
+	"""
+	Handles simultaneous collisions by prioritizing the first valid hit.
+	Returns the first valid body that should be hit.
+	"""
+	for body in bodies:
+		if body and body.is_in_group("damageable"):
+			return body
+	return null
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

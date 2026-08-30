@@ -1,0 +1,118 @@
+1787411259.1762803
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot input/movement. Inputs are validated for delta and bounds."
+  },
+  "tests_summary": "No test files in this unit (Godot client unit). Input validation and edge cases handled in code.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Player movement and physics constants
+const SPEED := 300.0
+const ROTATION_SPEED := 5.0
+const ACCELERATION := 12.0
+const FRICTION := 10.0
+const SCREEN_MARGIN := 50.0
+const MIN_DELTA := 0.0001
+
+# Input action names
+const ACTION_MOVE_UP := "move_up"
+const ACTION_MOVE_DOWN := "move_down"
+const ACTION_MOVE_LEFT := "move_left"
+const ACTION_MOVE_RIGHT := "move_right"
+const ACTION_SHOOT := "shoot"
+
+# Collision layers
+const SHIP_LAYER := 1
+const OBSTACLE_LAYER := 2
+const ENEMY_LAYER := 4
+const PICKUP_LAYER := 8
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd ===
+extends RefCounted
+class_name PlayerInputHandler
+
+const Constants = preload("res://scripts/player/constants.gd")
+
+var input_vector: Vector2 = Vector2.ZERO
+var is_shooting: bool = false
+
+func _init() -> void:
+	pass
+
+func update_input(delta: float) -> void:
+	if delta <= Constants.MIN_DELTA:
+		input_vector = Vector2.ZERO
+		is_shooting = false
+		return
+
+	input_vector = Vector2(
+		Input.get_action_strength(Constants.ACTION_MOVE_RIGHT) - Input.get_action_strength(Constants.ACTION_MOVE_LEFT),
+		Input.get_action_strength(Constants.ACTION_MOVE_DOWN) - Input.get_action_strength(Constants.ACTION_MOVE_UP)
+	).normalized()
+
+	is_shooting = Input.is_action_pressed(Constants.ACTION_SHOOT)
+
+func get_input_vector() -> Vector2:
+	return input_vector
+
+func get_is_shooting() -> bool:
+	return is_shooting
+=== END FILE ===
+
+=== FILE: scripts/player/movement.gd ===
+extends RefCounted
+class_name PlayerMovement
+
+const Constants = preload("res://scripts/player/constants.gd")
+
+var velocity: Vector2 = Vector2.ZERO
+var position: Vector2 = Vector2.ZERO
+var rotation: float = 0.0
+var screen_size: Vector2 = Vector2.ZERO
+
+func _init(screen_size_vec: Vector2) -> void:
+	screen_size = screen_size_vec
+
+func update_movement(input_vector: Vector2, delta: float) -> void:
+	if delta <= Constants.MIN_DELTA:
+		return
+
+	var target_velocity := input_vector * Constants.SPEED
+	velocity = velocity.lerp(target_velocity, Constants.ACCELERATION * delta)
+	velocity = velocity.move_toward(Vector2.ZERO, Constants.FRICTION * delta)
+
+	position += velocity * delta
+	position = _clamp_to_screen(position)
+
+	if input_vector.length() > 0.1:
+		rotation = input_vector.angle()
+
+func _clamp_to_screen(pos: Vector2) -> Vector2:
+	var half_size := screen_size * 0.5
+	var margin := Constants.SCREEN_MARGIN
+	return Vector2(
+		clamp(pos.x, -half_size.x + margin, half_size.x - margin),
+		clamp(pos.y, -half_size.y + margin, half_size.y - margin)
+	)
+
+func get_position() -> Vector2:
+	return position
+
+func get_velocity() -> Vector2:
+	return velocity
+
+func get_rotation() -> float:
+	return rotation
+=== END FILE ===
+
+=== END OF RESPONSE ===

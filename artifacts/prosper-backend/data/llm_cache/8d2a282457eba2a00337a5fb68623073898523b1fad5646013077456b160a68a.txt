@@ -1,0 +1,249 @@
+1786383351.6982014
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; library only. Input validation for genre is implemented."
+  },
+  "tests_summary": "Tests cover palette, HUD layout, typography, asset prompts, error handling for unknown genres, default genre fallback, and combined design spec.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .core import DesignSubagent
+
+__all__ = ["DesignSubagent"]
+=== END FILE ===
+=== FILE: design_subagent/data.py ===
+"""Genre-specific design data for the Design Subagent."""
+
+GENRE_DESIGNS = {
+    "fantasy": {
+        "palette": ["#2E1A47", "#4B2E83", "#7B68EE", "#FFD700", "#8B4513"],
+        "hud_layout": {
+            "health_bar": {"position": "bottom_left", "size": (200, 20)},
+            "mana_bar": {"position": "bottom_left", "offset": (0, 30)},
+            "minimap": {"position": "top_right", "size": (150, 150)},
+            "chat": {"position": "bottom_right", "size": (300, 150)},
+            "inventory": {"position": "right_center", "size": (200, 300)},
+        },
+        "typography": {
+            "font_family": "Cinzel, serif",
+            "headings": 28,
+            "body": 16,
+            "small": 12,
+        },
+        "asset_prompts": [
+            "medieval castle with glowing runes",
+            "dragon silhouette in the sky",
+            "enchanted forest with magical particles",
+            "knight in shining armor with a glowing sword",
+        ],
+    },
+    "sci_fi": {
+        "palette": ["#0B0C10", "#1F2833", "#45A29E", "#66FCF1", "#C5C6C7"],
+        "hud_layout": {
+            "health_bar": {"position": "bottom_center", "size": (300, 15)},
+            "shield_bar": {"position": "bottom_center", "offset": (0, 25)},
+            "radar": {"position": "top_left", "size": (120, 120)},
+            "chat": {"position": "bottom_left", "size": (250, 120)},
+            "inventory": {"position": "left_center", "size": (180, 250)},
+        },
+        "typography": {
+            "font_family": "Orbitron, sans-serif",
+            "headings": 24,
+            "body": 14,
+            "small": 10,
+        },
+        "asset_prompts": [
+            "futuristic space station with neon lights",
+            "spaceship flying through asteroid field",
+            "alien planet with two moons",
+            "cybernetic soldier with holographic interface",
+        ],
+    },
+    "cyberpunk": {
+        "palette": ["#0D0221", "#3A0CA3", "#7209B7", "#F72585", "#4CC9F0"],
+        "hud_layout": {
+            "health_bar": {"position": "bottom_left", "size": (180, 18)},
+            "stamina_bar": {"position": "bottom_left", "offset": (0, 28)},
+            "minimap": {"position": "top_right", "size": (130, 130)},
+            "chat": {"position": "bottom_right", "size": (280, 140)},
+            "inventory": {"position": "right_center", "size": (220, 280)},
+        },
+        "typography": {
+            "font_family": "Rajdhani, sans-serif",
+            "headings": 26,
+            "body": 15,
+            "small": 11,
+        },
+        "asset_prompts": [
+            "neon-lit city street with rain",
+            "hacker in a dark room with multiple screens",
+            "cyberpunk motorcycle with glowing wheels",
+            "android with visible circuitry",
+        ],
+    },
+    "post_apocalyptic": {
+        "palette": ["#3E2723", "#5D4037", "#8D6E63", "#A1887F", "#D7CCC8"],
+        "hud_layout": {
+            "health_bar": {"position": "bottom_left", "size": (160, 16)},
+            "radiation_bar": {"position": "bottom_left", "offset": (0, 26)},
+            "compass": {"position": "top_center", "size": (200, 20)},
+            "chat": {"position": "bottom_right", "size": (260, 130)},
+            "inventory": {"position": "right_center", "size": (200, 260)},
+        },
+        "typography": {
+            "font_family": "Special Elite, monospace",
+            "headings": 22,
+            "body": 14,
+            "small": 10,
+        },
+        "asset_prompts": [
+            "abandoned city overgrown with vegetation",
+            "rusty car with makeshift armor",
+            "survivor with gas mask and scavenged gear",
+            "desert wasteland with ruined buildings",
+        ],
+    },
+}
+
+DEFAULT_GENRE = "fantasy"
+
+SUPPORTED_GENRES = list(GENRE_DESIGNS.keys())
+=== END FILE ===
+=== FILE: design_subagent/core.py ===
+"""Core Design Subagent service."""
+
+import copy
+
+from .data import GENRE_DESIGNS, DEFAULT_GENRE, SUPPORTED_GENRES
+
+
+class DesignSubagent:
+    """Provides genre-aware design specifications for the game."""
+
+    def __init__(self):
+        self._designs = GENRE_DESIGNS
+        self._default_genre = DEFAULT_GENRE
+
+    def get_supported_genres(self):
+        """Return list of supported genres."""
+        return list(SUPPORTED_GENRES)
+
+    def _get_design(self, genre):
+        """Return design dict for genre, falling back to default if genre is None."""
+        if genre is None:
+            genre = self._default_genre
+        if genre not in self._designs:
+            raise ValueError(
+                f"Unsupported genre: {genre}. Supported genres: {', '.join(SUPPORTED_GENRES)}"
+            )
+        return self._designs[genre]
+
+    def get_palette(self, genre=None):
+        """Return color palette (list of hex strings) for the genre."""
+        return list(self._get_design(genre)["palette"])
+
+    def get_hud_layout(self, genre=None):
+        """Return HUD layout dict for the genre."""
+        return copy.deepcopy(self._get_design(genre)["hud_layout"])
+
+    def get_typography(self, genre=None):
+        """Return typography dict for the genre."""
+        return copy.deepcopy(self._get_design(genre)["typography"])
+
+    def get_asset_prompts(self, genre=None):
+        """Return list of asset prompt strings for the genre."""
+        return list(self._get_design(genre)["asset_prompts"])
+
+    def get_design_spec(self, genre=None):
+        """Return full design spec dict for the genre."""
+        design = self._get_design(genre)
+        return {
+            "genre": genre if genre is not None else self._default_genre,
+            "palette": list(design["palette"]),
+            "hud_layout": copy.deepcopy(design["hud_layout"]),
+            "typography": copy.deepcopy(design["typography"]),
+            "asset_prompts": list(design["asset_prompts"]),
+        }
+=== END FILE ===
+=== FILE: tests/test_design_subagent.py ===
+import pytest
+
+from design_subagent import DesignSubagent
+from design_subagent.data import SUPPORTED_GENRES, DEFAULT_GENRE
+
+
+@pytest.fixture
+def subagent():
+    return DesignSubagent()
+
+
+def test_supported_genres(subagent):
+    genres = subagent.get_supported_genres()
+    assert isinstance(genres, list)
+    assert len(genres) > 0
+    assert "fantasy" in genres
+
+
+def test_get_palette_returns_list_of_hex(subagent):
+    palette = subagent.get_palette("fantasy")
+    assert isinstance(palette, list)
+    assert len(palette) > 0
+    for color in palette:
+        assert isinstance(color, str)
+        assert color.startswith("#")
+        assert len(color) == 7  # #RRGGBB
+
+
+def test_get_hud_layout_returns_dict(subagent):
+    layout = subagent.get_hud_layout("sci_fi")
+    assert isinstance(layout, dict)
+    assert "health_bar" in layout
+    assert "chat" in layout
+
+
+def test_get_typography_returns_dict(subagent):
+    typography = subagent.get_typography("cyberpunk")
+    assert isinstance(typography, dict)
+    assert "font_family" in typography
+    assert "headings" in typography
+
+
+def test_get_asset_prompts_returns_list(subagent):
+    prompts = subagent.get_asset_prompts("post_apocalyptic")
+    assert isinstance(prompts, list)
+    assert len(prompts) > 0
+    for prompt in prompts:
+        assert isinstance(prompt, str)
+
+
+def test_unknown_genre_raises_value_error(subagent):
+    with pytest.raises(ValueError):
+        subagent.get_palette("unknown_genre")
+
+
+def test_default_genre_used_when_none(subagent):
+    palette = subagent.get_palette()
+    assert palette == subagent.get_palette(DEFAULT_GENRE)
+
+
+def test_get_design_spec_returns_all_parts(subagent):
+    spec = subagent.get_design_spec("fantasy")
+    assert isinstance(spec, dict)
+    assert "palette" in spec
+    assert "hud_layout" in spec
+    assert "typography" in spec
+    assert "asset_prompts" in spec
+    assert spec["genre"] == "fantasy"
+
+
+def test_get_design_spec_default_genre(subagent):
+    spec = subagent.get_design_spec()
+    assert spec["genre"] == DEFAULT_GENRE
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,148 @@
+1788014277.5376298
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Rate limiting details are specified in `security.schema.json`, which will be delivered in a subsequent chunk."
+  },
+  "tests_summary": "No tests are generated for contract files. The schemas and OpenAPI spec are designed for validation by tooling (e.g., OpenAPI validators, JSON schema validators) and will be consumed by code generation tools.",
+  "produced_contracts": [
+    {
+      "id": "openapi-spec",
+      "kind": "openapi",
+      "body": "See openapi.yaml"
+    },
+    {
+      "id": "score-submission-schema",
+      "kind": "jsonschema",
+      "body": "See schemas/score_submission.json"
+    },
+    {
+      "id": "score-confirmation-schema",
+      "kind": "jsonschema",
+      "body": "See schemas/score_confirmation.json"
+    },
+    {
+      "id": "ddl-sql",
+      "kind": "sql",
+      "body": "See ddl.sql"
+    }
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: PongVerify API
+  version: 1.0.0
+  description: API for submitting and retrieving Pong game scores.
+servers:
+  - url: /api/v1
+    description: Local development server
+paths:
+  /scores:
+    post:
+      summary: Submit a new game score
+      operationId: submitScore
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/score_submission.json'
+      responses:
+        '200':
+          description: Score successfully submitted
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/score_confirmation.json'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too Many Requests
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: schemas/score_submission.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScoreSubmission",
+  "description": "Schema for submitting a new game score.",
+  "type": "object",
+  "required": [
+    "playerName",
+    "score"
+  ],
+  "properties": {
+    "playerName": {
+      "type": "string",
+      "description": "Name of the player submitting the score.",
+      "minLength": 1,
+      "maxLength": 50
+    },
+    "score": {
+      "type": "integer",
+      "description": "The score achieved by the player.",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/score_confirmation.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScoreConfirmation",
+  "description": "Schema for confirming a submitted game score.",
+  "type": "object",
+  "required": [
+    "id",
+    "message"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier for the submitted score."
+    },
+    "message": {
+      "type": "string",
+      "description": "Confirmation message.",
+      "enum": [
+        "Score submitted successfully."
+      ]
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE TABLE IF NOT EXISTS scores (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_name VARCHAR(50) NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+COMMENT ON TABLE scores IS 'Stores game scores submitted by players.';
+COMMENT ON COLUMN scores.id IS 'Unique identifier for the score entry.';
+COMMENT ON COLUMN scores.player_name IS 'Name of the player who achieved the score.';
+COMMENT ON COLUMN scores.score IS 'The score achieved in the game.';
+COMMENT ON COLUMN scores.created_at IS 'Timestamp when the score was recorded.';
+=== END FILE ===
+=== END OF RESPONSE ===

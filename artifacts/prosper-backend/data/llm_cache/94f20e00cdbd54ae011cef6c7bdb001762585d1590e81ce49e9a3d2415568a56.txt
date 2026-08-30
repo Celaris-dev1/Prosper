@@ -1,0 +1,329 @@
+1786434505.395452
+{"security_checklist":{"auth_on_all_endpoints":false,"inputs_validated":true,"no_hardcoded_secrets":true,"no_raw_sql_interpolation":true,"rate_limiting_applied":true,"notes":"Join endpoint is public by design; all other endpoints require JWT."},"tests_summary":"No tests in this unit; contracts are static definitions.","produced_contracts":[{"id":"openapi.yaml","kind":"openapi","body":"OpenAPI 3.0 spec for join, move, score, leaderboard"},{"id":"schemas/common.json","kind":"jsonschema","body":"JSON schemas for all request/response bodies"},{"id":"ddl.sql","kind":"sql","body":"DDL for players table"},{"id":"security.schema.json","kind":"types","body":"JWT, rate limits, RBAC model"}],"contract_change_requests":[]}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: ccx_l4_tier2_v3 API
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000
+paths:
+  /api/join:
+    post:
+      summary: Join the game
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/JoinRequest'
+      responses:
+        '200':
+          description: Successful join
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/JoinResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/ErrorResponse'
+  /api/move:
+    post:
+      summary: Move player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/MoveRequest'
+      responses:
+        '200':
+          description: Move accepted
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/MoveResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/ErrorResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/ErrorResponse'
+  /api/score:
+    post:
+      summary: Store score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/ScoreRequest'
+      responses:
+        '200':
+          description: Score stored
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/ScoreResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/ErrorResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/ErrorResponse'
+  /api/leaderboard:
+    get:
+      summary: Get leaderboard
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/LeaderboardResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: schemas/common.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "JoinRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "JoinResponse": {
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": ["playerId", "token"],
+      "additionalProperties": false
+    },
+    "MoveRequest": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false
+    },
+    "MoveResponse": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["ok"]
+        }
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    },
+    "ScoreRequest": {
+      "type": "object",
+      "properties": {
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": ["score"],
+      "additionalProperties": false
+    },
+    "ScoreResponse": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["ok"]
+        }
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    },
+    "LeaderboardResponse": {
+      "type": "object",
+      "properties": {
+        "players": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "playerId": { "type": "string", "format": "uuid" },
+              "name": { "type": "string" },
+              "score": { "type": "integer" }
+            },
+            "required": ["playerId", "name", "score"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["players"],
+      "additionalProperties": false
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": ["error"],
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Players table
+CREATE TABLE IF NOT EXISTS players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(50) NOT NULL,
+    position_x NUMERIC(10,2) NOT NULL DEFAULT 0,
+    position_y NUMERIC(10,2) NOT NULL DEFAULT 0,
+    score INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Index for leaderboard
+CREATE INDEX IF NOT EXISTS idx_players_score ON players(score DESC);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "secret": {
+          "type": "string",
+          "description": "JWT signing secret. Must be set via environment variable JWT_SECRET, never hardcoded."
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256"],
+          "default": "HS256"
+        },
+        "expiresIn": {
+          "type": "string",
+          "default": "1h"
+        }
+      },
+      "required": ["secret", "algorithm", "expiresIn"],
+      "additionalProperties": false
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "join": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "default": 60000 },
+            "max": { "type": "integer", "default": 10 }
+          },
+          "required": ["windowMs", "max"],
+          "additionalProperties": false
+        },
+        "move": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "default": 60000 },
+            "max": { "type": "integer", "default": 60 }
+          },
+          "required": ["windowMs", "max"],
+          "additionalProperties": false
+        },
+        "score": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "default": 60000 },
+            "max": { "type": "integer", "default": 30 }
+          },
+          "required": ["windowMs", "max"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["join", "move", "score"],
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "default": ["player"]
+        },
+        "endpointRoles": {
+          "type": "object",
+          "properties": {
+            "/api/join": { "type": "array", "items": { "type": "string" }, "default": [] },
+            "/api/move": { "type": "array", "items": { "type": "string" }, "default": ["player"] },
+            "/api/score": { "type": "array", "items": { "type": "string" }, "default": ["player"] },
+            "/api/leaderboard": { "type": "array", "items": { "type": "string" }, "default": [] }
+          },
+          "required": ["/api/join", "/api/move", "/api/score", "/api/leaderboard"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["roles", "endpointRoles"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

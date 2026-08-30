@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "JWT, rate limiting, and RBAC configuration for the Snake Eater Arcade Deluxe R2 API.",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["issuer", "audience", "expiresIn", "algorithm"],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "const": "snake-eater-arcade"
+        },
+        "audience": {
+          "type": "string",
+          "const": "snake-eater-clients"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration, e.g., '15m'",
+          "pattern": "^\\d+[smhd]$"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"]
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits (requests per minute).",
+      "properties": {
+        "auth": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10,
+          "description": "Rate limit for /auth/* endpoints"
+        },
+        "scores": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 60,
+          "description": "Rate limit for /scores endpoints"
+        },
+        "users": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30,
+          "description": "Rate limit for /users endpoints"
+        }
+      },
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control matrix.",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-zA-Z]+$": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["read", "write", "delete", "admin"]
+              },
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  },
+  "additionalProperties": false
+}

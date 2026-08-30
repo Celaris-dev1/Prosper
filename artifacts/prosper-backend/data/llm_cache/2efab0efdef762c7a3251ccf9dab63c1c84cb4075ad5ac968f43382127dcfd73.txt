@@ -1,0 +1,1022 @@
+1786466360.1123312
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT bearer auth on all protected endpoints; input validation via JSON schemas; parameterized SQL in DDL; rate limits defined in security schema."
+  },
+  "tests_summary": "No tests written in this chunk; contract files are static definitions. Tests will be added in later chunks if required.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "schemas-common", "kind": "jsonschema", "body": "schemas/common.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Celaris API
+  version: 1.0.0
+  description: Space MMO with faction warfare, ship building, and persistent universe.
+servers:
+  - url: https://api.celaris.game/v1
+    description: Production server
+tags:
+  - name: Auth
+  - name: Users
+  - name: Ships
+  - name: Factions
+  - name: Systems
+  - name: Battles
+  - name: Market
+  - name: Resources
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and obtain JWT
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/TokenResponse.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      operationId: refreshToken
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/RefreshRequest.json'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/TokenResponse.json'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Get current user profile
+      operationId: getMe
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /users/{id}:
+    get:
+      tags: [Users]
+      summary: Get user by ID
+      operationId: getUserById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /ships:
+    get:
+      tags: [Ships]
+      summary: List ships (filterable)
+      operationId: listShips
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: faction_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of ships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Ship.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    post:
+      tags: [Ships]
+      summary: Create a new ship
+      operationId: createShip
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ShipCreate.json'
+      responses:
+        '201':
+          description: Ship created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Ship.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /ships/{id}:
+    get:
+      tags: [Ships]
+      summary: Get ship by ID
+      operationId: getShipById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ship found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Ship.json'
+        '404':
+          description: Ship not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    put:
+      tags: [Ships]
+      summary: Update ship (partial)
+      operationId: updateShip
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ShipUpdate.json'
+      responses:
+        '200':
+          description: Ship updated
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Ship.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '404':
+          description: Ship not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    delete:
+      tags: [Ships]
+      summary: Delete ship
+      operationId: deleteShip
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Ship deleted
+        '404':
+          description: Ship not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /factions:
+    get:
+      tags: [Factions]
+      summary: List factions
+      operationId: listFactions
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of factions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Faction.json'
+    post:
+      tags: [Factions]
+      summary: Create faction (admin only)
+      operationId: createFaction
+      security:
+        - bearerAuth: []
+        - role: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/FactionCreate.json'
+      responses:
+        '201':
+          description: Faction created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Faction.json'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /factions/{id}:
+    get:
+      tags: [Factions]
+      summary: Get faction by ID
+      operationId: getFactionById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Faction found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Faction.json'
+        '404':
+          description: Faction not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    put:
+      tags: [Factions]
+      summary: Update faction (admin only)
+      operationId: updateFaction
+      security:
+        - bearerAuth: []
+        - role: [admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/FactionUpdate.json'
+      responses:
+        '200':
+          description: Faction updated
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Faction.json'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '404':
+          description: Faction not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    delete:
+      tags: [Factions]
+      summary: Delete faction (admin only)
+      operationId: deleteFaction
+      security:
+        - bearerAuth: []
+        - role: [admin]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Faction deleted
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '404':
+          description: Faction not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /systems:
+    get:
+      tags: [Systems]
+      summary: List star systems
+      operationId: listSystems
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of systems
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/System.json'
+  /systems/{id}:
+    get:
+      tags: [Systems]
+      summary: Get system by ID
+      operationId: getSystemById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: System found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/System.json'
+        '404':
+          description: System not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /battles:
+    post:
+      tags: [Battles]
+      summary: Initiate a battle
+      operationId: createBattle
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/BattleCreate.json'
+      responses:
+        '201':
+          description: Battle created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Battle.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    get:
+      tags: [Battles]
+      summary: List battles
+      operationId: listBattles
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: system_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, active, finished]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of battles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Battle.json'
+  /battles/{id}:
+    get:
+      tags: [Battles]
+      summary: Get battle by ID
+      operationId: getBattleById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Battle found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Battle.json'
+        '404':
+          description: Battle not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /market/orders:
+    get:
+      tags: [Market]
+      summary: List market orders
+      operationId: listMarketOrders
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: resource_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [buy, sell]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of orders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/MarketOrder.json'
+    post:
+      tags: [Market]
+      summary: Create a market order
+      operationId: createMarketOrder
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/MarketOrderCreate.json'
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/MarketOrder.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /market/orders/{id}:
+    get:
+      tags: [Market]
+      summary: Get market order by ID
+      operationId: getMarketOrderById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Order found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/MarketOrder.json'
+        '404':
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    delete:
+      tags: [Market]
+      summary: Cancel a market order
+      operationId: cancelMarketOrder
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Order cancelled
+        '404':
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /resources:
+    get:
+      tags: [Resources]
+      summary: List resources
+      operationId: listResources
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of resources
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Resource.json'
+  /resources/{id}:
+    get:
+      tags: [Resources]
+      summary: Get resource by ID
+      operationId: getResourceById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Resource found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Resource.json'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      $ref: './schemas/Error.json'
+    User:
+      $ref: './schemas/User.json'
+    Ship:
+      $ref: './schemas/Ship.json'
+    Faction:
+      $ref: './schemas/Faction.json'
+    System:
+      $ref: './schemas/System.json'
+    Battle:
+      $ref: './schemas/Battle.json'
+    MarketOrder:
+      $ref: './schemas/MarketOrder.json'
+    Resource:
+      $ref: './schemas/Resource.json'
+    RegisterRequest:
+      $ref: './schemas/RegisterRequest.json'
+    LoginRequest:
+      $ref: './schemas/LoginRequest.json'
+    TokenResponse:
+      $ref: './schemas/TokenResponse.json'
+    RefreshRequest:
+      $ref: './schemas/RefreshRequest.json'
+    ShipCreate:
+      $ref: './schemas/ShipCreate.json'
+    ShipUpdate:
+      $ref: './schemas/ShipUpdate.json'
+    FactionCreate:
+      $ref: './schemas/FactionCreate.json'
+    FactionUpdate:
+      $ref: './schemas/FactionUpdate.json'
+    BattleCreate:
+      $ref: './schemas/BattleCreate.json'
+    MarketOrderCreate:
+      $ref: './schemas/MarketOrderCreate.json'
+security:
+  - bearerAuth: []
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Celaris Database Schema
+-- All tables use UUID primary keys for distributed generation.
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- Users table
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(50) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'moderator', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Factions table
+CREATE TABLE factions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(100) NOT NULL UNIQUE,
+    description TEXT,
+    color VARCHAR(7) NOT NULL DEFAULT '#FFFFFF',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Star systems
+CREATE TABLE systems (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(100) NOT NULL UNIQUE,
+    x DOUBLE PRECISION NOT NULL,
+    y DOUBLE PRECISION NOT NULL,
+    z DOUBLE PRECISION NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Resources
+CREATE TABLE resources (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(100) NOT NULL UNIQUE,
+    description TEXT,
+    rarity VARCHAR(20) NOT NULL DEFAULT 'common' CHECK (rarity IN ('common', 'uncommon', 'rare', 'epic', 'legendary')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Ships
+CREATE TABLE ships (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    faction_id UUID REFERENCES factions(id) ON DELETE SET NULL,
+    name VARCHAR(100) NOT NULL,
+    ship_class VARCHAR(50) NOT NULL,
+    hull INTEGER NOT NULL DEFAULT 100,
+    shields INTEGER NOT NULL DEFAULT 50,
+    weapons INTEGER NOT NULL DEFAULT 10,
+    engines INTEGER NOT NULL DEFAULT 10,
+    cargo INTEGER NOT NULL DEFAULT 20,
+    location_system_id UUID REFERENCES systems(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Battles
+CREATE TABLE battles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    system_id UUID NOT NULL REFERENCES systems(id) ON DELETE CASCADE,
+    attacker_faction_id UUID NOT NULL REFERENCES factions(id) ON DELETE CASCADE,
+    defender_faction_id UUID NOT NULL REFERENCES factions(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'finished')),
+    started_at TIMESTAMPTZ,
+    ended_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Market orders
+CREATE TABLE market_orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ship_id UUID REFERENCES ships(id) ON DELETE SET NULL,
+    resource_id UUID NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+    type VARCHAR(4) NOT NULL CHECK (type IN ('buy', 'sell')),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    price NUMERIC(12,2) NOT NULL CHECK (price >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX idx_ships_user_id ON ships(user_id);
+CREATE INDEX idx_ships_faction_id ON ships(faction_id);
+CREATE INDEX idx_ships_location ON ships(location_system_id);
+CREATE INDEX idx_battles_system_id ON battles(system_id);
+CREATE INDEX idx_battles_status ON battles(status);
+CREATE INDEX idx_market_orders_resource_id ON market_orders(resource_id);
+CREATE INDEX idx_market_orders_type ON market_orders(type);
+CREATE INDEX idx_market_orders_user_id ON market_orders(user_id);
+
+-- Trigger to update updated_at automatically
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_factions_updated_at BEFORE UPDATE ON factions
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_ships_updated_at BEFORE UPDATE ON ships
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_market_orders_updated_at BEFORE UPDATE ON market_orders
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Celaris Security Model",
+  "description": "Defines authentication, authorization, and rate limiting rules.",
+  "type": "object",
+  "required": ["auth", "rbac", "rateLimits"],
+  "properties": {
+    "auth": {
+      "type": "object",
+      "description": "JWT-based authentication configuration.",
+      "required": ["type", "issuer", "accessTokenTtl", "refreshTokenTtl", "algorithm"],
+      "properties": {
+        "type": { "const": "jwt" },
+        "issuer": { "type": "string", "const": "celaris-auth" },
+        "accessTokenTtl": { "type": "integer", "minimum": 300, "description": "Access token lifetime in seconds (default 15 min)." },
+        "refreshTokenTtl": { "type": "integer", "minimum": 86400, "description": "Refresh token lifetime in seconds (default 7 days)." },
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"] }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions.",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "moderator", "admin"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed operations.",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Per-endpoint rate limiting rules (requests per minute).",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["windowMs", "max"],
+        "properties": {
+          "windowMs": { "type": "integer", "minimum": 1000 },
+          "max": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/common.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Common Schemas",
+  "description": "Shared schemas used across the API.",
+  "definitions": {
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string" }
+      }
+    },
+    "Pagination": {
+      "type": "object",
+      "properties": {
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "UUID": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

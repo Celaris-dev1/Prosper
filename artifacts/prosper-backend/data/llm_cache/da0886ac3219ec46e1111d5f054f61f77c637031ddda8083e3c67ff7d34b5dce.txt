@@ -1,0 +1,543 @@
+1786457454.6243367
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All protected endpoints require JWT; auth endpoints are public but rate-limited. Input validation via JSON schemas. Secrets via environment variables. SQL uses parameterized queries in implementation."
+  },
+  "tests_summary": "No tests written; this unit produces static contract definitions (OpenAPI, JSON Schema, SQL DDL, security schema).",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0 spec for all endpoints"},
+    {"id": "security.schema.json", "kind": "jsonschema", "body": "Security configuration schema (JWT, rate limits, RBAC, CSP)"},
+    {"id": "ddl.sql", "kind": "sql", "body": "PostgreSQL DDL for users, players, inventory, missions, leaderboard"},
+    {"id": "schemas/auth.schema.json", "kind": "jsonschema", "body": "Auth request/response schemas"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Storm Riders API
+  version: 1.0.0
+  description: API for Storm Riders game services
+servers:
+  - url: https://api.stormriders.game/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/auth.schema.json#/RegisterRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/auth.schema.json#/RegisterResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+  /auth/login:
+    post:
+      summary: Login and get JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/auth.schema.json#/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/auth.schema.json#/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+  /players/me:
+    get:
+      summary: Get current player profile
+      tags: [Players]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/player.schema.json#/Player'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+    put:
+      summary: Update current player profile
+      tags: [Players]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/player.schema.json#/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/player.schema.json#/Player'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+  /players/{id}:
+    get:
+      summary: Get player by ID (admin only)
+      tags: [Players]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/player.schema.json#/Player'
+        '403':
+          description: Forbidden (non-admin)
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+  /inventory:
+    get:
+      summary: Get current player's inventory
+      tags: [Inventory]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Inventory
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/inventory.schema.json#/Inventory'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+  /missions:
+    get:
+      summary: List available missions
+      tags: [Missions]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of missions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/mission.schema.json#/Mission'
+  /missions/{id}/accept:
+    post:
+      summary: Accept a mission
+      tags: [Missions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Mission accepted
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/mission.schema.json#/MissionAcceptResponse'
+        '404':
+          description: Mission not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+  /missions/{id}/complete:
+    post:
+      summary: Complete a mission
+      tags: [Missions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/mission.schema.json#/MissionCompleteRequest'
+      responses:
+        '200':
+          description: Mission completed
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/mission.schema.json#/MissionCompleteResponse'
+        '400':
+          description: Invalid completion data
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json#/Error'
+  /leaderboard:
+    get:
+      summary: Get top players
+      tags: [Leaderboard]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/player.schema.json#/LeaderboardEntry'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Storm Riders Security Schema",
+  "description": "Security configuration for the Storm Riders API",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT authentication configuration",
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "const": "storm-riders-auth"
+        },
+        "audience": {
+          "type": "string",
+          "const": "storm-riders-api"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration time",
+          "default": "1h"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "default": "HS256"
+        },
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name containing the JWT secret",
+          "default": "JWT_SECRET"
+        }
+      },
+      "required": ["issuer", "audience", "expiresIn", "algorithm", "secretEnvVar"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "description": "Rate limiting configuration per endpoint",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "windowMs": {
+          "type": "integer",
+          "description": "Time window in milliseconds",
+          "default": 60000
+        },
+        "maxRequests": {
+          "type": "integer",
+          "description": "Maximum requests per window per IP",
+          "default": 100
+        },
+        "endpointOverrides": {
+          "type": "object",
+          "description": "Per-endpoint rate limit overrides",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "windowMs": { "type": "integer" },
+              "maxRequests": { "type": "integer" }
+            }
+          }
+        }
+      },
+      "required": ["enabled", "windowMs", "maxRequests"]
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control configuration",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "default": ["player", "admin"]
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed endpoints",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "HTTP method + path pattern, e.g. 'GET /players/me'"
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy headers",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "directives": {
+          "type": "object",
+          "description": "CSP directives",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
+  "required": ["jwt", "rateLimiting", "rbac", "csp"]
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Storm Riders Database Schema
+-- PostgreSQL
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table for authentication
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Player profiles (extends users)
+CREATE TABLE players (
+    id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    display_name VARCHAR(50) NOT NULL,
+    avatar_url TEXT,
+    level INTEGER NOT NULL DEFAULT 1,
+    experience INTEGER NOT NULL DEFAULT 0,
+    credits INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Inventory items
+CREATE TABLE inventory_items (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_type VARCHAR(50) NOT NULL, -- e.g., 'weapon', 'armor', 'tech'
+    item_name VARCHAR(100) NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 0),
+    metadata JSONB,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Missions
+CREATE TABLE missions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    title VARCHAR(100) NOT NULL,
+    description TEXT,
+    difficulty VARCHAR(20) NOT NULL CHECK (difficulty IN ('easy', 'medium', 'hard', 'expert')),
+    reward_credits INTEGER NOT NULL DEFAULT 0,
+    reward_experience INTEGER NOT NULL DEFAULT 0,
+    required_level INTEGER NOT NULL DEFAULT 1,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Player mission progress
+CREATE TABLE player_missions (
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    mission_id UUID NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'accepted', 'completed', 'failed')),
+    accepted_at TIMESTAMP WITH TIME ZONE,
+    completed_at TIMESTAMP WITH TIME ZONE,
+    PRIMARY KEY (player_id, mission_id)
+);
+
+-- Leaderboard (could be a view or table)
+CREATE VIEW leaderboard AS
+SELECT p.id, p.display_name, p.level, p.experience, p.credits
+FROM players p
+ORDER BY p.experience DESC, p.level DESC;
+
+-- Indexes for performance
+CREATE INDEX idx_inventory_player ON inventory_items(player_id);
+CREATE INDEX idx_player_missions_player ON player_missions(player_id);
+CREATE INDEX idx_player_missions_mission ON player_missions(mission_id);
+CREATE INDEX idx_missions_active ON missions(is_active);
+=== END FILE ===
+=== FILE: schemas/auth.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Auth Schemas",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 50
+        }
+      },
+      "required": ["email", "password", "displayName"],
+      "additionalProperties": false
+    },
+    "RegisterResponse": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "JWT token"
+        },
+        "player": {
+          "$ref": "player.schema.json#/definitions/Player"
+        }
+      },
+      "required": ["token", "player"]
+    },
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": ["email", "password"],
+      "additionalProperties": false
+    },
+    "LoginResponse": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "JWT token"
+        },
+        "player": {
+          "$ref": "player.schema.json#/definitions/Player"
+        }
+      },
+      "required": ["token", "player"]
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

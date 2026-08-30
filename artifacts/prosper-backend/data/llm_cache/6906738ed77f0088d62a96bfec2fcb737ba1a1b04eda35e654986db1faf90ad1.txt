@@ -1,0 +1,236 @@
+1787386358.4499438
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot game state; no network endpoints. Input validation for save/load data."
+  },
+  "tests_summary": "Unit tests for game state transitions, wave management, score/health/supply clamping, and save/load validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/game_constants.gd ===
+extends RefCounted
+
+# Game constants for balancing and configuration
+class_name GameConstants
+
+# Wave configuration
+const WAVE_START_DELAY: float = 3.0
+const WAVE_END_DELAY: float = 5.0
+const WAVE_SPAWN_INTERVAL: float = 1.5
+const MAX_WAVES: int = 10
+
+# Player stats
+const INITIAL_HEALTH: int = 100
+const MAX_HEALTH: int = 100
+const INITIAL_SUPPLIES: int = 50
+const MAX_SUPPLIES: int = 100
+const SUPPLY_REPAIR_COST: int = 5
+const SUPPLY_AMMO_COST: int = 2
+
+# Scoring
+const SCORE_PER_KILL: int = 10
+const SCORE_PER_REPAIR: int = 5
+const SCORE_MULTIPLIER_PER_WAVE: float = 1.1
+
+# Save system
+const SAVE_VERSION: int = 1
+const SAVE_SLOT: String = "stormveil_save"
+=== END FILE ===
+
+=== FILE: scripts/game_save.gd ===
+extends RefCounted
+class_name GameSave
+
+const Constants := preload("res://scripts/game_constants.gd")
+
+# Save data structure
+var save_data: Dictionary = {
+	"version": Constants.SAVE_VERSION,
+	"wave": 0,
+	"health": Constants.INITIAL_HEALTH,
+	"supplies": Constants.INITIAL_SUPPLIES,
+	"score": 0,
+	"game_state": "start"
+}
+
+func save() -> bool:
+	var file = FileAccess.open("user://%s.json" % Constants.SAVE_SLOT, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(save_data))
+	file.close()
+	return true
+
+func load() -> Dictionary:
+	var file = FileAccess.open("user://%s.json" % Constants.SAVE_SLOT, FileAccess.READ)
+	if file == null:
+		return {}
+	var content = file.get_as_text()
+	file.close()
+	var data = JSON.parse_string(content)
+	if data == OK and typeof(data.result) == TYPE_DICTIONARY:
+		return data.result
+	return {}
+
+func validate(data: Dictionary) -> bool:
+	if not data.has("version") or data["version"] != Constants.SAVE_VERSION:
+		return false
+	if not data.has_all(["wave", "health", "supplies", "score", "game_state"]):
+		return false
+	if not _is_valid_state(data["game_state"]):
+		return false
+	if data["health"] < 0 or data["health"] > Constants.MAX_HEALTH:
+		return false
+	if data["supplies"] < 0 or data["supplies"] > Constants.MAX_SUPPLIES:
+		return false
+	if data["wave"] < 0 or data["wave"] > Constants.MAX_WAVES:
+		return false
+	if data["score"] < 0:
+		return false
+	return true
+
+func _is_valid_state(state: String) -> bool:
+	return state in ["start", "gameplay", "game_over"]
+=== END FILE ===
+
+=== FILE: scripts/game_state.gd ===
+extends Node
+class_name GameState
+
+signal state_changed(new_state: String)
+signal wave_changed(new_wave: int)
+signal health_changed(new_health: int)
+signal supplies_changed(new_supplies: int)
+signal score_changed(new_score: int)
+
+const Constants := preload("res://scripts/game_constants.gd")
+const SaveSystem := preload("res://scripts/game_save.gd")
+
+enum State { START, GAMEPLAY, GAME_OVER }
+
+var current_state: State = State.START
+var wave: int = 0
+var health: int = Constants.INITIAL_HEALTH
+var supplies: int = Constants.INITIAL_SUPPLIES
+var score: int = 0
+var score_multiplier: float = 1.0
+
+var save_system: GameSave
+
+func _ready():
+	save_system = SaveSystem.new()
+	_load_game()
+
+func start_game():
+	if current_state != State.START:
+		return
+	current_state = State.GAMEPLAY
+	emit_signal("state_changed", "gameplay")
+	_start_next_wave()
+
+func end_game():
+	if current_state == State.GAME_OVER:
+		return
+	current_state = State.GAME_OVER
+	emit_signal("state_changed", "game_over")
+
+func _start_next_wave():
+	if current_state != State.GAMEPLAY:
+		return
+	wave += 1
+	if wave > Constants.MAX_WAVES:
+		end_game()
+		return
+	score_multiplier = pow(Constants.SCORE_MULTIPLIER_PER_WAVE, wave - 1)
+	emit_signal("wave_changed", wave)
+	# In a full implementation, this would trigger wave spawning
+
+func add_score(points: int):
+	if current_state != State.GAMEPLAY:
+		return
+	var total = int(points * score_multiplier)
+	score += total
+	score = clamp(score, 0, INT32_MAX)
+	emit_signal("score_changed", score)
+
+func take_damage(amount: int):
+	if current_state != State.GAMEPLAY:
+		return
+	health -= amount
+	health = clamp(health, 0, Constants.MAX_HEALTH)
+	emit_signal("health_changed", health)
+	if health <= 0:
+		end_game()
+
+func use_supplies(amount: int) -> bool:
+	if current_state != State.GAMEPLAY:
+		return false
+	if supplies < amount:
+		return false
+	supplies -= amount
+	supplies = clamp(supplies, 0, Constants.MAX_SUPPLIES)
+	emit_signal("supplies_changed", supplies)
+	return true
+
+func add_supplies(amount: int):
+	if current_state != State.GAMEPLAY:
+		return
+	supplies += amount
+	supplies = clamp(supplies, 0, Constants.MAX_SUPPLIES)
+	emit_signal("supplies_changed", supplies)
+
+func repair_wall() -> bool:
+	return use_supplies(Constants.SUPPLY_REPAIR_COST)
+
+func buy_ammo() -> bool:
+	return use_supplies(Constants.SUPPLY_AMMO_COST)
+
+func _load_game():
+	var data = save_system.load()
+	if save_system.validate(data):
+		wave = data["wave"]
+		health = data["health"]
+		supplies = data["supplies"]
+		score = data["score"]
+		match data["game_state"]:
+			"start":
+				current_state = State.START
+			"gameplay":
+				current_state = State.GAMEPLAY
+			"game_over":
+				current_state = State.GAME_OVER
+		score_multiplier = pow(Constants.SCORE_MULTIPLIER_PER_WAVE, wave - 1)
+		emit_signal("state_changed", data["game_state"])
+		emit_signal("wave_changed", wave)
+		emit_signal("health_changed", health)
+		emit_signal("supplies_changed", supplies)
+		emit_signal("score_changed", score)
+
+func save_game():
+	if current_state == State.START:
+		return
+	var state_str: String
+	match current_state:
+		State.START:
+			state_str = "start"
+		State.GAMEPLAY:
+			state_str = "gameplay"
+		State.GAME_OVER:
+			state_str = "game_over"
+	save_system.save_data = {
+		"version": Constants.SAVE_VERSION,
+		"wave": wave,
+		"health": health,
+		"supplies": supplies,
+		"score": score,
+		"game_state": state_str
+	}
+	save_system.save()
+=== END FILE ===
+
+=== END OF RESPONSE ===

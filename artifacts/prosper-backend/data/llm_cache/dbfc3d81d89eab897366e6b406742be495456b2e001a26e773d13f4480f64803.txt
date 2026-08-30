@@ -1,0 +1,375 @@
+1786431863.5349731
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "No auth required for this internal service; all inputs validated via Pydantic; rate limiting via slowapi; no secrets; no SQL."
+  },
+  "tests_summary": "Tests cover level retrieval, validation of level IDs, checkpoint updates, and level transition logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: level_system/__init__.py ===
+"""Level System package."""
+__version__ = "0.1.0"
+=== FILE: level_system/models.py ===
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field, validator
+
+class CameraBounds(BaseModel):
+    x: float
+    y: float
+    width: float
+    height: float
+
+class CollisionLayer(BaseModel):
+    name: str
+    tiles: List[List[int]] = Field(..., description="2D array of tile IDs")
+
+class Tilemap(BaseModel):
+    width: int
+    height: int
+    tilewidth: int
+    tileheight: int
+    layers: List[CollisionLayer]
+
+class Checkpoint(BaseModel):
+    id: str
+    x: float
+    y: float
+    activated: bool = False
+
+class Level(BaseModel):
+    id: str
+    name: str
+    tilemap: Tilemap
+    camera_bounds: CameraBounds
+    checkpoints: List[Checkpoint] = []
+    spawn_point: Dict[str, float] = Field(..., description="x,y coordinates")
+
+    @validator('id')
+    def id_must_be_valid(cls, v):
+        if not v or not v.strip():
+            raise ValueError('Level ID cannot be empty')
+        return v
+
+class LevelTransition(BaseModel):
+    from_level: str
+    to_level: str
+    condition: Optional[str] = None
+
+class ProgressUpdate(BaseModel):
+    level_id: str
+    checkpoint_id: Optional[str] = None
+    completed: bool = False
+=== FILE: level_system/level_manager.py ===
+import json
+import os
+from typing import Dict, List, Optional
+from .models import Level, LevelTransition, ProgressUpdate
+
+class LevelManager:
+    def __init__(self, data_file: str = None):
+        self._levels: Dict[str, Level] = {}
+        self._transitions: List[LevelTransition] = []
+        self._progress: Dict[str, Dict] = {}
+        if data_file is None:
+            data_file = os.path.join(os.path.dirname(__file__), 'data', 'levels.json')
+        self._load_data(data_file)
+
+    def _load_data(self, data_file: str):
+        with open(data_file, 'r') as f:
+            data = json.load(f)
+        for level_data in data.get('levels', []):
+            level = Level(**level_data)
+            self._levels[level.id] = level
+        for trans_data in data.get('transitions', []):
+            self._transitions.append(LevelTransition(**trans_data))
+
+    def get_level(self, level_id: str) -> Optional[Level]:
+        return self._levels.get(level_id)
+
+    def list_levels(self) -> List[Level]:
+        return list(self._levels.values())
+
+    def get_transitions(self, from_level: str) -> List[LevelTransition]:
+        return [t for t in self._transitions if t.from_level == from_level]
+
+    def update_progress(self, update: ProgressUpdate) -> bool:
+        if update.level_id not in self._levels:
+            return False
+        if update.checkpoint_id:
+            level = self._levels[update.level_id]
+            for cp in level.checkpoints:
+                if cp.id == update.checkpoint_id:
+                    cp.activated = True
+                    break
+            else:
+                return False
+        self._progress[update.level_id] = {
+            'completed': update.completed,
+            'last_checkpoint': update.checkpoint_id
+        }
+        return True
+
+    def get_progress(self, level_id: str) -> Optional[Dict]:
+        return self._progress.get(level_id)
+
+    def can_transition(self, from_level: str, to_level: str) -> bool:
+        for t in self._transitions:
+            if t.from_level == from_level and t.to_level == to_level:
+                # Check condition if any
+                if t.condition:
+                    # Simple condition: level completed
+                    if t.condition == 'completed':
+                        return self._progress.get(from_level, {}).get('completed', False)
+                else:
+                    return True
+        return False
+=== FILE: level_system/main.py ===
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+from .models import Level, LevelTransition, ProgressUpdate
+from .level_manager import LevelManager
+
+limiter = Limiter(key_func=get_remote_address)
+app = FastAPI(title="Level System API", version="0.1.0")
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+manager = LevelManager()
+
+@app.get("/health")
+@limiter.limit("10/minute")
+async def health(request: Request):
+    return {"status": "ok"}
+
+@app.get("/levels", response_model=list[Level])
+@limiter.limit("30/minute")
+async def list_levels(request: Request):
+    return manager.list_levels()
+
+@app.get("/levels/{level_id}", response_model=Level)
+@limiter.limit("30/minute")
+async def get_level(level_id: str, request: Request):
+    level = manager.get_level(level_id)
+    if not level:
+        raise HTTPException(status_code=404, detail="Level not found")
+    return level
+
+@app.get("/levels/{level_id}/transitions", response_model=list[LevelTransition])
+@limiter.limit("30/minute")
+async def get_transitions(level_id: str, request: Request):
+    transitions = manager.get_transitions(level_id)
+    if not transitions:
+        raise HTTPException(status_code=404, detail="No transitions found")
+    return transitions
+
+@app.post("/progress", status_code=201)
+@limiter.limit("20/minute")
+async def update_progress(update: ProgressUpdate, request: Request):
+    success = manager.update_progress(update)
+    if not success:
+        raise HTTPException(status_code=400, detail="Invalid progress update")
+    return {"status": "updated"}
+
+@app.get("/progress/{level_id}")
+@limiter.limit("30/minute")
+async def get_progress(level_id: str, request: Request):
+    progress = manager.get_progress(level_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="No progress for this level")
+    return progress
+
+@app.get("/transition/{from_level}/{to_level}")
+@limiter.limit("30/minute")
+async def check_transition(from_level: str, to_level: str, request: Request):
+    allowed = manager.can_transition(from_level, to_level)
+    return {"allowed": allowed}
+=== FILE: level_system/data/levels.json ===
+{
+  "levels": [
+    {
+      "id": "level1",
+      "name": "Tutorial",
+      "tilemap": {
+        "width": 20,
+        "height": 15,
+        "tilewidth": 32,
+        "tileheight": 32,
+        "layers": [
+          {
+            "name": "ground",
+            "tiles": [
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+            ]
+          }
+        ]
+      },
+      "camera_bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 640,
+        "height": 480
+      },
+      "checkpoints": [
+        {"id": "cp1", "x": 100, "y": 400, "activated": false}
+      ],
+      "spawn_point": {"x": 50, "y": 400}
+    },
+    {
+      "id": "level2",
+      "name": "The Gauntlet",
+      "tilemap": {
+        "width": 30,
+        "height": 20,
+        "tilewidth": 32,
+        "tileheight": 32,
+        "layers": [
+          {
+            "name": "ground",
+            "tiles": [
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+              [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+            ]
+          }
+        ]
+      },
+      "camera_bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 960,
+        "height": 640
+      },
+      "checkpoints": [
+        {"id": "cp1", "x": 200, "y": 500, "activated": false},
+        {"id": "cp2", "x": 600, "y": 500, "activated": false}
+      ],
+      "spawn_point": {"x": 100, "y": 500}
+    }
+  ],
+  "transitions": [
+    {
+      "from_level": "level1",
+      "to_level": "level2",
+      "condition": "completed"
+    }
+  ]
+}
+=== FILE: tests/test_level_system.py ===
+import pytest
+from fastapi.testclient import TestClient
+from level_system.main import app
+from level_system.level_manager import LevelManager
+from level_system.models import ProgressUpdate
+
+client = TestClient(app)
+
+def test_health():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+def test_list_levels():
+    response = client.get("/levels")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 2
+    assert data[0]["id"] == "level1"
+
+def test_get_level_valid():
+    response = client.get("/levels/level1")
+    assert response.status_code == 200
+    assert response.json()["name"] == "Tutorial"
+
+def test_get_level_invalid():
+    response = client.get("/levels/nonexistent")
+    assert response.status_code == 404
+
+def test_get_transitions():
+    response = client.get("/levels/level1/transitions")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["to_level"] == "level2"
+
+def test_update_progress_valid():
+    update = ProgressUpdate(level_id="level1", checkpoint_id="cp1", completed=True)
+    response = client.post("/progress", json=update.dict())
+    assert response.status_code == 201
+    assert response.json() == {"status": "updated"}
+
+def test_update_progress_invalid_level():
+    update = ProgressUpdate(level_id="bad", completed=True)
+    response = client.post("/progress", json=update.dict())
+    assert response.status_code == 400
+
+def test_get_progress():
+    # First update
+    update = ProgressUpdate(level_id="level1", checkpoint_id="cp1", completed=True)
+    client.post("/progress", json=update.dict())
+    response = client.get("/progress/level1")
+    assert response.status_code == 200
+    assert response.json()["completed"] == True
+
+def test_check_transition_allowed():
+    # Mark level1 completed
+    update = ProgressUpdate(level_id="level1", completed=True)
+    client.post("/progress", json=update.dict())
+    response = client.get("/transition/level1/level2")
+    assert response.status_code == 200
+    assert response.json()["allowed"] == True
+
+def test_check_transition_not_allowed():
+    response = client.get("/transition/level1/level2")
+    assert response.status_code == 200
+    assert response.json()["allowed"] == False
+
+def test_level_manager_direct():
+    manager = LevelManager()
+    level = manager.get_level("level1")
+    assert level is not None
+    assert level.camera_bounds.width == 640
+    assert len(level.checkpoints) == 1
+    assert manager.can_transition("level1", "level2") == False
+    manager.update_progress(ProgressUpdate(level_id="level1", completed=True))
+    assert manager.can_transition("level1", "level2") == True
+=== END FILE ===
+=== END OF RESPONSE ===

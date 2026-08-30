@@ -1,0 +1,130 @@
+1787581199.3947334
+{"unit": "player_controller", "patch": 1, "fixes": ["gdscript_syntax"]}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+const COYOTE_TIME: float = 0.15
+const JUMP_BUFFER_TIME: float = 0.1
+const GRAVITY: float = 1200.0
+const MAX_FALL_SPEED: float = 600.0
+const JUMP_VELOCITY: float = -400.0
+const RUN_SPEED: float = 200.0
+const ACCELERATION: float = 15.0
+const FRICTION: float = 12.0
+const AIR_ACCELERATION: float = 8.0
+const AIR_FRICTION: float = 2.0
+
+=== END FILE ===
+=== FILE: scripts/player/input_handler.gd ===
+extends Node
+
+const COYOTE_TIME := Constants.COYOTE_TIME
+const JUMP_BUFFER_TIME := Constants.JUMP_BUFFER_TIME
+
+@onready var _input_map = InputMap
+
+var jump_buffer_timer: float = 0.0
+var coyote_timer: float = 0.0
+var jump_pressed: bool = false
+var jump_released: bool = false
+
+func _ready() -> void:
+	_input_map = InputMap.new()
+	_input_map.add_action("jump")
+	_input_map.add_action("move_left")
+	_input_map.add_action("move_right")
+	_input_map.action_add_event("jump", EventKey.new().set_keycode(KEY_SPACE).set_pressed(true))
+	_input_map.action_add_event("jump", EventKey.new().set_keycode(KEY_SPACE).set_pressed(false))
+	_input_map.action_add_event("move_left", EventKey.new().set_keycode(KEY_A).set_pressed(true))
+	_input_map.action_add_event("move_right", EventKey.new().set_keycode(KEY_D).set_pressed(true))
+
+func _process(delta: float) -> void:
+	_update_timers(delta)
+	_handle_input()
+
+func _update_timers(delta: float) -> void:
+	if jump_pressed:
+		jump_buffer_timer = JUMP_BUFFER_TIME
+	else:
+		jump_buffer_timer = move_toward(jump_buffer_timer, 0.0, delta)
+
+	if not is_on_floor():
+		coyote_timer = move_toward(coyote_timer, 0.0, delta)
+	else:
+		coyote_timer = COYOTE_TIME
+
+func _handle_input() -> void:
+	jump_pressed = _input_map.action_is_pressed("jump")
+	jump_released = _input_map.action_is_just_released("jump")
+
+func is_on_floor() -> bool:
+	return false
+
+func get_jump_buffer_timer() -> float:
+	return jump_buffer_timer
+
+func get_coyote_timer() -> float:
+	return coyote_timer
+
+func get_jump_pressed() -> bool:
+	return jump_pressed
+
+func get_jump_released() -> bool:
+	return jump_released
+
+func get_move_input() -> float:
+	var direction: float = 0.0
+	if _input_map.action_is_pressed("move_right"):
+		direction += 1.0
+	if _input_map.action_is_pressed("move_left"):
+		direction -= 1.0
+	return direction
+
+=== END FILE ===
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+
+class_name PlayerStateMachine
+
+signal transitioned(state_name: String)
+
+@export var input_handler: InputHandler
+@export var animation_player: AnimationPlayer
+
+var current_state: State = null
+var states: Dictionary = {}
+var _physics_process_active: bool = false
+
+func _ready() -> void:
+	await owner.ready
+	_setup_states()
+	transition_to("idle")
+
+func _physics_process(delta: float) -> void:
+	if current_state:
+		current_state.physics_process(delta)
+
+func _setup_states() -> void:
+	states = {
+		"idle": IdleState.new(self),
+		"run": RunState.new(self),
+		"jump": JumpState.new(self),
+		"fall": FallState.new(self)
+	}
+
+func transition_to(state_name: String) -> void:
+	if states.has(state_name):
+		if current_state:
+			current_state.exit()
+		current_state = states[state_name]
+		current_state.enter()
+		transitioned.emit(state_name)
+
+func _get_input_handler() -> InputHandler:
+	return input_handler
+
+func _get_animation_player() -> AnimationPlayer:
+	return animation_player
+
+=== END FILE ===
+=== END OF RESPONSE ===

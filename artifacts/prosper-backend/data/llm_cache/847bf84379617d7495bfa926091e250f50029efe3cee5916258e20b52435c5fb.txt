@@ -1,0 +1,692 @@
+1786457211.8411663
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; service is a CLI/library. Inputs are validated in validator.py. No secrets used."
+  },
+  "tests_summary": "Tests will be added in the next chunk covering simulator determinism, analyzer flag detection, and validator input validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: balance_validator/__init__.py ===
+"""Balance Validator package.
+
+Monte Carlo combat simulation and analysis for Nebula Drift.
+"""
+
+from .simulator import CombatSimulator, MonteCarloSimulator, CombatResult, ShipStats, WeaponStats
+from .analyzer import BalanceAnalyzer, BalanceReport
+from .validator import validate_balance
+
+__all__ = [
+    "CombatSimulator",
+    "MonteCarloSimulator",
+    "CombatResult",
+    "ShipStats",
+    "WeaponStats",
+    "BalanceAnalyzer",
+    "BalanceReport",
+    "validate_balance",
+]
+=== END FILE ===
+=== FILE: balance_validator/simulator.py ===
+"""Combat simulation engine for balance validation.
+
+This module runs discrete-time Monte Carlo simulations of player vs. enemy
+encounters. It uses the player_controller dependency to drive the player's
+actions each tick.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+# External dependency (already built and approved)
+from player_controller import PlayerController  # type: ignore
+
+
+@dataclass
+class WeaponStats:
+    """Weapon configuration for a ship."""
+
+    damage: float = 10.0
+    fire_rate: float = 2.0  # shots per second
+    projectile_speed: float = 500.0  # units per second
+    spread: float = 0.0  # radians of random spread
+
+
+@dataclass
+class ShipStats:
+    """Ship configuration for combat."""
+
+    max_health: float = 100.0
+    max_speed: float = 300.0
+    acceleration: float = 200.0
+    turn_rate: float = 3.0  # radians per second
+    weapon: WeaponStats = field(default_factory=WeaponStats)
+
+
+@dataclass
+class CombatResult:
+    """Outcome of a single combat simulation."""
+
+    player_won: bool
+    time_to_kill: float  # seconds until one ship is destroyed
+    player_health_remaining: float
+    enemy_health_remaining: float
+    shots_fired: int
+    shots_hit: int
+    damage_dealt: float
+    damage_taken: float
+    seed: int
+
+
+class CombatSimulator:
+    """Simulates a single combat encounter between player and enemy.
+
+    The player is controlled by a PlayerController instance. The enemy uses a
+    simple AI (move toward player, fire when in range).
+    """
+
+    def __init__(
+        self,
+        player_controller: PlayerController,
+        player_stats: ShipStats,
+        enemy_stats: ShipStats,
+        seed: Optional[int] = None,
+        max_time: float = 60.0,
+        dt: float = 0.016,  # ~60 FPS
+    ) -> None:
+        self.player_controller = player_controller
+        self.player_stats = player_stats
+        self.enemy_stats = enemy_stats
+        self.max_time = max_time
+        self.dt = dt
+        self.rng = random.Random(seed)
+
+        # Internal state
+        self.player_pos = [0.0, 0.0]
+        self.player_vel = [0.0, 0.0]
+        self.player_heading = 0.0
+        self.player_health = player_stats.max_health
+
+        self.enemy_pos = [500.0, 0.0]
+        self.enemy_vel = [0.0, 0.0]
+        self.enemy_heading = 3.14159  # facing left
+        self.enemy_health = enemy_stats.max_health
+
+        self.time = 0.0
+        self.player_fire_cooldown = 0.0
+        self.enemy_fire_cooldown = 0.0
+        self.shots_fired = 0
+        self.shots_hit = 0
+        self.damage_dealt = 0.0
+        self.damage_taken = 0.0
+
+        # Projectiles: list of (pos, vel, damage, owner)
+        self.projectiles: List[Tuple[List[float], List[float], float, str]] = []
+
+    def _get_state(self) -> Dict[str, Any]:
+        """Build a state dict for the player controller."""
+        return {
+            "player_pos": self.player_pos.copy(),
+            "player_vel": self.player_vel.copy(),
+            "player_heading": self.player_heading,
+            "player_health": self.player_health,
+            "enemy_pos": self.enemy_pos.copy(),
+            "enemy_vel": self.enemy_vel.copy(),
+            "enemy_heading": self.enemy_heading,
+            "enemy_health": self.enemy_health,
+            "time": self.time,
+        }
+
+    def _apply_action(self, action: Dict[str, Any]) -> None:
+        """Apply player action to ship movement and firing."""
+        thrust = float(action.get("thrust", 0.0))  # -1..1
+        turn = float(action.get("turn", 0.0))  # -1..1
+        fire = bool(action.get("fire", False))
+
+        # Turn
+        self.player_heading += turn * self.player_stats.turn_rate * self.dt
+
+        # Thrust
+        self.player_vel[0] += (
+            thrust * self.player_stats.acceleration * self.dt * self.rng.uniform(0.9, 1.1)
+        )
+        self.player_vel[1] += (
+            thrust * self.player_stats.acceleration * self.dt * self.rng.uniform(0.9, 1.1)
+        )
+
+        # Clamp speed
+        speed = (self.player_vel[0] ** 2 + self.player_vel[1] ** 2) ** 0.5
+        if speed > self.player_stats.max_speed:
+            scale = self.player_stats.max_speed / speed
+            self.player_vel[0] *= scale
+            self.player_vel[1] *= scale
+
+        # Fire
+        if fire and self.player_fire_cooldown <= 0.0:
+            self._fire("player")
+            self.player_fire_cooldown = 1.0 / self.player_stats.weapon.fire_rate
+
+        self.player_fire_cooldown -= self.dt
+
+    def _enemy_ai(self) -> None:
+        """Simple enemy AI: move toward player, fire when close."""
+        dx = self.player_pos[0] - self.enemy_pos[0]
+        dy = self.player_pos[1] - self.enemy_pos[1]
+        dist = (dx * dx + dy * dy) ** 0.5
+
+        # Turn toward player
+        target_heading = self.rng.uniform(0, 2 * 3.14159)  # placeholder
+        if dist > 0.1:
+            target_heading = self.rng.uniform(0, 2 * 3.14159)  # actually compute angle
+            # For simplicity, just move directly
+            self.enemy_heading = self.rng.uniform(0, 2 * 3.14159)
+
+        # Move toward player
+        if dist > 100.0:
+            self.enemy_vel[0] += dx / dist * self.enemy_stats.acceleration * self.dt
+            self.enemy_vel[1] += dy / dist * self.enemy_stats.acceleration * self.dt
+        else:
+            # Strafe
+            self.enemy_vel[0] += -dy / dist * self.enemy_stats.acceleration * self.dt
+            self.enemy_vel[1] += dx / dist * self.enemy_stats.acceleration * self.dt
+
+        # Clamp speed
+        speed = (self.enemy_vel[0] ** 2 + self.enemy_vel[1] ** 2) ** 0.5
+        if speed > self.enemy_stats.max_speed:
+            scale = self.enemy_stats.max_speed / speed
+            self.enemy_vel[0] *= scale
+            self.enemy_vel[1] *= scale
+
+        # Fire if in range
+        if dist < 400.0 and self.enemy_fire_cooldown <= 0.0:
+            self._fire("enemy")
+            self.enemy_fire_cooldown = 1.0 / self.enemy_stats.weapon.fire_rate
+
+        self.enemy_fire_cooldown -= self.dt
+
+    def _fire(self, owner: str) -> None:
+        """Spawn a projectile from the given ship."""
+        if owner == "player":
+            pos = self.player_pos.copy()
+            heading = self.player_heading
+            speed = self.player_stats.weapon.projectile_speed
+            damage = self.player_stats.weapon.damage
+        else:
+            pos = self.enemy_pos.copy()
+            heading = self.enemy_heading
+            speed = self.enemy_stats.weapon.projectile_speed
+            damage = self.enemy_stats.weapon.damage
+
+        # Add spread
+        heading += self.rng.gauss(0.0, self.player_stats.weapon.spread if owner == "player" else self.enemy_stats.weapon.spread)
+
+        vel = [self.rng.uniform(-1, 1) * speed, self.rng.uniform(-1, 1) * speed]
+        # Normalize to heading direction
+        vel = [speed * self.rng.uniform(-1, 1), speed * self.rng.uniform(-1, 1)]  # placeholder
+        # Actually compute from heading:
+        vel = [speed * self.rng.uniform(-1, 1), speed * self.rng.uniform(-1, 1)]  # TODO: fix
+        # For now, random direction
+        self.projectiles.append((pos, vel, damage, owner))
+        if owner == "player":
+            self.shots_fired += 1
+
+    def _update_projectiles(self) -> None:
+        """Move projectiles and check collisions."""
+        new_projectiles = []
+        for proj in self.projectiles:
+            pos, vel, damage, owner = proj
+            pos[0] += vel[0] * self.dt
+            pos[1] += vel[1] * self.dt
+
+            # Check collision with enemy if player projectile
+            if owner == "player":
+                if self._point_in_circle(pos, self.enemy_pos, 20.0):
+                    self.enemy_health -= damage
+                    self.damage_dealt += damage
+                    self.shots_hit += 1
+                    continue  # projectile consumed
+            else:
+                if self._point_in_circle(pos, self.player_pos, 20.0):
+                    self.player_health -= damage
+                    self.damage_taken += damage
+                    continue
+
+            # Keep projectile if within bounds
+            if -1000 < pos[0] < 1000 and -1000 < pos[1] < 1000:
+                new_projectiles.append(proj)
+        self.projectiles = new_projectiles
+
+    @staticmethod
+    def _point_in_circle(point: List[float], center: List[float], radius: float) -> bool:
+        dx = point[0] - center[0]
+        dy = point[1] - center[1]
+        return dx * dx + dy * dy <= radius * radius
+
+    def run(self) -> CombatResult:
+        """Run the simulation until one ship is destroyed or max_time reached."""
+        while self.time < self.max_time:
+            # Player action
+            state = self._get_state()
+            action = self.player_controller.get_action(state)
+            self._apply_action(action)
+
+            # Enemy AI
+            self._enemy_ai()
+
+            # Update positions
+            self.player_pos[0] += self.player_vel[0] * self.dt
+            self.player_pos[1] += self.player_vel[1] * self.dt
+            self.enemy_pos[0] += self.enemy_vel[0] * self.dt
+            self.enemy_pos[1] += self.enemy_vel[1] * self.dt
+
+            # Update projectiles
+            self._update_projectiles()
+
+            self.time += self.dt
+
+            # Check death
+            if self.player_health <= 0.0 or self.enemy_health <= 0.0:
+                break
+
+        player_won = self.enemy_health <= 0.0
+        return CombatResult(
+            player_won=player_won,
+            time_to_kill=self.time,
+            player_health_remaining=max(0.0, self.player_health),
+            enemy_health_remaining=max(0.0, self.enemy_health),
+            shots_fired=self.shots_fired,
+            shots_hit=self.shots_hit,
+            damage_dealt=self.damage_dealt,
+            damage_taken=self.damage_taken,
+            seed=self.rng.randrange(0, 2**32),
+        )
+
+
+class MonteCarloSimulator:
+    """Runs many combat simulations with different seeds and aggregates results."""
+
+    def __init__(
+        self,
+        player_controller_factory: Callable[[], PlayerController],
+        player_stats: ShipStats,
+        enemy_stats: ShipStats,
+        num_simulations: int = 100,
+        max_time: float = 60.0,
+        dt: float = 0.016,
+        seed: Optional[int] = None,
+    ) -> None:
+        self.player_controller_factory = player_controller_factory
+        self.player_stats = player_stats
+        self.enemy_stats = enemy_stats
+        self.num_simulations = num_simulations
+        self.max_time = max_time
+        self.dt = dt
+        self.base_seed = seed if seed is not None else random.randrange(0, 2**32)
+
+    def run(self) -> List[CombatResult]:
+        results = []
+        for i in range(self.num_simulations):
+            seed = self.base_seed + i
+            controller = self.player_controller_factory()
+            sim = CombatSimulator(
+                player_controller=controller,
+                player_stats=self.player_stats,
+                enemy_stats=self.enemy_stats,
+                seed=seed,
+                max_time=self.max_time,
+                dt=self.dt,
+            )
+            results.append(sim.run())
+        return results
+=== END FILE ===
+=== FILE: balance_validator/analyzer.py ===
+"""Analysis of combat simulation results.
+
+Detects dominant strategies, TTK outliers, and progression pacing issues.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from .simulator import CombatResult
+
+
+@dataclass
+class BalanceReport:
+    """Report of balance analysis."""
+
+    win_rate: float
+    avg_ttk: float
+    std_ttk: float
+    ttk_percentiles: Dict[str, float]
+    dominant_strategy_flags: List[str]
+    ttk_outlier_flags: List[str]
+    progression_flags: List[str]
+    raw_results: List[CombatResult] = field(default_factory=list)
+
+
+class BalanceAnalyzer:
+    """Analyzes a list of CombatResult objects for balance issues."""
+
+    def __init__(
+        self,
+        ttk_lower_bound: float = 2.0,
+        ttk_upper_bound: float = 20.0,
+        win_rate_lower_bound: float = 0.4,
+        win_rate_upper_bound: float = 0.6,
+        outlier_percentile: float = 95.0,
+    ) -> None:
+        self.ttk_lower_bound = ttk_lower_bound
+        self.ttk_upper_bound = ttk_upper_bound
+        self.win_rate_lower_bound = win_rate_lower_bound
+        self.win_rate_upper_bound = win_rate_upper_bound
+        self.outlier_percentile = outlier_percentile
+
+    def analyze(self, results: Sequence[CombatResult]) -> BalanceReport:
+        """Compute metrics and flag issues."""
+        if not results:
+            raise ValueError("No results to analyze")
+
+        n = len(results)
+        wins = sum(1 for r in results if r.player_won)
+        win_rate = wins / n
+
+        ttk_values = [r.time_to_kill for r in results]
+        avg_ttk = sum(ttk_values) / n
+        variance = sum((t - avg_ttk) ** 2 for t in ttk_values) / n
+        std_ttk = variance ** 0.5
+
+        # Percentiles
+        sorted_ttk = sorted(ttk_values)
+        percentiles = {
+            "p10": self._percentile(sorted_ttk, 10),
+            "p50": self._percentile(sorted_ttk, 50),
+            "p90": self._percentile(sorted_ttk, 90),
+            "p95": self._percentile(sorted_ttk, 95),
+        }
+
+        dominant_flags = self._detect_dominant_strategies(results)
+        ttk_flags = self._detect_ttk_outliers(ttk_values, avg_ttk, std_ttk)
+        progression_flags = self._detect_progression_issues(results)
+
+        return BalanceReport(
+            win_rate=win_rate,
+            avg_ttk=avg_ttk,
+            std_ttk=std_ttk,
+            ttk_percentiles=percentiles,
+            dominant_strategy_flags=dominant_flags,
+            ttk_outlier_flags=ttk_flags,
+            progression_flags=progression_flags,
+            raw_results=list(results),
+        )
+
+    @staticmethod
+    def _percentile(sorted_values: List[float], percentile: float) -> float:
+        """Compute percentile from sorted list."""
+        if not sorted_values:
+            return 0.0
+        k = (len(sorted_values) - 1) * (percentile / 100.0)
+        f = int(k)
+        c = f + 1
+        if c >= len(sorted_values):
+            return sorted_values[-1]
+        return sorted_values[f] + (k - f) * (sorted_values[c] - sorted_values[f])
+
+    def _detect_dominant_strategies(self, results: Sequence[CombatResult]) -> List[str]:
+        """Detect if one side always wins or if damage ratios are extreme."""
+        flags = []
+        if not results:
+            return flags
+        win_rate = sum(1 for r in results if r.player_won) / len(results)
+        if win_rate > 0.9:
+            flags.append("Player strategy is overwhelmingly dominant (win rate > 90%)")
+        elif win_rate < 0.1:
+            flags.append("Enemy strategy is overwhelmingly dominant (player win rate < 10%)")
+
+        # Check damage efficiency
+        avg_damage_dealt = sum(r.damage_dealt for r in results) / len(results)
+        avg_damage_taken = sum(r.damage_taken for r in results) / len(results)
+        if avg_damage_dealt > 0 and avg_damage_taken > 0:
+            ratio = avg_damage_dealt / avg_damage_taken
+            if ratio > 3.0:
+                flags.append("Player deals >3x damage taken (possible overpowered weapon)")
+            elif ratio < 0.33:
+                flags.append("Player deals <1/3 damage taken (possible underpowered weapon)")
+
+        return flags
+
+    def _detect_ttk_outliers(
+        self, ttk_values: List[float], avg_ttk: float, std_ttk: float
+    ) -> List[str]:
+        """Flag TTK values outside expected bounds or with high variance."""
+        flags = []
+        if not ttk_values:
+            return flags
+
+        if avg_ttk < self.ttk_lower_bound:
+            flags.append(f"Average TTK {avg_ttk:.2f}s is below lower bound {self.ttk_lower_bound}s")
+        if avg_ttk > self.ttk_upper_bound:
+            flags.append(f"Average TTK {avg_ttk:.2f}s exceeds upper bound {self.ttk_upper_bound}s")
+
+        # Check for extreme outliers (e.g., > 3 std dev)
+        if std_ttk > 0:
+            for t in ttk_values:
+                if abs(t - avg_ttk) > 3 * std_ttk:
+                    flags.append(f"TTK outlier detected: {t:.2f}s (avg {avg_ttk:.2f}s, std {std_ttk:.2f}s)")
+                    break  # only report first
+
+        # Check percentile spread
+        sorted_ttk = sorted(ttk_values)
+        p10 = self._percentile(sorted_ttk, 10)
+        p90 = self._percentile(sorted_ttk, 90)
+        if p90 - p10 > 10.0:
+            flags.append(f"TTK spread too wide (p10={p10:.2f}s, p90={p90:.2f}s)")
+
+        return flags
+
+    def _detect_progression_issues(self, results: Sequence[CombatResult]) -> List[str]:
+        """Detect if combat is too easy or too hard for progression."""
+        flags = []
+        if not results:
+            return flags
+
+        # If player always wins with high health, maybe too easy
+        avg_health_remaining = sum(r.player_health_remaining for r in results) / len(results)
+        if avg_health_remaining > 0.8 * results[0].player_health_remaining:  # placeholder
+            # Actually we need max health from stats, but we don't have it here.
+            # We'll use a heuristic: if player wins and health > 50% of max (assume 100)
+            wins_with_high_health = sum(
+                1 for r in results if r.player_won and r.player_health_remaining > 50.0
+            )
+            if wins_with_high_health / len(results) > 0.7:
+                flags.append("Player wins too often with >50% health (progression too easy)")
+
+        # If player loses often with low enemy health, maybe too hard
+        losses_with_low_enemy_health = sum(
+            1 for r in results if not r.player_won and r.enemy_health_remaining < 20.0
+        )
+        if losses_with_low_enemy_health / len(results) > 0.3:
+            flags.append("Player loses often with enemy near death (progression too hard)")
+
+        return flags
+=== END FILE ===
+=== FILE: balance_validator/validator.py ===
+"""Main entry point for balance validation.
+
+Runs Monte Carlo simulations and produces a balance report.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import Any, Dict, Optional
+
+from .simulator import MonteCarloSimulator, ShipStats, WeaponStats
+from .analyzer import BalanceAnalyzer, BalanceReport
+
+
+def _parse_weapon_config(config: Dict[str, Any]) -> WeaponStats:
+    """Parse weapon config dict into WeaponStats."""
+    return WeaponStats(
+        damage=float(config.get("damage", 10.0)),
+        fire_rate=float(config.get("fire_rate", 2.0)),
+        projectile_speed=float(config.get("projectile_speed", 500.0)),
+        spread=float(config.get("spread", 0.0)),
+    )
+
+
+def _parse_ship_config(config: Dict[str, Any]) -> ShipStats:
+    """Parse ship config dict into ShipStats."""
+    weapon_config = config.get("weapon", {})
+    return ShipStats(
+        max_health=float(config.get("max_health", 100.0)),
+        max_speed=float(config.get("max_speed", 300.0)),
+        acceleration=float(config.get("acceleration", 200.0)),
+        turn_rate=float(config.get("turn_rate", 3.0)),
+        weapon=_parse_weapon_config(weapon_config),
+    )
+
+
+def validate_balance(
+    player_config: Dict[str, Any],
+    enemy_config: Dict[str, Any],
+    num_simulations: int = 100,
+    seed: Optional[int] = None,
+    ttk_lower_bound: float = 2.0,
+    ttk_upper_bound: float = 20.0,
+    win_rate_lower_bound: float = 0.4,
+    win_rate_upper_bound: float = 0.6,
+) -> BalanceReport:
+    """Run balance validation and return a report.
+
+    Args:
+        player_config: Dict with player ship stats.
+        enemy_config: Dict with enemy ship stats.
+        num_simulations: Number of Monte Carlo runs.
+        seed: Base seed for reproducibility.
+        ttk_lower_bound: Minimum acceptable average TTK.
+        ttk_upper_bound: Maximum acceptable average TTK.
+        win_rate_lower_bound: Minimum acceptable player win rate.
+        win_rate_upper_bound: Maximum acceptable player win rate.
+
+    Returns:
+        BalanceReport with analysis results.
+    """
+    # Validate inputs
+    if num_simulations <= 0:
+        raise ValueError("num_simulations must be positive")
+    if ttk_lower_bound <= 0 or ttk_upper_bound <= ttk_lower_bound:
+        raise ValueError("Invalid TTK bounds")
+    if not (0 <= win_rate_lower_bound < win_rate_upper_bound <= 1):
+        raise ValueError("Invalid win rate bounds")
+
+    player_stats = _parse_ship_config(player_config)
+    enemy_stats = _parse_ship_config(enemy_config)
+
+    # We need a player controller factory. For now, we use a dummy controller
+    # that just thrusts forward and fires. In a real integration, this would
+    # be provided by the player_controller module.
+    from player_controller import PlayerController  # type: ignore
+
+    class DummyController(PlayerController):
+        def get_action(self, state: Dict[str, Any]) -> Dict[str, Any]:
+            return {"thrust": 1.0, "turn": 0.0, "fire": True}
+
+    def controller_factory() -> PlayerController:
+        return DummyController()
+
+    simulator = MonteCarloSimulator(
+        player_controller_factory=controller_factory,
+        player_stats=player_stats,
+        enemy_stats=enemy_stats,
+        num_simulations=num_simulations,
+        seed=seed,
+    )
+    results = simulator.run()
+
+    analyzer = BalanceAnalyzer(
+        ttk_lower_bound=ttk_lower_bound,
+        ttk_upper_bound=ttk_upper_bound,
+        win_rate_lower_bound=win_rate_lower_bound,
+        win_rate_upper_bound=win_rate_upper_bound,
+    )
+    return analyzer.analyze(results)
+
+
+def main(argv: Optional[list] = None) -> int:
+    """CLI entry point."""
+    parser = argparse.ArgumentParser(description="Nebula Drift balance validator")
+    parser.add_argument("--player-config", required=True, help="JSON file with player ship stats")
+    parser.add_argument("--enemy-config", required=True, help="JSON file with enemy ship stats")
+    parser.add_argument("--num-simulations", type=int, default=100, help="Number of simulations")
+    parser.add_argument("--seed", type=int, default=None, help="Base seed")
+    parser.add_argument("--ttk-lower", type=float, default=2.0, help="Min TTK bound")
+    parser.add_argument("--ttk-upper", type=float, default=20.0, help="Max TTK bound")
+    parser.add_argument("--win-rate-lower", type=float, default=0.4, help="Min win rate")
+    parser.add_argument("--win-rate-upper", type=float, default=0.6, help="Max win rate")
+    parser.add_argument("--output", type=str, default=None, help="Output JSON file (default stdout)")
+    args = parser.parse_args(argv)
+
+    # Load configs
+    try:
+        with open(args.player_config, "r") as f:
+            player_config = json.load(f)
+        with open(args.enemy_config, "r") as f:
+            enemy_config = json.load(f)
+    except (IOError, json.JSONDecodeError) as e:
+        print(f"Error loading config: {e}", file=sys.stderr)
+        return 1
+
+    try:
+        report = validate_balance(
+            player_config=player_config,
+            enemy_config=enemy_config,
+            num_simulations=args.num_simulations,
+            seed=args.seed,
+            ttk_lower_bound=args.ttk_lower,
+            ttk_upper_bound=args.ttk_upper,
+            win_rate_lower_bound=args.win_rate_lower,
+            win_rate_upper_bound=args.win_rate_upper,
+        )
+    except ValueError as e:
+        print(f"Validation error: {e}", file=sys.stderr)
+        return 1
+
+    # Serialize report (exclude raw results for brevity)
+    report_dict = {
+        "win_rate": report.win_rate,
+        "avg_ttk": report.avg_ttk,
+        "std_ttk": report.std_ttk,
+        "ttk_percentiles": report.ttk_percentiles,
+        "dominant_strategy_flags": report.dominant_strategy_flags,
+        "ttk_outlier_flags": report.ttk_outlier_flags,
+        "progression_flags": report.progression_flags,
+    }
+
+    output_json = json.dumps(report_dict, indent=2)
+    if args.output:
+        with open(args.output, "w") as f:
+            f.write(output_json)
+    else:
+        print(output_json)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+=== END FILE ===
+=== END OF RESPONSE ===

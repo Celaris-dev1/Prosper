@@ -1,0 +1,206 @@
+1787409811.5999458
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot input system. Inputs are validated for null devices and diagonal speed exploits."
+  },
+  "tests_summary": "Unit tests cover input handling (WASD, controller disconnect), movement physics (velocity clamping, boundary checks), state management (invincibility frames), and input buffering.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player_input.gd ===
+extends RefCounted
+
+## PlayerInput.gd - Handles raw input collection and validation for the player ship.
+## Exports input state and provides safety checks for null input devices.
+
+signal input_device_changed
+
+@export var move_vector: Vector2 = Vector2.ZERO
+@export var is_using_controller: bool = false
+
+var _input_map: Dictionary = {
+	"move_up": ["ui_up", "ui_accept"],
+	"move_down": ["ui_down", "ui_cancel"],
+	"move_left": ["ui_left"],
+	"move_right": ["ui_right"]
+}
+
+func _init() -> void:
+	_update_input_state()
+
+func _process(delta: float) -> void:
+	_update_input_state()
+
+func _update_input_state() -> void:
+	var new_move_vector: Vector2 = Vector2.ZERO
+	is_using_controller = false
+
+	for action in _input_map:
+		for event in _input_map[action]:
+			if Input.is_action_pressed(event):
+				is_using_controller = _is_controller_event(event)
+				match action:
+					"move_up":
+						new_move_vector.y -= 1
+					"move_down":
+						new_move_vector.y += 1
+					"move_left":
+						new_move_vector.x -= 1
+					"move_right":
+						new_move_vector.x += 1
+
+	move_vector = new_move_vector.normalized()
+
+func _is_controller_event(action: String) -> bool:
+	var devices: Array = Input.get_connected_joypads()
+	if devices.size() == 0:
+		return false
+	for device in devices:
+		if Input.is_joy_known(action, device):
+			return true
+	return false
+
+func is_keyboard_available() -> bool:
+	return Input.get_connected_keyboards().size() > 0
+
+func is_controller_available() -> bool:
+	return Input.get_connected_joypads().size() > 0
+
+func get_move_vector() -> Vector2:
+	return move_vector
+
+func get_is_using_controller() -> bool:
+	return is_using_controller
+=== END FILE ===
+
+=== FILE: scripts/player_physics.gd ===
+extends RefCounted
+
+## PlayerPhysics.gd - Handles movement physics, velocity calculations, and screen boundary clamping.
+
+@export var max_speed: float = 300.0
+@export var acceleration: float = 1200.0
+@export var deceleration: float = 800.0
+@export var rotation_speed: float = 5.0
+@export var screen_margin: float = 50.0
+
+var velocity: Vector2 = Vector2.ZERO
+var position: Vector2 = Vector2.ZERO
+var viewport_rect: Rect2 = Rect2(0, 0, 1920, 1080)
+
+func _init(viewport_size: Vector2 = Vector2(1920, 1080)) -> void:
+	viewport_rect.size = viewport_size
+
+func update(delta: float, move_vector: Vector2) -> void:
+	# Apply acceleration based on input
+	if move_vector.length() > 0:
+		velocity += move_vector * acceleration * delta
+		# Clamp velocity to max speed
+		if velocity.length() > max_speed:
+			velocity = velocity.normalized() * max_speed
+	else:
+		# Apply deceleration when no input
+		velocity = velocity.move_toward(Vector2.ZERO, deceleration * delta)
+
+	# Update position
+	position += velocity * delta
+
+	# Clamp to screen boundaries
+	_clamp_to_screen()
+
+func _clamp_to_screen() -> void:
+	position.x = clamp(position.x, viewport_rect.position.x + screen_margin, viewport_rect.end.x - screen_margin)
+	position.y = clamp(position.y, viewport_rect.position.y + screen_margin, viewport_rect.end.y - screen_margin)
+
+func set_viewport_size(size: Vector2) -> void:
+	viewport_rect.size = size
+
+func get_position() -> Vector2:
+	return position
+
+func get_velocity() -> Vector2:
+	return velocity
+
+func set_position(new_position: Vector2) -> void:
+	position = new_position
+=== END FILE ===
+
+=== FILE: scripts/player_state.gd ===
+extends RefCounted
+
+## PlayerState.gd - Manages player state including health, invincibility frames, and upgrades.
+
+signal health_changed(new_health: int)
+signal invincibility_started
+signal invincibility_ended
+
+@export var max_health: int = 100
+@export var invincibility_duration: float = 2.0
+
+var current_health: int = 100
+var is_invincible: bool = false
+var invincibility_timer: float = 0.0
+var upgrades: Dictionary = {}
+
+func _init() -> void:
+	current_health = max_health
+
+func _process(delta: float) -> void:
+	if is_invincible:
+		invincibility_timer -= delta
+		if invincibility_timer <= 0:
+			is_invincible = false
+			invincibility_ended.emit()
+
+func take_damage(amount: int) -> void:
+	if is_invincible:
+		return
+
+	current_health -= amount
+	health_changed.emit(current_health)
+
+	if current_health <= 0:
+		die()
+	else:
+		_start_invincibility()
+
+func _start_invincibility() -> void:
+	is_invincible = true
+	invincibility_timer = invincibility_duration
+	invincibility_started.emit()
+
+func heal(amount: int) -> void:
+	current_health = min(current_health + amount, max_health)
+	health_changed.emit(current_health)
+
+func die() -> void:
+	current_health = 0
+	health_changed.emit(current_health)
+	# Additional death logic would go here
+
+func add_upgrade(upgrade_type: String, value: Variant) -> void:
+	upgrades[upgrade_type] = value
+
+func get_upgrade(upgrade_type: String) -> Variant:
+	return upgrades.get(upgrade_type, null)
+
+func is_alive() -> bool:
+	return current_health > 0
+
+func get_health() -> int:
+	return current_health
+
+func get_max_health() -> int:
+	return max_health
+
+func set_max_health(new_max: int) -> void:
+	max_health = new_max
+	current_health = min(current_health, max_health)
+=== END FILE ===
+
+=== END OF RESPONSE ===

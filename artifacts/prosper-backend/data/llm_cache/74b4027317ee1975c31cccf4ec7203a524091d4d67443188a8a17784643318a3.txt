@@ -1,0 +1,94 @@
+1787056621.3087149
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No external endpoints or database interactions in this unit."
+  },
+  "tests_summary": "Unit tests for color palette generation, HUD layout validation, and typography consistency.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import generate_color_palette, validate_hud_layout, ensure_typography_consistency
+
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+class ColorPalette:
+    def __init__(self, primary, secondary, background):
+        self.primary = primary
+        self.secondary = secondary
+        self.background = background
+
+class HUDLayout:
+    def __init__(self, layout_type, font_size, margin):
+        self.layout_type = layout_type
+        self.font_size = font_size
+        self.margin = margin
+
+class Typography:
+    def __init__(self, font_family, font_size, line_height):
+        self.font_family = font_family
+        self.font_size = font_size
+        self.line_height = line_height
+
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import ColorPalette, HUDLayout, Typography
+
+def generate_color_palette(genre: str) -> ColorPalette:
+    # Example implementation based on genre
+    if genre == "space":
+        return ColorPalette("#03055B", "#FFFFFF", "#000000")
+    else:
+        return ColorPalette("#FFFFFF", "#000000", "#808080")
+
+def validate_hud_layout(layout: HUDLayout) -> bool:
+    # Basic validation example
+    return layout.font_size > 10 and layout.margin > 5
+
+def ensure_typography_consistency(typography: Typography) -> Typography:
+    # Example: Ensure line height is at least 1.2 times font size
+    if typography.line_height < typography.font_size * 1.2:
+        typography.line_height = int(typography.font_size * 1.2)
+    return typography
+
+=== END FILE ===
+
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent.services import generate_color_palette, validate_hud_layout, ensure_typography_consistency
+from design_subagent.models import ColorPalette, HUDLayout, Typography
+
+class TestDesignSubagent(unittest.TestCase):
+
+    def test_color_palette_generation(self):
+        palette = generate_color_palette("space")
+        self.assertEqual(palette.primary, "#03055B")
+        self.assertEqual(palette.secondary, "#FFFFFF")
+        self.assertEqual(palette.background, "#000000")
+
+    def test_hud_layout_validation(self):
+        layout = HUDLayout("type1", 12, 6)
+        self.assertTrue(validate_hud_layout(layout))
+        layout.font_size = 5
+        self.assertFalse(validate_hud_layout(layout))
+
+    def test_typography_consistency(self):
+        typo = Typography("Arial", 16, 10)
+        consistent_typo = ensure_typography_consistency(typo)
+        self.assertGreaterEqual(consistent_typo.line_height, 16 * 1.2)
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,95 @@
+1786956858.622795
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints handled in this unit; security checks apply to future API interactions."
+  },
+  "tests_summary": "No tests written in this chunk; upcoming files will include test coverage for player controller logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coin Dash</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js",
+        "./phaser-shim.js": "phaser"
+      }
+    }
+    </script>
+    <script type="module" src="phaser-shim.js"></script>
+    <script>
+        window.API_BASE_URL = '/api'; // Example relative to backend origin
+    </script>
+    <script type="module" src="main.ts"></script>
+</head>
+<body></body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+
+const config = {
+  type: Phaser.CANVAS,
+  width: 800,
+  height: 600,
+  scale: {
+    mode: Phaser.Scale.FIT
+  },
+  scene: [GameScene]
+};
+
+const game = new Phaser.Game(config);
+
+import('./GameScene.ts').then(module => {
+  game.scene.add('GameScene', module.GameScene);
+});
+=== END FILE ===
+
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Load assets here
+    this.load.image('coin', 'assets/coin.png');
+    this.load.image('platform', 'assets/platform.png');
+    this.load.image('flag', 'assets/flag.png');
+  }
+
+  create() {
+    // Initialize game objects and physics
+    this.physics.world.setBounds(0, 0, 800, 600);
+    const platforms = this.physics.add.staticGroup();
+    platforms.create(400, 550, 'platform').setScale(2).refreshBody();
+    // ...
+  }
+
+  update(time, delta) {
+    // Handle updates
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

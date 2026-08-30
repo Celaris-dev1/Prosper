@@ -1,0 +1,384 @@
+1786433746.9838884
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT required on move/score; join and leaderboard are public. Input schemas enforce types and ranges. DDL uses parameterized queries in code (not shown here). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No executable tests for contracts unit; contracts are declarative and validated by tooling.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "schema-player", "kind": "jsonschema", "body": "schemas/player.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: ccx_l4_tier2 Game API
+  version: 1.0.0
+  description: Multiplayer Phaser game API for player join, movement, and score storage.
+servers:
+  - url: /api
+paths:
+  /join:
+    post:
+      summary: Join the game
+      operationId: join
+      tags:
+        - player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinRequest'
+      responses:
+        '200':
+          description: Successful join
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /move:
+    post:
+      summary: Send player movement
+      operationId: move
+      tags:
+        - player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveRequest'
+      responses:
+        '200':
+          description: Movement accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoveResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /score:
+    post:
+      summary: Submit player score
+      operationId: submitScore
+      tags:
+        - player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreRequest'
+      responses:
+        '200':
+          description: Score stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /leaderboard:
+    get:
+      summary: Get top scores
+      operationId: getLeaderboard
+      tags:
+        - player
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Player:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 32
+      required:
+        - id
+        - name
+    JoinRequest:
+      type: object
+      properties:
+        playerName:
+          type: string
+          minLength: 1
+          maxLength: 32
+      required:
+        - playerName
+    JoinResponse:
+      type: object
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        token:
+          type: string
+          description: JWT for subsequent authenticated requests
+      required:
+        - playerId
+        - token
+    MoveRequest:
+      type: object
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        x:
+          type: number
+          minimum: 0
+          maximum: 1000
+        y:
+          type: number
+          minimum: 0
+          maximum: 1000
+      required:
+        - playerId
+        - x
+        - y
+    MoveResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok]
+      required:
+        - status
+    ScoreRequest:
+      type: object
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+      required:
+        - playerId
+        - score
+    ScoreResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok]
+      required:
+        - status
+    LeaderboardEntry:
+      type: object
+      properties:
+        playerName:
+          type: string
+        score:
+          type: integer
+      required:
+        - playerName
+        - score
+    LeaderboardResponse:
+      type: object
+      properties:
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+      required:
+        - scores
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      required:
+        - error
+        - message
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "JWT",
+    "issuer": "ccx-l4-tier2",
+    "audience": "game-clients",
+    "algorithm": "HS256",
+    "secret_env": "JWT_SECRET",
+    "expiry_seconds": 3600,
+    "roles": ["player", "admin"],
+    "claims": {
+      "sub": "playerId",
+      "role": "player"
+    }
+  },
+  "rate_limits": [
+    {
+      "endpoint": "/api/join",
+      "method": "POST",
+      "limit": 10,
+      "window_seconds": 60,
+      "scope": "ip"
+    },
+    {
+      "endpoint": "/api/move",
+      "method": "POST",
+      "limit": 60,
+      "window_seconds": 60,
+      "scope": "player"
+    },
+    {
+      "endpoint": "/api/score",
+      "method": "POST",
+      "limit": 30,
+      "window_seconds": 60,
+      "scope": "player"
+    },
+    {
+      "endpoint": "/api/leaderboard",
+      "method": "GET",
+      "limit": 30,
+      "window_seconds": 60,
+      "scope": "ip"
+    }
+  ],
+  "rbac": {
+    "player": ["move", "score"],
+    "admin": ["move", "score", "leaderboard"]
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self'",
+    "img-src": "'self' data:",
+    "connect-src": "'self'"
+  },
+  "sanitization": {
+    "input": "validate and sanitize all request bodies against JSON schemas",
+    "output": "escape all dynamic content in responses"
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Database schema for ccx_l4_tier2
+-- Tables: players, moves, scores
+
+CREATE TABLE IF NOT EXISTS players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(32) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS moves (
+    id BIGSERIAL PRIMARY KEY,
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    x NUMERIC(10,2) NOT NULL CHECK (x >= 0 AND x <= 1000),
+    y NUMERIC(10,2) NOT NULL CHECK (y >= 0 AND y <= 1000),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id BIGSERIAL PRIMARY KEY,
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_moves_player_id ON moves(player_id);
+CREATE INDEX IF NOT EXISTS idx_scores_player_id ON scores(player_id);
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    }
+  },
+  "required": ["id", "name"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,129 @@
+1787579754.227459
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Input validation for physics steps and coyote time; no auth/rate limiting needed for client-side Godot unit."
+  },
+  "tests_summary": "Unit tests will cover movement, jumping, gravity, collisions, and edge cases (drop-through, wall sliding, spike contact).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Movement constants
+const SPEED := 300.0
+const JUMP_VELOCITY := -600.0
+const GRAVITY_MULTIPLIER := 1200.0
+const MAX_FALL_SPEED := 800.0
+
+# Coyote time (frames after leaving floor where jump is still allowed)
+const COYOTE_TIME_FRAMES := 5
+const JUMP_BUFFER_FRAMES := 3
+
+# Animation constants
+const IDLE := "idle"
+const RUN := "run"
+const JUMP := "jump"
+const FALL := "fall"
+const HURT := "hurt"
+
+# Collision layers
+const PLATFORM_LAYER := 1
+const SPIKE_LAYER := 2
+const COIN_LAYER := 3
+const EXIT_LAYER := 4
+
+# Player dimensions
+const PLAYER_WIDTH := 32.0
+const PLAYER_HEIGHT := 48.0
+const FLOOR_CHECK_OFFSET := Vector2(0, PLAYER_HEIGHT / 2 + 1)
+const WALL_CHECK_OFFSET := Vector2(PLAYER_WIDTH / 2 + 1, 0)
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd ===
+extends RefCounted
+
+class_name InputHandler
+
+signal jump_requested
+signal move_input_changed(direction: float)
+
+const MOVE_LEFT := "move_left"
+const MOVE_RIGHT := "move_right"
+const JUMP := "jump"
+
+var _move_input: float = 0.0
+var _jump_pressed: bool = false
+var _jump_just_pressed: bool = false
+
+func _init() -> void:
+	pass
+
+func update() -> void:
+	var new_move_input: float = 0.0
+	if Input.is_action_pressed(MOVE_RIGHT):
+		new_move_input += 1.0
+	if Input.is_action_pressed(MOVE_LEFT):
+		new_move_input -= 1.0
+
+	_move_input = new_move_input
+	_jump_pressed = Input.is_action_pressed(JUMP)
+	_jump_just_pressed = Input.is_action_just_pressed(JUMP)
+
+	if _jump_just_pressed:
+		jump_requested.emit()
+	if _move_input != 0.0:
+		move_input_changed.emit(_move_input)
+
+func get_move_input() -> float:
+	return _move_input
+
+func is_jump_pressed() -> bool:
+	return _jump_pressed
+
+func is_jump_just_pressed() -> bool:
+	return _jump_just_pressed
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends RefCounted
+
+class_name PlayerStateMachine
+
+signal state_changed(old_state: String, new_state: String)
+
+enum State { IDLE, RUN, JUMP, FALL, HURT }
+
+var current_state: State = State.IDLE
+var previous_state: State = State.IDLE
+
+func _init() -> void:
+	pass
+
+func transition_to(new_state: State) -> void:
+	previous_state = current_state
+	current_state = new_state
+	state_changed.emit(state_to_string(previous_state), state_to_string(current_state))
+
+func state_to_string(state: State) -> String:
+	match state:
+		State.IDLE: return "idle"
+		State.RUN: return "run"
+		State.JUMP: return "jump"
+		State.FALL: return "fall"
+		State.HURT: return "hurt"
+	return "unknown"
+
+func can_jump() -> bool:
+	return current_state == State.IDLE or current_state == State.RUN
+
+func is_grounded_state() -> bool:
+	return current_state == State.IDLE or current_state == State.RUN
+=== END FILE ===
+
+=== END OF RESPONSE ===

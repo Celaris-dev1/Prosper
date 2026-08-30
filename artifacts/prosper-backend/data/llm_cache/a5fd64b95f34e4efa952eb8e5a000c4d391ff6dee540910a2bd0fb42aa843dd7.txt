@@ -1,0 +1,129 @@
+1788072073.0558045
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no endpoints. Input validation is handled by Phaser's input system and game logic. No secrets or SQL involved."
+  },
+  "tests_summary": "No automated tests written in this integration pass; the unit focuses on wiring and entry point. Manual verification via running the game is expected.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: README.md ===
+# PongShip
+
+Single-scene Phaser 3 Pong game. Ball bounces off top, bottom, left, and right walls. Left paddle controlled with W/S, right paddle with Up/Down. Score text at top when ball passes a paddle.
+
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Run the development server:
+   ```bash
+   npm run dev
+   ```
+
+3. Open the URL shown in the terminal (usually `http://localhost:8080`).
+
+## Environment Variables
+
+| Variable     | Description                                                                 | Default |
+|--------------|-----------------------------------------------------------------------------|---------|
+| `PONG_DEBUG` | Set to `true` to enable Phaser Arcade Physics debug rendering.              | `false` |
+
+Example:
+```bash
+PONG_DEBUG=true npm run dev
+```
+
+## Deploy Guide
+
+1. Build the production bundle:
+   ```bash
+   npm run build
+   ```
+
+2. The output will be in the `dist/` directory. Serve it with any static file server, e.g.:
+   ```bash
+   npx serve dist
+   ```
+
+3. Ensure the server is configured to serve `index.html` as the entry point.
+
+## Project Structure
+
+- `index.html` – HTML entry point.
+- `src/config.ts` – Phaser game configuration.
+- `src/main.ts` – Application entry point.
+- `src/scenes/PongScene.ts` – Main game scene with all gameplay logic.
+
+## Tech Stack
+
+- Phaser 3
+- TypeScript
+- Webpack (assumed for bundling)
+=== END FILE ===
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PongShip</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+  <script src="dist/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import PongScene from './scenes/PongScene';
+
+const debug = process.env.PONG_DEBUG === 'true';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  parent: 'game',
+  backgroundColor: '#000000',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug
+    }
+  },
+  scene: [PongScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { gameConfig } from './config';
+
+new Phaser.Game(gameConfig);
+=== END FILE ===
+=== END OF RESPONSE ===

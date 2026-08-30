@@ -1,0 +1,175 @@
+1788008766.2338917
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no server endpoints, no secrets, no SQL. Keyboard input is validated via Phaser key states."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import { PongScene } from './scenes/PongScene';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  scene: [PongScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: false
+    }
+  }
+};
+=== END FILE ===
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+
+const PADDLE_WIDTH = 20;
+const PADDLE_HEIGHT = 100;
+const PADDLE_SPEED = 300;
+const BALL_SIZE = 10;
+const BALL_SPEED = 300;
+
+type PhysicsRectangle = Phaser.GameObjects.Rectangle & { body: Phaser.Physics.Arcade.Body };
+
+export class PongScene extends Phaser.Scene {
+  private leftPaddle!: PhysicsRectangle;
+  private rightPaddle!: PhysicsRectangle;
+  private ball!: PhysicsRectangle;
+  private scoreText!: Phaser.GameObjects.Text;
+  private leftScore = 0;
+  private rightScore = 0;
+  private cursors!: {
+    up: Phaser.Input.Keyboard.Key;
+    down: Phaser.Input.Keyboard.Key;
+    w: Phaser.Input.Keyboard.Key;
+    s: Phaser.Input.Keyboard.Key;
+  };
+
+  constructor() {
+    super('PongScene');
+  }
+
+  create(): void {
+    // Add paddles
+    this.leftPaddle = this.add.rectangle(30, this.scale.height / 2, PADDLE_WIDTH, PADDLE_HEIGHT, 0xffffff) as PhysicsRectangle;
+    this.rightPaddle = this.add.rectangle(this.scale.width - 30, this.scale.height / 2, PADDLE_WIDTH, PADDLE_HEIGHT, 0xffffff) as PhysicsRectangle;
+
+    // Add ball
+    this.ball = this.add.rectangle(this.scale.width / 2, this.scale.height / 2, BALL_SIZE, BALL_SIZE, 0xffffff) as PhysicsRectangle;
+
+    // Enable physics
+    this.physics.add.existing(this.leftPaddle);
+    this.physics.add.existing(this.rightPaddle);
+    this.physics.add.existing(this.ball);
+
+    // Set physics body properties
+    this.leftPaddle.body.setCollideWorldBounds(true);
+    this.rightPaddle.body.setCollideWorldBounds(true);
+    this.ball.body.setCollideWorldBounds(true);
+    this.ball.body.setBounce(1, 1);
+    this.ball.body.setVelocity(BALL_SPEED, BALL_SPEED);
+
+    // Disable left/right collisions for ball so it can pass through for scoring
+    this.ball.body.checkCollision.left = false;
+    this.ball.body.checkCollision.right = false;
+
+    // Set immovable for paddles
+    this.leftPaddle.body.setImmovable(true);
+    this.rightPaddle.body.setImmovable(true);
+
+    // Add collisions between ball and paddles
+    this.physics.add.collider(this.ball, this.leftPaddle);
+    this.physics.add.collider(this.ball, this.rightPaddle);
+
+    // Score text
+    this.scoreText = this.add.text(this.scale.width / 2, 20, '0 : 0', {
+      fontFamily: 'Arial',
+      fontSize: '32px',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    // Input
+    this.cursors = {
+      up: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.UP),
+      down: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.DOWN),
+      w: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W),
+      s: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.S)
+    };
+
+    // Reset ball to center
+    this.resetBall();
+  }
+
+  update(time: number, delta: number): void {
+    // Move left paddle
+    if (this.cursors.w.isDown) {
+      this.leftPaddle.y -= PADDLE_SPEED * delta / 1000;
+    } else if (this.cursors.s.isDown) {
+      this.leftPaddle.y += PADDLE_SPEED * delta / 1000;
+    }
+
+    // Move right paddle
+    if (this.cursors.up.isDown) {
+      this.rightPaddle.y -= PADDLE_SPEED * delta / 1000;
+    } else if (this.cursors.down.isDown) {
+      this.rightPaddle.y += PADDLE_SPEED * delta / 1000;
+    }
+
+    // Clamp paddles to screen
+    this.leftPaddle.y = Phaser.Math.Clamp(this.leftPaddle.y, PADDLE_HEIGHT / 2, this.scale.height - PADDLE_HEIGHT / 2);
+    this.rightPaddle.y = Phaser.Math.Clamp(this.rightPaddle.y, PADDLE_HEIGHT / 2, this.scale.height - PADDLE_HEIGHT / 2);
+
+    // Check scoring
+    if (this.ball.x < 0) {
+      this.rightScore++;
+      this.updateScore();
+      this.resetBall();
+    } else if (this.ball.x > this.scale.width) {
+      this.leftScore++;
+      this.updateScore();
+      this.resetBall();
+    }
+  }
+
+  private resetBall(): void {
+    this.ball.setPosition(this.scale.width / 2, this.scale.height / 2);
+    // Randomize direction
+    const angle = Phaser.Math.FloatBetween(-Math.PI / 4, Math.PI / 4);
+    const direction = Math.random() < 0.5 ? -1 : 1;
+    const vx = Math.cos(angle) * BALL_SPEED * direction;
+    const vy = Math.sin(angle) * BALL_SPEED;
+    this.ball.body.setVelocity(vx, vy);
+  }
+
+  private updateScore(): void {
+    this.scoreText.setText(`${this.leftScore} : ${this.rightScore}`);
+  }
+}
+=== END FILE ===
+=== FILE: src/integration.ts ===
+import Phaser from 'phaser';
+import { gameConfig } from './config';
+
+export function createGame(): Phaser.Game {
+  return new Phaser.Game(gameConfig);
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import { createGame } from './integration';
+
+window.addEventListener('load', () => {
+  createGame();
+});
+=== END FILE ===
+=== END OF RESPONSE ===

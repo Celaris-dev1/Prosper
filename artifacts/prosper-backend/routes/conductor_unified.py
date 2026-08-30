@@ -441,3 +441,311 @@ async def rebuild_project(req: RebuildRequest):
         "download_url": f"/api/conductor/download/{fresh_id}",
         "message": f"Fresh rebuild of '{fresh.title}' queued — {fresh_id}",
     }
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# v1.txt post-fix loop: interactive repair of a shipped build
+# ──────────────────────────────────────────────────────────────────────────────
+# v1.txt §1.2 follow-up: prevention (the deterministic scaffold injector +
+# post-merge liveness check + browser playability probe) catches a lot, but
+# not semantic bugs like "paddle doesn't bounce ball" or "no end-game state".
+# The user finds these only by playing the game. This endpoint gives them a
+# place to paste "what's wrong" and have Prosper iterate until the browser
+# probe says playable or 3 attempts are exhausted.
+#
+# Flow per attempt:
+#   1. Read the merged integration_pass/src/scenes/PongScene.ts (or the
+#      first <platform>/scene file we find in <units>).
+#   2. Run _ensure_phaser_lifecycle on it (idempotent: strips dups, splices
+#      bodies, normalizes) so the LLM sees a clean target.
+#   3. Prompt the LLM with: current source + the user's feedback + the
+#      previous browser-probe output (if any).
+#   4. Apply the scaffold injector to the LLM's response.
+#   5. Write the new file to disk.
+#   6. Re-run the headless browser playability probe.
+#   7. If PASS -> return new download URL; if FAIL -> feed the failure mode
+#      into attempt N+1 and retry. After 3 attempts return the last failure
+#      with the best-effort download still served (HTTP 200) so the user
+#      can inspect what was applied.
+
+class FixRequest(BaseModel):
+    feedback: str = Field(..., min_length=5, max_length=2000, description="User's report of what's wrong with the game")
+    max_attempts: int = Field(default=3, ge=1, le=5)
+
+
+def _find_target_scene(units_dir: Path) -> Optional[Path]:
+    """Locate the scene file the merger assembled. Phaser projects converge
+    on integration_pass/src/scenes/<Name>Scene.{ts,js}; fall back to a
+    recursive search for the largest .ts/.js file matching `*Scene*` if the
+    canonical path is missing (e.g. a future platform doesn't use
+    integration_pass naming)."""
+    canonical = units_dir / "integration_pass" / "src" / "scenes"
+    if canonical.is_dir():
+        for ext in (".ts", ".js"):
+            hits = sorted(canonical.glob(f"*Scene{ext}"))
+            if hits:
+                return hits[0]
+    # Fallback: largest *Scene*.{ts,js} anywhere under units/
+    candidates: list[Path] = []
+    for ext in (".ts", ".js"):
+        candidates.extend(units_dir.rglob(f"*Scene{ext}"))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_size)
+
+
+@router.post("/fix/{project_id}")
+async def fix_project(project_id: str, req: FixRequest):
+    """Interactive repair: user pastes feedback, system patches the scene
+    file via LLM, re-runs the browser playability probe, and iterates up to
+    max_attempts times before giving up.
+    """
+    import json
+    from pathlib import Path
+    from core.llm import llm_call
+    from conductor.builder import _ensure_phaser_lifecycle
+    from conductor.service import get_conductor_service
+
+    service = get_conductor_service()
+    status = service.get_status(project_id)
+    if "error" in status:
+        raise HTTPException(status_code=404, detail=status["error"])
+
+    # Locate the workspace + target file.
+    workspace_root = Path(service.workspace) / "projects" / project_id / "units"
+    if not workspace_root.is_dir():
+        raise HTTPException(
+            status_code=404,
+            detail=f"project {project_id} has no units on disk; was it cleaned up?",
+        )
+    target = _find_target_scene(workspace_root)
+    if not target is None:
+        try:
+            original = target.read_text(encoding="utf-8", errors="ignore")
+        except Exception as _e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"could not read target scene {target}: {_e}",
+            )
+    else:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                f"no scene file found under {workspace_root}. The build may "
+                f"have not produced a Phaser scene (project_id={project_id})."
+            ),
+        )
+
+    attempts_log: list[dict] = []
+    last_feedback = req.feedback
+
+    for attempt in range(1, req.max_attempts + 1):
+        # Build the prompt. The LLM sees: target source + user feedback +
+        # (on retries) the last probe failure.
+        previous_failures = "\n".join(
+            f"- Attempt {a['attempt']}: {a.get('verdict','?')} — {a.get('reason','?')}"
+            for a in attempts_log
+        )
+        sys_prompt = (
+            "You are a Phaser 3 + TypeScript game developer fixing a real bug "
+            "in a merged game file. Return the COMPLETE replacement file. Do "
+            "not omit any methods, fields, or the class header. The file MUST "
+            "remain a valid Phaser 3 scene (extends Phaser.Scene, has "
+            "preload/create/update with real bodies). Do not import any "
+            "backend or HTTP modules; client-side only."
+        )
+        user_prompt = (
+            f"=== USER FEEDBACK ===\n{req.feedback}\n\n"
+            f"=== PREVIOUS ATTEMPTS ===\n{previous_failures or '(none — first attempt)'}\n\n"
+            f"=== CURRENT SCENE FILE ({target.name}) ===\n"
+            f"```ts\n{original}\n```\n\n"
+            f"=== TASK ===\n"
+            f"Apply the user's feedback as a fix. Return ONLY the complete "
+            f"replacement TypeScript source for the file (the entire scene "
+            f"class). Do not include markdown fences, comments about what "
+            f"you changed, or any text other than the source code itself."
+        )
+        try:
+            raw = await llm_call(
+                user_prompt,
+                system=sys_prompt,
+                mode="code",
+                max_tokens=6000,
+            )
+        except Exception as _e:
+            attempts_log.append({
+                "attempt": attempt,
+                "verdict": "llm_error",
+                "reason": f"LLM call failed: {_e}",
+            })
+            continue
+
+        # Strip any markdown fences the model may have added.
+        patched = raw.strip()
+        if patched.startswith("```"):
+            # drop the first fence line
+            patched = patched.split("\n", 1)[1] if "\n" in patched else ""
+            if patched.endswith("```"):
+                patched = patched.rsplit("\n```", 1)[0]
+
+        # Normalize via the scaffold injector so liveness is preserved.
+        norm_body, norm_log = _ensure_phaser_lifecycle(patched)
+        if norm_log:
+            patched = norm_body
+
+        # Persist the patch.
+        try:
+            target.write_text(patched, encoding="utf-8")
+        except Exception as _e:
+            attempts_log.append({
+                "attempt": attempt,
+                "verdict": "write_error",
+                "reason": f"could not write {target}: {_e}",
+            })
+            continue
+
+        # Rebundle: the merged main.js at the project root was assembled by
+        # the merger once and contains the OLD scene code. Patching the .ts
+        # source is not enough — the browser loads the cached esbuild output.
+        # Re-run _bundle_ts_tree against the current on-disk tree so the
+        # patched source propagates into the bundled main.js. Falls back to
+        # NO-BOOT probe verdict if bundling fails (we then let the user retry
+        # with a more specific feedback rather than shipping a stale zip).
+        try:
+            from core.game_system_merger import _bundle_ts_tree, _find_phaser_boot_module
+            file_tree: dict = {}
+            for p in workspace_root.rglob("*"):
+                if p.is_file():
+                    rel = p.relative_to(workspace_root).as_posix()
+                    if rel.startswith("units/"):
+                        rel = rel[len("units/"):]
+                    if not rel:
+                        continue
+                    try:
+                        file_tree[rel] = p.read_text(encoding="utf-8", errors="ignore")
+                    except Exception:
+                        continue
+            boot = _find_phaser_boot_module(file_tree) or "./main.js"
+            bundled, extras = _bundle_ts_tree(file_tree, boot)
+            if bundled:
+                (workspace_root / "main.js").write_text(bundled, encoding="utf-8")
+                if extras and "phaser-shim.js" in extras:
+                    (workspace_root / "phaser-shim.js").write_text(
+                        extras["phaser-shim.js"], encoding="utf-8"
+                    )
+        except Exception as _be:
+            attempts_log.append({
+                "attempt": attempt,
+                "verdict": "bundle_error",
+                "reason": f"re-bundle failed: {_be}",
+            })
+            continue
+
+        # Run the browser playability probe. The probe is a sync subprocess
+        # invocation against the freshly-served workspace; re-publish a
+        # static path for the user's project and let the existing
+        # verify-play.cjs do its layered check.
+        verdict, reason = _run_browser_probe(workspace_root, target, attempt)
+
+        attempts_log.append({
+            "attempt": attempt,
+            "verdict": verdict,
+            "reason": reason,
+            "patched_file": str(target.relative_to(workspace_root)),
+            "scaffold_log": norm_log,
+        })
+
+        if verdict == "playable":
+            return {
+                "project_id": project_id,
+                "status": "fixed",
+                "attempts": attempt,
+                "download_url": f"/api/conductor/download/{project_id}",
+                "play_url": f"/builds/{project_id}/units/{target.relative_to(workspace_root).as_posix()}",
+                "log": attempts_log,
+            }
+        # else loop with the new failure as the additional feedback hint
+        last_feedback = (
+            f"User feedback: {req.feedback}\n\n"
+            f"Previous attempt failed browser probe: {reason}\n"
+            f"Re-patch the scene so the probe passes."
+        )
+
+    return {
+        "project_id": project_id,
+        "status": "exhausted",
+        "attempts": req.max_attempts,
+        "download_url": f"/api/conductor/download/{project_id}",
+        "play_url": f"/builds/{project_id}/units/",
+        "log": attempts_log,
+        "message": (
+            f"All {req.max_attempts} patch attempts failed the browser probe. "
+            f"The last patched file is on disk at {target}. The download still "
+            f"serves whatever was last written. Inspect the log[].reason fields "
+            f"and try a more specific feedback."
+        ),
+    }
+
+
+def _run_browser_probe(workspace_root: Path, target: Path, attempt: int) -> tuple[str, str]:
+    """Run verify-play.cjs against the workspace's units/index.html.
+
+    Returns (verdict, reason). verdict in {"playable", "not_playable",
+    "probe_error"}. Tries up to 90s; if Playwright isn't installed or the
+    index.html is missing, returns probe_error with the reason.
+    """
+    import subprocess
+    import shutil
+    from pathlib import Path as _P
+
+    # The probe needs a built index.html + a static-served workspace. The
+    # conductor already mounts projects/<id>/units under /builds/<id>/units
+    # (see main.py:633) for the live build, so we can hit
+    # /builds/<id>/units/index.html directly.
+    project_id = workspace_root.parent.name
+    index_html = workspace_root / "index.html"
+    if not index_html.exists():
+        return ("probe_error", f"no index.html in {workspace_root}")
+
+    # Find the verify-play script.
+    here = _P(__file__).resolve().parent
+    for cand in (
+        here.parent / "scripts" / "verify-play.cjs",  # scripts/ alongside backend/
+        here / "scripts" / "verify-play.cjs",
+    ):
+        if cand.exists():
+            script = cand
+            break
+    else:
+        return ("probe_error", "verify-play.cjs not found")
+
+    # Spawn the headless browser. We hit the public /builds/<id>/units/ URL
+    # so import maps and module resolution work the same as the live build.
+    url = f"http://127.0.0.1:8000/builds/{project_id}/units/index.html"
+    try:
+        proc = subprocess.run(
+            ["node", str(script), url],
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+    except subprocess.TimeoutExpired:
+        return ("not_playable", "browser probe exceeded 90s timeout")
+    except Exception as _e:
+        return ("probe_error", f"probe subprocess failed: {_e}")
+
+    out = (proc.stdout or "") + (proc.stderr or "")
+    tail = out[-2000:]
+    if "VERDICT: PLAYABLE" in out:
+        return ("playable", "browser probe passed")
+    # Most failure modes print a single-line VERDICT. Surface the last one.
+    last_verdict = ""
+    for line in reversed(out.splitlines()):
+        if line.startswith("VERDICT:"):
+            last_verdict = line.strip()
+            break
+    if last_verdict:
+        return ("not_playable", last_verdict)
+    if proc.returncode != 0:
+        return ("not_playable", f"probe exit {proc.returncode}: {tail[:300]}")
+    return ("probe_error", f"no VERDICT line in probe output (exit {proc.returncode})")

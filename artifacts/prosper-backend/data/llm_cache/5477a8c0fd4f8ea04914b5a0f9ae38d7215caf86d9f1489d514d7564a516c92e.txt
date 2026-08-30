@@ -1,0 +1,99 @@
+1787057720.4753425
+{"type": "unit_patch", "version": "1.0", "files": [
+  {"path": "game/enemy/EnemyAI.ts", "content": "..."},
+  {"path": "game/boot.ts", "content": "..."},
+  {"path": "scenes/GameScene.ts", "content": "..."},
+  {"path": "game/enemy/EnemyAIHelper.ts", "content": "..."}
+]}
+
+=== FILE: game/enemy/EnemyAI.ts ===
+import { Phaser } from 'phaser';
+import { EnemyAIHelper } from './EnemyAIHelper';
+
+export class EnemyAI {
+  private game: Phaser.Game;
+  private helper: EnemyAIHelper;
+
+  constructor(game: Phaser.Game) {
+    this.game = game;
+    this.helper = new EnemyAIHelper();
+  }
+
+  update(enemy: Phaser.GameObjects.Sprite, player: Phaser.GameObjects.Sprite) {
+    const direction = this.helper.calculateDirection(enemy, player);
+    enemy.setVelocityX(direction.x * 100);
+    enemy.setVelocityY(direction.y * 100);
+  }
+}
+=== END FILE ===
+
+=== FILE: game/boot.ts ===
+import { Phaser } from 'phaser';
+import { GameScene } from '../scenes/GameScene';
+
+export class BootScene extends Phaser.Scene {
+  preload() {
+    this.load.setBaseURL('https://example.com/game/');
+    this.load.image('sky', 'assets/sky.png');
+    this.load.image('ground', 'assets/platform.png');
+    this.load.image('star', 'assets/star.png');
+    this.load.image('bomb', 'assets/bomb.png');
+    this.load.setLoadStateVisible();
+  }
+
+  create() {
+    this.scene.start('GameScene');
+  }
+}
+=== END FILE ===
+
+=== FILE: scenes/GameScene.ts ===
+import { Phaser } from 'phaser';
+import { BootScene } from '../game/boot';
+import { EnemyAI } from '../game/enemy/EnemyAI';
+
+export class GameScene extends Phaser.Scene {
+  private player: Phaser.GameObjects.Sprite;
+  private enemies: Phaser.GameObjects.Sprite[];
+
+  preload() {
+    // Load assets here if not already loaded in BootScene
+  }
+
+  create() {
+    this.player = this.physics.add.sprite(100, 100, 'player');
+    this.enemies = [
+      this.physics.add.sprite(300, 300, 'enemy'),
+      this.physics.add.sprite(500, 200, 'enemy')
+    ];
+
+    const enemyAI = new EnemyAI(this.game);
+    this.time.addEvent({
+      delay: 1000 / 60, // 60 times per second
+      callback: () => {
+        this.enemies.forEach(enemy => {
+          enemyAI.update(enemy, this.player);
+        });
+      },
+      loop: true
+    });
+  }
+
+  update(time: number, delta: number) {
+    // Update game logic here
+  }
+}
+=== END FILE ===
+
+=== FILE: game/enemy/EnemyAIHelper.ts ===
+export class EnemyAIHelper {
+  calculateDirection(enemy: Phaser.GameObjects.Sprite, player: Phaser.GameObjects.Sprite) {
+    const dx = player.x - enemy.x;
+    const dy = player.y - enemy.y;
+    const distance = Math.sqrt(dx ** 2 + dy ** 2);
+    return { x: dx / distance, y: dy / distance };
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,63 @@
+1786372801.112837
+[
+  {
+    "id": "core_game",
+    "name": "Core Game Logic",
+    "description": "Manages the snake's position, movement, growth, food spawning, and collision detection. Implements grid-based movement with wrap-around disabled (walls are lethal). Handles edge cases like snake filling the entire grid, food spawning only on empty cells, and preventing reverse direction. All coordinates are validated to be within grid bounds. Errors are logged and game state remains consistent.",
+    "depends_on": [],
+    "output_files": [
+      "systems/core_game/index.js",
+      "systems/core_game/snake.js",
+      "systems/core_game/food.js",
+      "systems/core_game/collision.js",
+      "systems/core_game/constants.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "rendering",
+    "name": "Rendering System",
+    "description": "Renders the snake, food, score, and game over screen using Phaser graphics. Uses cached sprites for performance. Handles screen resize by scaling the grid. Draws the snake with a distinct head and body segments, food as a glowing orb, and score text. Game over screen includes restart prompt. All rendering functions accept a state object and validate that required fields exist before drawing.",
+    "depends_on": ["core_game"],
+    "output_files": [
+      "systems/rendering/index.js",
+      "systems/rendering/draw_snake.js",
+      "systems/rendering/draw_food.js",
+      "systems/rendering/draw_score.js",
+      "systems/rendering/draw_gameover.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "input_handler",
+    "name": "Input Handling System",
+    "description": "Captures keyboard input for directional control and restart. Supports arrow keys and WASD. Ignores inputs that would reverse the snake's current direction. Debounces rapid key presses to avoid accidental double-steering. Validates that the game is in 'playing' state before accepting movement input. Restart only triggers on game over. Handles key repeat by ignoring held keys until released.",
+    "depends_on": ["core_game"],
+    "output_files": [
+      "systems/input_handler/index.js",
+      "systems/input_handler/keyboard.js",
+      "systems/input_handler/directions.js",
+      "systems/input_handler/restart.js",
+      "systems/input_handler/validation.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "game_controller",
+    "name": "Game Controller",
+    "description": "Orchestrates the game loop, state transitions (playing, game over, restart), and score tracking. Uses a fixed timestep for consistent movement speed. Handles game over by freezing the snake, displaying the final score, and waiting for restart input. Resets all game state on restart. Guards against multiple restarts in the same frame. Score increments per food eaten; no score exploits via rapid toggling.",
+    "depends_on": ["core_game", "rendering", "input_handler"],
+    "output_files": [
+      "systems/game_controller/index.js",
+      "systems/game_controller/state_machine.js",
+      "systems/game_controller/score.js",
+      "systems/game_controller/game_loop.js",
+      "systems/game_controller/restart.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  }
+]

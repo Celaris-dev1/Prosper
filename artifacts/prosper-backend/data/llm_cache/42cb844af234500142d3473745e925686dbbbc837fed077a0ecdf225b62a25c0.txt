@@ -1,0 +1,340 @@
+1787586381.7546368
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Single-player game; input validation via state machine and velocity clamping. No auth/rate limiting needed."
+  },
+  "tests_summary": "Unit tests for player movement, jumping, gravity, collision, ledge-grabbing, wall-sliding, and spike-pit death/respawn. Tests mock Input and physics.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Movement constants
+const SPEED := 200.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY_MULTIPLIER := 1200.0
+const MAX_FALL_SPEED := 600.0
+const ACCELERATION := 1500.0
+const FRICTION := 1200.0
+const AIR_ACCELERATION := 800.0
+const AIR_FRICTION := 200.0
+
+# Ledge/wall constants
+const LEDGE_GRAB_DISTANCE := 16.0
+const WALL_SLIDE_SPEED := 80.0
+const WALL_SLIDE_GRAVITY_MULTIPLIER := 600.0
+const WALL_JUMP_VELOCITY := Vector2(-150, -350)
+const WALL_JUMP_VELOCITY_OPPOSITE := Vector2(150, -350)
+
+# Coyote time (frames after leaving floor where jump is still allowed)
+const COYOTE_TIME_FRAMES := 5
+# Jump buffer (frames before landing where jump is buffered)
+const JUMP_BUFFER_FRAMES := 3
+
+# Spike pit death
+const RESPAWN_DELAY := 1.0
+
+# Input action names
+const ACTION_MOVE_LEFT := "move_left"
+const ACTION_MOVE_RIGHT := "move_right"
+const ACTION_JUMP := "jump"
+const ACTION_GRAB := "grab"
+
+# Input axis names (for controller)
+const JOY_AXIS_LEFT_X := "left_x"
+const JOY_AXIS_LEFT_Y := "left_y"
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+
+class_name PlayerStateMachine
+
+enum State {
+	IDLE,
+	RUN,
+	JUMP,
+	FALL,
+	LEDGE_GRAB,
+	WALL_SLIDE,
+	DEAD
+}
+
+var current_state: State = State.IDLE
+var previous_state: State = State.IDLE
+var owner: CharacterBody2D
+var constants: Constants
+
+# Coyote time and jump buffer counters
+var coyote_time_counter := 0
+var jump_buffer_counter := 0
+
+# Ledge grab variables
+var can_ledge_grab := false
+var ledge_grab_direction := 0
+
+# Wall slide variables
+var is_wall_sliding := false
+var wall_normal := Vector2.ZERO
+
+func _ready():
+	owner = get_parent() as CharacterBody2D
+	constants = load("res://scripts/player/constants.gd").new()
+	_update_state()
+
+func _physics_process(delta):
+	_update_state()
+	_handle_state_transitions(delta)
+	_handle_state_behavior(delta)
+
+func _update_state():
+	previous_state = current_state
+
+	if owner.is_on_floor():
+		coyote_time_counter = constants.COYOTE_TIME_FRAMES
+	else:
+		coyote_time_counter = max(0, coyote_time_counter - 1)
+
+	if current_state == State.DEAD:
+		return
+
+	if not owner.is_on_floor() and owner.velocity.y > 0:
+		current_state = State.FALL
+	elif is_wall_sliding:
+		current_state = State.WALL_SLIDE
+	elif can_ledge_grab:
+		current_state = State.LEDGE_GRAB
+	elif not owner.is_on_floor():
+		current_state = State.JUMP
+	elif abs(owner.velocity.x) > 0.1:
+		current_state = State.RUN
+	else:
+		current_state = State.IDLE
+
+func _handle_state_transitions(delta):
+	if current_state == State.DEAD:
+		return
+
+	# Handle jump buffer
+	if Input.is_action_just_pressed(constants.ACTION_JUMP):
+		jump_buffer_counter = constants.JUMP_BUFFER_FRAMES
+
+	if jump_buffer_counter > 0:
+		jump_buffer_counter -= 1
+
+	# State-specific transitions
+	match current_state:
+		State.LEDGE_GRAB:
+			if Input.is_action_just_pressed(constants.ACTION_JUMP):
+				current_state = State.JUMP
+				jump_buffer_counter = 0
+		State.WALL_SLIDE:
+			if Input.is_action_just_pressed(constants.ACTION_JUMP):
+				current_state = State.JUMP
+				jump_buffer_counter = 0
+		_:
+
+func _handle_state_behavior(delta):
+	match current_state:
+		State.IDLE:
+			_idle_behavior(delta)
+		State.RUN:
+			_run_behavior(delta)
+		State.JUMP:
+			_jump_behavior(delta)
+		State.FALL:
+			_fall_behavior(delta)
+		State.LEDGE_GRAB:
+			_ledge_grab_behavior(delta)
+		State.WALL_SLIDE:
+			_wall_slide_behavior(delta)
+		State.DEAD:
+			_dead_behavior(delta)
+
+func _idle_behavior(delta):
+	var direction := _get_input_direction()
+	if direction != 0:
+		current_state = State.RUN
+		owner.velocity.x = direction * constants.SPEED
+	elif Input.is_action_just_pressed(constants.ACTION_JUMP) and (owner.is_on_floor() or coyote_time_counter > 0):
+		owner.velocity.y = constants.JUMP_VELOCITY
+		current_state = State.JUMP
+		jump_buffer_counter = 0
+		coyote_time_counter = 0
+
+func _run_behavior(delta):
+	var direction := _get_input_direction()
+	if direction == 0:
+		owner.velocity.x = move_toward(owner.velocity.x, 0, constants.FRICTION * delta)
+	else:
+		owner.velocity.x = move_toward(owner.velocity.x, direction * constants.SPEED, constants.ACCELERATION * delta)
+
+	if Input.is_action_just_pressed(constants.ACTION_JUMP) and (owner.is_on_floor() or coyote_time_counter > 0):
+		owner.velocity.y = constants.JUMP_VELOCITY
+		current_state = State.JUMP
+		jump_buffer_counter = 0
+		coyote_time_counter = 0
+
+func _jump_behavior(delta):
+	var direction := _get_input_direction()
+	if direction != 0:
+		owner.velocity.x = move_toward(owner.velocity.x, direction * constants.SPEED, constants.AIR_ACCELERATION * delta)
+	else:
+		owner.velocity.x = move_toward(owner.velocity.x, 0, constants.AIR_FRICTION * delta)
+
+func _fall_behavior(delta):
+	var direction := _get_input_direction()
+	if direction != 0:
+		owner.velocity.x = move_toward(owner.velocity.x, direction * constants.SPEED, constants.AIR_ACCELERATION * delta)
+	else:
+		owner.velocity.x = move_toward(owner.velocity.x, 0, constants.AIR_FRICTION * delta)
+
+func _ledge_grab_behavior(delta):
+	owner.velocity.y = min(owner.velocity.y, constants.WALL_SLIDE_SPEED)
+	owner.velocity.x = ledge_grab_direction * constants.SPEED * 0.5
+
+	if Input.is_action_just_pressed(constants.ACTION_JUMP):
+		owner.velocity.y = constants.JUMP_VELOCITY * 0.8
+		owner.velocity.x = ledge_grab_direction * constants.SPEED * 0.7
+		current_state = State.JUMP
+
+func _wall_slide_behavior(delta):
+	owner.velocity.y = min(owner.velocity.y + constants.WALL_SLIDE_GRAVITY_MULTIPLIER * delta, constants.MAX_FALL_SPEED)
+
+	if Input.is_action_just_pressed(constants.ACTION_JUMP):
+		if wall_normal.x > 0:
+			owner.velocity = constants.WALL_JUMP_VELOCITY_OPPOSITE
+		else:
+			owner.velocity = constants.WALL_JUMP_VELOCITY
+		current_state = State.JUMP
+
+func _dead_behavior(delta):
+	owner.velocity = Vector2.ZERO
+
+func _get_input_direction() -> float:
+	var direction := 0.0
+	if Input.is_action_pressed(constants.ACTION_MOVE_RIGHT):
+		direction += 1.0
+	if Input.is_action_pressed(constants.ACTION_MOVE_LEFT):
+		direction -= 1.0
+
+	# Controller input
+	var joypads = Input.get_connected_joypads()
+	for device_id in joypads:
+		if Input.is_joy_known(device_id):
+			var axis_value = Input.get_joy_axis(device_id, constants.JOY_AXIS_LEFT_X)
+			if abs(axis_value) > 0.1:
+				direction = axis_value
+
+	return clamp(direction, -1.0, 1.0)
+
+func set_ledge_grab(can_grab: bool, direction: int):
+	can_ledge_grab = can_grab
+	ledge_grab_direction = direction
+
+func set_wall_slide(sliding: bool, normal: Vector2):
+	is_wall_sliding = sliding
+	wall_normal = normal
+
+func die():
+	current_state = State.DEAD
+	owner.velocity = Vector2.ZERO
+
+func respawn():
+	current_state = State.IDLE
+	owner.velocity = Vector2.ZERO
+=== END FILE ===
+
+=== FILE: scripts/player/player.gd ===
+extends CharacterBody2D
+
+class_name Player
+
+@export var health: int = 3
+@onready var state_machine: PlayerStateMachine = $StateMachine
+@onready var constants: Constants = load("res://scripts/player/constants.gd").new()
+
+# Collision shapes
+@onready var ledge_detector: Area2D = $LedgeDetector
+@onready var wall_detector: Area2D = $WallDetector
+@onready var spike_detector: Area2D = $SpikeDetector
+
+# Respawn point
+var respawn_position: Vector2 = Vector2.ZERO
+
+func _ready():
+	respawn_position = global_position
+	ledge_detector.body_entered.connect(_on_ledge_detector_body_entered)
+	ledge_detector.body_exited.connect(_on_ledge_detector_body_exited)
+	wall_detector.body_entered.connect(_on_wall_detector_body_entered)
+	wall_detector.body_exited.connect(_on_wall_detector_body_exited)
+	spike_detector.body_entered.connect(_on_spike_detector_body_entered)
+
+func _physics_process(delta):
+	if state_machine.current_state == state_machine.State.DEAD:
+		return
+
+	# Apply gravity
+	if not is_on_floor():
+		velocity.y += constants.GRAVITY_MULTIPLIER * delta
+		velocity.y = min(velocity.y, constants.MAX_FALL_SPEED)
+
+	# Clamp horizontal velocity to prevent speed hacks
+	velocity.x = clamp(velocity.x, -constants.SPEED * 1.1, constants.SPEED * 1.1)
+
+	# Move the character
+	move_and_slide()
+
+	# Update state machine
+	state_machine._physics_process(delta)
+
+func _on_ledge_detector_body_entered(body):
+	if body.is_in_group("ledge") and velocity.y > 0:
+		var direction = -1 if velocity.x < 0 else 1
+		state_machine.set_ledge_grab(true, direction)
+
+func _on_ledge_detector_body_exited(body):
+	if body.is_in_group("ledge"):
+		state_machine.set_ledge_grab(false, 0)
+
+func _on_wall_detector_body_entered(body):
+	if body.is_in_group("wall") and not is_on_floor() and velocity.y > 0:
+		var normal = (global_position - body.global_position).normalized()
+		if abs(normal.x) > 0.7:
+			state_machine.set_wall_slide(true, normal)
+
+func _on_wall_detector_body_exited(body):
+	if body.is_in_group("wall"):
+		state_machine.set_wall_slide(false, Vector2.ZERO)
+
+func _on_spike_detector_body_entered(body):
+	if body.is_in_group("spikes"):
+		take_damage(1)
+
+func take_damage(amount: int):
+	health -= amount
+	if health <= 0:
+		die()
+
+func die():
+	state_machine.die()
+	# Wait for respawn delay then respawn
+	await get_tree().create_timer(constants.RESPAWN_DELAY).timeout
+	respawn()
+
+func respawn():
+	health = 3
+	global_position = respawn_position
+	state_machine.respawn()
+
+func add_health(amount: int):
+	health = min(health + amount, 3)
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,366 @@
+1787807407.6378152
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth on protected endpoints, input validation via JSON schemas, rate limits defined in security schema, no secrets in code."
+  },
+  "tests_summary": "No tests written for contracts unit; static artifacts only.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "OpenAPI 3.0.3 spec with JWT security and endpoints"},
+    {"id": "ddl", "kind": "sql", "body": "SQL DDL for users, scores, refresh_tokens"},
+    {"id": "security-schema", "kind": "jsonschema", "body": "Security model: JWT claims, rate limits, RBAC"},
+    {"id": "error-schema", "kind": "jsonschema", "body": "Error response schema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Live Verify Test API
+  version: 1.0.0
+  description: API for the 2D platformer game.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+  /auth/register:
+    post:
+      summary: Register a new user
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /auth/login:
+    post:
+      summary: Login and get JWT token
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/LoginResponse.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /leaderboard:
+    get:
+      summary: Get top scores
+      operationId: getLeaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Score.json'
+  /scores:
+    post:
+      summary: Submit a score
+      operationId: submitScore
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ScoreSubmission.json'
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Score.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /scores/{id}:
+    get:
+      summary: Get a score by ID
+      operationId: getScoreById
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Score found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Score.json'
+        '404':
+          description: Score not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Database schema for Live Verify Test
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX idx_scores_user_id ON scores(user_id);
+CREATE INDEX idx_scores_score ON scores(score DESC);
+CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Model",
+  "description": "Defines JWT authentication, rate limiting, and RBAC roles for the Live Verify Test API.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT token configuration and claims",
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256"],
+          "default": "HS256"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration time",
+          "example": "15m"
+        },
+        "claims": {
+          "type": "object",
+          "properties": {
+            "sub": {
+              "type": "integer",
+              "description": "User ID"
+            },
+            "role": {
+              "type": "string",
+              "enum": ["player", "admin"],
+              "description": "User role"
+            },
+            "iat": {
+              "type": "integer",
+              "description": "Issued at (Unix timestamp)"
+            },
+            "exp": {
+              "type": "integer",
+              "description": "Expiration (Unix timestamp)"
+            }
+          },
+          "required": ["sub", "role", "iat", "exp"]
+        }
+      },
+      "required": ["algorithm", "expiresIn", "claims"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint group",
+      "properties": {
+        "auth": {
+          "type": "object",
+          "description": "Rate limit for /auth/* endpoints",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "example": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window per IP",
+              "example": 10
+            }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "scores": {
+          "type": "object",
+          "description": "Rate limit for /scores endpoints",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "example": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window per user",
+              "example": 30
+            }
+          },
+          "required": ["windowMs", "max"]
+        }
+      },
+      "required": ["auth", "scores"]
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of roles to allowed operations",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_leaderboard", "view_own_scores"]
+              }
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_leaderboard", "view_all_scores", "manage_users"]
+              }
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"]
+}
+=== END FILE ===
+=== FILE: schemas/error.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Error",
+  "type": "object",
+  "properties": {
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "integer",
+          "description": "HTTP status code"
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable error message"
+        }
+      },
+      "required": ["code", "message"]
+    }
+  },
+  "required": ["error"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

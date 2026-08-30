@@ -1,0 +1,128 @@
+1788072172.511909
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no backend endpoints. Input handled via Phaser keyboard events, which are validated by the engine. No secrets or SQL used."
+  },
+  "tests_summary": "No tests written in this integration pass. Dependent units (core_gameplay, paddle_system, ball_system, score_system, ui_system, game_system) provide unit tests for their respective systems.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import PongScene from './scenes/PongScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  parent: 'game-container',
+  scene: [PongScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+};
+
+export default config;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import config from './config';
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+import PaddleSystem from '../systems/PaddleSystem';
+import BallSystem from '../systems/BallSystem';
+import ScoreSystem from '../systems/ScoreSystem';
+import UISystem from '../systems/UISystem';
+import GameSystem from '../systems/GameSystem';
+
+export default class PongScene extends Phaser.Scene {
+  private paddleSystem!: PaddleSystem;
+  private ballSystem!: BallSystem;
+  private scoreSystem!: ScoreSystem;
+  private uiSystem!: UISystem;
+  private gameSystem!: GameSystem;
+
+  constructor() {
+    super('PongScene');
+  }
+
+  create(): void {
+    // Initialize systems
+    this.paddleSystem = new PaddleSystem(this);
+    this.ballSystem = new BallSystem(this);
+    this.scoreSystem = new ScoreSystem(this);
+    this.uiSystem = new UISystem(this);
+    this.gameSystem = new GameSystem(this);
+
+    // Create game objects
+    this.paddleSystem.create();
+    this.ballSystem.create();
+    this.scoreSystem.create();
+    this.uiSystem.create();
+    this.gameSystem.create();
+  }
+
+  update(time: number, delta: number): void {
+    // Update systems
+    this.paddleSystem.update(time, delta);
+    this.ballSystem.update(time, delta);
+    this.scoreSystem.update(time, delta);
+    this.uiSystem.update(time, delta);
+    this.gameSystem.update(time, delta);
+
+    // Check if ball is out
+    const out = this.ballSystem.checkOut();
+    if (out === 'left') {
+      // Right player scores
+      this.scoreSystem.incrementRight();
+      this.uiSystem.updateScore(this.scoreSystem.getLeftScore(), this.scoreSystem.getRightScore());
+      this.ballSystem.reset();
+    } else if (out === 'right') {
+      // Left player scores
+      this.scoreSystem.incrementLeft();
+      this.uiSystem.updateScore(this.scoreSystem.getLeftScore(), this.scoreSystem.getRightScore());
+      this.ballSystem.reset();
+    }
+  }
+}
+=== END FILE ===
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PongShip</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    #game-container {
+      width: 800px;
+      height: 600px;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+  <script src="./src/main.ts" type="module"></script>
+</body>
+</html>
+=== END FILE ===
+=== END OF RESPONSE ===

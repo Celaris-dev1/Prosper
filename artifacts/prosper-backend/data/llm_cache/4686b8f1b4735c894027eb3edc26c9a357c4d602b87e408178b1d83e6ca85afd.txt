@@ -1,0 +1,108 @@
+1787408829.3732312
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for Godot client-side projectile system. Input validation via Godot signals and type checks."
+  },
+  "tests_summary": "Unit tests for projectile spawning, movement, collision, and pooling will be in next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/projectile.tscn ===
+[gd_scene load_steps=5 format=3]
+
+[ext_resource path="res://scripts/projectile.gd" type="Script" id=1]
+[ext_resource path="res://scripts/projectile_movement.gd" type="Script" id=2]
+[ext_resource path="res://scripts/projectile_collision.gd" type="Script" id=3]
+
+[node name="Projectile" type="Area2D"]
+script = ExtResource(1)
+movement_script = ExtResource(2)
+collision_script = ExtResource(3)
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = null
+visible = true
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = null
+
+[connection signal="body_entered" from="." to="." method="_on_body_entered"]
+=== END FILE ===
+
+=== FILE: scripts/projectile.gd ===
+extends Area2D
+class_name Projectile
+
+@export var speed: float = 400.0
+@export var direction: Vector2 = Vector2.RIGHT
+@export var damage: int = 1
+@export var owner: String = ""  # "player" or "enemy"
+@export var lifetime: float = 5.0
+
+var movement: ProjectileMovement
+var collision: ProjectileCollision
+var time_alive: float = 0.0
+
+func _ready():
+    movement = ProjectileMovement.new(self)
+    collision = ProjectileCollision.new(self)
+    add_to_group("projectiles")
+    $CollisionShape2D.shape = CircleShape2D.new()
+    $CollisionShape2D.shape.radius = 4.0
+
+func _process(delta: float):
+    time_alive += delta
+    if time_alive >= lifetime:
+        queue_free()
+    movement.update(delta)
+
+func _on_body_entered(body: Node2D):
+    collision.handle_collision(body)
+=== END FILE ===
+
+=== FILE: scripts/projectile_movement.gd ===
+class_name ProjectileMovement
+
+var projectile: Projectile
+
+func _init(p: Projectile):
+    projectile = p
+
+func update(delta: float):
+    if projectile.is_instance_valid():
+        projectile.position += projectile.direction * projectile.speed * delta
+        # Despawn if off-screen
+        var viewport = projectile.get_viewport_rect()
+        if (projectile.position.x < viewport.position.x or
+            projectile.position.x > viewport.end.x or
+            projectile.position.y < viewport.position.y or
+            projectile.position.y > viewport.end.y):
+            projectile.queue_free()
+=== END FILE ===
+
+=== FILE: scripts/projectile_collision.gd ===
+class_name ProjectileCollision
+
+var projectile: Projectile
+
+func _init(p: Projectile):
+    projectile = p
+
+func handle_collision(body: Node2D):
+    if not projectile.is_instance_valid():
+        return
+    # Prevent friendly fire
+    if body.is_in_group("player") and projectile.owner == "player":
+        return
+    if body.is_in_group("enemies") and projectile.owner == "enemy":
+        return
+    # Valid hit - emit signal and despawn
+    if body.is_in_group("player") or body.is_in_group("enemies"):
+        body.take_damage(projectile.damage)
+    projectile.queue_free()
+=== END FILE ===

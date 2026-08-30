@@ -1,0 +1,202 @@
+1786436344.254324
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT secret falls back to a dev-only default; production must set JWT_SECRET_KEY. Rate limits are per-endpoint and per-IP."
+  },
+  "tests_summary": "No test files emitted in this chunk; unit tests will be added in a later chunk covering registration, login, refresh, logout, validation, and rate limiting.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: auth_server/models.py ===
+from flask_sqlalchemy import SQLAlchemy
+from flask_jwt_extended import JWTManager
+from flask_bcrypt import Bcrypt
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+
+db = SQLAlchemy()
+jwt = JWTManager()
+bcrypt = Bcrypt()
+limiter = Limiter(key_func=get_remote_address)
+
+
+class User(db.Model):
+    __tablename__ = 'users'
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    password_hash = db.Column(db.String(128), nullable=False)
+    created_at = db.Column(db.DateTime, server_default=db.func.now())
+
+    def set_password(self, password):
+        self.password_hash = bcrypt.generate_password_hash(password).decode('utf-8')
+
+    def check_password(self, password):
+        return bcrypt.check_password_hash(self.password_hash, password)
+
+
+class TokenBlacklist(db.Model):
+    __tablename__ = 'token_blacklist'
+    id = db.Column(db.Integer, primary_key=True)
+    jti = db.Column(db.String(36), unique=True, nullable=False)
+    created_at = db.Column(db.DateTime, server_default=db.func.now())
+=== END FILE ===
+=== FILE: auth_server/utils.py ===
+import re
+from flask import jsonify
+
+
+def error_response(message, status_code):
+    return jsonify({'error': message}), status_code
+
+
+def validate_registration(data):
+    errors = []
+    username = data.get('username')
+    email = data.get('email')
+    password = data.get('password')
+    if not username or not isinstance(username, str) or len(username) < 3 or len(username) > 80:
+        errors.append('Username must be between 3 and 80 characters')
+    if not email or not isinstance(email, str) or not re.match(r'^[^@]+@[^@]+\.[^@]+$', email):
+        errors.append('Valid email is required')
+    if not password or not isinstance(password, str) or len(password) < 8:
+        errors.append('Password must be at least 8 characters')
+    return errors
+
+
+def validate_login(data):
+    errors = []
+    username_or_email = data.get('username_or_email')
+    password = data.get('password')
+    if not username_or_email or not isinstance(username_or_email, str):
+        errors.append('Username or email is required')
+    if not password or not isinstance(password, str):
+        errors.append('Password is required')
+    return errors
+=== END FILE ===
+=== FILE: auth_server/auth.py ===
+from flask import Blueprint, request, jsonify
+from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required, get_jwt_identity, get_jwt
+from models import db, bcrypt, limiter, User, TokenBlacklist
+from utils import validate_registration, validate_login, error_response
+
+auth_bp = Blueprint('auth', __name__)
+
+
+@auth_bp.route('/register', methods=['POST'])
+@limiter.limit("5 per minute")
+def register():
+    data = request.get_json()
+    if not data:
+        return error_response('Missing JSON body', 400)
+    errors = validate_registration(data)
+    if errors:
+        return error_response(errors, 400)
+    username = data.get('username')
+    email = data.get('email')
+    password = data.get('password')
+    if User.query.filter_by(username=username).first():
+        return error_response('Username already taken', 409)
+    if User.query.filter_by(email=email).first():
+        return error_response('Email already registered', 409)
+    user = User(username=username, email=email)
+    user.set_password(password)
+    db.session.add(user)
+    db.session.commit()
+    access_token = create_access_token(identity=str(user.id))
+    refresh_token = create_refresh_token(identity=str(user.id))
+    return jsonify({
+        'access_token': access_token,
+        'refresh_token': refresh_token,
+        'user': {'id': user.id, 'username': user.username, 'email': user.email}
+    }), 201
+
+
+@auth_bp.route('/login', methods=['POST'])
+@limiter.limit("5 per minute")
+def login():
+    data = request.get_json()
+    if not data:
+        return error_response('Missing JSON body', 400)
+    errors = validate_login(data)
+    if errors:
+        return error_response(errors, 400)
+    username_or_email = data.get('username_or_email')
+    password = data.get('password')
+    user = User.query.filter((User.username == username_or_email) | (User.email == username_or_email)).first()
+    if not user or not user.check_password(password):
+        return error_response('Invalid credentials', 401)
+    access_token = create_access_token(identity=str(user.id))
+    refresh_token = create_refresh_token(identity=str(user.id))
+    return jsonify({
+        'access_token': access_token,
+        'refresh_token': refresh_token,
+        'user': {'id': user.id, 'username': user.username, 'email': user.email}
+    }), 200
+
+
+@auth_bp.route('/refresh', methods=['POST'])
+@jwt_required(refresh=True)
+@limiter.limit("10 per minute")
+def refresh():
+    current_user_id = get_jwt_identity()
+    new_access_token = create_access_token(identity=current_user_id)
+    return jsonify({'access_token': new_access_token}), 200
+
+
+@auth_bp.route('/logout', methods=['POST'])
+@jwt_required()
+@limiter.limit("10 per minute")
+def logout():
+    jti = get_jwt()['jti']
+    blacklist_entry = TokenBlacklist(jti=jti)
+    db.session.add(blacklist_entry)
+    db.session.commit()
+    return jsonify({'message': 'Successfully logged out'}), 200
+=== END FILE ===
+=== FILE: auth_server/app.py ===
+import os
+from flask import Flask
+from models import db, jwt, bcrypt, limiter, TokenBlacklist
+from auth import auth_bp
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///auth.db')
+    app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+    app.config['JWT_SECRET_KEY'] = os.environ.get('JWT_SECRET_KEY', 'change-me-in-prod')
+    app.config['JWT_ACCESS_TOKEN_EXPIRES'] = int(os.environ.get('JWT_ACCESS_TOKEN_EXPIRES', 900))
+    app.config['JWT_REFRESH_TOKEN_EXPIRES'] = int(os.environ.get('JWT_REFRESH_TOKEN_EXPIRES', 2592000))
+    app.config['JWT_BLACKLIST_ENABLED'] = True
+    app.config['JWT_BLACKLIST_TOKEN_CHECKS'] = ['access', 'refresh']
+
+    db.init_app(app)
+    jwt.init_app(app)
+    bcrypt.init_app(app)
+    limiter.init_app(app)
+
+    @jwt.token_in_blocklist_loader
+    def check_if_token_in_blacklist(jwt_header, jwt_payload):
+        jti = jwt_payload['jti']
+        return db.session.query(TokenBlacklist.id).filter_by(jti=jti).scalar() is not None
+
+    app.register_blueprint(auth_bp, url_prefix='/auth')
+
+    with app.app_context():
+        db.create_all()
+
+    return app
+
+
+app = create_app()
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)))
+=== END FILE ===
+=== END OF RESPONSE ===

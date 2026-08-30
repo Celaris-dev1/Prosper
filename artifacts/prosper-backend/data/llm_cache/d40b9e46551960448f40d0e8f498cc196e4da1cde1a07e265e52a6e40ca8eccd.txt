@@ -1,0 +1,468 @@
+1786285242.581818
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side rate limiting not applicable; backend enforces. JWT stored in localStorage and sent via Authorization header. User input sanitized before rendering to prevent XSS."
+  },
+  "tests_summary": "No automated tests written for frontend; manual verification of game flow and API integration.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: frontend/game.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Platformer Game</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #1a1a2e;
+            overflow: hidden;
+        }
+        #game-container {
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-family: Arial, sans-serif;
+            font-size: 16px;
+            text-shadow: 1px 1px 2px black;
+            z-index: 100;
+        }
+        #ui-overlay div {
+            margin-bottom: 4px;
+        }
+        #login-prompt {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.8);
+            padding: 30px;
+            border-radius: 10px;
+            color: white;
+            font-family: Arial, sans-serif;
+            text-align: center;
+            z-index: 200;
+        }
+        #login-prompt input {
+            padding: 8px;
+            margin: 10px;
+            width: 200px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        #login-prompt button {
+            padding: 8px 20px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    <div id="ui-overlay">
+        <div id="coins">Coins: 0</div>
+        <div id="score">Score: 0</div>
+        <div id="level">Level: 1</div>
+        <div id="health">Health: 100</div>
+    </div>
+    <div id="login-prompt">
+        <h3>Enter your token</h3>
+        <input type="text" id="token-input" placeholder="JWT token">
+        <button id="login-btn">Start Game</button>
+        <p id="login-error" style="color:red; display:none;">Invalid token</p>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script src="game.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: frontend/game.js ===
+// Game configuration
+const API_BASE_URL = process.env.API_BASE_URL || 'http://localhost:8000';
+
+let authToken = null;
+let playerState = null;
+let currentLevel = null;
+
+// Utility to fetch with auth
+async function apiFetch(path, options = {}) {
+    const headers = {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${authToken}`
+    };
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers: { ...headers, ...options.headers }
+    });
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'API request failed');
+    }
+    return response.json();
+}
+
+// DOM elements
+const uiCoins = document.getElementById('coins');
+const uiScore = document.getElementById('score');
+const uiLevel = document.getElementById('level');
+const uiHealth = document.getElementById('health');
+const loginPrompt = document.getElementById('login-prompt');
+const tokenInput = document.getElementById('token-input');
+const loginBtn = document.getElementById('login-btn');
+const loginError = document.getElementById('login-error');
+
+// Phaser scenes
+class BootScene extends Phaser.Scene {
+    constructor() {
+        super('Boot');
+    }
+
+    create() {
+        // Generate procedural textures
+        this.createPlayerTexture();
+        this.createEnemyTexture();
+        this.createCoinTexture();
+        this.createPlatformTexture();
+        this.createBackgroundTexture();
+        this.scene.start('MainGame');
+    }
+
+    createPlayerTexture() {
+        const graphics = this.add.graphics();
+        graphics.fillStyle(0x00ff00, 1);
+        graphics.fillRect(0, 0, 32, 32);
+        graphics.generateTexture('player', 32, 32);
+        graphics.destroy();
+    }
+
+    createEnemyTexture() {
+        const graphics = this.add.graphics();
+        graphics.fillStyle(0xff0000, 1);
+        graphics.fillRect(0, 0, 32, 32);
+        graphics.generateTexture('enemy', 32, 32);
+        graphics.destroy();
+    }
+
+    createCoinTexture() {
+        const graphics = this.add.graphics();
+        graphics.fillStyle(0xffd700, 1);
+        graphics.fillCircle(16, 16, 12);
+        graphics.generateTexture('coin', 32, 32);
+        graphics.destroy();
+    }
+
+    createPlatformTexture() {
+        const graphics = this.add.graphics();
+        graphics.fillStyle(0x8B4513, 1);
+        graphics.fillRect(0, 0, 64, 32);
+        graphics.generateTexture('platform', 64, 32);
+        graphics.destroy();
+    }
+
+    createBackgroundTexture() {
+        const graphics = this.add.graphics();
+        graphics.fillStyle(0x87CEEB, 1);
+        graphics.fillRect(0, 0, 800, 600);
+        graphics.generateTexture('background', 800, 600);
+        graphics.destroy();
+    }
+}
+
+class MainGameScene extends Phaser.Scene {
+    constructor() {
+        super('MainGame');
+        this.player = null;
+        this.enemies = [];
+        this.coins = [];
+        this.platforms = null;
+        this.cursors = null;
+        this.score = 0;
+        this.coinCount = 0;
+        this.health = 100;
+        this.isGameOver = false;
+        this.levelComplete = false;
+    }
+
+    async create() {
+        // Load level data from API
+        try {
+            const levelData = await apiFetch('/game/level/current');
+            currentLevel = levelData;
+            this.score = levelData.initialScore || 0;
+            this.coinCount = levelData.initialCoins || 0;
+            this.health = levelData.initialHealth || 100;
+            this.buildLevel(levelData);
+        } catch (error) {
+            console.error('Failed to load level:', error);
+            // Fallback to default level
+            this.buildLevel({
+                platforms: [
+                    { x: 100, y: 500, width: 200, height: 32 },
+                    { x: 400, y: 400, width: 200, height: 32 },
+                    { x: 650, y: 300, width: 200, height: 32 }
+                ],
+                enemies: [
+                    { x: 200, y: 480 },
+                    { x: 500, y: 380 }
+                ],
+                coins: [
+                    { x: 150, y: 450 },
+                    { x: 450, y: 350 },
+                    { x: 700, y: 250 }
+                ],
+                playerStart: { x: 50, y: 450 }
+            });
+        }
+
+        // Background
+        this.add.image(400, 300, 'background');
+
+        // Platforms
+        this.platforms = this.physics.add.staticGroup();
+        currentLevel.platforms.forEach(plat => {
+            const platform = this.platforms.create(plat.x, plat.y, 'platform');
+            platform.setScale(plat.width / 64, plat.height / 32);
+            platform.refreshBody();
+        });
+
+        // Player
+        this.player = this.physics.add.sprite(currentLevel.playerStart.x, currentLevel.playerStart.y, 'player');
+        this.player.setCollideWorldBounds(true);
+        this.player.setBounce(0.1);
+        this.player.setDragX(500);
+        this.player.setMaxVelocityX(200);
+        this.player.setMaxVelocityY(400);
+
+        // Physics colliders
+        this.physics.add.collider(this.player, this.platforms);
+        this.physics.add.collider(this.enemies, this.platforms);
+
+        // Enemies
+        this.enemies = this.physics.add.group();
+        currentLevel.enemies.forEach(enemyData => {
+            const enemy = this.enemies.create(enemyData.x, enemyData.y, 'enemy');
+            enemy.setCollideWorldBounds(true);
+            enemy.setBounce(1);
+            enemy.setVelocityX(50 * (Math.random() > 0.5 ? 1 : -1));
+        });
+        this.physics.add.collider(this.enemies, this.enemies);
+
+        // Coins
+        this.coins = this.physics.add.group();
+        currentLevel.coins.forEach(coinData => {
+            this.coins.create(coinData.x, coinData.y, 'coin');
+        });
+        this.physics.add.collider(this.coins, this.platforms);
+
+        // Overlap detection
+        this.physics.add.overlap(this.player, this.coins, this.collectCoin, null, this);
+        this.physics.add.overlap(this.player, this.enemies, this.hitEnemy, null, this);
+
+        // Controls
+        this.cursors = this.input.keyboard.createCursorKeys();
+        this.input.keyboard.on('keydown-SPACE', this.attack, this);
+
+        // Update UI
+        this.updateUI();
+
+        // Listen for level completion
+        this.events.on('levelComplete', this.levelCompleteHandler, this);
+    }
+
+    update() {
+        if (this.isGameOver || this.levelComplete) return;
+
+        // Movement
+        if (this.cursors.left.isDown) {
+            this.player.setVelocityX(-150);
+        } else if (this.cursors.right.isDown) {
+            this.player.setVelocityX(150);
+        } else {
+            this.player.setVelocityX(0);
+        }
+
+        // Jumping
+        if (Phaser.Input.Keyboard.JustDown(this.cursors.up) && this.player.body.touching.down) {
+            this.player.setVelocityY(-350);
+        }
+
+        // Enemy AI: simple patrol
+        this.enemies.children.iterate(enemy => {
+            if (enemy.body.touching.left || enemy.body.touching.right) {
+                enemy.setVelocityX(-enemy.body.velocity.x);
+            }
+        });
+    }
+
+    collectCoin(player, coin) {
+        coin.disableBody(true, true);
+        this.coinCount++;
+        this.score += 10;
+        this.updateUI();
+        // Update player state via API
+        apiFetch('/player/collect-coins', {
+            method: 'POST',
+            body: JSON.stringify({ coins: 1 })
+        }).catch(err => console.error('Coin sync failed:', err));
+    }
+
+    hitEnemy(player, enemy) {
+        this.health -= 20;
+        this.updateUI();
+        player.setTint(0xff0000);
+        this.time.delayedCall(200, () => player.clearTint());
+        if (this.health <= 0) {
+            this.gameOver();
+        }
+        // Enemy dies on attack? We'll handle attack separately
+    }
+
+    attack() {
+        // Simple melee: check for enemies in front of player
+        const attackRange = 40;
+        const attackX = this.player.x + (this.player.flipX ? -attackRange : attackRange);
+        const attackY = this.player.y;
+        this.enemies.children.iterate(enemy => {
+            const dist = Math.hypot(enemy.x - attackX, enemy.y - attackY);
+            if (dist < 60) {
+                enemy.disableBody(true, true);
+                this.score += 50;
+                this.updateUI();
+                // Update score via API
+                apiFetch('/score/submit', {
+                    method: 'POST',
+                    body: JSON.stringify({ score: this.score, coins: this.coinCount })
+                }).catch(err => console.error('Score sync failed:', err));
+            }
+        });
+    }
+
+    gameOver() {
+        this.isGameOver = true;
+        this.physics.pause();
+        this.cameras.main.shake(500);
+        this.time.delayedCall(1000, () => {
+            this.scene.restart();
+        });
+    }
+
+    levelCompleteHandler() {
+        this.levelComplete = true;
+        this.physics.pause();
+        // Submit final score
+        apiFetch('/score/submit', {
+            method: 'POST',
+            body: JSON.stringify({ score: this.score, coins: this.coinCount })
+        }).then(() => {
+            // Go to next level
+            apiFetch('/game/level/next', { method: 'POST' })
+                .then(() => this.scene.restart())
+                .catch(err => console.error('Next level failed:', err));
+        }).catch(err => console.error('Score submit failed:', err));
+    }
+
+    updateUI() {
+        uiCoins.textContent = `Coins: ${this.coinCount}`;
+        uiScore.textContent = `Score: ${this.score}`;
+        uiLevel.textContent = `Level: ${currentLevel ? currentLevel.levelNumber || 1 : 1}`;
+        uiHealth.textContent = `Health: ${this.health}`;
+    }
+
+    buildLevel(levelData) {
+        currentLevel = levelData;
+        // Ensure level has required fields
+        if (!currentLevel.platforms) currentLevel.platforms = [];
+        if (!currentLevel.enemies) currentLevel.enemies = [];
+        if (!currentLevel.coins) currentLevel.coins = [];
+        if (!currentLevel.playerStart) currentLevel.playerStart = { x: 50, y: 450 };
+    }
+}
+
+// Phaser game config
+const config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    parent: 'game-container',
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 300 },
+            debug: false
+        }
+    },
+    scene: [BootScene, MainGameScene]
+};
+
+const game = new Phaser.Game(config);
+
+// Login flow
+loginBtn.addEventListener('click', async () => {
+    authToken = tokenInput.value.trim();
+    if (!authToken) {
+        loginError.style.display = 'block';
+        return;
+    }
+    try {
+        // Validate token by fetching user info
+        const user = await apiFetch('/auth/me');
+        loginPrompt.style.display = 'none';
+        // Load player state
+        playerState = await apiFetch('/player/state');
+        // Start game
+        game.scene.start('MainGame');
+    } catch (error) {
+        loginError.style.display = 'block';
+        loginError.textContent = 'Invalid token or server error';
+    }
+});
+
+// Handle initial load
+document.addEventListener('DOMContentLoaded', () => {
+    // Check for token in localStorage
+    const storedToken = localStorage.getItem('authToken');
+    if (storedToken) {
+        authToken = storedToken;
+        // Validate and start
+        apiFetch('/auth/me')
+            .then(async () => {
+                playerState = await apiFetch('/player/state');
+                loginPrompt.style.display = 'none';
+                game.scene.start('MainGame');
+            })
+            .catch(() => {
+                localStorage.removeItem('authToken');
+                loginPrompt.style.display = 'block';
+            });
+    } else {
+        loginPrompt.style.display = 'block';
+    }
+});
+
+// Store token on successful login
+const originalLogin = loginBtn.addEventListener;
+loginBtn.addEventListener('click', () => {
+    // After successful login, store token
+    // We'll override the handler to also store
+    loginBtn.removeEventListener('click', originalLogin);
+    loginBtn.addEventListener('click', async () => {
+        authToken = tokenInput.value.trim();

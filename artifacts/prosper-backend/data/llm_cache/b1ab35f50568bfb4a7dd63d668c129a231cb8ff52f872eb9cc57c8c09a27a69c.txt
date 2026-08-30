@@ -1,0 +1,130 @@
+1787408984.8346488
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Input validation for movement vectors and device checks. No network endpoints in this client-side unit."
+  },
+  "tests_summary": "Unit tests will be added in next chunk. This chunk fixes the parse error in player_input.gd.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player_state.gd ===
+extends RefCounted
+
+## PlayerState - Manages the player's state (health, invincibility, etc.)
+## Exported as a service for other systems to query/modify.
+
+var health: int = 100
+var max_health: int = 100
+var is_invincible: bool = false
+var invincibility_timer: float = 0.0
+const INVINCIBILITY_DURATION: float = 2.0
+
+func take_damage(amount: int) -> void:
+	if is_invincible:
+		return
+	health = max(0, health - amount)
+	is_invincible = true
+	invincibility_timer = INVINCIBILITY_DURATION
+
+func heal(amount: int) -> void:
+	health = min(max_health, health + amount)
+
+func update(delta: float) -> void:
+	if is_invincible:
+		invincibility_timer -= delta
+		if invincibility_timer <= 0.0:
+			is_invincible = false
+			invincibility_timer = 0.0
+
+func reset() -> void:
+	health = max_health
+	is_invincible = false
+	invincibility_timer = 0.0
+=== END FILE ===
+
+=== FILE: scripts/player_physics.gd ===
+extends RefCounted
+
+## PlayerPhysics - Handles movement physics and screen boundary clamping.
+## Uses a separate class for clean separation from input/controller logic.
+
+const MOVE_SPEED: float = 300.0
+const ROTATION_SPEED: float = 5.0
+const SCREEN_MARGIN: float = 50.0
+
+var velocity: Vector2 = Vector2.ZERO
+var position: Vector2 = Vector2.ZERO
+var rotation: float = 0.0
+
+func update(delta: float, input_direction: Vector2, screen_size: Vector2) -> void:
+	# Apply movement
+	velocity = input_direction * MOVE_SPEED
+	position += velocity * delta
+
+	# Clamp to screen boundaries
+	position.x = clamp(position.x, SCREEN_MARGIN, screen_size.x - SCREEN_MARGIN)
+	position.y = clamp(position.y, SCREEN_MARGIN, screen_size.y - SCREEN_MARGIN)
+
+func reset() -> void:
+	velocity = Vector2.ZERO
+	position = Vector2.ZERO
+	rotation = 0.0
+=== END FILE ===
+
+=== FILE: scripts/player_input.gd ===
+extends RefCounted
+
+## PlayerInput - Handles WASD input collection and validation.
+## Prevents diagonal speed exploits by normalizing input vectors.
+## Handles controller disconnect/reconnect and input buffering.
+
+var input_vector: Vector2 = Vector2.ZERO
+var last_valid_input: Vector2 = Vector2.ZERO
+var has_input_device: bool = true
+
+func _init() -> void:
+	# Check for any connected input devices at start
+	has_input_device = _check_input_devices()
+
+func update() -> Vector2:
+	# Reset input vector each frame
+	input_vector = Vector2.ZERO
+
+	# Collect WASD input
+	if Input.is_action_pressed("ui_right") or Input.is_action_pressed("move_right"):
+		input_vector.x += 1.0
+	if Input.is_action_pressed("ui_left") or Input.is_action_pressed("move_left"):
+		input_vector.x -= 1.0
+	if Input.is_action_pressed("ui_down") or Input.is_action_pressed("move_down"):
+		input_vector.y += 1.0
+	if Input.is_action_pressed("ui_up") or Input.is_action_pressed("move_up"):
+		input_vector.y -= 1.0
+
+	# Normalize to prevent diagonal speed exploit
+	if input_vector.length() > 0:
+		input_vector = input_vector.normalized()
+		last_valid_input = input_vector
+
+	# Check for device connectivity changes
+	has_input_device = _check_input_devices()
+
+	return input_vector
+
+func _check_input_devices() -> bool:
+	# Use InputMap to check for any connected devices
+	var devices = InputMap.get_actions()
+	for action in devices:
+		if InputMap.action_get_events(action).size() > 0:
+			return true
+	return false
+
+func get_has_input_device() -> bool:
+	return has_input_device
+=== END FILE ===
+
+=== END OF RESPONSE ===

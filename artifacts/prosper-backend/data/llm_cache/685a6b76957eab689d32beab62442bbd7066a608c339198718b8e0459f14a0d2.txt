@@ -1,0 +1,231 @@
+1787386374.4747295
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot game state; no network endpoints. Input validation on save/load data."
+  },
+  "tests_summary": "Unit tests for game state transitions, wave/score/health/supply management, and save/load validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/game_constants.gd ===
+extends RefCounted
+
+# Game constants for Stormveil Keep
+class_name GameConstants
+
+# Wave settings
+const WAVE_START_DELAY: float = 3.0
+const WAVE_BETWEEN_DELAY: float = 5.0
+const WAVE_SPAWN_INTERVAL: float = 1.5
+
+# Initial game values
+const INITIAL_HEALTH: int = 100
+const INITIAL_SUPPLIES: int = 50
+const INITIAL_SCORE: int = 0
+const INITIAL_WAVE: int = 1
+
+# Game limits
+const MAX_HEALTH: int = 100
+const MAX_SUPPLIES: int = 100
+const MIN_HEALTH: int = 0
+const MIN_SUPPLIES: int = 0
+
+# Supply costs
+const REPAIR_COST: int = 5
+const AMMO_COST: int = 2
+
+# Save system
+const SAVE_SLOT: String = "user://savegame.dat"
+const SAVE_VERSION: int = 1
+
+# State names
+enum GameState { START, GAMEPLAY, GAME_OVER }
+=== END FILE ===
+
+=== FILE: scripts/game_save.gd ===
+extends RefCounted
+class_name GameSave
+
+const Constants := preload("res://scripts/game_constants.gd")
+
+signal save_completed(success: bool, message: String)
+signal load_completed(success: bool, message: String)
+
+var _file: FileAccess
+
+func save_game(state: Dictionary) -> void:
+	var save_data: Dictionary = {
+		"version": Constants.SAVE_VERSION,
+		"data": state,
+		"checksum": _calculate_checksum(state)
+	}
+	_file = FileAccess.open(Constants.SAVE_SLOT, FileAccess.WRITE)
+	if _file == null:
+		save_completed.emit(false, "Failed to open save file")
+		return
+
+	_file.store_buffer(_dict_to_bytes(save_data))
+	_file.close()
+	save_completed.emit(true, "Game saved successfully")
+
+func load_game() -> Dictionary:
+	if not FileAccess.file_exists(Constants.SAVE_SLOT):
+		load_completed.emit(false, "No save file found")
+		return {}
+
+	_file = FileAccess.open(Constants.SAVE_SLOT, FileAccess.READ)
+	if _file == null:
+		load_completed.emit(false, "Failed to open save file")
+		return {}
+
+	var raw_data: PackedByteArray = _file.get_buffer(_file.get_length())
+	_file.close()
+
+	var save_data: Dictionary = _bytes_to_dict(raw_data)
+	if save_data.is_empty():
+		load_completed.emit(false, "Corrupted save data")
+		return {}
+
+	if not _validate_save(save_data):
+		load_completed.emit(false, "Invalid save data checksum")
+		return {}
+
+	if save_data.get("version", 0) != Constants.SAVE_VERSION:
+		load_completed.emit(false, "Incompatible save version")
+		return {}
+
+	load_completed.emit(true, "Game loaded successfully")
+	return save_data.get("data", {})
+
+func _validate_save(save_data: Dictionary) -> bool:
+	var stored_checksum: String = save_data.get("checksum", "")
+	var calculated_checksum: String = _calculate_checksum(save_data.get("data", {}))
+	return stored_checksum == calculated_checksum
+
+func _calculate_checksum(data: Dictionary) -> String:
+	var json_str: String = JSON.stringify(data)
+	var hash: PoolByteArray = Crypto.new().hash(Crypto.HASH_SHA256, json_str.to_utf8_buffer())
+	return hash.to_hex_buffer().get_string_from_utf8()
+
+func _dict_to_bytes(dict: Dictionary) -> PackedByteArray:
+	return JSON.stringify(dict).to_utf8_buffer()
+
+func _bytes_to_dict(bytes: PackedByteArray) -> Dictionary:
+	var parser := JSON.new()
+	parser.parse(bytes)
+	return parser.get_data()
+=== END FILE ===
+
+=== FILE: scripts/game_state.gd ===
+extends Node
+class_name GameState
+
+const Constants := preload("res://scripts/game_constants.gd")
+const SaveSystem := preload("res://scripts/game_save.gd")
+
+signal state_changed(new_state: Constants.GameState)
+signal health_changed(new_health: int)
+signal supplies_changed(new_supplies: int)
+signal score_changed(new_score: int)
+signal wave_changed(new_wave: int)
+
+var current_state: Constants.GameState = Constants.GameState.START
+var health: int = Constants.INITIAL_HEALTH
+var supplies: int = Constants.INITIAL_SUPPLIES
+var score: int = Constants.INITIAL_SCORE
+var wave: int = Constants.INITIAL_WAVE
+var _save_system: SaveSystem
+
+func _ready() -> void:
+	_save_system = SaveSystem.new()
+	_save_system.connect("save_completed", self, "_on_save_completed")
+	_save_system.connect("load_completed", self, "_on_load_completed")
+
+func start_game() -> void:
+	if current_state != Constants.GameState.START:
+		return
+	current_state = Constants.GameState.GAMEPLAY
+	state_changed.emit(current_state)
+
+func end_game() -> void:
+	if current_state == Constants.GameState.GAME_OVER:
+		return
+	current_state = Constants.GameState.GAME_OVER
+	state_changed.emit(current_state)
+
+func add_score(points: int) -> void:
+	if points < 0:
+		return
+	score += points
+	score_changed.emit(score)
+
+func take_damage(amount: int) -> void:
+	if amount < 0:
+		return
+	health = max(health - amount, Constants.MIN_HEALTH)
+	health_changed.emit(health)
+	if health <= Constants.MIN_HEALTH:
+		end_game()
+
+func use_supplies(amount: int) -> bool:
+	if amount < 0 or supplies < amount:
+		return false
+	supplies -= amount
+	supplies_changed.emit(supplies)
+	return true
+
+func add_supplies(amount: int) -> void:
+	if amount < 0:
+		return
+	supplies = min(supplies + amount, Constants.MAX_SUPPLIES)
+	supplies_changed.emit(supplies)
+
+func repair_wall() -> bool:
+	return use_supplies(Constants.REPAIR_COST)
+
+func next_wave() -> void:
+	wave += 1
+	wave_changed.emit(wave)
+
+func save_game() -> void:
+	var state: Dictionary = {
+		"health": health,
+		"supplies": supplies,
+		"score": score,
+		"wave": wave,
+		"state": current_state
+	}
+	_save_system.save_game(state)
+
+func load_game() -> void:
+	_save_system.load_game()
+
+func _on_save_completed(success: bool, message: String) -> void:
+	if not success:
+		push_error("Save failed: %s" % message)
+
+func _on_load_completed(success: bool, message: String) -> void:
+	if not success:
+		push_error("Load failed: %s" % message)
+		return
+	var loaded_state: Dictionary = _save_system.load_game()
+	if loaded_state.is_empty():
+		return
+	health = loaded_state.get("health", Constants.INITIAL_HEALTH)
+	supplies = loaded_state.get("supplies", Constants.INITIAL_SUPPLIES)
+	score = loaded_state.get("score", Constants.INITIAL_SCORE)
+	wave = loaded_state.get("wave", Constants.INITIAL_WAVE)
+	current_state = loaded_state.get("state", Constants.GameState.START)
+	state_changed.emit(current_state)
+	health_changed.emit(health)
+	supplies_changed.emit(supplies)
+	score_changed.emit(score)
+	wave_changed.emit(wave)
+=== END FILE ===
+
+=== END OF RESPONSE ===

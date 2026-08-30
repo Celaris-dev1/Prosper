@@ -1,0 +1,244 @@
+PROSPER v1 — PROBLEM INVENTORY
+==============================
+Compiled: 2026-08-27. Source: full docs read + code audit + ONE live end-to-end
+build (project d91e57b6, "Live Verify Test", 7-unit Phaser platformer) run
+against the current codebase with real API keys.
+
+Legend: [LIVE] = reproduced by running the real pipeline
+        [CODE] = confirmed by reading source
+        [DOC]  = stated in docs, conflicts with reality
+        [FIXED] = fixed in recent commits (verified) — kept for context
+
+
+1. PIPELINE (verified live)
+---------------------------
+
+1.1 [LIVE] The build was REFUSED — no game can ship.
+    Final verdict: "❌ Project d91e57b6: still failing gate after 4 regen
+    rounds. Refusing to ship a non-runnable game." (conductor/builder.py regen
+    logic). Good behavior — but it means the CURRENT product cannot produce a
+    playable game with the configured model (Groq).
+
+1.2 [LIVE] The LLM cannot generate liveness-correct Phaser scenes.
+    Every regen round produced the same defect: scene classes without
+    preload()/create()/update() lifecycle methods. Actual generated code:
+        export class GameScene extends PlayerController {
+          constructor() { super(); }
+        }
+    The dead-stub check (verify_l1) correctly rejects this; the model never
+    fixes it. 8+ regen rounds, ~2.5 hours, ~zero shippable output.
+
+1.3 [LIVE] Fail-open at the delivery surface.
+    After "refusing to ship", GET /api/conductor/download/<id> still returned
+    HTTP 200 with a real application/zip of the dead game. The refusal is a
+    log line only; the download endpoint zips the units dir unconditionally.
+    The exit door is not gated.
+
+1.4 [LIVE] Throughput is brutal.
+    One unit = 2-5 min (2x ~3k-token LLM chunks on Groq). Regens multiply it.
+    A tiny 7-unit platformer took ~2.5 hours end-to-end and shipped nothing.
+
+1.5 [LIVE] Unit gate approves code the merge gate rejects.
+    player_controller was APPROVED at unit level (tier 1) with the same dead
+    stubs that later failed the post-merge liveness check. The unit-level
+    verification record and the merged-tree reality disagree — the seam
+    between unit approval and merged verification is where the lie lives.
+
+1.6 [LIVE] /start returns system_count: 0, systems: [] always.
+    The response is assembled by reading store.get_plan() synchronously, but
+    decompose runs in the background task — at response time the plan is never
+    saved yet. Docs (run-documentation.md) show a full system list with DAG.
+
+1.7 [LIVE] Security self-flag false positives still fire.
+    design_subagent flagged "FAILED security checks: ['auth_on_all_endpoints',
+    'rate_limiting_applied']" with note "No endpoints or external I/O".
+    The flag comes from the LLM's OWN security_checklist in its JSON header
+    (builder.py:921 pattern), not from a deterministic scan. The same model
+    that writes the code reports its own code as insecure, run-to-run
+    unstable (see Docs/security-quarantine.md — gold build 5ef524cd shipped
+    the identical pattern with zero flags).
+
+1.8 [LIVE] Redis is degraded.
+    /health: "redis degraded (no redis — working in memory-only mode)".
+    Layer-2 working memory silently runs on an in-process fallback cache.
+
+
+2. STILL-FABRICATED VERIFICATION (code)
+---------------------------------------
+
+2.1 [CODE] conductor/verify_l3.py still contains simulated verdicts:
+      - line ~673: frame_time_ms = 15.0  # simulated
+      - line ~468-469: "Roblox test place boot successful (simulated)"
+      - line ~519: probe_service_boundary -> "Mock: simulate successful probe"
+      - lines ~583-607: _run_*_golden_path() -> print(); return True
+    L3 "integration verification" is partially theater on these paths.
+
+2.2 [CODE] L4 in the conductor path is a code review, not vision.
+    wiring.py verify_l4_adapter takes NO screenshot; builds a text prompt from
+    source via extract_code_for_judge(..., "python") — hardcoded python even
+    for Phaser/JS games. The Gemini-vision path lives in core/game_verifier.py
+    which the conductor path never calls.
+
+2.3 [CODE] L3 boot mismatches the served environment.
+    verify_l3.py loads file://index.html (ES-module import maps fail under
+    file://) and would false-FAIL WebGL builds because getContext('2d') is
+    null on WebGL canvases. L3 cannot reproduce a real build environment.
+
+2.4 [CODE] verify-play.cjs (browser playability harness) weaknesses from
+    playability-gate-redesign.md — status of fixes NOT live-verified:
+      - pixelDiffRatio diffs PNG-compressed bytes, not pixels
+      - screenshot({ animations: 'disabled' }) in the motion sampler
+      - vision gated on API_KEY_VISION while primary provider is GEMINI_API_KEY
+      - vision can UPGRADE a no-motion FAIL to pass (weakest signal overrides
+        strongest)
+
+
+3. HARD CODE DEFECTS (audit)
+----------------------------
+
+3.1 [CODE] 7 files have hard Python SyntaxErrors:
+      core/db_pool.py:144            (unterminated string)
+      core/js_service_generator.py:127  (f-string with JS { )
+      core/perf_profiler.py:76       (JS || in Python)
+      fix_agent.py:71
+      mcp_server.py:371
+      mcp_server_bad.py:119
+      mcp_server_current_backup.py:372
+    All are lazy imports so the app still boots, but any code path that
+    imports them crashes at runtime:
+      - core/db_pool.py -> breaks core/task_queue.py + graceful_degradation.py
+      - core/perf_profiler.py -> POST /perf/* all 500
+
+3.2 [CODE] main.py:37 calls sys.exit(1) but `import sys` does not exist in the
+    file. Inside try/except -> NameError silently swallowed -> a failed
+    startup_sequence() never halts the process.
+
+3.3 [CODE] Version strings are incoherent (6 values in main.py):
+    FastAPI(version="5.3.0"), /health + / JSON = "3.2.0"/"3.12",
+    startup print "5.5.0", shutdown print "5.3.0", docstring "5.1"/"v3.14".
+    No single source of truth for version.
+
+3.4 [CODE] Duplicate / dead router registrations in main.py:
+      - gdd_ingestor_router included TWICE (L452, L458)
+      - files_router included TWICE (L418, L475)
+      - conductor_api_router imported, include commented out (L445)
+      - payments_admin_router imported, never included
+      - auth_router commented out ("Not implemented yet")
+
+3.5 [CODE] No DB migrations at all: migrations/ contains only env.py, no
+    versions/. Schema drift is unmanaged.
+
+3.6 [CODE] Secrets committed to git: artifacts/.env, .env.backup,
+    agent/.env, Thrive/.env. .gitignore covers nothing relevant to .env
+    (Prosper.md issue #22 confirmed).
+
+3.7 [CODE] Massive cruft:
+      - conductor/builder_backup.py (486 LOC dead)
+      - conductor/registry/conflict_check.py vs conductor/conflict_check.py
+        (402 vs 424 LOC near-duplicates)
+      - 3 mcp_server*.py variants at root
+      - 8 .bak/.backup/.broken in core/, 9 in routes/, 5 index.js.backup*
+        in agent/, memory/layer2.py.backup, main.py.backup, config.py.bak
+      - 60+ *.log files incl. prosper.log @ 22MB
+      - a literal file named MISSING"
+
+3.8 [CODE] agent/ is NOT Python — it is a Node.js service (puppeteer stealth
+    browser + whatsapp-web.js). Docs describe it as a Python component.
+    Docs' "Browser Agent port 3001" is real but the interface docs are wrong.
+
+3.9 [CODE] Thrive/ (9,251 LOC, 54 py) is a SEPARATE FastAPI sub-project inside
+    the backend — never imported by main.py. Unknown whether it's live or
+    dead weight.
+
+3.10 [CODE] main.py wraps app in _StripBackendPrefix -> main.app is NOT a
+    FastAPI instance (it's an ASGI wrapper). Anything importing main.app and
+    calling FastAPI-specific APIs on it breaks.
+
+
+4. DOCUMENTATION vs REALITY
+---------------------------
+
+4.1 [DOC] Docs/Prosper.md (224KB, dated 2026-08-03) claims:
+    - "Game Development Pipeline PRODUCTION 95% HIGH"
+    - "Testing ✅ Passing" — the tests it cites are dated Jul 26-Aug 1 and
+      FAIL when run now (visible F's on pytest run).
+    - Memory layer 3 = "Deep (SQLite) archival" — actually backed by Telegram
+      Bot API (memory/layer3.py). Layer 2 is Upstash Redis, not plain Redis.
+    - "routes/ 60+ modules" — 74 .py exist, 69 include_router calls.
+    - core/ = "100+ modules" — 159 .py, ~48k LOC.
+    The document describes the pre-rewrite system.
+
+4.2 [DOC] Docs/run-documentation.md is the most accurate core reference but
+    stale on: L4 "has no callers" (now wired in service.py:933), and the
+    /start response shape (system_count 0 race, 1.6).
+
+4.3 [DOC] Docs/QUICK_START.md references artifacts/prosper-backend/.env —
+    correct; but "chromium-browser" + "pnpm run build in
+    artifacts/prosper-backend/prosper-ui-src/..." paths are convoluted and
+    half-wrong (UI is at prosper-ui-src/artifacts/prosper-ui).
+
+4.4 [DOC] Tests are stale overall: newest test_cc1_v2.py Aug 1; the code
+    changed massively Aug 17-26. Test suite cannot be trusted as a quality
+    signal.
+
+4.5 [DOC] Frontend: the production bundle (Aug 23) has a Replit beacon dev
+    script baked in (contenteditable highlighters, screenshot logic,
+    ALLOWED_PARENT_DOMAINS: .replit.dev) and unedited scaffolding title
+    "Prosper AI — built on Replit. Update this description...".
+
+4.6 [DOC] Prosper.md known-defects table (section "Known Defects") claims
+    defects 1-6 (godot bridge, roblox publish, memory flush, test plans, mmo
+    generator, versions). FIXED: A1 command_result, B1/B2 syntax gate, B3
+    persistence — verified in code. Defect 6 (version coherence) is STILL
+    OPEN (3.3).
+
+
+5. HISTORICAL DATA (stale, pre-rewrite — context only)
+------------------------------------------------------
+
+5.1 160 projects in data/conductor/conductor/state.db:
+    - 31% fully approved (50/160)
+    - 11.9% zero units approved (19/160)
+    - 41.9% of ALL units still pending (640/1528) — DAGs blocked behind
+      unapproved dependencies
+5.2 Of 50 "fully approved" builds: 34 had NO units.zip (nothing shippable),
+    26 were dominated by Python files despite being Phaser/JS game targets.
+    (The Python-vs-JS language error is FIXED in current code — live build
+    wrote .ts for Phaser — but it poisons the old dataset.)
+5.3 The failure signatures in old data (units parked awaiting_review, security
+    self-flags, stalled DAGs) repeat live today — same root causes.
+
+
+6. WHAT THE RECENT COMMITS GOT RIGHT (verified — do not regress)
+----------------------------------------------------------------
+
+- [FIXED] Dead-stub detection: verify_l1 catches scenes without lifecycle
+  methods and regenerates (worked live, 8+ times).
+- [FIXED] Post-merge verdict now returned and gates the build
+  (_run_post_merge_verification returns bool; callers honor it).
+- [FIXED] Refuse-to-ship on persistent gate failure (f32ee36).
+- [FIXED] Platform propagation: spec.platform -> units (phaser+js -> phaser).
+- [FIXED] Single-flight guard on /start for same project_id.
+- [FIXED] Silent provider hangs -> transient retries, not DAG halts.
+- [FIXED] CancelledError alongside TimeoutError in chunk emit retry.
+- [FIXED] Phaser units now generate TypeScript (was Python).
+- [FIXED] Asset router live: real sprites downloaded from OpenGameArt with
+  manifest + credits.md during the live build.
+
+
+7. PRIORITY ORDER (my recommendation)
+-------------------------------------
+
+P0 — The product currently cannot ship a game. Fix the generation side:
+     - scene-template prompting (force preload/create/update skeletons)
+     - or deterministic hybrid scaffold: write lifecycle methods yourself,
+       LLM fills logic only
+     - or cheaper/faster model for regen rounds (local fallback)
+P0 — Gate the download endpoint: refusal must mean NO zip (1.3).
+P1 — Fix syntax-error files (3.1), sys.exit import bug (3.2), version
+     coherence (3.3), duplicate routers (3.4).
+P1 — Decide test suite fate: rewrite against current pipeline or delete.
+P2 — Remove fabricated L3/L4 verdicts or wire real engines (2.1-2.4).
+P2 — Strip secrets from git history; add .env to .gitignore.
+P2 — Handle security self-flag as advisory (soft warn) not hard block (1.7).
+P3 — Cruft cleanup (3.7), migrations (3.5), docs rewrite (4.x).

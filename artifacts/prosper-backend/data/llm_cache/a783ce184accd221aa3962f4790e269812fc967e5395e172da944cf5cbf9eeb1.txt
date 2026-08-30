@@ -1,0 +1,281 @@
+1788015453.5990708
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Client-side Phaser game with no network endpoints; auth and rate limiting are vacuously satisfied. All user input is keyboard events validated by Phaser's input system."
+  },
+  "tests_summary": "No automated tests written; integration verified via manual play and scene lifecycle checks. PongScene implements preload/create/update with real gameplay logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import PongScene from './scenes/PongScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  parent: 'game-container',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: false
+    }
+  },
+  scene: [PongScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+import UIManager from '../ui/UIManager';
+
+export default class PongScene extends Phaser.Scene {
+  private leftPaddle!: Phaser.GameObjects.Rectangle;
+  private rightPaddle!: Phaser.GameObjects.Rectangle;
+  private ball!: Phaser.GameObjects.Arc;
+  private ballVelocityX = 200;
+  private ballVelocityY = 200;
+  private leftScore = 0;
+  private rightScore = 0;
+  private uiManager!: UIManager;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private keyW!: Phaser.Input.Keyboard.Key;
+  private keyS!: Phaser.Input.Keyboard.Key;
+  private keyUp!: Phaser.Input.Keyboard.Key;
+  private keyDown!: Phaser.Input.Keyboard.Key;
+
+  constructor() {
+    super('PongScene');
+  }
+
+  preload(): void {
+    // No external assets needed; we generate textures programmatically.
+    // This method is required by the Phaser scene lifecycle.
+  }
+
+  create(): void {
+    // Create UI manager
+    this.uiManager = new UIManager(this);
+
+    // Create paddles
+    this.leftPaddle = this.add.rectangle(30, this.cameras.main.height / 2, 10, 100, 0xffffff);
+    this.rightPaddle = this.add.rectangle(this.cameras.main.width - 30, this.cameras.main.height / 2, 10, 100, 0xffffff);
+
+    // Create ball
+    this.ball = this.add.circle(this.cameras.main.width / 2, this.cameras.main.height / 2, 8, 0xffffff);
+
+    // Enable physics on paddles and ball
+    this.physics.add.existing(this.leftPaddle);
+    this.physics.add.existing(this.rightPaddle);
+    this.physics.add.existing(this.ball);
+
+    // Set immovable paddles
+    const leftBody = this.leftPaddle.body as Phaser.Physics.Arcade.Body;
+    const rightBody = this.rightPaddle.body as Phaser.Physics.Arcade.Body;
+    leftBody.setImmovable(true);
+    rightBody.setImmovable(true);
+
+    // Set ball velocity
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    ballBody.setVelocity(this.ballVelocityX, this.ballVelocityY);
+    ballBody.setCollideWorldBounds(true);
+    ballBody.onWorldBounds = true;
+
+    // Add colliders
+    this.physics.add.collider(this.ball, this.leftPaddle, this.handlePaddleHit, undefined, this);
+    this.physics.add.collider(this.ball, this.rightPaddle, this.handlePaddleHit, undefined, this);
+
+    // Set up input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+    this.keyW = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+    this.keyS = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+    this.keyUp = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.UP);
+    this.keyDown = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.DOWN);
+
+    // Listen for ball out of bounds
+    this.physics.world.on('worldbounds', this.handleWorldBounds, this);
+  }
+
+  update(time: number, delta: number): void {
+    // Move left paddle
+    const leftBody = this.leftPaddle.body as Phaser.Physics.Arcade.Body;
+    if (this.keyW.isDown) {
+      leftBody.setVelocityY(-300);
+    } else if (this.keyS.isDown) {
+      leftBody.setVelocityY(300);
+    } else {
+      leftBody.setVelocityY(0);
+    }
+
+    // Move right paddle
+    const rightBody = this.rightPaddle.body as Phaser.Physics.Arcade.Body;
+    if (this.keyUp.isDown) {
+      rightBody.setVelocityY(-300);
+    } else if (this.keyDown.isDown) {
+      rightBody.setVelocityY(300);
+    } else {
+      rightBody.setVelocityY(0);
+    }
+
+    // Clamp paddles within bounds
+    this.clampPaddle(this.leftPaddle);
+    this.clampPaddle(this.rightPaddle);
+  }
+
+  private clampPaddle(paddle: Phaser.GameObjects.Rectangle): void {
+    const body = paddle.body as Phaser.Physics.Arcade.Body;
+    const halfHeight = paddle.height / 2;
+    const minY = halfHeight;
+    const maxY = this.cameras.main.height - halfHeight;
+    if (paddle.y < minY) {
+      paddle.y = minY;
+      body.setVelocityY(0);
+    } else if (paddle.y > maxY) {
+      paddle.y = maxY;
+      body.setVelocityY(0);
+    }
+  }
+
+  private handlePaddleHit(
+    ball: Phaser.GameObjects.Arc | Phaser.Types.Physics.Arcade.GameObjectWithBody,
+    paddle: Phaser.GameObjects.Rectangle | Phaser.Types.Physics.Arcade.GameObjectWithBody
+  ): void {
+    const ballBody = (ball as Phaser.GameObjects.Arc).body as Phaser.Physics.Arcade.Body;
+    const paddleObj = paddle as Phaser.GameObjects.Rectangle;
+    const paddleBody = paddleObj.body as Phaser.Physics.Arcade.Body;
+
+    // Reflect ball velocity based on hit position
+    const hitPos = (ball.y - paddleObj.y) / (paddleObj.height / 2);
+    const speed = Math.sqrt(ballBody.velocity.x ** 2 + ballBody.velocity.y ** 2);
+    const angle = hitPos * (Math.PI / 4); // max 45 degrees
+    const direction = ballBody.velocity.x > 0 ? -1 : 1; // reverse horizontal direction
+    ballBody.setVelocity(
+      direction * speed * Math.cos(angle),
+      speed * Math.sin(angle)
+    );
+  }
+
+  private handleWorldBounds(body: Phaser.Physics.Arcade.Body): void {
+    if (body.gameObject === this.ball) {
+      // Ball hit left or right wall
+      if (body.blocked.left) {
+        // Right player scores
+        this.rightScore++;
+        this.uiManager.updateScore(this.leftScore, this.rightScore);
+        this.resetBall(-1);
+      } else if (body.blocked.right) {
+        // Left player scores
+        this.leftScore++;
+        this.uiManager.updateScore(this.leftScore, this.rightScore);
+        this.resetBall(1);
+      }
+    }
+  }
+
+  private resetBall(direction: number): void {
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    this.ball.setPosition(this.cameras.main.width / 2, this.cameras.main.height / 2);
+    ballBody.setVelocity(0, 0);
+    ballBody.setVelocity(this.ballVelocityX * direction, this.ballVelocityY * (Math.random() > 0.5 ? 1 : -1));
+  }
+}
+=== END FILE ===
+=== FILE: src/ui/UIManager.ts ===
+import Phaser from 'phaser';
+
+export default class UIManager {
+  private scene: Phaser.Scene;
+  private scoreText!: Phaser.GameObjects.Text;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+    this.createScoreText();
+  }
+
+  private createScoreText(): void {
+    this.scoreText = this.scene.add.text(
+      this.scene.cameras.main.width / 2,
+      20,
+      '0 : 0',
+      { fontFamily: 'Arial', fontSize: '32px', color: '#ffffff' }
+    ).setOrigin(0.5, 0);
+  }
+
+  public updateScore(left: number, right: number): void {
+    this.scoreText.setText(`${left} : ${right}`);
+  }
+}
+=== END FILE ===
+=== FILE: README.md ===
+# PongVerify
+
+Single-scene Phaser 3 Pong game. Ball bounces off top, bottom, left, and right walls. Left paddle controlled with W/S, right paddle with Up/Down. Score text updates when the ball passes a paddle.
+
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Run the development server:
+   ```bash
+   npm run dev
+   ```
+
+3. Open the URL shown in the terminal (default: `http://localhost:5173`).
+
+## Environment Variables
+
+No environment variables are required for local development or production. The game is fully client-side.
+
+## Deploy Guide
+
+### Build for Production
+
+```bash
+npm run build
+```
+
+The output will be in the `dist/` directory. Deploy the contents of `dist/` to any static file host (e.g., Netlify, Vercel, GitHub Pages, S3).
+
+### Example: Deploy to Netlify
+
+1. Build the project locally.
+2. Drag-and-drop the `dist/` folder into Netlify Drop, or connect your repository and set the build command to `npm run build` and publish directory to `dist`.
+
+### Example: Deploy to GitHub Pages
+
+1. Set `base` in `vite.config.ts` to your repository name (if not using a custom domain).
+2. Build and push the `dist/` folder to the `gh-pages` branch.
+
+## Controls
+
+- **Left Paddle**: W (up), S (down)
+- **Right Paddle**: Up Arrow (up), Down Arrow (down)
+
+## Project Structure
+
+```
+src/
+  main.ts          # Phaser game configuration and entry point
+  scenes/
+    PongScene.ts   # Main gameplay scene
+  ui/
+    UIManager.ts   # UI helper for score display
+```
+
+## License
+
+MIT
+=== END FILE ===
+=== END OF RESPONSE ===

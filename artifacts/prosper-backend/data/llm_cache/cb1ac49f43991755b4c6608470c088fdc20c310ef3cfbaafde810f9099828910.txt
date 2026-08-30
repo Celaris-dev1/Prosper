@@ -1,0 +1,333 @@
+1787807570.9764225
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit; no endpoints. Input validation via Phaser physics and controller bounds."
+  },
+  "tests_summary": "No tests written in this chunk; unit is a service with no test files specified.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live Verify Test</title>
+  <style>
+    body { margin: 0; background: #000; }
+    canvas { display: block; }
+  </style>
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.esm.js"
+      }
+    }
+  </script>
+  <!-- Set API base URL before module loads -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+  <!-- Boot module -->
+  <script type="module" src="./src/main.ts"></script>
+</head>
+<body>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/main.ts ===
+import * as Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene.js';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  parent: document.body,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 1000 },
+      debug: false
+    }
+  },
+  scene: [GameScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/PlayerController.ts ===
+import * as Phaser from 'phaser';
+
+export interface PlayerControllerConfig {
+  /** Horizontal movement speed (pixels/sec) */
+  speed: number;
+  /** Initial jump velocity (negative = up) */
+  jumpVelocity: number;
+  /** Double jump velocity (usually same or slightly less) */
+  doubleJumpVelocity: number;
+  /** Max number of jumps allowed (1 = single, 2 = double) */
+  maxJumps: number;
+  /** Coyote time in ms after leaving ground */
+  coyoteTime: number;
+  /** Wall slide fall speed cap */
+  wallSlideSpeed: number;
+  /** Gravity multiplier applied during wall slide */
+  wallSlideGravityMultiplier: number;
+  /** Animation keys expected on the sprite */
+  animations: {
+    idle: string;
+    run: string;
+    jump: string;
+    doubleJump: string;
+    fall: string;
+    wallSlide: string;
+  };
+}
+
+export class PlayerController {
+  private sprite: Phaser.Physics.Arcade.Sprite;
+  private config: PlayerControllerConfig;
+  private cursors: Phaser.Types.Input.Keyboard.CursorKeys;
+  private jumpsUsed: number = 0;
+  private coyoteTimer: number = 0;
+  private isOnWall: boolean = false;
+  private wallDirection: number = 0; // -1 left, 1 right
+  private currentState: string = 'idle';
+
+  constructor(
+    sprite: Phaser.Physics.Arcade.Sprite,
+    config: PlayerControllerConfig,
+    cursors: Phaser.Types.Input.Keyboard.CursorKeys
+  ) {
+    this.sprite = sprite;
+    this.config = config;
+    this.cursors = cursors;
+  }
+
+  /** Call every frame from the scene's update */
+  update(time: number, delta: number): void {
+    const { left, right, up } = this.cursors;
+    const isLeft = left.isDown;
+    const isRight = right.isDown;
+    const isUp = up.isDown;
+
+    // Horizontal movement
+    if (isLeft) {
+      this.sprite.setVelocityX(-this.config.speed);
+      this.sprite.setFlipX(true);
+    } else if (isRight) {
+      this.sprite.setVelocityX(this.config.speed);
+      this.sprite.setFlipX(false);
+    } else {
+      this.sprite.setVelocityX(0);
+    }
+
+    // Ground detection
+    const onGround = this.sprite.body.blocked.down || this.sprite.body.touching.down;
+
+    // Coyote time
+    if (onGround) {
+      this.coyoteTimer = this.config.coyoteTime;
+      this.jumpsUsed = 0;
+    } else {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - delta);
+    }
+
+    // Wall detection
+    this.isOnWall = false;
+    this.wallDirection = 0;
+    if (!onGround) {
+      if (this.sprite.body.blocked.left || this.sprite.body.touching.left) {
+        this.isOnWall = true;
+        this.wallDirection = -1;
+      } else if (this.sprite.body.blocked.right || this.sprite.body.touching.right) {
+        this.isOnWall = true;
+        this.wallDirection = 1;
+      }
+    }
+
+    // Jumping
+    if (Phaser.Input.Keyboard.JustDown(up)) {
+      if (onGround || this.coyoteTimer > 0) {
+        // Ground or coyote jump
+        this.sprite.setVelocityY(this.config.jumpVelocity);
+        this.jumpsUsed = 1;
+        this.coyoteTimer = 0;
+      } else if (this.jumpsUsed < this.config.maxJumps) {
+        // Double jump
+        this.sprite.setVelocityY(this.config.doubleJumpVelocity);
+        this.jumpsUsed++;
+      }
+    }
+
+    // Wall slide physics
+    if (this.isOnWall && !onGround && this.sprite.body.velocity.y > 0) {
+      // Slow fall
+      this.sprite.setVelocityY(Math.min(this.sprite.body.velocity.y, this.config.wallSlideSpeed));
+      // Apply extra gravity multiplier
+      this.sprite.body.setGravityY(1000 * this.config.wallSlideGravityMultiplier);
+    } else {
+      // Reset gravity to default (handled by scene physics)
+      this.sprite.body.setGravityY(1000);
+    }
+
+    // Animation state machine
+    this.updateAnimation(onGround);
+  }
+
+  private updateAnimation(onGround: boolean): void {
+    let newState: string;
+
+    if (onGround) {
+      if (Math.abs(this.sprite.body.velocity.x) > 10) {
+        newState = 'run';
+      } else {
+        newState = 'idle';
+      }
+    } else {
+      if (this.isOnWall && this.sprite.body.velocity.y > 0) {
+        newState = 'wallSlide';
+      } else if (this.sprite.body.velocity.y < 0) {
+        // Moving up
+        if (this.jumpsUsed > 1) {
+          newState = 'doubleJump';
+        } else {
+          newState = 'jump';
+        }
+      } else {
+        newState = 'fall';
+      }
+    }
+
+    if (newState !== this.currentState) {
+      this.currentState = newState;
+      const animKey = this.config.animations[newState as keyof typeof this.config.animations];
+      if (animKey && this.sprite.anims.exists(animKey)) {
+        this.sprite.play(animKey, true);
+      }
+    }
+  }
+
+  /** Reset controller state (e.g., on respawn) */
+  reset(): void {
+    this.jumpsUsed = 0;
+    this.coyoteTimer = 0;
+    this.isOnWall = false;
+    this.wallDirection = 0;
+    this.currentState = 'idle';
+  }
+}
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import * as Phaser from 'phaser';
+import { PlayerController, PlayerControllerConfig } from '../PlayerController.js';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.Physics.Arcade.Sprite;
+  private playerController!: PlayerController;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  create(): void {
+    // Create player sprite
+    this.player = this.physics.add.sprite(100, 300, 'player');
+    this.player.setCollideWorldBounds(true);
+
+    // Create animations (placeholder - actual textures would be loaded)
+    this.createAnimations();
+
+    // Input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+
+    // Controller config
+    const config: PlayerControllerConfig = {
+      speed: 200,
+      jumpVelocity: -400,
+      doubleJumpVelocity: -350,
+      maxJumps: 2,
+      coyoteTime: 100,
+      wallSlideSpeed: 100,
+      wallSlideGravityMultiplier: 0.5,
+      animations: {
+        idle: 'idle',
+        run: 'run',
+        jump: 'jump',
+        doubleJump: 'doubleJump',
+        fall: 'fall',
+        wallSlide: 'wallSlide'
+      }
+    };
+
+    this.playerController = new PlayerController(this.player, config, this.cursors);
+  }
+
+  update(time: number, delta: number): void {
+    this.playerController.update(time, delta);
+  }
+
+  private createAnimations(): void {
+    // Placeholder animations - in a real game these would be generated from spritesheets
+    // For now we create simple frame-based animations using a generated texture
+    const texture = this.textures.createCanvas('player', 32, 32);
+    const ctx = texture.getContext();
+    ctx.fillStyle = '#00ff00';
+    ctx.fillRect(0, 0, 32, 32);
+    texture.refresh();
+
+    this.anims.create({
+      key: 'idle',
+      frames: [{ key: 'player', frame: 0 }],
+      frameRate: 1,
+      repeat: -1
+    });
+    this.anims.create({
+      key: 'run',
+      frames: [{ key: 'player', frame: 0 }],
+      frameRate: 10,
+      repeat: -1
+    });
+    this.anims.create({
+      key: 'jump',
+      frames: [{ key: 'player', frame: 0 }],
+      frameRate: 1,
+      repeat: 0
+    });
+    this.anims.create({
+      key: 'doubleJump',
+      frames: [{ key: 'player', frame: 0 }],
+      frameRate: 1,
+      repeat: 0
+    });
+    this.anims.create({
+      key: 'fall',
+      frames: [{ key: 'player', frame: 0 }],
+      frameRate: 1,
+      repeat: 0
+    });
+    this.anims.create({
+      key: 'wallSlide',
+      frames: [{ key: 'player', frame: 0 }],
+      frameRate: 1,
+      repeat: 0
+    });
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

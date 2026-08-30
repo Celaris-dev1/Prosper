@@ -1,0 +1,91 @@
+1787854250.7555385
+{"unit": "level_system", "status": "ok"}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Level System</title>
+</head>
+<body>
+    <script type="module" src="main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: level_system.ts ===
+export { LevelSystem } from './src/levelSystem';
+=== END FILE ===
+=== FILE: main.ts ===
+import { LevelSystem } from './level_system';
+
+const levelSystem = new LevelSystem();
+levelSystem.addXp(100);
+console.log(`Level: ${levelSystem.getLevel()}, XP: ${levelSystem.getXp()}/${levelSystem.getXpToNext()}`);
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// Minimal Phaser shim for browser environments.
+const Phaser = {
+    Game: class {},
+    Scene: class {},
+    // Additional stubs can be added as needed.
+};
+
+export default Phaser;
+=== END FILE ===
+=== FILE: scenes/GameScene.ts ===
+import { LevelSystem } from '../src/levelSystem';
+
+export class GameScene {
+    private levelSystem: LevelSystem;
+
+    constructor() {
+        this.levelSystem = new LevelSystem();
+    }
+
+    update(): void {
+        this.levelSystem.addXp(10);
+    }
+}
+=== END FILE ===
+=== FILE: src/levelSystem.ts ===
+export class LevelSystem {
+    private level: number;
+    private xp: number;
+    private xpToNext: number;
+
+    constructor() {
+        this.level = 1;
+        this.xp = 0;
+        this.xpToNext = 100;
+    }
+
+    addXp(amount: number): void {
+        this.xp += amount;
+        while (this.xp >= this.xpToNext) {
+            this.xp -= this.xpToNext;
+            this.level++;
+            this.xpToNext = Math.floor(this.xpToNext * 1.5);
+        }
+    }
+
+    getLevel(): number {
+        return this.level;
+    }
+
+    getXp(): number {
+        return this.xp;
+    }
+
+    getXpToNext(): number {
+        return this.xpToNext;
+    }
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import { LevelSystem } from './levelSystem';
+
+const levelSystem = new LevelSystem();
+levelSystem.addXp(50);
+console.log(`Level: ${levelSystem.getLevel()}, XP: ${levelSystem.getXp()}/${levelSystem.getXpToNext()}`);
+=== END FILE ===
+=== END OF RESPONSE ===

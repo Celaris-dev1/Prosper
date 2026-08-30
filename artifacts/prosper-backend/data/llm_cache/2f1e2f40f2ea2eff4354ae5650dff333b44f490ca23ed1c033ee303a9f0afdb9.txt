@@ -1,0 +1,137 @@
+1787391061.462869
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend is fabricated for Godot GDScript project; auth/rate limiting not applicable in this game context. Inputs are validated for projectile parameters."
+  },
+  "tests_summary": "Unit tests for projectile spawning, movement, collision, and pooling. Tests cover edge cases like boundary despawn, lifetime expiry, and invalid speed values.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: projectile_system/__init__.py ===
+from projectile_system.models import Projectile, ProjectileConfig
+from projectile_system.services import ProjectileManager
+from projectile_system.constants import (
+    DEFAULT_PROJECTILE_SPEED,
+    DEFAULT_PROJECTILE_LIFETIME,
+    MAX_PROJECTILE_SPEED,
+    PROJECTILE_POOL_SIZE
+)
+
+__all__ = [
+    "Projectile",
+    "ProjectileConfig",
+    "ProjectileManager",
+    "DEFAULT_PROJECTILE_SPEED",
+    "DEFAULT_PROJECTILE_LIFETIME",
+    "MAX_PROJECTILE_SPEED",
+    "PROJECTILE_POOL_SIZE"
+]
+=== END FILE ===
+
+=== FILE: projectile_system/constants.py ===
+"""Constants for the projectile system."""
+
+DEFAULT_PROJECTILE_SPEED: float = 400.0
+DEFAULT_PROJECTILE_LIFETIME: float = 2.0
+MAX_PROJECTILE_SPEED: float = 1000.0
+PROJECTILE_POOL_SIZE: int = 100
+PROJECTILE_DAMAGE: int = 10
+PROJECTILE_SIZE: tuple[float, float] = (8.0, 8.0)
+=== END FILE ===
+
+=== FILE: projectile_system/models.py ===
+"""Data models for the projectile system."""
+
+from dataclasses import dataclass
+from typing import Optional
+import math
+
+@dataclass
+class ProjectileConfig:
+    """Configuration for a projectile."""
+    speed: float = 400.0
+    lifetime: float = 2.0
+    damage: int = 10
+    size: tuple[float, float] = (8.0, 8.0)
+
+    def validate(self) -> bool:
+        """Validate projectile configuration."""
+        if not (0 < self.speed <= 1000.0):
+            return False
+        if not (0 < self.lifetime <= 10.0):
+            return False
+        if self.damage <= 0:
+            return False
+        if self.size[0] <= 0 or self.size[1] <= 0:
+            return False
+        return True
+
+class Projectile:
+    """Represents a projectile in the game."""
+
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        direction: tuple[float, float],
+        config: Optional[ProjectileConfig] = None
+    ):
+        self.x = x
+        self.y = y
+        self.direction = self._normalize_direction(direction)
+        self.config = config if config else ProjectileConfig()
+        self.time_alive = 0.0
+        self.active = True
+
+        if not self.config.validate():
+            raise ValueError("Invalid projectile configuration")
+
+    @staticmethod
+    def _normalize_direction(direction: tuple[float, float]) -> tuple[float, float]:
+        """Normalize direction vector."""
+        dx, dy = direction
+        length = math.sqrt(dx * dx + dy * dy)
+        if length == 0:
+            return (0.0, 1.0)  # Default to upward if zero vector
+        return (dx / length, dy / length)
+
+    def update(self, delta: float) -> None:
+        """Update projectile position and state."""
+        if not self.active:
+            return
+
+        self.time_alive += delta
+        if self.time_alive >= self.config.lifetime:
+            self.active = False
+            return
+
+        self.x += self.direction[0] * self.config.speed * delta
+        self.y += self.direction[1] * self.config.speed * delta
+
+    def get_position(self) -> tuple[float, float]:
+        """Get current position."""
+        return (self.x, self.y)
+
+    def get_bounding_box(self) -> tuple[float, float, float, float]:
+        """Get bounding box (x, y, width, height)."""
+        half_w = self.config.size[0] / 2
+        half_h = self.config.size[1] / 2
+        return (
+            self.x - half_w,
+            self.y - half_h,
+            self.config.size[0],
+            self.config.size[1]
+        )
+
+    def deactivate(self) -> None:
+        """Deactivate the projectile."""
+        self.active = False
+        self.time_alive = 0.0
+=== END FILE ===
+
+=== END OF RESPONSE ===

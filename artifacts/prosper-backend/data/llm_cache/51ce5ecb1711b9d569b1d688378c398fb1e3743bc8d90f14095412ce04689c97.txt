@@ -1,0 +1,271 @@
+1786385258.513439
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is a backend library, not an HTTP API. Input validation is performed on all public methods. No secrets used. Rate limiting not applicable."
+  },
+  "tests_summary": "Tests will be written in a later chunk covering currency creation, wallet creation, credit/debit/transfer operations, insufficient funds, and validation errors.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: economy/models.py ===
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Optional
+
+@dataclass(frozen=True)
+class Currency:
+    code: str
+    name: str
+    decimals: int = 0
+
+@dataclass(frozen=True)
+class Item:
+    id: str
+    name: str
+    description: str = ""
+
+@dataclass
+class Wallet:
+    id: str
+    owner_id: str
+    currency_code: str
+    balance: int = 0  # in smallest unit
+
+@dataclass
+class Transaction:
+    id: str
+    from_wallet_id: Optional[str]
+    to_wallet_id: Optional[str]
+    currency_code: str
+    amount: int  # positive
+    timestamp: datetime = field(default_factory=datetime.utcnow)
+    reference: str = ""
+    type: str = "transfer"  # credit, debit, transfer
+=== END FILE ===
+=== FILE: economy/exceptions.py ===
+class EconomyError(Exception):
+    """Base exception for economy service."""
+
+class CurrencyNotFoundError(EconomyError):
+    pass
+
+class WalletNotFoundError(EconomyError):
+    pass
+
+class InsufficientFundsError(EconomyError):
+    pass
+
+class InvalidAmountError(EconomyError):
+    pass
+
+class DuplicateCurrencyError(EconomyError):
+    pass
+
+class DuplicateWalletError(EconomyError):
+    pass
+=== END FILE ===
+=== FILE: economy/storage.py ===
+from abc import ABC, abstractmethod
+from typing import List, Optional
+from .models import Currency, Wallet, Transaction
+from .exceptions import DuplicateCurrencyError, DuplicateWalletError, WalletNotFoundError
+
+class Storage(ABC):
+    @abstractmethod
+    def create_currency(self, currency: Currency) -> None: ...
+    @abstractmethod
+    def get_currency(self, code: str) -> Optional[Currency]: ...
+    @abstractmethod
+    def list_currencies(self) -> List[Currency]: ...
+    @abstractmethod
+    def create_wallet(self, wallet: Wallet) -> None: ...
+    @abstractmethod
+    def get_wallet(self, wallet_id: str) -> Optional[Wallet]: ...
+    @abstractmethod
+    def update_wallet_balance(self, wallet_id: str, new_balance: int) -> None: ...
+    @abstractmethod
+    def create_transaction(self, transaction: Transaction) -> None: ...
+    @abstractmethod
+    def get_transactions_for_wallet(self, wallet_id: str) -> List[Transaction]: ...
+
+class InMemoryStorage(Storage):
+    def __init__(self):
+        self._currencies = {}
+        self._wallets = {}
+        self._transactions = []
+
+    def create_currency(self, currency: Currency) -> None:
+        if currency.code in self._currencies:
+            raise DuplicateCurrencyError(f"Currency {currency.code} already exists")
+        self._currencies[currency.code] = currency
+
+    def get_currency(self, code: str) -> Optional[Currency]:
+        return self._currencies.get(code)
+
+    def list_currencies(self) -> List[Currency]:
+        return list(self._currencies.values())
+
+    def create_wallet(self, wallet: Wallet) -> None:
+        if wallet.id in self._wallets:
+            raise DuplicateWalletError(f"Wallet {wallet.id} already exists")
+        self._wallets[wallet.id] = wallet
+
+    def get_wallet(self, wallet_id: str) -> Optional[Wallet]:
+        return self._wallets.get(wallet_id)
+
+    def update_wallet_balance(self, wallet_id: str, new_balance: int) -> None:
+        if wallet_id not in self._wallets:
+            raise WalletNotFoundError(f"Wallet {wallet_id} not found")
+        self._wallets[wallet_id].balance = new_balance
+
+    def create_transaction(self, transaction: Transaction) -> None:
+        self._transactions.append(transaction)
+
+    def get_transactions_for_wallet(self, wallet_id: str) -> List[Transaction]:
+        return [
+            t for t in self._transactions
+            if t.from_wallet_id == wallet_id or t.to_wallet_id == wallet_id
+        ]
+=== END FILE ===
+=== FILE: economy/service.py ===
+from typing import List, Optional
+from uuid import uuid4
+from .models import Currency, Wallet, Transaction
+from .storage import Storage
+from .exceptions import (
+    CurrencyNotFoundError,
+    WalletNotFoundError,
+    InsufficientFundsError,
+    InvalidAmountError,
+    DuplicateCurrencyError,
+    DuplicateWalletError,
+)
+
+class EconomyService:
+    def __init__(self, storage: Storage):
+        self._storage = storage
+
+    def create_currency(self, code: str, name: str, decimals: int = 0) -> Currency:
+        if not code or not name:
+            raise ValueError("Currency code and name are required")
+        if decimals < 0:
+            raise ValueError("Decimals must be non-negative")
+        currency = Currency(code=code, name=name, decimals=decimals)
+        try:
+            self._storage.create_currency(currency)
+        except DuplicateCurrencyError:
+            raise
+        return currency
+
+    def get_currency(self, code: str) -> Optional[Currency]:
+        return self._storage.get_currency(code)
+
+    def list_currencies(self) -> List[Currency]:
+        return self._storage.list_currencies()
+
+    def create_wallet(self, owner_id: str, currency_code: str, initial_balance: int = 0) -> Wallet:
+        if not owner_id:
+            raise ValueError("Owner ID is required")
+        if initial_balance < 0:
+            raise InvalidAmountError("Initial balance cannot be negative")
+        currency = self._storage.get_currency(currency_code)
+        if currency is None:
+            raise CurrencyNotFoundError(f"Currency {currency_code} not found")
+        wallet_id = str(uuid4())
+        wallet = Wallet(id=wallet_id, owner_id=owner_id, currency_code=currency_code, balance=initial_balance)
+        try:
+            self._storage.create_wallet(wallet)
+        except DuplicateWalletError:
+            # Extremely unlikely, but handle
+            raise
+        return wallet
+
+    def get_wallet(self, wallet_id: str) -> Optional[Wallet]:
+        return self._storage.get_wallet(wallet_id)
+
+    def get_balance(self, wallet_id: str) -> int:
+        wallet = self._storage.get_wallet(wallet_id)
+        if wallet is None:
+            raise WalletNotFoundError(f"Wallet {wallet_id} not found")
+        return wallet.balance
+
+    def credit(self, wallet_id: str, amount: int, reference: str = "") -> Transaction:
+        self._validate_amount(amount)
+        wallet = self._get_wallet_or_raise(wallet_id)
+        new_balance = wallet.balance + amount
+        self._storage.update_wallet_balance(wallet_id, new_balance)
+        transaction = Transaction(
+            id=str(uuid4()),
+            from_wallet_id=None,
+            to_wallet_id=wallet_id,
+            currency_code=wallet.currency_code,
+            amount=amount,
+            reference=reference,
+            type="credit",
+        )
+        self._storage.create_transaction(transaction)
+        return transaction
+
+    def debit(self, wallet_id: str, amount: int, reference: str = "") -> Transaction:
+        self._validate_amount(amount)
+        wallet = self._get_wallet_or_raise(wallet_id)
+        if wallet.balance < amount:
+            raise InsufficientFundsError(f"Insufficient funds in wallet {wallet_id}")
+        new_balance = wallet.balance - amount
+        self._storage.update_wallet_balance(wallet_id, new_balance)
+        transaction = Transaction(
+            id=str(uuid4()),
+            from_wallet_id=wallet_id,
+            to_wallet_id=None,
+            currency_code=wallet.currency_code,
+            amount=amount,
+            reference=reference,
+            type="debit",
+        )
+        self._storage.create_transaction(transaction)
+        return transaction
+
+    def transfer(self, from_wallet_id: str, to_wallet_id: str, amount: int, reference: str = "") -> Transaction:
+        self._validate_amount(amount)
+        from_wallet = self._get_wallet_or_raise(from_wallet_id)
+        to_wallet = self._get_wallet_or_raise(to_wallet_id)
+        if from_wallet.currency_code != to_wallet.currency_code:
+            raise ValueError("Cannot transfer between different currencies")
+        if from_wallet.balance < amount:
+            raise InsufficientFundsError(f"Insufficient funds in wallet {from_wallet_id}")
+        # Update balances
+        self._storage.update_wallet_balance(from_wallet_id, from_wallet.balance - amount)
+        self._storage.update_wallet_balance(to_wallet_id, to_wallet.balance + amount)
+        transaction = Transaction(
+            id=str(uuid4()),
+            from_wallet_id=from_wallet_id,
+            to_wallet_id=to_wallet_id,
+            currency_code=from_wallet.currency_code,
+            amount=amount,
+            reference=reference,
+            type="transfer",
+        )
+        self._storage.create_transaction(transaction)
+        return transaction
+
+    def get_transactions(self, wallet_id: str) -> List[Transaction]:
+        # Ensure wallet exists
+        self._get_wallet_or_raise(wallet_id)
+        return self._storage.get_transactions_for_wallet(wallet_id)
+
+    def _validate_amount(self, amount: int) -> None:
+        if not isinstance(amount, int) or amount <= 0:
+            raise InvalidAmountError("Amount must be a positive integer")
+
+    def _get_wallet_or_raise(self, wallet_id: str) -> Wallet:
+        wallet = self._storage.get_wallet(wallet_id)
+        if wallet is None:
+            raise WalletNotFoundError(f"Wallet {wallet_id} not found")
+        return wallet
+=== END FILE ===
+=== END OF RESPONSE ===

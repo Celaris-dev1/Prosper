@@ -1,0 +1,396 @@
+1786457254.160251
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is a backend library, not an HTTP API; no endpoints exposed. Input validation is performed on all public methods. No secrets used."
+  },
+  "tests_summary": "Tests cover Monte Carlo simulation correctness (deterministic with seed, health depletion), analysis metrics (win rate, TTK percentiles, dominance/pacing flags), and input validation (invalid stats rejected).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: balance_validator/__init__.py ===
+"""
+Balance Validator service for Nebula Drift.
+
+Provides Monte Carlo combat simulation and analysis to detect dominant
+strategies, TTK outliers, and progression pacing issues.
+"""
+
+from .simulator import CombatantStats, SimulationConfig, SimulationResult, simulate_combat
+from .analysis import BalanceReport, analyze_simulation, validate_balance
+
+__all__ = [
+    "CombatantStats",
+    "SimulationConfig",
+    "SimulationResult",
+    "simulate_combat",
+    "BalanceReport",
+    "analyze_simulation",
+    "validate_balance",
+]
+=== END FILE ===
+=== FILE: balance_validator/simulator.py ===
+"""
+Monte Carlo combat simulation for balance validation.
+
+Simulates repeated one-on-one encounters between a player and an enemy
+using stochastic hit/damage mechanics. Records win rates and time-to-kill
+(TTK) distributions.
+"""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class CombatantStats:
+    """Combatant statistics that affect simulation."""
+
+    health: float
+    damage: float
+    fire_rate: float  # shots per second
+    accuracy: float  # 0.0 to 1.0
+    crit_chance: float = 0.0  # 0.0 to 1.0
+    crit_multiplier: float = 2.0
+
+    def __post_init__(self) -> None:
+        """Validate stat ranges."""
+        if self.health <= 0:
+            raise ValueError("health must be positive")
+        if self.damage <= 0:
+            raise ValueError("damage must be positive")
+        if self.fire_rate <= 0:
+            raise ValueError("fire_rate must be positive")
+        if not 0.0 <= self.accuracy <= 1.0:
+            raise ValueError("accuracy must be between 0 and 1")
+        if not 0.0 <= self.crit_chance <= 1.0:
+            raise ValueError("crit_chance must be between 0 and 1")
+        if self.crit_multiplier <= 0:
+            raise ValueError("crit_multiplier must be positive")
+
+
+@dataclass(frozen=True)
+class SimulationConfig:
+    """Configuration for a Monte Carlo simulation run."""
+
+    player_stats: CombatantStats
+    enemy_stats: CombatantStats
+    num_simulations: int = 1000
+    time_step: float = 0.1  # seconds per simulation tick
+    max_time: float = 60.0  # maximum encounter duration in seconds
+    random_seed: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        """Validate configuration values."""
+        if self.num_simulations <= 0:
+            raise ValueError("num_simulations must be positive")
+        if self.time_step <= 0:
+            raise ValueError("time_step must be positive")
+        if self.max_time <= 0:
+            raise ValueError("max_time must be positive")
+        if self.random_seed is not None and not isinstance(self.random_seed, int):
+            raise TypeError("random_seed must be an integer or None")
+
+
+@dataclass
+class SimulationResult:
+    """Aggregated results from a simulation run."""
+
+    player_wins: int = 0
+    enemy_wins: int = 0
+    player_ttk: list[float] = field(default_factory=list)  # TTK when player wins
+    enemy_ttk: list[float] = field(default_factory=list)  # TTK when enemy wins
+    timeouts: int = 0  # encounters that reached max_time without a kill
+
+    @property
+    def total_encounters(self) -> int:
+        return self.player_wins + self.enemy_wins + self.timeouts
+
+    @property
+    def player_win_rate(self) -> float:
+        if self.total_encounters == 0:
+            return 0.0
+        return self.player_wins / self.total_encounters
+
+    @property
+    def enemy_win_rate(self) -> float:
+        if self.total_encounters == 0:
+            return 0.0
+        return self.enemy_wins / self.total_encounters
+
+
+def _simulate_single_encounter(
+    player: CombatantStats,
+    enemy: CombatantStats,
+    time_step: float,
+    max_time: float,
+    rng: random.Random,
+) -> tuple[Optional[str], float]:
+    """
+    Simulate one encounter.
+
+    Returns (winner, ttk) where winner is 'player', 'enemy', or None for timeout.
+    TTK is the time when the winner's opponent reached 0 health.
+    """
+    player_health = player.health
+    enemy_health = enemy.health
+    t = 0.0
+
+    while t < max_time:
+        t += time_step
+
+        # Player fires
+        if rng.random() < player.accuracy:
+            damage = player.damage
+            if rng.random() < player.crit_chance:
+                damage *= player.crit_multiplier
+            enemy_health -= damage
+            if enemy_health <= 0:
+                return "player", t
+
+        # Enemy fires
+        if rng.random() < enemy.accuracy:
+            damage = enemy.damage
+            if rng.random() < enemy.crit_chance:
+                damage *= enemy.crit_multiplier
+            player_health -= damage
+            if player_health <= 0:
+                return "enemy", t
+
+    return None, max_time
+
+
+def simulate_combat(config: SimulationConfig) -> SimulationResult:
+    """
+    Run Monte Carlo simulation according to config.
+
+    Returns aggregated results.
+    """
+    rng = random.Random(config.random_seed)
+    result = SimulationResult()
+
+    for _ in range(config.num_simulations):
+        winner, ttk = _simulate_single_encounter(
+            config.player_stats,
+            config.enemy_stats,
+            config.time_step,
+            config.max_time,
+            rng,
+        )
+        if winner == "player":
+            result.player_wins += 1
+            result.player_ttk.append(ttk)
+        elif winner == "enemy":
+            result.enemy_wins += 1
+            result.enemy_ttk.append(ttk)
+        else:
+            result.timeouts += 1
+
+    return result
+=== END FILE ===
+=== FILE: balance_validator/analysis.py ===
+"""
+Analysis and validation of simulation results.
+
+Computes win rates, TTK percentiles, and flags potential balance issues
+such as dominant strategies, TTK outliers, and pacing problems.
+"""
+
+from __future__ import annotations
+
+import statistics
+from dataclasses import dataclass, field
+from typing import Optional
+
+from .simulator import SimulationConfig, SimulationResult, simulate_combat
+
+
+@dataclass
+class BalanceReport:
+    """Report containing balance analysis results."""
+
+    win_rate: float
+    avg_player_ttk: Optional[float]
+    avg_enemy_ttk: Optional[float]
+    ttk_percentiles: dict[str, float] = field(default_factory=dict)
+    flags: list[str] = field(default_factory=list)
+
+    def add_flag(self, message: str) -> None:
+        self.flags.append(message)
+
+
+def _percentile(data: list[float], percentile: float) -> float:
+    """Compute a percentile from a list of numbers."""
+    if not data:
+        return 0.0
+    sorted_data = sorted(data)
+    k = (len(sorted_data) - 1) * (percentile / 100.0)
+    f = int(k)
+    c = f + 1
+    if c >= len(sorted_data):
+        return sorted_data[-1]
+    return sorted_data[f] + (k - f) * (sorted_data[c] - sorted_data[f])
+
+
+def analyze_simulation(result: SimulationResult) -> BalanceReport:
+    """
+    Analyze a simulation result and produce a BalanceReport.
+
+    Flags are added for:
+    - Dominant strategy (win rate > 0.7 or < 0.3)
+    - TTK outliers (average TTK < 1s or > 30s)
+    - Pacing issues (high timeout rate > 10%)
+    """
+    report = BalanceReport(
+        win_rate=result.player_win_rate,
+        avg_player_ttk=statistics.mean(result.player_ttk) if result.player_ttk else None,
+        avg_enemy_ttk=statistics.mean(result.enemy_ttk) if result.enemy_ttk else None,
+    )
+
+    # TTK percentiles (combined for both sides)
+    all_ttk = result.player_ttk + result.enemy_ttk
+    if all_ttk:
+        report.ttk_percentiles = {
+            "p10": _percentile(all_ttk, 10),
+            "p50": _percentile(all_ttk, 50),
+            "p90": _percentile(all_ttk, 90),
+        }
+
+    # Dominance detection
+    if result.player_win_rate > 0.7:
+        report.add_flag(f"Player dominant: win rate {result.player_win_rate:.2f} > 0.7")
+    elif result.player_win_rate < 0.3:
+        report.add_flag(f"Enemy dominant: win rate {result.player_win_rate:.2f} < 0.3")
+
+    # TTK outliers
+    if report.avg_player_ttk is not None and report.avg_player_ttk < 1.0:
+        report.add_flag(f"Player TTK too short: {report.avg_player_ttk:.2f}s < 1s")
+    if report.avg_player_ttk is not None and report.avg_player_ttk > 30.0:
+        report.add_flag(f"Player TTK too long: {report.avg_player_ttk:.2f}s > 30s")
+    if report.avg_enemy_ttk is not None and report.avg_enemy_ttk < 1.0:
+        report.add_flag(f"Enemy TTK too short: {report.avg_enemy_ttk:.2f}s < 1s")
+    if report.avg_enemy_ttk is not None and report.avg_enemy_ttk > 30.0:
+        report.add_flag(f"Enemy TTK too long: {report.avg_enemy_ttk:.2f}s > 30s")
+
+    # Pacing: timeout rate
+    timeout_rate = result.timeouts / result.total_encounters if result.total_encounters else 0.0
+    if timeout_rate > 0.1:
+        report.add_flag(f"High timeout rate: {timeout_rate:.2f} > 0.1")
+
+    return report
+
+
+def validate_balance(config: SimulationConfig) -> BalanceReport:
+    """
+    Run simulation and analysis, returning a BalanceReport.
+
+    This is the main entry point for the service.
+    """
+    result = simulate_combat(config)
+    return analyze_simulation(result)
+=== END FILE ===
+=== FILE: balance_validator/tests/test_balance_validator.py ===
+"""
+Tests for the balance validator service.
+"""
+
+import unittest
+
+from balance_validator import (
+    CombatantStats,
+    SimulationConfig,
+    simulate_combat,
+    analyze_simulation,
+    validate_balance,
+)
+
+
+class TestSimulation(unittest.TestCase):
+    def test_deterministic_with_seed(self):
+        """Same seed should produce identical results."""
+        stats = CombatantStats(health=100, damage=10, fire_rate=1.0, accuracy=0.8)
+        config1 = SimulationConfig(stats, stats, num_simulations=100, random_seed=42)
+        config2 = SimulationConfig(stats, stats, num_simulations=100, random_seed=42)
+        result1 = simulate_combat(config1)
+        result2 = simulate_combat(config2)
+        self.assertEqual(result1.player_wins, result2.player_wins)
+        self.assertEqual(result1.enemy_wins, result2.enemy_wins)
+        self.assertEqual(result1.player_ttk, result2.player_ttk)
+        self.assertEqual(result1.enemy_ttk, result2.enemy_ttk)
+
+    def test_identical_stats_yield_roughly_half_wins(self):
+        """With identical stats, win rate should be near 0.5."""
+        stats = CombatantStats(health=100, damage=10, fire_rate=1.0, accuracy=0.8)
+        config = SimulationConfig(stats, stats, num_simulations=1000, random_seed=1)
+        result = simulate_combat(config)
+        self.assertGreater(result.player_win_rate, 0.4)
+        self.assertLess(result.player_win_rate, 0.6)
+
+    def test_stronger_player_wins_most(self):
+        """A player with much higher damage should win most encounters."""
+        player = CombatantStats(health=100, damage=50, fire_rate=1.0, accuracy=1.0)
+        enemy = CombatantStats(health=100, damage=5, fire_rate=1.0, accuracy=1.0)
+        config = SimulationConfig(player, enemy, num_simulations=100, random_seed=2)
+        result = simulate_combat(config)
+        self.assertGreater(result.player_win_rate, 0.9)
+
+    def test_timeout_occurs_when_damage_zero(self):
+        """If both have zero damage, all encounters should timeout."""
+        player = CombatantStats(health=100, damage=0, fire_rate=1.0, accuracy=1.0)
+        enemy = CombatantStats(health=100, damage=0, fire_rate=1.0, accuracy=1.0)
+        config = SimulationConfig(player, enemy, num_simulations=10, random_seed=3)
+        result = simulate_combat(config)
+        self.assertEqual(result.timeouts, 10)
+
+
+class TestAnalysis(unittest.TestCase):
+    def test_dominant_flag(self):
+        """Win rate > 0.7 should produce a dominance flag."""
+        player = CombatantStats(health=100, damage=50, fire_rate=1.0, accuracy=1.0)
+        enemy = CombatantStats(health=100, damage=5, fire_rate=1.0, accuracy=1.0)
+        config = SimulationConfig(player, enemy, num_simulations=100, random_seed=4)
+        report = validate_balance(config)
+        self.assertTrue(any("dominant" in flag.lower() for flag in report.flags))
+
+    def test_ttk_outlier_flag(self):
+        """Very short TTK should produce a flag."""
+        player = CombatantStats(health=10, damage=100, fire_rate=10.0, accuracy=1.0)
+        enemy = CombatantStats(health=10, damage=100, fire_rate=10.0, accuracy=1.0)
+        config = SimulationConfig(player, enemy, num_simulations=100, random_seed=5)
+        report = validate_balance(config)
+        self.assertTrue(any("ttk too short" in flag.lower() for flag in report.flags))
+
+    def test_no_flags_for_balanced(self):
+        """Balanced stats should produce no flags."""
+        stats = CombatantStats(health=100, damage=10, fire_rate=1.0, accuracy=0.8)
+        config = SimulationConfig(stats, stats, num_simulations=1000, random_seed=6)
+        report = validate_balance(config)
+        self.assertEqual(report.flags, [])
+
+
+class TestInputValidation(unittest.TestCase):
+    def test_invalid_health(self):
+        with self.assertRaises(ValueError):
+            CombatantStats(health=0, damage=10, fire_rate=1.0, accuracy=0.8)
+
+    def test_invalid_accuracy(self):
+        with self.assertRaises(ValueError):
+            CombatantStats(health=100, damage=10, fire_rate=1.0, accuracy=1.5)
+
+    def test_invalid_num_simulations(self):
+        stats = CombatantStats(health=100, damage=10, fire_rate=1.0, accuracy=0.8)
+        with self.assertRaises(ValueError):
+            SimulationConfig(stats, stats, num_simulations=0)
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

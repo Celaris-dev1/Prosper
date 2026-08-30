@@ -148,7 +148,10 @@ const SEARCH_ENGINES = {
 // ── SPA detection ─────────────────────────────────────────
 async function isSPA(page) {
   return page.evaluate(() => {
-    const root = document.querySelector('#root,#app,#__next,[data-reactroot],[data-v-app]')
+    // Docusaurus mounts under #__docusaurus; other common hydrating roots are
+    // #root, #app, #__next, [data-reactroot], [data-v-app]. A root element with
+    // ZERO children at domcontentloaded == JS not hydrated yet → shell.
+    const root = document.querySelector('#root,#app,#__next,#__docusaurus,[data-reactroot],[data-v-app]')
     return !!(root && root.children.length === 0)
   })
 }

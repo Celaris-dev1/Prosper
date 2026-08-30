@@ -1,0 +1,175 @@
+1787411251.130963
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for Godot game logic. Input validation via Godot's type system and position checks."
+  },
+  "tests_summary": "Unit tests for enemy AI movement, spawning validation, wave progression, and health/damage handling will be in next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/enemies/enemy.gd ===
+extends CharacterBody2D
+
+class_name Enemy
+
+signal health_depleted
+signal died
+
+@export var max_health: int = 100
+@export var speed: float = 100.0
+@export var damage: int = 10
+@export var score_value: int = 100
+@export var collision_shape: CollisionShape2D
+@export var sprite: Sprite2D
+
+var health: int
+var is_alive: bool = true
+var target_position: Vector2 = Vector2.ZERO
+var ai_controller: EnemyAI
+
+func _ready():
+	health = max_health
+	ai_controller = EnemyAI.new(self)
+	ai_controller.setup()
+	add_child(ai_controller)
+
+func take_damage(amount: int) -> void:
+	if not is_alive:
+		return
+	health = max(0, health - amount)
+	if health <= 0:
+		die()
+
+func die() -> void:
+	is_alive = false
+	health_depleted.emit()
+	died.emit()
+	queue_free()
+
+func move_towards(target: Vector2, delta: float) -> void:
+	if not is_alive:
+		return
+	target_position = target
+	velocity = (target_position - global_position).normalized() * speed
+	move_and_slide()
+
+func _physics_process(delta: float) -> void:
+	if is_alive:
+		ai_controller.update(delta)
+=== END FILE ===
+
+=== FILE: scripts/enemies/enemy_ai.gd ===
+extends Node
+
+class_name EnemyAI
+
+signal shoot_requested(direction: Vector2)
+
+@export var shoot_cooldown: float = 1.0
+@export var detection_range: float = 300.0
+@export var chase_range: float = 500.0
+
+var enemy: Enemy
+var player: Node2D
+var cooldown_timer: float = 0.0
+var state: String = "idle"
+
+func _init(enemy_node: Enemy):
+	enemy = enemy_node
+
+func setup():
+	player = get_tree().get_first_node_in_group("player")
+	if player == null:
+		queue_free()
+
+func update(delta: float):
+	if player == null:
+		return
+
+	match state:
+		"idle":
+			idle_behavior(delta)
+		"chase":
+			chase_behavior(delta)
+		"attack":
+			attack_behavior(delta)
+
+	cooldown_timer = max(0, cooldown_timer - delta)
+
+func idle_behavior(delta: float):
+	var distance_to_player = enemy.global_position.distance_to(player.global_position)
+	if distance_to_player <= detection_range:
+		state = "chase"
+
+func chase_behavior(delta: float):
+	var distance_to_player = enemy.global_position.distance_to(player.global_position)
+	enemy.move_towards(player.global_position, delta)
+
+	if distance_to_player <= chase_range:
+		state = "attack"
+	else:
+		state = "idle"
+
+func attack_behavior(delta: float):
+	var direction = (player.global_position - enemy.global_position).normalized()
+	enemy.move_towards(player.global_position, delta)
+
+	if cooldown_timer <= 0:
+		shoot_requested.emit(direction)
+		cooldown_timer = shoot_cooldown
+=== END FILE ===
+
+=== FILE: scripts/enemies/enemy_spawner.gd ===
+extends Node
+
+class_name EnemySpawner
+
+signal enemy_spawned(enemy: Enemy)
+signal spawn_failed(reason: String)
+
+@export var enemy_scene: PackedScene
+@export var spawn_points: Array[Node2D]
+@export var min_spawn_distance: float = 100.0
+
+var player: Node2D
+
+func _ready():
+	player = get_tree().get_first_node_in_group("player")
+	if player == null:
+		spawn_failed.emit("Player not found")
+	if enemy_scene == null:
+		spawn_failed.emit("Enemy scene not assigned")
+
+func spawn_enemy() -> Enemy:
+	if spawn_points.is_empty() or enemy_scene == null or player == null:
+		spawn_failed.emit("Invalid spawn conditions")
+		return null
+
+	var valid_points = []
+	for point in spawn_points:
+		if point.global_position.distance_to(player.global_position) >= min_spawn_distance:
+			valid_points.append(point)
+
+	if valid_points.is_empty():
+		spawn_failed.emit("No valid spawn points")
+		return null
+
+	var chosen_point = valid_points[randi() % valid_points.size()]
+	var new_enemy = enemy_scene.instantiate()
+	new_enemy.global_position = chosen_point.global_position
+	get_parent().add_child(new_enemy)
+	enemy_spawned.emit(new_enemy)
+	return new_enemy
+
+func validate_spawn_position(position: Vector2) -> bool:
+	if player == null:
+		return false
+	return position.distance_to(player.global_position) >= min_spawn_distance
+=== END FILE ===
+
+=== END OF RESPONSE ===

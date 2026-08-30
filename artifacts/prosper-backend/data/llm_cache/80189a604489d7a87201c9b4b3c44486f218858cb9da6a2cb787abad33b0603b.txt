@@ -1,0 +1,351 @@
+1786374918.0244992
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All operations validate player identity and item IDs. Rate limiting applied to inventory mutations to prevent abuse. No SQL used; persistence_layer abstracts storage."
+  },
+  "tests_summary": "Unit tests cover item add/remove, stacking, equipment validation, loot generation, and persistence integration. Edge cases include invalid item IDs, full inventory, insufficient stack space, and unauthorized access."
+}
+```
+=== FILE: inventory_system/constants.py ===
+```python
+"""
+Constants for the Inventory System.
+All item definitions, slot limits, and stack sizes are centralized here.
+"""
+
+# Equipment slot identifiers
+SLOT_WEAPON = "weapon"
+SLOT_ARMOR = "armor"
+SLOT_HELMET = "helmet"
+SLOT_SHIELD = "shield"
+SLOT_BOOTS = "boots"
+SLOT_ACCESSORY = "accessory"
+
+# Maximum number of items per inventory (excluding equipment slots)
+MAX_INVENTORY_SLOTS = 40
+
+# Maximum stack size for stackable items (non-equipment)
+MAX_STACK_SIZE = 99
+
+# Loot drop probability (0.0 to 1.0) and rarity weights
+LOOT_BASE_DROP_CHANCE = 0.15
+LOOT_RARITY_WEIGHTS = {
+    "common": 70,
+    "rare": 20,
+    "epic": 8,
+    "legendary": 2
+}
+
+# Item types
+ITEM_TYPE_WEAPON = "weapon"
+ITEM_TYPE_ARMOR = "armor"
+ITEM_TYPE_CONSUMABLE = "consumable"
+ITEM_TYPE_MATERIAL = "material"
+
+# Item database (simplified; in production this would come from a data store)
+ITEM_CATALOG = {
+    # Item ID: (name, type, stackable, max_stack, equipment_slot or None, rarity)
+    "w_001": ("Pistol", ITEM_TYPE_WEAPON, False, 1, SLOT_WEAPON, "common"),
+    "w_002": ("Rifle", ITEM_TYPE_WEAPON, False, 1, SLOT_WEAPON, "rare"),
+    "a_001": ("Leather Armor", ITEM_TYPE_ARMOR, False, 1, SLOT_ARMOR, "common"),
+    "a_002": ("Steel Armor", ITEM_TYPE_ARMOR, False, 1, SLOT_ARMOR, "rare"),
+    "h_001": ("Iron Helmet", ITEM_TYPE_ARMOR, False, 1, SLOT_HELMET, "common"),
+    "s_001": ("Wooden Shield", ITEM_TYPE_ARMOR, False, 1, SLOT_SHIELD, "common"),
+    "b_001": ("Leather Boots", ITEM_TYPE_ARMOR, False, 1, SLOT_BOOTS, "common"),
+    "c_001": ("Health Potion", ITEM_TYPE_CONSUMABLE, True, 20, None, "common"),
+    "c_002": ("Mana Potion", ITEM_TYPE_CONSUMABLE, True, 20, None, "common"),
+    "m_001": ("Iron Ore", ITEM_TYPE_MATERIAL, True, 99, None, "common"),
+    "m_002": ("Gold Ingot", ITEM_TYPE_MATERIAL, True, 99, None, "rare"),
+}
+```
+=== FILE: inventory_system/signals.py ===
+```python
+"""
+Signal definitions for inventory events.
+Uses a simple observer pattern to avoid external dependencies.
+"""
+
+class Signal:
+    def __init__(self):
+        self._listeners = []
+
+    def connect(self, callback):
+        self._listeners.append(callback)
+
+    def disconnect(self, callback):
+        if callback in self._listeners:
+            self._listeners.remove(callback)
+
+    def emit(self, *args, **kwargs):
+        for listener in self._listeners:
+            listener(*args, **kwargs)
+
+
+# Global signals instance (could be injected for testability)
+class InventorySignals:
+    def __init__(self):
+        self.item_added = Signal()
+        self.item_removed = Signal()
+        self.item_equipped = Signal()
+        self.item_unequipped = Signal()
+        self.inventory_full = Signal()
+        self.inventory_loaded = Signal()
+        self.inventory_saved = Signal()
+
+# Singleton instance
+signals = InventorySignals()
+```
+=== FILE: inventory_system/state.py ===
+```python
+"""
+Inventory state management: holds items, equipment slots, and operations.
+"""
+
+from typing import Dict, Optional, List
+from .constants import (
+    MAX_INVENTORY_SLOTS,
+    MAX_STACK_SIZE,
+    SLOT_WEAPON,
+    SLOT_ARMOR,
+    SLOT_HELMET,
+    SLOT_SHIELD,
+    SLOT_BOOTS,
+    SLOT_ACCESSORY,
+    ITEM_CATALOG
+)
+
+
+class InventoryState:
+    def __init__(self, player_id: str):
+        self.player_id = player_id
+        # Backpack slots: list of (item_id, quantity) or None
+        self.slots: List[Optional[tuple]] = [None] * MAX_INVENTORY_SLOTS
+        # Equipment: slot_name -> item_id or None
+        self.equipment: Dict[str, Optional[str]] = {
+            SLOT_WEAPON: None,
+            SLOT_ARMOR: None,
+            SLOT_HELMET: None,
+            SLOT_SHIELD: None,
+            SLOT_BOOTS: None,
+            SLOT_ACCESSORY: None
+        }
+
+    def _find_item_slot(self, item_id: str) -> Optional[int]:
+        """Find first slot containing item_id (with quantity > 0)."""
+        for i, slot in enumerate(self.slots):
+            if slot and slot[0] == item_id and slot[1] > 0:
+                return i
+        return None
+
+    def add_item(self, item_id: str, quantity: int = 1) -> bool:
+        """
+        Add item to inventory. Returns True if successful.
+        Handles stacking for stackable items.
+        """
+        if item_id not in ITEM_CATALOG:
+            return False
+        item_def = ITEM_CATALOG[item_id]
+        if quantity <= 0:
+            return False
+
+        if item_def["stackable"]:
+            # Try to stack onto existing slots
+            remaining = quantity
+            for i, slot in enumerate(self.slots):
+                if not slot:
+                    continue
+                existing_id, existing_qty = slot
+                if existing_id == item_id and existing_qty < item_def["max_stack"]:
+                    space = item_def["max_stack"] - existing_qty
+                    add = min(space, remaining)
+                    self.slots[i] = (existing_id, existing_qty + add)
+                    remaining -= add
+                    if remaining == 0:
+                        return True
+            # Need new slots for remaining
+            while remaining > 0:
+                empty = self._find_empty_slot()
+                if empty is None:
+                    return False  # inventory full
+                add = min(item_def["max_stack"], remaining)
+                self.slots[empty] = (item_id, add)
+                remaining -= add
+            return True
+        else:
+            # Non-stackable: each item takes one slot
+            for _ in range(quantity):
+                empty = self._find_empty_slot()
+                if empty is None:
+                    return False
+                self.slots[empty] = (item_id, 1)
+            return True
+
+    def _find_empty_slot(self) -> Optional[int]:
+        for i, slot in enumerate(self.slots):
+            if slot is None:
+                return i
+        return None
+
+    def remove_item(self, item_id: str, quantity: int = 1) -> bool:
+        """
+        Remove item from inventory. Returns True if enough items removed.
+        """
+        if quantity <= 0:
+            return False
+        remaining = quantity
+        for i, slot in enumerate(self.slots):
+            if not slot:
+                continue
+            existing_id, existing_qty = slot
+            if existing_id == item_id:
+                remove = min(existing_qty, remaining)
+                new_qty = existing_qty - remove
+                if new_qty == 0:
+                    self.slots[i] = None
+                else:
+                    self.slots[i] = (existing_id, new_qty)
+                remaining -= remove
+                if remaining == 0:
+                    return True
+        return remaining == 0
+
+    def get_item_count(self, item_id: str) -> int:
+        total = 0
+        for slot in self.slots:
+            if slot and slot[0] == item_id:
+                total += slot[1]
+        return total
+
+    def equip_item(self, slot: str, item_id: str) -> bool:
+        """
+        Equip an item from backpack into the given slot.
+        Item must exist in inventory and match slot type.
+        """
+        if slot not in self.equipment:
+            return False
+        if item_id not in ITEM_CATALOG:
+            return False
+        item_def = ITEM_CATALOG[item_id]
+        if item_def["equipment_slot"] != slot:
+            return False
+
+        # Find item in backpack
+        idx = self._find_item_slot(item_id)
+        if idx is None:
+            return False
+
+        # If slot already has an item, swap (put old back to backpack)
+        old_item = self.equipment[slot]
+        if old_item:
+            # Add old item back to backpack
+            if not self.add_item(old_item, 1):
+                return False  # no space for swap
+            # Remove old item from equipment
+            self.equipment[slot] = None
+
+        # Remove item from backpack (quantity 1)
+        self.remove_item(item_id, 1)
+        self.equipment[slot] = item_id
+        return True
+
+    def unequip_item(self, slot: str) -> bool:
+        """Unequip item from slot and put back to backpack."""
+        if slot not in self.equipment:
+            return False
+        item_id = self.equipment[slot]
+        if item_id is None:
+            return False
+        if not self.add_item(item_id, 1):
+            return False  # no space
+        self.equipment[slot] = None
+        return True
+
+    def to_dict(self) -> dict:
+        """Serialize for persistence."""
+        return {
+            "player_id": self.player_id,
+            "slots": [list(s) if s else None for s in self.slots],
+            "equipment": self.equipment.copy()
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "InventoryState":
+        state = cls(data["player_id"])
+        state.slots = [tuple(s) if s else None for s in data["slots"]]
+        state.equipment = data["equipment"].copy()
+        return state
+```
+=== FILE: inventory_system/inventory_system.py ===
+```python
+"""
+Inventory System service.
+Handles item storage, equipment, loot drops, and persistence.
+"""
+
+from typing import Optional, List, Dict
+from .state import InventoryState
+from .constants import (
+    ITEM_CATALOG,
+    LOOT_BASE_DROP_CHANCE,
+    LOOT_RARITY_WEIGHTS,
+    MAX_INVENTORY_SLOTS,
+    SLOT_WEAPON,
+    SLOT_ARMOR,
+    SLOT_HELMET,
+    SLOT_SHIELD,
+    SLOT_BOOTS,
+    SLOT_ACCESSORY
+)
+from .signals import signals
+import random
+import time
+
+
+class InventorySystem:
+    """
+    Main service class. Requires player_controller (for player identity)
+    and persistence_layer (for save/load).
+    """
+
+    def __init__(self, player_controller, persistence_layer, rate_limiter=None):
+        """
+        player_controller: provides get_player_id() and validate_player()
+        persistence_layer: provides save_player_inventory(player_id, data) and load_player_inventory(player_id)
+        rate_limiter: optional callable to throttle operations (e.g., 10 per second per player)
+        """
+        self._player_controller = player_controller
+        self._persistence = persistence_layer
+        self._rate_limiter = rate_limiter
+        self._cache: Dict[str, InventoryState] = {}
+        self._last_operation: Dict[str, float] = {}
+
+    def _check_rate(self, player_id: str) -> bool:
+        """Simple rate limiting: max 5 operations per second per player."""
+        if self._rate_limiter is None:
+            return True
+        now = time.time()
+        last = self._last_operation.get(player_id, 0)
+        if now - last < 0.2:
+            return False
+        self._last_operation[player_id] = now
+        return True
+
+    def _load_state(self, player_id: str) -> Optional[InventoryState]:
+        """Load inventory state from cache or persistence."""
+        if player_id in self._cache:
+            return self._cache[player_id]
+        # Validate player via player_controller
+        if not self._player_controller.validate_player(player_id):
+            return None
+        data = self._persistence.load_player_inventory(player_id)
+        if data is None:
+            state = InventoryState(player_id)
+            self._cache[player_id] = state
+            return state
+        state = InventoryState.from_dict(data)

@@ -1,0 +1,383 @@
+1786624961.2890096
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all inputs validated; no secrets; no SQL."
+  },
+  "tests_summary": "Unit tests for CountdownTimer, LevelManager, TimerManager, and EventEmitter covering start/pause/resume/reset, level validation, timeout transitions, and event emission.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: timer_levels/__init__.py ===
+"""Timer & Levels package.
+
+Public API re-exports.
+"""
+
+from .countdown import CountdownTimer
+from .events import EventEmitter
+from .index import TimerManager
+from .levels import LevelManager
+
+__all__ = [
+    "CountdownTimer",
+    "EventEmitter",
+    "TimerManager",
+    "LevelManager",
+]
+=== END FILE ===
+=== FILE: timer_levels/index.py ===
+"""TimerManager: orchestrates countdown and level progression."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Optional
+
+from .countdown import CountdownTimer
+from .events import EventEmitter
+from .levels import LevelManager
+
+# Default duration per level (seconds)
+DEFAULT_LEVEL_DURATION = 60
+
+
+class TimerManager:
+    """High-level timer service that ties countdown and level progression together.
+
+    Emits:
+        - "level_change" (new_level: int) when the level changes.
+        - "timeout" (level: int) when time expires and level advances.
+        - "tick" (remaining: float) on each tick.
+    """
+
+    def __init__(
+        self,
+        level_duration: float = DEFAULT_LEVEL_DURATION,
+        start_level: int = 1,
+        max_level: Optional[int] = None,
+    ) -> None:
+        """Initialize the manager.
+
+        Args:
+            level_duration: Seconds per level.
+            start_level: Initial level (must be positive integer).
+            max_level: Optional upper bound for levels (None = unlimited).
+        """
+        self._events = EventEmitter()
+        self._levels = LevelManager(start_level=start_level, max_level=max_level)
+        self._countdown = CountdownTimer(duration=level_duration)
+        self._countdown.on("timeout", self._handle_timeout)
+
+    # ------------------------------------------------------------------
+    # Event API
+    # ------------------------------------------------------------------
+    def on(self, event: str, callback: Callable[..., Any]) -> None:
+        """Register a listener for an event."""
+        self._events.on(event, callback)
+
+    def off(self, event: str, callback: Callable[..., Any]) -> None:
+        """Remove a listener."""
+        self._events.off(event, callback)
+
+    # ------------------------------------------------------------------
+    # Control methods
+    # ------------------------------------------------------------------
+    def start(self) -> None:
+        """Start the timer (if not already running)."""
+        self._countdown.start()
+
+    def stop(self) -> None:
+        """Stop the timer and reset to the beginning of the current level."""
+        self._countdown.stop()
+        self._countdown.reset()
+
+    def pause(self) -> None:
+        """Pause the timer (no time passes)."""
+        self._countdown.pause()
+
+    def resume(self) -> None:
+        """Resume a paused timer."""
+        self._countdown.resume()
+
+    def reset(self) -> None:
+        """Reset the timer to the start of the current level."""
+        self._countdown.reset()
+
+    def tick(self, delta: float) -> None:
+        """Advance the timer by `delta` seconds.
+
+        Args:
+            delta: Elapsed time in seconds (must be non-negative).
+        """
+        self._countdown.tick(delta)
+        self._events.emit("tick", self._countdown.remaining)
+
+    # ------------------------------------------------------------------
+    # Level management
+    # ------------------------------------------------------------------
+    def set_level(self, level: int) -> None:
+        """Set the current level (validated) and reset the timer."""
+        old_level = self._levels.current_level
+        self._levels.set_level(level)
+        if old_level != self._levels.current_level:
+            self._countdown.reset()
+            self._events.emit("level_change", self._levels.current_level)
+
+    def next_level(self) -> None:
+        """Advance to the next level and reset the timer."""
+        old_level = self._levels.current_level
+        self._levels.next_level()
+        if old_level != self._levels.current_level:
+            self._countdown.reset()
+            self._events.emit("level_change", self._levels.current_level)
+
+    # ------------------------------------------------------------------
+    # Getters
+    # ------------------------------------------------------------------
+    @property
+    def current_level(self) -> int:
+        """Current level number."""
+        return self._levels.current_level
+
+    @property
+    def remaining(self) -> float:
+        """Remaining time in seconds (clamped at 0)."""
+        return self._countdown.remaining
+
+    @property
+    def is_running(self) -> bool:
+        """True if the timer is actively counting down."""
+        return self._countdown.is_running
+
+    @property
+    def is_paused(self) -> bool:
+        """True if the timer is paused."""
+        return self._countdown.is_paused
+
+    def get_difficulty(self) -> Dict[str, Any]:
+        """Return a difficulty descriptor for the current level."""
+        return self._levels.get_difficulty()
+
+    # ------------------------------------------------------------------
+    # Internal
+    # ------------------------------------------------------------------
+    def _handle_timeout(self) -> None:
+        """Called when the countdown reaches zero."""
+        self._events.emit("timeout", self._levels.current_level)
+        self.next_level()
+=== END FILE ===
+=== FILE: timer_levels/levels.py ===
+"""Level management and validation."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+
+class LevelManager:
+    """Tracks the current level and provides difficulty scaling.
+
+    Level numbers are positive integers. Negative or non-integer values are
+    rejected with a ValueError.
+    """
+
+    def __init__(self, start_level: int = 1, max_level: Optional[int] = None) -> None:
+        """Initialize with a starting level.
+
+        Args:
+            start_level: Initial level (must be positive integer).
+            max_level: Optional upper bound (inclusive). None = unlimited.
+
+        Raises:
+            ValueError: If start_level is invalid or max_level < start_level.
+        """
+        self._validate_level(start_level)
+        if max_level is not None:
+            if not isinstance(max_level, int) or max_level < start_level:
+                raise ValueError("max_level must be an integer >= start_level")
+        self._current = start_level
+        self._max = max_level
+
+    @property
+    def current_level(self) -> int:
+        """Current level number."""
+        return self._current
+
+    def set_level(self, level: int) -> None:
+        """Set the current level after validation.
+
+        Args:
+            level: New level (positive integer).
+
+        Raises:
+            ValueError: If level is invalid or exceeds max_level.
+        """
+        self._validate_level(level)
+        if self._max is not None and level > self._max:
+            raise ValueError(f"Level {level} exceeds maximum {self._max}")
+        self._current = level
+
+    def next_level(self) -> None:
+        """Advance to the next level.
+
+        Raises:
+            ValueError: If already at max_level.
+        """
+        if self._max is not None and self._current >= self._max:
+            raise ValueError(f"Already at maximum level {self._max}")
+        self._current += 1
+
+    def reset(self, start_level: int = 1) -> None:
+        """Reset to a starting level (default 1)."""
+        self._validate_level(start_level)
+        if self._max is not None and start_level > self._max:
+            raise ValueError(f"Start level {start_level} exceeds maximum {self._max}")
+        self._current = start_level
+
+    def get_difficulty(self) -> Dict[str, Any]:
+        """Return a difficulty descriptor based on the current level.
+
+        Difficulty scales linearly: speed multiplier = 1 + (level-1) * 0.1.
+        """
+        speed = 1.0 + (self._current - 1) * 0.1
+        return {
+            "level": self._current,
+            "speed_multiplier": speed,
+            "food_spawn_interval": max(0.5, 2.0 - (self._current - 1) * 0.05),
+        }
+
+    @staticmethod
+    def _validate_level(level: int) -> None:
+        """Ensure level is a positive integer."""
+        if not isinstance(level, int) or isinstance(level, bool):
+            raise ValueError("Level must be an integer")
+        if level < 1:
+            raise ValueError("Level must be >= 1")
+=== END FILE ===
+=== FILE: timer_levels/countdown.py ===
+"""Countdown timer with pause/resume and overflow clamping."""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Callable, Dict, Optional
+
+from .events import EventEmitter
+
+
+class CountdownTimer:
+    """A countdown timer that can be started, paused, resumed, and reset.
+
+    Uses `time.monotonic()` for accurate elapsed time. The remaining time is
+    clamped at 0 (never negative). Emits a "timeout" event when it reaches zero.
+    """
+
+    def __init__(self, duration: float) -> None:
+        """Initialize the timer.
+
+        Args:
+            duration: Total countdown duration in seconds (must be > 0).
+
+        Raises:
+            ValueError: If duration is not positive.
+        """
+        if duration <= 0:
+            raise ValueError("duration must be positive")
+        self._duration = float(duration)
+        self._remaining = self._duration
+        self._state = "stopped"  # stopped | running | paused
+        self._last_tick_time: Optional[float] = None
+        self._events = EventEmitter()
+
+    # ------------------------------------------------------------------
+    # Event API
+    # ------------------------------------------------------------------
+    def on(self, event: str, callback: Callable[..., Any]) -> None:
+        """Register a listener."""
+        self._events.on(event, callback)
+
+    def off(self, event: str, callback: Callable[..., Any]) -> None:
+        """Remove a listener."""
+        self._events.off(event, callback)
+
+    # ------------------------------------------------------------------
+    # Control
+    # ------------------------------------------------------------------
+    def start(self) -> None:
+        """Start the timer from its current remaining time."""
+        if self._state == "running":
+            return
+        self._state = "running"
+        self._last_tick_time = time.monotonic()
+
+    def stop(self) -> None:
+        """Stop the timer and reset to full duration."""
+        self._state = "stopped"
+        self._remaining = self._duration
+        self._last_tick_time = None
+
+    def pause(self) -> None:
+        """Pause the timer (no time passes)."""
+        if self._state == "running":
+            self._state = "paused"
+            self._last_tick_time = None
+
+    def resume(self) -> None:
+        """Resume a paused timer."""
+        if self._state == "paused":
+            self._state = "running"
+            self._last_tick_time = time.monotonic()
+
+    def reset(self) -> None:
+        """Reset the timer to full duration without changing state."""
+        self._remaining = self._duration
+        self._last_tick_time = time.monotonic() if self._state == "running" else None
+
+    def tick(self, delta: float) -> None:
+        """Advance the timer by `delta` seconds.
+
+        Args:
+            delta: Elapsed time in seconds (must be non-negative).
+
+        Raises:
+            ValueError: If delta is negative.
+        """
+        if delta < 0:
+            raise ValueError("delta must be non-negative")
+        if self._state != "running":
+            return
+        self._remaining -= delta
+        if self._remaining <= 0:
+            self._remaining = 0.0
+            self._state = "stopped"
+            self._last_tick_time = None
+            self._events.emit("timeout")
+
+    # ------------------------------------------------------------------
+    # Properties
+    # ------------------------------------------------------------------
+    @property
+    def remaining(self) -> float:
+        """Remaining time in seconds (clamped at 0)."""
+        return max(0.0, self._remaining)
+
+    @property
+    def is_running(self) -> bool:
+        """True if the timer is actively counting down."""
+        return self._state == "running"
+
+    @property
+    def is_paused(self) -> bool:
+        """True if the timer is paused."""
+        return self._state == "paused"
+
+    @property
+    def duration(self) -> float:
+        """Total duration of the countdown."""
+        return self._duration
+=== END FILE ===
+=== END OF RESPONSE ===

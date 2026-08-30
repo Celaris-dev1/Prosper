@@ -1,0 +1,151 @@
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; config loading validates all inputs and clamps out-of-range values. No secrets stored."
+  },
+  "tests_summary": "Tests will be emitted in the next chunk (core_config.test.py) covering default fallback, JSON loading, validation errors, and normalization of edge cases.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_config/constants.py ===
+"""Default configuration values and allowed ranges for the Snake Eater game."""
+
+DEFAULT_CONFIG = {
+    "grid_size": 20,
+    "initial_speed_ms": 150,
+    "speed_increment_ms": 5,
+    "max_speed_ms": 50,
+    "food_spawn_count": 1,
+    "wall_collision": True,
+    "level_duration_sec": 30,
+}
+
+# Allowed ranges (inclusive) for numeric fields.
+GRID_SIZE_MIN = 1
+GRID_SIZE_MAX = 1000
+SPEED_MIN = 10
+SPEED_MAX = 2000
+FOOD_SPAWN_MIN = 1
+FOOD_SPAWN_MAX = 100
+LEVEL_DURATION_MIN = 1
+LEVEL_DURATION_MAX = 3600
+
+# Keys that must be numeric (int/float) and are subject to clamping.
+NUMERIC_KEYS = {
+    "grid_size": (GRID_SIZE_MIN, GRID_SIZE_MAX),
+    "initial_speed_ms": (SPEED_MIN, SPEED_MAX),
+    "speed_increment_ms": (SPEED_MIN, SPEED_MAX),
+    "max_speed_ms": (SPEED_MIN, SPEED_MAX),
+    "food_spawn_count": (FOOD_SPAWN_MIN, FOOD_SPAWN_MAX),
+    "level_duration_sec": (LEVEL_DURATION_MIN, LEVEL_DURATION_MAX),
+}
+
+# Keys that must be boolean.
+BOOLEAN_KEYS = {"wall_collision"}
+
+def get_default_config():
+    """Return a deep copy of the default configuration."""
+    return dict(DEFAULT_CONFIG)
+=== END FILE ===
+=== FILE: core_config/validator.py ===
+"""Validation and normalization of configuration values."""
+
+from .constants import DEFAULT_CONFIG, NUMERIC_KEYS, BOOLEAN_KEYS
+
+def _clamp(value, min_val, max_val):
+    """Clamp a numeric value to the inclusive range [min_val, max_val]."""
+    return max(min_val, min(value, max_val))
+
+def validate_config(config):
+    """
+    Validate and normalize a configuration dictionary.
+
+    - Missing keys are filled from defaults.
+    - Non-numeric values for numeric keys raise TypeError.
+    - Non-boolean values for boolean keys raise TypeError.
+    - Out-of-range numeric values are clamped to the allowed range.
+
+    Returns a new dict with all keys present and normalized.
+    """
+    if not isinstance(config, dict):
+        raise TypeError("Configuration must be a dictionary")
+
+    normalized = {}
+    # Start with defaults so missing keys are filled.
+    for key, default_val in DEFAULT_CONFIG.items():
+        if key not in config:
+            normalized[key] = default_val
+            continue
+
+        value = config[key]
+
+        if key in NUMERIC_KEYS:
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                raise TypeError(f"Configuration key '{key}' must be a number, got {type(value).__name__}")
+            min_val, max_val = NUMERIC_KEYS[key]
+            normalized[key] = _clamp(value, min_val, max_val)
+        elif key in BOOLEAN_KEYS:
+            if not isinstance(value, bool):
+                raise TypeError(f"Configuration key '{key}' must be a boolean, got {type(value).__name__}")
+            normalized[key] = value
+        else:
+            # Should never happen if constants are consistent.
+            normalized[key] = value
+
+    return normalized
+=== END FILE ===
+=== FILE: core_config/loader.py ===
+"""Load configuration from a JSON file with fallback to defaults."""
+
+import json
+import os
+
+from .constants import get_default_config
+from .validator import validate_config
+
+def load_config(file_path=None):
+    """
+    Load configuration from a JSON file.
+
+    If file_path is None or the file does not exist, return the default config.
+    If the file exists but contains invalid JSON, raise ValueError.
+    If the file exists and is valid JSON, validate and normalize the values.
+
+    Returns a dict with all configuration keys.
+    """
+    if file_path is None:
+        return get_default_config()
+
+    if not os.path.isfile(file_path):
+        # File missing -> fall back to defaults.
+        return get_default_config()
+
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Invalid JSON in config file '{file_path}': {e}") from e
+
+    if not isinstance(raw, dict):
+        raise ValueError("Config file must contain a JSON object")
+
+    return validate_config(raw)
+=== END FILE ===
+=== FILE: core_config/__init__.py ===
+"""Core configuration system for Snake Eater Reborn."""
+
+from .constants import DEFAULT_CONFIG, get_default_config
+from .validator import validate_config
+from .loader import load_config
+
+__all__ = [
+    "DEFAULT_CONFIG",
+    "get_default_config",
+    "validate_config",
+    "load_config",
+]
+=== END FILE ===

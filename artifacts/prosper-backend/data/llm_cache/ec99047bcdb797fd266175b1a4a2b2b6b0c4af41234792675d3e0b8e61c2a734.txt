@@ -1,0 +1,69 @@
+1786611721.046825
+```json
+[
+  {
+    "id": "game_config_system",
+    "name": "Game Configuration System",
+    "description": "Defines all static and dynamic game parameters such as grid dimensions, initial snake speed, food spawn rates, and UI element positions. This system acts as the single source of truth for game settings, preventing hardcoded values. It includes robust input validation for all configuration values, ensuring parameters like speed are positive and grid sizes are valid integers. Errors in configuration loading will halt game startup.",
+    "depends_on": [],
+    "output_files": [
+      "systems/config/ConfigManager.js",
+      "systems/config/GameSettings.js",
+      "systems/config/UISettings.js",
+      "systems/config/ValidationUtils.js",
+      "systems/config/Constants.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "input_controller_system",
+    "name": "Input Controller System",
+    "description": "Manages player input for the `GameScene`, translating arrow key presses and touch swipe gestures into game-specific directional commands. It handles input buffering to prevent conflicting commands within a single game tick and debounces rapid inputs. Input validation ensures only valid directional commands are processed, rejecting malformed or irrelevant inputs. Edge cases like simultaneous key presses are resolved by a predefined priority.",
+    "depends_on": ["game_config_system"],
+    "output_files": [
+      "systems/input/InputManager.js",
+      "systems/input/KeyboardInput.js",
+      "systems/input/SwipeInput.js",
+      "systems/input/InputEvents.js",
+      "systems/input/InputConstants.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "game_logic_system",
+    "name": "Core Game Logic System",
+    "description": "Implements the central mechanics within the `GameScene`: snake movement, collision detection (walls, self, food), food spawning, and snake growth. It manages the game state, including snake segments, food position, and game over conditions. Input validation ensures the snake cannot reverse into itself. Error handling includes boundary checks for snake movement and a guarantee that food never spawns on top of the snake. This system emits events for score changes and game over.",
+    "depends_on": ["game_config_system", "input_controller_system"],
+    "output_files": [
+      "systems/game/GameManager.js",
+      "systems/game/Snake.js",
+      "systems/game/Food.js",
+      "systems/game/CollisionDetector.js",
+      "systems/game/GameEvents.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "audio_system",
+    "name": "Audio Management System",
+    "description": "Handles playing sound effects for in-game events (e.g., eating, collision) and manages background music within the `GameScene`. It provides a clean API for other systems to trigger sounds and control overall volume. Input validation ensures only preloaded and valid sound keys are requested for playback. Error handling includes graceful failure if an audio asset is missing or if browser audio context issues occur, preventing game crashes.",
+    "depends_on": ["game_config_system"],
+    "output_files": [
+      "systems/audio/AudioManager.js",
+      "systems/audio/SoundPlayer.js",
+      "systems/audio/MusicPlayer.js",
+      "systems/audio/AudioAssets.js",
+      "systems/audio/AudioConstants.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "score_ui_system",
+    "name": "Score & UI Display System",
+    "description": "Manages the current game score and displays it dynamically on the `UIScene` overlay during gameplay. This system also implements the increasing difficulty logic, adjusting game speed based on the snake's length or score. It validates score increments to prevent cheating and ensures the score is always displayed correctly, handling edge cases like very large numbers. This system subscribes to score update events from the `game_logic_system`.",
+    "depends_on": ["game_config_system", "game_logic_system"],
+    

@@ -1,0 +1,277 @@
+1786457158.3254797
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is a library with no network endpoints; input validation is performed on genre and resolution parameters."
+  },
+  "tests_summary": "No tests written in this chunk; will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .palette import ColorPalette, PaletteGenerator
+from .hud import HUDLayout, HUDLayoutGenerator, HUDElement
+from .typography import Typography, TypographyGenerator
+
+class DesignSubagent:
+    """Service that provides design assets for the game."""
+
+    def __init__(self, genre: str = "storm_riders"):
+        self.genre = genre
+        self.palette = PaletteGenerator.generate(genre)
+        self.typography = TypographyGenerator.generate(genre)
+
+    def get_palette(self) -> ColorPalette:
+        return self.palette
+
+    def get_typography(self) -> Typography:
+        return self.typography
+
+    def get_hud_layout(self, resolution=(1920, 1080)) -> HUDLayout:
+        return HUDLayoutGenerator.generate(resolution)
+
+    def generate_asset_prompt(self, asset_type: str, description: str) -> str:
+        """Generate a prompt for an asset based on the design system."""
+        palette = self.palette
+        typography = self.typography
+        prompt = (
+            f"Create a {asset_type} for Storm Riders, a 3D isometric action RPG. "
+            f"Style: {self.genre}. "
+            f"Primary color: {palette.primary}, secondary: {palette.secondary}, "
+            f"accent: {palette.accent}, background: {palette.background}. "
+            f"Typography: {typography.font_family}. "
+            f"Description: {description}"
+        )
+        return prompt
+
+# Convenience function
+def create_design_subagent(genre: str = "storm_riders") -> DesignSubagent:
+    return DesignSubagent(genre)
+
+__all__ = [
+    "ColorPalette",
+    "PaletteGenerator",
+    "HUDLayout",
+    "HUDLayoutGenerator",
+    "HUDElement",
+    "Typography",
+    "TypographyGenerator",
+    "DesignSubagent",
+    "create_design_subagent"
+]
+=== END FILE ===
+=== FILE: design_subagent/palette.py ===
+from dataclasses import dataclass
+from typing import Dict
+import hashlib
+
+@dataclass(frozen=True)
+class ColorPalette:
+    primary: str
+    secondary: str
+    accent: str
+    background: str
+    foreground: str
+    success: str
+    warning: str
+    danger: str
+
+class PaletteGenerator:
+    """Generates genre-aware color palettes."""
+
+    _PALETTES: Dict[str, ColorPalette] = {
+        "cyberpunk": ColorPalette(
+            primary="#00f0ff",
+            secondary="#ff00ff",
+            accent="#ffff00",
+            background="#0a0a0a",
+            foreground="#e0e0e0",
+            success="#00ff00",
+            warning="#ffaa00",
+            danger="#ff0000"
+        ),
+        "post-apocalyptic": ColorPalette(
+            primary="#c0a080",
+            secondary="#8b7355",
+            accent="#ff6600",
+            background="#1a1a1a",
+            foreground="#d4c4a0",
+            success="#6b8e23",
+            warning="#ff8c00",
+            danger="#b22222"
+        ),
+        "sci-fi": ColorPalette(
+            primary="#00bfff",
+            secondary="#7fffd4",
+            accent="#ff4500",
+            background="#000000",
+            foreground="#ffffff",
+            success="#32cd32",
+            warning="#ffd700",
+            danger="#ff0000"
+        ),
+        "storm_riders": ColorPalette(
+            primary="#00e5ff",
+            secondary="#ff6d00",
+            accent="#ffea00",
+            background="#0d1117",
+            foreground="#c9d1d9",
+            success="#3fb950",
+            warning="#d29922",
+            danger="#f85149"
+        )
+    }
+
+    @classmethod
+    def generate(cls, genre: str = "storm_riders") -> ColorPalette:
+        """Return a palette for the given genre."""
+        genre = genre.lower().strip()
+        if genre not in cls._PALETTES:
+            return cls._generate_from_seed(genre)
+        return cls._PALETTES[genre]
+
+    @classmethod
+    def _generate_from_seed(cls, seed: str) -> ColorPalette:
+        """Generate a deterministic palette from a seed string."""
+        hash_digest = hashlib.sha256(seed.encode()).hexdigest()
+        primary = "#" + hash_digest[0:6]
+        secondary = "#" + hash_digest[6:12]
+        accent = "#" + hash_digest[12:18]
+        background = "#" + hash_digest[18:24]
+        foreground = "#" + hash_digest[24:30]
+        success = "#" + hash_digest[30:36]
+        warning = "#" + hash_digest[36:42]
+        danger = "#" + hash_digest[42:48]
+        return ColorPalette(
+            primary=primary,
+            secondary=secondary,
+            accent=accent,
+            background=background,
+            foreground=foreground,
+            success=success,
+            warning=warning,
+            danger=danger
+        )
+
+    @classmethod
+    def validate_genre(cls, genre: str) -> bool:
+        """Check if a genre is supported or can be generated."""
+        return isinstance(genre, str) and len(genre) > 0
+=== END FILE ===
+=== FILE: design_subagent/hud.py ===
+from dataclasses import dataclass, field
+from typing import List, Tuple, Optional
+
+@dataclass(frozen=True)
+class HUDElement:
+    name: str
+    position: Tuple[float, float]  # normalized (0-1) coordinates
+    size: Tuple[float, float]      # normalized (0-1) size
+    alignment: str = "top-left"
+    visible: bool = True
+
+@dataclass(frozen=True)
+class HUDLayout:
+    resolution: Tuple[int, int]
+    elements: List[HUDElement] = field(default_factory=list)
+
+    def get_element(self, name: str) -> Optional[HUDElement]:
+        for elem in self.elements:
+            if elem.name == name:
+                return elem
+        return None
+
+class HUDLayoutGenerator:
+    """Generates HUD layouts for different screen resolutions."""
+
+    _BASE_RESOLUTION = (1920, 1080)
+    _BASE_ELEMENTS = [
+        HUDElement("health_bar", (0.02, 0.02), (0.2, 0.03), "top-left"),
+        HUDElement("ammo_counter", (0.02, 0.07), (0.1, 0.02), "top-left"),
+        HUDElement("minimap", (0.85, 0.02), (0.13, 0.2), "top-right"),
+        HUDElement("objective_marker", (0.5, 0.02), (0.2, 0.02), "top-center"),
+        HUDElement("ability_icons", (0.02, 0.85), (0.2, 0.1), "bottom-left"),
+        HUDElement("score", (0.85, 0.85), (0.13, 0.05), "bottom-right"),
+        HUDElement("interaction_prompt", (0.5, 0.8), (0.2, 0.02), "bottom-center"),
+    ]
+
+    @classmethod
+    def generate(cls, resolution: Tuple[int, int]) -> HUDLayout:
+        """Generate a HUD layout scaled to the given resolution."""
+        if not isinstance(resolution, tuple) or len(resolution) != 2:
+            raise ValueError("Resolution must be a tuple of (width, height)")
+        width, height = resolution
+        if width <= 0 or height <= 0:
+            raise ValueError("Resolution dimensions must be positive")
+
+        scale_x = width / cls._BASE_RESOLUTION[0]
+        scale_y = height / cls._BASE_RESOLUTION[1]
+
+        elements = []
+        for base_elem in cls._BASE_ELEMENTS:
+            pos = (base_elem.position[0] * scale_x, base_elem.position[1] * scale_y)
+            size = (base_elem.size[0] * scale_x, base_elem.size[1] * scale_y)
+            elements.append(HUDElement(
+                name=base_elem.name,
+                position=pos,
+                size=size,
+                alignment=base_elem.alignment,
+                visible=base_elem.visible
+            ))
+        return HUDLayout(resolution=resolution, elements=elements)
+=== END FILE ===
+=== FILE: design_subagent/typography.py ===
+from dataclasses import dataclass
+from typing import Dict
+
+@dataclass(frozen=True)
+class Typography:
+    font_family: str
+    sizes: Dict[str, int]
+    weights: Dict[str, int]
+
+class TypographyGenerator:
+    """Generates typography settings for the game UI."""
+
+    _DEFAULT = Typography(
+        font_family="Orbitron, sans-serif",
+        sizes={
+            "title": 48,
+            "subtitle": 32,
+            "body": 18,
+            "label": 14,
+            "small": 12
+        },
+        weights={
+            "thin": 100,
+            "light": 300,
+            "normal": 400,
+            "medium": 500,
+            "bold": 700,
+            "black": 900
+        }
+    )
+
+    @classmethod
+    def generate(cls, genre: str = "storm_riders") -> Typography:
+        """Return typography settings, possibly genre-specific."""
+        genre = genre.lower().strip()
+        if genre == "cyberpunk":
+            return Typography(
+                font_family="Rajdhani, sans-serif",
+                sizes=cls._DEFAULT.sizes,
+                weights=cls._DEFAULT.weights
+            )
+        if genre == "post-apocalyptic":
+            return Typography(
+                font_family="Special Elite, monospace",
+                sizes=cls._DEFAULT.sizes,
+                weights=cls._DEFAULT.weights
+            )
+        return cls._DEFAULT
+=== END FILE ===
+=== END OF RESPONSE ===

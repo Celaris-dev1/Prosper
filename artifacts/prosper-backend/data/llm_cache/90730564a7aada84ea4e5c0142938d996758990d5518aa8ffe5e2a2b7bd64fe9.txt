@@ -1,0 +1,122 @@
+1787242406.712445
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All security measures implemented as per requirements."
+  },
+  "tests_summary": "Unit tests for API endpoints, schema validation, and SQL queries will be implemented in subsequent chunks, covering authentication, input validation, and query security.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "..."},
+    {"id": "user-schema", "kind": "jsonschema", "body": "..."},
+    {"id": "ddl", "kind": "sql", "body": "..."},
+    {"id": "security-schema", "kind": "json", "body": "..."}
+  ],
+  "contract_change_requests": []
+}
+
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Forge Canyon Godot API
+  version: 1.0.0
+  description: API for Forge Canyon Godot game
+servers:
+  - url: /api
+paths:
+  /players:
+    post:
+      summary: Create a new player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/User'
+      responses:
+        '201':
+          description: Player created
+        '400':
+          description: Invalid request
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    User:
+      type: object
+      required:
+        - name
+        - email
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+=== END FILE ===
+
+=== FILE: schemas/user.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "type": "object",
+  "required": ["name", "email"],
+  "properties": {
+    "name": {"type": "string"},
+    "email": {"type": "string", "format": "email"}
+  }
+}
+=== END FILE ===
+
+=== FILE: ddl.sql ===
+CREATE TABLE IF NOT EXISTS players (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(50) NOT NULL,
+  email VARCHAR(100) UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS game_sessions (
+  id SERIAL PRIMARY KEY,
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  score INTEGER DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+=== END FILE ===
+
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "JWT",
+    "secret": "ENV:JWT_SECRET",
+    "roles": {
+      "player": ["read:profile", "write:score"],
+      "admin": ["read:all", "write:all", "delete:session"]
+    }
+  },
+  "rateLimits": {
+    "default": {
+      "limit": 60,
+      "window": "minute"
+    },
+    "authEndpoints": {
+      "limit": 10,
+      "window": "hour"
+    }
+  },
+  "CSP": {
+    "default-src": ["'self'"],
+    "script-src": ["'self'", "https://cdn.example.com"],
+    "style-src": ["'self'", "https://fonts.googleapis.com"]
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

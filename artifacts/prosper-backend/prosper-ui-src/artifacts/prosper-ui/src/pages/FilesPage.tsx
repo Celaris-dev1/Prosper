@@ -4,13 +4,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
-import { FolderOpen, Upload, Trash2, RefreshCw, File } from "lucide-react";
+import { FolderOpen, Upload, Trash2, RefreshCw, File, Gamepad2, ExternalLink, Play } from "lucide-react";
 import { toast } from "sonner";
 
 interface UploadedFile { filename: string; size: number; type: string; uploaded_at?: string; path?: string; }
+interface GameBuild { game_id: string; title: string; platform: string; play_url: string; embed_url: string; }
 
 export function FilesPage() {
   const [files, setFiles] = useState<UploadedFile[]>([]);
+  const [games, setGames] = useState<GameBuild[]>([]);
   const [uploading, setUploading] = useState(false);
   const singleRef = useRef<HTMLInputElement>(null);
   const multiRef = useRef<HTMLInputElement>(null);
@@ -19,7 +21,15 @@ export function FilesPage() {
   const loadFiles = async () => {
     try { const d = await prosperFetch("/files/uploads", { method: "GET" }); setFiles(Array.isArray(d) ? d : (d?.files || [])); } catch {}
   };
-  useEffect(() => { loadFiles(); }, []);
+
+  const loadGames = async () => {
+    try { const d = await prosperFetch("/files/games", { method: "GET" }); setGames(d?.games || []); } catch {}
+  };
+
+  useEffect(() => {
+    loadFiles();
+    loadGames();
+  }, []);
 
   const upload = async (fd: FormData, endpoint: string) => {
     setUploading(true);
@@ -92,13 +102,41 @@ export function FilesPage() {
         ))}
       </div>
 
+      {/* Playable Game Builds */}
+      {games.length > 0 && (
+        <div className="border rounded-xl bg-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Gamepad2 className="h-5 w-5 text-primary" />
+            <h3 className="font-semibold">Playable Game Builds ({games.length})</h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {games.map((game) => (
+              <div key={game.game_id} className="border rounded-lg p-3 bg-background">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="font-medium text-sm truncate flex-1">{game.title}</span>
+                  <Badge variant="outline" className="text-[9px] shrink-0">{game.platform}</Badge>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="default" onClick={() => window.open(game.play_url, "_blank")} className="gap-1 flex-1">
+                    <Play className="w-3 h-3" /> Play
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => window.open(game.embed_url, "_blank")} className="gap-1 shrink-0">
+                    <ExternalLink className="w-3 h-3" /> Embed
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex-1 min-w-0 border rounded-xl overflow-hidden flex flex-col bg-card min-w-0">
         <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/50">
           <span className="font-medium text-sm">{files.length} file{files.length !== 1 ? "s" : ""}</span>
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={loadFiles} disabled={uploading}><RefreshCw className={`h-3.5 w-3.5 ${uploading ? "animate-spin" : ""}`} /></Button>
         </div>
         <ScrollArea className="flex-1 p-4">
-          {files.length === 0 && <div className="text-center text-muted-foreground py-16 text-sm">No files uploaded yet</div>}
+          {files.length === 0 && games.length === 0 && <div className="text-center text-muted-foreground py-16 text-sm">No files uploaded yet</div>}
           <div className="grid grid-cols-2 gap-3">
             {files.map(f => (
               <div key={f.filename} className="flex items-center gap-3 border border-border rounded-lg p-3 bg-background group">

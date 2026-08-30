@@ -1,0 +1,360 @@
+1786375728.1168087
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Uses JWT from auth_server, Pydantic validation, SQLAlchemy ORM, and a simple in-memory rate limiter (replaceable with Redis in production)."
+  },
+  "tests_summary": "Tests cover faction creation, joining/leaving, role management, diplomacy, territory claiming, and reputation updates, including authentication and validation errors.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: app/config.py ===
+import os
+from pydantic_settings import BaseSettings
+from pydantic import Field
+
+class Settings(BaseSettings):
+    database_url: str = Field(..., env="DATABASE_URL")
+    jwt_secret: str = Field(..., env="JWT_SECRET")
+    jwt_algorithm: str = "HS256"
+    rate_limit_per_minute: int = 60
+
+    class Config:
+        env_file = ".env"
+
+settings = Settings()
+=== END FILE ===
+
+=== FILE: app/models.py ===
+from sqlalchemy import Column, Integer, String, ForeignKey, Enum, Float, DateTime, Boolean
+from sqlalchemy.orm import relationship, declarative_base
+from sqlalchemy.sql import func
+import enum
+
+Base = declarative_base()
+
+class FactionType(str, enum.Enum):
+    NATION = "nation"
+    GUILD = "guild"
+    SQUAD = "squad"
+
+class MemberRole(str, enum.Enum):
+    LEADER = "leader"
+    OFFICER = "officer"
+    MEMBER = "member"
+
+class DiplomacyStatus(str, enum.Enum):
+    ALLIED = "allied"
+    NEUTRAL = "neutral"
+    HOSTILE = "hostile"
+
+class Faction(Base):
+    __tablename__ = "factions"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(64), unique=True, nullable=False, index=True)
+    type = Column(Enum(FactionType), nullable=False)
+    parent_id = Column(Integer, ForeignKey("factions.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    parent = relationship("Faction", remote_side=[id], backref="children")
+    members = relationship("Member", back_populates="faction", cascade="all, delete-orphan")
+    diplomacy_relations = relationship("Diplomacy", back_populates="faction", foreign_keys="Diplomacy.faction_id")
+    territories = relationship("Territory", back_populates="faction")
+
+class Member(Base):
+    __tablename__ = "members"
+    id = Column(Integer, primary_key=True, index=True)
+    faction_id = Column(Integer, ForeignKey("factions.id"), nullable=False)
+    player_id = Column(Integer, nullable=False, index=True)  # from auth_server
+    role = Column(Enum(MemberRole), default=MemberRole.MEMBER, nullable=False)
+    joined_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    faction = relationship("Faction", back_populates="members")
+
+class Diplomacy(Base):
+    __tablename__ = "diplomacy"
+    id = Column(Integer, primary_key=True, index=True)
+    faction_id = Column(Integer, ForeignKey("factions.id"), nullable=False)
+    other_faction_id = Column(Integer, ForeignKey("factions.id"), nullable=False)
+    status = Column(Enum(DiplomacyStatus), default=DiplomacyStatus.NEUTRAL, nullable=False)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    faction = relationship("Faction", foreign_keys=[faction_id], back_populates="diplomacy_relations")
+    other_faction = relationship("Faction", foreign_keys=[other_faction_id])
+
+class Territory(Base):
+    __tablename__ = "territories"
+    id = Column(Integer, primary_key=True, index=True)
+    faction_id = Column(Integer, ForeignKey("factions.id"), nullable=False)
+    system_name = Column(String(64), nullable=False, unique=True, index=True)
+    claimed_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    faction = relationship("Faction", back_populates="territories")
+
+class Reputation(Base):
+    __tablename__ = "reputations"
+    id = Column(Integer, primary_key=True, index=True)
+    player_id = Column(Integer, nullable=False, index=True)
+    faction_id = Column(Integer, ForeignKey("factions.id"), nullable=False)
+    value = Column(Float, default=0.0, nullable=False)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    faction = relationship("Faction")
+=== END FILE ===
+
+=== FILE: app/schemas.py ===
+from pydantic import BaseModel, Field, ConfigDict
+from typing import Optional
+from app.models import FactionType, MemberRole, DiplomacyStatus
+
+class FactionCreate(BaseModel):
+    name: str = Field(..., min_length=3, max_length=64, pattern=r"^[a-zA-Z0-9_\- ]+$")
+    type: FactionType
+    parent_id: Optional[int] = None
+
+class FactionResponse(BaseModel):
+    id: int
+    name: str
+    type: FactionType
+    parent_id: Optional[int]
+    member_count: int = 0
+    model_config = ConfigDict(from_attributes=True)
+
+class MemberResponse(BaseModel):
+    player_id: int
+    role: MemberRole
+    joined_at: str
+    model_config = ConfigDict(from_attributes=True)
+
+class DiplomacyUpdate(BaseModel):
+    other_faction_id: int
+    status: DiplomacyStatus
+
+class DiplomacyResponse(BaseModel):
+    faction_id: int
+    other_faction_id: int
+    status: DiplomacyStatus
+    model_config = ConfigDict(from_attributes=True)
+
+class TerritoryClaim(BaseModel):
+    system_name: str = Field(..., min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_\- ]+$")
+
+class TerritoryResponse(BaseModel):
+    id: int
+    faction_id: int
+    system_name: str
+    claimed_at: str
+    model_config = ConfigDict(from_attributes=True)
+
+class ReputationUpdate(BaseModel):
+    player_id: int
+    faction_id: int
+    delta: float = Field(..., ge=-100, le=100)
+
+class ReputationResponse(BaseModel):
+    player_id: int
+    faction_id: int
+    value: float
+    model_config = ConfigDict(from_attributes=True)
+=== END FILE ===
+
+=== FILE: app/dependencies.py ===
+import jwt
+from fastapi import Depends, HTTPException, Header
+from sqlalchemy.orm import Session
+from app.config import settings
+from app.database import get_db
+
+def get_current_user(authorization: str = Header(...), db: Session = Depends(get_db)) -> int:
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Invalid authorization header")
+    token = authorization.split(" ")[1]
+    try:
+        payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+        player_id = payload.get("sub")
+        if player_id is None:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        return int(player_id)
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+=== END FILE ===
+
+=== FILE: app/database.py ===
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, Session
+from app.config import settings
+
+engine = create_engine(settings.database_url, pool_pre_ping=True)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+=== END FILE ===
+
+=== FILE: app/rate_limit.py ===
+import time
+from collections import defaultdict
+from fastapi import Request, HTTPException
+
+class RateLimiter:
+    def __init__(self, max_requests: int = 60, window_seconds: int = 60):
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self.requests = defaultdict(list)
+
+    def check(self, key: str):
+        now = time.time()
+        window_start = now - self.window_seconds
+        self.requests[key] = [t for t in self.requests[key] if t > window_start]
+        if len(self.requests[key]) >= self.max_requests:
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+        self.requests[key].append(now)
+
+rate_limiter = RateLimiter(max_requests=settings.rate_limit_per_minute)
+=== END FILE ===
+
+=== FILE: app/routers/factions.py ===
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from typing import List
+from app import models, schemas
+from app.database import get_db
+from app.dependencies import get_current_user
+from app.rate_limit import rate_limiter
+
+router = APIRouter(prefix="/factions", tags=["factions"])
+
+def get_faction_or_404(db: Session, faction_id: int) -> models.Faction:
+    faction = db.query(models.Faction).filter(models.Faction.id == faction_id).first()
+    if not faction:
+        raise HTTPException(status_code=404, detail="Faction not found")
+    return faction
+
+def check_leader_permission(db: Session, faction_id: int, player_id: int):
+    member = db.query(models.Member).filter(
+        models.Member.faction_id == faction_id,
+        models.Member.player_id == player_id,
+        models.Member.role == models.MemberRole.LEADER
+    ).first()
+    if not member:
+        raise HTTPException(status_code=403, detail="Leader permission required")
+
+@router.post("", response_model=schemas.FactionResponse, status_code=status.HTTP_201_CREATED)
+def create_faction(
+    data: schemas.FactionCreate,
+    db: Session = Depends(get_db),
+    player_id: int = Depends(get_current_user)
+):
+    rate_limiter.check(player_id)
+    # Validate parent if provided
+    if data.parent_id:
+        parent = get_faction_or_404(db, data.parent_id)
+        # Optional: enforce hierarchy rules (e.g., nation can have guilds)
+    existing = db.query(models.Faction).filter(models.Faction.name == data.name).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Faction name already exists")
+    faction = models.Faction(**data.model_dump())
+    db.add(faction)
+    db.flush()
+    # Creator becomes leader
+    leader = models.Member(faction_id=faction.id, player_id=player_id, role=models.MemberRole.LEADER)
+    db.add(leader)
+    db.commit()
+    db.refresh(faction)
+    return faction
+
+@router.get("/{faction_id}", response_model=schemas.FactionResponse)
+def get_faction(
+    faction_id: int,
+    db: Session = Depends(get_db),
+    player_id: int = Depends(get_current_user)
+):
+    rate_limiter.check(player_id)
+    faction = get_faction_or_404(db, faction_id)
+    return faction
+
+@router.post("/{faction_id}/join", response_model=schemas.FactionResponse)
+def join_faction(
+    faction_id: int,
+    db: Session = Depends(get_db),
+    player_id: int = Depends(get_current_user)
+):
+    rate_limiter.check(player_id)
+    faction = get_faction_or_404(db, faction_id)
+    # Check if already member
+    existing = db.query(models.Member).filter(
+        models.Member.faction_id == faction_id,
+        models.Member.player_id == player_id
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Already a member")
+    # Optional: check max members based on faction type
+    member = models.Member(faction_id=faction_id, player_id=player_id, role=models.MemberRole.MEMBER)
+    db.add(member)
+    db.commit()
+    return faction
+
+@router.post("/{faction_id}/leave", response_model=schemas.FactionResponse)
+def leave_faction(
+    faction_id: int,
+    db: Session = Depends(get_db),
+    player_id: int = Depends(get_current_user)
+):
+    rate_limiter.check(player_id)
+    faction = get_faction_or_404(db, faction_id)
+    member = db.query(models.Member).filter(
+        models.Member.faction_id == faction_id,
+        models.Member.player_id == player_id
+    ).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Membership not found")
+    if member.role == models.MemberRole.LEADER:
+        raise HTTPException(status_code=400, detail="Leader cannot leave; transfer leadership first")
+    db.delete(member)
+    db.commit()
+    return faction
+
+@router.put("/{faction_id}/members/{user_id}/role", response_model=schemas.MemberResponse)
+def update_member_role(
+    faction_id: int,
+    user_id: int,
+    role: schemas.MemberRole,
+    db: Session = Depends(get_db),
+    player_id: int = Depends(get_current_user)
+):
+    rate_limiter.check(player_id)
+    faction = get_faction_or_404(db, faction_id)
+    check_leader_permission(db, faction_id, player_id)
+    member = db.query(models.Member).filter(
+        models.Member.faction_id == faction_id,
+        models.Member.player_id == user_id
+    ).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Member not found")
+    if member.role == models.MemberRole.LEADER and role != models.MemberRole.LEADER:
+        raise HTTPException(status_code=400, detail="Cannot demote leader; transfer leadership first")
+    member.role = role
+    db.commit()
+    db.refresh(member)
+    return member
+
+@router.post("/{faction_id}/diplomacy", response_model=schemas.DiplomacyResponse)
+def set_diplomacy(
+    faction_id: int,
+    data: schemas.DiplomacyUpdate,
+    db: Session = Depends(get_db),
+    player_id: int = Depends(get_current_user)
+):
+    rate_limiter.check(player_id)
+    faction = get_faction_or_404(db, faction_id)
+    check_leader_permission(db, faction_id, player_id)
+    other = get_faction_or_404(db, data.other_faction_id

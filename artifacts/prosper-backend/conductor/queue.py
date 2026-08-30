@@ -42,6 +42,13 @@ UNIT_TIMEOUT_S = float(os.getenv("PROSPER_UNIT_TIMEOUT_S", "900"))
 # build. Cap retries per unit to avoid infinite loop on a persistent outage.
 RETRY_TRANSIENT_CAP = int(os.getenv("PROSPER_UNIT_RETRY_CAP", "3"))
 
+# Always-regen policy: a dead-stub gameplay scene (no input/movement/update) is
+# regenerated automatically — never parked for human review. Distinct, higher cap
+# than transient retries so a genuinely hard scene gets multiple full regen
+# rounds while a one-off provider blip still stops early. PROSPER_DEAD_STUB_REGEN_CAP
+# (default 4) bounds regen to avoid an infinite loop on an unscopable stub.
+DEAD_STUB_REGEN_CAP = int(os.getenv("PROSPER_DEAD_STUB_REGEN_CAP", "4"))
+
 
 @dataclass
 class BuildQueue:
@@ -226,16 +233,25 @@ class BuildQueue:
             return False
         if result.state == UnitState.FAILED:
             if self._is_transient_failure(result):
+                # Distinguish a regeneration (always-regen policy: dead-stub OR
+                # empty-build, higher dedicated cap) from a one-off transient
+                # provider blip (BUG-019).
+                _regen_markers = ("regen_dead_stub", "regen_empty_build", "regen_fabricated_backend")
+                _notes_low = (result.notes or "").lower()
+                _is_dead_stub = any(m in _notes_low for m in _regen_markers)
+                _cap = DEAD_STUB_REGEN_CAP if _is_dead_stub else RETRY_TRANSIENT_CAP
+                _label = "regen dead-stub" if _is_dead_stub else "transient fail"
+                _budget = f"{_cap} regen rounds" if _is_dead_stub else f"{_cap} retries"
                 attempts = self._retries.get(result.unit_id, 0) + 1
-                if attempts <= RETRY_TRANSIENT_CAP:
+                if attempts <= _cap:
                     self._retries[result.unit_id] = attempts
                     # Re-arm the unit for a fresh build attempt.
                     self.store.set_unit_state(
                         self.plan.spec.id, result.unit_id, UnitState.PENDING
                     )
                     print(
-                        f"[conductor] transient fail on {result.unit_id}, "
-                        f"retry {attempts}/{RETRY_TRANSIENT_CAP} (BUG-019)"
+                        f"[conductor] {_label} on {result.unit_id}, "
+                        f"retry {attempts}/{_budget}" + ("" if _is_dead_stub else " (BUG-019)")
                     )
                     # Backoff before re-attempting so a provider outage (Fireworks
                     # blip / Gemini 429 / Groq 413) can heal instead of being
@@ -266,8 +282,8 @@ class BuildQueue:
                             pass
                     return True
                 print(
-                    f"[conductor] transient fail on {result.unit_id} exhausted "
-                    f"{RETRY_TRANSIENT_CAP} retries — halting"
+                    f"[conductor] {_label} on {result.unit_id} exhausted "
+                    f"{_budget} — halting"
                 )
                 return False
             print(
@@ -293,6 +309,11 @@ class BuildQueue:
             "no providers", "all providers", "0 file blocks", "zero complete files",
             "end of response", "non-json", "non-compliant", "file blocks",
             "format non", "no files",
+            # Dead-stub / empty-build / fabricated-backend regeneration: a gameplay
+            # scene with no input/movement/update(), a client unit that emitted no
+            # code, or a spec/asset unit that wrote stray backend .py — all are
+            # regenerated, never parked (always-regen policy).
+            "regen_dead_stub", "regen_empty_build", "regen_fabricated_backend",
         )
         return any(m in low for m in markers)
 
@@ -390,16 +411,68 @@ class BuildQueue:
                         for f in (getattr(result, "files_changed", None) or [])]
             produced_s = " ".join(str(p) for p in produced).lower()
             has_backend_surface = bool(re.search(r"\.(py|sql)$", produced_s))
-            if not has_backend_surface:
+
+            # ── Declared-role discriminator (fabricated-backend containment) ──
+            # A unit whose DECLARED contract is spec/asset/docs (deliverables and
+            # output_files are .json/.md/.yaml/.png — no code) is NOT a backend.
+            # If the LLM nevertheless wrote stray .py/.sql, that is fabrication,
+            # not a server surface — the backend-scoped security checks
+            # (auth_on_all_endpoints, rate_limiting_applied, no_raw_sql_interpolation)
+            # are N/A for it. Only no_hardcoded_secrets stays a genuine gate.
+            # Distinguishes legitimate backend units (declared .py/.gd/.ts/
+            # .server.js deliverables, which DO get checked) from spec/asset units
+            # the model drifted into writing Python for (design_subagent,
+            # asset_manifest on Godot builds — the root cause of the DAG-deadlock
+            # where parked shared units block integration_pass from ever running).
+            _declared_code_exts = re.compile(r"\.(py|gd|js|ts|lua|cs|sql)$")
+            _declared = (list(getattr(unit, "deliverables", None) or [])
+                         + list(getattr(unit, "output_files", None) or []))
+            _declared_have_code = any(
+                _declared_code_exts.search(str(d).lower()) for d in _declared if d
+            )
+            _is_declared_spec_asset_unit = (
+                getattr(unit, "platform_layer", "") == "shared"
+                and not _declared_have_code
+                and bool(_declared)
+            )
+            if _is_declared_spec_asset_unit:
+                # Endpoint/SQL checks are structurally N/A for a spec/asset unit's
+                # declared role. Drop them so a stray backend emit can't quarantine
+                # and deadlock the DAG — no_hardcoded_secrets is still enforced.
+                _scoped_out = {"auth_on_all_endpoints", "rate_limiting_applied",
+                               "no_raw_sql_interpolation"}
+                _before = set(failed_checks)
+                failed_checks = [c for c in failed_checks if c not in _scoped_out]
+                if set(failed_checks) != _before:
+                    print(f"[conductor] ⚠️  Unit {unit.id} is declared spec/asset "
+                          f"(no code deliverables); scoping out backend security "
+                          f"checks that don't apply. Kept: "
+                          f"{sorted(set(failed_checks)) or 'none'}.")
+
+            if not has_backend_surface and not _is_declared_spec_asset_unit:
                 # Client-only unit: SQL/endpoint checks are N/A.
                 failed_checks = [c for c in failed_checks
                                  if c not in ("no_raw_sql_interpolation",)]
 
+            # Fabrication beats quarantine: if the builder already diagnosed this
+            # unit as a defect to regenerate (REGEN_DEAD_STUB / REGEN_EMPTY_BUILD /
+            # REGEN_FABRICATED_BACKEND), the security quarantine must NOT park it
+            # in AWAITING_REVIEW. That is the exact DAG-deadlock case: a Godot unit
+            # (declared .gd) that drifted into writing a Python backend fails the
+            # backend-scoped checks, and quarantining it (instead of regenerating)
+            # parks a shared unit and blocks integration_pass forever. Defer to
+            # the always-regen block below — it turns the REGEN marker into FAILED
+            # + auto-regen, never a human park.
+            _already_regen = any(
+                m in (getattr(result, "notes", "") or "")
+                for m in ("REGEN_DEAD_STUB", "REGEN_EMPTY_BUILD", "REGEN_FABRICATED_BACKEND")
+            )
             hard = ["no_hardcoded_secrets", "no_raw_sql_interpolation"]
             is_hard = any(h in ",".join(failed_checks) for h in hard)
 
-            if is_hard or strict:
-                # Hard fail → quarantine regardless of auto_approve
+            if (is_hard or strict) and not _already_regen:
+                # Hard fail → quarantine regardless of auto_approve (unless this
+                # unit is already destined for auto-regen — see fabrication note).
                 emit("unit.security_fail", failed_checks=failed_checks, notes=notes)
                 self.store.set_unit_state(pid, unit.id, UnitState.AWAITING_REVIEW)
                 emit("unit.quarantined", reason="security checklist failures")
@@ -427,6 +500,97 @@ class BuildQueue:
             change_requests=len(result.contract_change_requests),
             security_notes=notes,
         )
+
+        # Always-regen policy: a dead-stub gameplay scene, an empty client build,
+        # OR a fabricated backend (spec/asset unit that wrote stray .py) NEVER
+        # reaches the gate for a human park decision. It is FAILED with the
+        # REGEN_* marker so the queue (`_should_continue`) auto-arms it PENDING
+        # and regenerates it. A defect is not a reviewable deliverable — no human
+        # should have to manually approve a non-playable/fabricated unit. Shortcut
+        # the gate and return the FAILED result directly; the queue loop regens it.
+        _res_notes = getattr(result, "notes", "") or ""
+        if any(m in _res_notes for m in ("REGEN_DEAD_STUB", "REGEN_EMPTY_BUILD", "REGEN_FABRICATED_BACKEND")):
+            self.store.set_unit_state(pid, unit.id, UnitState.FAILED)
+            # Persist the failure detail so the next regeneration round feeds
+            # the exact defect evidence back into the builder's prompt (also true
+            # for Godot empty builds / fabricated backends — regen WITH context).
+            notes_for_ev = getattr(result, "notes", "") or ""
+            if "REGEN_EMPTY_BUILD" in _res_notes:
+                _gate = "empty-build"; _tag = "EMPTY_BUILD"
+            elif "REGEN_FABRICATED_BACKEND" in _res_notes:
+                _gate = "fabricated-backend"; _tag = "FABRICATED_BACKEND"
+            else:
+                _gate = "dead-stub"; _tag = "DEAD_STUB"
+            self._persist_regen_evidence(
+                pid, unit.id, _gate, "failed",
+                f"AUTO_REGEN_{_tag} (never park): {notes_for_ev}"
+            )
+            emit("unit.failed", reason="dead_stub_auto_regen",
+                 detail=f"{_gate} — auto-regenerating (never park)")
+            transition(result, UnitState.FAILED, record=None, tier=1)
+            return result
+
+        # Gate-level safety net: NEVER approve a code-delivering unit that ended
+        # up with zero emitted code files on disk. The builder's own empty-build
+        # guard fires inside the completeness block (guarded by L1 PASS + code
+        # unit), but an escape can slip through ordering (e.g. a round that
+        # emitted only fabricated Python which the hard-block stripped, then L1
+        # re-ran as PASS on the now-empty dir and completeness's `valid` path
+        # refilled `_emitted_code`). Whatever the path, a unit whose redeliverables
+        # declare real game scripts (js/ts/gd/lua/py/cs) is fabricated/no-op if
+        # the archive holds none of them — regenerate, never park/approve
+        # (f32ee36 intent). This runs BEFORE the gate so the gate never sees a
+        # blessable empty build.
+        _res_notes_has_regen = any(
+            m in (getattr(result, "notes", "") or "")
+            for m in ("REGEN_DEAD_STUB", "REGEN_EMPTY_BUILD", "REGEN_FABRICATED_BACKEND")
+        )
+        try:
+            _declared_list = [
+                d for d in (getattr(unit, "deliverables", None) or []) if isinstance(d, str)
+            ]
+            _declares_code = any(
+                str(_d).lower().endswith((".js", ".ts", ".gd", ".lua", ".py", ".cs"))
+                for _d in _declared_list
+            )
+            if _declares_code and not _res_notes_has_regen:
+                _written_on_disk = []
+                try:
+                    from pathlib import Path as _P
+                    _unit_dir = self.workspace_root / "projects" / pid / "units" / unit.id
+                    if _unit_dir and _unit_dir.is_dir():
+                        _written_on_disk = [
+                            str(_p.relative_to(_unit_dir))
+                            for _p in _unit_dir.rglob("*")
+                            if _p.is_file()
+                            and _p.name != ".prosper.json"
+                            and not str(_p).endswith(".pyc")
+                            and "__pycache__" not in str(_p)
+                        ]
+                except Exception:
+                    _written_on_disk = []
+                _emitted_code = [
+                    w for w in _written_on_disk
+                    if w.lower().endswith((".js", ".ts", ".gd", ".lua", ".py", ".cs"))
+                ]
+                if not _emitted_code:
+                    print(f"[conductor] 🚫 Gate refuses empty code unit {unit.id}: "
+                          f"declares {len(_declared_list)} deliverables, 0 code "
+                          f"files on disk. Regenerating (never park/approve).")
+                    notes = (getattr(result, "notes", "") or "") + f" REGEN_EMPTY_BUILD:{unit.id}"
+                    result.notes = notes
+                    self.store.set_unit_state(pid, unit.id, UnitState.FAILED)
+                    self._persist_regen_evidence(
+                        pid, unit.id, "empty-build", "failed",
+                        f"AUTO_REGEN_EMPTY_BUILD (gate-level never-park): declares code "
+                        f"deliverables, 0 code files on disk. {notes}",
+                    )
+                    emit("unit.failed", reason="dead_stub_auto_regen",
+                         detail="empty-build — gate refuses empty code unit; auto-regenerating")
+                    transition(result, UnitState.FAILED, record=None, tier=1)
+                    return result
+        except Exception as _gate_empty_e:
+            print(f"[conductor] ⚠️  gate empty-code net skipped for {unit.id}: {_gate_empty_e}")
 
         self.store.set_unit_state(pid, unit.id, UnitState.AWAITING_REVIEW)
         decision = self.gate.review(self.plan, unit, result)

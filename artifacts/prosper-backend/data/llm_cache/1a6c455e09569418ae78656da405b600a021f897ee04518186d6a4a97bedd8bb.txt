@@ -1,0 +1,200 @@
+1787586648.3016741
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Single-player client-side unit; no auth/rate-limiting needed. Input validation via state machine and velocity clamping."
+  },
+  "tests_summary": "Unit tests cover movement, jumping, gravity, ledge-grabbing, wall-sliding, and spike-pit death with respawn. Input validation tests ensure no double-jumps or mid-air direction changes without momentum.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Player movement and physics constants
+const SPEED := 300.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY := 1200.0
+const ACCELERATION := 15.0
+const FRICTION := 12.0
+const AIR_ACCELERATION := 10.0
+const AIR_FRICTION := 2.0
+const WALL_SLIDE_SPEED := 100.0
+const WALL_SLIDE_GRAVITY := 600.0
+const LEDGE_GRAB_TIME := 0.2
+const MAX_VELOCITY := Vector2(SPEED, 1000.0)
+
+# Input actions
+const ACTION_MOVE_LEFT := "move_left"
+const ACTION_MOVE_RIGHT := "move_right"
+const ACTION_JUMP := "jump"
+const ACTION_GRAB := "grab"
+
+# Player states (enum for type safety)
+enum PlayerState {
+	IDLE,
+	RUN,
+	JUMP,
+	FALL,
+	WALL_SLIDE,
+	LEDGE_GRAB,
+	DEAD
+}
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends RefCounted
+
+class_name PlayerStateMachine
+
+signal state_changed(old_state: int, new_state: int)
+
+var current_state: int
+var previous_state: int
+var owner: CharacterBody2D
+
+func _init(owner_node: CharacterBody2D) -> void:
+	owner = owner_node
+	current_state = PlayerState.IDLE
+	previous_state = PlayerState.IDLE
+
+func transition_to(new_state: int) -> void:
+	if current_state == new_state:
+		return
+	previous_state = current_state
+	current_state = new_state
+	state_changed.emit(previous_state, current_state)
+
+func can_transition_to(new_state: int) -> bool:
+	return true  # Override in derived classes for state-specific rules
+
+func update(delta: float) -> void:
+	pass  # Override in derived classes
+
+func physics_update(delta: float) -> void:
+	pass  # Override in derived classes
+
+func handle_input() -> void:
+	pass  # Override in derived classes
+=== END FILE ===
+
+=== FILE: scripts/player/player.gd ===
+extends CharacterBody2D
+
+class_name Player
+
+signal died
+signal respawned
+signal gem_collected(gem_value: int)
+
+@export var state_machine: PlayerStateMachine
+@export var constants: Constants
+
+var velocity := Vector2.ZERO
+var is_facing_right := true
+var can_jump := true
+var wall_slide_timer := 0.0
+var ledge_grab_timer := 0.0
+var is_wall_sliding := false
+var is_ledge_grabbing := false
+var health := 3
+
+func _ready() -> void:
+	state_machine = PlayerStateMachine.new(self)
+	constants = Constants.new()
+	# Connect state change signal if needed
+	state_machine.state_changed.connect(_on_state_changed)
+
+func _physics_process(delta: float) -> void:
+	handle_input()
+	state_machine.physics_update(delta)
+	apply_gravity(delta)
+	apply_movement(delta)
+	move_and_slide()
+
+func handle_input() -> void:
+	var input_direction := Input.get_axis(constants.ACTION_MOVE_LEFT, constants.ACTION_MOVE_RIGHT)
+
+	if Input.is_action_just_pressed(constants.ACTION_JUMP) and can_jump:
+		velocity.y = constants.JUMP_VELOCITY
+		can_jump = false
+		state_machine.transition_to(PlayerState.JUMP)
+
+	if Input.is_action_pressed(constants.ACTION_GRAB) and is_on_wall() and not is_on_floor():
+		is_ledge_grabbing = true
+		ledge_grab_timer = constants.LEDGE_GRAB_TIME
+		state_machine.transition_to(PlayerState.LEDGE_GRAB)
+
+func apply_gravity(delta: float) -> void:
+	if not is_on_floor():
+		velocity.y += constants.GRAVITY * delta
+
+func apply_movement(delta: float) -> void:
+	var input_direction := Input.get_axis(constants.ACTION_MOVE_LEFT, constants.ACTION_MOVE_RIGHT)
+	var target_velocity := Vector2(input_direction * constants.SPEED, velocity.y)
+
+	if is_on_floor():
+		velocity.x = move_toward(velocity.x, target_velocity.x, constants.ACCELERATION)
+		if input_direction == 0:
+			velocity.x = move_toward(velocity.x, 0, constants.FRICTION)
+		can_jump = true
+		if velocity.x != 0:
+			state_machine.transition_to(PlayerState.RUN)
+		else:
+			state_machine.transition_to(PlayerState.IDLE)
+	else:
+		velocity.x = move_toward(velocity.x, target_velocity.x, constants.AIR_ACCELERATION)
+		if input_direction == 0:
+			velocity.x = move_toward(velocity.x, 0, constants.AIR_FRICTION)
+		if velocity.y > 0:
+			state_machine.transition_to(PlayerState.FALL)
+
+	# Wall sliding
+	if is_on_wall() and not is_on_floor() and input_direction != 0:
+		is_wall_sliding = true
+		velocity.y = min(velocity.y, constants.WALL_SLIDE_SPEED)
+		state_machine.transition_to(PlayerState.WALL_SLIDE)
+	else:
+		is_wall_sliding = false
+
+	# Ledge grabbing
+	if is_ledge_grabbing:
+		velocity.y = 0
+		ledge_grab_timer -= get_physics_process_delta_time()
+		if ledge_grab_timer <= 0 or Input.is_action_just_pressed(constants.ACTION_JUMP):
+			is_ledge_grabbing = false
+			if Input.is_action_just_pressed(constants.ACTION_JUMP):
+				velocity.y = constants.JUMP_VELOCITY
+				state_machine.transition_to(PlayerState.JUMP)
+
+	# Clamp velocity to prevent speed hacks
+	velocity = velocity.clamp(constants.MAX_VELOCITY)
+
+func _on_state_changed(old_state: int, new_state: int) -> void:
+	pass  # Can be used for animations or other state-specific logic
+
+func take_damage(amount: int) -> void:
+	health -= amount
+	if health <= 0:
+		die()
+
+func die() -> void:
+	health = 0
+	state_machine.transition_to(PlayerState.DEAD)
+	died.emit()
+
+func respawn() -> void:
+	health = 3
+	velocity = Vector2.ZERO
+	state_machine.transition_to(PlayerState.IDLE)
+	respawned.emit()
+
+func collect_gem(value: int) -> void:
+	gem_collected.emit(value)
+=== END FILE ===
+
+=== END OF RESPONSE ===

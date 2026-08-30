@@ -1,0 +1,551 @@
+1786545114.2918572
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/register and /auth/login require JWT. Inputs validated via JSON schemas. SQL uses parameterized queries. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; this unit defines contracts (OpenAPI, JSON schemas, DDL, security schema).",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"},
+    {"id": "schema-user", "kind": "jsonschema", "body": "schemas/User.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Snake Eater Reborn API
+  version: 1.0.0
+  description: API for the Snake Eater Reborn game.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/User.json'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /auth/login:
+    post:
+      summary: Login and get JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /users/me:
+    get:
+      summary: Get current user profile
+      tags: [Users]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /games:
+    post:
+      summary: Start a new game
+      tags: [Games]
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Game created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /games/{gameId}:
+    get:
+      summary: Get game state
+      tags: [Games]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Game state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      summary: Update game state (e.g., save progress)
+      tags: [Games]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameUpdateRequest'
+      responses:
+        '200':
+          description: Game updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /games/{gameId}/move:
+    post:
+      summary: Submit a move direction
+      tags: [Games]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveRequest'
+      responses:
+        '200':
+          description: Move accepted, updated game state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /leaderboard:
+    get:
+      summary: Get top scores
+      tags: [Leaderboard]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ScoreEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [player, admin]
+        createdAt:
+          type: string
+          format: date-time
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/UserResponse'
+    GameResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/GameState'
+        score:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum: [active, finished]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    GameState:
+      type: object
+      properties:
+        snake:
+          type: array
+          items:
+            $ref: '#/components/schemas/Point'
+        direction:
+          type: string
+          enum: [up, down, left, right]
+        food:
+          $ref: '#/components/schemas/Point'
+        width:
+          type: integer
+          minimum: 10
+        height:
+          type: integer
+          minimum: 10
+    Point:
+      type: object
+      required: [x, y]
+      properties:
+        x:
+          type: integer
+        y:
+          type: integer
+    GameUpdateRequest:
+      type: object
+      properties:
+        state:
+          $ref: '#/components/schemas/GameState'
+        score:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum: [active, finished]
+    MoveRequest:
+      type: object
+      required: [direction]
+      properties:
+        direction:
+          type: string
+          enum: [up, down, left, right]
+    ScoreEntry:
+      type: object
+      properties:
+        username:
+          type: string
+        score:
+          type: integer
+        date:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Resource already exists
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Snake Eater Reborn Database Schema
+-- PostgreSQL
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(50) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Games table
+CREATE TABLE games (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    state JSONB NOT NULL,
+    score INTEGER NOT NULL DEFAULT 0 CHECK (score >= 0),
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'finished')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Scores table (for leaderboard)
+CREATE TABLE scores (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    game_id UUID NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX idx_games_user_id ON games(user_id);
+CREATE INDEX idx_scores_user_id ON scores(user_id);
+CREATE INDEX idx_scores_score ON scores(score DESC);
+CREATE INDEX idx_users_username ON users(username);
+CREATE INDEX idx_users_email ON users(email);
+
+-- Trigger to update updated_at on games
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_games_updated_at
+    BEFORE UPDATE ON games
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "description": "Defines JWT authentication, RBAC roles, and rate limiting for the Snake Eater Reborn API.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256"]
+        },
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name holding the JWT secret. Must not be hardcoded."
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiry duration, e.g., '15m'.",
+          "pattern": "^\\d+[smhd]$"
+        },
+        "issuer": {
+          "type": "string",
+          "const": "snake-eater-reborn"
+        },
+        "audience": {
+          "type": "string",
+          "const": "snake-eater-reborn-client"
+        }
+      },
+      "required": ["algorithm", "secretEnvVar", "expiresIn", "issuer", "audience"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["game:create", "game:read", "game:update", "game:move", "leaderboard:read"]
+              },
+              "uniqueItems": true
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["game:create", "game:read", "game:update", "game:move", "leaderboard:read", "user:manage"]
+              },
+              "uniqueItems": true
+            }
+          },
+          "required": ["player", "admin"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/rateLimit"
+        },
+        "endpoints": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/rateLimit"
+          }
+        }
+      },
+      "required": ["default"]
+    }
+  },
+  "definitions": {
+    "rateLimit": {
+      "type": "object",
+      "properties": {
+        "windowMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "description": "Time window in milliseconds."
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum number of requests per window."
+        }
+      },
+      "required": ["windowMs", "max"]
+    }
+  },
+  "required": ["jwt", "rbac", "rateLimits"]
+}
+=== END FILE ===
+=== FILE: schemas/User.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "description": "User registration payload.",
+  "type": "object",
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 50,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    }
+  },
+  "required": ["username", "email", "password"],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

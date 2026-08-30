@@ -1,0 +1,95 @@
+1787056180.1512983
+{
+  "unit": "player_controller",
+  "language": "TypeScript",
+  "files": [
+    {
+      "path": "src/player/controller.ts",
+      "changes": "updated"
+    },
+    {
+      "path": "tests/player.test.ts",
+      "changes": "updated"
+    },
+    {
+      "path": "src/boot.ts",
+      "changes": "updated"
+    }
+  ]
+}
+
+=== FILE: src/player/controller.ts ===
+import { Player } from '../models/player.model';
+import { PhaserShim } from '../../phaser-shim';
+
+export class PlayerController {
+  private player: Player;
+  private scene: PhaserShim.Scenes.Scene;
+
+  constructor(scene: PhaserShim.Scenes.Scene) {
+    this.scene = scene;
+    this.player = new Player(this.scene);
+  }
+
+  update() {
+    this.player.update();
+  }
+}
+
+=== END FILE ===
+
+=== FILE: tests/player.test.ts ===
+import { PlayerController } from './controller';
+import { Player } from '../models/player.model';
+import { PhaserShim } from '../../phaser-shim';
+
+jest.mock('../../phaser-shim');
+
+describe('PlayerController', () => {
+  let controller: PlayerController;
+  let sceneMock: any;
+
+  beforeEach(() => {
+    sceneMock = {
+      // Mock necessary scene methods here
+      // Example:
+      // add: jest.fn(),
+    };
+    controller = new PlayerController(sceneMock);
+  });
+
+  it('should create player instance', () => {
+    expect(controller['player'] instanceof Player).toBeTruthy();
+  });
+
+  it('should update player on controller update', () => {
+    const updateSpy = jest.spyOn(controller['player'], 'update');
+    controller.update();
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+=== END FILE ===
+
+=== FILE: src/boot.ts ===
+import { PhaserShim } from '../phaser-shim';
+import { PlayerController } from './player/controller';
+
+export class BootScene extends PhaserShim.Scenes.Scene {
+  preload() {
+    // Load necessary assets here
+  }
+
+  create() {
+    this.playerController = new PlayerController(this);
+    // Continue with scene setup
+  }
+
+  update(time: number, delta: number) {
+    this.playerController.update();
+  }
+}
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,204 @@
+1786723208.6403599
+=== FILE: powerups/__init__.py ===
+"""Power-ups package."""
+from .models import PowerUp, PowerUpType, ActiveEffect
+from .api import get_powerup, apply_powerup, list_active_effects
+
+__all__ = ["PowerUp", "PowerUpType", "ActiveEffect", "get_powerup", "apply_powerup", "list_active_effects"]
+=== END FILE ===
+=== FILE: powerups/models.py ===
+from enum import Enum
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+
+class PowerUpType(str, Enum):
+    SPEED = "speed"
+    SHIELD = "shield"
+    DOUBLE_POINTS = "double_points"
+    INVINCIBILITY = "invincibility"
+
+
+@dataclass
+class PowerUp:
+    id: int
+    name: str
+    type: PowerUpType
+    effect_value: float
+    duration_seconds: int
+
+
+@dataclass
+class ActiveEffect:
+    powerup_id: int
+    player_id: int
+    start_time: datetime
+    end_time: datetime
+    active: bool = True
+
+    @property
+    def remaining_seconds(self) -> int:
+        if not self.active:
+            return 0
+        remaining = (self.end_time - datetime.now()).total_seconds()
+        return max(0, int(remaining))
+=== END FILE ===
+=== FILE: powerups/api.py ===
+from datetime import datetime, timedelta
+from typing import List, Optional
+
+from .models import PowerUp, PowerUpType, ActiveEffect
+
+# In-memory storage for demonstration
+_powerups: List[PowerUp] = []
+_active_effects: List[ActiveEffect] = []
+
+
+def register_powerup(name: str, type: PowerUpType, effect_value: float, duration_seconds: int) -> PowerUp:
+    """Register a new power-up type."""
+    powerup = PowerUp(
+        id=len(_powerups) + 1,
+        name=name,
+        type=type,
+        effect_value=effect_value,
+        duration_seconds=duration_seconds,
+    )
+    _powerups.append(powerup)
+    return powerup
+
+
+def get_powerup(powerup_id: int) -> Optional[PowerUp]:
+    """Retrieve a power-up by ID."""
+    for p in _powerups:
+        if p.id == powerup_id:
+            return p
+    return None
+
+
+def apply_powerup(powerup_id: int, player_id: int) -> Optional[ActiveEffect]:
+    """Apply a power-up to a player, creating an active effect."""
+    powerup = get_powerup(powerup_id)
+    if not powerup:
+        return None
+
+    now = datetime.now()
+    effect = ActiveEffect(
+        powerup_id=powerup.id,
+        player_id=player_id,
+        start_time=now,
+        end_time=now + timedelta(seconds=powerup.duration_seconds),
+    )
+    _active_effects.append(effect)
+    return effect
+
+
+def list_active_effects(player_id: Optional[int] = None) -> List[ActiveEffect]:
+    """List active effects, optionally filtered by player."""
+    if player_id is None:
+        return _active_effects
+    return [e for e in _active_effects if e.player_id == player_id]
+=== END FILE ===
+=== FILE: powerups/services.py ===
+from datetime import datetime
+from typing import List
+
+from .models import ActiveEffect, PowerUp, PowerUpType
+from .api import get_powerup, list_active_effects
+
+
+def is_effect_active(effect: ActiveEffect) -> bool:
+    """Check if an effect is still active."""
+    return effect.active and effect.end_time > datetime.now()
+
+
+def get_player_effectiveness(player_id: int) -> dict:
+    """Compute a summary of active effects for a player."""
+    effects = list_active_effects(player_id)
+    active = [e for e in effects if is_effect_active(e)]
+    total_speed = 1.0
+    has_shield = False
+    has_invincibility = False
+    double_points = False
+
+    for effect in active:
+        powerup = get_powerup(effect.powerup_id)
+        if not powerup:
+            continue
+        if powerup.type == PowerUpType.SPEED:
+            total_speed *= powerup.effect_value
+        elif powerup.type == PowerUpType.SHIELD:
+            has_shield = True
+        elif powerup.type == PowerUpType.INVINCIBILITY:
+            has_invincibility = True
+        elif powerup.type == PowerUpType.DOUBLE_POINTS:
+            double_points = True
+
+    return {
+        "speed_multiplier": total_speed,
+        "has_shield": has_shield,
+        "has_invincibility": has_invincibility,
+        "double_points": double_points,
+        "active_effect_count": len(active),
+    }
+=== END FILE ===
+=== FILE: tests/test_powerups.py ===
+import unittest
+from datetime import datetime, timedelta
+
+from powerups.models import PowerUp, PowerUpType, ActiveEffect
+from powerups.api import register_powerup, apply_powerup, list_active_effects, get_powerup
+from powerups.services import is_effect_active, get_player_effectiveness
+
+
+class TestPowerUps(unittest.TestCase):
+    def setUp(self):
+        # Clear global state for isolation
+        from powerups import api
+        api._powerups.clear()
+        api._active_effects.clear()
+
+    def test_register_and_get_powerup(self):
+        p = register_powerup("Speed Boost", PowerUpType.SPEED, 1.5, 30)
+        self.assertEqual(p.id, 1)
+        self.assertEqual(get_powerup(p.id), p)
+
+    def test_apply_powerup_creates_active_effect(self):
+        p = register_powerup("Shield", PowerUpType.SHIELD, 1.0, 60)
+        effect = apply_powerup(p.id, player_id=42)
+        self.assertIsNotNone(effect)
+        self.assertTrue(effect.active)
+        self.assertGreater(effect.end_time, datetime.now())
+
+    def test_list_active_effects_filter(self):
+        p1 = register_powerup("Speed", PowerUpType.SPEED, 1.2, 10)
+        p2 = register_powerup("Shield", PowerUpType.SHIELD, 1.0, 20)
+        apply_powerup(p1.id, player_id=1)
+        apply_powerup(p2.id, player_id=2)
+        self.assertEqual(len(list_active_effects(player_id=1)), 1)
+        self.assertEqual(len(list_active_effects(player_id=2)), 1)
+        self.assertEqual(len(list_active_effects()), 2)
+
+    def test_effect_expiry(self):
+        p = register_powerup("Speed", PowerUpType.SPEED, 1.2, 1)
+        effect = apply_powerup(p.id, player_id=1)
+        # Simulate expiry by setting end_time in the past
+        effect.end_time = datetime.now() - timedelta(seconds=1)
+        self.assertFalse(is_effect_active(effect))
+
+    def test_player_effectiveness(self):
+        p1 = register_powerup("Speed", PowerUpType.SPEED, 1.5, 30)
+        p2 = register_powerup("Shield", PowerUpType.SHIELD, 1.0, 30)
+        apply_powerup(p1.id, player_id=7)
+        apply_powerup(p2.id, player_id=7)
+        summary = get_player_effectiveness(7)
+        self.assertAlmostEqual(summary["speed_multiplier"], 1.5)
+        self.assertTrue(summary["has_shield"])
+        self.assertFalse(summary["has_invincibility"])
+        self.assertFalse(summary["double_points"])
+        self.assertEqual(summary["active_effect_count"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

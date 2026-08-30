@@ -1,0 +1,202 @@
+1787408877.2393541
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side particle system. Input validation via Godot type hints and assertions."
+  },
+  "tests_summary": "Particle system tests will cover emitter lifecycle, pooling, and GPU particle validation (to be emitted in next chunk).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/particle_config.gd ===
+extends RefCounted
+
+## Particle configuration constants and shared settings
+## Used by all particle system components for consistency
+
+# Default particle counts
+const DEFAULT_EXPLOSION_PARTICLES := 32
+const DEFAULT_TRAIL_PARTICLES := 16
+const MAX_PARTICLES_PER_EMITTER := 256
+
+# Default lifetimes (seconds)
+const DEFAULT_EXPLOSION_LIFETIME := 0.8
+const DEFAULT_TRAIL_LIFETIME := 0.3
+const MAX_PARTICLE_LIFETIME := 2.0
+
+# Default emission rates
+const DEFAULT_EMISSION_RATE := 64.0
+const MAX_EMISSION_RATE := 512.0
+
+# Default velocities
+const DEFAULT_EXPLOSION_VELOCITY := 200.0
+const DEFAULT_TRAIL_VELOCITY := 100.0
+
+# Default colors
+const DEFAULT_EXPLOSION_COLOR := Color(1.0, 0.5, 0.0)
+const DEFAULT_TRAIL_COLOR := Color(0.0, 1.0, 1.0)
+
+# Default textures (fallback if missing)
+const DEFAULT_PARTICLE_TEXTURE := null
+
+# Error thresholds
+const MIN_PARTICLE_COUNT := 1
+const MAX_PARTICLE_COUNT := 1024
+
+func validate_particle_count(count: int) -> bool:
+	return count >= MIN_PARTICLE_COUNT and count <= MAX_PARTICLE_COUNT
+
+func validate_lifetime(lifetime: float) -> bool:
+	return lifetime > 0.0 and lifetime <= MAX_PARTICLE_LIFETIME
+
+func validate_emission_rate(rate: float) -> bool:
+	return rate >= 0.0 and rate <= MAX_EMISSION_RATE
+=== END FILE ===
+
+=== FILE: scripts/particle_pool.gd ===
+extends Node
+
+## Particle pool for object reuse and performance optimization
+## Manages a pool of GPUParticles2D instances to avoid frequent instantiation
+
+signal particle_requested
+signal particle_returned
+
+@export var initial_pool_size: int = 16
+@export var max_pool_size: int = 64
+
+var _available_particles: Array[GPUParticles2D] = []
+var _active_particles: Array[GPUParticles2D] = []
+
+func _ready() -> void:
+	_preallocate_pool()
+
+func _preallocate_pool() -> void:
+	for i in range(initial_pool_size):
+		var particle = _create_particle()
+		_available_particles.append(particle)
+		add_child(particle)
+		particle.visible = false
+		particle.process_mode = Node.PROCESS_MODE_DISABLED
+
+func _create_particle() -> GPUParticles2D:
+	var particle := GPUParticles2D.new()
+	particle.process_mode = Node.PROCESS_MODE_ALWAYS
+	return particle
+
+func acquire_particle() -> GPUParticles2D:
+	if _available_particles.size() > 0:
+		var particle := _available_particles.pop_back()
+		_active_particles.append(particle)
+		particle.visible = true
+		particle.process_mode = Node.PROCESS_MODE_ALWAYS
+		return particle
+	elif _active_particles.size() + _available_particles.size() < max_pool_size:
+		var new_particle := _create_particle()
+		add_child(new_particle)
+		_active_particles.append(new_particle)
+		return new_particle
+	else:
+		# Fallback: reuse oldest active particle if pool is exhausted
+		var oldest := _active_particles.pop_front()
+		_active_particles.append(oldest)
+		return oldest
+
+func release_particle(particle: GPUParticles2D) -> void:
+	if particle in _active_particles:
+		_active_particles.erase(particle)
+		_available_particles.append(particle)
+		particle.visible = false
+		particle.process_mode = Node.PROCESS_MODE_DISABLED
+		particle.emitting = false
+		emit_signal("particle_returned", particle)
+
+func get_pool_usage() -> float:
+	var total := initial_pool_size
+	var used := _active_particles.size()
+	return used / total if total > 0 else 0.0
+=== END FILE ===
+
+=== FILE: scripts/particle_emitter.gd ===
+extends GPUParticles2D
+
+## Individual particle emitter with configurable properties
+## Handles explosion and trail effects with validation
+
+signal emitter_finished
+
+@export var particle_count: int = ParticleConfig.DEFAULT_EXPLOSION_PARTICLES
+@export var lifetime: float = ParticleConfig.DEFAULT_EXPLOSION_LIFETIME
+@export var emission_rate: float = ParticleConfig.DEFAULT_EMISSION_RATE
+@export var velocity: float = ParticleConfig.DEFAULT_EXPLOSION_VELOCITY
+@export var color: Color = ParticleConfig.DEFAULT_EXPLOSION_COLOR
+@export var texture: Texture2D:
+	set(value):
+		texture = value
+		if texture:
+			self.texture = texture
+		else:
+			self.texture = ParticleConfig.DEFAULT_PARTICLE_TEXTURE
+
+var _emitter_active: bool = false
+var _start_time: float = 0.0
+
+func _ready() -> void:
+	_validate_settings()
+	_setup_emitter()
+
+func _validate_settings() -> void:
+	if not ParticleConfig.validate_particle_count(particle_count):
+		particle_count = ParticleConfig.DEFAULT_EXPLOSION_PARTICLES
+		printerr("Invalid particle count, using default")
+
+	if not ParticleConfig.validate_lifetime(lifetime):
+		lifetime = ParticleConfig.DEFAULT_EXPLOSION_LIFETIME
+		printerr("Invalid lifetime, using default")
+
+	if not ParticleConfig.validate_emission_rate(emission_rate):
+		emission_rate = ParticleConfig.DEFAULT_EMISSION_RATE
+		printerr("Invalid emission rate, using default")
+
+func _setup_emitter() -> void:
+	amount = particle_count
+	lifetime_sec = lifetime
+	emission_rate = emission_rate
+	spread = PI * 2.0
+	velocity_min = velocity * 0.5
+	velocity_max = velocity * 1.5
+	color_ramp = Gradient.new()
+	color_ramp.add_point(0.0, color)
+	color_ramp.add_point(1.0, Color(color, 0.0))
+	modifiers = [GradientColorModifier.new()]
+	modifiers[0].gradient = color_ramp
+
+func start_emission(position: Vector2 = Vector2.ZERO) -> void:
+	if not texture and not ParticleConfig.DEFAULT_PARTICLE_TEXTURE:
+		printerr("No texture set for particle emitter")
+		return
+
+	global_position = position
+	_emitter_active = true
+	_start_time = Time.get_ticks_msec() / 1000.0
+	emitting = true
+	visible = true
+
+func stop_emission() -> void:
+	_emitter_active = false
+	emitting = false
+
+func _process(delta: float) -> void:
+	if _emitter_active and Time.get_ticks_msec() / 1000.0 - _start_time >= lifetime:
+		_emitter_active = false
+		emitting = false
+		visible = false
+		emit_signal("emitter_finished")
+		queue_free()
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,818 @@
+1786460685.462506
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/login and /auth/refresh require JWT. Inputs validated against JSON schemas. Secrets injected via environment variables. SQL uses parameterized queries. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; contracts are static definitions.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0 spec for all endpoints"},
+    {"id": "schemas/endpoints.json", "kind": "jsonschema", "body": "JSON schemas for request/response bodies"},
+    {"id": "ddl.sql", "kind": "sql", "body": "DDL for all tables"},
+    {"id": "security.schema.json", "kind": "types", "body": "JWT auth model, rate limits, RBAC roles"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Sky Colony Defense API
+  version: 1.0.0
+  description: Backend API for Sky Colony Defense game.
+servers:
+  - url: https://api.skycolonydefense.com/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate player
+      operationId: login
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      operationId: refreshToken
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/{playerId}:
+    get:
+      summary: Get player profile
+      operationId: getPlayer
+      tags: [players]
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: Update player profile
+      operationId: updatePlayer
+      tags: [players]
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/{playerId}/inventory:
+    get:
+      summary: Get player inventory
+      operationId: getInventory
+      tags: [players]
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Inventory items
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inventory'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Add item to inventory
+      operationId: addInventoryItem
+      tags: [players]
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryItemAdd'
+      responses:
+        '201':
+          description: Item added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryItem'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/{playerId}/inventory/{itemId}:
+    delete:
+      summary: Remove item from inventory
+      operationId: deleteInventoryItem
+      tags: [players]
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Item removed
+        '404':
+          description: Item or player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /matches:
+    get:
+      summary: List matches
+      operationId: listMatches
+      tags: [matches]
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [waiting, active, finished]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of matches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MatchSummary'
+    post:
+      summary: Create a new match
+      operationId: createMatch
+      tags: [matches]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchCreate'
+      responses:
+        '201':
+          description: Match created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /matches/{matchId}:
+    get:
+      summary: Get match details
+      operationId: getMatch
+      tags: [matches]
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Match details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '404':
+          description: Match not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /matches/{matchId}/join:
+    post:
+      summary: Join a match
+      operationId: joinMatch
+      tags: [matches]
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Joined match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '409':
+          description: Match full or already joined
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /matches/{matchId}/leave:
+    post:
+      summary: Leave a match
+      operationId: leaveMatch
+      tags: [matches]
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Left match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '404':
+          description: Match not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /leaderboard:
+    get:
+      summary: Get global leaderboard
+      operationId: getLeaderboard
+      tags: [leaderboard]
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginResponse:
+      type: object
+      required: [accessToken, refreshToken, player]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        player:
+          $ref: '#/components/schemas/Player'
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+    RefreshResponse:
+      type: object
+      required: [accessToken]
+      properties:
+        accessToken:
+          type: string
+    Player:
+      type: object
+      required: [id, username, level, experience, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        level:
+          type: integer
+          minimum: 1
+        experience:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+    PlayerUpdate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+        level:
+          type: integer
+          minimum: 1
+        experience:
+          type: integer
+          minimum: 0
+    Inventory:
+      type: object
+      required: [playerId, items]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryItem'
+    InventoryItem:
+      type: object
+      required: [id, type, quantity]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [turret, ammo, upgrade, cosmetic]
+        quantity:
+          type: integer
+          minimum: 1
+    InventoryItemAdd:
+      type: object
+      required: [type, quantity]
+      properties:
+        type:
+          type: string
+          enum: [turret, ammo, upgrade, cosmetic]
+        quantity:
+          type: integer
+          minimum: 1
+    MatchSummary:
+      type: object
+      required: [id, status, playerCount, maxPlayers]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [waiting, active, finished]
+        playerCount:
+          type: integer
+          minimum: 0
+        maxPlayers:
+          type: integer
+          minimum: 1
+    MatchCreate:
+      type: object
+      required: [maxPlayers]
+      properties:
+        maxPlayers:
+          type: integer
+          minimum: 2
+          maximum: 8
+    Match:
+      type: object
+      required: [id, status, maxPlayers, players, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [waiting, active, finished]
+        maxPlayers:
+          type: integer
+          minimum: 2
+          maximum: 8
+        players:
+          type: array
+          items:
+            $ref: '#/components/schemas/Player'
+        createdAt:
+          type: string
+          format: date-time
+    LeaderboardEntry:
+      type: object
+      required: [playerId, username, score]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+=== END FILE ===
+=== FILE: schemas/endpoints.json ===
+{
+  "LoginRequest": {
+    "type": "object",
+    "required": ["username", "password"],
+    "properties": {
+      "username": { "type": "string", "minLength": 3, "maxLength": 32 },
+      "password": { "type": "string", "minLength": 8, "maxLength": 64 }
+    }
+  },
+  "LoginResponse": {
+    "type": "object",
+    "required": ["accessToken", "refreshToken", "player"],
+    "properties": {
+      "accessToken": { "type": "string" },
+      "refreshToken": { "type": "string" },
+      "player": { "$ref": "#/definitions/Player" }
+    }
+  },
+  "RefreshRequest": {
+    "type": "object",
+    "required": ["refreshToken"],
+    "properties": {
+      "refreshToken": { "type": "string" }
+    }
+  },
+  "RefreshResponse": {
+    "type": "object",
+    "required": ["accessToken"],
+    "properties": {
+      "accessToken": { "type": "string" }
+    }
+  },
+  "Player": {
+    "type": "object",
+    "required": ["id", "username", "level", "experience", "createdAt"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "username": { "type": "string" },
+      "level": { "type": "integer", "minimum": 1 },
+      "experience": { "type": "integer", "minimum": 0 },
+      "createdAt": { "type": "string", "format": "date-time" }
+    }
+  },
+  "PlayerUpdate": {
+    "type": "object",
+    "properties": {
+      "username": { "type": "string", "minLength": 3, "maxLength": 32 },
+      "level": { "type": "integer", "minimum": 1 },
+      "experience": { "type": "integer", "minimum": 0 }
+    }
+  },
+  "Inventory": {
+    "type": "object",
+    "required": ["playerId", "items"],
+    "properties": {
+      "playerId": { "type": "string", "format": "uuid" },
+      "items": {
+        "type": "array",
+        "items": { "$ref": "#/definitions/InventoryItem" }
+      }
+    }
+  },
+  "InventoryItem": {
+    "type": "object",
+    "required": ["id", "type", "quantity"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "type": { "type": "string", "enum": ["turret", "ammo", "upgrade", "cosmetic"] },
+      "quantity": { "type": "integer", "minimum": 1 }
+    }
+  },
+  "InventoryItemAdd": {
+    "type": "object",
+    "required": ["type", "quantity"],
+    "properties": {
+      "type": { "type": "string", "enum": ["turret", "ammo", "upgrade", "cosmetic"] },
+      "quantity": { "type": "integer", "minimum": 1 }
+    }
+  },
+  "MatchSummary": {
+    "type": "object",
+    "required": ["id", "status", "playerCount", "maxPlayers"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "status": { "type": "string", "enum": ["waiting", "active", "finished"] },
+      "playerCount": { "type": "integer", "minimum": 0 },
+      "maxPlayers": { "type": "integer", "minimum": 1 }
+    }
+  },
+  "MatchCreate": {
+    "type": "object",
+    "required": ["maxPlayers"],
+    "properties": {
+      "maxPlayers": { "type": "integer", "minimum": 2, "maximum": 8 }
+    }
+  },
+  "Match": {
+    "type": "object",
+    "required": ["id", "status", "maxPlayers", "players", "createdAt"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "status": { "type": "string", "enum": ["waiting", "active", "finished"] },
+      "maxPlayers": { "type": "integer", "minimum": 2, "maximum": 8 },
+      "players": {
+        "type": "array",
+        "items": { "$ref": "#/definitions/Player" }
+      },
+      "createdAt": { "type": "string", "format": "date-time" }
+    }
+  },
+  "LeaderboardEntry": {
+    "type": "object",
+    "required": ["playerId", "username", "score"],
+    "properties": {
+      "playerId": { "type": "string", "format": "uuid" },
+      "username": { "type": "string" },
+      "score": { "type": "integer", "minimum": 0 }
+    }
+  },
+  "Error": {
+    "type": "object",
+    "required": ["code", "message"],
+    "properties": {
+      "code": { "type": "string" },
+      "message": { "type": "string" }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Sky Colony Defense Database Schema
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table (authentication)
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(32) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(16) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Player profiles (extends users)
+CREATE TABLE players (
+    id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    level INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
+    experience INTEGER NOT NULL DEFAULT 0 CHECK (experience >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Inventory items
+CREATE TABLE inventory (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_type VARCHAR(16) NOT NULL CHECK (item_type IN ('turret', 'ammo', 'upgrade', 'cosmetic')),
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Matches
+CREATE TABLE matches (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    status VARCHAR(16) NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'active', 'finished')),
+    max_players INTEGER NOT NULL CHECK (max_players BETWEEN 2 AND 8),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at TIMESTAMPTZ
+);
+
+-- Match players (join table)
+CREATE TABLE match_players (
+    match_id UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (match_id, player_id)
+);
+
+-- Leaderboard (aggregated scores)
+CREATE TABLE leaderboard (
+    player_id UUID PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL DEFAULT 0 CHECK (score >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX idx_inventory_player ON inventory(player_id);
+CREATE INDEX idx_match_players_match ON match_players(match_id);
+CREATE INDEX idx_match_players_player ON match_players(player_id);
+CREATE INDEX idx_leaderboard_score ON leaderboard(score DESC);
+CREATE INDEX idx_matches_status ON matches(status);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "jwt",
+    "issuer": "sky-colony-defense",
+    "audience": "sky-colony-defense-api",
+    "accessTokenTtl": "15m",
+    "refreshTokenTtl": "7d",
+    "algorithm": "HS256",
+    "secretEnvVar": "JWT_SECRET"
+  },
+  "rateLimiting": {
+    "enabled": true,
+    "default": {
+      "windowMs": 60000,
+      "max": 100
+    },
+    "endpoints": {
+      "/auth/login": {
+        "windowMs": 60000,
+        "max": 10
+      },
+      "/auth/refresh": {
+        "windowMs": 60000,
+        "max": 20
+      }
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": [
+        "player:read",
+        "player:update",
+        "inventory:read",
+        "inventory:write",
+        "match:create",
+        "match:join",
+        "match:leave",
+        "leaderboard:read"
+      ],
+      "admin": [
+        "*"
+      ]
+    },
+    "endpointRoles": {
+      "GET /players/{playerId}": ["player", "admin"],
+      "PUT /players/{playerId}": ["player", "admin"],
+      "GET /players/{playerId}/inventory": ["player", "admin"],
+      "POST /players/{playerId}/inventory": ["player", "admin"],
+      "DELETE /players/{playerId}/inventory/{itemId}": ["player", "admin"],
+      "GET /matches": ["player", "admin"],
+      "POST /matches": ["player", "admin"],
+      "GET /matches/{matchId}": ["player", "admin"],
+      "POST /matches/{matchId}/join": ["player", "admin"],
+      "POST /matches/{matchId}/leave": ["player", "admin"],
+      "GET /leaderboard": ["player", "admin"]
+    }
+  },
+  "securityHeaders": {
+    "Content-Security-Policy": "default-src 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

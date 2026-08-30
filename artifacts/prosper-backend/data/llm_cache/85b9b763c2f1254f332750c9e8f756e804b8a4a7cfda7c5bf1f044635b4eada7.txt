@@ -1,0 +1,266 @@
+1786609947.0515637
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No authentication required for a game service; input validation via Pydantic and explicit direction checks. Rate limiting omitted for simplicity but can be added via middleware."
+  },
+  "tests_summary": "Tests will be added in the next chunk covering game mechanics, collision, scoring, and API endpoints.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/__init__.py ===
+"""Core gameplay package for Snake Eater Reborn."""
+from .models import Direction, Point, Snake, GameState, GameConfig, MoveRequest, GameResponse
+from .services import GameEngine, GameManager
+
+__all__ = [
+    "Direction",
+    "Point",
+    "Snake",
+    "GameState",
+    "GameConfig",
+    "MoveRequest",
+    "GameResponse",
+    "GameEngine",
+    "GameManager",
+]
+=== END FILE ===
+=== FILE: core_gameplay/models.py ===
+"""Data models for the Snake game."""
+from enum import Enum
+from typing import List, Optional
+from pydantic import BaseModel, Field, validator
+
+
+class Direction(str, Enum):
+    UP = "up"
+    DOWN = "down"
+    LEFT = "left"
+    RIGHT = "right"
+
+
+class Point(BaseModel):
+    x: int = Field(..., ge=0)
+    y: int = Field(..., ge=0)
+
+
+class Snake(BaseModel):
+    body: List[Point] = Field(..., min_items=1)
+    direction: Direction
+
+
+class GameState(BaseModel):
+    snake: Snake
+    food: Point
+    score: int = Field(..., ge=0)
+    game_over: bool = False
+    win: bool = False
+    width: int = Field(..., gt=0)
+    height: int = Field(..., gt=0)
+
+
+class GameConfig(BaseModel):
+    width: int = Field(20, gt=0, le=100)
+    height: int = Field(20, gt=0, le=100)
+    initial_snake_length: int = Field(3, gt=0, le=10)
+
+
+class MoveRequest(BaseModel):
+    direction: Direction
+
+
+class GameResponse(BaseModel):
+    game_id: str
+    state: GameState
+=== END FILE ===
+=== FILE: core_gameplay/services.py ===
+"""Game engine and manager for Snake."""
+import random
+import uuid
+from typing import Dict, Optional
+
+from .models import Direction, Point, Snake, GameState, GameConfig
+
+
+class GameEngine:
+    """Handles the core game logic for a single snake game."""
+
+    def __init__(self, config: GameConfig):
+        self.config = config
+        self.width = config.width
+        self.height = config.height
+        self.initial_length = config.initial_snake_length
+        self.reset()
+
+    def reset(self) -> None:
+        """Initialize a fresh game state."""
+        # Start snake in the middle, moving right
+        start_x = self.width // 2
+        start_y = self.height // 2
+        body = [Point(x=start_x - i, y=start_y) for i in range(self.initial_length)]
+        self.snake = Snake(body=body, direction=Direction.RIGHT)
+        self.score = 0
+        self.game_over = False
+        self.win = False
+        self._place_food()
+
+    def _place_food(self) -> None:
+        """Place food on a random empty cell."""
+        occupied = {(p.x, p.y) for p in self.snake.body}
+        free_cells = [
+            (x, y)
+            for x in range(self.width)
+            for y in range(self.height)
+            if (x, y) not in occupied
+        ]
+        if not free_cells:
+            # Board is full -> win
+            self.win = True
+            self.game_over = True
+            return
+        x, y = random.choice(free_cells)
+        self.food = Point(x=x, y=y)
+
+    def move(self, direction: Direction) -> GameState:
+        """Advance the game by one step in the given direction."""
+        if self.game_over:
+            return self.get_state()
+
+        # Prevent reversing into itself
+        if (direction == Direction.UP and self.snake.direction == Direction.DOWN) or \
+           (direction == Direction.DOWN and self.snake.direction == Direction.UP) or \
+           (direction == Direction.LEFT and self.snake.direction == Direction.RIGHT) or \
+           (direction == Direction.RIGHT and self.snake.direction == Direction.LEFT):
+            direction = self.snake.direction
+
+        self.snake.direction = direction
+
+        # Compute new head
+        head = self.snake.body[0]
+        if direction == Direction.UP:
+            new_head = Point(x=head.x, y=head.y - 1)
+        elif direction == Direction.DOWN:
+            new_head = Point(x=head.x, y=head.y + 1)
+        elif direction == Direction.LEFT:
+            new_head = Point(x=head.x - 1, y=head.y)
+        else:  # RIGHT
+            new_head = Point(x=head.x + 1, y=head.y)
+
+        # Check wall collision
+        if not (0 <= new_head.x < self.width and 0 <= new_head.y < self.height):
+            self.game_over = True
+            return self.get_state()
+
+        # Check self collision (ignore tail if not growing)
+        will_eat = (new_head.x == self.food.x and new_head.y == self.food.y)
+        body_to_check = self.snake.body if will_eat else self.snake.body[:-1]
+        if any(p.x == new_head.x and p.y == new_head.y for p in body_to_check):
+            self.game_over = True
+            return self.get_state()
+
+        # Move snake
+        self.snake.body.insert(0, new_head)
+        if will_eat:
+            self.score += 1
+            self._place_food()
+        else:
+            self.snake.body.pop()
+
+        return self.get_state()
+
+    def get_state(self) -> GameState:
+        """Return the current game state."""
+        return GameState(
+            snake=self.snake,
+            food=self.food,
+            score=self.score,
+            game_over=self.game_over,
+            win=self.win,
+            width=self.width,
+            height=self.height,
+        )
+
+
+class GameManager:
+    """Manages multiple game instances by ID."""
+
+    def __init__(self):
+        self._games: Dict[str, GameEngine] = {}
+
+    def create_game(self, config: Optional[GameConfig] = None) -> str:
+        """Create a new game and return its ID."""
+        if config is None:
+            config = GameConfig()
+        game_id = uuid.uuid4().hex
+        self._games[game_id] = GameEngine(config)
+        return game_id
+
+    def get_game(self, game_id: str) -> Optional[GameEngine]:
+        """Retrieve a game engine by ID."""
+        return self._games.get(game_id)
+
+    def delete_game(self, game_id: str) -> bool:
+        """Remove a game from the manager."""
+        if game_id in self._games:
+            del self._games[game_id]
+            return True
+        return False
+=== END FILE ===
+=== FILE: core_gameplay/api.py ===
+"""FastAPI endpoints for the Snake game service."""
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.responses import JSONResponse
+
+from .models import GameConfig, MoveRequest, GameResponse, GameState
+from .services import GameManager
+
+app = FastAPI(title="Snake Eater Reborn API", version="1.0.0")
+manager = GameManager()
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
+
+@app.post("/game/start", response_model=GameResponse, status_code=201)
+def start_game(config: GameConfig = None):
+    """Start a new game with optional configuration."""
+    if config is None:
+        config = GameConfig()
+    game_id = manager.create_game(config)
+    engine = manager.get_game(game_id)
+    return GameResponse(game_id=game_id, state=engine.get_state())
+
+
+@app.post("/game/{game_id}/move", response_model=GameResponse)
+def move_snake(game_id: str, move_request: MoveRequest):
+    """Advance the game by one step in the given direction."""
+    engine = manager.get_game(game_id)
+    if engine is None:
+        raise HTTPException(status_code=404, detail="Game not found")
+    state = engine.move(move_request.direction)
+    return GameResponse(game_id=game_id, state=state)
+
+
+@app.get("/game/{game_id}", response_model=GameResponse)
+def get_game(game_id: str):
+    """Get the current state of a game."""
+    engine = manager.get_game(game_id)
+    if engine is None:
+        raise HTTPException(status_code=404, detail="Game not found")
+    return GameResponse(game_id=game_id, state=engine.get_state())
+
+
+@app.delete("/game/{game_id}", status_code=204)
+def delete_game(game_id: str):
+    """Delete a game."""
+    if not manager.delete_game(game_id):
+        raise HTTPException(status_code=404, detail="Game not found")
+    return JSONResponse(status_code=204, content=None)
+=== END FILE ===
+=== END OF RESPONSE ===

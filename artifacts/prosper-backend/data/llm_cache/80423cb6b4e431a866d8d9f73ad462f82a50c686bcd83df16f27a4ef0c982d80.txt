@@ -1,0 +1,178 @@
+1786197249.04744
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except auth register/login/refresh. Rate limits defined in security.schema.json and enforced by auth-service."
+  },
+  "tests_summary": "No tests in contracts unit; schemas and DDL define validation rules for downstream units.",
+  "produced_contracts": [
+    {"id": "security-schema", "kind": "jsonschema", "body": "{\n  \"auth_model\": \"jwt\",\n  \"jwt\": {\n    \"access_token_ttl_seconds\": 900,\n    \"refresh_token_ttl_seconds\": 604800,\n    \"algorithm\": \"HS256\",\n    \"secret_env_var\": \"JWT_SECRET\"\n  },\n  \"rate_limits\": {\n    \"register\": {\"requests\": 5, \"window_seconds\": 60},\n    \"login\": {\"requests\": 10, \"window_seconds\": 60},\n    \"refresh\": {\"requests\": 20, \"window_seconds\": 60},\n    \"default\": {\"requests\": 100, \"window_seconds\": 60}\n  },\n  \"rbac_roles\": [\"player\", \"admin\"],\n  \"cors\": {\n    \"allowed_origins\": [\"*\"],\n    \"allow_credentials\": false,\n    \"allowed_methods\": [\"GET\", \"POST\", \"OPTIONS\"]\n  },\n  \"input_sanitization\": {\n    \"strip_whitespace\": true,\n    \"max_length\": 255\n  }\n}"},
+    {"id": "api-spec", "kind": "openapi", "body": "openapi: 3.0.3\ninfo:\n  title: Pong Game API\n  version: 1.0.0\n  description: API for the Final Test Game Pong matchmaking and state.\nservers:\n  - url: /api/v1\nsecurity:\n  - bearerAuth: []\npaths:\n  /auth/register:\n    post:\n      summary: Register a new player\n      operationId: register\n      security: []\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: '#/components/schemas/RegisterRequest'\n      responses:\n        '201':\n          description: User created\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/UserResponse'\n        '400':\n          description: Invalid input\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/ErrorResponse'\n        '409':\n          description: Username already exists\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/ErrorResponse'\n  /auth/login:\n    post:\n      summary: Log in and get tokens\n      operationId: login\n      security: []\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: '#/components/schemas/LoginRequest'\n      responses:\n        '200':\n          description: Tokens\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/TokenResponse'\n        '401':\n          description: Invalid credentials\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/ErrorResponse'\n  /auth/refresh:\n    post:\n      summary: Refresh access token\n      operationId: refresh\n      security: []\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: '#/components/schemas/RefreshRequest'\n      responses:\n        '200':\n          description: New access token\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/TokenResponse'\n        '401':\n          description: Invalid refresh token\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/ErrorResponse'\n  /auth/me:\n    get:\n      summary: Get current user info\n      operationId: me\n      security:\n        - bearerAuth: []\n      responses:\n        '200':\n          description: User info\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/UserResponse'\n        '401':\n          description: Unauthorized\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/ErrorResponse'\n  /game/matches:\n    post:\n      summary: Create a new match\n      operationId: createMatch\n      security:\n        - bearerAuth: []\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: '#/components/schemas/MatchCreateRequest'\n      responses:\n        '201':\n          description: Match created\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/MatchResponse'\n        '400':\n          description: Invalid input\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/ErrorResponse'\n  /game/matches/{match_id}:\n    get:\n      summary: Get match state\n      operationId: getMatch\n      security:\n        - bearerAuth: []\n      parameters:\n        - in: path\n          name: match_id\n          required: true\n          schema:\n            type: string\n            format: uuid\n      responses:\n        '200':\n          description: Match state\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/MatchResponse'\n        '404':\n          description: Match not found\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/ErrorResponse'\n  /game/matches/{match_id}/join:\n    post:\n      summary: Join a match as second player\n      operationId: joinMatch\n      security:\n        - bearerAuth: []\n      parameters:\n        - in: path\n          name: match_id\n          required: true\n          schema:\n            type: string\n            format: uuid\n      responses:\n        '200':\n          description: Joined match\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/MatchResponse'\n        '409':\n          description: Match full or already joined\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/ErrorResponse'\n  /game/ws/{match_id}:\n    get:\n      summary: WebSocket for real-time game state\n      operationId: gameWebSocket\n      security:\n        - bearerAuth: []\n      parameters:\n        - in: path\n          name: match_id\n          required: true\n          schema:\n            type: string\n            format: uuid\n      responses:\n        '101':\n          description: WebSocket upgrade\n        '401':\n          description: Unauthorized\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/ErrorResponse'\ncomponents:\n  securitySchemes:\n    bearerAuth:\n      type: http\n      scheme: bearer\n      bearerFormat: JWT\n  schemas:\n    RegisterRequest:\n      type: object\n      required: [username, password]\n      properties:\n        username:\n          type: string\n          minLength: 3\n          maxLength: 32\n          pattern: '^[a-zA-Z0-9_]+$'\n        password:\n          type: string\n          minLength: 8\n          maxLength: 128\n    LoginRequest:\n      type: object\n      required: [username, password]\n      properties:\n        username:\n          type: string\n        password:\n          type: string\n    RefreshRequest:\n      type: object\n      required: [refresh_token]\n      properties:\n        refresh_token:\n          type: string\n    TokenResponse:\n      type: object\n      required: [access_token, refresh_token, token_type]\n      properties:\n        access_token:\n          type: string\n        refresh_token:\n          type: string\n        token_type:\n          type: string\n          enum: [bearer]\n    UserResponse:\n      type: object\n      required: [id, username, role]\n      properties:\n        id:\n          type: string\n          format: uuid\n        username:\n          type: string\n        role:\n          type: string\n          enum: [player, admin]\n    MatchCreateRequest:\n      type: object\n      properties:\n        max_score:\n          type: integer\n          default: 7\n          minimum: 1\n          maximum: 50\n    MatchResponse:\n      type: object\n      required: [id, player1, player2, state, max_score, created_at]\n      properties:\n        id:\n          type: string\n          format: uuid\n        player1:\n          $ref: '#/components/schemas/UserResponse'\n        player2:\n          nullable: true\n          allOf:\n            - $ref: '#/components/schemas/UserResponse'\n        state:\n          type: object\n          properties:\n            ball:\n              type: object\n              properties:\n                x: {type: number, format: float}\n                y: {type: number, format: float}\n                vx: {type: number, format: float}\n                vy: {type: number, format: float}\n            paddle_left:\n              type: object\n              properties:\n                y: {type: number, format: float}\n            paddle_right:\n              type: object\n              properties:\n                y: {type: number, format: float}\n            score_left:\n              type: integer\n            score_right:\n              type: integer\n            status:\n              type: string\n              enum: [waiting, playing, finished]\n        max_score:\n          type: integer\n        created_at:\n          type: string\n          format: date-time\n    ErrorResponse:\n      type: object\n      required: [error, message]\n      properties:\n        error:\n          type: string\n          enum: [bad_request, unauthorized, not_found, conflict, internal]\n        message:\n          type: string\n"},
+    {"id": "game-schema", "kind": "sql", "body": "-- SQL DDL for Pong Game\n-- Tables: users, matches\n\nCREATE TABLE IF NOT EXISTS users (\n    id TEXT PRIMARY KEY,                -- UUID\n    username TEXT UNIQUE NOT NULL,\n    password_hash TEXT NOT NULL,\n    role TEXT NOT NULL DEFAULT 'player',\n    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP\n);\n\nCREATE TABLE IF NOT EXISTS matches (\n    id TEXT PRIMARY KEY,                -- UUID\n    player1_id TEXT NOT NULL REFERENCES users(id),\n    player2_id TEXT REFERENCES users(id),\n    state TEXT NOT NULL,                -- JSON string of game state\n    max_score INTEGER NOT NULL DEFAULT 7,\n    status TEXT NOT NULL DEFAULT 'waiting', -- waiting, playing, finished\n    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP\n);\n\nCREATE INDEX IF NOT EXISTS idx_matches_status ON matches(status);\nCREATE INDEX IF NOT EXISTS idx_matches_player1 ON matches(player1_id);\nCREATE INDEX IF NOT EXISTS idx_matches_player2 ON matches(player2_id);\n"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Pong Game API
+  version: 1.0.0
+  description: API for the Final Test Game Pong matchmaking and state.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/login:
+    post:
+      summary: Log in and get tokens
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      operationId: refresh
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/me:
+    get:
+      summary: Get current user info
+      operationId: me
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /game/matches:
+    post:
+      summary: Create a new match
+      operationId: createMatch
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchCreateRequest'
+      responses:
+        '201':
+          description: Match created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /game/matches/{match_id}:
+    get:
+      summary: Get match state
+      operationId: getMatch
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: match_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Match state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchResponse'
+        '404':
+          description: Match not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /game/matches/{match_id}/

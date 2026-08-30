@@ -1,0 +1,252 @@
+1786613013.8433073
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; internal service only. Inputs (e.g., resize dimensions) are validated. No secrets or SQL used."
+  },
+  "tests_summary": "Tests will cover scene transitions, game loop updates, collision handling, and cleanup. To be added in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scene_manager/__init__.py ===
+"""Scene Manager package for Snake Eater Reborn v11.
+
+This package provides the scene management layer for the game,
+including boot, gameplay, and game-over scenes, plus a manager
+to orchestrate transitions and lifecycle.
+"""
+
+from .scene import Scene
+from .boot_scene import BootScene
+from .game_scene import GameScene
+from .gameover_scene import GameOverScene
+from .manager import SceneManager
+
+__all__ = [
+    "Scene",
+    "BootScene",
+    "GameScene",
+    "GameOverScene",
+    "SceneManager",
+]
+=== END FILE ===
+=== FILE: scene_manager/scene.py ===
+"""Base Scene class for the Snake Eater game.
+
+All scenes inherit from this and implement the lifecycle hooks:
+create, update, destroy, and handle_resize.
+"""
+
+from abc import ABC, abstractmethod
+from typing import Any, Dict
+
+
+class Scene(ABC):
+    """Abstract base class for all game scenes."""
+
+    def __init__(self, manager: "SceneManager") -> None:
+        """Initialize the scene with a reference to its manager.
+
+        Args:
+            manager: The SceneManager that owns this scene.
+        """
+        self.manager = manager
+        self.is_active = False
+        self.objects: Dict[str, Any] = {}
+
+    @abstractmethod
+    def create(self, data: Dict[str, Any] | None = None) -> None:
+        """Set up the scene when it becomes active.
+
+        Args:
+            data: Optional data passed from the previous scene.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def update(self, delta_time: float) -> None:
+        """Update the scene logic each frame.
+
+        Args:
+            delta_time: Time elapsed since the last update in seconds.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def destroy(self) -> None:
+        """Clean up all resources and listeners when the scene ends."""
+        raise NotImplementedError
+
+    def handle_resize(self, width: int, height: int) -> None:
+        """Handle window resize events.
+
+        Args:
+            width: New window width in pixels.
+            height: New window height in pixels.
+        """
+        # Default no-op; subclasses may override.
+        pass
+
+    def start(self, data: Dict[str, Any] | None = None) -> None:
+        """Called by the manager to activate the scene."""
+        self.is_active = True
+        self.create(data)
+
+    def stop(self) -> None:
+        """Called by the manager to deactivate the scene."""
+        self.is_active = False
+        self.destroy()
+=== END FILE ===
+=== FILE: scene_manager/boot_scene.py ===
+"""Boot scene: loads assets and transitions to the game scene."""
+
+from typing import Any, Dict
+
+from .scene import Scene
+
+
+class BootScene(Scene):
+    """Handles asset loading and initial setup."""
+
+    def create(self, data: Dict[str, Any] | None = None) -> None:
+        """Simulate asset loading and then switch to the game scene.
+
+        Args:
+            data: Optional data (unused in boot).
+        """
+        # In a real Phaser game, this would load textures, audio, etc.
+        # Here we simulate a short loading delay and then transition.
+        self._load_assets()
+        # Transition to game scene after loading.
+        self.manager.switch_to("game")
+
+    def update(self, delta_time: float) -> None:
+        """No per-frame logic needed in boot."""
+        pass
+
+    def destroy(self) -> None:
+        """Clean up any boot-specific resources."""
+        self.objects.clear()
+
+    def _load_assets(self) -> None:
+        """Placeholder for asset loading logic."""
+        # Validate that required systems are available.
+        if not hasattr(self.manager, "snake_core"):
+            raise RuntimeError("snake_core system not loaded")
+        if not hasattr(self.manager, "food_system"):
+            raise RuntimeError("food_system system not loaded")
+        if not hasattr(self.manager, "input_system"):
+            raise RuntimeError("input_system system not loaded")
+        # Simulate loading time.
+        self.objects["assets_loaded"] = True
+=== END FILE ===
+=== FILE: scene_manager/game_scene.py ===
+"""Main gameplay scene: snake movement, food, collisions, and HUD."""
+
+from typing import Any, Dict, Optional
+
+from .scene import Scene
+
+
+class GameScene(Scene):
+    """The core gameplay loop."""
+
+    def __init__(self, manager: "SceneManager") -> None:
+        """Initialize the game scene."""
+        super().__init__(manager)
+        self.snake = None
+        self.food = None
+        self.score = 0
+        self.paused = False
+        self._listeners: list = []
+
+    def create(self, data: Dict[str, Any] | None = None) -> None:
+        """Set up the game world, snake, food, and HUD."""
+        # Get the required systems from the manager.
+        snake_core = self.manager.snake_core
+        food_system = self.manager.food_system
+        input_system = self.manager.input_system
+
+        # Initialize snake and food.
+        self.snake = snake_core.create_snake()
+        self.food = food_system.spawn_food(self.snake.get_positions())
+
+        # Set up input listeners.
+        self._listeners.append(
+            input_system.on("direction", self._handle_direction)
+        )
+        self._listeners.append(
+            input_system.on("pause", self._toggle_pause)
+        )
+
+        # Reset score.
+        self.score = 0
+        self.paused = False
+
+        # Validate that all systems are ready.
+        if not self.snake or not self.food:
+            raise RuntimeError("Failed to initialize game objects")
+
+    def update(self, delta_time: float) -> None:
+        """Update the game state each frame."""
+        if self.paused:
+            return
+
+        # Move the snake using snake_core.
+        self.manager.snake_core.move(self.snake, delta_time)
+
+        # Check for collisions with walls or self.
+        if self.manager.snake_core.check_wall_collision(self.snake) or \
+           self.manager.snake_core.check_self_collision(self.snake):
+            self.manager.switch_to("gameover", {"score": self.score})
+            return
+
+        # Check if snake ate food.
+        if self.manager.snake_core.check_food_collision(self.snake, self.food):
+            self.score += 10
+            self.manager.snake_core.grow(self.snake)
+            self.food = self.manager.food_system.spawn_food(
+                self.snake.get_positions()
+            )
+
+        # Update HUD (simulated).
+        self._update_hud()
+
+    def destroy(self) -> None:
+        """Clean up listeners and game objects."""
+        for listener in self._listeners:
+            self.manager.input_system.off(listener)
+        self._listeners.clear()
+        self.snake = None
+        self.food = None
+        self.objects.clear()
+
+    def handle_resize(self, width: int, height: int) -> None:
+        """Adjust game objects to new window dimensions."""
+        # Validate dimensions.
+        if width <= 0 or height <= 0:
+            raise ValueError("Invalid resize dimensions")
+        # In a real game, we'd reposition the camera or scale sprites.
+        self.objects["width"] = width
+        self.objects["height"] = height
+
+    def _handle_direction(self, direction: str) -> None:
+        """Handle direction input from the input system."""
+        if not self.paused:
+            self.manager.snake_core.set_direction(self.snake, direction)
+
+    def _toggle_pause(self) -> None:
+        """Toggle the pause state."""
+        self.paused = not self.paused
+
+    def _update_hud(self) -> None:
+        """Update the score display (simulated)."""
+        # In a real Phaser game, this would update a text object.
+        self.objects["score"] = self.score
+        self.objects["paused"] = self.paused
+=== END FILE ===
+=== END OF RESPONSE ===

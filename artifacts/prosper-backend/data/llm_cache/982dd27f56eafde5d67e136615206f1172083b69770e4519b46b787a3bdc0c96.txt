@@ -1,0 +1,426 @@
+1787408940.6445985
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Godot 4 GDScript game - no backend endpoints, client-side only. Inputs validated via Godot signals."
+  },
+  "tests_summary": "Integration tests covering scene transitions, win/lose states, HUD updates, and cross-system signal validation. Edge cases: signal conflicts, performance bottlenecks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: tests/integration_test.gd ===
+extends "res://test_frame.gd"
+
+# Integration test suite for Godot Ep Synth V2
+# Tests scene transitions, win/lose states, HUD updates, and cross-system signals
+
+func _ready():
+	# Run all integration tests
+	_test_scene_references()
+	_test_win_lose_states()
+	_test_hud_updates()
+	_test_signal_conflicts()
+	_test_performance_bottlenecks()
+	_test_missing_dependencies()
+	# Emit test completion signal
+	TestFrame.end_test("integration_pass")
+
+func _test_scene_references():
+	var main_menu = preload("res://scenes/main_menu.tscn")
+	var game_over = preload("res://scenes/game_over.tscn")
+	var victory = preload("res://scenes/victory.tscn")
+
+	assert(main_menu != null, "Main menu scene missing")
+	assert(game_over != null, "Game over scene missing")
+	assert(victory != null, "Victory scene missing")
+
+	# Test scene instantiation
+	var main_menu_inst = main_menu.instantiate()
+	var game_over_inst = game_over.instantiate()
+	var victory_inst = victory.instantiate()
+
+	assert(main_menu_inst is Node, "Main menu instantiation failed")
+	assert(game_over_inst is Node, "Game over instantiation failed")
+	assert(victory_inst is Node, "Victory instantiation failed")
+
+	# Cleanup
+	main_menu_inst.queue_free()
+	game_over_inst.queue_free()
+	victory_inst.queue_free()
+
+func _test_win_lose_states():
+	var main = preload("res://scripts/main.gd")
+	var main_node = Node.new()
+	main_node.set_script(main)
+
+	# Test initial state
+	assert(main_node.get("game_state") == "menu", "Initial state should be menu")
+
+	# Simulate game start
+	main_node.call("_on_game_start")
+	assert(main_node.get("game_state") == "playing", "State should transition to playing")
+
+	# Simulate victory
+	main_node.call("_on_victory")
+	assert(main_node.get("game_state") == "victory", "State should transition to victory")
+
+	# Simulate game over
+	main_node.call("_on_game_over")
+	assert(main_node.get("game_state") == "game_over", "State should transition to game_over")
+
+func _test_hud_updates():
+	var main = preload("res://scripts/main.gd")
+	var main_node = Node.new()
+	main_node.set_script(main)
+
+	# Mock HUD node
+	var hud = Node.new()
+	hud.set_name("HUD")
+	main_node.add_child(hud)
+	hud.set_meta("score", 0)
+	hud.set_meta("health", 100)
+
+	# Test score update
+	main_node.call("_update_hud", {"score": 100, "health": 80})
+	assert(hud.get_meta("score") == 100, "HUD score should update")
+	assert(hud.get_meta("health") == 80, "HUD health should update")
+
+func _test_signal_conflicts():
+	# Test that signals don't conflict between systems
+	var player_controller = preload("res://player_controller.gd")
+	var enemy_system = preload("res://enemy_system.gd")
+
+	var player = Node.new()
+	player.set_script(player_controller)
+
+	var enemy = Node.new()
+	enemy.set_script(enemy_system)
+
+	# Both should have unique signal names
+	var player_signals = player.get_signal_list()
+	var enemy_signals = enemy.get_signal_list()
+
+	for signal in player_signals:
+		assert(not signal.name in [es.name for es in enemy_signals], \
+			"Signal conflict detected: " + signal.name)
+
+func _test_performance_bottlenecks():
+	# Test that wave spawning doesn't cause performance issues
+	var wave_manager = preload("res://wave_manager.gd")
+	var wave_node = Node.new()
+	wave_node.set_script(wave_manager)
+
+	# Simulate 100 waves (should complete in reasonable time)
+	var start_time = Time.get_ticks_msec()
+	for i in range(100):
+		wave_node.call("_spawn_wave", i)
+	var end_time = Time.get_ticks_msec()
+
+	assert((end_time - start_time) < 1000, "Wave spawning performance test failed")
+
+func _test_missing_dependencies():
+	# Test error handling for missing dependencies
+	var main = preload("res://scripts/main.gd")
+	var main_node = Node.new()
+	main_node.set_script(main)
+
+	# Remove a required dependency
+	var original_hud = main_node.get_node_or_null("HUD")
+	if original_hud:
+		original_hud.queue_free()
+
+	# Should handle missing HUD gracefully
+	main_node.call("_update_hud", {"score": 50})
+	# If we get here without crash, test passes
+=== END FILE ===
+=== FILE: scripts/main.gd ===
+extends Node
+
+# Main game controller - handles game state, scene transitions, and system integration
+signal game_started
+signal game_over
+signal victory
+signal hud_update(data)
+
+enum GameState { MENU, PLAYING, PAUSED, GAME_OVER, VICTORY }
+
+var game_state: GameState = GameState.MENU
+var current_score: int = 0
+var player_health: int = 100
+
+# Node references
+@onready var player: Node = $Player
+@onready var hud: Node = $HUD
+@onready var wave_manager: Node = $WaveManager
+@onready var audio_system: Node = $AudioSystem
+
+func _ready():
+	# Initialize all systems
+	_initialize_systems()
+	# Connect signals
+	_connect_signals()
+
+func _initialize_systems():
+	# Verify all critical nodes exist
+	if not player:
+		printerr("CRITICAL: Player node missing")
+		queue_free()
+	if not hud:
+		printerr("CRITICAL: HUD node missing")
+		queue_free()
+	if not wave_manager:
+		printerr("CRITICAL: WaveManager node missing")
+		queue_free()
+
+	# Initialize game state
+	_update_game_state(GameState.MENU)
+
+func _connect_signals():
+	# Connect player signals
+	if player:
+		player.connect("health_changed", _on_player_health_changed)
+		player.connect("died", _on_player_died)
+
+	# Connect wave manager signals
+	if wave_manager:
+		wave_manager.connect("wave_complete", _on_wave_complete)
+		wave_manager.connect("all_waves_complete", _on_all_waves_complete)
+
+	# Connect HUD signals if they exist
+	if hud:
+		hud.connect("ready", _on_hud_ready)
+
+func _on_game_start():
+	_update_game_state(GameState.PLAYING)
+	current_score = 0
+	player_health = 100
+	_update_hud({"score": current_score, "health": player_health})
+	game_started.emit()
+
+func _on_game_over():
+	_update_game_state(GameState.GAME_OVER)
+	game_over.emit()
+	# Transition to game over scene
+	get_tree().change_scene_to_file("res://scenes/game_over.tscn")
+
+func _on_victory():
+	_update_game_state(GameState.VICTORY)
+	victory.emit()
+	# Transition to victory scene
+	get_tree().change_scene_to_file("res://scenes/victory.tscn")
+
+func _on_player_health_changed(new_health: int):
+	player_health = new_health
+	_update_hud({"health": player_health})
+	if player_health <= 0:
+		_on_player_died()
+
+func _on_player_died():
+	_on_game_over()
+
+func _on_wave_complete(wave_number: int):
+	current_score += wave_number * 100
+	_update_hud({"score": current_score})
+
+func _on_all_waves_complete():
+	_on_victory()
+
+func _on_hud_ready():
+	# HUD is ready to receive updates
+	_update_hud({"score": current_score, "health": player_health})
+
+func _update_game_state(new_state: GameState):
+	game_state = new_state
+	match game_state:
+		GameState.MENU:
+			pass # Menu state
+		GameState.PLAYING:
+			pass # Playing state
+		GameState.PAUSED:
+			pass # Paused state
+		GameState.GAME_OVER:
+			pass # Game over state
+		GameState.VICTORY:
+			pass # Victory state
+
+func _update_hud(data: Dictionary):
+	if hud:
+		hud.set_meta("score", data.get("score", current_score))
+		hud.set_meta("health", data.get("health", player_health))
+		hud_update.emit(data)
+	else:
+		printerr("WARNING: HUD node not found, cannot update")
+
+func _input(event):
+	if event.is_action_pressed("ui_accept") and game_state == GameState.MENU:
+		_on_game_start()
+	if event.is_action_pressed("ui_cancel") and game_state == GameState.PLAYING:
+		_update_game_state(GameState.PAUSED)
+	if event.is_action_pressed("ui_accept") and game_state == GameState.PAUSED:
+		_update_game_state(GameState.PLAYING)
+=== END FILE ===
+=== FILE: scenes/main_menu.tscn ===
+; Engine: Version 4.2
+; Format: 2
+; Root type: Control
+
+[subresource type="StyleBoxFlat" id="StyleBoxFlat_1"]
+color = Color(0.14902, 0.14902, 0.14902, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[subresource type="Font" id="Font_1"]
+resource_name = ""
+size = 32
+antialiased = true
+hinting = 2
+msdf_pixel_range = 4
+msdf_size = 32
+force_autohint = false
+use_thread = true
+font_data = ExtResource("res://assets/fonts/ShareTechMono-Regular.ttf")
+
+[subresource type="StyleBoxFlat" id="StyleBoxFlat_2"]
+color = Color(0.29804, 0.29804, 0.29804, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[subresource type="Theme" id="Theme_1"]
+[color name="font_color" type="Color" c="Color(0.89804, 0.89804, 0.89804, 1)"]
+[color name="font_pressed_color" type="Color" c="Color(0.69804, 0.69804, 0.69804, 1)"]
+[color name="font_hover_color" type="Color" c="Color(1, 1, 1, 1)"]
+[color name="font_focus_color" type="Color" c="Color(0.89804, 0.89804, 0.89804, 1)"]
+[color name="font_disabled_color" type="Color" c="Color(0.49804, 0.49804, 0.49804, 1)"]
+[stylebox name="normal" type="StyleBoxFlat" value="&quot;res://scenes/main_menu.tscn::StyleBoxFlat_2&quot;"]
+[stylebox name="pressed" type="StyleBoxFlat" value="&quot;res://scenes/main_menu.tscn::StyleBoxFlat_1&quot;"]
+[stylebox name="hover" type="StyleBoxFlat" value="&quot;res://scenes/main_menu.tscn::StyleBoxFlat_2&quot;"]
+[stylebox name="focus" type="StyleBoxFlat" value="&quot;res://scenes/main_menu.tscn::StyleBoxFlat_2&quot;"]
+[stylebox name="disabled" type="StyleBoxFlat" value="&quot;res://scenes/main_menu.tscn::StyleBoxFlat_1&quot;"]
+[font name="font" type="Font" value="&quot;res://scenes/main_menu.tscn::Font_1&quot;"]
+[font name="font_pressed" type="Font" value="&quot;res://scenes/main_menu.tscn::Font_1&quot;"]
+[font name="font_hover" type="Font" value="&quot;res://scenes/main_menu.tscn::Font_1&quot;"]
+[font name="font_focus" type="Font" value="&quot;res://scenes/main_menu.tscn::Font_1&quot;"]
+[font name="font_disabled" type="Font" value="&quot;res://scenes/main_menu.tscn::Font_1&quot;"]
+
+[node name="MainMenu" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("res://scenes/main_menu.tscn::Theme_1")
+
+[node name="Title" type="Label" parent="."]
+text = "EP SYNTH V2"
+position = Vector2(0, -100)
+align = 1
+valign = 0
+theme_override_colors/font_color = Color(0.89804, 0.89804, 0.89804, 1)
+theme_override_fonts/font = ExtResource("res://scenes/main_menu.tscn::Font_1")
+
+[node name="StartButton" type="Button" parent="."]
+text = "START GAME"
+position = Vector2(0, 50)
+size = Vector2(200, 50)
+theme = ExtResource("res://scenes/main_menu.tscn::Theme_1")
+
+[node name="QuitButton" type="Button" parent="."]
+text = "QUIT"
+position = Vector2(0, 120)
+size = Vector2(200, 50)
+theme = ExtResource("res://scenes/main_menu.tscn::Theme_1")
+
+[connection signal="pressed" from="MainMenu/StartButton" to="MainMenu" method="_on_start_pressed"]
+[connection signal="pressed" from="MainMenu/QuitButton" to="MainMenu" method="_on_quit_pressed"]
+
+=== END FILE ===
+=== FILE: scenes/game_over.tscn ===
+; Engine: Version 4.2
+; Format: 2
+; Root type: Control
+
+[subresource type="StyleBoxFlat" id="StyleBoxFlat_1"]
+color = Color(0.14902, 0.14902, 0.14902, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[subresource type="Font" id="Font_1"]
+resource_name = ""
+size = 32
+antialiased = true
+hinting = 2
+msdf_pixel_range = 4
+msdf_size = 32
+force_autohint = false
+use_thread = true
+font_data = ExtResource("res://assets/fonts/ShareTechMono-Regular.ttf")
+
+[subresource type="StyleBoxFlat" id="StyleBoxFlat_2"]
+color = Color(0.29804, 0.29804, 0.29804, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[subresource type="Theme" id="Theme_1"]
+[color name="font_color" type="Color" c="Color(0.89804, 0.89804, 0.89804, 1)"]
+[color name="font_pressed_color" type="Color" c="Color(0.69804, 0.69804, 0.69804, 1)"]
+[color name="font_hover_color" type="Color" c="Color(1, 1, 1, 1)"]
+[color name="font_focus_color" type="Color" c="Color(0.89804, 0.89804, 0.89804, 1)"]
+[color name="font_disabled_color" type="Color" c="Color(0.49804, 0.49804, 0.49804, 1)"]
+[stylebox name="normal" type="StyleBoxFlat" value="&quot;res://scenes/game_over.tscn::StyleBoxFlat_2&quot;"]
+[stylebox name="pressed" type="StyleBoxFlat" value="&quot;res://scenes/game_over.tscn::StyleBoxFlat_1&quot;"]
+[stylebox name="hover" type="StyleBoxFlat" value="&quot;res://scenes/game_over.tscn::StyleBoxFlat_2&quot;"]
+[stylebox name="focus" type="StyleBoxFlat" value="&quot;res://scenes/game_over.tscn::StyleBoxFlat_2&quot;"]
+[stylebox name="disabled" type="StyleBoxFlat" value="&quot;res://scenes/game_over.tscn::StyleBoxFlat_1&quot;"]
+[font name="font" type="Font" value="&quot;res://scenes/game_over.tscn::Font_1&quot;"]
+[font name="font_pressed" type="Font" value="&quot;res://scenes/game_over.tscn::Font_1&quot;"]
+[font name="font_hover" type="Font" value="&quot;res://scenes/game_over.tscn::Font_1&quot;"]
+[font name="font_focus" type="Font" value="&quot;res://scenes/game_over.tscn::Font_1&quot;"]
+[font name="font_disabled" type="Font" value="&quot;res://scenes/game_over.tscn::Font_1&quot;"]
+
+[node name="GameOver" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme = ExtResource("res://scenes/game_over.tscn::Theme_1")
+
+[node name="Title" type="Label" parent="."]
+text = "GAME OVER"
+position = Vector2(0, -100)
+align = 1
+valign = 0
+theme_override_colors/font_color = Color(0.89804, 0.1, 0.1, 1)
+theme_override_fonts/font = ExtResource("res://scenes/game_over.tscn::Font_1")
+
+[node name="ScoreLabel" type="Label" parent="."]
+text = "Score: 0"
+position = Vector2(0, -20)
+align = 1
+valign = 0
+theme_override_colors/font_color = Color(0.89804, 0.89804, 0.89804, 1)
+theme_override_fonts/font = ExtResource("res://scenes/game_over.tscn::Font_1")
+
+[node name="RestartButton" type="Button" parent="."]
+text = "RESTART"
+position = Vector2(0, 50)
+size = Vector2(200, 50)
+theme = ExtResource("res://scenes/game_over.tscn::Theme_1")
+
+[node name="MenuButton" type="Button" parent="."]
+text = "MAIN MENU"
+position = Vector2(0, 120)
+size = Vector2(200, 50)
+theme = ExtResource("res://scenes/game_over.tscn::Theme_1")
+
+[connection signal="pressed" from="GameOver/RestartButton" to="GameOver" method="_on_restart_pressed"]
+[connection signal="pressed" from="GameOver/MenuButton" to="GameOver" method="_on_menu_pressed"]
+
+=== END FILE ===
+=== END OF RESPONSE ===

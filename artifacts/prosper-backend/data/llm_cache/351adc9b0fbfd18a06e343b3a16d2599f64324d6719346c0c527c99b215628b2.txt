@@ -1,0 +1,70 @@
+1787764628.8450024
+=== FILE: scripts/game_manager.gd ===
+extends Node
+# Orchestrates core gameplay, UI, and asset loading.
+# Depends on scripts from other units: core_gameplay, ui_system, asset_manifest, design_subagent.
+
+# Preload dependencies (paths must match actual project structure)
+const CoreGameplay = preload("res://scripts/core_gameplay.gd")
+const UISystem = preload("res://scripts/ui_system.gd")
+const AssetManifest = preload("res://scripts/asset_manifest.gd")
+const DesignSubagent = preload("res://scripts/design_subagent.gd")
+
+var core: Node
+var ui: Node
+var assets: AssetManifest
+var design: Node
+
+var score: int = 0
+var lives: int = 3
+var game_active: bool = false
+
+func _ready() -> void:
+    # Initialize subsystems
+    assets = AssetManifest.new()
+    design = DesignSubagent.new()
+    add_child(design)
+    core = CoreGameplay.new()
+    add_child(core)
+    ui = UISystem.new()
+    add_child(ui)
+
+    # Connect signals
+    core.connect("score_changed", Callable(self, "_on_score_changed"))
+    core.connect("lives_changed", Callable(self, "_on_lives_changed"))
+    core.connect("game_over", Callable(self, "_on_game_over"))
+    core.connect("game_won", Callable(self, "_on_game_won"))
+
+func start_game() -> void:
+    game_active = true
+    core.start_game()
+    ui.show_hud()
+
+func process_game(delta: float) -> void:
+    if game_active:
+        core.process_game(delta)
+
+func handle_input(event: InputEvent) -> void:
+    if game_active:
+        core.handle_input(event)
+
+func _on_score_changed(new_score: int) -> void:
+    score = new_score
+    ui.update_score(score)
+
+func _on_lives_changed(new_lives: int) -> void:
+    lives = new_lives
+    ui.update_lives(lives)
+    if lives <= 0:
+        game_active = false
+        ui.show_game_over()
+
+func _on_game_over() -> void:
+    game_active = false
+    ui.show_game_over()
+
+func _on_game_won() -> void:
+    game_active = false
+    ui.show_win()
+=== END FILE ===
+=== END OF RESPONSE ===

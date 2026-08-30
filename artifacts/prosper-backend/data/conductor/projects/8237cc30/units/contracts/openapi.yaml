@@ -1,0 +1,59 @@
+openapi: 3.0.0
+info:
+  title: Coin Dash API
+  description: API for Coin Dash game
+  version: 1.0.0
+servers:
+  - url: /api
+paths:
+  /players:
+    post:
+      summary: Create a new player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: 'schemas/user.json' }
+      responses:
+        '201':
+          description: Player created
+        '400':
+          description: Invalid request
+  /players/{playerId}/coins:
+    get:
+      summary: Get coins for a player
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: playerId
+          schema:
+            type: integer
+          required: true
+      responses:
+        '200':
+          description: Coins retrieved
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Coin'
+        '404':
+          description: Player not found
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Coin:
+      type: object
+      properties:
+        id:
+          type: integer
+        value:
+          type: integer

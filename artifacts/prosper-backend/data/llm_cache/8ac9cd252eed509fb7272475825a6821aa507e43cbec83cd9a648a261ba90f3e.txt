@@ -1,0 +1,47 @@
+1787584693.5434697
+{"unit": "hazard_system", "patch": 1, "files": ["scripts/objects/spike.gd"]}
+=== FILE: scripts/objects/spike.gd ===
+extends Area2D
+
+# Preload the sprite
+const SpriteTexture = preload("res://assets/sprites/spike.png")
+
+# Export variables for customization
+@export var damage: int = 1
+@export var is_active: bool = true
+@export var sprite: Texture2D = SpriteTexture
+
+@onready var sprite_node: Sprite2D = $Sprite2D
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+
+func _ready():
+	sprite_node.texture = sprite
+	_set_physics_process(is_active)
+
+func _set_physics_process(enable: bool):
+	set_physics_process(enable)
+
+func _physics_process(delta):
+	if is_active:
+		pass # Placeholder for any physics-based logic
+
+func _on_body_entered(body):
+	if is_active and body is CharacterBody2D:
+		body.take_damage(damage)
+
+func _on_visibility_notifier_2d_screen_exited():
+	_set_physics_process(false)
+
+func _on_visibility_notifier_2d_screen_entered():
+	_set_physics_process(true)
+
+func activate():
+	is_active = true
+	_set_physics_process(true)
+
+func deactivate():
+	is_active = false
+	_set_physics_process(false)
+
+=== END FILE ===
+=== END OF RESPONSE ===

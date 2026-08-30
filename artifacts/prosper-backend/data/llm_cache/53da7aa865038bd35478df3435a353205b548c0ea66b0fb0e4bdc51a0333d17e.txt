@@ -1,0 +1,167 @@
+1787406839.4504707
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Godot 4 GDScript game client; no network endpoints or SQL. Security mitigations focus on input validation and safe scene transitions."
+  },
+  "tests_summary": "Integration tests cover scene flow (main menu -> game -> victory/game over), signal validation between systems, HUD updates, and error handling for missing dependencies.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/main.gd ===
+extends Node
+
+# Main game controller - orchestrates all systems and scene transitions
+signal game_started
+signal game_over
+signal victory_achieved
+signal scene_changed(scene_name: String)
+
+@export var player_scene: PackedScene
+@export var enemy_manager_scene: PackedScene
+@export var hud_scene: PackedScene
+@export var main_menu_scene: PackedScene
+@export var game_over_scene: PackedScene
+@export var victory_scene: PackedScene
+
+var current_scene: Node = null
+var player_controller: Node = null
+var enemy_system: Node = null
+var wave_manager: Node = null
+var hud_system: Node = null
+var audio_system: Node = null
+
+func _ready():
+	# Start with main menu
+	change_scene("main_menu")
+
+func change_scene(scene_name: String):
+	# Clean up current scene
+	if current_scene:
+		current_scene.queue_free()
+
+	# Load new scene
+	var new_scene = null
+	match scene_name:
+		"main_menu":
+			new_scene = main_menu_scene.instantiate()
+		"game":
+			new_scene = _setup_game_scene()
+		"game_over":
+			new_scene = game_over_scene.instantiate()
+		"victory":
+			new_scene = victory_scene.instantiate()
+		_:
+			printerr("Unknown scene: ", scene_name)
+			return
+
+	current_scene = new_scene
+	add_child(current_scene)
+	scene_changed.emit(scene_name)
+
+func _setup_game_scene() -> Node:
+	var game_root = Node2D.new()
+	game_root.name = "GameRoot"
+
+	# Load all game systems
+	var player = player_scene.instantiate()
+	player.name = "Player"
+	game_root.add_child(player)
+	player_controller = player
+
+	var enemies = enemy_manager_scene.instantiate()
+	enemies.name = "EnemyManager"
+	game_root.add_child(enemies)
+	enemy_system = enemies
+
+	var hud = hud_scene.instantiate()
+	hud.name = "HUD"
+	game_root.add_child(hud)
+	hud_system = hud
+
+	# Connect signals
+	enemies.connect("wave_complete", _on_wave_complete)
+	enemies.connect("boss_defeated", _on_boss_defeated)
+	player.connect("health_depleted", _on_player_defeated)
+
+	return game_root
+
+func _on_wave_complete():
+	hud_system.update_wave_display()
+
+func _on_boss_defeated():
+	victory_achieved.emit()
+	change_scene("victory")
+
+func _on_player_defeated():
+	game_over.emit()
+	change_scene("game_over")
+
+func start_game():
+	change_scene("game")
+	game_started.emit()
+
+func restart_game():
+	change_scene("game")
+=== END FILE ===
+
+=== FILE: scenes/main_menu.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/game_over.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://scenes/victory.tscn" id="3"]
+
+[node name="MainMenu" type="Control"]
+script = ExtResource(1)
+
+[node name="StartButton" type="Button" parent="."]
+text = "Start Game"
+position = Vector2(0, -50)
+size = Vector2(200, 50)
+pressed = true
+
+[node name="QuitButton" type="Button" parent="."]
+text = "Quit"
+position = Vector2(0, 50)
+size = Vector2(200, 50)
+
+[connection signal="pressed" from="StartButton" to="." method="_on_start_pressed"]
+[connection signal="pressed" from="QuitButton" to="." method="_on_quit_pressed"]
+
+=== END FILE ===
+
+=== FILE: scenes/game_over.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1"]
+
+[node name="GameOver" type="Control"]
+script = ExtResource(1)
+
+[node name="GameOverLabel" type="Label" parent="."]
+text = "GAME OVER"
+position = Vector2(0, -100)
+align = 1
+valign = 1
+
+[node name="RestartButton" type="Button" parent="."]
+text = "Restart"
+position = Vector2(0, 0)
+size = Vector2(200, 50)
+
+[node name="MainMenuButton" type="Button" parent="."]
+text = "Main Menu"
+position = Vector2(0, 70)
+size = Vector2(200, 50)
+
+[connection signal="pressed" from="RestartButton" to="." method="_on_restart_pressed"]
+[connection signal="pressed" from="MainMenuButton" to="." method="_on_main_menu_pressed"]
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

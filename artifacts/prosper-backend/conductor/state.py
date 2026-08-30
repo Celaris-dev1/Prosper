@@ -11,7 +11,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from .models import (
     BuildEvent, ContractChangeRequest, ProjectPlan, ProjectSpec,
@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS projects (
     design_spec_json    TEXT,
     balance_report_json TEXT,
     economy_report_json TEXT,
+    frontend_plan_json  TEXT,
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -104,6 +105,8 @@ class Store:
             c.execute("ALTER TABLE projects ADD COLUMN balance_report_json TEXT")
         if "economy_report_json" not in cols:
             c.execute("ALTER TABLE projects ADD COLUMN economy_report_json TEXT")
+        if "frontend_plan_json" not in cols:
+            c.execute("ALTER TABLE projects ADD COLUMN frontend_plan_json TEXT")
 
         # Check units table for new columns
         unit_cols = [row[1] for row in c.execute("PRAGMA table_info(units)").fetchall()]
@@ -116,9 +119,28 @@ class Store:
 
     def save_plan(self, plan: ProjectPlan) -> None:
         with self._conn() as c:
+            # Persist the scene-graph contract (frontend_plan) alongside the
+            # spec so a reconstructed plan (continue_build / resume / UI) keeps
+            # the same boot + scene keys that post-merge scenes.json and the
+            # browser gate depend on. Empty dict → NULL keeps the row clean.
+            fp = getattr(plan, "frontend_plan", None) or {}
+            fp_json = json.dumps(fp, default=str) if fp else None
             c.execute(
-                "INSERT OR REPLACE INTO projects (id, title, spec_json) VALUES (?, ?, ?)",
-                (plan.spec.id, plan.spec.title, plan.spec.model_dump_json()),
+                "INSERT OR REPLACE INTO projects (id, title, spec_json, frontend_plan_json) VALUES (?, ?, ?, ?)",
+                (plan.spec.id, plan.spec.title, plan.spec.model_dump_json(), fp_json),
+            )
+            # A plan REPLACES the unit set for its project.  Any units left over
+            # from an earlier decomposition of the same project id (e.g. a
+            # rebuild after killing a server, or a cheaper re-decompose) would
+            # otherwise survive as zombie rows with stale READY/PENDING state —
+            # get_plan() would reassemble them and a drive() would never build
+            # them, freezing the build at partial completion.  Delete rows not
+            # in the incoming plan so the stored plan always matches exactly.
+            new_ids = tuple(u.id for u in plan.units) or ("",)  # valid SQL IN ()
+            c.execute(
+                "DELETE FROM units WHERE project_id = ? AND unit_id NOT IN (%s)"
+                % ",".join("?" * len(new_ids)),
+                (plan.spec.id, *new_ids),
             )
             for u in plan.units:
                 c.execute(
@@ -137,7 +159,7 @@ class Store:
     def get_plan(self, project_id: str) -> Optional[ProjectPlan]:
         with self._conn() as c:
             spec_row = c.execute(
-                "SELECT spec_json FROM projects WHERE id = ?", (project_id,)
+                "SELECT spec_json, frontend_plan_json FROM projects WHERE id = ?", (project_id,)
             ).fetchone()
             if not spec_row:
                 return None
@@ -146,7 +168,15 @@ class Store:
             ).fetchall()
         spec = ProjectSpec.model_validate_json(spec_row["spec_json"])
         units = [Unit.model_validate_json(r["body_json"]) for r in unit_rows]
-        return ProjectPlan(spec=spec, units=units)
+        fp = {}
+        if spec_row["frontend_plan_json"]:
+            try:
+                fp = json.loads(spec_row["frontend_plan_json"])
+            except Exception:
+                fp = {}
+        # Restore the scene-graph contract so the reconstructed plan carries the
+        # same boot + scene keys used by scenes.json emission and the gate.
+        return ProjectPlan(spec=spec, units=units, frontend_plan=fp)
 
     def get_unit_state(self, project_id: str, unit_id: str) -> Optional[UnitState]:
         with self._conn() as c:
@@ -177,11 +207,74 @@ class Store:
                 (ev.project_id, ev.unit_id, ev.kind, json.dumps(ev.payload, default=str)),
             )
 
+    def verification_summary(self, project_id: str) -> Dict[str, Any]:
+        """Per-unit verification summary for the UI: verdicts + notes + failing checks.
+
+        Builds from per-unit events (unit.review, security, L1/L2/L3 notes in
+        payload) and any stored verify_result_json (the L1-L4 records column —
+        currently unpopulated by builders, but read if present)."""
+        states = self.all_unit_states(project_id)
+        out: Dict[str, Any] = {}
+        for unit_id, state in states.items():
+            evs = self.get_unit_events(project_id, unit_id)
+            notes: list[str] = []
+            verdicts: Dict[str, str] = {}
+            failed: list[str] = []
+            auto_approved = False
+
+            for ev in evs:
+                kind = ev.kind or ""
+                payload = ev.payload or {}
+                if kind == "unit.review":
+                    if payload.get("parked"):
+                        verdicts["review"] = "PARKED"
+                    elif payload.get("approved"):
+                        verdicts["review"] = "APPROVED"
+                    else:
+                        verdicts["review"] = "REJECTED"
+                if kind == "unit.auto_approved":
+                    auto_approved = True
+                    verdicts["review"] = "AUTO_APPROVED"
+                if kind == "unit.failed":
+                    verdicts["build"] = "FAILED"
+                if kind == "unit.security_fail":
+                    verdicts["security"] = "HARD"
+                if kind == "unit.security_soft_fail":
+                    verdicts["security"] = "SOFT"
+                if "notes" in payload and payload["notes"]:
+                    notes.append(str(payload["notes"]))
+
+            out[unit_id] = {
+                "state": state.value,
+                "verdicts": verdicts,
+                "notes": list(dict.fromkeys(notes))[-5:],  # dedupe, keep recent
+                "failed": failed,
+                "auto_approved": auto_approved,
+            }
+        return out
+
     def recent_events(self, project_id: str, limit: int = 50) -> list[BuildEvent]:
         with self._conn() as c:
             rows = c.execute(
                 "SELECT * FROM events WHERE project_id = ? ORDER BY id DESC LIMIT ?",
                 (project_id, limit),
+            ).fetchall()
+        return [
+            BuildEvent(
+                project_id=r["project_id"],
+                unit_id=r["unit_id"],
+                kind=r["kind"],
+                payload=json.loads(r["payload"]),
+            )
+            for r in rows
+        ]
+
+    def get_unit_events(self, project_id: str, unit_id: str) -> list[BuildEvent]:
+        """Get events for a specific unit."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT * FROM events WHERE project_id = ? AND unit_id = ? ORDER BY id",
+                (project_id, unit_id),
             ).fetchall()
         return [
             BuildEvent(

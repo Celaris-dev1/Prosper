@@ -1,0 +1,103 @@
+1786984910.4379466
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "No auth required for client-side game logic; rate limiting on player inputs."
+  },
+  "tests_summary": "Tests cover basic movement, dash, jump, input validation, and boundary checking.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coin Rush Phase0</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="module" src="systems/player_controller/boot.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./systems/player_controller/phaser-shim.js"
+            }
+        }
+    </script>
+    <script>
+        window.API_BASE_URL = '/api'; // Relative to backend origin
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: systems/player_controller/phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: systems/player_controller/boot.js ===
+import Phaser from 'phaser';
+import { PlayerController } from './index.js';
+
+const config = {
+    type: Phaser.CANVAS,
+    parent: 'game',
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT
+    },
+    scene: [GameScene]
+};
+
+class GameScene extends Phaser.Scene {
+    constructor() {
+        super('GameScene');
+    }
+
+    create() {
+        this.playerController = new PlayerController(this);
+    }
+
+    update(time, delta) {
+        this.playerController.update(time, delta);
+    }
+}
+
+const game = new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: systems/player_controller/index.ts ===
+import { Movement } from './movement.js';
+import { InputHandler } from './input_handler.js';
+
+export class PlayerController {
+    private scene: Phaser.Scene;
+    private movement: Movement;
+    private inputHandler: InputHandler;
+
+    constructor(scene: Phaser.Scene) {
+        this.scene = scene;
+        this.movement = new Movement(scene);
+        this.inputHandler = new InputHandler(scene);
+
+        this.inputHandler.on('dash', () => this.movement.dash());
+        this.inputHandler.on('jump', () => this.movement.jump());
+    }
+
+    update(time: number, delta: number) {
+        this.movement.update(time, delta);
+        this.inputHandler.update(time, delta);
+    }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

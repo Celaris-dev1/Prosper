@@ -1,0 +1,190 @@
+1788012986.606305
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "/api/v1/status endpoint is intentionally public for health checks. All other sensitive endpoints (e.g., /api/v1/scores) require authentication and RBAC."
+  },
+  "tests_summary": "No tests are generated for contract definitions. These files serve as specifications for implementation and are validated by schema parsers and linting tools.",
+  "produced_contracts": [
+    {
+      "id": "pongverify-openapi",
+      "kind": "openapi"
+    },
+    {
+      "id": "pongverify-score-submission-schema",
+      "kind": "jsonschema"
+    },
+    {
+      "id": "pongverify-ddl",
+      "kind": "sql"
+    },
+    {
+      "id": "pongverify-security-schema",
+      "kind": "jsonschema"
+    }
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: PongVerify API
+  description: API for the PongVerify game, including score submission and status checks.
+  version: 1.0.0
+servers:
+  - url: /api/v1
+    description: Default API server
+paths:
+  /status:
+    get:
+      summary: Get API status
+      operationId: getApiStatus
+      tags:
+        - Health
+      responses:
+        '200':
+          description: API is up and running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: PongVerify API is online!
+                  timestamp:
+                    type: string
+                    format: date-time
+                    example: "2023-10-27T10:00:00Z"
+  /scores:
+    post:
+      summary: Submit a new game score
+      operationId: submitScore
+      tags:
+        - Scores
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/score_submission.json' # Reference to the schema file
+      responses:
+        '200':
+          description: Score submitted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                    description: The ID of the submitted score
+                    example: 1
+                  message:
+                    type: string
+                    example: Score submitted successfully
+        '401':
+          description: Unauthorized
+        '400':
+          description: Invalid input
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: schemas/score_submission.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScoreSubmission",
+  "description": "Schema for submitting a new game score.",
+  "type": "object",
+  "required": [
+    "playerName",
+    "score"
+  ],
+  "properties": {
+    "playerName": {
+      "type": "string",
+      "description": "The name of the player.",
+      "minLength": 1,
+      "maxLength": 50
+    },
+    "score": {
+      "type": "integer",
+      "description": "The score achieved by the player.",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- DDL for PongVerify game scores
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    player_name VARCHAR(50) NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Add an index for faster lookup by player name or score if needed
+CREATE INDEX IF NOT EXISTS idx_scores_player_name ON scores (player_name);
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "jwt_auth_model": {
+    "header_name": "Authorization",
+    "token_prefix": "Bearer",
+    "algorithm": "HS256",
+    "issuer": "pongverify-auth-service",
+    "audience": "pongverify-api"
+  },
+  "rate_limits": {
+    "global": {
+      "limit": 1000,
+      "window_seconds": 60
+    },
+    "endpoints": {
+      "/api/v1/scores": {
+        "post": {
+          "limit": 10,
+          "window_seconds": 60,
+          "authenticated_only": true
+        }
+      },
+      "/api/v1/status": {
+        "get": {
+          "limit": 60,
+          "window_seconds": 60,
+          "authenticated_only": false
+        }
+      }
+    }
+  },
+  "rbac_roles": [
+    "player",
+    "admin"
+  ],
+  "permissions": {
+    "player": [
+      { "resource": "/api/v1/scores", "method": "POST" },
+      { "resource": "/api/v1/status", "method": "GET" }
+    ],
+    "admin": [
+      { "resource": "/api/v1/scores", "method": "POST" },
+      { "resource": "/api/v1/status", "method": "GET" }
+    ]
+  }
+}
+=== END FILE ===
+```

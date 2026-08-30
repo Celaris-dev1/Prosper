@@ -1,0 +1,83 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "algorithm": { "type": "string", "enum": ["HS256"] },
+        "secret_env_var": { "type": "string", "description": "Name of environment variable containing the JWT secret" },
+        "access_token_expiry_seconds": { "type": "integer", "minimum": 300, "default": 900 },
+        "refresh_token_expiry_seconds": { "type": "integer", "minimum": 86400, "default": 604800 }
+      },
+      "required": ["algorithm", "secret_env_var", "access_token_expiry_seconds", "refresh_token_expiry_seconds"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "window_seconds": { "type": "integer", "minimum": 1 },
+          "max_requests": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["window_seconds", "max_requests"]
+      },
+      "properties": {
+        "/auth/register": { "$ref": "#/definitions/rateLimit" },
+        "/auth/login": { "$ref": "#/definitions/rateLimit" },
+        "/auth/refresh": { "$ref": "#/definitions/rateLimit" },
+        "/users/me": { "$ref": "#/definitions/rateLimit" },
+        "/scores": { "$ref": "#/definitions/rateLimit" },
+        "/scores/leaderboard": { "$ref": "#/definitions/rateLimit" }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["user", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "properties": {
+            "user": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["submit_score", "view_own_profile"] }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["submit_score", "view_own_profile", "view_all_scores", "delete_scores"] }
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "security_headers": {
+      "type": "object",
+      "properties": {
+        "content_security_policy": { "type": "string", "description": "CSP header value" },
+        "x_content_type_options": { "type": "string", "default": "nosniff" },
+        "x_frame_options": { "type": "string", "default": "DENY" }
+      },
+      "required": ["content_security_policy"]
+    }
+  },
+  "required": ["jwt", "rate_limits", "rbac", "security_headers"],
+  "definitions": {
+    "rateLimit": {
+      "type": "object",
+      "properties": {
+        "window_seconds": { "type": "integer", "minimum": 1 },
+        "max_requests": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["window_seconds", "max_requests"]
+    }
+  }
+}

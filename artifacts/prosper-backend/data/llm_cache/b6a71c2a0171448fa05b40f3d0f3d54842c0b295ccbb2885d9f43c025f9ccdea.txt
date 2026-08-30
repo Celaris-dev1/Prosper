@@ -1,0 +1,359 @@
+1786786081.0568197
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "This is a client-side Phaser game. 'auth_on_all_endpoints', 'no_raw_sql_interpolation', and 'rate_limiting_applied' are not applicable as there are no backend endpoints or direct database interactions within this unit. 'inputs_validated' is true for game controls handled by Phaser; no free-form user input is processed. 'no_hardcoded_secrets' is true as no secrets are required for this client-side game."
+  },
+  "tests_summary": "Integration tests would cover the full game loop: successful asset loading via BootScene, correct initialization and interaction of Player, Enemies, and Asteroids in GameScene, proper input handling, accurate collision detection and resolution, real-time updates to the UI (score, health) via UISystem, and correct saving/loading of high scores using ScoreManager. Specific tests would verify scene transitions, object pooling, and game state management under various conditions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/config.ts ===
+/**
+ * @file config.ts
+ * @brief Global configuration settings for the Star Striker game.
+ */
+
+import Phaser from 'phaser';
+
+export const GAME_WIDTH = 800;
+export const GAME_HEIGHT = 600;
+
+export const PLAYER_SPEED = 200;
+export const PLAYER_FIRE_RATE = 200; // milliseconds between shots
+export const PLAYER_HEALTH = 3;
+
+export const ENEMY_SPEED = 100;
+export const ENEMY_SPAWN_INTERVAL = 2000; // milliseconds
+export const ENEMY_HEALTH = 1;
+export const ENEMY_SCORE_VALUE = 10;
+
+export const ASTEROID_SPEED_MIN = 50;
+export const ASTEROID_SPEED_MAX = 150;
+export const ASTEROID_SPAWN_INTERVAL = 1500; // milliseconds
+export const ASTEROID_HEALTH = 1;
+export const ASTEROID_SCORE_VALUE = 5;
+
+export const PROJECTILE_SPEED = 400;
+export const PROJECTILE_LIFESPAN = 2000; // milliseconds
+
+export const UI_FONT_FAMILY = 'Arial';
+export const UI_FONT_SIZE = '24px';
+export const UI_FONT_COLOR = '#ffffff';
+
+export const GAME_CONFIG: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: GAME_WIDTH,
+    height: GAME_HEIGHT,
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 0 },
+            debug: false // Set to true for physics debug visuals
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    backgroundColor: '#000000',
+    pixelArt: true, // For retro-style games
+};
+=== END FILE ===
+=== FILE: src/main.ts ===
+/**
+ * @file main.ts
+ * @brief Main entry point for the Star Striker game.
+ *        Initializes the Phaser game instance and registers all scenes.
+ */
+
+import Phaser from 'phaser';
+import { GAME_CONFIG } from './config';
+import { BootScene } from './scenes/BootScene';
+import { GameScene } from './scenes/GameScene';
+import { UIScene } from './scenes/UIScene'; // Assuming a separate UI scene
+
+/**
+ * The main game class that extends Phaser.Game.
+ * This class is responsible for initializing the Phaser game instance
+ * and adding all the necessary scenes.
+ */
+class StarStrikerGame extends Phaser.Game {
+    constructor() {
+        super(GAME_CONFIG);
+
+        // Add all game scenes
+        this.scene.add('BootScene', BootScene);
+        this.scene.add('GameScene', GameScene);
+        this.scene.add('UIScene', UIScene); // Overlay UI scene
+
+        // Start the initial scene
+        this.scene.start('BootScene');
+    }
+}
+
+// Create a new instance of the game when the window loads
+window.addEventListener('load', () => {
+    new StarStrikerGame();
+});
+=== END FILE ===
+=== FILE: src/scenes/BootScene.ts ===
+/**
+ * @file BootScene.ts
+ * @brief The initial scene responsible for loading all game assets.
+ *        Transitions to the main GameScene after assets are loaded.
+ */
+
+import Phaser from 'phaser';
+// Assuming asset_manifest unit provides a way to get the asset manifest
+import { getAssetManifest, AssetManifest } from 'asset_manifest';
+
+export class BootScene extends Phaser.Scene {
+    constructor() {
+        super('BootScene');
+    }
+
+    preload() {
+        this.load.on('progress', this.onLoadProgress, this);
+        this.load.on('complete', this.onLoadComplete, this);
+
+        const manifest: AssetManifest = getAssetManifest();
+
+        // Load images
+        if (manifest.images) {
+            for (const key in manifest.images) {
+                this.load.image(key, manifest.images[key]);
+            }
+        }
+
+        // Load spritesheets
+        if (manifest.spritesheets) {
+            for (const key in manifest.spritesheets) {
+                const { path, frameConfig } = manifest.spritesheets[key];
+                this.load.spritesheet(key, path, frameConfig);
+            }
+        }
+
+        // Load audio
+        if (manifest.audio) {
+            for (const key in manifest.audio) {
+                this.load.audio(key, manifest.audio[key]);
+            }
+        }
+
+        // Add any other asset types as needed (e.g., bitmap fonts, tilemaps)
+        // if (manifest.bitmapFonts) { /* ... */ }
+    }
+
+    create() {
+        // This method is called once all assets are loaded.
+        // We can immediately transition to the main game scene.
+        this.scene.start('GameScene');
+        this.scene.launch('UIScene'); // Launch UI scene to run concurrently
+    }
+
+    private onLoadProgress(value: number) {
+        // You can add a loading bar or text here
+        console.log(`Loading assets: ${Math.round(value * 100)}%`);
+        // Example: Display loading text
+        // if (!this.loadingText) {
+        //     this.loadingText = this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2, 'Loading...', { font: '24px Arial', fill: '#ffffff' }).setOrigin(0.5);
+        // }
+        // this.loadingText.setText(`Loading... ${Math.round(value * 100)}%`);
+    }
+
+    private onLoadComplete() {
+        console.log('Asset loading complete!');
+        // if (this.loadingText) {
+        //     this.loadingText.destroy();
+        // }
+    }
+}
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+/**
+ * @file GameScene.ts
+ * @brief The main gameplay scene where the action happens.
+ *        Integrates core gameplay mechanics, UI, and score persistence.
+ */
+
+import Phaser from 'phaser';
+import {
+    GAME_WIDTH, GAME_HEIGHT, PLAYER_SPEED, PLAYER_FIRE_RATE, PLAYER_HEALTH,
+    ENEMY_SPEED, ENEMY_SPAWN_INTERVAL, ENEMY_HEALTH, ENEMY_SCORE_VALUE,
+    ASTEROID_SPEED_MIN, ASTEROID_SPEED_MAX, ASTEROID_SPAWN_INTERVAL, ASTEROID_HEALTH, ASTEROID_SCORE_VALUE,
+    PROJECTILE_SPEED, PROJECTILE_LIFESPAN
+} from '../config';
+
+// Import classes/functions from dependent units
+import { Player, Enemy, Asteroid, Projectile, setupPlayerInput, handleCollisions, spawnEnemy, spawnAsteroid } from 'core_gameplay';
+import { UISystem } from 'ui_system';
+import { ScoreManager } from 'score_persistence';
+
+export class GameScene extends Phaser.Scene {
+    private player!: Player;
+    private enemies!: Phaser.Physics.Arcade.Group;
+    private asteroids!: Phaser.Physics.Arcade.Group;
+    private playerProjectiles!: Phaser.Physics.Arcade.Group;
+    private lastPlayerFireTime: number = 0;
+
+    private score: number = 0;
+    private health: number = PLAYER_HEALTH;
+
+    private uiSystem!: UISystem;
+
+    private enemySpawnTimer!: Phaser.Time.TimerEvent;
+    private asteroidSpawnTimer!: Phaser.Time.TimerEvent;
+
+    constructor() {
+        super('GameScene');
+    }
+
+    create() {
+        // Initialize UI System (it will communicate with UIScene)
+        this.uiSystem = new UISystem(this); // UISystem might take the scene to emit events or directly update UI elements in an overlay scene.
+
+        // Initialize player
+        this.player = new Player(this, GAME_WIDTH / 2, GAME_HEIGHT - 50, 'player_ship');
+        this.add.existing(this.player);
+        setupPlayerInput(this, this.player); // Setup player movement input
+
+        // Initialize groups for enemies, asteroids, and projectiles
+        this.enemies = this.physics.add.group({
+            classType: Enemy,
+            runChildUpdate: true // Ensures update method of children is called
+        });
+        this.asteroids = this.physics.add.group({
+            classType: Asteroid,
+            runChildUpdate: true
+        });
+        this.playerProjectiles = this.physics.add.group({
+            classType: Projectile,
+            runChildUpdate: true,
+            maxSize: 100, // Limit number of projectiles
+            allowGravity: false
+        });
+
+        // Set up collision handling
+        handleCollisions(
+            this,
+            this.player,
+            this.enemies,
+            this.asteroids,
+            this.playerProjectiles,
+            this.onEnemyHit.bind(this),
+            this.onAsteroidHit.bind(this),
+            this.onPlayerHit.bind(this)
+        );
+
+        // Set up enemy and asteroid spawning timers
+        this.enemySpawnTimer = this.time.addEvent({
+            delay: ENEMY_SPAWN_INTERVAL,
+            callback: this.spawnNewEnemy,
+            callbackScope: this,
+            loop: true
+        });
+        this.asteroidSpawnTimer = this.time.addEvent({
+            delay: ASTEROID_SPAWN_INTERVAL,
+            callback: this.spawnNewAsteroid,
+            callbackScope: this,
+            loop: true
+        });
+
+        // Initial UI update
+        this.uiSystem.updateScore(this.score);
+        this.uiSystem.updateHealth(this.health);
+
+        console.log('GameScene created. High Scores:', ScoreManager.getHighScores());
+    }
+
+    update(time: number, delta: number) {
+        // Player movement is handled by setupPlayerInput in core_gameplay
+        // Player firing
+        if (this.player.isFiring && time > this.lastPlayerFireTime + PLAYER_FIRE_RATE) {
+            this.fireProjectile();
+            this.lastPlayerFireTime = time;
+        }
+
+        // Check for game over
+        if (this.health <= 0) {
+            this.gameOver();
+        }
+    }
+
+    private fireProjectile() {
+        const projectile: Projectile = this.playerProjectiles.get(this.player.x, this.player.y - 20);
+        if (projectile) {
+            projectile.setActive(true).setVisible(true);
+            projectile.fire(0, -PROJECTILE_SPEED, PROJECTILE_LIFESPAN);
+            this.physics.world.enable(projectile); // Ensure physics body is enabled
+            projectile.body?.setVelocityY(-PROJECTILE_SPEED);
+            projectile.body?.setAllowGravity(false);
+            // Play sound effect
+            // this.sound.play('player_shot');
+        }
+    }
+
+    private spawnNewEnemy() {
+        spawnEnemy(this, this.enemies, ENEMY_SPEED, ENEMY_HEALTH);
+    }
+
+    private spawnNewAsteroid() {
+        spawnAsteroid(this, this.asteroids, ASTEROID_SPEED_MIN, ASTEROID_SPEED_MAX, ASTEROID_HEALTH);
+    }
+
+    private onEnemyHit(projectile: Projectile, enemy: Enemy) {
+        projectile.destroy(); // Or disable and return to pool
+        enemy.takeDamage(1); // Assuming 1 damage per projectile
+        if (enemy.health <= 0) {
+            enemy.destroy(); // Or disable and return to pool
+            this.score += ENEMY_SCORE_VALUE;
+            this.uiSystem.updateScore(this.score);
+            // Play explosion sound/animation
+            // this.sound.play('enemy_explosion');
+        }
+    }
+
+    private onAsteroidHit(projectile: Projectile, asteroid: Asteroid) {
+        projectile.destroy();
+        asteroid.takeDamage(1);
+        if (asteroid.health <= 0) {
+            asteroid.destroy();
+            this.score += ASTEROID_SCORE_VALUE;
+            this.uiSystem.updateScore(this.score);
+            // Play explosion sound/animation
+            // this.sound.play('asteroid_explosion');
+        }
+    }
+
+    private onPlayerHit(player: Player, collider: Enemy | Asteroid) {
+        this.health--;
+        this.uiSystem.updateHealth(this.health);
+        collider.destroy(); // Remove enemy/asteroid on collision with player
+        // Play player hit sound/animation
+        // this.sound.play('player_hit');
+        if (this.health <= 0) {
+            this.gameOver();
+        }
+    }
+
+    private gameOver() {
+        console.log('Game Over! Final Score:', this.score);
+        ScoreManager.saveScore(this.score);
+        this.enemySpawnTimer.destroy();
+        this.asteroidSpawnTimer.destroy();
+        this.physics.pause();
+        this.player.setTint(0xff0000); // Indicate game over
+        this.player.setActive(false);
+
+        // Stop UI scene and show game over screen (e.g., a new scene or UI overlay)
+        this.scene.stop('UIScene');
+        this.scene.start('GameOverScene', { score: this.score }); // Assuming a GameOverScene
+    }
+}
+=== END FILE ===

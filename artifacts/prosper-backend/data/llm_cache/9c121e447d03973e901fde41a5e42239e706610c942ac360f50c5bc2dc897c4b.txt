@@ -1,0 +1,700 @@
+1786457079.019733
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except register/login require JWT. Inputs validated via JSON schemas. SQL uses parameterized queries. Rate limiting defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this unit; contracts are declarative. Validation will be performed by consuming units.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi"},
+    {"id": "ddl.sql", "kind": "sql"},
+    {"id": "security.schema.json", "kind": "jsonschema"},
+    {"id": "schemas/auth.json", "kind": "jsonschema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Nebula Drift API
+  version: 1.0.0
+  description: API for Nebula Drift game client and backend services.
+servers:
+  - url: https://api.nebuladrift.example.com/v1
+    description: Production server
+  - url: http://localhost:8080/v1
+    description: Local development
+
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player account
+      operationId: registerPlayer
+      tags:
+        - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.json#/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.json#/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+
+  /auth/login:
+    post:
+      summary: Log in and receive JWT tokens
+      operationId: loginPlayer
+      tags:
+        - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.json#/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.json#/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      summary: Refresh access token using a refresh token
+      operationId: refreshToken
+      tags:
+        - Auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.json#/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.json#/RefreshResponse'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+
+  /auth/me:
+    get:
+      summary: Get current authenticated user info
+      operationId: getMe
+      tags:
+        - Auth
+      responses:
+        '200':
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.json#/UserInfo'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+
+  /player/profile:
+    get:
+      summary: Get player profile
+      operationId: getPlayerProfile
+      tags:
+        - Player
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/PlayerProfile'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+    put:
+      summary: Update player profile
+      operationId: updatePlayerProfile
+      tags:
+        - Player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/player.json#/PlayerProfileUpdate'
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/PlayerProfile'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+
+  /player/stats:
+    get:
+      summary: Get player statistics
+      operationId: getPlayerStats
+      tags:
+        - Player
+      responses:
+        '200':
+          description: Player statistics
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/player.json#/PlayerStats'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+
+  /game/session:
+    post:
+      summary: Start a new game session
+      operationId: startGameSession
+      tags:
+        - Game
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/game.json#/SessionStartRequest'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/game.json#/Session'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+
+  /game/session/{sessionId}/end:
+    post:
+      summary: End a game session and submit score
+      operationId: endGameSession
+      tags:
+        - Game
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/game.json#/SessionEndRequest'
+      responses:
+        '200':
+          description: Session ended, updated stats
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/game.json#/SessionEndResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+        '404':
+          description: Session not found
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+
+  /leaderboard:
+    get:
+      summary: Get global leaderboard
+      operationId: getLeaderboard
+      tags:
+        - Leaderboard
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/leaderboard.json#/Leaderboard'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.json#/ErrorResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token obtained from /auth/login or /auth/refresh.
+
+  responses:
+    UnauthorizedError:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/error.json#/ErrorResponse'
+    ValidationError:
+      description: Invalid request body
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/error.json#/ErrorResponse'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Nebula Drift database schema
+-- PostgreSQL 14+
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table (authentication)
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Refresh tokens for JWT rotation
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_at TIMESTAMPTZ
+);
+
+-- Player profiles (game-specific data)
+CREATE TABLE player_profiles (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    display_name VARCHAR(50) NOT NULL,
+    avatar_url TEXT,
+    ship_color VARCHAR(7) DEFAULT '#00ffcc',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Player statistics (aggregated)
+CREATE TABLE player_stats (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    total_games INTEGER NOT NULL DEFAULT 0,
+    total_kills INTEGER NOT NULL DEFAULT 0,
+    total_score BIGINT NOT NULL DEFAULT 0,
+    best_score BIGINT NOT NULL DEFAULT 0,
+    total_play_time_seconds INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Game sessions
+CREATE TABLE game_sessions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ended_at TIMESTAMPTZ,
+    score BIGINT NOT NULL DEFAULT 0,
+    kills INTEGER NOT NULL DEFAULT 0,
+    level_reached INTEGER NOT NULL DEFAULT 1,
+    duration_seconds INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'aborted'))
+);
+
+-- Leaderboard entries (denormalized for fast reads)
+CREATE TABLE leaderboard_entries (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score BIGINT NOT NULL,
+    achieved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    session_id UUID REFERENCES game_sessions(id) ON DELETE SET NULL
+);
+
+-- Indexes for performance
+CREATE INDEX idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+CREATE INDEX idx_refresh_tokens_token_hash ON refresh_tokens(token_hash);
+CREATE INDEX idx_game_sessions_user_id ON game_sessions(user_id);
+CREATE INDEX idx_game_sessions_status ON game_sessions(status);
+CREATE INDEX idx_leaderboard_entries_score ON leaderboard_entries(score DESC);
+CREATE INDEX idx_leaderboard_entries_user_id ON leaderboard_entries(user_id);
+
+-- Trigger to update updated_at on users and player_profiles
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users
+FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_player_profiles_updated_at BEFORE UPDATE ON player_profiles
+FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Nebula Drift Security Configuration",
+  "description": "Defines JWT authentication, rate limiting, and RBAC roles for the API.",
+  "type": "object",
+  "required": ["jwt", "rateLimiting", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration",
+      "required": ["accessTokenTtl", "refreshTokenTtl", "algorithm", "issuer", "audience"],
+      "properties": {
+        "accessTokenTtl": {
+          "type": "integer",
+          "description": "Access token lifetime in seconds",
+          "minimum": 300,
+          "maximum": 3600,
+          "default": 900
+        },
+        "refreshTokenTtl": {
+          "type": "integer",
+          "description": "Refresh token lifetime in seconds",
+          "minimum": 86400,
+          "maximum": 2592000,
+          "default": 604800
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "default": "HS256"
+        },
+        "issuer": {
+          "type": "string",
+          "default": "nebuladrift-api"
+        },
+        "audience": {
+          "type": "string",
+          "default": "nebuladrift-client"
+        }
+      }
+    },
+    "rateLimiting": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint group",
+      "required": ["auth", "player", "game", "leaderboard"],
+      "properties": {
+        "auth": {
+          "type": "object",
+          "description": "Auth endpoints (register, login, refresh)",
+          "required": ["windowMs", "maxRequests"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "maxRequests": { "type": "integer", "minimum": 1, "default": 10 }
+          }
+        },
+        "player": {
+          "type": "object",
+          "description": "Player profile and stats endpoints",
+          "required": ["windowMs", "maxRequests"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "maxRequests": { "type": "integer", "minimum": 1, "default": 60 }
+          }
+        },
+        "game": {
+          "type": "object",
+          "description": "Game session endpoints",
+          "required": ["windowMs", "maxRequests"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "maxRequests": { "type": "integer", "minimum": 1, "default": 30 }
+          }
+        },
+        "leaderboard": {
+          "type": "object",
+          "description": "Leaderboard endpoints",
+          "required": ["windowMs", "maxRequests"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "maxRequests": { "type": "integer", "minimum": 1, "default": 120 }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "default": ["player", "admin"]
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of roles to allowed operations",
+          "required": ["player", "admin"],
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "auth:me",
+                  "player:profile:read",
+                  "player:profile:update",
+                  "player:stats:read",
+                  "game:session:start",
+                  "game:session:end",
+                  "leaderboard:read"
+                ]
+              }
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "auth:me",
+                  "player:profile:read",
+                  "player:profile:update",
+                  "player:stats:read",
+                  "game:session:start",
+                  "game:session:end",
+                  "leaderboard:read",
+                  "admin:users:list",
+                  "admin:users:ban"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/auth.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Auth Schemas",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["email", "password", "displayName"],
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 255
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 72,
+          "description": "Plain text password, will be hashed server-side"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 50
+        }
+      },
+      "additionalProperties": false
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["email", "password"],
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 72
+        }
+      },
+      "additionalProperties": false
+    },
+    "RefreshRequest": {
+      "type": "object",
+      "required": ["refreshToken"],
+      "properties": {
+        "refreshToken": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["accessToken", "refreshToken", "tokenType", "expiresIn"],
+      "properties": {
+        "accessToken": {
+          "type": "string"
+        },
+        "refreshToken": {
+          "type": "string"
+        },
+        "tokenType": {
+          "type": "string",
+          "enum": ["Bearer"]
+        },
+        "expiresIn": {
+          "type": "integer",
+          "description": "Access token TTL in seconds"
+        }
+      },
+      "additionalProperties": false
+    },
+    "RefreshResponse": {
+      "type": "object",
+      "required": ["accessToken", "tokenType", "expiresIn"],
+      "properties": {
+        "accessToken": {
+          "type": "string"
+        },
+        "tokenType": {
+          "type": "string",
+          "enum": ["Bearer"]
+        },
+        "expiresIn": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "UserInfo": {
+      "type": "object",
+      "required": ["id", "email", "role", "displayName"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["player", "admin"]
+        },
+        "displayName": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

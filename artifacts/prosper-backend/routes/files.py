@@ -15,12 +15,13 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 import httpx
 
 router = APIRouter()
 
-UPLOAD_DIR = os.getenv("PROSPER_UPLOAD_DIR", "/data/uploads")
+UPLOAD_DIR = os.getenv("PROSPER_UPLOAD_DIR", "/tmp/prosper_uploads")
 Path(UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
 
 # ── File type detection ──────────────────────────────────────
@@ -302,3 +303,185 @@ async def delete_upload(filename: str):
         path.unlink()
         return {"deleted": filename}
     raise HTTPException(404, "File not found")
+
+
+# ═════════════════════════════════════════════════════════════════════════
+# GAME BUILD SERVING — In-browser player for Phaser/Godot
+# ═════════════════════════════════════════════════════════════════════════
+
+GAMES_DIR = os.getenv("PROSPER_GAMES_DIR", "/home/prosper/Desktop/Prosper/artifacts/prosper-backend/data/games")
+
+def _find_game_build_dir(game_identifier: str) -> Path:
+    """
+    Find the game build directory by searching through UUID subdirectories.
+    The game_identifier can be either:
+    - A UUID (looks for subdirectories with dist/ or index.html)
+    - A full path like "uuid/GameName"
+    """
+    games_dir = Path(GAMES_DIR)
+
+    # If identifier contains a slash, treat as uuid/subdir
+    if "/" in game_identifier:
+        uuid_part, subdir = game_identifier.split("/", 1)
+        candidate = Path(GAMES_DIR) / uuid_part / subdir
+        if candidate.exists():
+            dist_dir = candidate / "dist"
+            if dist_dir.exists():
+                return dist_dir
+            if (candidate / "index.html").exists():
+                return candidate
+        raise HTTPException(404, f"Game build not found for '{game_identifier}'")
+
+    # Otherwise search through UUID directories
+    # First check if the game_identifier IS a UUID directory
+    uuid_path = Path(GAMES_DIR) / game_identifier
+    if uuid_path.exists() and uuid_path.is_dir():
+        # Found the UUID directory, now find the game subdirectory with build
+        for subdir in os.listdir(uuid_path):
+            subdir_path = uuid_path / subdir
+            if not subdir_path.is_dir():
+                continue
+            dist_dir = subdir_path / "dist"
+            idx_file = subdir_path / "index.html"
+            if dist_dir.exists() or idx_file.exists():
+                if dist_dir.exists():
+                    return dist_dir
+                return subdir_path
+
+    # If not found as UUID, search all UUID directories and match by title
+    for uuid_dir in os.listdir(GAMES_DIR):
+        uuid_path = Path(GAMES_DIR) / uuid_dir
+        if not uuid_path.is_dir():
+            continue
+        # Check subdirectories
+        for subdir in os.listdir(uuid_path):
+            subdir_path = uuid_path / subdir
+            if not subdir_path.is_dir():
+                continue
+            dist_dir = subdir_path / "dist"
+            idx_file = subdir_path / "index.html"
+            if dist_dir.exists() or idx_file.exists():
+                # Found a build - check if this is the one we want
+                spec_file = subdir_path / "prosper_game_spec.json"
+                title = subdir
+                if spec_file.exists():
+                    import json
+                    with open(spec_file) as f:
+                        spec = json.load(f)
+                        title = spec.get("title", subdir)
+                if title.lower().replace(" ", "_") == game_identifier.lower().replace("-", "_") or subdir.lower() == game_identifier.lower():
+                    if dist_dir.exists():
+                        return dist_dir
+                    return subdir_path
+
+    raise HTTPException(404, f"Game '{game_identifier}' not found or not built")
+
+
+@router.get("/games/{game_id}/play", summary="Play a built game in browser")
+@router.get("/games/{game_id}/play/{path:path}", summary="Play a built game in browser - assets")
+async def play_game(game_id: str, path: str = ""):
+    """
+    Serve a built game's index.html or static assets for in-browser play.
+    Supports Phaser (dist/) and Godot (web export) builds.
+    """
+    build_dir = _find_game_build_dir(game_id)
+
+    # If path is empty, serve index.html
+    if not path or path == "index.html":
+        index_file = build_dir / "index.html"
+        if index_file.exists():
+            # Read and modify index.html to use relative paths for assets
+            content = index_file.read_text()
+            # Fix absolute paths to relative paths
+            content = content.replace('src="/assets/', 'src="./assets/')
+            content = content.replace('href="/assets/', 'href="./assets/')
+            from fastapi.responses import HTMLResponse
+            return HTMLResponse(content=content)
+        raise HTTPException(404, f"No index.html found for game '{game_id}'")
+
+    # Serve static assets from build_dir
+    asset_file = build_dir / path
+    if asset_file.exists() and asset_file.is_file():
+        # Set proper MIME types for WASM
+        if path.endswith(".wasm"):
+            return FileResponse(asset_file, media_type="application/wasm")
+        if path.endswith(".js"):
+            return FileResponse(asset_file, media_type="application/javascript")
+        if path.endswith(".wasm.js"):
+            return FileResponse(asset_file, media_type="application/javascript")
+        return FileResponse(asset_file)
+
+    raise HTTPException(404, f"Asset '{path}' not found for game '{game_id}'")
+
+
+@router.get("/games/{game_id}/embed", summary="Get embed HTML for a game")
+async def embed_game(game_id: str):
+    """Return iframe HTML for embedding a game."""
+    # Use the same logic as play_game to find the build directory
+    build_dir = _find_game_build_dir(game_id)
+    game_dir = build_dir.parent  # Get the game directory (parent of dist)
+
+    # Read game spec for metadata
+    spec_file = game_dir / "prosper_game_spec.json"
+    title = game_id
+    if spec_file.exists():
+        import json
+        with open(spec_file) as f:
+            spec = json.load(f)
+            title = spec.get("title", game_id)
+
+    # Generate embed HTML with proper headers for Godot WASM
+    embed_html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{title}</title>
+    <style>
+        body {{ margin: 0; padding: 0; background: #1a1a2e; }}
+        iframe {{ border: none; width: 100%; height: 100vh; }}
+    </style>
+</head>
+<body>
+    <iframe src="/files/games/{game_id}/play" allowfullscreen></iframe>
+</body>
+</html>"""
+
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(content=embed_html, headers={
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp"
+    })
+
+
+@router.get("/games", summary="List all playable games")
+async def list_games():
+    """List all games that have a playable build."""
+    games = []
+    for uuid_dir in Path(GAMES_DIR).iterdir():
+        if not uuid_dir.is_dir():
+            continue
+        # Check subdirectories inside UUID directory
+        for subdir in uuid_dir.iterdir():
+            if not subdir.is_dir():
+                continue
+            dist_dir = subdir / "dist"
+            has_build = (dist_dir / "index.html").exists() or (subdir / "index.html").exists()
+            if has_build:
+                spec_file = subdir / "prosper_game_spec.json"
+                title = subdir.name
+                platform = "unknown"
+                if spec_file.exists():
+                    import json
+                    with open(spec_file) as f:
+                        spec = json.load(f)
+                        title = spec.get("title", subdir.name)
+                        platform = spec.get("platform", "unknown")
+                games.append({
+                    "game_id": uuid_dir.name,  # Use UUID as game_id for routing
+                    "title": title,
+                    "platform": platform,
+                    "play_url": f"/files/games/{uuid_dir.name}/play",
+                    "embed_url": f"/files/games/{uuid_dir.name}/embed"
+                })
+    return {"games": games, "count": len(games)}

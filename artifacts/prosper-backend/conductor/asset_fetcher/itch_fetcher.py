@@ -10,6 +10,7 @@ import requests
 from bs4 import BeautifulSoup
 from typing import Optional, List, Tuple
 from pathlib import Path
+from urllib.parse import urljoin
 
 from .asset_result import AssetResult
 from .license_checker import check_license
@@ -70,7 +71,10 @@ def fetch_itch_asset(entity_id: str, keywords: List[str], asset_type: str) -> Op
             # Download the asset
             download_url, artist_name, asset_title = extract_download_info(asset_url)
             if download_url:
-                file_path, actual_filename = download_asset(download_url, entity_id)
+                dl = download_asset(download_url, entity_id)
+                if dl is None:
+                    dl = (None, None)
+                file_path, actual_filename = dl
                 if file_path:
                     # Create result
                     attribution = build_attribution(
@@ -161,18 +165,35 @@ def fetch_with_playwright(url: str) -> Optional[str]:
 
 
 def extract_asset_links(html: str) -> List[str]:
-    """Extract asset links from search results"""
+    """Extract links to ACTUAL itch.io asset pages.
+
+    itch.io's game-assets *listing* page contains sidebar filter links
+    (/game-assets/free, /game-assets/5-dollars-or-less, genre/tag filters)
+    and user collection pages. Those are NOT assets. A real asset page is
+    <creator>.itch.io/<asset-slug> (e.g. https://0x72.itch.io/dungeontileset-ii),
+    which comes from the game-card title anchors. We must never treat a
+    listing/filter/collection page as an asset — that's what caused the
+    "download-later" placeholder HTML bug.
+    """
     try:
         soup = BeautifulSoup(html, 'html.parser')
         links = []
 
-        # Look for game asset links
-        for link in soup.find_all('a', href=True):
-            href = link['href']
-            # Filter for game asset pages
-            if '/game-assets/' in href or '/free-game-assets/' in href:
-                full_url = urljoin(ITCH_BASE_URL, href)
-                links.append(full_url)
+        # Real asset cards carry their href on a <div class="game_title"> link.
+        for title_div in soup.find_all('div', class_='game_title'):
+            a = title_div.find('a', href=True)
+            if not a:
+                continue
+            href = a.get('href', '')
+            if 'itch.io/' not in href:
+                continue
+            # Skip any itch chrome/navigation URLs
+            if any(skip in href for skip in (
+                '/game-assets', '/games/', '/tags/', '/game-development/',
+                '/search', '/login', '/register', '/browse', '/collections',
+            )):
+                continue
+            links.append(href)
 
         return links
     except Exception as e:
@@ -201,13 +222,25 @@ def extract_download_info(asset_url: str) -> Tuple[Optional[str], Optional[str],
         if title_tag:
             asset_title = title_tag.text.strip()
 
-        # Find download link
+        # Find download link. Prefer an actual archive/media href. itch pages
+        # have a JS-gated /download POST, but old-style direct <a> links still
+        # work. Skip "how to download"/collection URLs that merely mention
+        # "download".
         download_link = None
         for link in soup.find_all('a', href=True):
             href = link['href']
-            if 'download' in href.lower():
+            hl = href.lower()
+            if any(ext in hl for ext in ('.zip', '.png', '.jpg', '.jpeg',
+                                          '.wav', '.ogg', '.mp3', '.glb', '.obj', '.fbx')):
                 download_link = href
                 break
+        if download_link is None:
+            for link in soup.find_all('a', href=True):
+                href = link['href']
+                # only a direct download path, not prose links
+                if '/download' in href.lower() or href.lower().endswith('/download'):
+                    download_link = href
+                    break
 
         if download_link:
             # Make absolute URL
@@ -221,52 +254,63 @@ def extract_download_info(asset_url: str) -> Tuple[Optional[str], Optional[str],
 
 
 def download_asset(download_url: str, entity_id: str) -> Tuple[Optional[str], Optional[str]]:
-    """Download asset file and extract if ZIP"""
+    """Download asset file and extract if ZIP.
+
+    Guard: if the response is HTML (a listing/collection/filter page pulled
+    as a "download"), abort and report failure rather than saving a useless
+    HTML placeholder named after the URL tail (the "download-later" bug).
+    """
     try:
         headers = {"User-Agent": USER_AGENT}
-        response = requests.get(download_url, headers=headers, stream=True)
-        response.raise_for_status()
+        with requests.get(download_url, headers=headers, stream=True) as response:
+            response.raise_for_status()
 
-        # Determine filename
-        content_disposition = response.headers.get('content-disposition')
-        if content_disposition:
+            content_type = response.headers.get('content-type', '').lower()
+            # Bail if the target is a web page, not a media/archive file
+            if 'text/html' in content_type or (
+                not content_type and not any(x in download_url.lower() for x in
+                    ('.zip', '.png', '.jpg', '.jpeg', '.wav', '.ogg', '.mp3', '.glb', '.obj', '.fbx'))
+            ):
+                print(f"❌ Refusing to save HTML as asset: {content_type or 'no-content-type'} {download_url}")
+                return None, None
+
+            # Determine filename
+            content_disposition = response.headers.get('content-disposition') or ''
             filename_match = re.search(r'filename="([^"]+)"', content_disposition)
             if filename_match:
                 filename = filename_match.group(1)
             else:
-                filename = download_url.split('/')[-1]
-        else:
-            filename = download_url.split('/')[-1]
+                filename = download_url.split('/')[-1].split('?')[0]
 
-        # Save file
-        entity_dir = DOWNLOAD_DIR / entity_id
-        entity_dir.mkdir(parents=True, exist_ok=True)
+            # Save file
+            entity_dir = DOWNLOAD_DIR / entity_id
+            entity_dir.mkdir(parents=True, exist_ok=True)
 
-        file_path = entity_dir / filename
+            file_path = entity_dir / filename
 
-        # Stream download
-        with open(file_path, 'wb') as f:
-            for chunk in response.iter_content(chunk_size=8192):
-                f.write(chunk)
+            # Stream download
+            with open(file_path, 'wb') as f:
+                for chunk in response.iter_content(chunk_size=8192):
+                    f.write(chunk)
 
-        # If it's a ZIP, extract the first suitable image
-        if filename.lower().endswith('.zip'):
-            import zipfile
+            # If it's a ZIP, extract the first suitable image
+            if filename.lower().endswith('.zip'):
+                import zipfile
 
-            with zipfile.ZipFile(file_path, 'r') as zip_ref:
-                # Find first image file
-                for zip_info in zip_ref.infolist():
-                    if zip_info.filename.lower().endswith(('.png', '.jpg', '.jpeg')):
-                        # Extract to same directory
-                        extracted_path = entity_dir / zip_info.filename
-                        with zip_ref.open(zip_info) as source, open(extracted_path, 'wb') as target:
-                            target.write(source.read())
+                with zipfile.ZipFile(file_path, 'r') as zip_ref:
+                    # Find first image file
+                    for zip_info in zip_ref.infolist():
+                        if zip_info.filename.lower().endswith(('.png', '.jpg', '.jpeg')):
+                            # Extract to same directory
+                            extracted_path = entity_dir / zip_info.filename
+                            with zip_ref.open(zip_info) as source, open(extracted_path, 'wb') as target:
+                                target.write(source.read())
 
-                        # Remove ZIP file
-                        file_path.unlink()
-                        return str(extracted_path), zip_info.filename
+                                # Remove ZIP file
+                                file_path.unlink()
+                                return str(extracted_path), zip_info.filename
 
-        return str(file_path), filename
+                return str(file_path), filename
 
     except Exception as e:
         print(f"❌ Failed to download asset: {e}")

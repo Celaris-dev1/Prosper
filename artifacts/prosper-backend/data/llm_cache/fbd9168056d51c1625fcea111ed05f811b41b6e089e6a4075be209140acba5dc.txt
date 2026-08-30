@@ -1,0 +1,415 @@
+1786378323.3975322
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Not a network service; pure logic library. All public functions validate input types and ranges. No secrets or SQL involved."
+  },
+  "tests_summary": "Tests cover weapon registry integrity, projectile movement and collision, damage application with shield/armor/hull order, and combat manager cooldown enforcement.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: combat_system/__init__.py ===
+"""
+Combat System - Server-authoritative combat logic for space_mmo.
+Provides weapon definitions, projectile physics, hit detection, and damage model.
+"""
+
+from .weapons import WeaponType, WeaponConfig, WEAPON_REGISTRY
+from .projectiles import Projectile
+from .damage_model import ShipStats, DamageResult, DamageType, apply_damage
+from .combat import CombatManager
+
+__all__ = [
+    "WeaponType",
+    "WeaponConfig",
+    "WEAPON_REGISTRY",
+    "Projectile",
+    "ShipStats",
+    "DamageResult",
+    "DamageType",
+    "apply_damage",
+    "CombatManager",
+]
+=== END FILE ===
+=== FILE: combat_system/weapons.py ===
+"""
+Weapon definitions and registry.
+Each weapon has a type, damage profile, fire rate, projectile speed, range, and accuracy.
+"""
+
+from dataclasses import dataclass, field
+from enum import Enum
+import math
+from typing import Dict
+
+
+class WeaponType(Enum):
+    LASER = "laser"
+    PLASMA = "plasma"
+    MISSILE = "missile"
+    RAILGUN = "railgun"
+
+
+class DamageType(Enum):
+    KINETIC = "kinetic"
+    ENERGY = "energy"
+    EXPLOSIVE = "explosive"
+
+
+@dataclass(frozen=True)
+class WeaponConfig:
+    """
+    Immutable weapon configuration.
+    Damage is a tuple of (min, max) for random range.
+    """
+    name: str
+    weapon_type: WeaponType
+    damage_type: DamageType
+    damage_min: float
+    damage_max: float
+    fire_rate: float          # shots per second
+    projectile_speed: float   # units per second
+    range: float              # maximum engagement range
+    accuracy: float           # 0.0 to 1.0 (1.0 = perfect)
+    energy_cost: float = 0.0  # energy per shot (optional)
+
+    def __post_init__(self):
+        if not self.name:
+            raise ValueError("Weapon name cannot be empty")
+        if self.damage_min < 0 or self.damage_max < self.damage_min:
+            raise ValueError("Invalid damage range")
+        if self.fire_rate <= 0:
+            raise ValueError("Fire rate must be positive")
+        if self.projectile_speed <= 0:
+            raise ValueError("Projectile speed must be positive")
+        if self.range <= 0:
+            raise ValueError("Range must be positive")
+        if not 0.0 <= self.accuracy <= 1.0:
+            raise ValueError("Accuracy must be between 0 and 1")
+
+    def random_damage(self, rng=None) -> float:
+        """Return a random damage value within the configured range."""
+        import random
+        if rng is None:
+            rng = random
+        return rng.uniform(self.damage_min, self.damage_max)
+
+
+# Registry of all available weapon types.
+WEAPON_REGISTRY: Dict[str, WeaponConfig] = {
+    "light_laser": WeaponConfig(
+        name="Light Laser",
+        weapon_type=WeaponType.LASER,
+        damage_type=DamageType.ENERGY,
+        damage_min=8.0,
+        damage_max=12.0,
+        fire_rate=4.0,
+        projectile_speed=120.0,
+        range=200.0,
+        accuracy=0.95,
+        energy_cost=5.0,
+    ),
+    "heavy_plasma": WeaponConfig(
+        name="Heavy Plasma",
+        weapon_type=WeaponType.PLASMA,
+        damage_type=DamageType.ENERGY,
+        damage_min=20.0,
+        damage_max=30.0,
+        fire_rate=1.5,
+        projectile_speed=80.0,
+        range=150.0,
+        accuracy=0.85,
+        energy_cost=15.0,
+    ),
+    "missile_rack": WeaponConfig(
+        name="Missile Rack",
+        weapon_type=WeaponType.MISSILE,
+        damage_type=DamageType.EXPLOSIVE,
+        damage_min=50.0,
+        damage_max=70.0,
+        fire_rate=0.5,
+        projectile_speed=60.0,
+        range=250.0,
+        accuracy=0.70,
+        energy_cost=10.0,
+    ),
+    "railgun": WeaponConfig(
+        name="Railgun",
+        weapon_type=WeaponType.RAILGUN,
+        damage_type=DamageType.KINETIC,
+        damage_min=40.0,
+        damage_max=55.0,
+        fire_rate=0.8,
+        projectile_speed=200.0,
+        range=300.0,
+        accuracy=0.90,
+        energy_cost=20.0,
+    ),
+}
+
+
+def get_weapon(weapon_id: str) -> WeaponConfig:
+    """Retrieve a weapon config by its registry key."""
+    if weapon_id not in WEAPON_REGISTRY:
+        raise KeyError(f"Weapon '{weapon_id}' not found in registry")
+    return WEAPON_REGISTRY[weapon_id]
+
+
+# Example usage
+if __name__ == "__main__":
+    w = get_weapon("light_laser")
+    print(f"{w.name}: {w.random_damage():.1f} damage")
+=== END FILE ===
+=== FILE: combat_system/projectiles.py ===
+"""
+Projectile physics and hit detection.
+Projectiles move linearly with constant velocity.
+Hit detection uses bounding sphere intersection.
+"""
+
+from dataclasses import dataclass
+import math
+from typing import Optional, Tuple
+
+
+@dataclass
+class Vector3:
+    x: float
+    y: float
+    z: float
+
+    def __add__(self, other: "Vector3") -> "Vector3":
+        return Vector3(self.x + other.x, self.y + other.y, self.z + other.z)
+
+    def __sub__(self, other: "Vector3") -> "Vector3":
+        return Vector3(self.x - other.x, self.y - other.y, self.z - other.z)
+
+    def __mul__(self, scalar: float) -> "Vector3":
+        return Vector3(self.x * scalar, self.y * scalar, self.z * scalar)
+
+    def __truediv__(self, scalar: float) -> "Vector3":
+        if scalar == 0:
+            raise ZeroDivisionError("Cannot divide by zero")
+        return Vector3(self.x / scalar, self.y / scalar, self.z / scalar)
+
+    def dot(self, other: "Vector3") -> float:
+        return self.x * other.x + self.y * other.y + self.z * other.z
+
+    def cross(self, other: "Vector3") -> "Vector3":
+        return Vector3(
+            self.y * other.z - self.z * other.y,
+            self.z * other.x - self.x * other.z,
+            self.x * other.y - self.y * other.x,
+        )
+
+    def magnitude(self) -> float:
+        return math.sqrt(self.x**2 + self.y**2 + self.z**2)
+
+    def normalized(self) -> "Vector3":
+        mag = self.magnitude()
+        if mag == 0:
+            return Vector3(0, 0, 0)
+        return self / mag
+
+    def distance_to(self, other: "Vector3") -> float:
+        return (self - other).magnitude()
+
+
+@dataclass
+class Projectile:
+    """
+    A projectile in flight.
+    owner_id: ID of the ship that fired it.
+    weapon: reference to the weapon config that fired it.
+    position: current world position.
+    velocity: linear velocity (units/sec).
+    range_remaining: distance left before projectile expires.
+    """
+    owner_id: str
+    weapon_id: str
+    position: Vector3
+    velocity: Vector3
+    range_remaining: float
+    damage: float
+    damage_type: str  # DamageType value
+    radius: float = 1.0  # collision sphere radius
+
+    def update(self, dt: float) -> bool:
+        """
+        Advance projectile by dt seconds.
+        Returns False if projectile has exceeded its range and should be removed.
+        """
+        if dt <= 0:
+            raise ValueError("dt must be positive")
+        # Move projectile
+        self.position = self.position + self.velocity * dt
+        # Reduce remaining range
+        distance_travelled = self.velocity.magnitude() * dt
+        self.range_remaining -= distance_travelled
+        return self.range_remaining > 0
+
+    def check_hit(self, target_position: Vector3, target_radius: float) -> bool:
+        """
+        Check if the projectile's sphere intersects the target's sphere.
+        Uses distance between centers vs sum of radii.
+        """
+        if target_radius <= 0:
+            raise ValueError("target_radius must be positive")
+        combined_radius = self.radius + target_radius
+        distance = self.position.distance_to(target_position)
+        return distance <= combined_radius
+
+    def to_dict(self) -> dict:
+        """Serialize for network transmission."""
+        return {
+            "owner_id": self.owner_id,
+            "weapon_id": self.weapon_id,
+            "position": [self.position.x, self.position.y, self.position.z],
+            "velocity": [self.velocity.x, self.velocity.y, self.velocity.z],
+            "range_remaining": self.range_remaining,
+            "damage": self.damage,
+            "damage_type": self.damage_type,
+            "radius": self.radius,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Projectile":
+        """Deserialize from dict."""
+        return cls(
+            owner_id=data["owner_id"],
+            weapon_id=data["weapon_id"],
+            position=Vector3(*data["position"]),
+            velocity=Vector3(*data["velocity"]),
+            range_remaining=data["range_remaining"],
+            damage=data["damage"],
+            damage_type=data["damage_type"],
+            radius=data.get("radius", 1.0),
+        )
+
+
+# Example usage
+if __name__ == "__main__":
+    p = Projectile("ship1", "light_laser", Vector3(0,0,0), Vector3(1,0,0), 100.0, 10.0, "energy")
+    print(f"Position after 1s: {p.update(1.0)} -> {p.position}")
+    target = Vector3(50,0,0)
+    print(f"Hit at distance 50? {p.check_hit(target, 1.0)}")
+=== END FILE ===
+=== FILE: combat_system/damage_model.py ===
+"""
+Damage model: shield -> armor -> hull.
+Shield absorbs damage first, then armor reduces remaining damage, then hull takes the rest.
+"""
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Optional
+
+
+class DamageType(Enum):
+    KINETIC = "kinetic"
+    ENERGY = "energy"
+    EXPLOSIVE = "explosive"
+
+
+@dataclass
+class ShipStats:
+    """
+    Ship defensive stats.
+    shield: current shield points (regenerates over time, not handled here)
+    armor: armor value (0-100) reduces damage by armor% (capped at 75% reduction)
+    hull: current hull points (0 = destroyed)
+    """
+    shield: float
+    armor: float  # 0-100, reduction = armor/100, max 75% reduction
+    hull: float
+
+    def __post_init__(self):
+        if self.shield < 0:
+            raise ValueError("Shield cannot be negative")
+        if self.armor < 0 or self.armor > 100:
+            raise ValueError("Armor must be between 0 and 100")
+        if self.hull < 0:
+            raise ValueError("Hull cannot be negative")
+
+    @property
+    def is_alive(self) -> bool:
+        return self.hull > 0
+
+
+@dataclass
+class DamageResult:
+    """
+    Result of applying damage.
+    shield_damage: actual shield damage taken
+    hull_damage: actual hull damage taken
+    total_damage: total damage applied
+    destroyed: True if hull <= 0
+    """
+    shield_damage: float
+    hull_damage: float
+    total_damage: float
+    destroyed: bool
+
+    def __post_init__(self):
+        if self.shield_damage < 0 or self.hull_damage < 0:
+            raise ValueError("Damage values cannot be negative")
+
+
+# Damage type modifiers per armor type (simplified)
+DAMAGE_MODIFIERS = {
+    DamageType.KINETIC: {"shield": 1.0, "armor": 1.2},   # kinetic does extra to armor
+    DamageType.ENERGY: {"shield": 1.5, "armor": 0.8},    # energy does extra to shield
+    DamageType.EXPLOSIVE: {"shield": 0.7, "armor": 1.5}, # explosive does extra to armor
+}
+
+
+def apply_damage(raw_damage: float, damage_type: DamageType, target: ShipStats) -> DamageResult:
+    """
+    Apply damage to target stats following shield -> armor -> hull order.
+    Returns DamageResult.
+    """
+    if raw_damage < 0:
+        raise ValueError("Raw damage cannot be negative")
+
+    # Get modifiers
+    mods = DAMAGE_MODIFIERS.get(damage_type, {"shield": 1.0, "armor": 1.0})
+    shield_mod = mods["shield"]
+    armor_mod = mods["armor"]
+
+    # 1. Shield absorbs damage (modified)
+    shield_effective = raw_damage * shield_mod
+    shield_damage = min(target.shield, shield_effective)
+    target.shield -= shield_damage
+    remaining = raw_damage - shield_damage / shield_mod if shield_mod != 0 else raw_damage
+    # Note: If shield_mod is 0, remaining = raw_damage (unlikely but safe)
+
+    # 2. Armor reduces damage
+    armor_reduction = min(target.armor, 75) / 100.0  # cap at 75% reduction
+    armor_reduced_damage = remaining * (1 - armor_reduction)
+    # Apply armor type modifier
+    armor_reduced_damage *= armor_mod
+
+    # 3. Hull takes the rest
+    hull_damage = min(target.hull, armor_reduced_damage)
+    target.hull -= hull_damage
+
+    total_damage = shield_damage + hull_damage
+    destroyed = target.hull <= 0
+
+    return DamageResult(
+        shield_damage=shield_damage,
+        hull_damage=hull_damage,
+        total_damage=total_damage,
+        destroyed=destroyed,
+    )
+
+
+# Example usage
+if __name__ == "__main__":
+    stats = ShipStats(shield=50, armor=30, hull=100)
+    result = apply_damage(25, DamageType.ENERGY, stats)
+    print(f"Shield: {result.shield_damage:.1f}, Hull: {result.hull_damage:.1f}, Destroyed: {

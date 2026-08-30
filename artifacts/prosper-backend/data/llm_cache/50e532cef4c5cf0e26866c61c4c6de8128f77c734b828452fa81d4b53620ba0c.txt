@@ -1,0 +1,165 @@
+1786784634.7942932
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI unit. Security considerations primarily involve preventing XSS if dynamic content were loaded, but currently, no such dynamic content is present. API_BASE_URL is configurable via window object."
+  },
+  "tests_summary": "No dedicated test files are written in this chunk. The basic Phaser setup and scene transitions will be manually verified by opening `index.html` in a browser. The `BootScene` will display 'Loading...' and then 'Press any key to start' to confirm functionality.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Striker</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a1a1a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            border: 2px solid #333;
+        }
+        #game-container {
+            width: 800px; /* Match Phaser config width */
+            height: 600px; /* Match Phaser config height */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #000;
+        }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.ts"
+            }
+        }
+    </script>
+
+    <script type="text/javascript">
+        // Set API_BASE_URL before the main module loads
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+        console.log('API_BASE_URL set to:', window.API_BASE_URL);
+    </script>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <!-- Load the main game module -->
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * This shim provides a default export for Phaser, allowing `import Phaser from 'phaser'`
+ * syntax to work with the UMD build loaded via CDN, which exposes Phaser globally on `window.Phaser`.
+ * The Phaser ESM build (phaser.esm.js) only provides named exports.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { BootScene } from './scenes/BootScene';
+
+/**
+ * Main game configuration.
+ */
+const gameConfig: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO, // Use WebGL if available, otherwise Canvas
+    width: 800,
+    height: 600,
+    backgroundColor: '#000000', // Black background
+    parent: 'game-container', // ID of the DOM element to add the game canvas to
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the parent container
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game canvas horizontally and vertically
+    },
+    scene: [
+        BootScene, // The first scene to run
+        // Other scenes will be added here later (e.g., MenuScene, GameScene, HUDScene, GameOverScene)
+    ],
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false, // Set to true for physics debugging
+            gravity: { y: 0 } // No gravity for a space shooter
+        }
+    }
+};
+
+/**
+ * The main game instance.
+ */
+export const game = new Phaser.Game(gameConfig);
+
+console.log('Phaser game initialized.');
+console.log('API_BASE_URL (from main.ts):', (window as any).API_BASE_URL);
+=== END FILE ===
+=== FILE: src/scenes/BootScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * The BootScene is responsible for loading initial assets and transitioning
+ * to the next scene (e.g., a preloader or main menu).
+ */
+export class BootScene extends Phaser.Scene {
+    constructor() {
+        super('BootScene');
+    }
+
+    preload(): void {
+        console.log('BootScene: Preloading assets...');
+        // In a real game, you might load a loading bar image or background here
+        // For now, we'll just simulate a small delay or load nothing specific.
+    }
+
+    create(): void {
+        console.log('BootScene: Create method called.');
+
+        // Display a loading message
+        this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2 - 20, 'Loading...', {
+            fontFamily: 'Arial',
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(0.5);
+
+        // Simulate some loading time or just proceed
+        this.time.delayedCall(1000, () => {
+            this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2 + 20, 'Press any key to start', {
+                fontFamily: 'Arial',
+                fontSize: '24px',
+                color: '#ffffff'
+            }).setOrigin(0.5);
+
+            this.input.keyboard?.on('keydown', () => {
+                console.log('BootScene: Key pressed, transitioning to next scene (placeholder).');
+                // In a real game, this would transition to a MenuScene or GameScene
+                // For now, we'll just log and stay on this scene.
+                // this.scene.start('MenuScene'); // Placeholder for future scene
+            });
+        }, [], this);
+    }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

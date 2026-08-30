@@ -139,6 +139,368 @@ def _syntax_check_json(file_path: Path) -> CheckResult:
         )
 
 
+_GODOT_BIN_CACHE: Optional[str] = None
+_GODOT_BIN_LOOKUP_DONE = False
+
+
+def _find_godot_bin() -> Optional[str]:
+    """
+    Locate a Godot binary for GDScript syntax checks.
+
+    Resolution order:
+      1. ``PROSPER_GODOT_BIN`` env var
+      2. ``shutil.which`` for godot4 / godot / Godot
+      3. Common install paths (~/bin, ~/.local/bin, /usr/local/bin)
+
+    Result is cached. Returns None when no binary exists — callers then emit an
+    advisory "skipped" check instead of a hard FAIL so hosts without Godot can
+    still verify non-Godot projects. Per CC1-V2 rule, a Godot unit verified on a
+    host WITH the binary gets real parser evidence.
+    """
+    global _GODOT_BIN_CACHE, _GODOT_BIN_LOOKUP_DONE
+    if _GODOT_BIN_LOOKUP_DONE:
+        return _GODOT_BIN_CACHE
+    import os
+    import shutil
+
+    cand = os.environ.get("PROSPER_GODOT_BIN", "").strip()
+    if cand and Path(cand).exists():
+        _GODOT_BIN_CACHE = cand
+        _GODOT_BIN_LOOKUP_DONE = True
+        return _GODOT_BIN_CACHE
+    for name in ("godot4", "godot", "Godot"):
+        found = shutil.which(name)
+        if found:
+            _GODOT_BIN_CACHE = found
+            _GODOT_BIN_LOOKUP_DONE = True
+            return _GODOT_BIN_CACHE
+    home = Path.home()
+    for p in (
+        home / "bin" / "godot4",
+        home / ".local" / "bin" / "godot4",
+        Path("/usr/local/bin/godot4"),
+        Path("/usr/local/bin/godot"),
+        home / "bin" / "godot",
+        home / ".local" / "bin" / "godot",
+    ):
+        if p.exists():
+            _GODOT_BIN_CACHE = str(p)
+            _GODOT_BIN_LOOKUP_DONE = True
+            return _GODOT_BIN_CACHE
+    _GODOT_BIN_LOOKUP_DONE = True
+    return None
+
+
+def _project_search_roots(unit_dir: Path) -> list[Path]:
+    """
+    All roots a res:// reference may resolve against at per-unit verification
+    time: the unit itself, sibling unit roots, and the units container root
+    (where entry points get promoted pre-merge).
+    """
+    roots = [unit_dir]
+    for parent in unit_dir.parents:
+        if parent.name == "units":
+            try:
+                roots.extend(sorted(p for p in parent.iterdir() if p.is_dir() and p != unit_dir))
+            except OSError:
+                pass
+            roots.append(parent)
+            break
+    return roots
+
+
+def _res_path_exists(rel_ref: str, roots: list[Path]) -> bool:
+    """Resolve a res://-style reference against the given search roots."""
+    rel = rel_ref
+    if rel.startswith("res://"):
+        rel = rel[len("res://"):]
+    if not rel or rel.startswith("/"):
+        return False
+    for root in roots:
+        if (root / rel).exists():
+            return True
+    return False
+
+
+def _filter_cross_unit_preloads(err_text: str, unit_dir: Path) -> str:
+    """
+    Drop 'Preload file ... does not exist' errors whose target actually exists
+    in a SIBLING unit — Godot's single-script check can't see cross-unit trees,
+    but the merged project will. Everything else passes through untouched.
+    """
+    kept: list[str] = []
+    for line in err_text.splitlines():
+        m = PRELOAD_MISSING_RE.search(line)
+        if m and _res_path_exists(m.group(1), _project_search_roots(unit_dir)):
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
+import re as _re
+
+PRELOAD_MISSING_RE = _re.compile(r'Preload file "(res://[^"]+)" does not exist')
+
+
+def _syntax_check_gdscript(file_path: Path, unit_dir: Path) -> CheckResult:
+    """
+    Check GDScript syntax with the REAL Godot parser (`--check-only --script`).
+
+    Catches exactly the defect class that slipped through on live builds:
+    Godot-3 APIs (`yield`), hallucinated engine symbols (AnimationTrack, Set),
+    void functions returning values, undeclared identifiers, missing preload
+    targets. Godot exits 0 on parse success, 1 on parse error.
+    """
+    name = f"gdscript_syntax:{file_path.name}"
+    godot = _find_godot_bin()
+    if not godot:
+        return CheckResult(
+            name=name,
+            tool="godot --check-only",
+            exit_code=0,
+            stdout_excerpt="SKIP: no Godot binary found (set PROSPER_GODOT_BIN) "
+                           "— GDScript syntax NOT verified",
+            stderr_excerpt="",
+            duration_ms=0,
+        )
+    try:
+        result = subprocess.run(
+            [godot, "--headless", "--check-only", "--script", str(file_path)],
+            cwd=str(file_path.parent),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        combined = ((result.stderr or "") + "\n" + (result.stdout or "")).strip()
+        interesting = [
+            ln.strip() for ln in combined.splitlines()
+            if any(k in ln for k in ("SCRIPT ERROR", "Parse Error", "at: GDScript"))
+        ]
+        excerpt = "\n".join(interesting[:8]) or combined[:500]
+        excerpt = _filter_cross_unit_preloads(excerpt, unit_dir)
+        failed = result.returncode != 0 and bool(excerpt.strip())
+        return CheckResult(
+            name=name,
+            tool="godot --check-only",
+            exit_code=1 if failed else 0,
+            stdout_excerpt="OK" if not failed else "",
+            stderr_excerpt=excerpt[:500],
+            duration_ms=0,
+        )
+    except subprocess.TimeoutExpired:
+        return CheckResult(
+            name=name, tool="godot --check-only", exit_code=-1,
+            stdout_excerpt="", stderr_excerpt="TIMEOUT after 60s", duration_ms=60000,
+        )
+    except Exception as e:
+        return CheckResult(
+            name=name, tool="godot --check-only", exit_code=-2,
+            stdout_excerpt="", stderr_excerpt=str(e)[:500], duration_ms=0,
+        )
+
+
+def _gdscript_unit_check(unit, unit_dir: Path) -> CheckResult:
+    """
+    Verify EVERY .gd file in a unit by importing it as a real (temporary)
+    Godot project — the whole-unit equivalent of `godot --headless --import`.
+
+    Why not per-file `--check-only --script`: single-script mode has NO project
+    scan, so global class_name registration from sibling files is invisible
+    (`state_machine.gd` referencing `state.gd`'s `class_name State` fails with
+    "Could not find type State" even when state.gd exists). Project import
+    scans the full tree first, then parses every script with globals resolved.
+    """
+    import shutil as _shutil
+
+    name = "gdscript_unit_syntax"
+    godot = _find_godot_bin()
+    if not godot:
+        return CheckResult(
+            name=name,
+            tool="godot --import",
+            exit_code=0,
+            stdout_excerpt=f"SKIP: no Godot binary found (set PROSPER_GODOT_BIN) "
+                           f"— {len(list(unit_dir.rglob('*.gd')))} .gd file(s) NOT verified",
+            stderr_excerpt="",
+            duration_ms=0,
+        )
+
+    tmp_root = Path(tempfile.mkdtemp(prefix="prosper_l1_gd_"))
+    try:
+        # Minimal project shell + the unit's authored tree.
+        (tmp_root / "project.godot").write_text(
+            "config_version=5\n\n[application]\nconfig/name=\"ProsperL1\"\n",
+            encoding="utf-8",
+        )
+        for src in unit_dir.rglob("*"):
+            if not src.is_file() or "__pycache__" in src.parts:
+                continue
+            if src.suffix not in (".gd", ".tscn", ".tres", ".import", ".cfg"):
+                continue
+            dst = tmp_root / src.relative_to(unit_dir)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            _shutil.copy2(src, dst)
+
+        result = subprocess.run(
+            [godot, "--headless", "--path", str(tmp_root), "--import"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        combined = ((result.stderr or "") + "\n" + (result.stdout or "")).strip()
+
+        failures: list[str] = []
+        lines = combined.splitlines()
+        for i, ln in enumerate(lines):
+            if "SCRIPT ERROR" not in ln and "Parse Error" not in ln:
+                continue
+            detail = ln.strip()
+            # Attribute the error to its file: the res:// path appears on the
+            # same line or within the next few lines ("at: GDScript::reload").
+            attributed = None
+            if "res://" in ln:
+                attributed = ln
+            else:
+                for j in range(i + 1, min(i + 4, len(lines))):
+                    if "res://" in lines[j] and ".gd" in lines[j]:
+                        attributed = lines[j].strip()
+                        break
+            entry = f"{attributed or detail}"
+            if detail not in entry:
+                entry = f"{entry} :: {detail}"
+            if entry not in failures:
+                failures.append(entry)
+
+        # Cross-unit preload targets that exist in SIBLING units are legal at
+        # merge time; drop those specific errors like the per-file check does.
+        text_block = "\n".join(failures)
+        text_block = _filter_cross_unit_preloads(text_block, unit_dir)
+        failures = [f for f in text_block.splitlines() if f.strip()]
+
+        if failures:
+            excerpt = "\n".join(failures[:8])
+            more = f"\n(+{len(failures)-8} more)" if len(failures) > 8 else ""
+            return CheckResult(
+                name=name, tool="godot --import", exit_code=1,
+                stdout_excerpt="",
+                stderr_excerpt=(excerpt + more)[:500],
+                duration_ms=0,
+            )
+        n = len(gd_files := list(unit_dir.rglob("*.gd")))
+        return CheckResult(
+            name=name, tool="godot --import", exit_code=0,
+            stdout_excerpt=f"{n} GDScript file(s) parse clean under Godot project import",
+            stderr_excerpt="", duration_ms=0,
+        )
+    except subprocess.TimeoutExpired:
+        return CheckResult(
+            name=name, tool="godot --import", exit_code=-1,
+            stdout_excerpt="", stderr_excerpt="TIMEOUT after 120s", duration_ms=120000,
+        )
+    except Exception as e:
+        return CheckResult(
+            name=name, tool="godot --import", exit_code=-2,
+            stdout_excerpt="", stderr_excerpt=str(e)[:500], duration_ms=0,
+        )
+    finally:
+        _shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+_TSCN_EXT_DECL_RE = _re.compile(r"\[ext_resource\s+([^\]]*)\]")
+_TSCN_ATTR_RE = _re.compile(r'(\w+)="([^"]*)"')
+_TSCN_EXT_USE_RE = _re.compile(r'ExtResource\(\s*"?([^")]+)"?\s*\)')
+_TSCN_SUB_DECL_RE = _re.compile(r'\[sub_resource type="[^"]*"\s+id="([^"]*)"')
+_TSCN_SUB_USE_RE = _re.compile(r'SubResource\(\s*"?([^")]+)"?\s*\)')
+
+
+def _tscn_reference_check(unit, unit_dir: Path) -> CheckResult:
+    """
+    Static validation of generated .tscn scene files.
+
+    Catches the live-build failure class where scenes were APPROVED while
+    referencing files that exist nowhere: ext_resource script/texture/font
+    paths that were never written, ExtResource/SubResource ids used but never
+    declared, and malformed scene headers. References resolve against the
+    unit tree + sibling units (mirrors how the wirer flat-packs later).
+    """
+    name = "tscn_references"
+    scene_files = [
+        p for p in unit_dir.rglob("*.tscn")
+        if p.is_file() and "__pycache__" not in p.parts
+    ]
+    if not scene_files:
+        return CheckResult(
+            name=name, tool="tscn_validator", exit_code=0,
+            stdout_excerpt="No .tscn files — nothing to check",
+            stderr_excerpt="", duration_ms=0,
+        )
+
+    roots = _project_search_roots(unit_dir)
+    failures: list[str] = []
+    checked_ext = 0
+
+    for scene in scene_files:
+        try:
+            text = scene.read_text(encoding="utf-8", errors="replace")
+        except Exception as e:
+            failures.append(f"{scene.name}: unreadable ({e})")
+            continue
+
+        stripped = text.lstrip()
+        if not stripped.startswith("[gd_scene"):
+            failures.append(f"{scene.name}: missing [gd_scene] header")
+            continue
+
+        declared_ext: dict[str, str] = {}   # id -> path
+        for decl in _TSCN_EXT_DECL_RE.findall(text):
+            attrs = dict(_TSCN_ATTR_RE.findall(decl))
+            eid, epath = attrs.get("id"), attrs.get("path", "")
+            if eid is None:
+                failures.append(f"{scene.name}: ext_resource without id")
+                continue
+            declared_ext[eid] = epath
+
+        declared_sub = set(_TSCN_SUB_DECL_RE.findall(text))
+        used_sub = set(_TSCN_SUB_USE_RE.findall(text))
+        for sid in sorted(used_sub - declared_sub):
+            failures.append(
+                f"{scene.name}: SubResource(\"{sid}\") used but never declared"
+            )
+
+        used_ext = set(_TSCN_EXT_USE_RE.findall(text))
+        for eid in sorted(used_ext):
+            if eid not in declared_ext:
+                failures.append(
+                    f"{scene.name}: ExtResource(\"{eid}\") used but never declared"
+                )
+
+        for eid, epath in sorted(declared_ext.items()):
+            if not epath:
+                continue
+            checked_ext += 1
+            if epath.startswith("res://") and not _res_path_exists(epath, roots):
+                failures.append(
+                    f"{scene.name}: ext_resource id={eid} path '{epath}' does not exist"
+                )
+
+    if failures:
+        excerpt = "; ".join(failures[:6])
+        more = f" (+{len(failures)-6} more)" if len(failures) > 6 else ""
+        return CheckResult(
+            name=name, tool="tscn_validator", exit_code=1,
+            stdout_excerpt=f"{len(failures)} broken scene reference(s): {excerpt}{more}",
+            stderr_excerpt="Scenes referencing missing resources ship as a blank "
+                           "crash-on-load game — regenerate this unit.",
+            duration_ms=0,
+        )
+
+    return CheckResult(
+        name=name, tool="tscn_validator", exit_code=0,
+        stdout_excerpt=f"{len(scene_files)} scene(s), {checked_ext} external ref(s) all resolve",
+        stderr_excerpt="", duration_ms=0,
+    )
+
+
 def _syntax_check_dockerfile(file_path: Path) -> CheckResult:
     """Check Dockerfile/compose syntax using docker compose config."""
     # Check if it's a docker-compose file
@@ -870,6 +1232,7 @@ async def verify_l1(unit, unit_dir: Path, config: Optional[L1CheckConfig] = None
     checks = []
 
     # Syntax checks for all applicable files
+    gd_files: list[Path] = []
     for file_path in unit_dir.rglob("*"):
         if file_path.is_file():
             if file_path.suffix == ".py":
@@ -878,8 +1241,21 @@ async def verify_l1(unit, unit_dir: Path, config: Optional[L1CheckConfig] = None
                 checks.append(_syntax_check_yaml(file_path))
             elif file_path.suffix == ".json":
                 checks.append(_syntax_check_json(file_path))
+            elif file_path.suffix == ".gd":
+                gd_files.append(file_path)
             elif file_path.name in ["Dockerfile", "docker-compose.yml", "docker-compose.yaml"]:
                 checks.append(_syntax_check_dockerfile(file_path))
+
+    # GDScript syntax — real Godot parser evidence (CC1-V2: godot --check-only
+    # or it didn't happen). Checked as a WHOLE-UNIT temp project so global
+    # class_name registration works (state_machine.gd can see state.gd's
+    # `class_name State`), which per-file --check-only cannot do. Skipped-with-
+    # note when the host has no Godot binary.
+    if gd_files:
+        checks.append(_gdscript_unit_check(unit, unit_dir))
+
+    # Scene integrity — .tscn ext/sub resource references must resolve.
+    checks.append(_tscn_reference_check(unit, unit_dir))
 
     # Additional L1 checks
     checks.append(_reference_integrity_check(unit, unit_dir))

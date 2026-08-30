@@ -1,0 +1,316 @@
+1786376269.0134137
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "No auth required for public design tokens. Input validation via Pydantic models and query parameter checks. Simple in-memory rate limiter implemented."
+  },
+  "tests_summary": "Tests cover all GET endpoints (palette, hud, typography, asset-prompts) for status 200 and expected JSON structure, plus 404 for invalid asset type and rate limiting behavior.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/design_data.py ===
+"""
+Design data for the space MMO.
+Centralized design tokens consumed by all downstream systems.
+"""
+
+# Color palette for the game's genre (space sci-fi)
+DESIGN_PALETTE = {
+    "primary": {
+        "space_blue": "#0B0C10",
+        "nebula_purple": "#1F2833",
+        "star_gold": "#F3E5AB",
+        "hud_cyan": "#45A29E",
+        "danger_red": "#C5C6C7",
+        "success_green": "#6FCF97"
+    },
+    "secondary": {
+        "deep_space": "#000000",
+        "distant_star": "#FFFFFF",
+        "asteroid_gray": "#666666",
+        "plasma_orange": "#FF6B35"
+    },
+    "accents": {
+        "warp_green": "#00FFAA",
+        "shield_blue": "#00AAFF",
+        "engine_red": "#FF0044"
+    }
+}
+
+# HUD layout specifications (screen-relative coordinates)
+HUD_LAYOUT = {
+    "top_bar": {
+        "height": "60px",
+        "background": "rgba(11,12,16,0.8)",
+        "elements": ["ship_status", "location", "time"]
+    },
+    "bottom_bar": {
+        "height": "80px",
+        "background": "rgba(11,12,16,0.8)",
+        "elements": ["chat", "inventory", "system_menu"]
+    },
+    "left_panel": {
+        "width": "240px",
+        "background": "rgba(31,40,51,0.6)",
+        "elements": ["radar", "missions", "faction"]
+    },
+    "right_panel": {
+        "width": "200px",
+        "background": "rgba(31,40,51,0.6)",
+        "elements": ["target_info", "cargo", "skills"]
+    },
+    "center_view": {
+        "type": "fullscreen",
+        "background": "transparent"
+    }
+}
+
+# Typography system
+TYPOGRAPHY = {
+    "font_family": "'Orbitron', 'Rajdhani', sans-serif",
+    "base_size": "16px",
+    "scale": {
+        "small": "12px",
+        "normal": "16px",
+        "medium": "20px",
+        "large": "28px",
+        "hud_title": "24px",
+        "hud_subtitle": "18px"
+    },
+    "weights": {
+        "regular": 400,
+        "medium": 500,
+        "bold": 700
+    },
+    "colors": {
+        "primary_text": "#FFFFFF",
+        "secondary_text": "#C5C6C7",
+        "hud_highlight": "#45A29E",
+        "warning": "#FF6B35",
+        "error": "#FF0044"
+    }
+}
+
+# Asset prompts for procedural generation
+ASSET_PROMPTS = {
+    "ship": [
+        "sleek interstellar fighter with glowing cyan thrusters",
+        "bulky cargo freighter with rusted hull and orange warning stripes",
+        "stealth corvette with angular dark panels and minimal reflections"
+    ],
+    "station": [
+        "orbital trading post with rotating ring and docking bays",
+        "military outpost with heavy armor and turrets",
+        "abandoned research station with flickering lights and cracked hull"
+    ],
+    "planet": [
+        "desert planet with red dunes and twin moons",
+        "ice giant with swirling blue storms and metallic rings",
+        "earth-like world with green continents and white clouds"
+    ],
+    "nebula": [
+        "vibrant purple and blue nebula with dense star clusters",
+        "dark dust cloud with faint orange glow and hidden protostars",
+        "green and teal nebula with ethereal filaments"
+    ]
+}
+
+def get_asset_prompts(asset_type: str):
+    """Return asset prompts for a given type, or raise KeyError."""
+    if asset_type not in ASSET_PROMPTS:
+        raise KeyError(f"Unknown asset type: {asset_type}")
+    return ASSET_PROMPTS[asset_type]
+=== END FILE ===
+=== FILE: design_subagent/main.py ===
+"""
+Design Subagent Service
+Exposes design tokens (palette, HUD layout, typography, asset prompts) via REST API.
+"""
+
+from typing import Dict, List, Union
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+import time
+from collections import defaultdict, deque
+from .design_data import DESIGN_PALETTE, HUD_LAYOUT, TYPOGRAPHY, ASSET_PROMPTS, get_asset_prompts
+
+# -----------------------------------------------------------------------------
+# Rate Limiting (simple in-memory sliding window)
+# -----------------------------------------------------------------------------
+class RateLimiter:
+    def __init__(self, max_requests: int = 100, window_seconds: int = 60):
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self.requests: Dict[str, deque] = defaultdict(deque)
+
+    def is_allowed(self, client_id: str) -> bool:
+        now = time.time()
+        window_start = now - self.window_seconds
+        client_requests = self.requests[client_id]
+        # Remove old timestamps
+        while client_requests and client_requests[0] < window_start:
+            client_requests.popleft()
+        if len(client_requests) >= self.max_requests:
+            return False
+        client_requests.append(now)
+        return True
+
+rate_limiter = RateLimiter()
+
+# -----------------------------------------------------------------------------
+# FastAPI app
+# -----------------------------------------------------------------------------
+app = FastAPI(
+    title="Design Subagent",
+    description="Provides design tokens for the space MMO.",
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc"
+)
+
+# -----------------------------------------------------------------------------
+# Middleware for rate limiting
+# -----------------------------------------------------------------------------
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    client_ip = request.client.host
+    if not rate_limiter.is_allowed(client_ip):
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            content={"detail": "Rate limit exceeded. Try again later."}
+        )
+    return await call_next(request)
+
+# -----------------------------------------------------------------------------
+# Response models
+# -----------------------------------------------------------------------------
+class PaletteResponse(BaseModel):
+    palette: Dict[str, Dict[str, str]]
+
+class HudResponse(BaseModel):
+    layout: Dict[str, Dict[str, Union[str, list]]]
+
+class TypographyResponse(BaseModel):
+    typography: Dict[str, Union[str, Dict]]
+
+class AssetPromptsResponse(BaseModel):
+    asset_type: str
+    prompts: List[str]
+
+class HealthResponse(BaseModel):
+    status: str
+
+# -----------------------------------------------------------------------------
+# Endpoints
+# -----------------------------------------------------------------------------
+@app.get("/health", response_model=HealthResponse, tags=["System"])
+async def health_check():
+    """Health check endpoint."""
+    return HealthResponse(status="ok")
+
+@app.get("/palette", response_model=PaletteResponse, tags=["Design"])
+async def get_palette():
+    """Return the full color palette."""
+    return PaletteResponse(palette=DESIGN_PALETTE)
+
+@app.get("/hud", response_model=HudResponse, tags=["Design"])
+async def get_hud_layout():
+    """Return HUD layout specifications."""
+    return HudResponse(layout=HUD_LAYOUT)
+
+@app.get("/typography", response_model=TypographyResponse, tags=["Design"])
+async def get_typography():
+    """Return typography system."""
+    return TypographyResponse(typography=TYPOGRAPHY)
+
+@app.get("/asset-prompts/{asset_type}", response_model=AssetPromptsResponse, tags=["Design"])
+async def get_asset_prompts(asset_type: str):
+    """
+    Return asset prompts for a given type (ship, station, planet, nebula).
+    """
+    try:
+        prompts = get_asset_prompts(asset_type)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return AssetPromptsResponse(asset_type=asset_type, prompts=prompts)
+
+# -----------------------------------------------------------------------------
+# Root endpoint for convenience
+# -----------------------------------------------------------------------------
+@app.get("/", tags=["System"])
+async def root():
+    return {"message": "Design Subagent API. See /docs for details."}
+=== END FILE ===
+=== FILE: design_subagent/tests/test_design.py ===
+"""
+Tests for the Design Subagent service.
+"""
+
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from fastapi.testclient import TestClient
+from main import app
+
+client = TestClient(app)
+
+def test_health():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+def test_palette():
+    response = client.get("/palette")
+    assert response.status_code == 200
+    data = response.json()
+    assert "palette" in data
+    assert "primary" in data["palette"]
+    assert "space_blue" in data["palette"]["primary"]
+
+def test_hud():
+    response = client.get("/hud")
+    assert response.status_code == 200
+    data = response.json()
+    assert "layout" in data
+    assert "top_bar" in data["layout"]
+
+def test_typography():
+    response = client.get("/typography")
+    assert response.status_code == 200
+    data = response.json()
+    assert "typography" in data
+    assert "font_family" in data["typography"]
+
+def test_asset_prompts_valid():
+    response = client.get("/asset-prompts/ship")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["asset_type"] == "ship"
+    assert len(data["prompts"]) > 0
+
+def test_asset_prompts_invalid():
+    response = client.get("/asset-prompts/unknown")
+    assert response.status_code == 404
+    assert "Unknown asset type" in response.json()["detail"]
+
+def test_rate_limiting():
+    # Override rate limiter for test
+    from main import rate_limiter
+    original_max = rate_limiter.max_requests
+    rate_limiter.max_requests = 2  # Set low for test
+    try:
+        # First two requests should be fine
+        assert client.get("/palette").status_code == 200
+        assert client.get("/palette").status_code == 200
+        # Third should be rate limited
+        assert client.get("/palette").status_code == 429
+    finally:
+        rate_limiter.max_requests = original_max
+        rate_limiter.requests.clear()
+=== END FILE ===

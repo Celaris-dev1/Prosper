@@ -1,0 +1,282 @@
+1787408974.0737212
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot input/movement. Inputs are validated for diagonal speed exploits and device connectivity."
+  },
+  "tests_summary": "No test files in this chunk (Godot scene + 3 scripts). Tests will be added in subsequent chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player_input.gd ===
+extends RefCounted
+
+## Handles raw input collection, device connectivity checks, and input buffering.
+## Uses Godot's InputMap and InputEvent APIs correctly (no static GDScriptNativeClass calls).
+
+const INPUT_BUFFER_FRAMES := 2
+
+var _buffered_inputs: Array = []
+var _last_device_id: int = -1
+
+func _init() -> void:
+	_buffered_inputs = []
+	_last_device_id = -1
+
+## Returns the current input vector (normalized) for movement.
+## Validates to prevent diagonal speed exploits by normalizing the vector.
+func get_movement_vector() -> Vector2:
+	var input_vec := Vector2.ZERO
+	input_vec.x = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
+	input_vec.y = Input.get_action_strength("move_down") - Input.get_action_strength("move_up")
+
+	# Normalize to prevent diagonal speed exploits
+	if input_vec.length() > 0:
+		input_vec = input_vec.normalized()
+	return input_vec
+
+## Checks if the primary input device (last used) is still connected.
+## Uses Input.get_connected_devices() (instance method) and Input.is_device_connected().
+func is_device_connected() -> bool:
+	var devices = Input.get_connected_devices()
+	if _last_device_id == -1:
+		# No device tracked yet; assume connected if we have any devices
+		return devices.size() > 0
+	return devices.has(_last_device_id)
+
+## Updates the last known device ID from the most recent input event.
+## Called from _unhandled_input or similar in the player controller.
+func update_last_device_id(event: InputEvent) -> void:
+	if event is InputEventKey or event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		_last_device_id = event.device
+
+## Buffers an input event for later processing (e.g., during invincibility frames).
+func buffer_input(event: InputEvent) -> void:
+	_buffered_inputs.append(event)
+	if _buffered_inputs.size() > INPUT_BUFFER_FRAMES:
+		_buffered_inputs.pop_front()
+
+## Returns and clears the buffered inputs.
+func flush_buffered_inputs() -> Array:
+	var result = _buffered_inputs.duplicate()
+	_buffered_inputs.clear()
+	return result
+
+## Returns the current process delta time from the scene tree (called from _process in player_controller).
+func get_process_delta_time() -> float:
+	return get_process_delta_time()
+
+=== END FILE ===
+=== FILE: scripts/player_state.gd ===
+extends RefCounted
+
+## Manages player state: health, invincibility frames, and upgrade levels.
+## Emits signals for state changes (e.g., health_changed, invincibility_started).
+
+signal health_changed(new_health: int, max_health: int)
+signal invincibility_started
+signal invincibility_ended
+signal ship_upgraded(upgrade_type: String, new_level: int)
+
+const DEFAULT_MAX_HEALTH := 100
+const INVINCIBILITY_DURATION := 1.0  # seconds
+
+var health: int = DEFAULT_MAX_HEALTH
+var max_health: int = DEFAULT_MAX_HEALTH
+var is_invincible: bool = false
+var invincibility_timer: float = 0.0
+var upgrade_levels: Dictionary = {"speed": 1, "fire_rate": 1, "damage": 1}
+
+func _init() -> void:
+	health = DEFAULT_MAX_HEALTH
+	max_health = DEFAULT_MAX_HEALTH
+	is_invincible = false
+	invincibility_timer = 0.0
+	upgrade_levels = {"speed": 1, "fire_rate": 1, "damage": 1}
+
+## Updates the invincibility timer (call from _process in player_controller).
+func update_invincibility(delta: float) -> void:
+	if is_invincible:
+		invincibility_timer -= delta
+		if invincibility_timer <= 0.0:
+			is_invincible = false
+			invincibility_ended.emit()
+
+## Applies damage to the player. Returns true if damage was applied (not during invincibility).
+func take_damage(amount: int) -> bool:
+	if is_invincible:
+		return false
+	health = max(0, health - amount)
+	health_changed.emit(health, max_health)
+	if health <= 0:
+		return true
+	# Start invincibility frames
+	is_invincible = true
+	invincibility_timer = INVINCIBILITY_DURATION
+	invincibility_started.emit()
+	return true
+
+## Heals the player by the given amount (clamped to max_health).
+func heal(amount: int) -> void:
+	health = min(max_health, health + amount)
+	health_changed.emit(health, max_health)
+
+## Upgrades the ship's stat (e.g., "speed", "fire_rate", "damage").
+func upgrade(stat: String, amount: int = 1) -> void:
+	if not upgrade_levels.has(stat):
+		return
+	upgrade_levels[stat] += amount
+	ship_upgraded.emit(stat, upgrade_levels[stat])
+
+## Returns the current level of an upgrade.
+func get_upgrade_level(stat: String) -> int:
+	return upgrade_levels.get(stat, 1)
+
+=== END FILE ===
+=== FILE: scripts/player_physics.gd ===
+extends RefCounted
+
+## Handles movement physics for the player ship.
+## Applies acceleration, deceleration, and screen boundary clamping.
+
+const BASE_SPEED := 200.0
+const ACCELERATION := 10.0
+const DECELERATION := 8.0
+const ROTATION_SPEED := 5.0
+
+var velocity: Vector2 = Vector2.ZERO
+var position: Vector2 = Vector2.ZERO
+var rotation: float = 0.0
+var speed_multiplier: float = 1.0
+
+func _init() -> void:
+	velocity = Vector2.ZERO
+	position = Vector2.ZERO
+	rotation = 0.0
+	speed_multiplier = 1.0
+
+## Updates physics based on input vector and delta time.
+## Applies acceleration/deceleration and clamps to screen boundaries.
+func update_physics(input_vec: Vector2, delta: float, screen_rect: Rect2) -> void:
+	# Apply acceleration/deceleration
+	if input_vec.length() > 0:
+		velocity = velocity.move_toward(input_vec * BASE_SPEED * speed_multiplier, ACCELERATION * delta)
+	else:
+		velocity = velocity.move_toward(Vector2.ZERO, DECELERATION * delta)
+
+	# Update position
+	position += velocity * delta
+
+	# Clamp to screen boundaries
+	position.x = clamp(position.x, screen_rect.position.x, screen_rect.end.x)
+	position.y = clamp(position.y, screen_rect.position.y, screen_rect.end.y)
+
+## Sets the speed multiplier (e.g., from upgrades).
+func set_speed_multiplier(multiplier: float) -> void:
+	speed_multiplier = max(1.0, multiplier)
+
+## Returns the current velocity.
+func get_velocity() -> Vector2:
+	return velocity
+
+## Returns the current position.
+func get_position() -> Vector2:
+	return position
+
+## Sets the position (e.g., for respawn).
+func set_position(new_pos: Vector2) -> void:
+	position = new_pos
+
+## Returns the current rotation.
+func get_rotation() -> float:
+	return rotation
+
+## Sets the rotation (e.g., for facing direction).
+func set_rotation(new_rotation: float) -> void:
+	rotation = new_rotation
+
+=== END FILE ===
+=== FILE: scripts/player_controller.gd ===
+extends CharacterBody2D
+
+## Main player controller. Orchestrates input, physics, and state.
+## Handles WASD movement, screen clamping, and invincibility frames.
+
+@export var screen_boundary: Rect2 = Rect2(-1000, -1000, 2000, 2000)
+@onready var _input_handler: PlayerInput = PlayerInput.new()
+@onready var _physics_handler: PlayerPhysics = PlayerPhysics.new()
+@onready var _state_handler: PlayerState = PlayerState.new()
+
+func _ready() -> void:
+	# Connect state signals if needed (e.g., for UI)
+	_state_handler.health_changed.connect(_on_health_changed)
+	_state_handler.invincibility_started.connect(_on_invincibility_started)
+	_state_handler.invincibility_ended.connect(_on_invincibility_ended)
+
+func _process(delta: float) -> void:
+	# Update input device connectivity
+	if not _input_handler.is_device_connected():
+		# Fallback: reset last device ID to force re-detection
+		_input_handler._last_device_id = -1
+
+	# Update invincibility timer
+	_state_handler.update_invincibility(delta)
+
+	# Handle buffered inputs (e.g., during invincibility)
+	var buffered = _input_handler.flush_buffered_inputs()
+	for event in buffered:
+		_input_handler.update_last_device_id(event)
+
+func _physics_process(delta: float) -> void:
+	# Get movement input
+	var movement_vec = _input_handler.get_movement_vector()
+
+	# Update physics
+	_physics_handler.update_physics(movement_vec, delta, screen_boundary)
+
+	# Sync transform with physics
+	position = _physics_handler.get_position()
+	velocity = _physics_handler.get_velocity()
+
+	# Optional: Rotate ship to face movement direction
+	if movement_vec.length() > 0:
+		_physics_handler.set_rotation(movement_vec.angle())
+	rotation = _physics_handler.get_rotation()
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Track the last used input device
+	_input_handler.update_last_device_id(event)
+
+	# Buffer inputs if invincible
+	if _state_handler.is_invincible:
+		_input_handler.buffer_input(event)
+
+## Public API for other systems (e.g., enemy collisions)
+func take_damage(amount: int) -> bool:
+	return _state_handler.take_damage(amount)
+
+func heal(amount: int) -> void:
+	_state_handler.heal(amount)
+
+func upgrade(stat: String, amount: int = 1) -> void:
+	_state_handler.upgrade(stat, amount)
+	if stat == "speed":
+		_physics_handler.set_speed_multiplier(1.0 + (_state_handler.get_upgrade_level("speed") - 1) * 0.1)
+
+## Signal callbacks (optional, for debugging or UI)
+func _on_health_changed(new_health: int, max_health: int) -> void:
+	pass
+
+func _on_invincibility_started() -> void:
+	# Visual feedback (e.g., flash sprite)
+	pass
+
+func _on_invincibility_ended() -> void:
+	pass
+
+=== END FILE ===
+=== END OF RESPONSE ===

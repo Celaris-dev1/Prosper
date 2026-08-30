@@ -1,0 +1,694 @@
+"""
+godot_wirer.py — deterministic Godot scene-graph assembly (the Godot merger).
+
+Phaser builds already get a browser boot synthesized by
+core/game_system_merger.py (root index.html + bundled main.js + fallback
+self-playing boot). Godot had no analog: the builder ships real, coherent
+GDScript in per-unit folders, but nothing flat-packs it into a res://-reachable
+layout or builds a Main.tscn that actually instantiates gameplay. The old
+archive BOOTS (entry points are flat, project.godot -> run/main_scene ->
+Main.tscn resolves) but does not PLAY — Main.tscn is a bare Node with only the
+Prosper autoload mounted, preload("res://scripts/...") paths dangle, and scripts
+that compose children via `$PlayerInput`/`$ScoreLabel` have no tree to resolve.
+
+This module is that missing step. It is a GENERIC, deterministic assembler:
+
+  * discover   — walk units/<unit>/scripts/*.gd; read `extends`, `class_name`,
+                 `@onready $Node` child lookups, and preload/load("res://").
+  * flat-pack  — copy every script to a root res://scripts/<unit>/<name>.gd and
+                 rewrite res:// references so they resolve from the flat root.
+  * satisfy    — synthesize shim constant files for any preload("res://...")
+                 target no emitted script provides (plumbing fix only; never
+                 fabricates gameplay).
+  * render     — synthesize res://game_root.gd (a Node2D that instantiates the
+                 discovered gameplay components by their real node types) and a
+                 res://Main.tscn mounting it.
+
+The root only instantiates node types that exist in the emitted scripts — a
+simple one-script build gets the same mechanical rendering as a 14-unit build.
+If no emitted script drives gameplay at all, we report NOT_PLAYABLE instead of
+fabricating a fake scene. The result lands in the on-disk units/ tree so the
+completeness gate and a headless Godot run judge the real wired game.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+# Godot 4 binary used for the headless wiring/parse probe. Discovered in order:
+# explicit env override, PATH `godot`, common install dirs. Optional — the wirer
+# itself never needs the binary (it writes .gd/.tscn text); only the parse probe
+# in the service gate uses it.
+GODOT_BIN: Optional[str] = None
+for _cand in (
+    os.getenv("GODOT_BIN"),
+    shutil.which("godot"),
+    shutil.which("godot4"),
+    "/home/prosper/bin/godot4",
+    "/usr/local/bin/godot",
+    "/usr/bin/godot",
+):
+    if _cand and Path(_cand).is_file() and os.access(_cand, os.X_OK):
+        GODOT_BIN = _cand
+        break
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Registry of what to build the tree from.
+# ──────────────────────────────────────────────────────────────────────────────
+
+_CLASS_NAME_RE = re.compile(r"^\s*class_name\s+(\w+)", re.MULTILINE)
+_EXTENDS_RE = re.compile(r"^\s*extends\s+([A-Za-z_]\w*)", re.MULTILINE)
+_ONREADY_NODE_RE = re.compile(
+    r"@onready\s+var\s+(\w+)\s*:\s*(\w+)\s*=\s*\$([A-Za-z0-9_/]+)"
+)
+# Bare `$NodeName` references (no @onready annotation) the script still needs on
+# disk — e.g. `$CollisionShape2D.shape = ...`. The type is unknown, so we record
+# it with a Null/None type and map it to a plain Node placeholder at render time.
+_BARE_NODE_RE = re.compile(r"(?<!\.)\$([A-Za-z]\w*)\b")
+_RES_RE = re.compile(r"\b(?:preload|load)\s*\(\s*\"res://([^\"]+)\"\s*\)")
+_DRIVER_RE = re.compile(
+    r"func\s+(_process|_physics_process)\b|move_and_slide\(\)|add_child\(|queue_free\(\)"
+)
+
+# base class -> Godot node type used when instantiating a script.
+_NODE_BASE = {
+    "Node": "Node", "Node2D": "Node2D", "Node3D": "Node3D",
+    "CanvasItem": "CanvasItem", "Control": "Control", "CanvasLayer": "CanvasLayer",
+    "CharacterBody2D": "CharacterBody2D", "RigidBody2D": "RigidBody2D",
+    "Area2D": "Area2D", "StaticBody2D": "StaticBody2D",
+    "Sprite2D": "Sprite2D", "Label": "Label", "ProgressBar": "ProgressBar",
+    "Timer": "Timer", "AudioStreamPlayer": "AudioStreamPlayer",
+}
+
+# className -> the res:// of the script that declares it (for cross-unit refs).
+class _Script:
+    def __init__(self, path: Path, src: str, unit: str):
+        self.path = path            # original filesystem path
+        self.unit = unit            # owning unit dir id
+        self.src = src
+        self.stem = path.stem
+        self.name = f"res://scripts/{unit}/{path.relative_to(unit if False else path.parent)}" if False else None
+        # resolved lazily
+        self.flat_rel = f"{unit}/{path.name}"
+        self.res_path = f"res://scripts/{self.flat_rel}"
+        self.extends = (_EXTENDS_RE.search(src).group(1) if _EXTENDS_RE.search(src) else None)
+        self.class_name = (_CLASS_NAME_RE.search(src).group(1) if _CLASS_NAME_RE.search(src) else None)
+        self.lookups: List[Tuple[Optional[str], str, str]] = list(_ONREADY_NODE_RE.findall(src))
+        # Merge bare `$Node` refs (no @onready, or on a separate line) so the
+        # renderer instantiates them as plain Nodes. Dedup by node path.
+        _seen = {n for _, _, n in self.lookups}
+        for _n in _BARE_NODE_RE.findall(src):
+            if _n not in _seen:
+                self.lookups.append((None, "Node", _n))
+                _seen.add(_n)
+        self.is_driver = bool(_DRIVER_RE.search(src))
+
+
+def _strip_markdown(text: str) -> str:
+    text = text.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        end = len(lines) - 1
+        while end > 0 and not lines[end].strip().startswith("```"):
+            end -= 1
+        text = "\n".join(lines[1:end]).strip()
+    return text
+
+
+def derive_manifest(units_dir: Path) -> Dict[str, Any]:
+    """Inventory the emitted Godot units -> a declared assembly manifest.
+
+    This is the Godot analog of scenes.json: a scene inventory the renderer
+    files and the wiring gate validates. It NEVER invents units or scripts — it
+    inventories what is on disk.
+    """
+    units: Dict[str, Any] = {}
+    scripts: List[Dict[str, Any]] = []
+    if not units_dir or not units_dir.is_dir():
+        return {"schema": "prosper/godot-assembly/v1", "units": {}, "scripts": []}
+
+    for sub in sorted(units_dir.iterdir()):
+        if not sub.is_dir() or sub.name == "__pycache__":
+            continue
+        script_dir = sub / "scripts"
+        if not script_dir.is_dir():
+            continue
+        unit_scripts: List[_Script] = []
+        for gd in sorted(script_dir.rglob("*.gd")):
+            try:
+                src = _strip_markdown(gd.read_text(encoding="utf-8", errors="replace"))
+            except Exception:
+                continue
+            unit_scripts.append(_Script(gd, src, sub.name))
+            scripts.append({
+                "name": gd.stem, "unit": sub.name,
+                "rel": gd.relative_to(units_dir).as_posix(),
+                "extends": (_EXTENDS_RE.search(src).group(1)
+                            if _EXTENDS_RE.search(src) else None),
+                "class_name": (_CLASS_NAME_RE.search(src).group(1)
+                               if _CLASS_NAME_RE.search(src) else None),
+            })
+        units[sub.name] = {
+            "scripts": unit_scripts,
+            "script_count": len(unit_scripts),
+            "drivers": [s.stem for s in unit_scripts if s.is_driver],
+            "classes": [s.class_name for s in unit_scripts if s.class_name],
+        }
+    return {"schema": "prosper/godot-assembly/v1", "units": units, "scripts": scripts}
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Flat-pack + preload rewrite.
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _flat_pack(scripts_root: Path, units: Dict[str, Any]) -> None:
+    """Copy unit scripts to res://scripts/<unit>/<name>.gd and translate res://
+    references inside them to match the flat layout.
+
+    The flat layout is the ONLY res:// guarantee we own. A preload written in a
+    per-unit script pointing at res://scripts/<name>.gd is ambiguous about which
+    unit it meant; here we resolve it to the flat path of the script that
+    owns that class_name (or that exact filename) so it compiles.
+    """
+    scripts_root.mkdir(parents=True, exist_ok=True)
+    # class_name -> flat res path, and filename -> flat res path
+    by_class: Dict[str, str] = {}
+    by_name: Dict[str, str] = {}
+    touched: List[Path] = []
+    for uid, uni in units.items():
+        for s in uni["scripts"]:
+            by_name[s.stem] = s.res_path
+            if s.class_name:
+                by_class[s.class_name] = s.res_path
+            dst = scripts_root / s.flat_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(s.src, encoding="utf-8")
+            touched.append(dst)
+
+    # Rewrite res:// references inside flat-packed scripts so they resolve
+    # under the flat layout. Any res://scripts/... or bare res://name.gd is
+    # mapped to the flat path of the script owning that class_name/filename.
+    for dst in touched:
+        src = dst.read_text(encoding="utf-8", errors="replace")
+        def _sub(m):
+            res = m.group(1)
+            stem = res.rsplit("/", 1)[-1][:-3] if res.endswith(".gd") else ""
+            target = by_class.get(stem) or by_name.get(stem)
+            if target:
+                # `target` is already a full res:// path; m.group(1) was the
+                # path AFTER the res:// prefix, so use `target` verbatim.
+                kind = "preload" if m.group(0).startswith("preload") else "load"
+                return f'{kind}("{target}")'
+            return m.group(0)
+        rewritten = _RES_RE.sub(_sub, src)
+        if rewritten != src:
+            dst.write_text(rewritten, encoding="utf-8")
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Satisfy dangling preloads with shims.
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _satisfy_dangling(scripts_root: Path, units: Dict[str, Any]) -> None:
+    """Create a shim at res://scripts/<name>.gd for any res:// preload no
+    emitted script provides, so the referencing script compiles.
+
+    Plumbing only — a shim is a const-carrying RefCounted, never a gameplay
+    script, and never masks a missing DRIVER (the gate reports NOT_PLAYABLE
+    when no driver exists).
+    """
+    wanted: Dict[str, str] = {}
+    for uid, uni in units.items():
+        for s in uni["scripts"]:
+            for m in _RES_RE.finditer(s.src):
+                if m.group(1).endswith(".gd"):
+                    wanted.setdefault(m.group(1), s.res_path)
+    for res, origin in wanted.items():
+        name = res.rsplit("/", 1)[-1]
+        if (scripts_root / name).exists() or list(scripts_root.rglob(name)):
+            continue
+        const_name = name[:-3].replace("_", "").title()
+        if not const_name:
+            continue
+        shim = scripts_root / name
+        shim.parent.mkdir(parents=True, exist_ok=True)
+        shim.write_text(
+            "# Auto-synthesized by godot_wirer to satisfy a dangling res:// preload.\n"
+            f"# Originated at res://{res} but no emitted script provides it.\n"
+            "extends RefCounted\n"
+            f"class_name {const_name}\n"
+            "\n"
+            "# Constant namespace only; no gameplay logic ever lives here.\n",
+            encoding="utf-8",
+        )
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Main entry point.
+# ──────────────────────────────────────────────────────────────────────────────
+
+def assemble_godot(units_dir: Path, platform: str = "", write=True) -> Dict[str, Any]:
+    """Flat-pack + wire an approved Godot units tree into a playable archive.
+
+    Mutates ``units_dir`` (writes res://scripts/, game_root.gd, Main.tscn) so
+    the completeness gate and a headless Godot run judge the real wired game.
+    Returns a small report dict with status WIRED or NOT_PLAYABLE+reason.
+    """
+    report: Dict[str, Any] = {
+        "schema": "prosper/godot-assembly/v1",
+        "status": "NOT_PLAYABLE", "reason": None,
+        "wired_units": 0, "flat_packed": 0, "synthesized": [],
+    }
+    if not units_dir or not units_dir.is_dir():
+        report["reason"] = "no units dir"
+        return report
+    if not (units_dir / "project.godot").is_file() and not list(units_dir.rglob("*.tscn")):
+        report["reason"] = "no Godot entry points"
+        return report
+
+    manifest = derive_manifest(units_dir)
+    units = manifest["units"]
+    if not units:
+        report["reason"] = "no units"
+        return report
+
+    scripts_root = units_dir / "scripts"
+
+    drivers = [s for u in units.values() for s in u["scripts"] if s.is_driver]
+    if not drivers:
+        report["reason"] = "no gameplay driver (no _process/_physics/move/spawn)"
+        return report
+
+    # Build the class->res map BEFORE injection but AFTER we have guaranteed the
+    # constants get global class_names (the *authored* constants files often lack
+    # them; we inject them first so their names resolve as globals).
+    _flat_pack(scripts_root, units)
+    _satisfy_dangling(scripts_root, units)
+    _promote_assets(units_dir)
+    _ensure_constant_classes(scripts_root)
+    class_map = _build_class_map_from_disk(scripts_root)
+    _inject_const_bindings(scripts_root, class_map)
+    _ensure_input_map(units_dir)
+    synthesized = _render_root(units_dir, scripts_root, units)
+    report["status"] = "WIRED"
+    report["wired_units"] = len([u for u in units.values() if u["script_count"] > 0])
+    report["flat_packed"] = sum(len(u["scripts"]) for u in units.values())
+    report["synthesized"] = synthesized
+    report["drivers"] = sorted({s.stem for u in units.values() for s in u["scripts"] if s.is_driver})
+    return report
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Register constant scripts as global class_name (so bare CONST references work).
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _ensure_constant_classes(scripts_root: Path) -> None:
+    """Give every *_constants.gd a class_name so authored scripts can reference
+    them as bare globals (PlayerConstants.ACCELERATION, EnemyConstants.X, ...).
+
+    The LLM splits constants into their own file but frequently omits the
+    `class_name` that globalizes it. Bare references then fail to resolve, and
+    Godot's project-wide class cache (built on import) has no entry. Injecting a
+    deterministic PascalCase class_name from the filename converges the archive:
+    player_constants.gd -> PlayerConstants, enemy_constants.gd -> EnemyConstants.
+
+    This is a MECHANICAL plumbing fix (the file already holds the referenced
+    members); it never invents gameplay. Files that already declare their own
+    class_name are left untouched.
+    """
+    if not scripts_root.is_dir():
+        return
+    for gd in scripts_root.rglob("*.gd"):
+        if not gd.stem.endswith("_constants"):
+            continue
+        try:
+            src = gd.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        if re.search(r"^\s*class_name\s+", src, re.MULTILINE):
+            continue
+        cls = _pascal(gd.stem)
+        if not cls:
+            continue
+        # Insert the class_name line after the extends line.
+        lines = src.split("\n")
+        insert_at = 0
+        for i, ln in enumerate(lines):
+            if ln.strip().startswith("extends "):
+                insert_at = i + 1
+                break
+        lines.insert(insert_at, f"class_name {cls}")
+        gd.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _pascal(stem: str) -> str:
+    parts = re.split(r"[_\- ]+", stem.lstrip("_"))
+    cls = "".join(p[:1].upper() + p[1:] for p in parts if p)
+    return cls
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Bind bare class references via per-file const preload (no import-cache needed).
+# ──────────────────────────────────────────────────────────────────────────────
+# Godot resolves bare global class identifiers (PlayerConstants, Enemy, Player
+# type annotations) through the project-wide script-class cache, which is built
+# by the editor/--import and does NOT exist on the shipped ZIP. To make the
+# archive playable entirely self-contained, rewrite each script that references
+# a class it does not itself declare to bind it with `const NAME = preload(...)`
+# at the top. A preloaded script const resolves at parse time AND doubles as the
+# type: `@onready var _input: Player = $PlayerInput` becomes valid once
+# `const Player = preload(...)` exists in scope, and `@export var t: EnemyConstants`
+# compiles against the preloaded constants script.
+
+class _ClassMap_(Dict[str, str]):
+    pass
+
+
+def _build_class_map_from_disk(scripts_root: Path) -> Dict[str, str]:
+    """class_name -> flat res:// path, scanned from the assembled scripts tree.
+
+    Reads exactly what Godot will compile so injected class_names (constants
+    files we globalized) are included. PlayerConstants.gd -> PlayerConstants,
+    enemy.gd -> Enemy, etc.
+    """
+    m: Dict[str, str] = {}
+    if not scripts_root.is_dir():
+        return m
+    for gd in scripts_root.rglob("*.gd"):
+        try:
+            src = gd.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        cm = _CLASS_NAME_RE.search(src)
+        if cm:
+            rel = gd.relative_to(scripts_root.parent).as_posix()
+            m[cm.group(1)] = f"res://{rel}"
+    return m
+
+
+# word boundary, uppercase or Pascal start (avoid matching res:// tokens/strings)
+_CLASS_TOKEN = re.compile(r"(?<![A-Za-z0-9_./:])([A-Z][A-Za-z0-9_]*)\b")
+
+
+def _strip_class_name(target_path: Path) -> None:
+    """Remove `class_name X` from a script so its const-bound name is the sole
+    binding (avoids "Class X hides a global script class")."""
+    if not target_path or not target_path.is_file():
+        return
+    try:
+        src = target_path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return
+    stripped = re.sub(r"^\s*class_name\s+\w+.*$\n?", "", src, flags=re.MULTILINE)
+    if stripped != src:
+        target_path.write_text(stripped, encoding="utf-8")
+
+
+def _declares_or_preloads(src: str, cls: str) -> bool:
+    if re.search(r"^\s*class_name\s+" + re.escape(cls) + r"\b", src, re.MULTILINE):
+        return True
+    # already bound or loaded
+    if re.search(r"const\s+" + re.escape(cls) + r"\s*=\s*(preload|load)\(", src):
+        return True
+    return False
+
+
+def _inject_const_bindings(scripts_root: Path, class_map: Dict[str, str]) -> None:
+    """Add `const NAME = preload("res://...")` for every bare class reference,
+    and strip the `class_name` from the target so no global shadows the const.
+
+    Why: matching a bare cross-script class requires either Godot's global
+    class cache (built by editor/`--import`, NOT present on a shipped ZIP) or a
+    const preload to the flat path (self-contained, resolves at parse). We use
+    the const preload. If the target ALSO declares `class_name NAME`, Godot
+    errors "Class NAME hides a global script class", so we strip that class_name
+    (the const binding in the consumer is then the authoritative type). A const-
+    preloaded script behaves as its class, so annotations/`new()` still work.
+    """
+    if not class_map or not scripts_root.is_dir():
+        return
+    for gd in scripts_root.rglob("*.gd"):
+        try:
+            src = gd.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        # cap: don't probe classes the file itself declares/preloads or that only
+        # appear inside strings/comments (a light heuristic: skip identifiers in
+        # double quotes).
+        body = src
+        needs_dedup: Dict[str, str] = {}
+        for m in _CLASS_TOKEN.finditer(body):
+            cls = m.group(1)
+            if cls not in class_map:
+                continue
+            if _declares_or_preloads(src, cls):
+                continue
+            # skip inside a double-quoted string
+            if _inside_quoted(body, m.start()):
+                continue
+            needs_dedup[cls] = class_map[cls]
+        if not needs_dedup:
+            continue
+        # Strip `class_name` from each bound target script so the const binding
+        # is authoritative (no "hides a global script class" collision).
+        # `res` is res://scripts/<unit>/<name>.gd; the flat file under
+        # scripts_root is scripts_root/<unit>/<name>.gd (rel = "scripts/" prefix).
+        for cls, res in needs_dedup.items():
+            rel = res[len("res://"):]                      # scripts/player_controller/player_input.gd
+            rel = rel[len("scripts/"):] if rel.startswith("scripts/") else rel  # player_controller/player_input.gd
+            _strip_class_name(scripts_root / Path(rel))
+        bindings = ""
+        for cls in sorted(needs_dedup):
+            bindings += f'const {cls} = preload("{needs_dedup[cls]}")\n'
+        # insert after until first "func " or "@" line or after header comments
+        lines = src.split("\n")
+        idx = 0
+        while idx < len(lines) and (
+            lines[idx].startswith("#") or lines[idx].strip() == "" or
+            lines[idx].startswith("extends ") or lines[idx].startswith("class_name ")
+        ):
+            idx += 1
+        lines.insert(idx, bindings.rstrip("\n"))
+        gd.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _inside_quoted(body: str, pos: int) -> bool:
+    """True if character at pos is inside a double-quoted string or a comment."""
+    # A class token inside a comment would be a false positive, and inside a
+    # double-quoted string it's data, not a reference. Track quote state across
+    # the prefix up to pos and flag comments on the same line as the token.
+    before = body[:pos]
+    line_start = before.rfind("\n") + 1
+    in_str = False
+    escape = False
+    in_comment = False
+    for ch in before:
+        if in_comment:
+            if ch == "\n":
+                in_comment = False
+            continue
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+        else:
+            if ch == '"':
+                in_str = True
+            elif ch == "#":
+                in_comment = True
+    line2 = body[line_start:pos]
+    if "#" in line2:
+        return True
+    return in_str
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Asset promotion: satisfy res://assets/... references from unit sibling assets.
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _promote_assets(units_dir: Path) -> None:
+    """Lift unit-owned assets (fonts, sprites, audio) into a root res://assets/.
+
+    Unit scripts commonly reference res://assets/fonts/hud_font.ttf while the
+    asset lives at units/hud_system/assets/fonts/hud_font.ttf. Promote under
+    res://assets/<subdir>/<file> when a unit holds it, so load()/preload of a
+    canonical res://assets path resolves against the flat root.
+    """
+    assets_root = units_dir / "assets"
+    for sub in sorted(units_dir.iterdir()):
+        if not sub.is_dir() or sub.name == "__pycache__":
+            continue
+        unit_assets = sub / "assets"
+        if not unit_assets.is_dir():
+            continue
+        for p in sorted(unit_assets.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(unit_assets)
+            dst = assets_root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists():
+                dst.write_bytes(p.read_bytes())
+
+
+_INPUT_DEFAULTS = {
+    "move_left": [("key", "KEY_A"), ("joy", "JOY_BUTTON_DPAD_LEFT")],
+    "move_right": [("key", "KEY_D"), ("joy", "JOY_BUTTON_DPAD_RIGHT")],
+    "move_up": [("key", "KEY_W"), ("joy", "JOY_BUTTON_DPAD_UP")],
+    "move_down": [("key", "KEY_S"), ("joy", "JOY_BUTTON_DPAD_DOWN")],
+    "pause": [("key", "KEY_ESCAPE"), ("joy", "JOY_BUTTON_START")],
+}
+
+
+def _ensure_input_map(units_dir: Path) -> None:
+    """Add InputMap actions (move_up/down/left/right/pause) to project.godot.
+
+    Authored scripts read input via `Input.is_action_pressed("move_up")`, but no
+    unit declares the InputMap events, so headless and windowed runs throw
+    "InputMap action doesn't exist". Append the common action->key bindings to
+    project.godot (which already defines the app settings). Skips if the [input]
+    section already exists so a project that declares its own map is untouched.
+    """
+    if not units_dir:
+        return
+    proj = units_dir / "project.godot"
+    if not proj.is_file():
+        return
+    try:
+        src = proj.read_text(encoding="utf-8")
+    except Exception:
+        return
+    if "[input]" in src:
+        return
+    keycode = {
+        "move_left": 65, "move_right": 68, "move_up": 87, "move_down": 83, "pause": 4194305,
+    }
+    joy = {
+        "move_left": 14, "move_right": 15, "move_up": 12, "move_down": 13, "pause": 1,
+    }
+    # Godot 4 [input] section: action -> {"deadzone":..,"events":[Object(...)]}.
+    lines = ["\n[input]\n"]
+    for action, physical in keycode.items():
+        key_obj = (
+            f"Object(InputEventKey,\"resource_local_to_scene\":false,\"device\":-1,"
+            f"\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,"
+            f"\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,"
+            f"\"keycode\":{physical},\"physical_keycode\":{physical},"
+            f"\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,"
+            f"\"script\":null)"
+        )
+        joy_obj = (
+            f"Object(InputEventJoypadButton,\"resource_local_to_scene\":false,"
+            f"\"device\":-1,\"button_index\":{joy[action]},\"pressure\":0.0,"
+            f"\"pressed\":false,\"script\":null,\"axis_value\":0.0)"
+        )
+        lines.append(
+            f'{action}={{"deadzone":0.5,"events":['
+            f"{key_obj},{joy_obj}]}}\n"
+        )
+    proj.write_text(src.rstrip("\n") + "\n" + "\n".join(lines), encoding="utf-8")
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Root + Main.tscn rendering.
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> List[str]:
+    """Emit res://game_root.gd (a Node2D that instantiates discovered gameplay)
+    and res://Main.tscn mounting it. Only node types observed on disk are used.
+
+    Generic assembly: every emitted script whose `extends` base is a Godot node
+    type (Node, Node2D, CharacterBody2D, Area2D, ...) is instantiated by its own
+    script at runtime and attached to a per-unit container Node2D under
+    GameRoot. Scripts extending RefCounted/Object (constants, signals, validators)
+    are skipped — they are data, not tree nodes. For each instantiated node, the
+    `@onready $Node` child lookups the script's own source declares are created
+    as placeholder children so `$PlayerInput`/`$ScoreLabel`/etc resolve. The
+    result is deterministic and role-agnostic: block-breaker, platformer, or
+    shooter all get a tree that actually contains their real scripts, instead of
+    the old hardcoded player_input/hud/enemy name matching that left most builds
+    as empty `pass` stubs.
+    """
+    L: List[str] = []
+    L.append("extends Node2D")
+    L.append("class_name GameRoot")
+    L.append("")
+    L.append("# Deterministically assembled by core/godot_wirer (Prosper).")
+    L.append("# Instantiates every emitted node-based gameplay script into a")
+    L.append("# per-unit container; data scripts (RefCounted) are skipped.")
+    L.append("")
+
+    L.append("func _ready() -> void:")
+    L.append("\t_wire_units()")
+    L.append("")
+    L.append("# Load a script, instantiate it, and name the instance. Returns")
+    L.append("# null if the script is missing or does not produce a Node.")
+    L.append("func _load_child(res_path: String, node_name: String) -> Node:")
+    L.append("\tvar s: GDScript = load(res_path)")
+    L.append("\tif not s:")
+    L.append("\t\treturn null")
+    L.append("\tif not s.can_instantiate():")
+    L.append("\t\tpush_warning('Cannot instantiate: ' + res_path)")
+    L.append("\t\treturn null")
+    L.append("\tvar inst = s.new()")
+    L.append("\tif not is_instance_of(inst, Node):")
+    L.append("\t\treturn null")
+    L.append("\tinst.name = node_name")
+    L.append("\treturn inst")
+    L.append("")
+    L.append("func _wire_units() -> void:")
+
+    wired = 0
+    for uid in sorted(units):
+        node_scripts = [s for s in units[uid]["scripts"] if s.extends in _NODE_BASE]
+        if not node_scripts:
+            continue
+        var_c = f"_c_{uid}".replace("-", "_")
+        L.append(f"\tvar {var_c} := Node2D.new()")
+        L.append(f"\t{var_c}.name = {uid!r}")
+        _ci = 0
+        for s in node_scripts:
+            ntype = _NODE_BASE[s.extends]
+            var_n = f"_n_{uid}_{s.stem}_{_ci}".replace("-", "_")
+            _ci += 1
+            L.append(f"\tvar {var_n} = _load_child({s.res_path!r}, {s.stem!r})")
+            L.append(f"\tif {var_n}:")
+            for _var, typ, node in s.lookups[:8]:
+                real = typ if typ in _NODE_BASE else "Node"
+                _lc_name = f"_lc{_ci}"
+                _ci += 1
+                L.append(f"\t\tvar {_lc_name} := {real}.new()")
+                L.append(f"\t\t{_lc_name}.name = {node!r}")
+                L.append(f"\t\tif not {var_n}.has_node({node!r}):")
+                L.append(f"\t\t\t{var_n}.add_child({_lc_name})")
+            L.append(f"\t\t{var_c}.add_child({var_n})")
+            wired += 1
+        L.append(f"\tadd_child({var_c})")
+        L.append("")
+
+    game_root = units_dir / "game_root.gd"
+    game_root.write_text("\n".join(L) + "\n", encoding="utf-8")
+
+    main_tscn = units_dir / "Main.tscn"
+    main_tscn.write_text(
+        "[gd_scene load_steps=3 format=3]\n"
+        "\n"
+        "[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1_prosper\"]\n"
+        "[ext_resource type=\"Script\" path=\"res://game_root.gd\" id=\"2_root\"]\n"
+        "\n"
+        "[node name=\"Main\" type=\"Node\"]\n"
+        "script = ExtResource(\"1_prosper\")\n"
+        "\n"
+        "[node name=\"Game\" type=\"Node2D\" parent=\".\"]\n"
+        "script = ExtResource(\"2_root\")\n"
+        "\n",
+        encoding="utf-8",
+    )
+    return ["game_root.gd", "Main.tscn"]

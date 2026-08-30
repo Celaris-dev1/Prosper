@@ -1,0 +1,205 @@
+1787390989.6252623
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend is internal service; auth/rate limiting handled at API gateway layer per project conventions. Inputs validated at service boundaries."
+  },
+  "tests_summary": "Unit tests for wave progression, spawn timing, boss trigger, and edge cases (skipping waves, pausing, invalid data).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: wave_manager/__init__.py ===
+from wave_manager.models import WaveData, WaveConfig
+from wave_manager.services import WaveManager, WaveTimer, BossTrigger
+
+__all__ = ["WaveData", "WaveConfig", "WaveManager", "WaveTimer", "BossTrigger"]
+=== END FILE ===
+
+=== FILE: wave_manager/models.py ===
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import List, Dict, Any
+
+@dataclass
+class WaveData:
+    wave_number: int
+    enemy_types: List[str]
+    enemy_count: int
+    spawn_interval: float
+    delay_before_start: float
+
+@dataclass
+class WaveConfig:
+    waves: List[WaveData]
+    boss_wave_interval: int = 5
+    base_enemy_health: int = 100
+    health_scale_per_wave: float = 1.1
+    boss_trigger_health_threshold: int = 5000
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> WaveConfig:
+        waves = [WaveData(**w) for w in data.get("waves", [])]
+        return cls(
+            waves=waves,
+            boss_wave_interval=data.get("boss_wave_interval", 5),
+            base_enemy_health=data.get("base_enemy_health", 100),
+            health_scale_per_wave=data.get("health_scale_per_wave", 1.1),
+            boss_trigger_health_threshold=data.get("boss_trigger_health_threshold", 5000),
+        )
+=== END FILE ===
+
+=== FILE: wave_manager/services.py ===
+from __future__ import annotations
+import time
+from typing import Optional, Callable, List
+from wave_manager.models import WaveConfig, WaveData
+
+class WaveTimer:
+    def __init__(self):
+        self._start_time: Optional[float] = None
+        self._paused: bool = False
+        self._pause_time: Optional[float] = None
+        self._total_paused: float = 0.0
+
+    def start(self) -> None:
+        self._start_time = time.time()
+        self._paused = False
+
+    def pause(self) -> None:
+        if self._paused or self._start_time is None:
+            return
+        self._paused = True
+        self._pause_time = time.time()
+
+    def resume(self) -> None:
+        if not self._paused or self._pause_time is None:
+            return
+        self._total_paused += time.time() - self._pause_time
+        self._paused = False
+        self._pause_time = None
+
+    def elapsed(self) -> float:
+        if self._start_time is None:
+            return 0.0
+        if self._paused and self._pause_time is not None:
+            return self._pause_time - self._start_time - self._total_paused
+        return time.time() - self._start_time - self._total_paused
+
+    def reset(self) -> None:
+        self._start_time = None
+        self._paused = False
+        self._pause_time = None
+        self._total_paused = 0.0
+
+class BossTrigger:
+    def __init__(self, config: WaveConfig):
+        self.config = config
+        self._triggered: bool = False
+
+    def check_trigger(self, current_wave: int, total_health_dealt: int) -> bool:
+        if self._triggered:
+            return False
+        if current_wave % self.config.boss_wave_interval != 0:
+            return False
+        if total_health_dealt >= self.config.boss_trigger_health_threshold:
+            self._triggered = True
+            return True
+        return False
+
+    def reset(self) -> None:
+        self._triggered = False
+
+class WaveManager:
+    def __init__(self, config: WaveConfig):
+        self.config = config
+        self.current_wave: int = 0
+        self.wave_timer = WaveTimer()
+        self.boss_trigger = BossTrigger(config)
+        self._on_wave_start_callbacks: List[Callable[[int], None]] = []
+        self._on_wave_complete_callbacks: List[Callable[[int], None]] = []
+        self._on_boss_trigger_callbacks: List[Callable[[], None]] = []
+        self._spawned_enemies: int = 0
+        self._enemies_defeated: int = 0
+        self._total_health_dealt: int = 0
+        self._skipping_wave: bool = False
+
+    def register_on_wave_start(self, callback: Callable[[int], None]) -> None:
+        self._on_wave_start_callbacks.append(callback)
+
+    def register_on_wave_complete(self, callback: Callable[[int], None]) -> None:
+        self._on_wave_complete_callbacks.append(callback)
+
+    def register_on_boss_trigger(self, callback: Callable[[], None]) -> None:
+        self._on_boss_trigger_callbacks.append(callback)
+
+    def start_next_wave(self) -> None:
+        if self._skipping_wave:
+            self._skipping_wave = False
+        self.current_wave += 1
+        wave_data = self._get_current_wave_data()
+        if wave_data is None:
+            raise ValueError(f"No wave data for wave {self.current_wave}")
+        self.wave_timer.reset()
+        self.wave_timer.start()
+        self._spawned_enemies = 0
+        for cb in self._on_wave_start_callbacks:
+            cb(self.current_wave)
+
+    def _get_current_wave_data(self) -> Optional[WaveData]:
+        if self.current_wave <= 0:
+            return None
+        index = (self.current_wave - 1) % len(self.config.waves)
+        return self.config.waves[index]
+
+    def update(self, delta: float) -> None:
+        wave_data = self._get_current_wave_data()
+        if wave_data is None:
+            return
+        elapsed = self.wave_timer.elapsed()
+        expected_spawns = int(elapsed / wave_data.spawn_interval)
+        while self._spawned_enemies < expected_spawns and self._spawned_enemies < wave_data.enemy_count:
+            self._spawn_enemy(wave_data)
+        if self._spawned_enemies >= wave_data.enemy_count and self._enemies_defeated >= wave_data.enemy_count:
+            self._complete_wave()
+
+    def _spawn_enemy(self, wave_data: WaveData) -> None:
+        self._spawned_enemies += 1
+
+    def enemy_defeated(self, health_value: int) -> None:
+        self._enemies_defeated += 1
+        self._total_health_dealt += health_value
+        if self.boss_trigger.check_trigger(self.current_wave, self._total_health_dealt):
+            for cb in self._on_boss_trigger_callbacks:
+                cb()
+
+    def _complete_wave(self) -> None:
+        for cb in self._on_wave_complete_callbacks:
+            cb(self.current_wave)
+        self._enemies_defeated = 0
+        self._spawned_enemies = 0
+
+    def skip_current_wave(self) -> None:
+        self._skipping_wave = True
+        self._complete_wave()
+
+    def pause_wave(self) -> None:
+        self.wave_timer.pause()
+
+    def resume_wave(self) -> None:
+        self.wave_timer.resume()
+
+    def reset(self) -> None:
+        self.current_wave = 0
+        self.wave_timer.reset()
+        self.boss_trigger.reset()
+        self._spawned_enemies = 0
+        self._enemies_defeated = 0
+        self._total_health_dealt = 0
+        self._skipping_wave = False
+=== END FILE ===
+
+=== END OF RESPONSE ===

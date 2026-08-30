@@ -1,0 +1,1 @@
+extends "res://core_gameplay/paddle.gd"

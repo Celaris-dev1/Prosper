@@ -1,0 +1,560 @@
+1786374425.0925105
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/login and /auth/register require JWT. All request bodies validated via JSON schemas. No secrets embedded; environment variables used. SQL uses parameterized queries in application layer; DDL is schema definition only. Rate limiting defined per endpoint in security.schema.json."
+  },
+  "tests_summary": "Contract tests not written; this is a contracts unit. Validation of OpenAPI spec, JSON schemas, and SQL DDL will be performed by consuming units. Security schema defines JWT, RBAC roles, and rate limits.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "See file openapi.yaml"},
+    {"id": "schemas/auth.json", "kind": "jsonschema", "body": "See file schemas/auth.json"},
+    {"id": "schemas/player.json", "kind": "jsonschema", "body": "See file schemas/player.json"},
+    {"id": "schemas/inventory.json", "kind": "jsonschema", "body": "See file schemas/inventory.json"},
+    {"id": "schemas/match.json", "kind": "jsonschema", "body": "See file schemas/match.json"},
+    {"id": "schemas/error.json", "kind": "jsonschema", "body": "See file schemas/error.json"},
+    {"id": "schemas/shop.json", "kind": "jsonschema", "body": "See file schemas/shop.json"},
+    {"id": "ddl.sql", "kind": "sql", "body": "See file ddl.sql"},
+    {"id": "security.schema.json", "kind": "jsonschema", "body": "See file security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Coop Arena Shooter v2 API
+  version: 1.0.0
+  description: REST API for matchmaking, player management, and economy.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player account
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login and receive JWT
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /players/me:
+    get:
+      summary: Get current player profile
+      tags: [Players]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      summary: Update player profile (loadout, display name)
+      tags: [Players]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePlayerRequest'
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /players/me/inventory:
+    get:
+      summary: Get player inventory
+      tags: [Players]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Inventory contents
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inventory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /shop:
+    get:
+      summary: Get available shop items
+      tags: [Economy]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of purchasable items
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShopList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /shop/buy:
+    post:
+      summary: Purchase an item
+      tags: [Economy]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuyRequest'
+      responses:
+        '200':
+          description: Purchase successful, updated inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inventory'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          description: Insufficient funds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /matches:
+    post:
+      summary: Create a new match
+      tags: [Matches]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMatchRequest'
+      responses:
+        '201':
+          description: Match created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /matches/{matchId}:
+    get:
+      summary: Get match details
+      tags: [Matches]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Match details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '404':
+          description: Match not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /matches/{matchId}/join:
+    post:
+      summary: Join a match
+      tags: [Matches]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Joined match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Match full or already joined
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /matches/{matchId}/leave:
+    post:
+      summary: Leave a match
+      tags: [Matches]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Left match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Invalid request body
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password, displayName]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+        displayName:
+          type: string
+          minLength: 3
+          maxLength: 20
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+    AuthResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresIn]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          description: Seconds until access token expiry
+    PlayerProfile:
+      type: object
+      required: [id, email, displayName, level, xp, currency, loadout]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        level:
+          type: integer
+          minimum: 1
+        xp:
+          type: integer
+          minimum: 0
+        currency:
+          type: integer
+          minimum: 0
+        loadout:
+          $ref: '#/components/schemas/Loadout'
+    Loadout:
+      type: object
+      properties:
+        primaryWeapon:
+          type: string
+        secondaryWeapon:
+          type: string
+        armor:
+          type: string
+    UpdatePlayerRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          minLength: 3
+          maxLength: 20
+        loadout:
+          $ref: '#/components/schemas/Loadout'
+    Inventory:
+      type: object
+      required: [items, currency]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryItem'
+        currency:
+          type: integer
+          minimum: 0
+    InventoryItem:
+      type: object
+      required: [itemId, quantity]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+    ShopList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShopItem'
+    ShopItem:
+      type: object
+      required: [id, name, description, price, type]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        price:
+          type: integer
+          minimum: 0
+        type:
+          type: string
+          enum: [weapon, armor, consumable]
+    BuyRequest:
+      type: object
+      required: [itemId, quantity]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+          default: 1
+    CreateMatchRequest:
+      type: object
+      required: [mode, maxPlayers]
+      properties:
+        mode:
+          type: string
+          enum: [coop, versus]
+        maxPlayers:
+          type: integer
+          minimum: 2
+          maximum: 8
+    Match:
+      type: object
+      required: [id, mode, status, maxPlayers, players, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        mode:
+          type: string
+          enum: [coop, versus]
+        status:
+          type: string
+          enum: [lobby, in_progress, completed]
+        maxPlayers:
+          type: integer
+        players:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlayerProfile'
+        createdAt:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+=== FILE: schemas/auth.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Auth Schemas",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["email", "password", "displayName"],
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string", "minLength": 8 },
+        "displayName": { "type": "string", "minLength": 3, "maxLength": 20 }
+      },
+      "additionalProperties": false
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["email", "password"],
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "RefreshRequest": {
+      "type": "object",
+      "required": ["refreshToken"],
+      "properties": {
+        "refreshToken": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["accessToken", "refreshToken", "expiresIn"],
+      "properties": {
+        "accessToken": { "type": "string" },
+        "refreshToken": { "type": "string" },
+        "expiresIn": { "type": "integer" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player Schemas",
+  "definitions": {
+    "Loadout": {
+      "type": "object",
+      "properties": {
+        "primaryWeapon": { "type": "string" },
+        "secondaryWeapon": { "type": "string" },
+        "armor": { "type":

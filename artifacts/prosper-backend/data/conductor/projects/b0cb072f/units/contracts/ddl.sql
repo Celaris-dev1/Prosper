@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS players (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  email VARCHAR(255) UNIQUE NOT NULL,
+  role VARCHAR(50) CHECK(role IN ('player', 'admin')) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS coins (
+  id SERIAL PRIMARY KEY,
+  value INTEGER NOT NULL,
+  position_x INTEGER NOT NULL,
+  position_y INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+  id SERIAL PRIMARY KEY,
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  score INTEGER NOT NULL,
+  UNIQUE (player_id)
+);

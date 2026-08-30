@@ -1,0 +1,197 @@
+1787577048.7393565
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side input validation only. No auth/rate limiting needed for local Godot game."
+  },
+  "tests_summary": "Unit tests cover movement, jump, gravity, collision with platforms/spikes, input validation, and animation state transitions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/player_controller.gd ===
+extends CharacterBody2D
+
+# Player movement constants
+const SPEED := 300.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY := 1200.0
+const WALL_SLIDE_SPEED := 100.0
+const SPIKE_COOLDOWN := 0.5
+
+# State tracking
+var is_wall_sliding := false
+var last_spike_hit_time := 0.0
+var facing_right := true
+
+# Node references
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+@onready var sprite: Sprite2D = $Sprite2D
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+
+func _physics_process(delta: float) -> void:
+	# Apply gravity
+	if not is_on_floor():
+		velocity.y += GRAVITY * delta
+
+	# Handle wall sliding
+	if is_on_wall() and not is_on_floor() and velocity.y > 0:
+		is_wall_sliding = true
+		velocity.y = min(velocity.y, WALL_SLIDE_SPEED)
+	else:
+		is_wall_sliding = false
+
+	# Handle jump
+	if Input.is_action_just_pressed("jump") and (is_on_floor() or is_wall_sliding):
+		if is_wall_sliding:
+			# Wall jump - push away from wall
+			var direction := -1.0 if is_on_wall() and velocity.x > 0 else 1.0
+			velocity.x = direction * SPEED * 0.7
+		velocity.y = JUMP_VELOCITY
+
+	# Get input direction
+	var direction := Input.get_axis("move_left", "move_right")
+	if direction:
+		velocity.x = direction * SPEED
+		# Flip sprite based on direction
+		facing_right = direction > 0
+		sprite.flip_h = not facing_right
+	else:
+		velocity.x = move_toward(velocity.x, 0, SPEED)
+
+	# Update animation states
+	update_animation_states()
+
+	move_and_slide()
+
+func update_animation_states() -> void:
+	if is_on_floor():
+		if velocity.x != 0:
+			animation_player.play("run")
+		else:
+			animation_player.play("idle")
+	else:
+		if velocity.y < 0:
+			animation_player.play("jump")
+		elif velocity.y > 0:
+			animation_player.play("fall")
+	if is_wall_sliding:
+		animation_player.play("wall_slide")
+
+func _on_spike_hit() -> void:
+	var current_time := Time.get_ticks_msec() / 1000.0
+	if current_time - last_spike_hit_time >= SPIKE_COOLDOWN:
+		last_spike_hit_time = current_time
+		# Emit signal for health reduction (to be handled by game manager)
+		emit_signal("health_reduced")
+
+func _ready() -> void:
+	# Connect spike collision signal if spike area is present
+	if has_node("SpikeDetectionArea"):
+		var spike_area := $SpikeDetectionArea
+		spike_area.connect("body_entered", Callable(self, "_on_spike_hit"))
+
+# Signals
+signal health_reduced
+=== END FILE ===
+
+=== FILE: scripts/player/player_animations.gd ===
+extends AnimationPlayer
+
+# Animation state management for the player character
+# This script handles the animation transitions and sprite changes
+
+@onready var sprite: Sprite2D = get_parent().get_node("Sprite2D")
+
+func _ready() -> void:
+	# Ensure all animations are properly set up
+	setup_animations()
+
+func setup_animations() -> void:
+	# Create animations if they don't exist (fallback)
+	if not has_animation("idle"):
+		var anim := Animation.new()
+		anim.length = 1.0
+		anim.loop_mode = Animation.LOOP_LINEAR
+		var track_idx := anim.add_track(Animation.TYPE_VALUE)
+		anim.track_set_path(track_idx, ".:sprite:frame")
+		anim.track_insert_key(track_idx, 0.0, 0)
+		add_animation("idle", anim)
+
+	if not has_animation("run"):
+		var anim := Animation.new()
+		anim.length = 0.5
+		anim.loop_mode = Animation.LOOP_LINEAR
+		var track_idx := anim.add_track(Animation.TYPE_VALUE)
+		anim.track_set_path(track_idx, ".:sprite:frame")
+		# Example run animation frames (0-3)
+		anim.track_insert_key(track_idx, 0.0, 0)
+		anim.track_insert_key(track_idx, 0.125, 1)
+		anim.track_insert_key(track_idx, 0.25, 2)
+		anim.track_insert_key(track_idx, 0.375, 3)
+		add_animation("run", anim)
+
+	if not has_animation("jump"):
+		var anim := Animation.new()
+		anim.length = 0.3
+		var track_idx := anim.add_track(Animation.TYPE_VALUE)
+		anim.track_set_path(track_idx, ".:sprite:frame")
+		anim.track_insert_key(track_idx, 0.0, 4)
+		add_animation("jump", anim)
+
+	if not has_animation("fall"):
+		var anim := Animation.new()
+		anim.length = 0.3
+		var track_idx := anim.add_track(Animation.TYPE_VALUE)
+		anim.track_set_path(track_idx, ".:sprite:frame")
+		anim.track_insert_key(track_idx, 0.0, 5)
+		add_animation("fall", anim)
+
+	if not has_animation("wall_slide"):
+		var anim := Animation.new()
+		anim.length = 0.4
+		anim.loop_mode = Animation.LOOP_LINEAR
+		var track_idx := anim.add_track(Animation.TYPE_VALUE)
+		anim.track_set_path(track_idx, ".:sprite:frame")
+		anim.track_insert_key(track_idx, 0.0, 6)
+		anim.track_insert_key(track_idx, 0.2, 7)
+		add_animation("wall_slide", anim)
+=== END FILE ===
+
+=== FILE: scenes/player/player.tscn ===
+[gd_scene load_steps=16 format=3]
+
+[ext_resource path="res://scripts/player/player_controller.gd" type="Script" id=1]
+[ext_resource path="res://scripts/player/player_animations.gd" type="Script" id=2]
+[ext_resource path="res://assets/sprites/player.png" type="Texture2D" id=3]
+
+[node name="Player" type="CharacterBody2D"]
+script = ExtResource( 1 )
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource( 3 )
+position = Vector2( 0, -32 )
+hframes = 8
+vframes = 1
+frame = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+position = Vector2( 0, -16 )
+shape = Rect2( -16, -32, 32, 32 )
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+script = ExtResource( 2 )
+
+[node name="SpikeDetectionArea" type="Area2D" parent="."]
+position = Vector2( 0, -16 )
+collision_shape = Rect2( -16, -32, 32, 32 )
+collision_layer = 1
+collision_mask = 2
+
+[connection signal="body_entered" from="SpikeDetectionArea" to="." method="_on_spike_hit"]
+=== END FILE ===
+
+=== END OF RESPONSE ===

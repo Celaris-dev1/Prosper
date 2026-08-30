@@ -1,0 +1,534 @@
+1786457454.8254354
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This is a database layer, not an HTTP API. All SQL uses parameterized queries. Inputs are validated via type checks and constraints. No secrets are stored. Rate limiting is not applicable at this layer."
+  },
+  "tests_summary": "Tests cover database initialization, CRUD operations for players, sessions, inventory, and world_state, including edge cases like duplicate usernames and invalid foreign keys.",
+  "produced_contracts": [
+    {
+      "id": "persistence-schema",
+      "kind": "sql",
+      "body": "CREATE TABLE IF NOT EXISTS players (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    username TEXT UNIQUE NOT NULL,\n    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    last_seen TEXT\n);\n\nCREATE TABLE IF NOT EXISTS sessions (\n    id TEXT PRIMARY KEY,\n    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,\n    token TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    expires_at TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS inventory (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,\n    item_type TEXT NOT NULL,\n    quantity INTEGER NOT NULL DEFAULT 0,\n    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n    UNIQUE(player_id, item_type)\n);\n\nCREATE TABLE IF NOT EXISTS world_state (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    key TEXT UNIQUE NOT NULL,\n    value TEXT,\n    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n);\n\nCREATE INDEX IF NOT EXISTS idx_sessions_player ON sessions(player_id);\nCREATE INDEX IF NOT EXISTS idx_inventory_player ON inventory(player_id);"
+    }
+  ],
+  "contract_change_requests": []
+}
+=== FILE: persistence/__init__.py ===
+"""Persistence layer for Sky Colony Defense."""
+
+from .db import Database
+
+__all__ = ["Database"]
+=== END FILE ===
+=== FILE: persistence/db.py ===
+"""
+SQLite persistence layer for Sky Colony Defense.
+
+Provides a Database class that manages the connection, initializes the schema,
+and exposes CRUD helpers for players, sessions, inventory, and world state.
+All queries use parameterized statements to prevent SQL injection.
+"""
+
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
+
+# Default schema file location relative to this module.
+_SCHEMA_PATH = Path(__file__).parent / "schema.sql"
+
+
+class Database:
+    """
+    Manages a SQLite database connection and provides high-level CRUD methods.
+
+    The connection is opened in WAL mode for better concurrency. The schema is
+    applied automatically on initialization if the database file is new or
+    missing tables.
+    """
+
+    def __init__(self, db_path: Union[str, Path] = ":memory:"):
+        """
+        Initialize the database connection and apply the schema.
+
+        Args:
+            db_path: Path to the SQLite database file. Use ":memory:" for an
+                in-memory database (useful for tests).
+        """
+        self.db_path = str(db_path)
+        self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys = ON")
+        self._conn.execute("PRAGMA journal_mode = WAL")
+        self._apply_schema()
+
+    def _apply_schema(self) -> None:
+        """Execute the schema SQL from schema.sql."""
+        schema_sql = _SCHEMA_PATH.read_text(encoding="utf-8")
+        with self._conn:
+            self._conn.executescript(schema_sql)
+
+    @contextmanager
+    def _transaction(self):
+        """Context manager for a transaction with automatic commit/rollback."""
+        try:
+            yield self._conn
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    # ------------------------------------------------------------------
+    # Players
+    # ------------------------------------------------------------------
+    def create_player(self, username: str) -> int:
+        """
+        Create a new player.
+
+        Args:
+            username: Unique player username.
+
+        Returns:
+            The new player's ID.
+
+        Raises:
+            ValueError: If username is empty or not a string.
+            sqlite3.IntegrityError: If username already exists.
+        """
+        if not isinstance(username, str) or not username.strip():
+            raise ValueError("username must be a non-empty string")
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                "INSERT INTO players (username) VALUES (?)",
+                (username.strip(),),
+            )
+            return cursor.lastrowid
+
+    def get_player(self, player_id: int) -> Optional[Dict[str, Any]]:
+        """Fetch a player by ID. Returns None if not found."""
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM players WHERE id = ?", (player_id,)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def get_player_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+        """Fetch a player by username. Returns None if not found."""
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM players WHERE username = ?", (username,)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def update_player(self, player_id: int, **fields: Any) -> bool:
+        """
+        Update player fields (e.g., last_seen).
+
+        Args:
+            player_id: ID of the player to update.
+            **fields: Columns to update. Allowed: username, last_seen.
+
+        Returns:
+            True if a row was updated, False otherwise.
+        """
+        allowed = {"username", "last_seen"}
+        updates = {k: v for k, v in fields.items() if k in allowed}
+        if not updates:
+            return False
+        set_clause = ", ".join(f"{col} = ?" for col in updates)
+        values = list(updates.values()) + [player_id]
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                f"UPDATE players SET {set_clause} WHERE id = ?", values
+            )
+            return cursor.rowcount > 0
+
+    def delete_player(self, player_id: int) -> bool:
+        """Delete a player and all related data (cascade)."""
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                "DELETE FROM players WHERE id = ?", (player_id,)
+            )
+            return cursor.rowcount > 0
+
+    # ------------------------------------------------------------------
+    # Sessions
+    # ------------------------------------------------------------------
+    def create_session(
+        self,
+        session_id: str,
+        player_id: int,
+        token: str,
+        expires_at: str,
+    ) -> None:
+        """
+        Create a new session.
+
+        Args:
+            session_id: Unique session identifier (e.g., UUID).
+            player_id: ID of the player.
+            token: Authentication token.
+            expires_at: ISO timestamp when the session expires.
+
+        Raises:
+            ValueError: If any argument is invalid.
+            sqlite3.IntegrityError: If session_id already exists or player_id
+                does not reference a valid player.
+        """
+        if not session_id or not token or not expires_at:
+            raise ValueError("session_id, token, and expires_at are required")
+        with self._transaction() as conn:
+            conn.execute(
+                "INSERT INTO sessions (id, player_id, token, expires_at) "
+                "VALUES (?, ?, ?, ?)",
+                (session_id, player_id, token, expires_at),
+            )
+
+    def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+        """Fetch a session by ID. Returns None if not found."""
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def delete_session(self, session_id: str) -> bool:
+        """Delete a session by ID."""
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                "DELETE FROM sessions WHERE id = ?", (session_id,)
+            )
+            return cursor.rowcount > 0
+
+    def delete_expired_sessions(self, now: str) -> int:
+        """Delete all sessions that have expired before `now`."""
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                "DELETE FROM sessions WHERE expires_at < ?", (now,)
+            )
+            return cursor.rowcount
+
+    # ------------------------------------------------------------------
+    # Inventory
+    # ------------------------------------------------------------------
+    def add_inventory_item(
+        self, player_id: int, item_type: str, quantity: int = 1
+    ) -> None:
+        """
+        Add a quantity of an item to a player's inventory.
+
+        If the item already exists, the quantity is incremented.
+
+        Args:
+            player_id: ID of the player.
+            item_type: Type of item (e.g., 'wood', 'crystal').
+            quantity: Amount to add (must be positive).
+
+        Raises:
+            ValueError: If quantity is not positive or item_type is empty.
+            sqlite3.IntegrityError: If player_id does not exist.
+        """
+        if quantity <= 0:
+            raise ValueError("quantity must be positive")
+        if not item_type:
+            raise ValueError("item_type must be non-empty")
+        with self._transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO inventory (player_id, item_type, quantity)
+                VALUES (?, ?, ?)
+                ON CONFLICT(player_id, item_type)
+                DO UPDATE SET quantity = quantity + excluded.quantity,
+                              updated_at = CURRENT_TIMESTAMP
+                """,
+                (player_id, item_type, quantity),
+            )
+
+    def get_inventory(self, player_id: int) -> List[Dict[str, Any]]:
+        """Fetch all inventory items for a player."""
+        with self._transaction() as conn:
+            rows = conn.execute(
+                "SELECT item_type, quantity FROM inventory WHERE player_id = ?",
+                (player_id,),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def get_inventory_item(
+        self, player_id: int, item_type: str
+    ) -> Optional[Dict[str, Any]]:
+        """Fetch a specific inventory item for a player."""
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM inventory WHERE player_id = ? AND item_type = ?",
+                (player_id, item_type),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def update_inventory_item(
+        self, player_id: int, item_type: str, quantity: int
+    ) -> bool:
+        """
+        Set the exact quantity of an inventory item.
+
+        Args:
+            player_id: ID of the player.
+            item_type: Type of item.
+            quantity: New quantity (must be >= 0).
+
+        Returns:
+            True if the item existed and was updated, False otherwise.
+        """
+        if quantity < 0:
+            raise ValueError("quantity cannot be negative")
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                "UPDATE inventory SET quantity = ?, updated_at = CURRENT_TIMESTAMP "
+                "WHERE player_id = ? AND item_type = ?",
+                (quantity, player_id, item_type),
+            )
+            return cursor.rowcount > 0
+
+    def delete_inventory_item(self, player_id: int, item_type: str) -> bool:
+        """Remove an inventory item entirely."""
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                "DELETE FROM inventory WHERE player_id = ? AND item_type = ?",
+                (player_id, item_type),
+            )
+            return cursor.rowcount > 0
+
+    # ------------------------------------------------------------------
+    # World State
+    # ------------------------------------------------------------------
+    def set_world_state(self, key: str, value: str) -> None:
+        """
+        Set a world state key-value pair.
+
+        If the key exists, its value is updated.
+
+        Args:
+            key: Unique state key.
+            value: State value (stored as text).
+        """
+        with self._transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO world_state (key, value)
+                VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                                               updated_at = CURRENT_TIMESTAMP
+                """,
+                (key, value),
+            )
+
+    def get_world_state(self, key: str) -> Optional[str]:
+        """Fetch a world state value by key. Returns None if not found."""
+        with self._transaction() as conn:
+            row = conn.execute(
+                "SELECT value FROM world_state WHERE key = ?", (key,)
+            ).fetchone()
+            return row["value"] if row else None
+
+    def delete_world_state(self, key: str) -> bool:
+        """Delete a world state key."""
+        with self._transaction() as conn:
+            cursor = conn.execute(
+                "DELETE FROM world_state WHERE key = ?", (key,)
+            )
+            return cursor.rowcount > 0
+
+    def close(self) -> None:
+        """Close the database connection."""
+        if self._conn:
+            self._conn.close()
+            self._conn = None
+
+    def __enter__(self) -> "Database":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+=== END FILE ===
+=== FILE: persistence/schema.sql ===
+-- Sky Colony Defense persistence schema
+-- Tables: players, sessions, inventory, world_state
+
+CREATE TABLE IF NOT EXISTS players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    token TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_type TEXT NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(player_id, item_type)
+);
+
+CREATE TABLE IF NOT EXISTS world_state (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT UNIQUE NOT NULL,
+    value TEXT,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes for common lookups
+CREATE INDEX IF NOT EXISTS idx_sessions_player ON sessions(player_id);
+CREATE INDEX IF NOT EXISTS idx_inventory_player ON inventory(player_id);
+=== END FILE ===
+=== FILE: tests/test_db.py ===
+"""
+Tests for the persistence layer.
+
+Run with: python -m pytest tests/test_db.py
+"""
+
+import os
+import tempfile
+import unittest
+
+from persistence.db import Database
+
+
+class TestDatabase(unittest.TestCase):
+    def setUp(self):
+        # Use a temporary file to avoid polluting the repo.
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.temp_dir.name, "test.db")
+        self.db = Database(self.db_path)
+
+    def tearDown(self):
+        self.db.close()
+        self.temp_dir.cleanup()
+
+    # ------------------------------------------------------------------
+    # Player tests
+    # ------------------------------------------------------------------
+    def test_create_player(self):
+        player_id = self.db.create_player("alice")
+        self.assertIsInstance(player_id, int)
+        player = self.db.get_player(player_id)
+        self.assertEqual(player["username"], "alice")
+
+    def test_create_duplicate_player_raises(self):
+        self.db.create_player("bob")
+        with self.assertRaises(Exception):
+            self.db.create_player("bob")
+
+    def test_get_player_by_username(self):
+        self.db.create_player("carol")
+        player = self.db.get_player_by_username("carol")
+        self.assertIsNotNone(player)
+        self.assertEqual(player["username"], "carol")
+
+    def test_update_player(self):
+        player_id = self.db.create_player("dave")
+        self.assertTrue(self.db.update_player(player_id, last_seen="2025-01-01T00:00:00"))
+        player = self.db.get_player(player_id)
+        self.assertEqual(player["last_seen"], "2025-01-01T00:00:00")
+
+    def test_delete_player(self):
+        player_id = self.db.create_player("erin")
+        self.assertTrue(self.db.delete_player(player_id))
+        self.assertIsNone(self.db.get_player(player_id))
+
+    # ------------------------------------------------------------------
+    # Session tests
+    # ------------------------------------------------------------------
+    def test_create_and_get_session(self):
+        player_id = self.db.create_player("frank")
+        self.db.create_session("sess-1", player_id, "token123", "2025-12-31T23:59:59")
+        session = self.db.get_session("sess-1")
+        self.assertEqual(session["player_id"], player_id)
+        self.assertEqual(session["token"], "token123")
+
+    def test_delete_session(self):
+        player_id = self.db.create_player("grace")
+        self.db.create_session("sess-2", player_id, "token456", "2025-12-31T23:59:59")
+        self.assertTrue(self.db.delete_session("sess-2"))
+        self.assertIsNone(self.db.get_session("sess-2"))
+
+    def test_delete_expired_sessions(self):
+        player_id = self.db.create_player("heidi")
+        self.db.create_session("sess-3", player_id, "token789", "2020-01-01T00:00:00")
+        self.db.create_session("sess-4", player_id, "token101", "2030-01-01T00:00:00")
+        deleted = self.db.delete_expired_sessions("2025-01-01T00:00:00")
+        self.assertEqual(deleted, 1)
+        self.assertIsNone(self.db.get_session("sess-3"))
+        self.assertIsNotNone(self.db.get_session("sess-4"))
+
+    # ------------------------------------------------------------------
+    # Inventory tests
+    # ------------------------------------------------------------------
+    def test_add_inventory_item(self):
+        player_id = self.db.create_player("ivan")
+        self.db.add_inventory_item(player_id, "wood", 10)
+        item = self.db.get_inventory_item(player_id, "wood")
+        self.assertEqual(item["quantity"], 10)
+
+    def test_add_inventory_item_increments(self):
+        player_id = self.db.create_player("judy")
+        self.db.add_inventory_item(player_id, "crystal", 5)
+        self.db.add_inventory_item(player_id, "crystal", 3)
+        item = self.db.get_inventory_item(player_id, "crystal")
+        self.assertEqual(item["quantity"], 8)
+
+    def test_get_inventory(self):
+        player_id = self.db.create_player("karl")
+        self.db.add_inventory_item(player_id, "wood", 2)
+        self.db.add_inventory_item(player_id, "stone", 4)
+        inventory = self.db.get_inventory(player_id)
+        self.assertEqual(len(inventory), 2)
+
+    def test_update_inventory_item(self):
+        player_id = self.db.create_player("lisa")
+        self.db.add_inventory_item(player_id, "wood", 10)
+        self.assertTrue(self.db.update_inventory_item(player_id, "wood", 7))
+        item = self.db.get_inventory_item(player_id, "wood")
+        self.assertEqual(item["quantity"], 7)
+
+    def test_delete_inventory_item(self):
+        player_id = self.db.create_player("mike")
+        self.db.add_inventory_item(player_id, "wood", 1)
+        self.assertTrue(self.db.delete_inventory_item(player_id, "wood"))
+        self.assertIsNone(self.db.get_inventory_item(player_id, "wood"))
+
+    # ------------------------------------------------------------------
+    # World state tests
+    # ------------------------------------------------------------------
+    def test_set_and_get_world_state(self):
+        self.db.set_world_state("wave", "5")
+        self.assertEqual(self.db.get_world_state("wave"), "5")
+
+    def test_set_world_state_overwrites(self):
+        self.db.set_world_state("wave", "5")
+        self.db.set_world_state("wave", "6")
+        self.assertEqual(self.db.get_world_state("wave"), "6")
+
+    def test_delete_world_state(self):
+        self.db.set_world_state("temp", "value")
+        self.assertTrue(self.db.delete_world_state("temp"))
+        self.assertIsNone(self.db.get_world_state("temp"))
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

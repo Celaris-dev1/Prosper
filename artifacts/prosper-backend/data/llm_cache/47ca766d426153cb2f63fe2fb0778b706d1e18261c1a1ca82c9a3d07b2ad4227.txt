@@ -1,0 +1,236 @@
+1787644863.3639383
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints, no external inputs, no secrets, no SQL. Input validation not applicable; genre is internal."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/palette.ts ===
+/**
+ * Color palette definitions for the game.
+ * Provides genre-aware color schemes.
+ */
+
+export interface ColorPalette {
+  /** Background color of the game scene */
+  background: string;
+  /** Color of the paddle */
+  paddle: string;
+  /** Color of the ball */
+  ball: string;
+  /** Array of colors for brick rows (top to bottom) */
+  bricks: string[];
+  /** Primary text color */
+  text: string;
+  /** Accent color for highlights and UI elements */
+  accent: string;
+  /** Color for the win screen overlay */
+  winOverlay: string;
+  /** Color for the game over overlay */
+  gameOverOverlay: string;
+}
+
+/** Default arcade-style palette */
+export const arcadePalette: ColorPalette = {
+  background: '#1a1a2e',
+  paddle: '#e94560',
+  ball: '#ffffff',
+  bricks: ['#ff6b6b', '#ffa500', '#ffd93d', '#6bcb77', '#4d96ff'],
+  text: '#ffffff',
+  accent: '#ffd93d',
+  winOverlay: 'rgba(0, 0, 0, 0.7)',
+  gameOverOverlay: 'rgba(0, 0, 0, 0.7)',
+};
+
+/**
+ * Returns the color palette for a given genre.
+ * Currently only 'arcade' is supported; falls back to arcade.
+ */
+export function getPalette(genre: string): ColorPalette {
+  switch (genre.toLowerCase()) {
+    case 'arcade':
+      return arcadePalette;
+    default:
+      return arcadePalette;
+  }
+}
+=== END FILE ===
+=== FILE: design_subagent/hud.ts ===
+/**
+ * HUD layout definitions for the game.
+ * Provides positions and sizes for on-screen UI elements.
+ */
+
+export interface HUDLayout {
+  /** Score display configuration */
+  score: {
+    x: number;
+    y: number;
+    fontSize: number;
+    align: 'left' | 'center' | 'right';
+  };
+  /** Lives display configuration */
+  lives: {
+    x: number;
+    y: number;
+    fontSize: number;
+    align: 'left' | 'center' | 'right';
+  };
+  /** Win screen overlay configuration */
+  winScreen: {
+    x: number;
+    y: number;
+    titleFontSize: number;
+    messageFontSize: number;
+  };
+  /** Game over screen overlay configuration */
+  gameOverScreen: {
+    x: number;
+    y: number;
+    titleFontSize: number;
+    messageFontSize: number;
+  };
+}
+
+/** Default arcade HUD layout */
+export const arcadeHUD: HUDLayout = {
+  score: {
+    x: 20,
+    y: 20,
+    fontSize: 24,
+    align: 'left',
+  },
+  lives: {
+    x: 20,
+    y: 50,
+    fontSize: 24,
+    align: 'left',
+  },
+  winScreen: {
+    x: 400,
+    y: 300,
+    titleFontSize: 64,
+    messageFontSize: 32,
+  },
+  gameOverScreen: {
+    x: 400,
+    y: 300,
+    titleFontSize: 64,
+    messageFontSize: 32,
+  },
+};
+
+/**
+ * Returns the HUD layout for a given genre.
+ * Currently only 'arcade' is supported; falls back to arcade.
+ */
+export function getHUDLayout(genre: string): HUDLayout {
+  switch (genre.toLowerCase()) {
+    case 'arcade':
+      return arcadeHUD;
+    default:
+      return arcadeHUD;
+  }
+}
+=== END FILE ===
+=== FILE: design_subagent/typography.ts ===
+/**
+ * Typography definitions for the game.
+ * Provides font family and size scales for different UI elements.
+ */
+
+export interface Typography {
+  /** Primary font family used across the game */
+  fontFamily: string;
+  /** Font sizes for various UI elements */
+  sizes: {
+    /** HUD text (score, lives) */
+    hud: number;
+    /** Title text (win/game over screens) */
+    title: number;
+    /** Message text (instructions, prompts) */
+    message: number;
+    /** Button text */
+    button: number;
+  };
+}
+
+/** Default arcade typography */
+export const arcadeTypography: Typography = {
+  fontFamily: '"Press Start 2P", "Courier New", monospace',
+  sizes: {
+    hud: 24,
+    title: 64,
+    message: 32,
+    button: 24,
+  },
+};
+
+/**
+ * Returns the typography for a given genre.
+ * Currently only 'arcade' is supported; falls back to arcade.
+ */
+export function getTypography(genre: string): Typography {
+  switch (genre.toLowerCase()) {
+    case 'arcade':
+      return arcadeTypography;
+    default:
+      return arcadeTypography;
+  }
+}
+=== END FILE ===
+=== FILE: design_subagent/assetPrompts.ts ===
+/**
+ * Asset prompt definitions for the game.
+ * Provides prompts for generating or selecting game assets.
+ */
+
+export interface AssetPrompts {
+  /** Prompt for the paddle sprite */
+  paddle: string;
+  /** Prompt for the ball sprite */
+  ball: string;
+  /** Prompt for brick sprites (array of prompts per row) */
+  bricks: string[];
+  /** Prompt for background */
+  background: string;
+  /** Prompt for UI elements (buttons, panels) */
+  ui: string;
+}
+
+/** Default arcade asset prompts */
+export const arcadeAssetPrompts: AssetPrompts = {
+  paddle: 'A sleek, neon-colored paddle for a brick breaker game, glowing edges, arcade style',
+  ball: 'A glowing white ball with a subtle trail, arcade style',
+  bricks: [
+    'A red brick with a glossy finish, arcade style',
+    'An orange brick with a glossy finish, arcade style',
+    'A yellow brick with a glossy finish, arcade style',
+    'A green brick with a glossy finish, arcade style',
+    'A blue brick with a glossy finish, arcade style',
+  ],
+  background: 'A dark space background with subtle stars and a grid, arcade style',
+  ui: 'Retro arcade UI buttons and panels with neon borders',
+};
+
+/**
+ * Returns the asset prompts for a given genre.
+ * Currently only 'arcade' is supported; falls back to arcade.
+ */
+export function getAssetPrompts(genre: string): AssetPrompts {
+  switch (genre.toLowerCase()) {
+    case 'arcade':
+      return arcadeAssetPrompts;
+    default:
+      return arcadeAssetPrompts;
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

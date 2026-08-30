@@ -1,0 +1,120 @@
+1786717042.2702017
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Local settings service; no auth or rate limiting required for single-user local deployment. Input validation via Pydantic."
+  },
+  "tests_summary": "Tests will cover CRUD operations, validation, and persistence. To be added in subsequent chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: settings_menu/__init__.py ===
+from .models import Settings, SettingsUpdate, Difficulty
+from .services import SettingsService
+from .api import router
+
+__all__ = ["Settings", "SettingsUpdate", "Difficulty", "SettingsService", "router"]
+=== END FILE ===
+=== FILE: settings_menu/models.py ===
+from enum import Enum
+from pydantic import BaseModel, Field
+
+
+class Difficulty(str, Enum):
+    easy = "easy"
+    normal = "normal"
+    hard = "hard"
+
+
+class Settings(BaseModel):
+    sound_enabled: bool = True
+    music_enabled: bool = True
+    volume: int = Field(default=50, ge=0, le=100)
+    difficulty: Difficulty = Difficulty.normal
+    show_fps: bool = False
+
+
+class SettingsUpdate(BaseModel):
+    sound_enabled: bool | None = None
+    music_enabled: bool | None = None
+    volume: int | None = Field(default=None, ge=0, le=100)
+    difficulty: Difficulty | None = None
+    show_fps: bool | None = None
+=== END FILE ===
+=== FILE: settings_menu/services.py ===
+import json
+import os
+from pathlib import Path
+from pydantic import ValidationError
+from .models import Settings, SettingsUpdate
+
+
+class SettingsService:
+    def __init__(self, storage_path: str | Path | None = None):
+        self.storage_path = Path(storage_path) if storage_path else Path(
+            os.getenv("SETTINGS_FILE", "settings.json")
+        )
+        self._ensure_storage()
+
+    def _ensure_storage(self):
+        if not self.storage_path.exists():
+            self.save(Settings())
+
+    def load(self) -> Settings:
+        try:
+            with open(self.storage_path, "r") as f:
+                data = json.load(f)
+            return Settings(**data)
+        except (FileNotFoundError, json.JSONDecodeError, ValidationError):
+            return Settings()
+
+    def save(self, settings: Settings):
+        with open(self.storage_path, "w") as f:
+            json.dump(settings.model_dump(), f, indent=2)
+
+    def get_settings(self) -> Settings:
+        return self.load()
+
+    def update_settings(self, update: SettingsUpdate) -> Settings:
+        current = self.load()
+        update_data = update.model_dump(exclude_unset=True)
+        updated = current.model_copy(update=update_data)
+        self.save(updated)
+        return updated
+
+    def reset_settings(self) -> Settings:
+        default = Settings()
+        self.save(default)
+        return default
+=== END FILE ===
+=== FILE: settings_menu/api.py ===
+from fastapi import APIRouter, Depends
+from .models import Settings, SettingsUpdate
+from .services import SettingsService
+
+router = APIRouter(prefix="/settings", tags=["settings"])
+
+
+def get_service() -> SettingsService:
+    return SettingsService()
+
+
+@router.get("", response_model=Settings)
+def get_settings(service: SettingsService = Depends(get_service)):
+    return service.get_settings()
+
+
+@router.put("", response_model=Settings)
+def update_settings(update: SettingsUpdate, service: SettingsService = Depends(get_service)):
+    return service.update_settings(update)
+
+
+@router.post("/reset", response_model=Settings)
+def reset_settings(service: SettingsService = Depends(get_service)):
+    return service.reset_settings()
+=== END FILE ===
+=== END OF RESPONSE ===

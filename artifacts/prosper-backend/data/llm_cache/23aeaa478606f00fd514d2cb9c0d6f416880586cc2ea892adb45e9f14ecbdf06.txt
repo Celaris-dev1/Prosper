@@ -1,0 +1,106 @@
+1786467880.8655515
+[
+  {
+    "id": "auth_server",
+    "name": "Authentication Server",
+    "description": "Handles user registration, login, JWT token issuance and refresh. Uses bcrypt for password hashing. Implements rate limiting to prevent brute force attacks. Validates all inputs to prevent SQL injection and XSS. Handles token expiry and refresh gracefully. Returns proper error codes for invalid credentials, expired tokens, and duplicate usernames.",
+    "depends_on": [],
+    "output_files": [
+      "systems/auth_server/auth_server.gd",
+      "systems/auth_server/constants.gd",
+      "systems/auth_server/signals.gd",
+      "systems/auth_server/state.gd",
+      "systems/auth_server/handlers.gd",
+      "systems/auth_server/schema.gd",
+      "systems/auth_server/utils.gd",
+      "systems/auth_server/network.gd",
+      "systems/auth_server/config.gd",
+      "tests/auth_server_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "SQLite database management with WAL mode for concurrent access. Provides CRUD helpers for all game entities (ships, modules, players, guilds, etc.). Handles schema migrations and transaction rollbacks. Implements connection pooling to avoid bottlenecks. Validates all data before write operations to maintain referential integrity. Catches and logs database errors without crashing the server.",
+    "depends_on": [],
+    "output_files": [
+      "systems/persistence_layer/persistence_layer.gd",
+      "systems/persistence_layer/constants.gd",
+      "systems/persistence_layer/signals.gd",
+      "systems/persistence_layer/state.gd",
+      "systems/persistence_layer/handlers.gd",
+      "systems/persistence_layer/schema.gd",
+      "systems/persistence_layer/utils.gd",
+      "systems/persistence_layer/network.gd",
+      "systems/persistence_layer/config.gd",
+      "tests/persistence_layer_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "WebSocket server managing rooms, player connections, and a 20Hz tick loop for game state updates. Handles room creation, joining, leaving, and broadcasting state to clients. Implements heartbeat to detect disconnections. Validates incoming messages against schema to prevent malformed data. Handles network latency and reconnection with session recovery. Security: validates player identity via JWT from auth_server.",
+    "depends_on": [],
+    "output_files": [
+      "systems/world_server/world_server.gd",
+      "systems/world_server/constants.gd",
+      "systems/world_server/signals.gd",
+      "systems/world_server/state.gd",
+      "systems/world_server/handlers.gd",
+      "systems/world_server/schema.gd",
+      "systems/world_server/utils.gd",
+      "systems/world_server/network.gd",
+      "systems/world_server/config.gd",
+      "tests/world_server_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player input, movement, and camera controls on the client. Sends movement commands to the world server via WebSocket. Smooths interpolation of remote player positions. Validates input ranges to prevent illegal moves. Handles disconnection and reconnection gracefully. Provides local prediction for responsive controls. Edge cases: input lag, server rejection, and player death.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "systems/player_controller/player_controller.gd",
+      "systems/player_controller/constants.gd",
+      "systems/player_controller/signals.gd",
+      "systems/player_controller/state.gd",
+      "systems/player_controller/handlers.gd",
+      "systems/player_controller/schema.gd",
+      "systems/player_controller/utils.gd",
+      "systems/player_controller/network.gd",
+      "systems/player_controller/config.gd",
+      "tests/player_controller_test.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "ship_system",
+    "name": "Ship System",
+    "description": "Defines all ship classes (Frigate, Destroyer, Cruiser, Battleship, Carrier, Mothership) with their base stats, hull, shields, armor, speed, evasion, and role. Includes enhanced stats and unique model variants (e.g., Leviathan, Apocalypse). Handles ship creation, loading from persistence, and upgrade paths. Validates ship configurations against class constraints. Edge cases: invalid ship IDs, missing data, and stat overflows.",
+    "depends_on": ["persistence_layer"],
+    "output_files": [
+      "systems/ship_system/ship_system.gd",
+      "systems/ship_system/constants.gd",
+      "systems/ship_system/signals.gd",
+      "systems/ship_system/state.gd",
+      "systems/ship_system/handlers.gd",
+      "systems/ship_system/schema.gd",
+      "systems/ship_system/utils.gd",
+      "systems/ship_system/network.gd",
+      "systems/ship_system/config.gd",
+      "tests/ship_system_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "

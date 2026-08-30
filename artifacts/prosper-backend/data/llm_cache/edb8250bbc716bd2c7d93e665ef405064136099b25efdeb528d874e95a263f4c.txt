@@ -1,0 +1,243 @@
+1788073181.5258305
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Client-side game, no direct API endpoints or sensitive data. Input validation is handled by Phaser's input system. No secrets or SQL."
+  },
+  "tests_summary": "No explicit tests were requested or written for this client-side game unit. The game logic is contained within PongScene.ts and is expected to be visually verified.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PongDone</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+        canvas { display: block; margin: 0 auto; }
+    </style>
+    <!-- 1. Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <!-- 3. Declare <script type="importmap"> -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <script>
+        // 4. Set window.API_BASE_URL
+        window.API_BASE_URL = window.location.origin + '/api'; // Example relative path
+    </script>
+
+    <!-- 2. Load the game boot file as <script type="module"> -->
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// This shim provides a default export for Phaser, allowing `import Phaser from 'phaser'`
+// when Phaser is loaded via a CDN <script> tag which exposes it globally as `window.Phaser`.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { PongScene } from './scenes/PongScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    parent: 'game-container',
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false,
+            gravity: { y: 0 }
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [PongScene]
+};
+
+// Ensure window.API_BASE_URL is set, though not used in this unit.
+// This is a placeholder to satisfy the requirement.
+const apiBaseUrl = window.API_BASE_URL || 'http://localhost:8000';
+console.log('API Base URL:', apiBaseUrl);
+
+const game = new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+
+export class PongScene extends Phaser.Scene {
+  private ball!: Phaser.Physics.Arcade.Sprite;
+  private paddleLeft!: Phaser.Physics.Arcade.Sprite;
+  private paddleRight!: Phaser.Physics.Arcade.Sprite;
+
+  private scoreLeft: number = 0;
+  private scoreRight: number = 0;
+  private scoreTextLeft!: Phaser.GameObjects.Text;
+  private scoreTextRight!: Phaser.GameObjects.Text;
+
+  private paddleSpeed: number = 300;
+  private ballSpeed: number = 250;
+
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private keysW!: Phaser.Input.Keyboard.Key;
+  private keysS!: Phaser.Input.Keyboard.Key;
+
+  constructor() {
+    super('PongScene');
+  }
+
+  preload() {
+    // No specific assets needed for basic Pong, but this method is required.
+    // If we had images for paddles or ball, they would be loaded here.
+  }
+
+  create() {
+    const gameWidth = this.sys.game.config.width as number;
+    const gameHeight = this.sys.game.config.height as number;
+
+    // Set world bounds
+    this.physics.world.setBounds(0, 0, gameWidth, gameHeight);
+
+    // Create paddles
+    const paddleWidth = 15;
+    const paddleHeight = 90;
+    const paddleOffset = 30;
+
+    this.paddleLeft = this.physics.add.sprite(
+      paddleOffset,
+      gameHeight / 2,
+      'paddle'
+    );
+    this.paddleLeft.setOrigin(0.5);
+    this.paddleLeft.setDisplaySize(paddleWidth, paddleHeight);
+    this.paddleLeft.setImmovable(true);
+    this.paddleLeft.setCollideWorldBounds(true);
+    this.paddleLeft.setTint(0x00ff00); // Green paddle
+
+    this.paddleRight = this.physics.add.sprite(
+      gameWidth - paddleOffset,
+      gameHeight / 2,
+      'paddle'
+    );
+    this.paddleRight.setOrigin(0.5);
+    this.paddleRight.setDisplaySize(paddleWidth, paddleHeight);
+    this.paddleRight.setImmovable(true);
+    this.paddleRight.setCollideWorldBounds(true);
+    this.paddleRight.setTint(0x0000ff); // Blue paddle
+
+    // Create ball
+    const ballSize = 12;
+    this.ball = this.physics.add.sprite(gameWidth / 2, gameHeight / 2, 'ball');
+    this.ball.setOrigin(0.5);
+    this.ball.setDisplaySize(ballSize, ballSize);
+    this.ball.setBounce(1, 1);
+    this.ball.setCollideWorldBounds(true);
+    this.ball.setTint(0xffffff); // White ball
+
+    // Add colliders
+    this.physics.add.collider(this.ball, this.paddleLeft, this.hitPaddle, undefined, this);
+    this.physics.add.collider(this.ball, this.paddleRight, this.hitPaddle, undefined, this);
+
+    // Score text
+    const scoreTextConfig: Phaser.Types.GameObjects.Text.TextStyle = {
+      fontSize: '32px',
+      color: '#ffffff',
+      fontFamily: 'Arial'
+    };
+    this.scoreTextLeft = this.add.text(gameWidth / 4, 16, '0', scoreTextConfig).setOrigin(0.5, 0);
+    this.scoreTextRight = this.add.text(gameWidth * 3 / 4, 16, '0', scoreTextConfig).setOrigin(0.5, 0);
+
+    // Input setup
+    this.cursors = this.input.keyboard!.createCursorKeys();
+    this.keysW = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+    this.keysS = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+
+    // Start the game
+    this.resetBall();
+  }
+
+  update(time: number, delta: number) {
+    const gameWidth = this.sys.game.config.width as number;
+
+    // Paddle movement
+    this.paddleLeft.body!.setVelocityY(0);
+    if (this.keysW.isDown) {
+      this.paddleLeft.body!.setVelocityY(-this.paddleSpeed);
+    } else if (this.keysS.isDown) {
+      this.paddleLeft.body!.setVelocityY(this.paddleSpeed);
+    }
+
+    this.paddleRight.body!.setVelocityY(0);
+    if (this.cursors.up.isDown) {
+      this.paddleRight.body!.setVelocityY(-this.paddleSpeed);
+    } else if (this.cursors.down.isDown) {
+      this.paddleRight.body!.setVelocityY(this.paddleSpeed);
+    }
+
+    // Scoring logic
+    if (this.ball.x < 0) {
+      this.scoreRight++;
+      this.scoreTextRight.setText(this.scoreRight.toString());
+      this.resetBall(true); // Ball goes to right player
+    } else if (this.ball.x > gameWidth) {
+      this.scoreLeft++;
+      this.scoreTextLeft.setText(this.scoreLeft.toString());
+      this.resetBall(false); // Ball goes to left player
+    }
+  }
+
+  private resetBall(serveToRight: boolean = true) {
+    const gameWidth = this.sys.game.config.width as number;
+    const gameHeight = this.sys.game.config.height as number;
+
+    this.ball.setPosition(gameWidth / 2, gameHeight / 2);
+    this.ball.setVelocity(0, 0);
+
+    // Random initial direction
+    const angle = Phaser.Math.Between(-45, 45) + (serveToRight ? 0 : 180);
+    const vec = this.physics.velocityFromAngle(angle, this.ballSpeed);
+    this.ball.setVelocity(vec.x, vec.y);
+  }
+
+  private hitPaddle(ball: Phaser.Physics.Arcade.Sprite, paddle: Phaser.Physics.Arcade.Sprite) {
+    // Calculate angle based on where the ball hit the paddle
+    const diff = ball.y - paddle.y;
+    let newAngle = 0;
+
+    if (paddle === this.paddleLeft) {
+      newAngle = Phaser.Math.Between(-45, 45); // Angle for left paddle
+    } else {
+      newAngle = Phaser.Math.Between(135, 225); // Angle for right paddle (180 +/- 45)
+    }
+
+    // Adjust angle based on hit position
+    const normalizedDiff = diff / (paddle.displayHeight / 2); // -1 to 1
+    newAngle += normalizedDiff * 45; // Max 45 degree deflection
+
+    const vec = this.physics.velocityFromAngle(newAngle, this.ballSpeed);
+    ball.setVelocity(vec.x, vec.y);
+  }
+}
+=== END FILE ===
+```

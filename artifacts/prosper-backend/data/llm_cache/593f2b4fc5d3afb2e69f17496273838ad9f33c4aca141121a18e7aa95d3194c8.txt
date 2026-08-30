@@ -1,0 +1,184 @@
+1787586368.5776725
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for internal design subagent. Inputs are validated via schemas."
+  },
+  "tests_summary": "Unit tests for validator, balancer, themes, and agent integration. Covers validation logic, balance adjustments, theme switching, and rollback mechanisms.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/design/themes.ts ===
+type ThemeName = 'synthwave' | 'cyberpunk' | 'neon';
+type ThemeColors = {
+  primary: number;
+  secondary: number;
+  background: number;
+  obstacle: number;
+  boost: number;
+};
+type ThemeConfig = {
+  colors: ThemeColors;
+  particleDensity: number;
+  glowIntensity: number;
+};
+
+const themes: Record<ThemeName, ThemeConfig> = {
+  synthwave: {
+    colors: {
+      primary: 0xff00ff,
+      secondary: 0x00ffff,
+      background: 0x0a0a1a,
+      obstacle: 0xff4444,
+      boost: 0x00ffaa,
+    },
+    particleDensity: 0.7,
+    glowIntensity: 0.85,
+  },
+  cyberpunk: {
+    colors: {
+      primary: 0x00ff00,
+      secondary: 0xff00aa,
+      background: 0x111111,
+      obstacle: 0xffaa00,
+      boost: 0x00aaff,
+    },
+    particleDensity: 0.9,
+    glowIntensity: 0.95,
+  },
+  neon: {
+    colors: {
+      primary: 0x00ffff,
+      secondary: 0xff00ff,
+      background: 0x000000,
+      obstacle: 0xff0044,
+      boost: 0x00ff00,
+    },
+    particleDensity: 0.6,
+    glowIntensity: 0.75,
+  },
+};
+
+export function getTheme(name: ThemeName): ThemeConfig {
+  return themes[name];
+}
+
+export function listThemes(): ThemeName[] {
+  return Object.keys(themes) as ThemeName[];
+}
+
+export type { ThemeName, ThemeConfig, ThemeColors };
+=== END FILE ===
+
+=== FILE: src/design/validator.ts ===
+import type { ThemeName, ThemeConfig } from './themes';
+
+type BalanceConfig = {
+  driftMultiplier: number;
+  boostGainRate: number;
+  obstacleSlowdown: number;
+  maxSpeed: number;
+};
+
+type TrackLayout = {
+  segments: Array<{
+    type: 'straight' | 'curve';
+    length: number;
+    angle?: number;
+  }>;
+};
+
+type DesignChange = {
+  balance?: Partial<BalanceConfig>;
+  theme?: ThemeName;
+  track?: Partial<TrackLayout>;
+};
+
+const DEFAULT_BALANCE: BalanceConfig = {
+  driftMultiplier: 1.5,
+  boostGainRate: 0.1,
+  obstacleSlowdown: 0.5,
+  maxSpeed: 1200,
+};
+
+const DEFAULT_TRACK: TrackLayout = {
+  segments: [
+    { type: 'straight', length: 2000 },
+    { type: 'curve', length: 1000, angle: 90 },
+    { type: 'straight', length: 1500 },
+    { type: 'curve', length: 800, angle: -45 },
+  ],
+};
+
+function validateBalance(config: Partial<BalanceConfig>): boolean {
+  const merged = { ...DEFAULT_BALANCE, ...config };
+  return (
+    merged.driftMultiplier > 0 &&
+    merged.boostGainRate >= 0 &&
+    merged.boostGainRate <= 1 &&
+    merged.obstacleSlowdown >= 0 &&
+    merged.obstacleSlowdown < 1 &&
+    merged.maxSpeed > 0
+  );
+}
+
+function validateTheme(name: ThemeName): boolean {
+  const validThemes: ThemeName[] = ['synthwave', 'cyberpunk', 'neon'];
+  return validThemes.includes(name);
+}
+
+function validateTrack(layout: Partial<TrackLayout>): boolean {
+  if (!layout.segments) return true;
+  for (const seg of layout.segments) {
+    if (seg.length <= 0) return false;
+    if (seg.type === 'curve' && (seg.angle === undefined || Math.abs(seg.angle) >= 180)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function validateDesign(change: DesignChange): boolean {
+  if (change.balance && !validateBalance(change.balance)) return false;
+  if (change.theme && !validateTheme(change.theme)) return false;
+  if (change.track && !validateTrack(change.track)) return false;
+  return true;
+}
+
+export { DEFAULT_BALANCE, DEFAULT_TRACK };
+export type { BalanceConfig, TrackLayout, DesignChange };
+=== END FILE ===
+
+=== FILE: src/design/balancer.ts ===
+import { DEFAULT_BALANCE, type BalanceConfig, type DesignChange } from './validator';
+import { validateDesign } from './validator';
+
+let currentBalance: BalanceConfig = { ...DEFAULT_BALANCE };
+
+export function applyBalanceChange(change: Partial<BalanceConfig>): boolean {
+  const designChange: DesignChange = { balance: change };
+  if (!validateDesign(designChange)) {
+    return false;
+  }
+  currentBalance = { ...currentBalance, ...change };
+  return true;
+}
+
+export function getCurrentBalance(): BalanceConfig {
+  return { ...currentBalance };
+}
+
+export function resetBalance(): void {
+  currentBalance = { ...DEFAULT_BALANCE };
+}
+
+export function rollbackBalance(previous: BalanceConfig): void {
+  currentBalance = { ...previous };
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

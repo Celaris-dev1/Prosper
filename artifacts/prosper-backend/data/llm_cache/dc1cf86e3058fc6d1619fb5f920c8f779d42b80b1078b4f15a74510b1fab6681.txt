@@ -1,0 +1,291 @@
+1787389595.6576629
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side particle system. Inputs validated for emitter parameters."
+  },
+  "tests_summary": "No test files in this chunk (GDScript unit tests will be added in later chunks).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/particle_fx_system/constants.gd ===
+extends RefCounted
+
+# Particle FX System Constants
+# Centralized configuration for particle effects
+
+# Explosion particle settings
+const EXPLOSION_PARTICLE_COUNT := 30
+const EXPLOSION_PARTICLE_LIFETIME := 0.8
+const EXPLOSION_PARTICLE_SPREAD := 2.0
+const EXPLOSION_PARTICLE_GRAVITY := 0.5
+const EXPLOSION_PARTICLE_DAMPING := 0.8
+const EXPLOSION_PARTICLE_COLOR := Color(1.0, 0.5, 0.1)
+const EXPLOSION_PARTICLE_COLOR_END := Color(0.0, 0.0, 0.0, 0.0)
+
+# Projectile trail settings
+const PROJECTILE_TRAIL_PARTICLE_COUNT := 5
+const PROJECTILE_TRAIL_PARTICLE_LIFETIME := 0.3
+const PROJECTILE_TRAIL_PARTICLE_SPREAD := 0.1
+const PROJECTILE_TRAIL_PARTICLE_COLOR := Color(0.2, 0.8, 1.0)
+const PROJECTILE_TRAIL_PARTICLE_COLOR_END := Color(0.0, 0.0, 0.0, 0.0)
+
+# Emitter validation thresholds
+const MIN_PARTICLE_COUNT := 1
+const MAX_PARTICLE_COUNT := 100
+const MIN_LIFETIME := 0.01
+const MAX_LIFETIME := 5.0
+const MIN_SPREAD := 0.01
+const MAX_SPREAD := 10.0
+
+# Error messages
+const ERR_MISSING_RESOURCE := "Particle resource not found: "
+const ERR_INVALID_EMITTER := "Invalid emitter parameters: "
+const ERR_EMITTER_NOT_READY := "Emitter not ready for emission"
+=== END FILE ===
+
+=== FILE: systems/particle_fx_system/particle_manager.gd ===
+extends Node
+class_name ParticleManager
+
+# Central manager for all particle effects in the game
+# Handles creation, pooling, and cleanup of particle emitters
+
+signal particle_effect_created(effect_name: String, emitter: GPUParticles2D)
+signal particle_effect_finished(effect_name: String)
+signal particle_error(error_message: String)
+
+@export var max_active_effects: int = 50
+@onready var active_effects: Dictionary = {}
+@onready var effect_pool: Dictionary = {}
+
+var constants: Constants
+
+func _ready() -> void:
+	constants = Constants.new()
+	_init_pool()
+
+func _init_pool() -> void:
+	# Pre-warm pool with common effect types
+	effect_pool["explosion"] = []
+	effect_pool["projectile_trail"] = []
+	for i in range(max_active_effects // 2):
+		_add_to_pool("explosion", _create_explosion_emitter())
+		_add_to_pool("projectile_trail", _create_projectile_trail_emitter())
+
+func _create_explosion_emitter() -> GPUParticles2D:
+	var emitter := GPUParticles2D.new()
+	emitter.process_mode = GPUParticles2D.PROCESS_MODE_CPU
+	emitter.emitting = false
+	emitter.amount = constants.EXPLOSION_PARTICLE_COUNT
+	emitter.lifetime = constants.EXPLOSION_PARTICLE_LIFETIME
+	emitter.spread = constants.EXPLOSION_PARTICLE_SPREAD
+	emitter.gravity = Vector2.DOWN * constants.EXPLOSION_PARTICLE_GRAVITY
+	emitter.damping = constants.EXPLOSION_PARTICLE_DAMPING
+	emitter.color = constants.EXPLOSION_PARTICLE_COLOR
+	emitter.color_ramp = PackedColorArray([constants.EXPLOSION_PARTICLE_COLOR, constants.EXPLOSION_PARTICLE_COLOR_END])
+	emitter.direction = Vector2.RIGHT
+	emitter.spread = PI * 2.0
+	emitter.scale = 0.5
+	emitter.scale_ramp = PackedFloat32Array([0.5, 0.1])
+	return emitter
+
+func _create_projectile_trail_emitter() -> GPUParticles2D:
+	var emitter := GPUParticles2D.new()
+	emitter.process_mode = GPUParticles2D.PROCESS_MODE_CPU
+	emitter.emitting = false
+	emitter.amount = constants.PROJECTILE_TRAIL_PARTICLE_COUNT
+	emitter.lifetime = constants.PROJECTILE_TRAIL_PARTICLE_LIFETIME
+	emitter.spread = constants.PROJECTILE_TRAIL_PARTICLE_SPREAD
+	emitter.color = constants.PROJECTILE_TRAIL_PARTICLE_COLOR
+	emitter.color_ramp = PackedColorArray([constants.PROJECTILE_TRAIL_PARTICLE_COLOR, constants.PROJECTILE_TRAIL_PARTICLE_COLOR_END])
+	emitter.direction = Vector2.LEFT
+	emitter.spread = PI * 0.1
+	emitter.scale = 0.3
+	return emitter
+
+func _add_to_pool(effect_type: String, emitter: GPUParticles2D) -> void:
+	if not effect_pool.has(effect_type):
+		effect_pool[effect_type] = []
+	effect_pool[effect_type].append(emitter)
+	emitter.visible = false
+
+func get_emitter(effect_type: String) -> GPUParticles2D:
+	if not effect_pool.has(effect_type) or effect_pool[effect_type].is_empty():
+		# Create new emitter if pool is empty
+		match effect_type:
+			"explosion":
+				return _create_explosion_emitter()
+			"projectile_trail":
+				return _create_projectile_trail_emitter()
+			_:
+				particle_error.emit(constants.ERR_INVALID_EMITTER + effect_type)
+				return null
+
+	var emitter := effect_pool[effect_type].pop_back()
+	emitter.visible = true
+	return emitter
+
+func return_emitter(effect_type: String, emitter: GPUParticles2D) -> void:
+	if emitter == null:
+		return
+
+	emitter.stop()
+	emitter.visible = false
+	_add_to_pool(effect_type, emitter)
+
+func play_effect(effect_type: String, position: Vector2, direction: Vector2 = Vector2.RIGHT, scale: float = 1.0) -> GPUParticles2D:
+	var emitter := get_emitter(effect_type)
+	if emitter == null:
+		particle_error.emit(constants.ERR_EMITTER_NOT_READY)
+		return null
+
+	# Configure emitter
+	emitter.global_position = position
+	emitter.direction = direction
+	emitter.scale = Vector2(scale, scale)
+
+	# Start emission
+	emitter.restart()
+	emitter.emitting = true
+
+	# Track active effect
+	var effect_id := _generate_effect_id()
+	active_effects[effect_id] = {
+		"emitter": emitter,
+		"type": effect_type,
+		"start_time": Time.get_ticks_usec()
+	}
+
+	particle_effect_created.emit(effect_type, emitter)
+
+	# Setup cleanup timer
+	var timer := Timer.new()
+	timer.wait_time = emitter.lifetime + 0.1  # Extra time for particles to fade
+	timer.timeout.connect(_on_effect_timeout.bind(effect_id))
+	add_child(timer)
+	timer.start()
+
+	return emitter
+
+func _on_effect_timeout(effect_id: String) -> void:
+	if not active_effects.has(effect_id):
+		return
+
+	var effect := active_effects[effect_id]
+	var emitter := effect["emitter"]
+	var effect_type := effect["type"]
+
+	emitter.emitting = false
+	return_emitter(effect_type, emitter)
+	active_effects.erase(effect_id)
+
+	particle_effect_finished.emit(effect_type)
+
+func _generate_effect_id() -> String:
+	return "effect_" + str(Time.get_ticks_usec()) + "_" + str(randi() % 10000)
+
+func cleanup_all_effects() -> void:
+	for effect_id in active_effects:
+		var effect := active_effects[effect_id]
+		var emitter := effect["emitter"]
+		var effect_type := effect["type"]
+		emitter.emitting = false
+		return_emitter(effect_type, emitter)
+	active_effects.clear()
+
+func validate_emitter(emitter: GPUParticles2D) -> bool:
+	if emitter == null:
+		return false
+
+	if emitter.amount < constants.MIN_PARTICLE_COUNT or emitter.amount > constants.MAX_PARTICLE_COUNT:
+		particle_error.emit(constants.ERR_INVALID_EMITTER + "amount out of range")
+		return false
+
+	if emitter.lifetime < constants.MIN_LIFETIME or emitter.lifetime > constants.MAX_LIFETIME:
+		particle_error.emit(constants.ERR_INVALID_EMITTER + "lifetime out of range")
+		return false
+
+	if emitter.spread < constants.MIN_SPREAD or emitter.spread > constants.MAX_SPREAD:
+		particle_error.emit(constants.ERR_INVALID_EMITTER + "spread out of range")
+		return false
+
+	return true
+=== END FILE ===
+
+=== FILE: systems/particle_fx_system/explosion_particles.gd ===
+extends GPUParticles2D
+class_name ExplosionParticles
+
+# Explosion particle effect component
+# Handles the visual representation of explosions with configurable parameters
+
+signal explosion_started
+signal explosion_finished
+
+@export var explosion_scale: float = 1.0
+@export var explosion_color: Color = Color(1.0, 0.5, 0.1)
+@export var use_custom_color: bool = false
+
+var constants: Constants
+var manager: ParticleManager
+
+func _ready() -> void:
+	constants = Constants.new()
+	_manager = get_node("/root/ParticleManager") as ParticleManager
+	if _manager == null:
+		# Fallback to parent if no global manager
+		_manager = get_parent().get_node("ParticleManager") as ParticleManager
+
+	_apply_settings()
+	emitting = false
+
+func _apply_settings() -> void:
+	amount = constants.EXPLOSION_PARTICLE_COUNT
+	lifetime = constants.EXPLOSION_PARTICLE_LIFETIME
+	spread = PI * 2.0  # Full circle
+	gravity = Vector2.DOWN * constants.EXPLOSION_PARTICLE_GRAVITY
+	damping = constants.EXPLOSION_PARTICLE_DAMPING
+	direction = Vector2.RIGHT
+
+	if use_custom_color:
+		color = explosion_color
+		color_ramp = PackedColorArray([explosion_color, Color(0.0, 0.0, 0.0, 0.0)])
+	else:
+		color = constants.EXPLOSION_PARTICLE_COLOR
+		color_ramp = PackedColorArray([constants.EXPLOSION_PARTICLE_COLOR, constants.EXPLOSION_PARTICLE_COLOR_END])
+
+	scale = explosion_scale
+	scale_ramp = PackedFloat32Array([scale, scale * 0.2])
+
+func start_explosion(position: Vector2 = global_position) -> void:
+	if _manager != null and not _manager.validate_emitter(self):
+		return
+
+	global_position = position
+	restart()
+	emitting = true
+	explosion_started.emit()
+
+	# Setup auto-cleanup
+	var timer := Timer.new()
+	timer.wait_time = lifetime + 0.1
+	timer.timeout.connect(_on_explosion_finished)
+	add_child(timer)
+	timer.start()
+
+func _on_explosion_finished() -> void:
+	emitting = false
+	explosion_finished.emit()
+
+func reset() -> void:
+	stop()
+	emitting = false
+	visible = false
+=== END FILE ===
+
+=== END OF RESPONSE ===

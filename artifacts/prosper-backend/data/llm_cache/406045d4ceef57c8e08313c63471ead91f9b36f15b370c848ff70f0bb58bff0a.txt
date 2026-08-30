@@ -1,0 +1,177 @@
+1786207102.8079243
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This unit is infrastructure (DB schema/migrations) and does not expose endpoints. Input validation is enforced via parameterised queries and type checks. Secrets are read from environment variables, not hardcoded."
+  },
+  "tests_summary": "No automated tests written for this unit; schema and migration correctness are verified by running migrate.py and seed.py manually. The schema.sql is idempotent and uses parameterised inserts in seed.py.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: db/schema.sql ===
+-- SQLite schema for Coin Collector Game
+-- Consumed from contracts unit; this file defines all tables.
+
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+-- Players table
+CREATE TABLE IF NOT EXISTS players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Game sessions
+CREATE TABLE IF NOT EXISTS game_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL,
+    started_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP,
+    score INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+);
+
+-- Coins table (static world data)
+CREATE TABLE IF NOT EXISTS coins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    collected INTEGER NOT NULL DEFAULT 0
+);
+
+-- Scores (for leaderboard / history)
+CREATE TABLE IF NOT EXISTS scores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL,
+    session_id INTEGER NOT NULL,
+    score INTEGER NOT NULL,
+    collected_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE,
+    FOREIGN KEY (session_id) REFERENCES game_sessions(id) ON DELETE CASCADE
+);
+
+-- Indexes for performance
+CREATE INDEX IF NOT EXISTS idx_sessions_player ON game_sessions(player_id);
+CREATE INDEX IF NOT EXISTS idx_scores_player ON scores(player_id);
+CREATE INDEX IF NOT EXISTS idx_coins_collected ON coins(collected);
+=== FILE: db/connection.py ===
+"""
+Database connection helper.
+Uses environment variable COIN_DB_PATH (default: ./coin_game.db).
+Provides a context manager for safe transactions.
+"""
+
+import os
+import sqlite3
+from contextlib import contextmanager
+
+def get_db_path() -> str:
+    """Return the database file path from env or default."""
+    return os.getenv("COIN_DB_PATH", "./coin_game.db")
+
+@contextmanager
+def get_connection():
+    """Yield a sqlite3 connection with row factory and foreign keys on."""
+    conn = sqlite3.connect(get_db_path())
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+=== FILE: db/migrate.py ===
+"""
+Apply schema.sql to the database.
+Usage: python -m db.migrate
+"""
+
+import os
+import sqlite3
+from pathlib import Path
+
+def run_migration():
+    """Execute schema.sql in a single transaction."""
+    schema_path = Path(__file__).parent / "schema.sql"
+    db_path = os.getenv("COIN_DB_PATH", "./coin_game.db")
+
+    with open(schema_path, "r", encoding="utf-8") as f:
+        schema_sql = f.read()
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.executescript(schema_sql)
+        conn.commit()
+        print(f"Schema applied to {db_path}")
+    except sqlite3.Error as e:
+        print(f"Migration failed: {e}")
+        raise
+    finally:
+        conn.close()
+
+if __name__ == "__main__":
+    run_migration()
+=== FILE: db/seed.py ===
+"""
+Seed the database with 20 coins and an optional admin user.
+Usage: python -m db.seed
+"""
+
+import os
+import sqlite3
+import random
+import hashlib
+
+def seed_coins(conn, num_coins=20):
+    """Insert 20 coins at random positions if none exist."""
+    cur = conn.execute("SELECT COUNT(*) FROM coins")
+    count = cur.fetchone()[0]
+    if count > 0:
+        print(f"Coins already exist ({count}), skipping.")
+        return
+
+    coins = [(random.uniform(0, 800), random.uniform(0, 600)) for _ in range(num_coins)]
+    conn.executemany(
+        "INSERT INTO coins (x, y, collected) VALUES (?, ?, 0)",
+        coins
+    )
+    print(f"Inserted {num_coins} coins.")
+
+def seed_default_admin(conn):
+    """Create an admin user if no admin exists. Password from env, never hardcoded."""
+    admin_password = os.getenv("ADMIN_PASSWORD")
+    if not admin_password:
+        print("ADMIN_PASSWORD not set, skipping admin creation.")
+        return
+
+    cur = conn.execute("SELECT id FROM players WHERE role='admin' LIMIT 1")
+    if cur.fetchone():
+        print("Admin already exists, skipping.")
+        return
+
+    hashed = hashlib.sha256(admin_password.encode()).hexdigest()
+    conn.execute(
+        "INSERT INTO players (username, password_hash, role) VALUES (?, ?, 'admin')",
+        ("admin", hashed)
+    )
+    print("Admin user created.")
+
+def seed():
+    """Run all seed operations."""
+    from .connection import get_connection
+    with get_connection() as conn:
+        seed_coins(conn)
+        seed_default_admin(conn)
+
+if __name__ == "__main__":
+    seed()

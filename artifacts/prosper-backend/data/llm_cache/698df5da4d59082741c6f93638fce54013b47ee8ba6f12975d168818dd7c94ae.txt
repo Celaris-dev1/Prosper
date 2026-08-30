@@ -1,0 +1,51 @@
+1787389854.0068438
+{"unit": "projectile_system", "patch": ["models.py", "services.py"]}
+
+=== FILE: projectile_system/godot.py
+from godot import exposed, Godot
+
+class GodotWrapper:
+    @staticmethod
+    def get_node(path: str):
+        return Godot.get_node(path)
+
+    @staticmethod
+    def print(message: str):
+        Godot.print(message)
+
+=== END FILE ===
+
+=== FILE: projectile_system/models.py
+from .godot import GodotWrapper
+
+class Projectile:
+    def __init__(self, scene_path: str, speed: float, damage: int):
+        self.scene_path = scene_path
+        self.speed = speed
+        self.damage = damage
+
+    def spawn(self, position):
+        GodotWrapper.print(f"Spawning projectile at {position}")
+
+=== END FILE ===
+
+=== FILE: projectile_system/services.py
+from .godot import GodotWrapper
+from .models import Projectile
+
+class ProjectileService:
+    def __init__(self):
+        self.projectiles = []
+
+    def create_projectile(self, scene_path: str, speed: float, damage: int) -> Projectile:
+        projectile = Projectile(scene_path, speed, damage)
+        self.projectiles.append(projectile)
+        return projectile
+
+    def spawn_all(self, position):
+        for projectile in self.projectiles:
+            projectile.spawn(position)
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

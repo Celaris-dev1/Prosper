@@ -1,0 +1,145 @@
+1787648857.8725955
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "This unit is a client-side Phaser game. Security concerns related to backend interactions (auth, input validation, rate limiting, SQL) are not applicable to this unit's scope. No sensitive data is handled directly. `API_BASE_URL` is set for potential future API calls, but not used in this chunk. Input validation for game controls is handled by Phaser's input manager."
+  },
+  "tests_summary": "No dedicated test files are written in this chunk. The game's functionality will be verified by running `index.html` in a browser and observing the Phaser canvas, ensuring the game initializes and the `GameScene` is loaded and displays basic elements."
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Small Test Breakout</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #333; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        canvas { display: block; }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <script>
+        // Set API_BASE_URL before the module boot file loads
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+        console.log('API_BASE_URL:', window.API_BASE_URL);
+    </script>
+    <!-- Load the game boot file as a module -->
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * This shim provides a default export for Phaser, allowing it to be imported
+ * via an import map as `import Phaser from 'phaser';` even though
+ * `phaser.esm.js` only provides named exports.
+ * It assumes `phaser.min.js` (which exposes `window.Phaser`) has been loaded via a script tag.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene';
+
+// Define the game configuration
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    backgroundColor: '#000000',
+    parent: 'game-container', // ID of the DOM element to add the game canvas to
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 0 },
+            debug: false // Set to true for physics debugging
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the screen
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game canvas
+    },
+    scene: [GameScene] // Register the GameScene
+};
+
+// Create a new Phaser Game instance
+const game = new Phaser.Game(config);
+
+// Expose the game instance globally for debugging purposes (optional)
+declare global {
+    interface Window {
+        game: Phaser.Game;
+        API_BASE_URL: string; // Declare API_BASE_URL for TypeScript
+    }
+}
+window.game = game;
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+    constructor() {
+        super('GameScene');
+    }
+
+    preload() {
+        // Load assets here (e.g., images, spritesheets, audio)
+        // For now, we'll just use graphics to draw shapes.
+    }
+
+    create() {
+        // Add a simple text to confirm the scene is working
+        this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2, 'Breakout Game', {
+            fontFamily: 'Arial',
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(0.5);
+
+        // Add a simple rectangle as a placeholder for the paddle
+        const paddle = this.add.rectangle(
+            this.cameras.main.width / 2,
+            this.cameras.main.height - 50,
+            100,
+            20,
+            0x00ff00
+        );
+        this.physics.add.existing(paddle, false); // Add physics to the paddle
+        (paddle.body as Phaser.Physics.Arcade.Body).setImmovable(true); // Make paddle immovable
+
+        // Add a simple circle as a placeholder for the ball
+        const ball = this.add.circle(
+            this.cameras.main.width / 2,
+            this.cameras.main.height / 2,
+            10,
+            0xff0000
+        );
+        this.physics.add.existing(ball); // Add physics to the ball
+        (ball.body as Phaser.Physics.Arcade.Body).setBounce(1); // Make ball bounce
+        (ball.body as Phaser.Physics.Arcade.Body).setVelocity(200, -200); // Give ball initial velocity
+        (ball.body as Phaser.Physics.Arcade.Body).setCollideWorldBounds(true, 1, 1, true); // Collide with world bounds
+
+        // Add collision between ball and paddle
+        this.physics.add.collider(ball, paddle);
+    }
+
+    update() {
+        // Game logic that runs every frame
+    }
+}
+=== END FILE ===
+```

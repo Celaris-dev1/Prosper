@@ -1,0 +1,171 @@
+1786540695.8233082
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT bearer auth required on /scores endpoints; /health is public. Input validation via JSON Schema. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written for this contracts-only unit; schemas are declarative and validated by consumers.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "score-schema", "kind": "jsonschema", "body": "schemas/Score.json"},
+    {"id": "error-schema", "kind": "jsonschema", "body": "schemas/Error.json"},
+    {"id": "health-schema", "kind": "jsonschema", "body": "schemas/Health.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Snake Eater Live API
+  version: 1.0.0
+  description: API for Snake Eater Live leaderboard and health checks.
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      summary: Health check
+    security: []
+    responses:
+      '200':
+        description: Service is healthy
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Health'
+  /scores:
+    get:
+      summary: Get top scores
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreList'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Submit a new score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmission'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+    Score:
+      type: object
+      properties:
+        id:
+          type: integer
+        player_name:
+          type: string
+        score:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    ScoreList:
+      type: object
+      properties:
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/Score'
+    ScoreSubmission:
+      type: object
+      required:
+        - player_name
+        - score
+      properties:
+        player_name:
+          type: string
+          maxLength: 50
+        score:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+=== END FILE ===
+=== FILE: schemas/Score.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Score",
+  "type": "object",
+  "properties": {
+    "id": { "type": "integer" },
+    "player_name": { "type": "string" },
+    "score": { "type": "integer" },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "required": ["id", "player_name", "score", "created_at"]
+}
+=== END FILE ===
+=== FILE: schemas/Error.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Error",
+  "type": "object",
+  "properties": {
+    "error": { "type": "string" },
+    "message": { "type": "string" }
+  },
+  "required": ["error", "message"]
+}
+=== END FILE ===
+=== FILE: schemas/Health.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Health",
+  "type": "object",
+  "properties": {
+    "status": { "type": "string" }
+  },
+  "required": ["status"]
+}
+=== END FILE ===

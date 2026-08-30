@@ -1,0 +1,246 @@
+1786385378.37681
+[
+  {
+    "id": "networking",
+    "name": "Network Protocol",
+    "description": "Defines the wire protocol for client-server communication over WebSocket. Handles message serialization/deserialization, type validation, and versioning. Implements error handling for malformed packets, timeouts, and disconnects. Security: validates all incoming messages against schema, rejects unknown types, and enforces rate limits per connection.",
+    "depends_on": [],
+    "output_files": [
+      "shared/networking/protocol.gd",
+      "shared/networking/message_types.gd",
+      "shared/networking/serializer.gd",
+      "shared/networking/deserializer.gd",
+      "shared/networking/validator.gd",
+      "shared/networking/rate_limiter.gd",
+      "shared/networking/connection.gd",
+      "shared/networking/packet.gd",
+      "shared/networking/errors.gd",
+      "shared/networking/constants.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "auth_server",
+    "name": "Authentication Server",
+    "description": "HTTP-based authentication service with JWT register/login/refresh. Uses bcrypt for password hashing and enforces rate limiting on login attempts. Handles token expiration, refresh rotation, and account lockout after repeated failures. Input validation includes email format, password strength, and username uniqueness. Security: stores secrets in environment variables, uses HTTPS in production, and returns generic error messages to prevent user enumeration.",
+    "depends_on": [],
+    "output_files": [
+      "backend/auth/index.js",
+      "backend/auth/register.js",
+      "backend/auth/login.js",
+      "backend/auth/refresh.js",
+      "backend/auth/validate.js",
+      "backend/auth/hash.js",
+      "backend/auth/token.js",
+      "backend/auth/rate_limit.js",
+      "backend/auth/config.js",
+      "backend/auth/schema.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "SQLite database layer with WAL mode for concurrent access. Provides CRUD helpers for all game entities (players, items, factions, economy). Handles schema migrations, transaction rollback, and connection pooling. Input validation ensures data types and constraints are enforced. Edge cases: concurrent writes, partial failures, and corruption recovery. Security: parameterized queries to prevent SQL injection, no raw SQL exposure.",
+    "depends_on": [],
+    "output_files": [
+      "backend/persistence/db.gd",
+      "backend/persistence/schema.gd",
+      "backend/persistence/migrate.gd",
+      "backend/persistence/player_repo.gd",
+      "backend/persistence/item_repo.gd",
+      "backend/persistence/faction_repo.gd",
+      "backend/persistence/economy_repo.gd",
+      "backend/persistence/transaction.gd",
+      "backend/persistence/errors.gd",
+      "backend/persistence/config.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "WebSocket server managing game rooms and player sessions. Runs a 20Hz tick loop for world simulation, broadcasts state updates, and handles room creation/joining/leaving. Implements room capacity limits (16 players), graceful shutdown, and reconnection logic. Error handling covers malformed packets, network drops, and server overload. Security: validates player tokens, prevents room ID brute force, and enforces per-message rate limits.",
+    "depends_on": [],
+    "output_files": [
+      "backend/world/server.gd",
+      "backend/world/room.gd",
+      "backend/world/player_session.gd",
+      "backend/world/tick_loop.gd",
+      "backend/world/broadcast.gd",
+      "backend/world/message_handler.gd",
+      "backend/world/room_manager.gd",
+      "backend/world/connection_pool.gd",
+      "backend/world/security.gd",
+      "backend/world/constants.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player movement and input on the client. Reads keyboard/mouse input, applies physics-based movement, and sends position updates to the server. Implements client-side prediction and server reconciliation. Error handling: input debouncing, out-of-bounds clamping, and network lag compensation. Security: server validates movement speed and position deltas to prevent teleport hacks.",
+    "depends_on": ["networking"],
+    "output_files": [
+      "client/player/controller.gd",
+      "client/player/input.gd",
+      "client/player/movement.gd",
+      "client/player/prediction.gd",
+      "client/player/reconciliation.gd",
+      "client/player/camera.gd",
+      "client/player/animation.gd",
+      "client/player/collision.gd",
+      "client/player/state.gd",
+      "client/player/constants.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "player_character",
+    "name": "Player Character",
+    "description": "Manages character stats (health, mana, level, XP) and progression. Handles level-up calculations, stat allocation, and persistence of character data. Error handling: invalid stat values, negative XP, and level cap enforcement. Security: server-authoritative stat changes, client only sends intent.",
+    "depends_on": ["persistence_layer", "networking"],
+    "output_files": [
+      "shared/character/stats.gd",
+      "shared/character/level.gd",
+      "shared/character/xp.gd",
+      "shared/character/health.gd",
+      "shared/character/mana.gd",
+      "shared/character/save.gd",
+      "shared/character/load.gd",
+      "shared/character/validate.gd",
+      "shared/character/events.gd",
+      "shared/character/constants.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Server-authoritative combat with weapon firing, projectile physics, hit detection, and damage calculation. Handles simultaneous kills, respawn immunity (2s), and out-of-bounds projectile cleanup. Rate-limited to prevent spam. All damage values from constants.js, never hardcoded. Error handling: invalid targets, missing weapons, and cooldown violations. Security: client cannot send damage numbers, only attack intents.",
+    "depends_on": ["player_controller", "networking", "player_character"],
+    "output_files": [
+      "shared/combat/combat.gd",
+      "shared/combat/damage.gd",
+      "shared/combat/projectile.gd",
+      "shared/combat/hit_detection.gd",
+      "shared/combat/cooldown.gd",
+      "shared/combat/respawn.gd",
+      "shared/combat/events.gd",
+      "shared/combat/validate.gd",
+      "shared/combat/constants.gd",
+      "shared/combat/handlers.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "inventory",
+    "name": "Inventory",
+    "description": "Manages player inventory slots, item stacking, and equipment. Provides add/remove/move operations with validation. Handles full inventory, invalid item IDs, and duplicate items. Persists inventory state via persistence layer. Security: server-authoritative item transactions, client only sends intents.",
+    "depends_on": ["persistence_layer", "player_character"],
+    "output_files": [
+      "shared/inventory/inventory.gd",
+      "shared/inventory/slot.gd",
+      "shared/inventory/item.gd",
+      "shared/inventory/equipment.gd",
+      "shared/inventory/stack.gd",
+      "shared/inventory/operations.gd",
+      "shared/inventory/validate.gd",
+      "shared/inventory/events.gd",
+      "shared/inventory/constants.gd",
+      "shared/inventory/save.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "skills",
+    "name": "Skills",
+    "description": "Manages player abilities, cooldowns, and resource costs. Handles skill activation, target selection, and effect application. Error handling: insufficient resources, invalid targets, and cooldown violations. Security: server validates skill usage and applies effects, client only sends activation intent.",
+    "depends_on": ["player_character", "networking"],
+    "output_files": [
+      "shared/skills/skill.gd",
+      "shared/skills/cooldown.gd",
+      "shared/skills/effects.gd",
+      "shared/skills/targeting.gd",
+      "shared/skills/activation.gd",
+      "shared/skills/resources.gd",
+      "shared/skills/validate.gd",
+      "shared/skills/events.gd",
+      "shared/skills/constants.gd",
+      "shared/skills/handlers.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "world_state",
+    "name": "World State",
+    "description": "Manages the shared world environment: NPCs, objects, spawn points, and interactive elements. Broadcasts state changes to all players. Handles object interactions, persistent world data, and dynamic events. Error handling: invalid object IDs, concurrent modifications, and state desync. Security: server-authoritative world state, clients cannot modify directly.",
+    "depends_on": ["persistence_layer", "networking"],
+    "output_files": [
+      "shared/world/state.gd",
+      "shared/world/object.gd",
+      "shared/world/npc.gd",
+      "shared/world/spawn.gd",
+      "shared/world/interaction.gd",
+      "shared/world/events.gd",
+      "shared/world/validate.gd",
+      "shared/world/sync.gd",
+      "shared/world/constants.gd",
+      "shared/world/load.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "economy_engine",
+    "name": "Economy Engine",
+    "description": "Manages in-game currency, trading, and item pricing. Handles transactions, balance updates, and market operations. Error handling: insufficient funds, invalid trade items, and concurrent transaction conflicts. Security: server-authoritative currency changes, anti-dupe checks, and transaction logging.",
+    "depends_on": ["persistence_layer", "networking"],
+    "output_files": [
+      "shared/economy/currency.gd",
+      "shared/economy/transaction.gd",
+      "shared/economy/trading.gd",
+      "shared/economy/market.gd",
+      "shared/economy/pricing.gd",
+      "shared/economy/balance.gd",
+      "shared/economy/validate.gd",
+      "shared/economy/events.gd",
+      "shared/economy/constants.gd",
+      "shared/economy/handlers.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "matchmaking",
+    "name": "Matchmaking",
+    "description": "Matches players into world rooms based on preferences and availability. Handles queue join/leave, room assignment, and player count balancing. Error handling: full rooms, invalid queue state, and timeout. Security: validates player tokens, prevents room flooding, and enforces max players per room.",
+    "depends_on": ["world_server", "persistence_layer", "networking"],
+    "output_files": [
+      "backend/matchmaking/queue.gd",
+      "backend/matchmaking/matcher.gd",
+      "backend/matchmaking/room_assign.gd",
+      "backend/matchmaking/player_pool.gd",
+      "backend/matchmaking/validate.gd",
+      "backend/matchmaking/events.gd",
+      "backend/matchmaking/constants.gd",
+      "backend/matchmaking/errors.gd",
+      "backend/matchmaking/handlers.gd",
+      "backend/matchmaking/config.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "chat_system",
+    "name": "Chat System",
+    "description":

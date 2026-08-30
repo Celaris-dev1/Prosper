@@ -1,0 +1,344 @@
+1786435371.0455313
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; service is a pure design spec generator. Input genre is validated against a whitelist. No secrets or SQL used."
+  },
+  "tests_summary": "No tests written in this chunk; unit is a library with pure functions. Will add tests in later chunk if required.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""
+Design Subagent - generates genre-aware design specifications for the game.
+Consumed by all downstream systems (client, UI, asset pipeline).
+"""
+
+from .palette import get_palette
+from .ui_spec import get_typography, get_hud_layout
+from .asset_prompts import get_asset_prompts
+
+__all__ = [
+    "get_palette",
+    "get_typography",
+    "get_hud_layout",
+    "get_asset_prompts",
+    "get_design_spec",
+]
+
+VALID_GENRES = {"fantasy", "sci-fi", "cyberpunk", "post-apocalyptic"}
+
+
+def get_design_spec(genre: str = "fantasy") -> dict:
+    """
+    Returns a complete design specification for the given genre.
+
+    Args:
+        genre: One of "fantasy", "sci-fi", "cyberpunk", "post-apocalyptic".
+               Defaults to "fantasy".
+
+    Returns:
+        dict with keys: palette, typography, hud_layout, asset_prompts.
+    """
+    genre = genre.lower()
+    if genre not in VALID_GENRES:
+        raise ValueError(f"Unsupported genre '{genre}'. Must be one of {sorted(VALID_GENRES)}")
+
+    return {
+        "palette": get_palette(genre),
+        "typography": get_typography(genre),
+        "hud_layout": get_hud_layout(genre),
+        "asset_prompts": get_asset_prompts(genre),
+    }
+
+
+if __name__ == "__main__":
+    import json
+    spec = get_design_spec("sci-fi")
+    print(json.dumps(spec, indent=2))
+=== END FILE ===
+=== FILE: design_subagent/palette.py ===
+"""
+Genre-aware color palette generation.
+"""
+
+# Base palettes per genre. All values are hex strings.
+_PALETTES = {
+    "fantasy": {
+        "primary": "#7B2D8E",       # deep purple
+        "secondary": "#D4A017",     # gold
+        "accent": "#2E8B57",        # forest green
+        "background": "#1A1A2E",    # dark navy
+        "foreground": "#F5F5F5",    # off-white
+        "ui_highlight": "#FFD700",  # bright gold
+        "ui_danger": "#DC143C",     # crimson
+        "ui_success": "#32CD32",    # lime green
+    },
+    "sci-fi": {
+        "primary": "#00BFFF",       # deep sky blue
+        "secondary": "#FF4500",     # orange red
+        "accent": "#7FFF00",        # chartreuse
+        "background": "#0B0C10",    # near black
+        "foreground": "#E0E0E0",    # light gray
+        "ui_highlight": "#00FFFF",  # cyan
+        "ui_danger": "#FF0000",     # red
+        "ui_success": "#00FF00",    # green
+    },
+    "cyberpunk": {
+        "primary": "#FF00FF",       # magenta
+        "secondary": "#00FFFF",     # cyan
+        "accent": "#FFFF00",        # yellow
+        "background": "#120A2A",    # dark purple
+        "foreground": "#F0F0F0",    # white
+        "ui_highlight": "#FF1493",  # deep pink
+        "ui_danger": "#FF3300",     # neon red
+        "ui_success": "#39FF14",    # neon green
+    },
+    "post-apocalyptic": {
+        "primary": "#8B4513",       # saddle brown
+        "secondary": "#A0522D",     # sienna
+        "accent": "#556B2F",        # dark olive green
+        "background": "#2F2F2F",    # dark gray
+        "foreground": "#D3D3D3",    # light gray
+        "ui_highlight": "#FF8C00",  # dark orange
+        "ui_danger": "#B22222",     # firebrick
+        "ui_success": "#6B8E23",    # olive drab
+    },
+}
+
+
+def get_palette(genre: str) -> dict:
+    """
+    Returns the color palette for the given genre.
+
+    Args:
+        genre: One of the supported genres (case-insensitive).
+
+    Returns:
+        dict with keys: primary, secondary, accent, background, foreground,
+        ui_highlight, ui_danger, ui_success.
+    """
+    genre = genre.lower()
+    if genre not in _PALETTES:
+        raise ValueError(f"Unsupported genre '{genre}'. Must be one of {sorted(_PALETTES.keys())}")
+    return _PALETTES[genre]
+=== END FILE ===
+=== FILE: design_subagent/ui_spec.py ===
+"""
+Typography and HUD layout specifications.
+"""
+
+# ---------------------------------------------------------------------------
+# Typography
+# ---------------------------------------------------------------------------
+
+_TYPOGRAPHY = {
+    "fantasy": {
+        "font_family": {
+            "heading": "Cinzel, serif",
+            "body": "Lora, serif",
+            "ui": "Open Sans, sans-serif",
+        },
+        "sizes": {
+            "h1": 48,
+            "h2": 36,
+            "h3": 28,
+            "body": 18,
+            "small": 14,
+        },
+        "weights": {
+            "heading": 700,
+            "body": 400,
+            "ui": 600,
+        },
+    },
+    "sci-fi": {
+        "font_family": {
+            "heading": "Orbitron, sans-serif",
+            "body": "Roboto, sans-serif",
+            "ui": "Exo, sans-serif",
+        },
+        "sizes": {
+            "h1": 44,
+            "h2": 32,
+            "h3": 24,
+            "body": 16,
+            "small": 12,
+        },
+        "weights": {
+            "heading": 700,
+            "body": 400,
+            "ui": 500,
+        },
+    },
+    "cyberpunk": {
+        "font_family": {
+            "heading": "Audiowide, sans-serif",
+            "body": "Rajdhani, sans-serif",
+            "ui": "Share Tech Mono, monospace",
+        },
+        "sizes": {
+            "h1": 52,
+            "h2": 40,
+            "h3": 30,
+            "body": 18,
+            "small": 14,
+        },
+        "weights": {
+            "heading": 700,
+            "body": 500,
+            "ui": 400,
+        },
+    },
+    "post-apocalyptic": {
+        "font_family": {
+            "heading": "Rye, serif",
+            "body": "Special Elite, monospace",
+            "ui": "Courier Prime, monospace",
+        },
+        "sizes": {
+            "h1": 46,
+            "h2": 34,
+            "h3": 26,
+            "body": 17,
+            "small": 13,
+        },
+        "weights": {
+            "heading": 700,
+            "body": 400,
+            "ui": 400,
+        },
+    },
+}
+
+
+def get_typography(genre: str) -> dict:
+    """
+    Returns typography spec for the given genre.
+
+    Args:
+        genre: One of the supported genres.
+
+    Returns:
+        dict with keys: font_family, sizes, weights.
+    """
+    genre = genre.lower()
+    if genre not in _TYPOGRAPHY:
+        raise ValueError(f"Unsupported genre '{genre}'. Must be one of {sorted(_TYPOGRAPHY.keys())}")
+    return _TYPOGRAPHY[genre]
+
+
+# ---------------------------------------------------------------------------
+# HUD Layout
+# ---------------------------------------------------------------------------
+
+# Normalized coordinates (0.0 to 1.0) relative to screen dimensions.
+_HUD_LAYOUTS = {
+    "fantasy": {
+        "health_bar": {"x": 0.05, "y": 0.05, "w": 0.25, "h": 0.03},
+        "mana_bar": {"x": 0.05, "y": 0.09, "w": 0.25, "h": 0.03},
+        "minimap": {"x": 0.85, "y": 0.05, "w": 0.12, "h": 0.15},
+        "score": {"x": 0.5, "y": 0.05, "w": 0.1, "h": 0.04},
+        "chat": {"x": 0.05, "y": 0.85, "w": 0.3, "h": 0.1},
+        "inventory": {"x": 0.7, "y": 0.8, "w": 0.25, "h": 0.15},
+    },
+    "sci-fi": {
+        "health_bar": {"x": 0.02, "y": 0.02, "w": 0.2, "h": 0.02},
+        "mana_bar": {"x": 0.02, "y": 0.05, "w": 0.2, "h": 0.02},
+        "minimap": {"x": 0.88, "y": 0.02, "w": 0.1, "h": 0.12},
+        "score": {"x": 0.5, "y": 0.02, "w": 0.08, "h": 0.03},
+        "chat": {"x": 0.02, "y": 0.88, "w": 0.25, "h": 0.08},
+        "inventory": {"x": 0.75, "y": 0.85, "w": 0.2, "h": 0.12},
+    },
+    "cyberpunk": {
+        "health_bar": {"x": 0.03, "y": 0.03, "w": 0.22, "h": 0.025},
+        "mana_bar": {"x": 0.03, "y": 0.065, "w": 0.22, "h": 0.025},
+        "minimap": {"x": 0.87, "y": 0.03, "w": 0.1, "h": 0.13},
+        "score": {"x": 0.5, "y": 0.03, "w": 0.09, "h": 0.035},
+        "chat": {"x": 0.03, "y": 0.87, "w": 0.28, "h": 0.09},
+        "inventory": {"x": 0.72, "y": 0.82, "w": 0.22, "h": 0.14},
+    },
+    "post-apocalyptic": {
+        "health_bar": {"x": 0.04, "y": 0.04, "w": 0.24, "h": 0.03},
+        "mana_bar": {"x": 0.04, "y": 0.08, "w": 0.24, "h": 0.03},
+        "minimap": {"x": 0.86, "y": 0.04, "w": 0.11, "h": 0.14},
+        "score": {"x": 0.5, "y": 0.04, "w": 0.1, "h": 0.04},
+        "chat": {"x": 0.04, "y": 0.86, "w": 0.3, "h": 0.1},
+        "inventory": {"x": 0.7, "y": 0.8, "w": 0.24, "h": 0.16},
+    },
+}
+
+
+def get_hud_layout(genre: str) -> dict:
+    """
+    Returns HUD layout spec for the given genre.
+
+    Args:
+        genre: One of the supported genres.
+
+    Returns:
+        dict with keys: health_bar, mana_bar, minimap, score, chat, inventory.
+        Each value is a dict with normalized x, y, w, h.
+    """
+    genre = genre.lower()
+    if genre not in _HUD_LAYOUTS:
+        raise ValueError(f"Unsupported genre '{genre}'. Must be one of {sorted(_HUD_LAYOUTS.keys())}")
+    return _HUD_LAYOUTS[genre]
+=== END FILE ===
+=== FILE: design_subagent/asset_prompts.py ===
+"""
+Asset generation prompts for the given genre.
+"""
+
+_ASSET_PROMPTS = {
+    "fantasy": [
+        "A heroic warrior character sprite, front-facing, full body, vibrant colors, fantasy style, transparent background",
+        "A mystical forest tileset, top-down view, 32x32 tiles, lush greens and browns, fantasy theme",
+        "A glowing magic sword icon, 64x64, high contrast, fantasy UI element",
+        "A dragon boss sprite, side view, detailed scales, fire breath, fantasy art style",
+        "A medieval castle background, parallax layers, dark sky with stars, fantasy atmosphere",
+    ],
+    "sci-fi": [
+        "A futuristic soldier character sprite, front-facing, full body, sleek armor, neon accents, sci-fi style",
+        "A space station tileset, top-down view, 32x32 tiles, metallic surfaces, blue and gray tones",
+        "A plasma rifle icon, 64x64, glowing energy core, sci-fi UI element",
+        "A robotic enemy sprite, side view, mechanical parts, red glowing eyes, sci-fi art style",
+        "A distant planet background, parallax layers, starfield, purple nebula, sci-fi atmosphere",
+    ],
+    "cyberpunk": [
+        "A cyberpunk hacker character sprite, front-facing, full body, neon jacket, cybernetic implants, cyberpunk style",
+        "A neon city tileset, top-down view, 32x32 tiles, dark streets, neon signs, rain reflections",
+        "A digital virus icon, 64x64, glitch effect, neon green, cyberpunk UI element",
+        "A cybernetic guard enemy sprite, side view, chrome body, red visor, cyberpunk art style",
+        "A rainy night city background, parallax layers, neon lights, dark alleys, cyberpunk atmosphere",
+    ],
+    "post-apocalyptic": [
+        "A rugged survivor character sprite, front-facing, full body, worn leather, gas mask, post-apocalyptic style",
+        "A ruined city tileset, top-down view, 32x32 tiles, rubble, rusted metal, overgrown vegetation",
+        "A scrap metal icon, 64x64, rusty texture, post-apocalyptic UI element",
+        "A mutated beast enemy sprite, side view, twisted limbs, glowing eyes, post-apocalyptic art style",
+        "A desert wasteland background, parallax layers, ruined buildings, dust storm, post-apocalyptic atmosphere",
+    ],
+}
+
+
+def get_asset_prompts(genre: str) -> list:
+    """
+    Returns a list of asset generation prompts for the given genre.
+
+    Args:
+        genre: One of the supported genres.
+
+    Returns:
+        list of strings, each a prompt for generating an asset.
+    """
+    genre = genre.lower()
+    if genre not in _ASSET_PROMPTS:
+        raise ValueError(f"Unsupported genre '{genre}'. Must be one of {sorted(_ASSET_PROMPTS.keys())}")
+    return _ASSET_PROMPTS[genre]
+=== END FILE ===
+=== END OF RESPONSE ===

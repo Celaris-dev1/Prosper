@@ -1,0 +1,208 @@
+1786445479.5496073
+=== FILE: camera.py ===
+"""
+Camera controller for the player.
+
+This module provides a Camera class that handles view positioning,
+smoothing, and basic follow logic for the player character.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Optional, Tuple
+
+import pygame
+
+# Type aliases
+Vector2 = Tuple[float, float]
+
+
+class Camera:
+    """
+    A 2D camera that follows a target (e.g., the player).
+
+    Attributes:
+        position: The camera's top-left corner in world coordinates.
+        viewport_size: The size of the viewport (screen) in pixels.
+        zoom: The zoom factor (1.0 = normal).
+        target: The object to follow (must have a `rect` attribute).
+        smoothing: The smoothing factor for camera movement (0-1).
+        offset: An additional offset applied to the camera position.
+    """
+
+    def __init__(
+        self,
+        viewport_size: Vector2,
+        initial_position: Optional[Vector2] = None,
+        zoom: float = 1.0,
+        smoothing: float = 0.1,
+        offset: Vector2 = (0, 0),
+    ) -> None:
+        """
+        Initialize the camera.
+
+        Args:
+            viewport_size: The width and height of the viewport.
+            initial_position: The starting world position (top-left).
+            zoom: The zoom factor.
+            smoothing: The smoothing factor (0 = no smoothing, 1 = instant).
+            offset: Additional offset applied to the camera position.
+        """
+        self.viewport_size = viewport_size
+        self.position = (
+            initial_position if initial_position is not None else (0, 0)
+        )
+        self.zoom = zoom
+        self.smoothing = smoothing
+        self.offset = offset
+        self.target = None
+
+    def set_target(self, target: object) -> None:
+        """
+        Set the target for the camera to follow.
+
+        Args:
+            target: An object with a `rect` attribute (pygame.Rect).
+        """
+        self.target = target
+
+    def update(self, dt: float) -> None:
+        """
+        Update the camera position based on the target.
+
+        Args:
+            dt: Delta time in seconds.
+        """
+        if self.target is None:
+            return
+
+        target_rect = self.target.rect
+        # Center the target in the viewport
+        target_x = target_rect.centerx - self.viewport_size[0] * 0.5
+        target_y = target_rect.centery - self.viewport_size[1] * 0.5
+
+        # Apply zoom (scale the viewport center)
+        target_x *= self.zoom
+        target_y *= self.zoom
+
+        # Apply offset
+        target_x += self.offset[0]
+        target_y += self.offset[1]
+
+        # Smooth movement
+        if self.smoothing > 0:
+            self.position = (
+                self.position[0] + (target_x - self.position[0]) * self.smoothing * dt * 60,
+                self.position[1] + (target_y - self.position[1]) * self.smoothing * dt * 60,
+            )
+        else:
+            self.position = (target_x, target_y)
+
+    def apply(self, world_pos: Vector2) -> Vector2:
+        """
+        Convert a world position to screen position.
+
+        Args:
+            world_pos: The world coordinates.
+
+        Returns:
+            The screen coordinates.
+        """
+        screen_x = (world_pos[0] - self.position[0]) * self.zoom
+        screen_y = (world_pos[1] - self.position[1]) * self.zoom
+        return (screen_x, screen_y)
+
+    def apply_rect(self, rect: pygame.Rect) -> pygame.Rect:
+        """
+        Convert a world rect to a screen rect.
+
+        Args:
+            rect: The world rect.
+
+        Returns:
+            The screen rect.
+        """
+        x, y = self.apply((rect.x, rect.y))
+        return pygame.Rect(x, y, rect.width * self.zoom, rect.height * self.zoom)
+
+    def get_world_from_screen(self, screen_pos: Vector2) -> Vector2:
+        """
+        Convert a screen position to world position.
+
+        Args:
+            screen_pos: The screen coordinates.
+
+        Returns:
+            The world coordinates.
+        """
+        world_x = screen_pos[0] / self.zoom + self.position[0]
+        world_y = screen_pos[1] / self.zoom + self.position[1]
+        return (world_x, world_y)
+
+    def get_visible_rect(self) -> pygame.Rect:
+        """
+        Get the world-space rectangle that is currently visible.
+
+        Returns:
+            A pygame.Rect representing the visible area.
+        """
+        return pygame.Rect(
+            self.position[0],
+            self.position[1],
+            self.viewport_size[0] / self.zoom,
+            self.viewport_size[1] / self.zoom,
+        )
+
+    def move(self, dx: float, dy: float) -> None:
+        """
+        Move the camera by a delta.
+
+        Args:
+            dx: Horizontal delta.
+            dy: Vertical delta.
+        """
+        self.position = (self.position[0] + dx, self.position[1] + dy)
+
+    def set_position(self, x: float, y: float) -> None:
+        """
+        Set the camera position directly.
+
+        Args:
+            x: New x coordinate.
+            y: New y coordinate.
+        """
+        self.position = (x, y)
+
+    def set_zoom(self, zoom: float) -> None:
+        """
+        Set the zoom factor.
+
+        Args:
+            zoom: New zoom factor.
+        """
+        self.zoom = max(0.1, zoom)
+
+    def zoom_at(self, screen_pos: Vector2, factor: float) -> None:
+        """
+        Zoom in/out at a specific screen position.
+
+        Args:
+            screen_pos: The screen position to zoom at.
+            factor: The zoom multiplier.
+        """
+        world_before = self.get_world_from_screen(screen_pos)
+        self.zoom *= factor
+        self.zoom = max(0.1, self.zoom)
+        world_after = self.get_world_from_screen(screen_pos)
+        dx = world_before[0] - world_after[0]
+        dy = world_before[1] - world_after[1]
+        self.move(dx, dy)
+
+    def __repr__(self) -> str:
+        return (
+            f"Camera(position={self.position}, "
+            f"viewport_size={self.viewport_size}, zoom={self.zoom})"
+        )
+=== END FILE ===
+=== END OF RESPONSE ===

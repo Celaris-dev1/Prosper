@@ -73,7 +73,7 @@ def parse_godot_profiling_csv(text:str)->List[PerfSample]:
 async def collect_godot_perf(project_dir:str,duration_s:float=10.0)->PerfReport:
     import shutil
     r=PerfReport(platform="godot+gdscript")
-    godot=os.getenv("GODOT_BIN","")||(shutil.which("godot4") or shutil.which("godot"))
+    godot=os.getenv("GODOT_BIN","") or (shutil.which("godot4") or shutil.which("godot"))
     if not godot or os.getenv("PROSPER_BUILDER_ALLOW_EXEC","0")!="1":
         r.regression_flags.append("Set PROSPER_BUILDER_ALLOW_EXEC=1 and GODOT_BIN to enable Godot profiling"); return r
     try:

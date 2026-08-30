@@ -1,0 +1,124 @@
+1786431995.723871
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no server endpoints. Input validation is handled by Phaser's input system. No secrets or SQL."
+  },
+  "tests_summary": "No tests written yet; will add integration test in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import BootScene from './scenes/BootScene';
+import GameScene from './scenes/GameScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 300 },
+      debug: false
+    }
+  },
+  scene: [BootScene, GameScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+
+export default config;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import config from './config';
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/BootScene.ts ===
+import Phaser from 'phaser';
+import GameScene from './GameScene';
+
+export default class BootScene extends Phaser.Scene {
+  constructor() {
+    super('BootScene');
+  }
+
+  preload(): void {
+    // Load any assets needed for the game
+    // For now, just load placeholder textures
+    this.load.image('player', 'assets/player.png');
+    this.load.image('coin', 'assets/coin.png');
+    this.load.image('platform', 'assets/platform.png');
+    this.load.image('enemy', 'assets/enemy.png');
+  }
+
+  create(): void {
+    this.scene.start('GameScene');
+  }
+}
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import PlayerController from '../player_controller';
+import LevelSystem from '../level_system';
+import EnemyAI from '../enemy_ai';
+
+export default class GameScene extends Phaser.Scene {
+  private playerController!: PlayerController;
+  private levelSystem!: LevelSystem;
+  private enemyAI!: EnemyAI;
+  private score: number = 0;
+  private scoreText!: Phaser.GameObjects.Text;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  create(): void {
+    // Initialize level system
+    this.levelSystem = new LevelSystem(this);
+    this.levelSystem.createLevel();
+
+    // Initialize player controller
+    this.playerController = new PlayerController(this, this.levelSystem.getPlayerSpawn());
+    this.playerController.create();
+
+    // Initialize enemy AI
+    this.enemyAI = new EnemyAI(this, this.levelSystem.getEnemySpawns());
+    this.enemyAI.create();
+
+    // Set up collisions
+    this.physics.add.collider(this.playerController.getPlayer(), this.levelSystem.getPlatforms());
+    this.physics.add.collider(this.enemyAI.getEnemies(), this.levelSystem.getPlatforms());
+    this.physics.add.overlap(this.playerController.getPlayer(), this.levelSystem.getCoins(), this.collectCoin, undefined, this);
+    this.physics.add.overlap(this.playerController.getPlayer(), this.enemyAI.getEnemies(), this.hitEnemy, undefined, this);
+
+    // Score text
+    this.scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '32px', color: '#fff' });
+  }
+
+  update(time: number, delta: number): void {
+    this.playerController.update(time, delta);
+    this.enemyAI.update(time, delta);
+  }
+
+  private collectCoin(player: Phaser.Physics.Arcade.Sprite, coin: Phaser.Physics.Arcade.Sprite): void {
+    coin.disableBody(true, true);
+    this.score += 10;
+    this.scoreText.setText(`Score: ${this.score}`);
+  }
+
+  private hitEnemy(player: Phaser.Physics.Arcade.Sprite, enemy: Phaser.Physics.Arcade.Sprite): void {
+    this.scene.restart();
+  }
+}
+=== END FILE ===

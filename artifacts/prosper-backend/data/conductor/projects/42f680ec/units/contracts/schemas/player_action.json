@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "player_action",
+  "title": "Player Action Schema",
+  "type": "object",
+  "required": ["type"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["shoot", "repair", "move", "buy"]
+    },
+    "targetId": {
+      "type": "string"
+    },
+    "targetPosition": {
+      "$ref": "position.json#"
+    },
+    "item": {
+      "type": "string",
+      "enum": ["arrows", "repairKits"]
+    }
+  },
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "type": {
+        "const": "shoot"
+      }
+    },
+    "required": ["targetId"]
+  },
+  "else": {
+    "if": {
+      "properties": {
+        "type": {
+          "const": "repair"
+        }
+      },
+      "required": ["targetId"]
+    },
+    "else": {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "move"
+          }
+        },
+        "required": ["targetPosition"]
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "type": {
+              "const": "buy"
+            }
+          },
+          "required": ["item"]
+        }
+      }
+    }
+  }
+}

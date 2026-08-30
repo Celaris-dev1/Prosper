@@ -1,0 +1,103 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Fruit Catch v2 Security Schema",
+  "description": "Defines JWT authentication model, rate limits, and RBAC roles.",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration",
+      "required": ["issuer", "audience", "expiresIn", "algorithm"],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "const": "fruit-catch-api"
+        },
+        "audience": {
+          "type": "string",
+          "const": "fruit-catch-client"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token lifetime",
+          "examples": ["15m", "1h", "7d"]
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"]
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits (requests per minute per IP/user)",
+      "properties": {
+        "auth": {
+          "type": "object",
+          "description": "Auth endpoints (register, login)",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "scores": {
+          "type": "object",
+          "description": "Score submission and retrieval",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "users": {
+          "type": "object",
+          "description": "User management endpoints",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["windowMs", "max"]
+        }
+      },
+      "required": ["auth", "scores", "users"]
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed actions",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_own_scores", "update_own_profile"]
+              }
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_own_scores", "update_own_profile", "view_all_scores", "update_any_user", "delete_user"]
+              }
+            }
+          },
+          "required": ["player", "admin"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  }
+}

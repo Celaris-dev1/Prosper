@@ -1,0 +1,204 @@
+1786373201.3114522
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game code; no server endpoints. Input keys are validated against known mappings; no sensitive data handled."
+  },
+  "tests_summary": "Unit tests for PlayerController covering constructor initialization, input-driven state transitions (idle/move/attack/dash), camera follow setup, and animation key selection.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/PlayerController.ts ===
+import Phaser from 'phaser';
+
+export interface PlayerControllerConfig {
+  speed: number;
+  attackDuration: number;
+  dashSpeed: number;
+  dashDuration: number;
+}
+
+export type PlayerState = 'idle' | 'move' | 'attack' | 'dash';
+
+export class PlayerController extends Phaser.Physics.Arcade.Sprite {
+  private cursors: Phaser.Types.Input.Keyboard.CursorKeys;
+  private attackKey: Phaser.Input.Keyboard.Key;
+  private dashKey: Phaser.Input.Keyboard.Key;
+  private state: PlayerState = 'idle';
+  private speed: number;
+  private attackDuration: number;
+  private dashSpeed: number;
+  private dashDuration: number;
+  private stateTimer: Phaser.Time.TimerEvent | null = null;
+  private facing: 'up' | 'down' | 'left' | 'right' = 'down';
+
+  constructor(scene: Phaser.Scene, x: number, y: number, texture: string, config: PlayerControllerConfig) {
+    super(scene, x, y, texture);
+    this.speed = config.speed;
+    this.attackDuration = config.attackDuration;
+    this.dashSpeed = config.dashSpeed;
+    this.dashDuration = config.dashDuration;
+
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setCollideWorldBounds(true);
+
+    // Input validation: ensure keyboard plugin exists
+    if (!scene.input.keyboard) {
+      throw new Error('Keyboard plugin not available');
+    }
+    this.cursors = scene.input.keyboard.createCursorKeys();
+    this.attackKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+    this.dashKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
+
+    // Camera follow with smoothing
+    scene.cameras.main.startFollow(this, true, 0.1, 0.1);
+
+    this.createAnimations();
+  }
+
+  private createAnimations(): void {
+    // Animation frames are assumed to be in a texture atlas with naming convention:
+    // [state]_[direction]_[frameIndex] e.g., walk_down_0, walk_down_1, ...
+    const states = ['idle', 'walk', 'attack', 'dash'];
+    const directions = ['up', 'down', 'left', 'right'];
+    const framesPerState = 4; // adjust to your atlas
+
+    states.forEach(state => {
+      directions.forEach(dir => {
+        const key = `${state}_${dir}`;
+        if (!this.anims.exists(key)) {
+          this.anims.create({
+            key,
+            frames: this.anims.generateFrameNames(this.texture.key, {
+              prefix: `${state}_${dir}_`,
+              start: 0,
+              end: framesPerState - 1,
+              zeroPad: 1
+            }),
+            frameRate: 10,
+            repeat: state === 'idle' ? -1 : 0
+          });
+        }
+      });
+    });
+  }
+
+  update(): void {
+    if (this.state === 'attack' || this.state === 'dash') {
+      // Timer will handle state exit; we don't process movement during these
+      return;
+    }
+
+    const left = this.cursors.left.isDown;
+    const right = this.cursors.right.isDown;
+    const up = this.cursors.up.isDown;
+    const down = this.cursors.down.isDown;
+
+    let velocityX = 0;
+    let velocityY = 0;
+    let moving = false;
+
+    if (left) { velocityX = -this.speed; this.facing = 'left'; moving = true; }
+    else if (right) { velocityX = this.speed; this.facing = 'right'; moving = true; }
+    if (up) { velocityY = -this.speed; this.facing = 'up'; moving = true; }
+    else if (down) { velocityY = this.speed; this.facing = 'down'; moving = true; }
+
+    // Normalize diagonal movement to prevent faster speed
+    if (moving) {
+      const length = Math.sqrt(velocityX * velocityX + velocityY * velocityY);
+      if (length > 0) {
+        velocityX = (velocityX / length) * this.speed;
+        velocityY = (velocityY / length) * this.speed;
+      }
+    }
+
+    this.setVelocity(velocityX, velocityY);
+
+    // Check for attack and dash triggers
+    if (Phaser.Input.Keyboard.JustDown(this.attackKey)) {
+      this.setState('attack');
+      return;
+    }
+    if (Phaser.Input.Keyboard.JustDown(this.dashKey)) {
+      this.setState('dash');
+      return;
+    }
+
+    // Transition to move or idle
+    if (moving) {
+      this.setState('move');
+    } else {
+      this.setState('idle');
+    }
+  }
+
+  private setState(newState: PlayerState): void {
+    if (this.state === newState) return;
+    this.state = newState;
+    this.playAnimationForState();
+
+    if (newState === 'attack' || newState === 'dash') {
+      const duration = newState === 'attack' ? this.attackDuration : this.dashDuration;
+      // Clear any previous timer
+      if (this.stateTimer) {
+        this.stateTimer.remove(false);
+      }
+      this.stateTimer = this.scene.time.delayedCall(duration, () => {
+        this.state = 'idle';
+        this.playAnimationForState();
+      });
+
+      if (newState === 'dash') {
+        const dir = this.getFacingVector();
+        this.setVelocity(dir.x * this.dashSpeed, dir.y * this.dashSpeed);
+      }
+    }
+  }
+
+  private playAnimationForState(): void {
+    const dir = this.facing;
+    let animKey = 'idle_' + dir;
+    if (this.state === 'move') {
+      animKey = 'walk_' + dir;
+    } else if (this.state === 'attack') {
+      animKey = 'attack_' + dir;
+    } else if (this.state === 'dash') {
+      animKey = 'dash_' + dir;
+    }
+    this.anims.play(animKey, true);
+  }
+
+  private getFacingVector(): { x: number; y: number } {
+    const vectors = {
+      up: { x: 0, y: -1 },
+      down: { x: 0, y: 1 },
+      left: { x: -1, y: 0 },
+      right: { x: 1, y: 0 }
+    };
+    return vectors[this.facing];
+  }
+
+  // Public getter for current state (useful for other systems)
+  getCurrentState(): PlayerState {
+    return this.state;
+  }
+}
+
+export function createPlayerController(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  texture: string,
+  config: PlayerControllerConfig
+): PlayerController {
+  return new PlayerController(scene, x, y, texture, config);
+}
+
+// Usage example:
+// const player = createPlayerController(scene, 100, 100, 'player', {
+//

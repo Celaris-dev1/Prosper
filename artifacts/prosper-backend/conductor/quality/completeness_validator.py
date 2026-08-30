@@ -65,12 +65,18 @@ PLACEHOLDER_PATTERNS = {
 
 # Platform-specific entry points
 # v1.txt §1.2 follow-up: a modern Phaser 3 + TypeScript project runs from
-# `index.html` with an import map + a `src/main.ts` module. The old list
+# `index.html` which references `src/main.ts` as a module. The old list
 # (`main.js`, `game.js`, `index.js`) was written for plain-JS Phaser 2 projects
 # and rejects the TS pattern that the conductor actually emits. The check is
 # recursive via rglob so any of these under the project dir satisfy it.
+# v1.txt second follow-up: even after adding .ts variants, the list still
+# demanded `game.js` / `game.ts` / `index.js` (plain JS) which modern Phaser
+# 3 projects do not produce — the actual runnable entry is `index.html` and
+# the rest are implementation-detail. Collapse the Phaser list to a single
+# `index.html` requirement (or, for plain-JS legacy projects, any of the
+# old names is fine — handled via the optional-list below).
 ENTRY_POINTS = {
-    "phaser": ["index.html", "main.ts", "main.js", "game.js", "game.ts", "index.js", "index.ts"],
+    "phaser": ["index.html"],
     "godot": ["main.gd", "project.godot", "Main.tscn"],
     "roblox": ["init.lua", "main.lua"],
     "pygame": ["main.py", "game.py"],

@@ -1,0 +1,55 @@
+1786532268.0265048
+[
+  {
+    "id": "core_config",
+    "name": "Core Configuration",
+    "description": "Centralized constants and configuration for the entire game: canvas dimensions, basket speed, fruit types with scores, bomb properties, spawn intervals, difficulty scaling parameters, lives, and game duration. Validates all config values to ensure positive numbers and allowed types, throwing descriptive errors on invalid input. Handles missing or malformed config gracefully by falling back to safe defaults. No user input is processed, so security concerns are limited to preventing prototype pollution via deep merging. All other systems import from this module.",
+    "depends_on": [],
+    "output_files": [
+      "systems/core_config/index.js",
+      "systems/core_config/constants.js",
+      "systems/core_config/config.js",
+      "systems/core_config/validation.js",
+      "tests/core_config.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "input_system",
+    "name": "Input System",
+    "description": "Handles keyboard input for left and right arrow keys. Listens to keydown and keyup events, maintains a key state object, and debounces rapid key presses to prevent jittery movement. Resets key state on window blur to avoid stuck keys. Validates that only arrow keys are processed and ignores all other inputs. Edge cases include multiple simultaneous key presses and browser auto-repeat. No external data enters the system, so security is limited to safe event listener cleanup.",
+    "depends_on": ["core_config"],
+    "output_files": [
+      "systems/input_system/index.js",
+      "systems/input_system/keyboard.js",
+      "systems/input_system/state.js",
+      "systems/input_system/events.js",
+      "tests/input_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Controls the basket's position based on input state. Moves the basket horizontally with a configurable speed, clamped to canvas boundaries. Uses delta time for frame-rate independence. Handles edge cases like rapid direction changes, boundary collisions (basket stops at edges), and window resizing. Validates that movement speed is positive and basket dimensions are within canvas. No external data is used, so security is not a concern beyond safe property access.",
+    "depends_on": ["input_system", "core_config"],
+    "output_files": [
+      "systems/player_controller/index.js",
+      "systems/player_controller/movement.js",
+      "systems/player_controller/bounds.js",
+      "systems/player_controller/state.js",
+      "tests/player_controller.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "spawn_system",
+    "name": "Spawn System",
+    "description": "Generates falling objects (fruit and bombs) at random x positions with random types and falling speeds. Schedules spawns using a timer that decreases interval as difficulty increases. Handles edge cases: spawning at exact edges, overlapping objects (ensures minimum separation), and difficulty scaling (spawn rate and speed increase over time). Validates that object types are from a predefined set and positions are within canvas bounds. No external input, so security is limited to avoiding prototype pollution in object creation.",
+    "depends_on": ["core_config"],
+    "output_files": [
+      "systems/spawn_system/index.js",
+      "systems/sp

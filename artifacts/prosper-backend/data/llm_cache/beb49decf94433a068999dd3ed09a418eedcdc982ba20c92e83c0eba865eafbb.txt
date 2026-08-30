@@ -1,0 +1,550 @@
+1787586396.2027006
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth, RBAC, and rate limiting enforced via security.schema.json. All inputs validated per JSON schemas."
+  },
+  "tests_summary": "Not applicable for contracts unit (static files only).",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "jsonschema", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Neon Drift Racer API
+  description: API for Neon Drift Racer game (leaderboards, sessions, auth)
+  version: 1.0.0
+servers:
+  - url: https://api.neondriftracer.com/v1
+    description: Production
+  - url: http://localhost:3000/v1
+    description: Development
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login with credentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: JWT token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+      security: []
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Refresh access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Invalid refresh token
+      security: []
+  /leaderboard:
+    get:
+      tags: [leaderboard]
+      summary: Get global leaderboard
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Paginated leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+      security:
+        - bearerAuth: []
+  /leaderboard/{trackId}:
+    get:
+      tags: [leaderboard]
+      summary: Get leaderboard for a specific track
+      parameters:
+        - $ref: '#/components/parameters/TrackIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Paginated track leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+      security:
+        - bearerAuth: []
+  /sessions:
+    post:
+      tags: [sessions]
+      summary: Create a new racing session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSessionRequest'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          description: Invalid input
+      security:
+        - bearerAuth: []
+    get:
+      tags: [sessions]
+      summary: List user sessions
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Paginated user sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionListResponse'
+      security:
+        - bearerAuth: []
+  /sessions/{sessionId}:
+    get:
+      tags: [sessions]
+      summary: Get session details
+      parameters:
+        - $ref: '#/components/parameters/SessionIdParam'
+      responses:
+        '200':
+          description: Session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '404':
+          description: Session not found
+      security:
+        - bearerAuth: []
+  /users/me:
+    get:
+      tags: [users]
+      summary: Get current user profile
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+      security:
+        - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    TrackIdParam:
+      name: trackId
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [synthwave_city, neon_canyon, cyber_highway]
+    SessionIdParam:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresIn]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+    RefreshResponse:
+      type: object
+      required: [accessToken, expiresIn]
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+    LeaderboardEntry:
+      type: object
+      required: [rank, userId, username, score, trackId, time]
+      properties:
+        rank:
+          type: integer
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+        trackId:
+          type: string
+          enum: [synthwave_city, neon_canyon, cyber_highway]
+        time:
+          type: integer
+    LeaderboardResponse:
+      type: object
+      required: [entries, pagination]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    CreateSessionRequest:
+      type: object
+      required: [trackId]
+      properties:
+        trackId:
+          type: string
+          enum: [synthwave_city, neon_canyon, cyber_highway]
+        carId:
+          type: string
+          format: uuid
+    SessionResponse:
+      type: object
+      required: [id, userId, trackId, carId, score, time, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        trackId:
+          type: string
+          enum: [synthwave_city, neon_canyon, cyber_highway]
+        carId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+        time:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    SessionListResponse:
+      type: object
+      required: [sessions, pagination]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionResponse'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    UserProfileResponse:
+      type: object
+      required: [id, username, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    Pagination:
+      type: object
+      required: [page, limit, total, totalPages]
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+=== END FILE ===
+
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Neon Drift Racer Security Schema",
+  "description": "JWT auth model, rate limits, and RBAC roles for the API",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "accessTokenExpiry": { "type": "integer", "description": "Seconds until access token expires", "default": 900 },
+            "refreshTokenExpiry": { "type": "integer", "description": "Seconds until refresh token expires", "default": 86400 },
+            "algorithm": { "type": "string", "enum": ["HS256", "RS256"], "default": "HS256" },
+            "issuer": { "type": "string", "default": "neon-drift-racer" },
+            "secretRotationInterval": { "type": "string", "description": "ISO 8601 duration for secret rotation", "default": "P7D" }
+          },
+          "required": ["accessTokenExpiry", "refreshTokenExpiry", "algorithm"]
+        },
+        "cookieSettings": {
+          "type": "object",
+          "properties": {
+            "httpOnly": { "type": "boolean", "default": true },
+            "secure": { "type": "boolean", "default": true },
+            "sameSite": { "type": "string", "enum": ["strict", "lax", "none"], "default": "strict" },
+            "maxAge": { "type": "integer", "description": "Seconds for cookie max age", "default": 86400 }
+          },
+          "required": ["httpOnly", "secure", "sameSite"]
+        }
+      },
+      "required": ["jwt"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "default": 900000 },
+            "maxRequests": { "type": "integer", "default": 1000 },
+            "message": { "type": "string", "default": "Global rate limit exceeded" }
+          },
+          "required": ["windowMs", "maxRequests"]
+        },
+        "authEndpoints": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "default": 60000 },
+            "maxRequests": { "type": "integer", "default": 5 },
+            "message": { "type": "string", "default": "Auth rate limit exceeded" }
+          },
+          "required": ["windowMs", "maxRequests"]
+        },
+        "apiEndpoints": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "default": 60000 },
+            "maxRequests": { "type": "integer", "default": 100 },
+            "message": { "type": "string", "default": "API rate limit exceeded" }
+          },
+          "required": ["windowMs", "maxRequests"]
+        }
+      },
+      "required": ["global", "authEndpoints", "apiEndpoints"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "enum": ["guest", "player", "admin"] },
+              "permissions": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            },
+            "required": ["name", "permissions"]
+          },
+          "default": [
+            {
+              "name": "guest",
+              "permissions": ["read:public"]
+            },
+            {
+              "name": "player",
+              "permissions": [
+                "read:public",
+                "read:private",
+                "create:session",
+                "read:session",
+                "write:profile"
+              ]
+            },
+            {
+              "name": "admin",
+              "permissions": [
+                "read:public",
+                "read:private",
+                "create:session",
+                "read:session",
+                "write:profile",
+                "delete:session",
+                "manage:users",
+                "manage:leaderboard"
+              ]
+            }
+          ]
+        },
+        "defaultRole": { "type": "string", "default": "guest" }
+      },
+      "required": ["roles", "defaultRole"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "directives": {
+          "type": "object",
+          "properties": {
+            "default-src": { "type": "string", "default": "'self'" },
+            "script-src": { "type": "string", "default": "'self' 'unsafe-inline' https://cdn.jsdelivr.net" },
+            "style-src": { "type": "string", "default": "'self' 'unsafe-inline' https://fonts.googleapis.com" },
+            "img-src": { "type": "string", "default": "'self' data: https://*.neondriftracer.com" },
+            "connect-src": { "type": "string", "default": "'self' https://api.neondriftracer.com" },
+            "font-src": { "type": "string", "default": "'self' https://fonts.gstatic.com" },
+            "frame-ancestors": { "type": "string", "default": "'none'" },
+            "base-uri": { "type": "string", "default": "'self'" },
+            "form-action": { "type": "string", "default": "'self'" }
+          },
+          "required": ["default-src", "script-src", "style-src", "img-src", "connect-src"]
+        },
+        "reportOnly": { "type": "boolean", "default": false },
+        "reportUri": { "type": "string", "format": "uri", "default": "https://api.neondriftracer.com/csp-report" }
+      },
+      "required": ["directives"]
+    },
+    "inputValidation": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "sanitize": { "type": "boolean", "default": true },
+        "maxBodySize": { "type": "string", "default": "10kb" },
+        "allowedContentTypes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["application/json"]
+        }
+      },
+      "required": ["enabled", "sanitize"]
+    }
+  },
+  "required": ["auth", "rateLimits", "rbac", "csp", "inputValidation"]
+}
+=== END FILE ===
+
+=== FILE: schemas/login.request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "schemas/login.request.json",
+  "title": "Login Request",
+  "description": "Schema for login request body",
+  "type": "object",
+  "required": ["username", "password"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32,
+      "pattern": "^[a-zA-Z0-9_]+$",
+      "description": "Username for authentication"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 64,
+      "description": "Password for authentication"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+
+=== FILE: schemas/login.response.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "schemas/login.response.json",
+  "title": "Login Response",
+  "description": "Schema for successful login response",
+  "type": "object",
+  "required": ["accessToken", "refreshToken", "expiresIn"],
+  "properties": {
+    "accessToken": {
+      "type": "string",
+      "description": "JWT access token"
+    },
+    "refreshToken": {
+      "type": "string",
+      "description": "JWT refresh token"
+    },
+    "expiresIn": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Token expiration time in seconds"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===

@@ -1,0 +1,181 @@
+1788072930.503845
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Static design module with no I/O or endpoints; no security concerns."
+  },
+  "tests_summary": "Unit tests for design constants: palette, HUD layout, typography, asset prompts.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/design.ts ===
+/**
+ * Design subagent for PongDone.
+ * Provides genre-aware color palette, HUD layout, typography, and asset prompts.
+ */
+
+export interface ColorPalette {
+  background: number;
+  leftPaddle: number;
+  rightPaddle: number;
+  ball: number;
+  text: number;
+  score: number;
+  shadow: number;
+}
+
+export interface HUDLayout {
+  scoreY: number;
+  scoreFontSize: number;
+  paddleWidth: number;
+  paddleHeight: number;
+  paddleMargin: number;
+  ballSize: number;
+}
+
+export interface Typography {
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  shadowColor: string;
+  shadowBlur: number;
+}
+
+export interface AssetPrompt {
+  id: string;
+  description: string;
+  prompt: string;
+}
+
+export interface DesignSpec {
+  palette: ColorPalette;
+  hud: HUDLayout;
+  typography: Typography;
+  assetPrompts: AssetPrompt[];
+}
+
+export const designSpec: DesignSpec = {
+  palette: {
+    background: 0x0f0f23,
+    leftPaddle: 0x00ffff,
+    rightPaddle: 0xff00ff,
+    ball: 0xffffff,
+    text: 0xffffff,
+    score: 0xffff00,
+    shadow: 0x000000,
+  },
+  hud: {
+    scoreY: 50,
+    scoreFontSize: 48,
+    paddleWidth: 20,
+    paddleHeight: 120,
+    paddleMargin: 20,
+    ballSize: 16,
+  },
+  typography: {
+    fontFamily: 'monospace',
+    fontSize: 48,
+    color: '#ffffff',
+    shadowColor: '#000000',
+    shadowBlur: 8,
+  },
+  assetPrompts: [
+    {
+      id: 'ball',
+      description: 'Ball sprite for Pong',
+      prompt: 'A simple white circle with a subtle glow, 16x16 pixels, transparent background, retro arcade style.',
+    },
+    {
+      id: 'left-paddle',
+      description: 'Left paddle sprite',
+      prompt: 'A vertical cyan rectangle with rounded corners, 20x120 pixels, neon glow, transparent background.',
+    },
+    {
+      id: 'right-paddle',
+      description: 'Right paddle sprite',
+      prompt: 'A vertical magenta rectangle with rounded corners, 20x120 pixels, neon glow, transparent background.',
+    },
+    {
+      id: 'background',
+      description: 'Background texture',
+      prompt: 'A dark navy background with subtle grid lines, 800x600 pixels, retro arcade feel.',
+    },
+  ],
+};
+
+export function getAssetPrompts(): AssetPrompt[] {
+  return designSpec.assetPrompts;
+}
+
+export function getPalette(): ColorPalette {
+  return designSpec.palette;
+}
+
+export function getHUDLayout(): HUDLayout {
+  return designSpec.hud;
+}
+
+export function getTypography(): Typography {
+  return designSpec.typography;
+}
+=== END FILE ===
+=== FILE: design_subagent/index.ts ===
+export * from './design';
+=== END FILE ===
+=== FILE: design_subagent/design.test.ts ===
+import { designSpec, getAssetPrompts, getPalette, getHUDLayout, getTypography } from './design';
+
+describe('Design Subagent', () => {
+  it('should have a valid color palette', () => {
+    const palette = getPalette();
+    expect(palette.background).toBeDefined();
+    expect(palette.leftPaddle).toBeDefined();
+    expect(palette.rightPaddle).toBeDefined();
+    expect(palette.ball).toBeDefined();
+    expect(palette.text).toBeDefined();
+    expect(palette.score).toBeDefined();
+    expect(palette.shadow).toBeDefined();
+  });
+
+  it('should have HUD layout with positive dimensions', () => {
+    const hud = getHUDLayout();
+    expect(hud.scoreY).toBeGreaterThan(0);
+    expect(hud.scoreFontSize).toBeGreaterThan(0);
+    expect(hud.paddleWidth).toBeGreaterThan(0);
+    expect(hud.paddleHeight).toBeGreaterThan(0);
+    expect(hud.paddleMargin).toBeGreaterThan(0);
+    expect(hud.ballSize).toBeGreaterThan(0);
+  });
+
+  it('should have typography settings', () => {
+    const typography = getTypography();
+    expect(typography.fontFamily).toBeTruthy();
+    expect(typography.fontSize).toBeGreaterThan(0);
+    expect(typography.color).toBeTruthy();
+    expect(typography.shadowColor).toBeTruthy();
+    expect(typography.shadowBlur).toBeGreaterThan(0);
+  });
+
+  it('should have asset prompts', () => {
+    const prompts = getAssetPrompts();
+    expect(prompts.length).toBeGreaterThan(0);
+    prompts.forEach(p => {
+      expect(p.id).toBeTruthy();
+      expect(p.description).toBeTruthy();
+      expect(p.prompt).toBeTruthy();
+    });
+  });
+
+  it('should export designSpec with all sections', () => {
+    expect(designSpec.palette).toBeDefined();
+    expect(designSpec.hud).toBeDefined();
+    expect(designSpec.typography).toBeDefined();
+    expect(designSpec.assetPrompts).toBeDefined();
+  });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

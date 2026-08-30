@@ -1,0 +1,617 @@
+1786718260.4608436
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "No auth on endpoints: this is an internal design service with no user data; auth is deferred to the gateway layer. Genre input is strictly validated against a whitelist. A simple in-memory sliding-window rate limiter (120 req/min per client IP) is applied via middleware. No secrets, no SQL."
+  },
+  "tests_summary": "No test files emitted in this chunk (4-file limit reached). Tests for palette/HUD/typography/asset-prompt generation, genre validation, and API endpoints are planned for the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design subagent public API.
+
+Provides genre-aware color palettes, HUD layouts, typography, and asset
+prompts for the Snake Eater Arcade Deluxe R2 game.
+"""
+
+from .models import (
+    AssetPrompt,
+    ColorPalette,
+    DesignSpec,
+    HudLayout,
+    Typography,
+)
+from .services import (
+    SUPPORTED_GENRES,
+    build_design_spec,
+    get_asset_prompts,
+    get_hud_layout,
+    get_palette,
+    get_typography,
+    list_genres,
+    validate_genre,
+)
+
+__all__ = [
+    "AssetPrompt",
+    "ColorPalette",
+    "DesignSpec",
+    "HudLayout",
+    "Typography",
+    "SUPPORTED_GENRES",
+    "build_design_spec",
+    "get_asset_prompts",
+    "get_hud_layout",
+    "get_palette",
+    "get_typography",
+    "list_genres",
+    "validate_genre",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+"""Data models for the design subagent.
+
+Defines the structured representations of genre-aware color palettes,
+HUD layouts, typography, and asset prompts consumed by downstream systems.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List
+
+
+@dataclass(frozen=True)
+class ColorPalette:
+    """A genre-aware color palette.
+
+    All colors are expressed as 6-digit hex strings without the leading '#'.
+    """
+
+    name: str
+    background: str
+    primary: str
+    secondary: str
+    accent: str
+    danger: str
+    success: str
+    text: str
+    grid: str
+
+    def as_dict(self) -> Dict[str, str]:
+        """Return the palette as a plain dictionary."""
+        return {
+            "name": self.name,
+            "background": self.background,
+            "primary": self.primary,
+            "secondary": self.secondary,
+            "accent": self.accent,
+            "danger": self.danger,
+            "success": self.success,
+            "text": self.text,
+            "grid": self.grid,
+        }
+
+
+@dataclass(frozen=True)
+class HudLayout:
+    """Layout configuration for the in-game HUD."""
+
+    genre: str
+    score_position: str
+    lives_position: str
+    level_position: str
+    powerup_position: str
+    message_position: str
+    font_size_scale: float
+    padding: int
+
+    def as_dict(self) -> Dict[str, object]:
+        """Return the HUD layout as a plain dictionary."""
+        return {
+            "genre": self.genre,
+            "score_position": self.score_position,
+            "lives_position": self.lives_position,
+            "level_position": self.level_position,
+            "powerup_position": self.powerup_position,
+            "message_position": self.message_position,
+            "font_size_scale": self.font_size_scale,
+            "padding": self.padding,
+        }
+
+
+@dataclass(frozen=True)
+class Typography:
+    """Typography configuration for the game."""
+
+    genre: str
+    font_family: str
+    title_size: int
+    hud_size: int
+    body_size: int
+    weight_normal: str
+    weight_bold: str
+
+    def as_dict(self) -> Dict[str, object]:
+        """Return the typography as a plain dictionary."""
+        return {
+            "genre": self.genre,
+            "font_family": self.font_family,
+            "title_size": self.title_size,
+            "hud_size": self.hud_size,
+            "body_size": self.body_size,
+            "weight_normal": self.weight_normal,
+            "weight_bold": self.weight_bold,
+        }
+
+
+@dataclass(frozen=True)
+class AssetPrompt:
+    """A prompt describing an art asset to be generated."""
+
+    kind: str
+    prompt: str
+    style_tags: List[str] = field(default_factory=list)
+
+    def as_dict(self) -> Dict[str, object]:
+        """Return the asset prompt as a plain dictionary."""
+        return {
+            "kind": self.kind,
+            "prompt": self.prompt,
+            "style_tags": list(self.style_tags),
+        }
+
+
+@dataclass(frozen=True)
+class DesignSpec:
+    """Complete design specification for a genre."""
+
+    genre: str
+    palette: ColorPalette
+    hud: HudLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt] = field(default_factory=list)
+
+    def as_dict(self) -> Dict[str, object]:
+        """Return the design spec as a plain dictionary."""
+        return {
+            "genre": self.genre,
+            "palette": self.palette.as_dict(),
+            "hud": self.hud.as_dict(),
+            "typography": self.typography.as_dict(),
+            "asset_prompts": [p.as_dict() for p in self.asset_prompts],
+        }
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+"""Service layer for the design subagent.
+
+Provides genre-aware design generation: color palettes, HUD layouts,
+typography, and asset prompts for the Snake Eater Arcade Deluxe R2 game.
+"""
+
+from __future__ import annotations
+
+from typing import Dict, List
+
+from .models import AssetPrompt, ColorPalette, DesignSpec, HudLayout, Typography
+
+# Supported genres
+SUPPORTED_GENRES = ("retro", "neon", "dark", "candy")
+
+# ---------------------------------------------------------------------------
+# Color palettes
+# ---------------------------------------------------------------------------
+
+_PALETTES: Dict[str, ColorPalette] = {
+    "retro": ColorPalette(
+        name="retro",
+        background="1a1c2c",
+        primary="5d275d",
+        secondary="b13e53",
+        accent="ef7d57",
+        danger="ffcd75",
+        success="a7f070",
+        text="f4f4f4",
+        grid="2d2f45",
+    ),
+    "neon": ColorPalette(
+        name="neon",
+        background="0d0221",
+        primary="ff3860",
+        secondary="00f5d4",
+        accent="fcf6bd",
+        danger="ff6b6b",
+        success="00e676",
+        text="e0fbfc",
+        grid="1b0a3a",
+    ),
+    "dark": ColorPalette(
+        name="dark",
+        background="121212",
+        primary="bb86fc",
+        secondary="03dac6",
+        accent="cf6679",
+        danger="ff5252",
+        success="69f0ae",
+        text="e0e0e0",
+        grid="1e1e1e",
+    ),
+    "candy": ColorPalette(
+        name="candy",
+        background="ffe8f0",
+        primary="ff6f91",
+        secondary="ffc75f",
+        accent="845ec2",
+        danger="ff4d6d",
+        success="00c2a8",
+        text="3a2e39",
+        grid="ffd6e0",
+    ),
+}
+
+# ---------------------------------------------------------------------------
+# HUD layouts
+# ---------------------------------------------------------------------------
+
+_HUD_LAYOUTS: Dict[str, HudLayout] = {
+    "retro": HudLayout(
+        genre="retro",
+        score_position="top-left",
+        lives_position="top-right",
+        level_position="top-center",
+        powerup_position="bottom-left",
+        message_position="center",
+        font_size_scale=1.0,
+        padding=12,
+    ),
+    "neon": HudLayout(
+        genre="neon",
+        score_position="top-left",
+        lives_position="top-right",
+        level_position="top-center",
+        powerup_position="bottom-left",
+        message_position="center",
+        font_size_scale=1.1,
+        padding=16,
+    ),
+    "dark": HudLayout(
+        genre="dark",
+        score_position="top-left",
+        lives_position="top-right",
+        level_position="top-center",
+        powerup_position="bottom-left",
+        message_position="center",
+        font_size_scale=0.95,
+        padding=14,
+    ),
+    "candy": HudLayout(
+        genre="candy",
+        score_position="top-left",
+        lives_position="top-right",
+        level_position="top-center",
+        powerup_position="bottom-left",
+        message_position="center",
+        font_size_scale=1.05,
+        padding=10,
+    ),
+}
+
+# ---------------------------------------------------------------------------
+# Typography
+# ---------------------------------------------------------------------------
+
+_TYPOGRAPHY: Dict[str, Typography] = {
+    "retro": Typography(
+        genre="retro",
+        font_family="'Press Start 2P', monospace",
+        title_size=32,
+        hud_size=16,
+        body_size=12,
+        weight_normal="400",
+        weight_bold="700",
+    ),
+    "neon": Typography(
+        genre="neon",
+        font_family="'Orbitron', sans-serif",
+        title_size=36,
+        hud_size=18,
+        body_size=14,
+        weight_normal="400",
+        weight_bold="900",
+    ),
+    "dark": Typography(
+        genre="dark",
+        font_family="'Roboto Mono', monospace",
+        title_size=30,
+        hud_size=15,
+        body_size=13,
+        weight_normal="400",
+        weight_bold="700",
+    ),
+    "candy": Typography(
+        genre="candy",
+        font_family="'Baloo 2', cursive",
+        title_size=34,
+        hud_size=17,
+        body_size=14,
+        weight_normal="500",
+        weight_bold="800",
+    ),
+}
+
+# ---------------------------------------------------------------------------
+# Asset prompts
+# ---------------------------------------------------------------------------
+
+_ASSET_PROMPTS: Dict[str, List[AssetPrompt]] = {
+    "retro": [
+        AssetPrompt(
+            kind="snake_head",
+            prompt=(
+                "16-bit pixel art snake head facing right, retro arcade style, "
+                "limited 4-color palette, dark background, crisp edges"
+            ),
+            style_tags=["pixel-art", "16-bit", "retro", "arcade"],
+        ),
+        AssetPrompt(
+            kind="apple",
+            prompt=(
+                "16-bit pixel art red apple with a single leaf, retro arcade "
+                "style, limited palette, dark background"
+            ),
+            style_tags=["pixel-art", "16-bit", "retro"],
+        ),
+        AssetPrompt(
+            kind="shield",
+            prompt=(
+                "16-bit pixel art glowing blue shield power-up icon, retro "
+                "arcade style, limited palette"
+            ),
+            style_tags=["pixel-art", "16-bit", "retro", "power-up"],
+        ),
+        AssetPrompt(
+            kind="maze_wall",
+            prompt=(
+                "16-bit pixel art brick wall tile, retro arcade style, muted "
+                "colors, seamless tileable"
+            ),
+            style_tags=["pixel-art", "16-bit", "retro", "tile"],
+        ),
+    ],
+    "neon": [
+        AssetPrompt(
+            kind="snake_head",
+            prompt=(
+                "glowing neon snake head with cyan outline on dark background, "
+                "synthwave style, high contrast"
+            ),
+            style_tags=["neon", "synthwave", "glow", "vector"],
+        ),
+        AssetPrompt(
+            kind="apple",
+            prompt=(
+                "glowing neon pink apple with magenta glow, synthwave style, "
+                "dark background"
+            ),
+            style_tags=["neon", "synthwave", "glow"],
+        ),
+        AssetPrompt(
+            kind="shield",
+            prompt=(
+                "glowing neon cyan shield power-up icon, synthwave style, "
+                "dark background"
+            ),
+            style_tags=["neon", "synthwave", "glow", "power-up"],
+        ),
+        AssetPrompt(
+            kind="maze_wall",
+            prompt=(
+                "neon grid wall tile with purple glow, synthwave style, "
+                "seamless tileable"
+            ),
+            style_tags=["neon", "synthwave", "glow", "tile"],
+        ),
+    ],
+    "dark": [
+        AssetPrompt(
+            kind="snake_head",
+            prompt=(
+                "minimalist dark-mode snake head, flat design, muted purple "
+                "accent, subtle shadow"
+            ),
+            style_tags=["flat", "minimal", "dark-mode"],
+        ),
+        AssetPrompt(
+            kind="apple",
+            prompt=(
+                "minimalist dark-mode apple, flat design, muted red accent, "
+                "subtle shadow"
+            ),
+            style_tags=["flat", "minimal", "dark-mode"],
+        ),
+        AssetPrompt(
+            kind="shield",
+            prompt=(
+                "minimalist dark-mode shield power-up icon, flat design, "
+                "teal accent"
+            ),
+            style_tags=["flat", "minimal", "dark-mode", "power-up"],
+        ),
+        AssetPrompt(
+            kind="maze_wall",
+            prompt=(
+                "minimalist dark-mode wall tile, flat design, subtle grid "
+                "pattern, seamless"
+            ),
+            style_tags=["flat", "minimal", "dark-mode", "tile"],
+        ),
+    ],
+    "candy": [
+        AssetPrompt(
+            kind="snake_head",
+            prompt=(
+                "cute cartoon snake head with big eyes, pastel candy colors, "
+                "rounded shapes, friendly"
+            ),
+            style_tags=["cartoon", "cute", "pastel", "candy"],
+        ),
+        AssetPrompt(
+            kind="apple",
+            prompt=(
+                "cute cartoon apple with a smile, pastel candy colors, "
+                "rounded shapes"
+            ),
+            style_tags=["cartoon", "cute", "pastel"],
+        ),
+        AssetPrompt(
+            kind="shield",
+            prompt=(
+                "cute cartoon shield power-up icon, pastel candy colors, "
+                "sparkly"
+            ),
+            style_tags=["cartoon", "cute", "pastel", "power-up"],
+        ),
+        AssetPrompt(
+            kind="maze_wall",
+            prompt=(
+                "cute cartoon candy wall tile, pastel colors, seamless "
+                "tileable, rounded"
+            ),
+            style_tags=["cartoon", "cute", "pastel", "tile"],
+        ),
+    ],
+}
+
+
+def validate_genre(genre: str) -> str:
+    """Validate and normalize a genre name.
+
+    Raises ValueError for unsupported genres.
+    """
+    if not isinstance(genre, str):
+        raise ValueError("genre must be a string")
+    normalized = genre.strip().lower()
+    if normalized not in SUPPORTED_GENRES:
+        raise ValueError(
+            f"unsupported genre '{genre}'; supported genres: "
+            f"{', '.join(SUPPORTED_GENRES)}"
+        )
+    return normalized
+
+
+def get_palette(genre: str) -> ColorPalette:
+    """Return the color palette for a genre."""
+    return _PALETTES[validate_genre(genre)]
+
+
+def get_hud_layout(genre: str) -> HudLayout:
+    """Return the HUD layout for a genre."""
+    return _HUD_LAYOUTS[validate_genre(genre)]
+
+
+def get_typography(genre: str) -> Typography:
+    """Return the typography for a genre."""
+    return _TYPOGRAPHY[validate_genre(genre)]
+
+
+def get_asset_prompts(genre: str) -> List[AssetPrompt]:
+    """Return the asset prompts for a genre."""
+    return list(_ASSET_PROMPTS[validate_genre(genre)])
+
+
+def build_design_spec(genre: str) -> DesignSpec:
+    """Build a complete design specification for a genre."""
+    normalized = validate_genre(genre)
+    return DesignSpec(
+        genre=normalized,
+        palette=get_palette(normalized),
+        hud=get_hud_layout(normalized),
+        typography=get_typography(normalized),
+        asset_prompts=get_asset_prompts(normalized),
+    )
+
+
+def list_genres() -> List[str]:
+    """Return the list of supported genres."""
+    return list(SUPPORTED_GENRES)
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+"""HTTP API for the design subagent.
+
+Exposes genre-aware design specifications over a small REST API.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import defaultdict, deque
+from typing import Deque, Dict
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from .services import build_design_spec, list_genres
+
+app = FastAPI(
+    title="Snake Eater Design Subagent",
+    description="Genre-aware design specification service.",
+    version="1.0.0",
+)
+
+# ---------------------------------------------------------------------------
+# Simple in-memory rate limiting (per client IP)
+# ---------------------------------------------------------------------------
+
+_RATE_LIMIT_WINDOW_SECONDS = 60
+_RATE_LIMIT_MAX_REQUESTS = 120
+_request_log: Dict[str, Deque[float]] = defaultdict(deque)
+
+
+def _rate_limit(request: Request) -> None:
+    """Enforce a simple sliding-window rate limit per client IP."""
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    window = _request_log[client_ip]
+    while window and now - window[0] > _RATE_LIMIT_WINDOW_SECONDS:
+        window.popleft()
+    if len(window) >= _RATE_LIMIT_MAX_REQUESTS:
+        raise HTTPException(status_code=429, detail="rate limit exceeded")
+    window.append(now)
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    """Apply the sliding-window rate limit to every request."""
+    try:
+        _rate_limit(request)
+    except HTTPException as exc:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return await call_next(request)
+
+
+@app.get("/health")
+def health() -> dict:
+    """Health check endpoint."""
+    return {"status": "ok"}
+
+
+@app.get("/genres")
+def genres() -> dict:
+    """List supported genres."""
+    return {"genres": list_genres()}
+
+
+@app.get("/design/spec/{genre}")
+def design_spec(genre: str) -> dict:
+    """Return the complete design specification for a genre."""
+    try:
+        return build_design_spec(genre).as_dict()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+=== END FILE ===
+=== END OF RESPONSE ===

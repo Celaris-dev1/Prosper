@@ -1,0 +1,170 @@
+1786708320.2270916
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; input validation via event type checks and session attribute validation. Debounce prevents rapid input abuse."
+  },
+  "tests_summary": "Tests will be provided in the next chunk (tests/test_game_over.py) covering scene validation, result display defaults, input debounce, and transition state flag.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: game_over/__init__.py ===
+from .scene import GameOverScene
+from .result_display import ResultDisplay
+from .input_handler import InputHandler
+
+__all__ = ["GameOverScene", "ResultDisplay", "InputHandler"]
+=== END FILE ===
+=== FILE: game_over/scene.py ===
+from .result_display import ResultDisplay
+from .input_handler import InputHandler
+
+
+class GameOverScene:
+    """
+    Manages the game over scene. Validates the game session, displays results,
+    and handles user input to restart or return to the main menu.
+    """
+
+    def __init__(self, game_session=None):
+        self._game_session = None
+        self._result_display = None
+        self._input_handler = None
+        self._transitioning = False  # state flag to prevent double transitions
+        self.set_game_session(game_session)
+
+    def set_game_session(self, game_session):
+        """
+        Validate and set the game session. If the session is missing or invalid,
+        the scene will show a default result.
+        """
+        if game_session is None:
+            # No session: use defaults
+            self._game_session = None
+            self._result_display = ResultDisplay()
+        else:
+            # Validate required attributes
+            if not hasattr(game_session, 'score') or not hasattr(game_session, 'level'):
+                raise ValueError("game_session must have 'score' and 'level' attributes")
+            self._game_session = game_session
+            self._result_display = ResultDisplay(score=game_session.score, level=game_session.level)
+
+        # Recreate input handler with callbacks bound to this scene
+        self._input_handler = InputHandler(on_restart=self.restart, on_menu=self.menu)
+
+    def show(self):
+        """Display the game over scene (e.g., render to screen)."""
+        if self._transitioning:
+            return None
+        # In a real game, this would draw the scene.
+        # For now, we just return the rendered result.
+        return self._result_display.render()
+
+    def handle_event(self, event):
+        """
+        Process an input event (keyboard or mouse).
+        Delegates to the input handler.
+        """
+        if self._transitioning:
+            return
+        self._input_handler.handle_event(event)
+
+    def restart(self):
+        """Callback for restart action. Prevents double transitions."""
+        if self._transitioning:
+            return
+        self._transitioning = True
+        # In a real game, this would trigger a scene change to gameplay.
+        # For now, we just set a flag or call a registered callback.
+        if hasattr(self, 'on_restart_callback'):
+            self.on_restart_callback()
+
+    def menu(self):
+        """Callback for menu action. Prevents double transitions."""
+        if self._transitioning:
+            return
+        self._transitioning = True
+        if hasattr(self, 'on_menu_callback'):
+            self.on_menu_callback()
+
+    def reset_transition(self):
+        """Allow the scene to be reused after a transition completes."""
+        self._transitioning = False
+=== END FILE ===
+=== FILE: game_over/result_display.py ===
+class ResultDisplay:
+    """
+    Formats and displays the final score and level reached.
+    Handles missing data gracefully.
+    """
+
+    def __init__(self, score=None, level=None):
+        self._score = score if score is not None else 0
+        self._level = level if level is not None else 1
+
+    def render(self):
+        """
+        Return a string representation of the game over screen.
+        In a real game, this would draw to the screen.
+        """
+        lines = [
+            "GAME OVER",
+            f"Final Score: {self._score}",
+            f"Level Reached: {self._level}",
+            "Press R to restart, M for menu, or click to restart."
+        ]
+        return "\n".join(lines)
+=== END FILE ===
+=== FILE: game_over/input_handler.py ===
+import time
+
+
+class InputHandler:
+    """
+    Handles keyboard and mouse input for the game over scene.
+    Debounces input to prevent accidental double-triggering.
+    """
+
+    def __init__(self, on_restart, on_menu, debounce_ms=300):
+        self._on_restart = on_restart
+        self._on_menu = on_menu
+        self._debounce_ms = debounce_ms
+        self._last_trigger_time = 0.0
+        self._triggered = False  # state flag to prevent multiple triggers
+
+    def handle_event(self, event):
+        """
+        Process an event. Event can be a dict with 'type' and 'key' or 'x','y'.
+        """
+        if self._triggered:
+            return
+        now = time.time() * 1000  # milliseconds
+        if now - self._last_trigger_time < self._debounce_ms:
+            return
+        # Determine action
+        action = None
+        if event.get('type') == 'key':
+            key = event.get('key', '').lower()
+            if key == 'r':
+                action = self._on_restart
+            elif key == 'm':
+                action = self._on_menu
+        elif event.get('type') == 'click':
+            # Assume click coordinates; in a real game we'd check button regions.
+            # For simplicity, we treat any click as restart.
+            action = self._on_restart
+        if action:
+            self._last_trigger_time = now
+            self._triggered = True
+            action()
+
+    def reset(self):
+        """Reset the debounce state (e.g., when scene is shown again)."""
+        self._triggered = False
+        self._last_trigger_time = 0.0
+=== END FILE ===
+=== END OF RESPONSE ===

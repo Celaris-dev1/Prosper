@@ -1,0 +1,13 @@
+import { Game } from './scenes/GameScene';
+
+const config = {
+    type: Phaser.CANVAS,
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT
+    },
+    scene: [Game]
+};
+
+new Phaser.Game(config);

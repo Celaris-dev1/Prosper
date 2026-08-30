@@ -1,0 +1,66 @@
+1787389909.694122
+[
+    {
+        "id": "core_assets",
+        "name": "Core Asset System",
+        "description": "Central repository for all shared assets (sprites, sounds, fonts) used across the game. Validates asset loading and fallbacks for missing resources. Handles edge cases like corrupted files or unsupported formats. Security: prevents path traversal in asset references.",
+        "depends_on": [],
+        "output_files": ["res://assets/sprites/player.png", "res://assets/sprites/enemies/siege_enemy.png", "res://assets/sounds/sword_swing.wav", "res://assets/fonts/pixel_font.tres", "res://assets/theme.tres"],
+        "platform_layer": "shared",
+        "priority": 1
+    },
+    {
+        "id": "player_controller",
+        "name": "Player Controller System",
+        "description": "Handles 4-directional movement, attack input, and animation state transitions. Validates input sanity (e.g., no diagonal movement). Edge cases: input buffering during animation locks. Security: prevents input injection or replay attacks.",
+        "depends_on": ["core_assets"],
+        "output_files": ["res://scripts/player/player.gd", "res://scripts/player/player_animations.gd", "res://scenes/player/player.tscn", "res://scripts/player/input_handler.gd", "res://scripts/player/player_constants.gd"],
+        "platform_layer": "client",
+        "priority": 2
+    },
+    {
+        "id": "enemy_system",
+        "name": "Enemy System",
+        "description": "Manages siege enemy spawning, pathfinding to the gate, and attack patterns. Validates spawn positions and collision layers. Edge cases: enemy clustering, gate proximity logic. Security: prevents enemy duplication exploits.",
+        "depends_on": ["core_assets"],
+        "output_files": ["res://scripts/enemies/enemy.gd", "res://scripts/enemies/enemy_spawner.gd", "res://scenes/enemies/siege_enemy.tscn", "res://scripts/enemies/enemy_constants.gd", "res://scripts/enemies/enemy_ai.gd"],
+        "platform_layer": "client",
+        "priority": 2
+    },
+    {
+        "id": "castle_defense",
+        "name": "Castle Defense System",
+        "description": "Tracks gate health, damage events from enemies, and win/lose conditions. Validates damage calculations and gate state transitions. Edge cases: simultaneous damage from multiple enemies, gate destruction timing. Security: prevents health manipulation via client-side hacks.",
+        "depends_on": ["enemy_system", "player_controller"],
+        "output_files": ["res://scripts/defense/gate.gd", "res://scripts/defense/health_manager.gd", "res://scenes/defense/castle_gate.tscn", "res://scripts/defense/damage_handler.gd", "res://scripts/defense/game_state.gd"],
+        "platform_layer": "client",
+        "priority": 3
+    },
+    {
+        "id": "game_manager",
+        "name": "Game Manager System",
+        "description": "Orchestrates scene transitions, game state (menu, play, game over), and score tracking. Validates scene preloading and memory cleanup. Edge cases: rapid scene switching, save/load corruption. Security: prevents state injection attacks.",
+        "depends_on": ["castle_defense", "player_controller"],
+        "output_files": ["res://scripts/game_manager.gd", "res://scenes/game_manager.tscn", "res://scripts/states/main_menu.gd", "res://scripts/states/play_state.gd", "res://scripts/states/game_over.gd"],
+        "platform_layer": "client",
+        "priority": 4
+    },
+    {
+        "id": "design_subagent",
+        "name": "Design Subagent",
+        "description": "Autonomous agent for iterating on game balance, asset polish, and level design. Validates design constraints (e.g., playtime targets, difficulty curves). Edge cases: conflicting design goals, asset bloat. Security: sandboxed to prevent unintended file modifications.",
+        "depends_on": [],
+        "output_files": ["res://docs/design_goals.md", "res://scripts/design/balance_validator.gd", "res://scripts/design/asset_auditor.gd", "res://scripts/design/level_generator.gd", "res://tools/design_subagent.py"],
+        "platform_layer": "backend",
+        "priority": 0
+    },
+    {
+        "id": "integration_pass",
+        "name": "Integration Pass",
+        "description": "Final system to integrate all subsystems, validate cross-system interactions, and run end-to-end tests. Checks for dependency cycles, asset references, and runtime errors. Edge cases: missing dependencies, version mismatches. Security: verifies no unauthorized code execution.",
+        "depends_on": ["core_assets", "player_controller", "enemy_system", "castle_defense", "game_manager", "design_subagent"],
+        "output_files": ["res://tests/integration_test.gd", "res://tests/system_checker.gd", "res://tests/validation_report.json", "res://scripts/integration/integrator.gd", "res://scripts/integration/dependency_validator.gd"],
+        "platform_layer": "backend",
+        "priority": 99
+    }
+]

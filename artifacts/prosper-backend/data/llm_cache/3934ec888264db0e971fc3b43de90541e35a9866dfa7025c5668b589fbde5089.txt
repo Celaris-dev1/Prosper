@@ -1,0 +1,170 @@
+1786611127.5311797
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "These initial files set up the Phaser game environment and do not handle user input or API interactions directly. API_BASE_URL is set but not consumed by these files."
+  },
+  "tests_summary": "No specific automated tests written for these foundational setup files. Manual verification of game initialization and display in the browser is expected.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Eater Reborn</title>
+    <style>
+        body { 
+            margin: 0; 
+            padding: 0; 
+            overflow: hidden; 
+            background-color: #333; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            min-height: 100vh; 
+        }
+        canvas { 
+            display: block; 
+            border: 2px solid #555; /* Optional: Add a border to the game canvas */
+        }
+    </style>
+    <!-- 1. Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <!-- 3. Declare import map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <!-- 4. Set window.API_BASE_URL before module scripts load -->
+    <script>
+        // Set API_BASE_URL relative to the current origin for backend communication.
+        // This will be consumed by api.ts in a later chunk.
+        window.API_BASE_URL = window.location.origin + '/api'; 
+    </script>
+    <!-- 2. Load the game boot file as a module -->
+    <script type="module" src="./main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// phaser-shim.ts
+// This file provides a default export for Phaser, as phaser.esm.js only has named exports.
+// It relies on the global Phaser object being loaded via a <script> tag from a CDN.
+
+// Declare the global Phaser object to satisfy TypeScript
+declare global {
+    interface Window {
+        Phaser: typeof import('phaser');
+    }
+}
+
+// Export the global Phaser object as the default export
+const Phaser = window.Phaser;
+export default Phaser;
+=== END FILE ===
+=== FILE: config.ts ===
+// config.ts
+import Phaser from 'phaser';
+
+/**
+ * Configuration object for the Phaser game instance.
+ * Defines core game properties like dimensions, rendering, scaling, and physics.
+ */
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO, // Automatically detect the best renderer (WebGL or Canvas)
+    width: 800,        // Game canvas width in pixels
+    height: 600,       // Game canvas height in pixels
+    backgroundColor: '#000000', // Default background color for the game canvas
+    
+    // Scale manager configuration for responsive design
+    scale: {
+        mode: Phaser.Scale.FIT,        // Scale the game to fit the screen while maintaining aspect ratio
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game canvas horizontally and vertically
+        // parent: 'game-container', // Optional: ID of the DOM element to add the game canvas to. If not specified, it appends to the body.
+    },
+
+    // Physics system configuration
+    physics: {
+        default: 'arcade', // Use the Arcade Physics system
+        arcade: {
+            debug: false,  // Set to true to show physics bodies and debug information
+            gravity: { y: 0 } // No gravity for a top-down snake game
+        }
+    },
+
+    // Array of scenes to be added to the game.
+    // Scenes will be populated in main.ts or other scene-specific files.
+    scene: [], 
+};
+
+export default config;
+=== END FILE ===
+=== FILE: main.ts ===
+// main.ts
+// This is the main entry point for the TypeScript application, initializing the Phaser game.
+
+import Phaser from 'phaser';
+// Import the game configuration. Note the '.js' extension for browser-native module resolution.
+import config from './config.js'; 
+
+/**
+ * BootScene
+ * A simple scene to initialize the game and potentially load initial assets or transition to a main menu.
+ */
+class BootScene extends Phaser.Scene {
+    constructor() {
+        super('BootScene'); // Assign a unique key to this scene
+    }
+
+    /**
+     * Preload method: Used to load game assets before the scene starts.
+     */
+    preload() {
+        console.log('BootScene: Preloading assets...');
+        // Example: Load a simple image or font if needed for a loading screen
+        // this.load.image('logo', 'assets/logo.png');
+    }
+
+    /**
+     * Create method: Called once the preload is complete.
+     * Used to set up game objects, UI elements, and start game logic.
+     */
+    create() {
+        console.log('BootScene: Creating game elements...');
+        // Display a simple loading text
+        this.add.text(
+            this.cameras.main.width / 2, 
+            this.cameras.main.height / 2, 
+            'Loading...', 
+            { fontSize: '32px', color: '#ffffff' }
+        ).setOrigin(0.5);
+
+        // In a full game, this would typically transition to a PreloadScene, MainMenuScene, or GameScene.
+        // For now, it serves as a placeholder to confirm the game starts.
+        console.log('BootScene: Game started successfully.');
+    }
+}
+
+// Add the BootScene to the game configuration's scene array.
+// This ensures Phaser knows which scenes to manage.
+config.scene = [BootScene];
+
+// Initialize the Phaser game instance with the defined configuration.
+new Phaser.Game(config);
+
+console.log('Phaser game initialization complete.');
+=== END FILE ===
+```

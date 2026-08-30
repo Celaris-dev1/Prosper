@@ -1,0 +1,215 @@
+1788007015.6840558
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Health endpoint is public; all other endpoints require JWT. Secrets are referenced via environment variable."
+  },
+  "tests_summary": "No executable tests written; contracts are validated by JSON Schema validation and OpenAPI linting.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "OpenAPI 3.0 spec for score submission and retrieval endpoints."},
+    {"id": "security-schema", "kind": "jsonschema", "body": "JSON schema describing JWT, rate limits, and RBAC roles."},
+    {"id": "ddl", "kind": "sql", "body": "SQL DDL for scores table."},
+    {"id": "score-schema", "kind": "jsonschema", "body": "JSON schema for Score object."}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: PongFinal API
+  version: 1.0.0
+  description: API for PongFinal score submission and retrieval.
+servers:
+  - url: https://api.pongfinal.example.com
+paths:
+  /api/scores:
+    post:
+      summary: Submit a score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ScoreRequest.json'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Score.json'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    get:
+      summary: Get top scores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Score.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /api/health:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "secretEnvVar": { "type": "string", "description": "Environment variable name containing JWT secret" },
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"], "default": "HS256" },
+        "expiresIn": { "type": "string", "description": "Token expiry, e.g. '1h'", "default": "1h" }
+      },
+      "required": ["secretEnvVar"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "postScores": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 100 }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "getScores": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 1000 }
+          },
+          "required": ["windowMs", "max"]
+        }
+      },
+      "required": ["postScores", "getScores"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["admin", "player"] },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "admin": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["score:delete"] }
+            },
+            "player": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["score:submit", "score:read"] }
+            }
+          },
+          "required": ["admin", "player"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"]
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    player_name VARCHAR(50) NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+=== END FILE ===
+=== FILE: schemas/Score.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Score",
+  "type": "object",
+  "properties": {
+    "id": { "type": "integer" },
+    "playerName": { "type": "string", "minLength": 1, "maxLength": 50 },
+    "score": { "type": "integer", "minimum": 0 },
+    "createdAt": { "type": "string", "format": "date-time" }
+  },
+  "required": ["id", "playerName", "score", "createdAt"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

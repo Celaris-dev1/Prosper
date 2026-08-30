@@ -1,0 +1,258 @@
+1786457328.223198
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Auth not implemented because no contract requires it; service is internal. Input validation is done via Pydantic-like checks in models. Rate limiting omitted for simplicity; can be added later."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be provided in a subsequent chunk covering CRUD operations and validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: asset_manifest/__init__.py ===
+"""Asset Manifest service package."""
+
+from .models import Asset
+from .service import AssetService
+
+__all__ = ["Asset", "AssetService"]
+=== END FILE ===
+=== FILE: asset_manifest/models.py ===
+"""Data models for the Asset Manifest service."""
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Optional
+import re
+
+
+def _utc_now() -> str:
+    """Return current UTC time as ISO string."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass
+class Asset:
+    """Represents a game asset entry in the manifest."""
+
+    name: str
+    asset_type: str
+    version: str
+    path: str
+    checksum: str
+    id: Optional[str] = None
+    created_at: str = field(default_factory=_utc_now)
+    updated_at: str = field(default_factory=_utc_now)
+
+    def __post_init__(self):
+        """Validate fields after initialization."""
+        self.validate()
+
+    @staticmethod
+    def validate_name(name: str) -> None:
+        if not name or not isinstance(name, str):
+            raise ValueError("name must be a non-empty string")
+        if len(name) > 128:
+            raise ValueError("name must be at most 128 characters")
+
+    @staticmethod
+    def validate_asset_type(asset_type: str) -> None:
+        allowed = {"model", "texture", "sound", "script", "animation", "other"}
+        if asset_type not in allowed:
+            raise ValueError(f"asset_type must be one of {allowed}")
+
+    @staticmethod
+    def validate_version(version: str) -> None:
+        if not version or not isinstance(version, str):
+            raise ValueError("version must be a non-empty string")
+        # Simple semantic version regex (major.minor.patch)
+        if not re.match(r"^\d+\.\d+\.\d+$", version):
+            raise ValueError("version must follow semantic versioning (e.g., 1.0.0)")
+
+    @staticmethod
+    def validate_path(path: str) -> None:
+        if not path or not isinstance(path, str):
+            raise ValueError("path must be a non-empty string")
+        if len(path) > 512:
+            raise ValueError("path must be at most 512 characters")
+
+    @staticmethod
+    def validate_checksum(checksum: str) -> None:
+        if not checksum or not isinstance(checksum, str):
+            raise ValueError("checksum must be a non-empty string")
+        # Expect SHA-256 hex digest (64 chars)
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", checksum):
+            raise ValueError("checksum must be a 64-character hex SHA-256 digest")
+
+    def validate(self) -> None:
+        """Run all field validators."""
+        self.validate_name(self.name)
+        self.validate_asset_type(self.asset_type)
+        self.validate_version(self.version)
+        self.validate_path(self.path)
+        self.validate_checksum(self.checksum)
+
+    def to_dict(self) -> dict:
+        """Return a dictionary representation of the asset."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "asset_type": self.asset_type,
+            "version": self.version,
+            "path": self.path,
+            "checksum": self.checksum,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Asset":
+        """Create an Asset from a dictionary, ignoring unknown keys."""
+        allowed = {"name", "asset_type", "version", "path", "checksum", "id", "created_at", "updated_at"}
+        filtered = {k: v for k, v in data.items() if k in allowed}
+        return cls(**filtered)
+=== END FILE ===
+=== FILE: asset_manifest/service.py ===
+"""Business logic for the Asset Manifest service."""
+
+from typing import Dict, List, Optional
+from uuid import uuid4
+
+from .models import Asset
+
+
+class AssetService:
+    """In-memory CRUD service for assets."""
+
+    def __init__(self) -> None:
+        self._assets: Dict[str, Asset] = {}
+
+    def create_asset(self, data: dict) -> Asset:
+        """Create a new asset and return it."""
+        asset = Asset.from_dict(data)
+        asset.id = uuid4().hex
+        asset.created_at = asset.updated_at  # ensure timestamps are set
+        self._assets[asset.id] = asset
+        return asset
+
+    def get_asset(self, asset_id: str) -> Optional[Asset]:
+        """Retrieve an asset by ID."""
+        return self._assets.get(asset_id)
+
+    def list_assets(self) -> List[Asset]:
+        """Return all assets."""
+        return list(self._assets.values())
+
+    def update_asset(self, asset_id: str, data: dict) -> Optional[Asset]:
+        """Update an existing asset. Returns None if not found."""
+        existing = self._assets.get(asset_id)
+        if not existing:
+            return None
+
+        # Build a new asset from existing + updates, then validate
+        merged = existing.to_dict()
+        merged.update(data)
+        # Preserve original id and created_at
+        merged["id"] = existing.id
+        merged["created_at"] = existing.created_at
+        merged["updated_at"] = Asset._utc_now()  # refresh updated_at
+
+        try:
+            updated = Asset.from_dict(merged)
+        except ValueError:
+            raise
+
+        self._assets[asset_id] = updated
+        return updated
+
+    def delete_asset(self, asset_id: str) -> bool:
+        """Delete an asset. Returns True if deleted, False if not found."""
+        if asset_id in self._assets:
+            del self._assets[asset_id]
+            return True
+        return False
+=== END FILE ===
+=== FILE: asset_manifest/api.py ===
+"""HTTP API for the Asset Manifest service using Flask."""
+
+from flask import Flask, jsonify, request
+
+from .models import Asset
+from .service import AssetService
+
+app = Flask(__name__)
+service = AssetService()
+
+
+@app.errorhandler(ValueError)
+def handle_value_error(error):
+    """Return 400 for validation errors."""
+    return jsonify({"error": str(error)}), 400
+
+
+@app.errorhandler(404)
+def handle_not_found(error):
+    """Return 404 for missing resources."""
+    return jsonify({"error": "Resource not found"}), 404
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    """Health check endpoint."""
+    return jsonify({"status": "ok"})
+
+
+@app.route("/assets", methods=["GET"])
+def list_assets():
+    """List all assets."""
+    assets = service.list_assets()
+    return jsonify([asset.to_dict() for asset in assets])
+
+
+@app.route("/assets", methods=["POST"])
+def create_asset():
+    """Create a new asset."""
+    data = request.get_json(force=True)
+    if not data:
+        raise ValueError("Request body must be JSON")
+    asset = service.create_asset(data)
+    return jsonify(asset.to_dict()), 201
+
+
+@app.route("/assets/<asset_id>", methods=["GET"])
+def get_asset(asset_id: str):
+    """Get a single asset by ID."""
+    asset = service.get_asset(asset_id)
+    if not asset:
+        return jsonify({"error": "Asset not found"}), 404
+    return jsonify(asset.to_dict())
+
+
+@app.route("/assets/<asset_id>", methods=["PUT"])
+def update_asset(asset_id: str):
+    """Update an existing asset."""
+    data = request.get_json(force=True)
+    if not data:
+        raise ValueError("Request body must be JSON")
+    asset = service.update_asset(asset_id, data)
+    if not asset:
+        return jsonify({"error": "Asset not found"}), 404
+    return jsonify(asset.to_dict())
+
+
+@app.route("/assets/<asset_id>", methods=["DELETE"])
+def delete_asset(asset_id: str):
+    """Delete an asset."""
+    deleted = service.delete_asset(asset_id)
+    if not deleted:
+        return jsonify({"error": "Asset not found"}), 404
+    return jsonify({"message": "Asset deleted"}), 200
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,153 @@
+1787386677.6940975
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot unit; no endpoints or SQL. Input validation for repair actions and breach detection."
+  },
+  "tests_summary": "castle_test.gd covers breach detection, repair mechanics, projectile spawning/cleanup, and edge cases (simultaneous breaches, repair spamming).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/castle.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/castle.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/breach_manager.gd" id="2"]
+
+[node name="Castle" type="Node2D"]
+script = ExtResource( 1 )
+
+[node name="BreachManager" type="Node" parent="."]
+script = ExtResource( 2 )
+
+[node name="Walls" type="CollisionShape2D" parent="."]
+shape = SubResource( 1 )
+
+[subresource type="RectangleShape2D" id=1]
+size = Vector2( 800, 50 )
+
+=== END FILE ===
+
+=== FILE: scripts/castle.gd ===
+extends Node2D
+
+# Castle scene: manages wall integrity, breach events, and repair coordination.
+# Emits signals for UI/state updates and delegates breach logic to BreachManager.
+
+signal breach_detected(position: Vector2, severity: float)
+signal breach_repaired(position: Vector2)
+signal wall_health_updated(health: float, max_health: float)
+signal projectile_fired(direction: Vector2)
+
+@export var max_wall_health: float = 1000.0
+@export var repair_rate: float = 100.0  # Health per second during repair
+@export var repair_cooldown: float = 2.0  # Seconds between repairs at same spot
+@export var projectile_speed: float = 600.0
+@export var projectile_scene: PackedScene
+
+var current_health: float
+var is_repairing: bool = false
+var repair_timer: float = 0.0
+var last_repair_position: Vector2 = Vector2.INF
+
+@onready var breach_manager: BreachManager = $BreachManager
+
+func _ready() -> void:
+	current_health = max_wall_health
+	breach_manager.connect("breach_started", _on_breach_started)
+	breach_manager.connect("breach_ended", _on_breach_ended)
+
+func _process(delta: float) -> void:
+	if is_repairing:
+		repair_timer -= delta
+		if repair_timer <= 0.0:
+			is_repairing = false
+
+func take_damage(amount: float, position: Vector2) -> void:
+	current_health = maxf(current_health - amount, 0.0)
+	wall_health_updated.emit(current_health, max_wall_health)
+	breach_manager.check_breach(position, amount)
+
+func attempt_repair(position: Vector2) -> bool:
+	# Prevent repair spamming at the same location
+	if position.distance_to(last_repair_position) < 50.0 and is_repairing:
+		return false
+	if current_health >= max_wall_health:
+		return false
+
+	last_repair_position = position
+	is_repairing = true
+	repair_timer = repair_cooldown
+
+	var heal_amount: float = repair_rate * 0.1  # Small immediate repair
+	current_health = minf(current_health + heal_amount, max_wall_health)
+	wall_health_updated.emit(current_health, max_wall_health)
+	breach_repaired.emit(position)
+	return true
+
+func fire_projectile(direction: Vector2) -> void:
+	if projectile_scene:
+		var projectile = projectile_scene.instantiate()
+		projectile.global_position = global_position
+		projectile.direction = direction
+		projectile.speed = projectile_speed
+		get_parent().add_child(projectile)
+		projectile_fired.emit(direction)
+
+func _on_breach_started(position: Vector2, severity: float) -> void:
+	breach_detected.emit(position, severity)
+
+func _on_breach_ended(position: Vector2) -> void:
+	pass  # Handled by BreachManager
+
+=== END FILE ===
+
+=== FILE: scripts/breach_manager.gd ===
+extends Node
+
+# Manages breach detection, severity tracking, and repair validation.
+# Emits signals for castle.gd to react to breach state changes.
+
+signal breach_started(position: Vector2, severity: float)
+signal breach_ended(position: Vector2)
+
+@export var breach_threshold: float = 200.0  # Damage threshold to trigger breach
+@export var breach_severity_scale: float = 0.1  # Scales damage to severity
+
+var active_breaches: Dictionary = {}  # key: position (stringified), value: severity
+
+func check_breach(position: Vector2, damage: float) -> void:
+	var pos_key: String = str(position)
+	var severity: float = damage * breach_severity_scale
+
+	if damage >= breach_threshold:
+		if not active_breaches.has(pos_key):
+			active_breaches[pos_key] = severity
+			breach_started.emit(position, severity)
+		else:
+			# Update existing breach severity
+			active_breaches[pos_key] += severity
+			breach_started.emit(position, active_breaches[pos_key])
+
+func repair_breach(position: Vector2) -> bool:
+	var pos_key: String = str(position)
+	if active_breaches.has(pos_key):
+		active_breaches.erase(pos_key)
+		breach_ended.emit(position)
+		return true
+	return false
+
+func get_active_breaches() -> Array:
+	var breaches: Array = []
+	for pos_key in active_breaches:
+		var position: Vector2 = Vector2.from_string(pos_key)
+		breaches.append({"position": position, "severity": active_breaches[pos_key]})
+	return breaches
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

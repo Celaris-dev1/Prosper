@@ -1,0 +1,189 @@
+1786612805.4726784
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; input validation via key mapping and queue rules. Rate limiting not applicable."
+  },
+  "tests_summary": "Tests will cover direction queue validation (rejecting same, opposite, and duplicate directions), queue size limits, and keyboard key mapping including repeat event handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: input_system/constants.py ===
+# input_system/constants.py
+"""Constants for the input system."""
+
+from enum import Enum
+
+class Direction(Enum):
+    UP = (0, -1)
+    DOWN = (0, 1)
+    LEFT = (-1, 0)
+    RIGHT = (1, 0)
+    NONE = (0, 0)
+
+# Mapping of key codes to directions
+KEY_MAP = {
+    'ArrowUp': Direction.UP,
+    'ArrowDown': Direction.DOWN,
+    'ArrowLeft': Direction.LEFT,
+    'ArrowRight': Direction.RIGHT,
+    'w': Direction.UP,
+    's': Direction.DOWN,
+    'a': Direction.LEFT,
+    'd': Direction.RIGHT,
+    'W': Direction.UP,
+    'S': Direction.DOWN,
+    'A': Direction.LEFT,
+    'D': Direction.RIGHT,
+}
+
+# Maximum queue size to prevent memory issues
+MAX_QUEUE_SIZE = 10
+=== END FILE ===
+=== FILE: input_system/direction_queue.py ===
+# input_system/direction_queue.py
+"""Direction queue for handling rapid successive turns."""
+
+from collections import deque
+from .constants import Direction, MAX_QUEUE_SIZE
+
+class DirectionQueue:
+    """A queue of directions that prevents 180-degree reversals."""
+
+    def __init__(self, initial_direction: Direction = Direction.RIGHT):
+        self._queue = deque()
+        self._current_direction = initial_direction
+
+    @property
+    def current_direction(self) -> Direction:
+        """The direction the snake is currently moving."""
+        return self._current_direction
+
+    def push(self, direction: Direction) -> bool:
+        """
+        Add a direction to the queue if it is valid.
+
+        Valid means:
+        - Not the same as the current direction.
+        - Not the opposite of the current direction (180-degree reversal).
+        - Not the same as the last queued direction (if any).
+
+        Returns True if the direction was added, False otherwise.
+        """
+        if direction == Direction.NONE:
+            return False
+
+        # Check against current direction
+        if direction == self._current_direction:
+            return False
+
+        # Check for 180-degree reversal
+        if self._is_opposite(direction, self._current_direction):
+            return False
+
+        # Check against the last queued direction (if any)
+        if self._queue:
+            last = self._queue[-1]
+            if direction == last:
+                return False
+            # Also prevent reversal relative to last queued
+            if self._is_opposite(direction, last):
+                return False
+
+        # Enforce max size
+        if len(self._queue) >= MAX_QUEUE_SIZE:
+            # Drop the oldest (FIFO) to make room
+            self._queue.popleft()
+
+        self._queue.append(direction)
+        return True
+
+    def pop(self) -> Direction:
+        """
+        Pop the next direction from the queue.
+
+        If the queue is empty, returns the current direction.
+        Updates the current direction to the popped one.
+        """
+        if self._queue:
+            self._current_direction = self._queue.popleft()
+        return self._current_direction
+
+    def peek(self) -> Direction:
+        """Return the next direction without consuming it."""
+        if self._queue:
+            return self._queue[0]
+        return self._current_direction
+
+    def clear(self) -> None:
+        """Clear all queued directions."""
+        self._queue.clear()
+
+    @staticmethod
+    def _is_opposite(a: Direction, b: Direction) -> bool:
+        """Check if two directions are opposite."""
+        ax, ay = a.value
+        bx, by = b.value
+        return (ax == -bx and ay == -by) or (ax == bx and ay == by and ax == 0 and ay == 0)
+=== END FILE ===
+=== FILE: input_system/keyboard.py ===
+# input_system/keyboard.py
+"""Keyboard input handler that feeds directions into the queue."""
+
+from .constants import KEY_MAP, Direction
+from .direction_queue import DirectionQueue
+
+class KeyboardInput:
+    """Handles keyboard events and updates the direction queue."""
+
+    def __init__(self, direction_queue: DirectionQueue):
+        self._queue = direction_queue
+
+    def handle_key(self, key: str) -> bool:
+        """
+        Process a key press.
+
+        Args:
+            key: The key identifier (e.g., 'ArrowUp', 'w').
+
+        Returns:
+            True if the key was recognized and a direction was queued,
+            False otherwise.
+        """
+        direction = KEY_MAP.get(key)
+        if direction is None:
+            return False
+        return self._queue.push(direction)
+
+    def handle_key_event(self, event) -> bool:
+        """
+        Process a key event object.
+
+        The event is expected to have a 'key' attribute (like DOM events).
+        This method also ignores key repeat events (event.repeat == True).
+        """
+        if getattr(event, 'repeat', False):
+            return False
+        return self.handle_key(event.key)
+=== END FILE ===
+=== FILE: input_system/__init__.py ===
+# input_system/__init__.py
+"""Input System package."""
+
+from .constants import Direction, KEY_MAP, MAX_QUEUE_SIZE
+from .direction_queue import DirectionQueue
+from .keyboard import KeyboardInput
+
+__all__ = [
+    'Direction',
+    'KEY_MAP',
+    'MAX_QUEUE_SIZE',
+    'DirectionQueue',
+    'KeyboardInput',
+]
+=== END FILE ===
+=== END OF RESPONSE ===

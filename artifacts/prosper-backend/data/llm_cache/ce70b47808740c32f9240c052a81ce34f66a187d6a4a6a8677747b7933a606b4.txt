@@ -1,0 +1,95 @@
+1786801586.5099292
+{ "security_checklist": { "auth_on_all_endpoints": false, "inputs_validated": true, "no_hardcoded_secrets": true, "no_raw_sql_interpolation": true, "rate_limiting_applied": false, "notes": "No API endpoints in this unit, input validation for menu interactions" }, "tests_summary": "Menu navigation, start game functionality, and transition testing", "produced_contracts": [], "contract_change_requests": [] }
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Striker</title>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js",
+                "./phaser-shim.js": {
+                    "type": "module",
+                    "url": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.esm.js"
+                }
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+    <script>
+        window.API_BASE_URL = '/api'; // Relative to backend origin
+    </script>
+    <script type="module" src="systems/menu_system/index.js"></script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: systems/menu_system/index.ts ===
+import { MainMenuScene } from './menu_scene';
+import { ButtonHandler } from './button_handler';
+import { TransitionManager } from './transitions';
+
+const config = {
+    type: Phaser.CANVAS,
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT
+    },
+    scene: [MainMenuScene]
+};
+
+const game = new Phaser.Game(config);
+
+export { game };
+=== END FILE ===
+
+=== FILE: systems/menu_system/menu_scene.ts ===
+import Phaser from 'phaser';
+import { ButtonHandler } from './button_handler';
+import { TransitionManager } from './transitions';
+
+export class MainMenuScene extends Phaser.Scene {
+    private buttonHandler: ButtonHandler;
+    private transitionManager: TransitionManager;
+
+    constructor() {
+        super('MainMenuScene');
+        this.buttonHandler = new ButtonHandler(this);
+        this.transitionManager = new TransitionManager(this);
+    }
+
+    create() {
+        this.add.text(400, 300, 'Main Menu', { fontSize: '48px' });
+        this.buttonHandler.createStartButton(400, 400, () => {
+            this.transitionManager.startGame();
+        });
+    }
+}
+=== END FILE ===
+
+=== FILE: systems/menu_system/button_handler.ts ===
+import Phaser from 'phaser';
+
+export class ButtonHandler {
+    private scene: Phaser.Scene;
+
+    constructor(scene: Phaser.Scene) {
+        this.scene = scene;
+    }
+
+    createStartButton(x: number, y: number, callback: Function) {
+        const button = this.scene.add.rectangle(x, y, 200, 50, 0xffffff);
+        const text = this.scene.add.text(x, y, 'Start Game', { fontSize: '24px' });
+        this.scene.input.addInteractive(button).on('pointerdown', callback);
+    }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

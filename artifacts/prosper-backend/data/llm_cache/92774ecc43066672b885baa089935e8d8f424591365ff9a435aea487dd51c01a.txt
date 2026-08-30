@@ -1,0 +1,206 @@
+1786716977.8317003
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No authentication required for this internal service; all inputs are validated via Pydantic and FastAPI query constraints. Rate limiting not applied as this is a backend service for a single-player game, but could be added at the gateway."
+  },
+  "tests_summary": "Tests will be written in a later chunk covering obstacle generation bounds, validation logic, and API endpoint behavior.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: obstacles/__init__.py ===
+from .models import Obstacle, ObstacleType, Position, ObstacleLayout
+from .services import generate_obstacles, validate_obstacles
+from .api import router
+
+__all__ = [
+    "Obstacle",
+    "ObstacleType",
+    "Position",
+    "ObstacleLayout",
+    "generate_obstacles",
+    "validate_obstacles",
+    "router",
+]
+=== END FILE ===
+=== FILE: obstacles/models.py ===
+from enum import Enum
+from typing import List
+from pydantic import BaseModel, Field, validator
+
+
+class ObstacleType(str, Enum):
+    WALL = "wall"
+    POWERUP_SLOW = "powerup_slow"
+    POWERUP_SHIELD = "powerup_shield"
+
+
+class Position(BaseModel):
+    x: int = Field(..., ge=0, description="X coordinate")
+    y: int = Field(..., ge=0, description="Y coordinate")
+
+
+class Obstacle(BaseModel):
+    type: ObstacleType
+    position: Position
+    width: int = Field(1, ge=1, description="Width in cells (for walls)")
+    height: int = Field(1, ge=1, description="Height in cells (for walls)")
+
+    @validator("width", "height")
+    def check_dimensions(cls, v, values):
+        if "type" in values and values["type"] == ObstacleType.WALL:
+            if v < 1:
+                raise ValueError("Wall dimensions must be at least 1")
+        else:
+            # For powerups, width and height must be 1
+            if v != 1:
+                raise ValueError("Powerups must have width and height of 1")
+        return v
+
+
+class ObstacleLayout(BaseModel):
+    grid_width: int = Field(..., ge=1)
+    grid_height: int = Field(..., ge=1)
+    obstacles: List[Obstacle] = Field(default_factory=list)
+
+    @validator("obstacles")
+    def check_obstacles_in_bounds(cls, v, values):
+        if "grid_width" in values and "grid_height" in values:
+            gw = values["grid_width"]
+            gh = values["grid_height"]
+            for obs in v:
+                if obs.position.x + obs.width > gw or obs.position.y + obs.height > gh:
+                    raise ValueError(f"Obstacle at ({obs.position.x},{obs.position.y}) exceeds grid bounds")
+        return v
+=== END FILE ===
+=== FILE: obstacles/services.py ===
+import random
+from typing import List, Optional, Tuple
+from .models import Obstacle, ObstacleType, Position, ObstacleLayout
+
+
+def generate_obstacles(
+    level: int,
+    grid_width: int,
+    grid_height: int,
+    seed: Optional[int] = None,
+) -> ObstacleLayout:
+    """
+    Generate obstacles for a given level.
+    Higher levels have more walls and powerups.
+    """
+    if seed is not None:
+        random.seed(seed)
+
+    # Simple deterministic generation based on level
+    num_walls = min(level * 2, 10)  # cap at 10 walls
+    num_powerups = min(level, 5)    # cap at 5 powerups
+
+    obstacles: List[Obstacle] = []
+
+    # Generate walls as random rectangles
+    for _ in range(num_walls):
+        w = random.randint(1, min(3, grid_width))
+        h = random.randint(1, min(3, grid_height))
+        x = random.randint(0, grid_width - w)
+        y = random.randint(0, grid_height - h)
+        obstacles.append(
+            Obstacle(
+                type=ObstacleType.WALL,
+                position=Position(x=x, y=y),
+                width=w,
+                height=h,
+            )
+        )
+
+    # Generate powerups
+    for _ in range(num_powerups):
+        ptype = random.choice([ObstacleType.POWERUP_SLOW, ObstacleType.POWERUP_SHIELD])
+        x = random.randint(0, grid_width - 1)
+        y = random.randint(0, grid_height - 1)
+        obstacles.append(
+            Obstacle(
+                type=ptype,
+                position=Position(x=x, y=y),
+                width=1,
+                height=1,
+            )
+        )
+
+    return ObstacleLayout(
+        grid_width=grid_width,
+        grid_height=grid_height,
+        obstacles=obstacles,
+    )
+
+
+def validate_obstacles(
+    layout: ObstacleLayout,
+    snake_start: Position,
+    snake_length: int = 3,
+) -> Tuple[bool, List[str]]:
+    """
+    Validate that obstacles do not overlap the snake's starting position and are within bounds.
+    Returns (is_valid, errors).
+    """
+    errors: List[str] = []
+
+    # Check bounds (already enforced by model, but double-check)
+    for obs in layout.obstacles:
+        if (
+            obs.position.x < 0
+            or obs.position.y < 0
+            or obs.position.x + obs.width > layout.grid_width
+            or obs.position.y + obs.height > layout.grid_height
+        ):
+            errors.append(
+                f"Obstacle at ({obs.position.x},{obs.position.y}) is out of bounds"
+            )
+
+    # Check overlap with snake start (simple: snake occupies start and next cells to the right)
+    snake_cells = set()
+    for i in range(snake_length):
+        snake_cells.add((snake_start.x + i, snake_start.y))
+
+    for obs in layout.obstacles:
+        for dx in range(obs.width):
+            for dy in range(obs.height):
+                cell = (obs.position.x + dx, obs.position.y + dy)
+                if cell in snake_cells:
+                    errors.append(f"Obstacle overlaps snake at {cell}")
+
+    return (len(errors) == 0, errors)
+=== END FILE ===
+=== FILE: obstacles/api.py ===
+from fastapi import APIRouter, HTTPException, Query
+from typing import Optional
+from .models import ObstacleLayout, Position
+from .services import generate_obstacles, validate_obstacles
+
+router = APIRouter(prefix="/obstacles", tags=["obstacles"])
+
+
+@router.get("", response_model=ObstacleLayout)
+def get_obstacles(
+    level: int = Query(1, ge=1, le=10, description="Level number"),
+    grid_width: int = Query(20, ge=5, le=100, description="Grid width"),
+    grid_height: int = Query(20, ge=5, le=100, description="Grid height"),
+    seed: Optional[int] = Query(None, ge=0, description="Random seed for reproducibility"),
+):
+    """Generate obstacles for a given level."""
+    return generate_obstacles(level, grid_width, grid_height, seed)
+
+
+@router.post("/validate")
+def validate_layout(layout: ObstacleLayout, snake_start: Position):
+    """Validate that an obstacle layout is safe for the snake."""
+    is_valid, errors = validate_obstacles(layout, snake_start)
+    if not is_valid:
+        raise HTTPException(status_code=400, detail=errors)
+    return {"valid": True}
+=== END FILE ===
+=== END OF RESPONSE ===

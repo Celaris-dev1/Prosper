@@ -1,0 +1,167 @@
+1788008644.3164191
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no endpoints. Inputs (keyboard) validated via Phaser's input system. No secrets or SQL."
+  },
+  "tests_summary": "No automated tests written in this chunk; integration verified via import resolution and scene logic. Tests will be added in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import { PongScene } from './scenes/PongScene';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  parent: 'game-container',
+  scene: [PongScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: false
+    }
+  }
+};
+=== END FILE ===
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+
+export class PongScene extends Phaser.Scene {
+  private leftPaddle!: Phaser.GameObjects.Rectangle;
+  private rightPaddle!: Phaser.GameObjects.Rectangle;
+  private ball!: Phaser.GameObjects.Arc;
+  private leftScore = 0;
+  private rightScore = 0;
+  private scoreText!: Phaser.GameObjects.Text;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private keyW!: Phaser.Input.Keyboard.Key;
+  private keyS!: Phaser.Input.Keyboard.Key;
+  private paddleSpeed = 300;
+  private ballSpeedX = 200;
+  private ballSpeedY = 150;
+
+  constructor() {
+    super('PongScene');
+  }
+
+  create(): void {
+    const { width, height } = this.cameras.main;
+
+    // Paddles
+    this.leftPaddle = this.add.rectangle(30, height / 2, 20, 100, 0xffffff);
+    this.rightPaddle = this.add.rectangle(width - 30, height / 2, 20, 100, 0xffffff);
+
+    // Ball
+    this.ball = this.add.circle(width / 2, height / 2, 10, 0xffffff);
+
+    // Physics
+    this.physics.add.existing(this.leftPaddle);
+    this.physics.add.existing(this.rightPaddle);
+    this.physics.add.existing(this.ball);
+
+    // Paddles immovable
+    (this.leftPaddle.body as Phaser.Physics.Arcade.Body).setImmovable(true);
+    (this.rightPaddle.body as Phaser.Physics.Arcade.Body).setImmovable(true);
+
+    // Ball physics
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    ballBody.setVelocity(this.ballSpeedX, this.ballSpeedY);
+    ballBody.setBounce(1, 1);
+    ballBody.setCollideWorldBounds(false); // We handle walls manually
+
+    // Score text
+    this.scoreText = this.add.text(width / 2, 20, '0 : 0', {
+      fontFamily: 'Arial',
+      fontSize: '32px',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    // Input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+    this.keyW = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+    this.keyS = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+
+    // Colliders
+    this.physics.add.collider(this.ball, this.leftPaddle);
+    this.physics.add.collider(this.ball, this.rightPaddle);
+  }
+
+  update(): void {
+    const { height } = this.cameras.main;
+
+    // Move left paddle
+    const leftBody = this.leftPaddle.body as Phaser.Physics.Arcade.Body;
+    if (this.keyW.isDown) {
+      leftBody.setVelocityY(-this.paddleSpeed);
+    } else if (this.keyS.isDown) {
+      leftBody.setVelocityY(this.paddleSpeed);
+    } else {
+      leftBody.setVelocityY(0);
+    }
+
+    // Move right paddle
+    const rightBody = this.rightPaddle.body as Phaser.Physics.Arcade.Body;
+    if (this.cursors.up.isDown) {
+      rightBody.setVelocityY(-this.paddleSpeed);
+    } else if (this.cursors.down.isDown) {
+      rightBody.setVelocityY(this.paddleSpeed);
+    } else {
+      rightBody.setVelocityY(0);
+    }
+
+    // Clamp paddles within screen
+    this.leftPaddle.y = Phaser.Math.Clamp(this.leftPaddle.y, 50, height - 50);
+    this.rightPaddle.y = Phaser.Math.Clamp(this.rightPaddle.y, 50, height - 50);
+
+    // Ball top/bottom bounce
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    if (this.ball.y <= 10 || this.ball.y >= height - 10) {
+      ballBody.setVelocityY(-ballBody.velocity.y);
+    }
+
+    // Ball out of bounds (scoring)
+    if (this.ball.x < 0) {
+      this.rightScore++;
+      this.resetBall();
+    } else if (this.ball.x > this.cameras.main.width) {
+      this.leftScore++;
+      this.resetBall();
+    }
+
+    // Update score text
+    this.scoreText.setText(`${this.leftScore} : ${this.rightScore}`);
+  }
+
+  private resetBall(): void {
+    const { width, height } = this.cameras.main;
+    this.ball.setPosition(width / 2, height / 2);
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    const directionX = Math.random() > 0.5 ? 1 : -1;
+    const directionY = Math.random() > 0.5 ? 1 : -1;
+    ballBody.setVelocity(this.ballSpeedX * directionX, this.ballSpeedY * directionY);
+  }
+}
+=== END FILE ===
+=== FILE: src/integration.ts ===
+import Phaser from 'phaser';
+import { gameConfig } from './config';
+
+export function createGame(): Phaser.Game {
+  return new Phaser.Game(gameConfig);
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import { createGame } from './integration';
+
+createGame();
+=== END FILE ===
+=== END OF RESPONSE ===

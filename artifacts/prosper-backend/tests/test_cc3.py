@@ -13,8 +13,8 @@ from unittest.mock import Mock, MagicMock, patch
 from conductor.builder import build_prompt, roblox_context_block, FILE_COUNT_THRESHOLD
 from conductor.contract_extractor import ContractExtractor, UnitContract
 from conductor.verifier.l3_cross_service import run_cross_service_checks, VerifierError
-from conductor.verifier.l4_open_world import run_open_world_verification
-from conductor.verifier.l4_rts import run_rts_verification
+from conductor.verifier.l4_open_world import verify_open_world, build_open_world_test_steps
+from conductor.verifier.l4_rts import verify_rts, build_rts_test_steps
 from conductor.verifier.roblox_verifier import verify_roblox_unit, VerifierError as RobloxVerifierError
 
 
@@ -319,57 +319,75 @@ return {
 
 def test_rts_pathfinding_verifier():
     """T3.13 — RTS pathfinding verifier"""
-    # Test that RTS verifier can be instantiated and run
-    game_spec = {
-        "title": "Test RTS",
-        "rts": {
-            "pathfinding_algo": "astar",
-            "unit_types": ["marine", "tank"]
-        }
-    }
+    # The RTS verifier is async and returns a list of finding dicts:
+    # verify_rts(build_output, ir) -> List[Dict[str, Any]], where ir is a
+    # GameSpecIR (the canonical pipeline IR object).
+    import asyncio
+    from conductor.game_spec_ir import GameSpecIR, RTSIR
+    ir = GameSpecIR(
+        tier=1,
+        platforms=["godot"],
+        genres=["rts"],
+        rts=RTSIR(
+            pathfinding_algo="astar",
+            unit_types=["marine", "tank"],
+        ),
+    )
+    result = asyncio.run(verify_rts("", ir))
 
-    result = run_rts_verification(game_spec)
-
-    # Should return a result
-    assert hasattr(result, 'passed')
-    assert hasattr(result, 'score')
-    assert isinstance(result.details, str)
+    # Should be a list of check results (empty list = no errors)
+    assert isinstance(result, list)
+    # Step builder produces at least a select+move step for pathfinding
+    steps = build_rts_test_steps(ir.rts, "godot")
+    assert len(steps) >= 1
 
 
 def test_open_world_chunk_verifier():
     """T3.14 — Open world chunk verifier"""
-    # Test that open world verifier can be instantiated and run
-    game_spec = {
-        "title": "Test Open World",
-        "open_world": {
-            "chunk_size_m": 100,
-            "biomes": ["forest", "mountain"],
-            "poi_types": ["village", "cave"]
-        }
-    }
+    # The open-world verifier is async and returns a list of finding dicts:
+    # verify_open_world(build_output, ir) -> List[Dict[str, Any]].
+    import asyncio
+    from conductor.game_spec_ir import GameSpecIR, OpenWorldIR
+    ir = GameSpecIR(
+        tier=1,
+        platforms=["godot"],
+        genres=["open_world"],
+        open_world=OpenWorldIR(
+            chunk_size_m=100,
+            biomes=["forest", "mountain"],
+            poi_types=["village", "cave"],
+        ),
+    )
+    result = asyncio.run(verify_open_world("", ir))
 
-    result = run_open_world_verification(game_spec)
-
-    # Should return a result
-    assert hasattr(result, 'passed')
-    assert hasattr(result, 'score')
-    assert isinstance(result.details, str)
+    # Should be a list of check results (empty list = no errors)
+    assert isinstance(result, list)
+    # Step builder produces chunk-loading steps for open-world games
+    steps = build_open_world_test_steps(ir.open_world, "godot")
+    assert len(steps) >= 1
 
 
 def test_cross_service_checks_skip_single_service():
     """T3.18 — Cross-service check skips for single-service games"""
-    # Test with single service
-    services = [{"id": "single_service"}]
+    # run_cross_service_checks(ir: GameSpecIR, compose_path, contract_registry)
+    from conductor.game_spec_ir import GameSpecIR, ServiceEntry
     contracts = {}
+
+    ir = GameSpecIR(
+        tier=1,
+        platforms=["docker"],
+        genres=["mmo"],
+        services=[ServiceEntry(id="single_service", name="Single", domains=["auth"])],
+    )
 
     with tempfile.NamedTemporaryFile(mode='w', suffix='.yml', delete=False) as f:
         f.write("version: '3'\nservices:\n  test:\n    image: busybox\n")
         compose_path = f.name
 
     try:
-        errors = run_cross_service_checks(compose_path, services, contracts)
+        errors = run_cross_service_checks(ir, compose_path, contracts)
 
-        # Should return immediately with no errors
+        # Single-service game: check returns immediately with no errors
         assert len(errors) == 0
     finally:
         import os
@@ -379,19 +397,21 @@ def test_cross_service_checks_skip_single_service():
 def test_l4_open_world_script_registered():
     """T3.16 — L4 open world script registered and dispatchable"""
     # Verify the script exists and can be imported
-    from conductor.verifier.l4_open_world import run_open_world_verification
+    from conductor.verifier.l4_open_world import verify_open_world, run_open_world_playtest
 
     # Should be callable
-    assert callable(run_open_world_verification)
+    assert callable(verify_open_world)
+    assert callable(run_open_world_playtest)
 
 
 def test_l4_rts_script_registered():
     """T3.17 — L4 RTS script registered and dispatchable"""
     # Verify the script exists and can be imported
-    from conductor.verifier.l4_rts import run_rts_verification
+    from conductor.verifier.l4_rts import verify_rts, run_rts_playtest
 
     # Should be callable
-    assert callable(run_rts_verification)
+    assert callable(verify_rts)
+    assert callable(run_rts_playtest)
 
 
 if __name__ == "__main__":

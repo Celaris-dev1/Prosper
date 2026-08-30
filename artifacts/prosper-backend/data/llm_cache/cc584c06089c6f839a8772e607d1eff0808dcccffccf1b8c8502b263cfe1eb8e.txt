@@ -1,0 +1,565 @@
+1787408513.673198
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT+RBAC enforced, all inputs schema-validated, rate limits per endpoint"
+  },
+  "tests_summary": "Pending (contracts unit has no executable tests; validation happens at integration time)",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "Full OpenAPI 3.0 spec"},
+    {"id": "schemas/requests.json", "kind": "jsonschema", "body": "Request body schemas"},
+    {"id": "schemas/responses.json", "kind": "jsonschema", "body": "Response body schemas"},
+    {"id": "security.schema.json", "kind": "security", "body": "JWT auth model, rate limits, RBAC roles"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Godot Ep Synth V2 API
+  description: REST API for the Godot 4 top-down arena game. Handles player sessions, scores, upgrades, and leaderboards.
+  version: 2.0.0
+servers:
+  - url: http://localhost:8080/api/v2
+    description: Local development
+  - url: https://api.godot-epsynth-v2.example.com/api/v2
+    description: Production
+paths:
+  /sessions:
+    post:
+      tags: [Auth]
+      summary: Create a new player session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSessionRequest'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security: []
+      x-rate-limit:
+        requests: 5
+        per: 60
+  /sessions/{session_id}:
+    delete:
+      tags: [Auth]
+      summary: Invalidate a player session
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '204':
+          description: Session invalidated
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 10
+        per: 60
+  /players:
+    post:
+      tags: [Players]
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlayerRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security: []
+      x-rate-limit:
+        requests: 3
+        per: 60
+  /players/{player_id}:
+    get:
+      tags: [Players]
+      summary: Get player profile
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 30
+        per: 60
+    patch:
+      tags: [Players]
+      summary: Update player profile
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePlayerRequest'
+      responses:
+        '200':
+          description: Player updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 10
+        per: 60
+  /scores:
+    post:
+      tags: [Scores]
+      summary: Submit a new score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateScoreRequest'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 20
+        per: 60
+    get:
+      tags: [Scores]
+      summary: List top scores
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: List of top scores
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 15
+        per: 60
+  /upgrades:
+    post:
+      tags: [Upgrades]
+      summary: Purchase an upgrade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseUpgradeRequest'
+      responses:
+        '201':
+          description: Upgrade purchased
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          description: Insufficient funds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 10
+        per: 60
+    get:
+      tags: [Upgrades]
+      summary: List available upgrades
+      responses:
+        '200':
+          description: List of upgrades
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 20
+        per: 60
+  /leaderboard:
+    get:
+      tags: [Leaderboard]
+      summary: Get global leaderboard
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security: []
+      x-rate-limit:
+        requests: 25
+        per: 60
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token issued by /sessions
+  parameters:
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Unique session identifier
+    PlayerId:
+      name: player_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Unique player identifier
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: Maximum number of items to return
+    Offset:
+      name: offset
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+      description: Number of items to skip
+  responses:
+    Unauthorized:
+      description: Authentication required or invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BadRequest:
+      description: Invalid request body or parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Resource already exists
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        X-RateLimit-Retry-After:
+          schema:
+            type: integer
+          description: Seconds until retry allowed
+  schemas:
+    CreateSessionRequest:
+      type: object
+      required: [player_id, device_id]
+      properties:
+        player_id:
+          type: string
+          format: uuid
+          description: Existing player UUID (if returning)
+        device_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Unique device identifier
+    SessionResponse:
+      type: object
+      required: [session_id, player_id, token, expires_at]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        token:
+          type: string
+          description: JWT access token
+        expires_at:
+          type: string
+          format: date-time
+    CreatePlayerRequest:
+      type: object
+      required: [username]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_-]+$'
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 30
+    PlayerResponse:
+      type: object
+      required: [player_id, username, display_name, created_at, stats]
+      properties:
+        player_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        stats:
+          $ref: '#/components/schemas/PlayerStats'
+    UpdatePlayerRequest:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 30
+    PlayerStats:
+      type: object
+      required: [total_score, highest_wave, upgrades]
+      properties:
+        total_score:
+          type: integer
+          minimum: 0
+        highest_wave:
+          type: integer
+          minimum: 0
+        upgrades:
+          type: array
+          items:
+            $ref: '#/components/schemas/Upgrade'
+    CreateScoreRequest:
+      type: object
+      required: [wave, score, time_played]
+      properties:
+        wave:
+          type: integer
+          minimum: 1
+        score:
+          type: integer
+          minimum: 0
+        time_played:
+          type: integer
+          minimum: 0
+          description: Seconds played
+        boss_defeated:
+          type: boolean
+          default: false
+    ScoreResponse:
+      type: object
+      required: [score_id, player_id, wave, score, time_played, submitted_at]
+      properties:
+        score_id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        wave:
+          type: integer
+        score:
+          type: integer
+        time_played:
+          type: integer
+        submitted_at:
+          type: string
+          format: date-time
+    ScoreListResponse:
+      type: object
+      required: [scores, total]
+      properties:
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreResponse'
+        total:
+          type: integer
+    PurchaseUpgradeRequest:
+      type: object
+      required: [upgrade_id]
+      properties:
+        upgrade_id:
+          type: string
+          format: uuid
+    Upgrade:
+      type: object
+      required: [upgrade_id, name, type, cost, effect]
+      properties:
+        upgrade_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          type: string
+          enum: [health, damage, speed, cooldown, magnet]
+        cost:
+          type: integer
+          minimum: 1
+        effect:
+          type: string
+          description: JSON string describing the effect (e.g., '{"health": +25}')
+        purchased:
+          type: boolean
+          default: false
+    UpgradeResponse:
+      type: object
+      required: [upgrade]
+      properties:
+        upgrade:
+          $ref: '#/components/schemas/Upgrade'
+    UpgradeListResponse:
+      type: object
+      required: [upgrades]
+      properties:
+        upgrades:
+          type: array
+          items:
+            $ref: '#/components/schemas/Upgrade'
+    LeaderboardEntry:
+      type: object
+      required: [rank, player_id, display_name, score, wave]
+      properties:
+        rank:
+          type: integer
+        player_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        score:
+          type: integer
+        wave:
+          type: integer
+    LeaderboardResponse:
+      type: object
+      required: [entries, total]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+        total:
+          type: integer
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          description: Machine-readable error code
+        message:
+          type: string
+          description: Human-readable error message
+        details:
+          type: object
+          additionalProperties: true
+=== END FILE ===

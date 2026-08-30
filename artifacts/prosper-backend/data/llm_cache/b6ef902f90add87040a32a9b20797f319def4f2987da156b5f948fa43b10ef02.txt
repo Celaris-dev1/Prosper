@@ -1,0 +1,125 @@
+1787599430.9030957
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot unit; no endpoints. Spawn positions validated against world bounds; entity IDs tracked to prevent duplication."
+  },
+  "tests_summary": "No automated tests in this chunk; scene files and entity_manager.gd are provided to fix parse errors. Tests will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/entities/bat.tscn ===
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/entities/bat_ai.gd" id="1_bat"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_bat"]
+radius = 16.0
+
+[node name="Bat" type="CharacterBody2D"]
+script = ExtResource("1_bat")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_bat")
+
+[node name="RayCast2D" type="RayCast2D" parent="."]
+target_position = Vector2(32, 0)
+enabled = true
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+=== END FILE ===
+=== FILE: scenes/entities/spike_pit.tscn ===
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/entities/spike_pit.gd" id="1_spike"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_spike"]
+size = Vector2(64, 32)
+
+[node name="SpikePit" type="Area2D"]
+script = ExtResource("1_spike")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D_spike")
+=== END FILE ===
+=== FILE: scenes/entities/gem.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_gem"]
+radius = 8.0
+
+[node name="Gem" type="Area2D"]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_gem")
+=== END FILE ===
+=== FILE: scripts/entities/entity_manager.gd ===
+extends Node
+
+const BAT_SCENE = preload("res://scenes/entities/bat.tscn")
+const SPIKE_PIT_SCENE = preload("res://scenes/entities/spike_pit.tscn")
+const GEM_SCENE = preload("res://scenes/entities/gem.tscn")
+
+var world_bounds := Rect2(0, 0, 1024, 600)
+var spawned_ids := {}
+
+func _ready():
+	pass
+
+func spawn_bat(pos: Vector2) -> Node2D:
+	if not _is_valid_spawn_position(pos):
+		return null
+	var bat = BAT_SCENE.instantiate()
+	bat.position = pos
+	var id = _generate_id("bat")
+	bat.set_meta("entity_id", id)
+	spawned_ids[id] = bat
+	add_child(bat)
+	return bat
+
+func spawn_spike_pit(pos: Vector2) -> Node2D:
+	if not _is_valid_spawn_position(pos):
+		return null
+	var pit = SPIKE_PIT_SCENE.instantiate()
+	pit.position = pos
+	var id = _generate_id("spike_pit")
+	pit.set_meta("entity_id", id)
+	spawned_ids[id] = pit
+	add_child(pit)
+	return pit
+
+func spawn_gem(pos: Vector2) -> Node2D:
+	if not _is_valid_spawn_position(pos):
+		return null
+	var gem = GEM_SCENE.instantiate()
+	gem.position = pos
+	var id = _generate_id("gem")
+	gem.set_meta("entity_id", id)
+	spawned_ids[id] = gem
+	add_child(gem)
+	gem.body_entered.connect(_on_gem_body_entered.bind(gem))
+	return gem
+
+func _is_valid_spawn_position(pos: Vector2) -> bool:
+	return world_bounds.has_point(pos)
+
+func _generate_id(prefix: String) -> String:
+	return prefix + "_" + str(randi())
+
+func _on_gem_body_entered(body: Node, gem: Area2D):
+	if body.is_in_group("player"):
+		gem.queue_free()
+		spawned_ids.erase(gem.get_meta("entity_id"))
+
+func _process(delta):
+	for id in spawned_ids.keys():
+		var entity = spawned_ids[id]
+		if entity and not world_bounds.has_point(entity.position):
+			entity.queue_free()
+			spawned_ids.erase(id)
+=== END FILE ===
+=== END OF RESPONSE ===

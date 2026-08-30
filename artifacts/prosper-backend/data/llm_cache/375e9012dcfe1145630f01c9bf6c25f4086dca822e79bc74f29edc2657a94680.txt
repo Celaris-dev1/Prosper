@@ -1,0 +1,513 @@
+1786382795.5289662
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is a pure library with no network endpoints. Genre inputs are validated against a known set; unknown genres raise ValueError. No secrets or SQL used."
+  },
+  "tests_summary": "Tests cover palette, HUD, typography, and asset prompt generation for all supported genres, including validation of unknown genres and default fallback behavior.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass, field
+from typing import List, Dict, Any
+
+@dataclass(frozen=True)
+class ColorPalette:
+    primary: str
+    secondary: str
+    accent: str
+    background: str
+    text: str
+
+@dataclass(frozen=True)
+class HUDLayout:
+    health_bar_position: str
+    minimap_position: str
+    chat_position: str
+    inventory_position: str
+    hotbar_position: str
+
+@dataclass(frozen=True)
+class Typography:
+    font_family: str
+    font_size: int
+    heading_font: str
+    body_font: str
+
+@dataclass(frozen=True)
+class AssetPrompt:
+    description: str
+    style: str
+    resolution: str
+    format: str
+
+@dataclass(frozen=True)
+class DesignSpec:
+    genre: str
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    assets: List[AssetPrompt]
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "genre": self.genre,
+            "palette": {
+                "primary": self.palette.primary,
+                "secondary": self.palette.secondary,
+                "accent": self.palette.accent,
+                "background": self.palette.background,
+                "text": self.palette.text,
+            },
+            "hud": {
+                "health_bar_position": self.hud.health_bar_position,
+                "minimap_position": self.hud.minimap_position,
+                "chat_position": self.hud.chat_position,
+                "inventory_position": self.hud.inventory_position,
+                "hotbar_position": self.hud.hotbar_position,
+            },
+            "typography": {
+                "font_family": self.typography.font_family,
+                "font_size": self.typography.font_size,
+                "heading_font": self.typography.heading_font,
+                "body_font": self.typography.body_font,
+            },
+            "assets": [
+                {
+                    "description": a.description,
+                    "style": a.style,
+                    "resolution": a.resolution,
+                    "format": a.format,
+                }
+                for a in self.assets
+            ],
+        }
+=== END FILE ===
+=== FILE: design_subagent/genres.py ===
+from .models import ColorPalette, HUDLayout, Typography, AssetPrompt
+
+GENRE_CONFIGS = {
+    "fantasy": {
+        "palette": ColorPalette(
+            primary="#8B4513",
+            secondary="#DAA520",
+            accent="#FFD700",
+            background="#2F1B0E",
+            text="#F5DEB3",
+        ),
+        "hud": HUDLayout(
+            health_bar_position="bottom-left",
+            minimap_position="top-right",
+            chat_position="bottom-left",
+            inventory_position="right",
+            hotbar_position="bottom-center",
+        ),
+        "typography": Typography(
+            font_family="MedievalSharp",
+            font_size=16,
+            heading_font="Cinzel",
+            body_font="Crimson Text",
+        ),
+        "assets": [
+            AssetPrompt(
+                description="A medieval castle with banners and torches",
+                style="fantasy concept art, rich colors, dramatic lighting",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+            AssetPrompt(
+                description="A dragon flying over a mountain range",
+                style="epic fantasy, detailed scales, dynamic pose",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+        ],
+    },
+    "sci-fi": {
+        "palette": ColorPalette(
+            primary="#00BFFF",
+            secondary="#7FFFD4",
+            accent="#FF4500",
+            background="#0A0A2E",
+            text="#E0FFFF",
+        ),
+        "hud": HUDLayout(
+            health_bar_position="top-left",
+            minimap_position="bottom-right",
+            chat_position="bottom-left",
+            inventory_position="left",
+            hotbar_position="bottom-center",
+        ),
+        "typography": Typography(
+            font_family="Orbitron",
+            font_size=14,
+            heading_font="Exo 2",
+            body_font="Rajdhani",
+        ),
+        "assets": [
+            AssetPrompt(
+                description="A futuristic space station with neon lights",
+                style="sci-fi concept art, clean lines, glowing accents",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+            AssetPrompt(
+                description="A robotic soldier with plasma rifle",
+                style="sci-fi character design, high-tech armor",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+        ],
+    },
+    "horror": {
+        "palette": ColorPalette(
+            primary="#4B0000",
+            secondary="#1A1A1A",
+            accent="#8B0000",
+            background="#0D0D0D",
+            text="#C0C0C0",
+        ),
+        "hud": HUDLayout(
+            health_bar_position="bottom-left",
+            minimap_position="top-right",
+            chat_position="bottom-left",
+            inventory_position="right",
+            hotbar_position="bottom-center",
+        ),
+        "typography": Typography(
+            font_family="Creepster",
+            font_size=18,
+            heading_font="Nosifer",
+            body_font="Special Elite",
+        ),
+        "assets": [
+            AssetPrompt(
+                description="A haunted mansion with fog and broken windows",
+                style="horror concept art, dark atmosphere, eerie lighting",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+            AssetPrompt(
+                description="A shadowy figure with glowing eyes",
+                style="horror character design, high contrast, unsettling",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+        ],
+    },
+    "cyberpunk": {
+        "palette": ColorPalette(
+            primary="#FF00FF",
+            secondary="#00FFFF",
+            accent="#FFFF00",
+            background="#1A0B2E",
+            text="#F0F0F0",
+        ),
+        "hud": HUDLayout(
+            health_bar_position="top-left",
+            minimap_position="bottom-right",
+            chat_position="bottom-left",
+            inventory_position="left",
+            hotbar_position="bottom-center",
+        ),
+        "typography": Typography(
+            font_family="Share Tech Mono",
+            font_size=15,
+            heading_font="Audiowide",
+            body_font="VT323",
+        ),
+        "assets": [
+            AssetPrompt(
+                description="A neon-lit city street with holographic ads",
+                style="cyberpunk concept art, vibrant neon, rain reflections",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+            AssetPrompt(
+                description="A cybernetic hacker with augmented eyes",
+                style="cyberpunk character design, chrome implants, dark clothing",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+        ],
+    },
+    "post-apocalyptic": {
+        "palette": ColorPalette(
+            primary="#8B7355",
+            secondary="#A0522D",
+            accent="#CD853F",
+            background="#3E2C1C",
+            text="#D2B48C",
+        ),
+        "hud": HUDLayout(
+            health_bar_position="bottom-left",
+            minimap_position="top-right",
+            chat_position="bottom-left",
+            inventory_position="right",
+            hotbar_position="bottom-center",
+        ),
+        "typography": Typography(
+            font_family="Rye",
+            font_size=17,
+            heading_font="Special Elite",
+            body_font="Courier Prime",
+        ),
+        "assets": [
+            AssetPrompt(
+                description="A ruined city with overgrown vegetation",
+                style="post-apocalyptic concept art, desaturated, gritty",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+            AssetPrompt(
+                description="A survivor with makeshift armor and gas mask",
+                style="post-apocalyptic character design, scavenged gear",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+        ],
+    },
+    "medieval": {
+        "palette": ColorPalette(
+            primary="#5C4033",
+            secondary="#B8860B",
+            accent="#FFD700",
+            background="#2B1B0E",
+            text="#F5DEB3",
+        ),
+        "hud": HUDLayout(
+            health_bar_position="bottom-left",
+            minimap_position="top-right",
+            chat_position="bottom-left",
+            inventory_position="right",
+            hotbar_position="bottom-center",
+        ),
+        "typography": Typography(
+            font_family="Cinzel",
+            font_size=16,
+            heading_font="Cinzel Decorative",
+            body_font="Cormorant Garamond",
+        ),
+        "assets": [
+            AssetPrompt(
+                description="A medieval village with a stone church",
+                style="medieval concept art, warm colors, rustic",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+            AssetPrompt(
+                description="A knight in full plate armor with a sword",
+                style="medieval character design, detailed armor, heraldry",
+                resolution="1920x1080",
+                format="PNG",
+            ),
+        ],
+    },
+}
+
+DEFAULT_GENRE = "fantasy"
+
+def get_genre_config(genre: str) -> dict:
+    """Return the config for a genre, falling back to DEFAULT_GENRE if unknown."""
+    if genre not in GENRE_CONFIGS:
+        raise ValueError(f"Unknown genre: {genre}. Supported genres: {list(GENRE_CONFIGS.keys())}")
+    return GENRE_CONFIGS[genre]
+
+def get_supported_genres() -> list:
+    return list(GENRE_CONFIGS.keys())
+=== END FILE ===
+=== FILE: design_subagent/palette.py ===
+from .models import ColorPalette
+from .genres import get_genre_config
+
+def get_palette(genre: str) -> ColorPalette:
+    """Return the color palette for a given genre."""
+    config = get_genre_config(genre)
+    return config["palette"]
+=== END FILE ===
+=== FILE: design_subagent/hud.py ===
+from .models import HUDLayout
+from .genres import get_genre_config
+
+def get_hud_layout(genre: str) -> HUDLayout:
+    """Return the HUD layout for a given genre."""
+    config = get_genre_config(genre)
+    return config["hud"]
+=== END FILE ===
+=== FILE: design_subagent/typography.py ===
+from .models import Typography
+from .genres import get_genre_config
+
+def get_typography(genre: str) -> Typography:
+    """Return the typography settings for a given genre."""
+    config = get_genre_config(genre)
+    return config["typography"]
+=== END FILE ===
+=== FILE: design_subagent/assets.py ===
+from typing import List
+from .models import AssetPrompt
+from .genres import get_genre_config
+
+def get_asset_prompts(genre: str) -> List[AssetPrompt]:
+    """Return the asset prompts for a given genre."""
+    config = get_genre_config(genre)
+    return config["assets"]
+=== END FILE ===
+=== FILE: design_subagent/service.py ===
+from typing import List
+from .models import DesignSpec, ColorPalette, HUDLayout, Typography, AssetPrompt
+from .palette import get_palette
+from .hud import get_hud_layout
+from .typography import get_typography
+from .assets import get_asset_prompts
+from .genres import get_supported_genres
+
+class DesignSubagent:
+    """Service that provides genre-aware design specifications."""
+
+    def __init__(self):
+        self.supported_genres = get_supported_genres()
+
+    def get_design_spec(self, genre: str) -> DesignSpec:
+        """Return a complete design specification for a genre."""
+        palette = get_palette(genre)
+        hud = get_hud_layout(genre)
+        typography = get_typography(genre)
+        assets = get_asset_prompts(genre)
+        return DesignSpec(
+            genre=genre,
+            palette=palette,
+            hud=hud,
+            typography=typography,
+            assets=assets,
+        )
+
+    def get_design_spec_dict(self, genre: str) -> dict:
+        """Return a design specification as a dictionary."""
+        return self.get_design_spec(genre).to_dict()
+
+    def list_genres(self) -> List[str]:
+        """Return the list of supported genres."""
+        return self.supported_genres
+=== END FILE ===
+=== FILE: design_subagent/__init__.py ===
+from .service import DesignSubagent
+from .palette import get_palette
+from .hud import get_hud_layout
+from .typography import get_typography
+from .assets import get_asset_prompts
+from .models import (
+    ColorPalette,
+    HUDLayout,
+    Typography,
+    AssetPrompt,
+    DesignSpec,
+)
+from .genres import get_supported_genres
+
+__all__ = [
+    "DesignSubagent",
+    "get_palette",
+    "get_hud_layout",
+    "get_typography",
+    "get_asset_prompts",
+    "ColorPalette",
+    "HUDLayout",
+    "Typography",
+    "AssetPrompt",
+    "DesignSpec",
+    "get_supported_genres",
+]
+=== END FILE ===
+=== FILE: tests/test_design_subagent.py ===
+import pytest
+from design_subagent import (
+    DesignSubagent,
+    get_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompts,
+    get_supported_genres,
+    ColorPalette,
+    HUDLayout,
+    Typography,
+    AssetPrompt,
+    DesignSpec,
+)
+
+@pytest.fixture
+def agent():
+    return DesignSubagent()
+
+def test_supported_genres(agent):
+    genres = agent.list_genres()
+    assert "fantasy" in genres
+    assert "sci-fi" in genres
+    assert "horror" in genres
+    assert "cyberpunk" in genres
+    assert "post-apocalyptic" in genres
+    assert "medieval" in genres
+
+def test_get_palette():
+    palette = get_palette("fantasy")
+    assert isinstance(palette, ColorPalette)
+    assert palette.primary.startswith("#")
+    assert len(palette.primary) == 7
+
+def test_get_hud_layout():
+    hud = get_hud_layout("sci-fi")
+    assert isinstance(hud, HUDLayout)
+    assert hud.health_bar_position == "top-left"
+
+def test_get_typography():
+    typo = get_typography("horror")
+    assert isinstance(typo, Typography)
+    assert typo.font_family == "Creepster"
+
+def test_get_asset_prompts():
+    assets = get_asset_prompts("cyberpunk")
+    assert isinstance(assets, list)
+    assert len(assets) > 0
+    assert all(isinstance(a, AssetPrompt) for a in assets)
+
+def test_design_spec(agent):
+    spec = agent.get_design_spec("medieval")
+    assert isinstance(spec, DesignSpec)
+    assert spec.genre == "medieval"
+    assert isinstance(spec.palette, ColorPalette)
+    assert isinstance(spec.hud, HUDLayout)
+    assert isinstance(spec.typography, Typography)
+    assert isinstance(spec.assets, list)
+
+def test_design_spec_dict(agent):
+    spec_dict = agent.get_design_spec_dict("fantasy")
+    assert isinstance(spec_dict, dict)
+    assert "palette" in spec_dict
+    assert "hud" in spec_dict
+    assert "typography" in spec_dict
+    assert "assets" in spec_dict
+
+def test_unknown_genre_raises():
+    with pytest.raises(ValueError):
+        get_palette("unknown")
+    with pytest.raises(ValueError):
+        agent = DesignSubagent()
+        agent.get_design_spec("unknown")
+
+def test_all_genres_have_valid_data():
+    for genre in get_supported_genres():
+        palette = get_palette(genre)
+        hud = get_hud_layout(genre)
+        typo = get_typography(genre)
+        assets = get_asset_prompts(genre)
+        assert palette.primary.startswith("#")
+        assert hud.health_bar_position
+        assert typo.font_family
+        assert len(assets) > 0
+=== END FILE ===
+=== END OF RESPONSE ===

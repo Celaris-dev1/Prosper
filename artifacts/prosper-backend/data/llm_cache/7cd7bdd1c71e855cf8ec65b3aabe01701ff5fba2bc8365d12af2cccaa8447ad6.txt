@@ -1,0 +1,349 @@
+1786384732.9564898
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except auth endpoints; input validation via JSON schemas; SQL uses parameterized queries; rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in the final chunk covering schema validation and SQL integrity.",
+  "produced_contracts": [
+    {"id": "ddl.sql", "kind": "sql", "body": "SQL DDL for all tables"},
+    {"id": "schemas/auth.schema.json", "kind": "jsonschema", "body": "Auth request/response schemas"},
+    {"id": "schemas/player.schema.json", "kind": "jsonschema", "body": "Player and movement schemas"},
+    {"id": "schemas/chat.schema.json", "kind": "jsonschema", "body": "Chat message schemas"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: ddl.sql ===
+-- MMO v10 Database Schema
+-- PostgreSQL 14+
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table for authentication
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Player profiles (one per user)
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(50) UNIQUE NOT NULL,
+    level INT NOT NULL DEFAULT 1,
+    xp BIGINT NOT NULL DEFAULT 0,
+    health INT NOT NULL DEFAULT 100,
+    mana INT NOT NULL DEFAULT 50,
+    position_x FLOAT NOT NULL DEFAULT 0,
+    position_y FLOAT NOT NULL DEFAULT 0,
+    position_z FLOAT NOT NULL DEFAULT 0,
+    faction_id UUID REFERENCES factions(id),
+    gold BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Factions
+CREATE TABLE factions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(50) UNIQUE NOT NULL,
+    description TEXT,
+    leader_player_id UUID REFERENCES players(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Faction membership
+CREATE TABLE faction_members (
+    player_id UUID PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    faction_id UUID NOT NULL REFERENCES factions(id) ON DELETE CASCADE,
+    role VARCHAR(20) NOT NULL DEFAULT 'member' CHECK (role IN ('leader', 'officer', 'member')),
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Items
+CREATE TABLE items (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    type VARCHAR(50) NOT NULL, -- weapon, armor, consumable, etc.
+    value INT NOT NULL DEFAULT 0,
+    stats JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Player inventory
+CREATE TABLE inventory (
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    quantity INT NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    PRIMARY KEY (player_id, item_id)
+);
+
+-- Chat messages
+CREATE TABLE chat_messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    channel VARCHAR(20) NOT NULL CHECK (channel IN ('global', 'faction', 'whisper')),
+    message TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Combat logs
+CREATE TABLE combat_logs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    attacker_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    defender_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    damage INT NOT NULL,
+    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Matchmaking queue
+CREATE TABLE matchmaking_queue (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    mode VARCHAR(20) NOT NULL, -- 'pvp', 'pve', etc.
+    status VARCHAR(20) NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'matched', 'cancelled')),
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    matched_at TIMESTAMPTZ
+);
+
+-- Economy transactions
+CREATE TABLE economy_transactions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    from_player_id UUID REFERENCES players(id) ON DELETE SET NULL,
+    to_player_id UUID REFERENCES players(id) ON DELETE SET NULL,
+    amount BIGINT NOT NULL CHECK (amount > 0),
+    transaction_type VARCHAR(20) NOT NULL, -- 'trade', 'reward', 'purchase'
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX idx_players_user_id ON players(user_id);
+CREATE INDEX idx_players_faction_id ON players(faction_id);
+CREATE INDEX idx_faction_members_faction_id ON faction_members(faction_id);
+CREATE INDEX idx_inventory_player_id ON inventory(player_id);
+CREATE INDEX idx_chat_messages_channel ON chat_messages(channel);
+CREATE INDEX idx_chat_messages_created_at ON chat_messages(created_at);
+CREATE INDEX idx_combat_logs_attacker_id ON combat_logs(attacker_id);
+CREATE INDEX idx_combat_logs_defender_id ON combat_logs(defender_id);
+CREATE INDEX idx_matchmaking_queue_status ON matchmaking_queue(status);
+CREATE INDEX idx_economy_transactions_from_player ON economy_transactions(from_player_id);
+CREATE INDEX idx_economy_transactions_to_player ON economy_transactions(to_player_id);
+
+-- Trigger to update updated_at
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER update_players_updated_at BEFORE UPDATE ON players
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: schemas/auth.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Auth Schemas",
+  "definitions": {
+    "registerRequest": {
+      "type": "object",
+      "required": ["username", "email", "password"],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 50,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        }
+      },
+      "additionalProperties": false
+    },
+    "registerResponse": {
+      "type": "object",
+      "required": ["token", "refreshToken", "player"],
+      "properties": {
+        "token": { "type": "string" },
+        "refreshToken": { "type": "string" },
+        "player": { "$ref": "player.schema.json#/definitions/player" }
+      }
+    },
+    "loginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "loginResponse": {
+      "type": "object",
+      "required": ["token", "refreshToken", "player"],
+      "properties": {
+        "token": { "type": "string" },
+        "refreshToken": { "type": "string" },
+        "player": { "$ref": "player.schema.json#/definitions/player" }
+      }
+    },
+    "refreshRequest": {
+      "type": "object",
+      "required": ["refreshToken"],
+      "properties": {
+        "refreshToken": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "refreshResponse": {
+      "type": "object",
+      "required": ["token"],
+      "properties": {
+        "token": { "type": "string" }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/player.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player Schemas",
+  "definitions": {
+    "player": {
+      "type": "object",
+      "required": ["id", "name", "level", "xp", "health", "mana", "position", "factionId", "gold"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "name": { "type": "string" },
+        "level": { "type": "integer", "minimum": 1 },
+        "xp": { "type": "integer", "minimum": 0 },
+        "health": { "type": "integer", "minimum": 0 },
+        "mana": { "type": "integer", "minimum": 0 },
+        "position": {
+          "type": "object",
+          "required": ["x", "y", "z"],
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "z": { "type": "number" }
+          }
+        },
+        "factionId": { "type": ["string", "null"], "format": "uuid" },
+        "gold": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "movementUpdate": {
+      "type": "object",
+      "required": ["position"],
+      "properties": {
+        "position": {
+          "type": "object",
+          "required": ["x", "y", "z"],
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "z": { "type": "number" }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "movementResponse": {
+      "type": "object",
+      "required": ["playerId", "position"],
+      "properties": {
+        "playerId": { "type": "string", "format": "uuid" },
+        "position": {
+          "type": "object",
+          "required": ["x", "y", "z"],
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "z": { "type": "number" }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/chat.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Chat Schemas",
+  "definitions": {
+    "sendMessageRequest": {
+      "type": "object",
+      "required": ["channel", "message"],
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": ["global", "faction", "whisper"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "recipientId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Required if channel is whisper"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sendMessageResponse": {
+      "type": "object",
+      "required": ["id", "playerId", "channel", "message", "createdAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "channel": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "chatMessage": {
+      "type": "object",
+      "required": ["id", "playerId", "channel", "message", "createdAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "channel": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

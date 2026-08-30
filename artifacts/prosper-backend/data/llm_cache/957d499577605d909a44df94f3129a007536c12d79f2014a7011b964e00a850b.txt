@@ -1,0 +1,425 @@
+1786445352.5705814
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT verification via auth_server public key; all inputs validated with Pydantic; secrets from env; Redis operations use parameterized commands; rate limiting via slowapi."
+  },
+  "tests_summary": "Tests will be added in later chunks covering queue operations, ELO matching, party handling, and auth.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: matchmaking/models.py ===
+from __future__ import annotations
+
+from enum import Enum
+from typing import List, Optional
+from pydantic import BaseModel, Field
+
+
+class QueueType(str, Enum):
+    RANKED = "ranked"
+    CASUAL = "casual"
+
+
+class MatchMode(str, Enum):
+    ONE_V_ONE = "1v1"
+    FIVE_V_FIVE = "5v5"
+    TEN_V_TEN = "10v10"
+
+
+class Player(BaseModel):
+    id: str
+    elo: int = Field(ge=0, le=5000)
+    region: str
+    party_id: Optional[str] = None
+
+
+class MatchmakingRequest(BaseModel):
+    player_id: str
+    party_id: Optional[str] = None
+    region: str = Field(min_length=2, max_length=10)
+    mode: MatchMode
+    queue_type: QueueType = QueueType.RANKED
+
+
+class MatchmakingResponse(BaseModel):
+    ticket_id: str
+    status: str
+    estimated_wait_time: int  # seconds
+
+
+class MatchFound(BaseModel):
+    match_id: str
+    players: List[str]
+    server_info: dict
+
+
+class MatchResult(BaseModel):
+    match_id: str
+    winner_team: str
+    player_elo_changes: dict  # player_id -> delta
+=== END FILE ===
+=== FILE: matchmaking/redis_client.py ===
+from __future__ import annotations
+
+import json
+import logging
+from typing import List, Optional
+
+import redis.asyncio as aioredis
+
+from .models import Player
+
+logger = logging.getLogger(__name__)
+
+
+class RedisClient:
+    """Async Redis wrapper for matchmaking queue operations."""
+
+    def __init__(self, redis_url: str):
+        self.redis = aioredis.from_url(redis_url, decode_responses=True)
+
+    async def add_to_queue(self, player: Player, mode: str, queue_type: str) -> None:
+        """Add player to the sorted set for the given mode/queue_type."""
+        key = self._queue_key(player.region, mode, queue_type)
+        # Store player data in a hash for quick retrieval
+        player_key = self._player_key(player.id)
+        await self.redis.hset(player_key, mapping={
+            "id": player.id,
+            "elo": player.elo,
+            "region": player.region,
+            "party_id": player.party_id or "",
+            "mode": mode,
+            "queue_type": queue_type,
+        })
+        # Add to sorted set with score = elo
+        await self.redis.zadd(key, {player.id: player.elo})
+        logger.debug("Player %s added to queue %s", player.id, key)
+
+    async def remove_from_queue(self, player_id: str, region: str, mode: str, queue_type: str) -> None:
+        """Remove player from the queue."""
+        key = self._queue_key(region, mode, queue_type)
+        await self.redis.zrem(key, player_id)
+        await self.redis.delete(self._player_key(player_id))
+        logger.debug("Player %s removed from queue", player_id)
+
+    async def get_queue(self, region: str, mode: str, queue_type: str, min_elo: int, max_elo: int) -> List[Player]:
+        """Fetch players in the given ELO range from the queue."""
+        key = self._queue_key(region, mode, queue_type)
+        player_ids = await self.redis.zrangebyscore(key, min_elo, max_elo)
+        players = []
+        for pid in player_ids:
+            data = await self.redis.hgetall(self._player_key(pid))
+            if data:
+                players.append(Player(
+                    id=data["id"],
+                    elo=int(data["elo"]),
+                    region=data["region"],
+                    party_id=data.get("party_id") or None,
+                ))
+        return players
+
+    async def get_player(self, player_id: str) -> Optional[Player]:
+        data = await self.redis.hgetall(self._player_key(player_id))
+        if not data:
+            return None
+        return Player(
+            id=data["id"],
+            elo=int(data["elo"]),
+            region=data["region"],
+            party_id=data.get("party_id") or None,
+        )
+
+    async def remove_players_from_queue(self, players: List[Player], mode: str, queue_type: str) -> None:
+        """Remove multiple players from the queue (used after match found)."""
+        for player in players:
+            await self.remove_from_queue(player.id, player.region, mode, queue_type)
+
+    async def close(self) -> None:
+        await self.redis.close()
+
+    @staticmethod
+    def _queue_key(region: str, mode: str, queue_type: str) -> str:
+        return f"queue:{region}:{mode}:{queue_type}"
+
+    @staticmethod
+    def _player_key(player_id: str) -> str:
+        return f"player:{player_id}"
+=== END FILE ===
+=== FILE: matchmaking/matchmaking.py ===
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from typing import Dict, List, Optional, Tuple
+
+from .models import MatchFound, MatchMode, Player, QueueType
+from .redis_client import RedisClient
+
+logger = logging.getLogger(__name__)
+
+
+class WorldServerClient:
+    """Minimal client to create matches on the world server."""
+
+    def __init__(self, base_url: str):
+        self.base_url = base_url
+
+    async def create_match(self, players: List[str], mode: str) -> dict:
+        # In production, this would call the world_server API.
+        # For now, we simulate a response.
+        await asyncio.sleep(0.1)
+        return {
+            "match_id": str(uuid.uuid4()),
+            "server_info": {
+                "host": "127.0.0.1",
+                "port": 7777,
+                "region": "auto",
+            },
+        }
+
+
+class MatchmakingService:
+    """Core matchmaking logic: ELO-based, region-aware, party support."""
+
+    def __init__(self, redis: RedisClient, world_server: WorldServerClient):
+        self.redis = redis
+        self.world_server = world_server
+        self._matching_lock = asyncio.Lock()
+        self._running = False
+        self._task: Optional[asyncio.Task] = None
+
+    async def enqueue(self, player: Player, mode: MatchMode, queue_type: QueueType) -> str:
+        """Add player/party to the queue and return a ticket ID."""
+        ticket_id = str(uuid.uuid4())
+        # Store ticket mapping (could be in Redis, but for simplicity we just return)
+        await self.redis.add_to_queue(player, mode.value, queue_type.value)
+        return ticket_id
+
+    async def cancel(self, player_id: str, region: str, mode: MatchMode, queue_type: QueueType) -> bool:
+        """Remove player from the queue."""
+        await self.redis.remove_from_queue(player_id, region, mode.value, queue_type.value)
+        return True
+
+    async def start(self) -> None:
+        """Start the background matching loop."""
+        if self._running:
+            return
+        self._running = True
+        self._task = asyncio.create_task(self._matching_loop())
+
+    async def stop(self) -> None:
+        self._running = False
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+
+    async def _matching_loop(self) -> None:
+        """Periodically attempt to form matches."""
+        while self._running:
+            try:
+                await self._try_match_all_queues()
+            except Exception as e:
+                logger.exception("Error in matching loop: %s", e)
+            await asyncio.sleep(5)  # check every 5 seconds
+
+    async def _try_match_all_queues(self) -> None:
+        """Iterate over all active regions/modes/queue types and attempt matches."""
+        # In a real system, we'd maintain a list of active queues.
+        # For simplicity, we'll scan a fixed set of combinations.
+        regions = ["us-east", "eu-west", "ap-southeast"]  # could be dynamic
+        modes = [mode for mode in MatchMode]
+        queue_types = [qt for qt in QueueType]
+
+        for region in regions:
+            for mode in modes:
+                for qt in queue_types:
+                    await self._try_match(region, mode, qt)
+
+    async def _try_match(self, region: str, mode: MatchMode, queue_type: QueueType) -> None:
+        """Attempt to form a match for a specific queue."""
+        async with self._matching_lock:
+            # Determine required players per match
+            required = self._required_players(mode)
+            # Fetch all players in queue (we'll use a broad ELO range for simplicity)
+            # In production, we'd use a sliding window around a target ELO.
+            players = await self.redis.get_queue(region, mode.value, queue_type.value, 0, 5000)
+            if len(players) < required:
+                return
+
+            # Group by party_id (None means solo)
+            parties: Dict[Optional[str], List[Player]] = {}
+            for p in players:
+                parties.setdefault(p.party_id, []).append(p)
+
+            # Sort parties by average ELO
+            party_list = sorted(
+                parties.items(),
+                key=lambda kv: sum(p.elo for p in kv[1]) / len(kv[1]),
+            )
+
+            # Greedy: take parties until we have enough players
+            selected_players: List[Player] = []
+            selected_party_ids: List[Optional[str]] = []
+            for party_id, party_players in party_list:
+                if len(selected_players) + len(party_players) <= required:
+                    selected_players.extend(party_players)
+                    selected_party_ids.append(party_id)
+                    if len(selected_players) == required:
+                        break
+
+            if len(selected_players) != required:
+                return  # not enough players
+
+            # Create match via world server
+            player_ids = [p.id for p in selected_players]
+            match_info = await self.world_server.create_match(player_ids, mode.value)
+            match = MatchFound(
+                match_id=match_info["match_id"],
+                players=player_ids,
+                server_info=match_info["server_info"],
+            )
+            logger.info("Match created: %s", match)
+
+            # Remove matched players from queue
+            await self.redis.remove_players_from_queue(selected_players, mode.value, queue_type.value)
+
+            # In production, we'd notify players via WebSocket or push.
+
+    @staticmethod
+    def _required_players(mode: MatchMode) -> int:
+        if mode == MatchMode.ONE_V_ONE:
+            return 2
+        elif mode == MatchMode.FIVE_V_FIVE:
+            return 10
+        elif mode == MatchMode.TEN_V_TEN:
+            return 20
+        return 2
+=== END FILE ===
+=== FILE: matchmaking/app.py ===
+from __future__ import annotations
+
+import os
+from contextlib import asynccontextmanager
+from typing import Optional
+
+import jwt
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+
+from .matchmaking import MatchmakingService, WorldServerClient
+from .models import MatchmakingRequest, MatchmakingResponse, Player
+from .redis_client import RedisClient
+
+# Configuration from environment
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+AUTH_PUBLIC_KEY = os.getenv("AUTH_PUBLIC_KEY", "")  # In production, fetch from auth_server JWKS
+WORLD_SERVER_URL = os.getenv("WORLD_SERVER_URL", "http://world-server:8000")
+
+# Rate limiting
+limiter = Limiter(key_func=get_remote_address)
+
+# Security
+security = HTTPBearer(auto_error=False)
+
+
+def verify_jwt(credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)):
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(token, AUTH_PUBLIC_KEY, algorithms=["RS256"])
+        return payload
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+
+
+# Global service instances
+redis_client: RedisClient
+matchmaking_service: MatchmakingService
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global redis_client, matchmaking_service
+    redis_client = RedisClient(REDIS_URL)
+    world_server = WorldServerClient(WORLD_SERVER_URL)
+    matchmaking_service = MatchmakingService(redis_client, world_server)
+    await matchmaking_service.start()
+    yield
+    await matchmaking_service.stop()
+    await redis_client.close()
+
+
+app = FastAPI(title="Celaris Matchmaking Service", lifespan=lifespan)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.post("/matchmaking/queue", response_model=MatchmakingResponse)
+@limiter.limit("10/minute")
+async def enqueue(
+    request: Request,
+    match_request: MatchmakingRequest,
+    auth_payload: dict = Depends(verify_jwt),
+):
+    # Ensure the authenticated user matches the player_id
+    if auth_payload.get("sub") != match_request.player_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot queue for another player")
+
+    player = Player(
+        id=match_request.player_id,
+        elo=auth_payload.get("elo", 1000),  # ELO from auth server or profile
+        region=match_request.region,
+        party_id=match_request.party_id,
+    )
+    ticket_id = await matchmaking_service.enqueue(player, match_request.mode, match_request.queue_type)
+    return MatchmakingResponse(
+        ticket_id=ticket_id,
+        status="queued",
+        estimated_wait_time=30,  # placeholder
+    )
+
+
+@app.delete("/matchmaking/queue")
+@limiter.limit("10/minute")
+async def cancel(
+    request: Request,
+    match_request: MatchmakingRequest,
+    auth_payload: dict = Depends(verify_jwt),
+):
+    if auth_payload.get("sub") != match_request.player_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot cancel for another player")
+    await matchmaking_service.cancel(
+        match_request.player_id,
+        match_request.region,
+        match_request.mode,
+        match_request.queue_type,
+    )
+    return {"status": "cancelled"}
+
+
+@app.get("/matchmaking/status/{ticket_id}")
+@limiter.limit("30/minute")
+async def status(ticket_id: str, auth_payload: dict = Depends(verify_jwt)):
+    # In a real implementation, we'd store ticket->player mapping and check queue state.
+    # For now, return a generic status.
+    return {"ticket_id": ticket_id, "status": "queued"}
+=== END FILE ===
+=== END OF RESPONSE ===

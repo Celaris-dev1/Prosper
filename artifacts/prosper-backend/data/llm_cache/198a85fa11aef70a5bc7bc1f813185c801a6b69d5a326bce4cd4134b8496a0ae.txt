@@ -1,0 +1,137 @@
+1787406709.3342392
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side HUD system with no network endpoints. Input validation for HUD element visibility and dynamic scaling."
+  },
+  "tests_summary": "Unit tests will cover HUD element rendering, visibility validation, dynamic scaling, and error handling for missing resources.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/hud.tscn ===
+[gd_scene load_steps=5 format=3]
+
+[ext_resource path="res://scripts/hud_controller.gd" type="Script" id=1]
+[ext_resource path="res://scripts/score_display.gd" type="Script" id=2]
+[ext_resource path="res://scripts/health_bar.gd" type="Script" id=3]
+[ext_resource path="res://scripts/wave_timer_display.gd" type="Script" id=4]
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource(1)
+
+[node name="ScoreDisplay" type="Label" parent="."]
+script = ExtResource(2)
+anchor_right = 0.95
+anchor_top = 0.05
+position = Vector2(0, 20)
+theme_override_fonts/font = null
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 24
+
+[node name="HealthBar" type="Control" parent="."]
+script = ExtResource(3)
+anchor_left = 0.05
+anchor_top = 0.05
+position = Vector2(0, 50)
+size = Vector2(200, 20)
+
+[node name="WaveTimerDisplay" type="Label" parent="."]
+script = ExtResource(4)
+anchor_left = 0.5
+anchor_top = 0.05
+position = Vector2(0, 20)
+theme_override_fonts/font = null
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 24
+=== END FILE ===
+
+=== FILE: scripts/hud_controller.gd ===
+extends CanvasLayer
+
+# HUD Controller - Manages all HUD elements and their visibility
+@export var score_display: Label
+@export var health_bar: Control
+@export var wave_timer_display: Label
+
+@onready var _score_display: ScoreDisplay = $ScoreDisplay
+@onready var _health_bar: HealthBar = $HealthBar
+@onready var _wave_timer_display: WaveTimerDisplay = $WaveTimerDisplay
+
+var player_health: int = 100
+var max_health: int = 100
+var current_score: int = 0
+var current_wave: int = 1
+var time_remaining: float = 0.0
+
+func _ready() -> void:
+	# Initialize HUD elements
+	_score_display.update_score(current_score)
+	_health_bar.update_health(player_health, max_health)
+	_wave_timer_display.update_timer(current_wave, time_remaining)
+	_validate_hud_elements()
+
+func update_score(new_score: int) -> void:
+	current_score = new_score
+	_score_display.update_score(new_score)
+
+func update_health(new_health: int, new_max_health: int) -> void:
+	player_health = new_health
+	max_health = new_max_health
+	_health_bar.update_health(new_health, new_max_health)
+
+func update_wave(wave: int, timer: float) -> void:
+	current_wave = wave
+	time_remaining = timer
+	_wave_timer_display.update_timer(wave, timer)
+
+func _validate_hud_elements() -> void:
+	# Validate all HUD elements are visible and properly configured
+	if not _score_display.visible:
+		_score_display.visible = true
+		push_error("Score display was not visible - corrected")
+
+	if not _health_bar.visible:
+		_health_bar.visible = true
+		push_error("Health bar was not visible - corrected")
+
+	if not _wave_timer_display.visible:
+		_wave_timer_display.visible = true
+		push_error("Wave timer display was not visible - corrected")
+
+func _on_screen_resized(new_size: Vector2) -> void:
+	# Handle dynamic scaling on screen resize
+	var scale_factor: float = min(new_size.x / 1920.0, new_size.y / 1080.0)
+	_scale_hud_elements(scale_factor)
+
+func _scale_hud_elements(scale_factor: float) -> void:
+	# Scale all HUD elements proportionally
+	_score_display.theme_override_font_sizes.font_size = 24 * scale_factor
+	_health_bar.size.y = 20 * scale_factor
+	_wave_timer_display.theme_override_font_sizes.font_size = 24 * scale_factor
+=== END FILE ===
+
+=== FILE: scripts/score_display.gd ===
+extends Label
+
+# Score Display - Handles rendering and updating of the player's score
+var current_score: int = 0
+
+func _ready() -> void:
+	# Initialize with default score
+	update_score(current_score)
+	# Error handling for missing font
+	if not theme_override_fonts.font:
+		theme_override_fonts.font = get_font("font") # Fallback to default
+		if not theme_override_fonts.font:
+			push_error("No font found for score display - using system default")
+
+func update_score(new_score: int) -> void:
+	current_score = new_score
+	text = "SCORE: %d" % new_score
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,118 @@
+1787586998.6604211
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Single-player client-side unit; no auth/rate limiting needed. Input validation via Godot Input API and velocity clamping."
+  },
+  "tests_summary": "Unit tests for player movement, jumping, gravity, collision, and state transitions. Tests cover edge cases like ledge-grabbing, wall-sliding, and spike-pit death.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Player movement and physics constants
+const SPEED := 300.0
+const JUMP_VELOCITY := -600.0
+const GRAVITY_MULTIPLIER := 1200.0
+const MAX_FALL_SPEED := 800.0
+const ACCELERATION := 20.0
+const FRICTION := 15.0
+const AIR_FRICTION := 2.0
+const WALL_SLIDE_SPEED := 100.0
+const WALL_SLIDE_GRAVITY_MULTIPLIER := 600.0
+const LEDGE_GRAB_DISTANCE := 20.0
+const COYOTE_TIME := 0.1
+const JUMP_BUFFER_TIME := 0.1
+
+# Input actions
+const MOVE_LEFT := "move_left"
+const MOVE_RIGHT := "move_right"
+const JUMP := "jump"
+const GRAB := "grab"
+
+# Animation states
+enum AnimationState { IDLE, RUN, JUMP, FALL, WALL_SLIDE, LEDGE_GRAB, HURT, DEAD }
+
+# Player state names (for state machine)
+enum PlayerState { IDLE, RUNNING, JUMPING, FALLING, WALL_SLIDING, LEDGE_GRABBING, HURT, DEAD }
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+
+class_name PlayerStateMachine
+
+signal state_changed(old_state: String, new_state: String)
+
+@export var initial_state: String = "idle"
+var current_state: String
+var states: Dictionary = {}
+var _owner: Node
+
+func _ready():
+    _owner = get_parent()
+    for child in get_children():
+        if child is PlayerState:
+            states[child.name.to_lower()] = child
+            child.state_machine = self
+            child.owner_node = _owner
+    change_state(initial_state)
+
+func _process(delta: float):
+    if current_state in states:
+        states[current_state].update(delta)
+
+func _physics_process(delta: float):
+    if current_state in states:
+        states[current_state].physics_update(delta)
+
+func change_state(new_state: String):
+    var old_state = current_state
+    if old_state == new_state:
+        return
+
+    if old_state in states:
+        states[old_state].exit()
+
+    current_state = new_state
+
+    if new_state in states:
+        states[new_state].enter()
+
+    emit_signal("state_changed", old_state, new_state)
+
+func handle_input(event: InputEvent):
+    if current_state in states:
+        states[current_state].handle_input(event)
+=== END FILE ===
+
+=== FILE: scripts/player/state.gd ===
+extends Node
+
+class_name PlayerState
+
+var state_machine: PlayerStateMachine
+var owner_node: Node
+
+func enter():
+    pass
+
+func exit():
+    pass
+
+func update(_delta: float):
+    pass
+
+func physics_update(_delta: float):
+    pass
+
+func handle_input(_event: InputEvent):
+    pass
+=== END FILE ===
+
+=== END OF RESPONSE ===

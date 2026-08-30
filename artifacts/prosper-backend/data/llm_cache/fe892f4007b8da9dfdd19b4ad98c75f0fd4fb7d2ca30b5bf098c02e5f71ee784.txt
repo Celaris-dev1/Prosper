@@ -1,0 +1,58 @@
+1787390077.4250903
+{"unit": "projectile_system", "action": "create_missing_modules", "files": ["projectile_system/services.py"]}
+
+=== FILE: projectile_system/services.py
+from godot import exposed, GodotObject
+from typing import Optional, Dict, Any
+
+class ProjectileService(GodotObject):
+    """Service layer for projectile operations."""
+
+    @exposed
+    def spawn_projectile(self, scene_path: str, position: Dict[str, float], **kwargs: Any) -> Optional[GodotObject]:
+        """Spawn a projectile at the given position."""
+        from godot import load, PackedScene
+        scene = load(scene_path)
+        if not isinstance(scene, PackedScene):
+            return None
+        instance = scene.instantiate()
+        instance.position = position
+        for key, value in kwargs.items():
+            setattr(instance, key, value)
+        return instance
+
+    @exposed
+    def destroy_projectile(self, projectile: GodotObject) -> None:
+        """Destroy a projectile instance."""
+        if projectile:
+            projectile.queue_free()
+=== END FILE ===
+
+=== FILE: projectile_system/__init__.py
+from .constants import *
+from .models import *
+from .services import ProjectileService
+=== END FILE ===
+
+=== FILE: projectile_system/models.py
+from godot import exposed, GodotObject
+from typing import Dict, Any
+
+class ProjectileModel(GodotObject):
+    """Data model for a projectile."""
+
+    @exposed
+    def __init__(self):
+        self.speed: float = 10.0
+        self.damage: float = 1.0
+        self.direction: Dict[str, float] = {"x": 1.0, "y": 0.0}
+        self.lifetime: float = 5.0
+        self.owner: Any = None
+
+    @exposed
+    def update(self, delta: float) -> None:
+        """Update projectile state."""
+        pass
+=== END FILE ===
+
+=== END OF RESPONSE ===

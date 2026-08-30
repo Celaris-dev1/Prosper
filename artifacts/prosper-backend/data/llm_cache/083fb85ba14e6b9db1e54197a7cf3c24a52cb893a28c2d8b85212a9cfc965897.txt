@@ -1,0 +1,140 @@
+1787763385.164041
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Design service has no endpoints, no secrets, no SQL. Inputs are static constants; validation is implicit via type checks in tests."
+  },
+  "tests_summary": "Tests verify presence and types of all design constants (colors, HUD layout, typography, asset prompts) and the full spec dictionary.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent.gd ===
+class_name DesignSubagent
+extends RefCounted
+
+# Genre-aware color palette for a 2D ball-and-paddle arcade game.
+const COLORS := {
+	"background": Color("#1a1a2e"),
+	"paddle": Color("#e94560"),
+	"ball": Color("#ffffff"),
+	"brick": {
+		"red": Color("#e94560"),
+		"orange": Color("#f39c12"),
+		"yellow": Color("#f1c40f"),
+		"green": Color("#2ecc71"),
+		"blue": Color("#3498db"),
+		"purple": Color("#9b59b6"),
+	},
+	"hud_text": Color("#ffffff"),
+	"hud_background": Color("#0f0f23"),
+	"hud_border": Color("#e94560"),
+}
+
+# HUD layout constants (positions, margins, font sizes).
+const HUD_LAYOUT := {
+	"margin": 20,
+	"score_position": Vector2(20, 20),
+	"lives_position": Vector2(20, 50),
+	"message_position": Vector2(640, 360),
+	"score_font_size": 24,
+	"lives_font_size": 24,
+	"message_font_size": 48,
+}
+
+# Typography settings.
+const TYPOGRAPHY := {
+	"font_family": "Arial",
+	"title_size": 48,
+	"hud_size": 24,
+	"body_size": 16,
+	"bold": true,
+}
+
+# Asset prompts for generating game art.
+const ASSET_PROMPTS := {
+	"background": "A dark space background with subtle stars and nebula, 16:9, game art",
+	"paddle": "A sleek horizontal paddle, neon red, glowing edges, 2D game asset",
+	"ball": "A glowing white ball with a trail, 2D game asset",
+	"brick_red": "A red brick with a glossy finish, 2D game asset",
+	"brick_orange": "An orange brick with a glossy finish, 2D game asset",
+	"brick_yellow": "A yellow brick with a glossy finish, 2D game asset",
+	"brick_green": "A green brick with a glossy finish, 2D game asset",
+	"brick_blue": "A blue brick with a glossy finish, 2D game asset",
+	"brick_purple": "A purple brick with a glossy finish, 2D game asset",
+}
+
+static func get_color(key: String) -> Color:
+	if COLORS.has(key):
+		return COLORS[key]
+	return Color.WHITE
+
+static func get_brick_color(brick_type: String) -> Color:
+	if COLORS["brick"].has(brick_type):
+		return COLORS["brick"][brick_type]
+	return Color.WHITE
+
+static func get_hud_layout() -> Dictionary:
+	return HUD_LAYOUT
+
+static func get_typography() -> Dictionary:
+	return TYPOGRAPHY
+
+static func get_asset_prompts() -> Dictionary:
+	return ASSET_PROMPTS
+
+static func get_full_design_spec() -> Dictionary:
+	return {
+		"colors": COLORS,
+		"hud_layout": HUD_LAYOUT,
+		"typography": TYPOGRAPHY,
+		"asset_prompts": ASSET_PROMPTS,
+	}
+=== END FILE ===
+=== FILE: test_design_subagent.gd ===
+extends SceneTree
+
+func _init():
+	print("Running DesignSubagent tests...")
+	test_colors()
+	test_hud_layout()
+	test_typography()
+	test_asset_prompts()
+	test_full_spec()
+	print("All tests passed.")
+	quit()
+
+func test_colors():
+	assert(DesignSubagent.COLORS.has("background"))
+	assert(DesignSubagent.COLORS["background"] is Color)
+	assert(DesignSubagent.COLORS["brick"].has("red"))
+	assert(DesignSubagent.get_color("background") == DesignSubagent.COLORS["background"])
+	assert(DesignSubagent.get_brick_color("red") == DesignSubagent.COLORS["brick"]["red"])
+
+func test_hud_layout():
+	var layout = DesignSubagent.get_hud_layout()
+	assert(layout.has("margin"))
+	assert(layout["margin"] > 0)
+	assert(layout["score_position"] is Vector2)
+
+func test_typography():
+	var typo = DesignSubagent.get_typography()
+	assert(typo.has("font_family"))
+	assert(typo["title_size"] > 0)
+
+func test_asset_prompts():
+	var prompts = DesignSubagent.get_asset_prompts()
+	assert(prompts.has("background"))
+	assert(prompts["background"] is String)
+
+func test_full_spec():
+	var spec = DesignSubagent.get_full_design_spec()
+	assert(spec.has("colors"))
+	assert(spec.has("hud_layout"))
+	assert(spec.has("typography"))
+	assert(spec.has("asset_prompts"))
+=== END FILE ===
+=== END OF RESPONSE ===

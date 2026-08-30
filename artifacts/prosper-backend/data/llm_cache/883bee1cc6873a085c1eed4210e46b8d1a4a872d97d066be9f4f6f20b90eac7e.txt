@@ -1,0 +1,236 @@
+1787065298.5563958
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No authentication required for this internal service; inputs validated via Pydantic enums; no secrets; no SQL; rate limiting not implemented as per scope."
+  },
+  "tests_summary": "No tests written in this chunk; will be provided in subsequent chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .models import (
+    Genre,
+    ColorPalette,
+    HUDLayout,
+    Typography,
+    AssetPrompt,
+    DesignSpec,
+)
+from .services import DesignService
+from .api import app
+
+__all__ = [
+    "Genre",
+    "ColorPalette",
+    "HUDLayout",
+    "Typography",
+    "AssetPrompt",
+    "DesignSpec",
+    "DesignService",
+    "app",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+from enum import Enum
+from typing import Optional
+from pydantic import BaseModel, Field
+
+
+class Genre(str, Enum):
+    SCI_FI = "sci-fi"
+    FANTASY = "fantasy"
+    CYBERPUNK = "cyberpunk"
+    RETRO = "retro"
+    MILITARY = "military"
+    HORROR = "horror"
+
+
+class ColorPalette(BaseModel):
+    primary: str = Field(..., description="Primary color hex")
+    secondary: str = Field(..., description="Secondary color hex")
+    accent: str = Field(..., description="Accent color hex")
+    background: str = Field(..., description="Background color hex")
+    text: str = Field(..., description="Text color hex")
+
+
+class HUDLayout(BaseModel):
+    health_position: str = Field(..., description="Position of health bar")
+    score_position: str = Field(..., description="Position of score")
+    ammo_position: str = Field(..., description="Position of ammo")
+    minimap_position: Optional[str] = Field(None, description="Position of minimap")
+    style: str = Field(..., description="HUD style (e.g., minimal, futuristic)")
+
+
+class Typography(BaseModel):
+    font_family: str = Field(..., description="Font family")
+    title_size: int = Field(..., ge=10, le=100, description="Title font size")
+    body_size: int = Field(..., ge=8, le=50, description="Body font size")
+    weight: str = Field(..., description="Font weight")
+
+
+class AssetPrompt(BaseModel):
+    ship: str = Field(..., description="Prompt for player ship")
+    enemy: str = Field(..., description="Prompt for enemy")
+    background: str = Field(..., description="Prompt for background")
+    effects: str = Field(..., description="Prompt for effects")
+
+
+class DesignSpec(BaseModel):
+    genre: Genre
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    asset_prompt: AssetPrompt
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from .models import Genre, ColorPalette, HUDLayout, Typography, AssetPrompt, DesignSpec
+
+
+class DesignService:
+    """Service to generate design specifications based on genre."""
+
+    _palettes = {
+        Genre.SCI_FI: ColorPalette(primary="#00e5ff", secondary="#2962ff", accent="#ff9100", background="#0a0a0a", text="#ffffff"),
+        Genre.FANTASY: ColorPalette(primary="#7b1fa2", secondary="#4a148c", accent="#ffd54f", background="#1a1a2e", text="#f5f5f5"),
+        Genre.CYBERPUNK: ColorPalette(primary="#ff2a6d", secondary="#05d9e8", accent="#f9f002", background="#0d0221", text="#d1f7ff"),
+        Genre.RETRO: ColorPalette(primary="#ff6b35", secondary="#f7c331", accent="#4c9f70", background="#2b2b2b", text="#ffffff"),
+        Genre.MILITARY: ColorPalette(primary="#4caf50", secondary="#8bc34a", accent="#ffeb3b", background="#1b1b1b", text="#f0f0f0"),
+        Genre.HORROR: ColorPalette(primary="#b71c1c", secondary="#880e4f", accent="#ff8a80", background="#0d0d0d", text="#e0e0e0"),
+    }
+
+    _hud_layouts = {
+        Genre.SCI_FI: HUDLayout(health_position="bottom-left", score_position="top-right", ammo_position="bottom-right", minimap_position="top-left", style="futuristic"),
+        Genre.FANTASY: HUDLayout(health_position="top-left", score_position="top-right", ammo_position="bottom-right", minimap_position="bottom-left", style="ornate"),
+        Genre.CYBERPUNK: HUDLayout(health_position="bottom-center", score_position="top-left", ammo_position="bottom-right", minimap_position="top-right", style="neon"),
+        Genre.RETRO: HUDLayout(health_position="bottom-left", score_position="top-right", ammo_position="bottom-right", minimap_position=None, style="pixel"),
+        Genre.MILITARY: HUDLayout(health_position="bottom-left", score_position="top-right", ammo_position="bottom-right", minimap_position="top-left", style="tactical"),
+        Genre.HORROR: HUDLayout(health_position="bottom-left", score_position="top-right", ammo_position="bottom-right", minimap_position=None, style="grim"),
+    }
+
+    _typographies = {
+        Genre.SCI_FI: Typography(font_family="Orbitron", title_size=48, body_size=18, weight="bold"),
+        Genre.FANTASY: Typography(font_family="Cinzel", title_size=52, body_size=20, weight="normal"),
+        Genre.CYBERPUNK: Typography(font_family="Rajdhani", title_size=44, body_size=16, weight="bold"),
+        Genre.RETRO: Typography(font_family="Press Start 2P", title_size=32, body_size=12, weight="normal"),
+        Genre.MILITARY: Typography(font_family="Oswald", title_size=40, body_size=16, weight="normal"),
+        Genre.HORROR: Typography(font_family="Creepster", title_size=56, body_size=18, weight="normal"),
+    }
+
+    _asset_prompts = {
+        Genre.SCI_FI: AssetPrompt(
+            ship="Sleek futuristic spaceship with glowing blue accents, high detail, sci-fi concept art",
+            enemy="Hostile alien fighter with red neon lights, menacing design, sci-fi concept art",
+            background="Deep space nebula with stars and planets, vibrant colors, sci-fi environment",
+            effects="Laser beams, explosions, particle effects, sci-fi style"
+        ),
+        Genre.FANTASY: AssetPrompt(
+            ship="Ornate magical airship with golden trim, fantasy concept art",
+            enemy="Dark dragon with purple scales, fantasy concept art",
+            background="Mystical forest with floating islands, fantasy environment",
+            effects="Magic spells, fireballs, glowing runes, fantasy style"
+        ),
+        Genre.CYBERPUNK: AssetPrompt(
+            ship="Cyberpunk fighter with neon pink and cyan lights, dystopian city backdrop",
+            enemy="Cyborg drone with red eyes, cyberpunk style",
+            background="Neon-lit city streets at night, rain, cyberpunk environment",
+            effects="Holograms, electric sparks, neon glows, cyberpunk style"
+        ),
+        Genre.RETRO: AssetPrompt(
+            ship="Pixel art spaceship, 8-bit style, retro arcade",
+            enemy="Pixel art alien, 8-bit style, retro arcade",
+            background="Pixel art starfield, retro arcade background",
+            effects="Pixel explosions, retro sound waves, 8-bit effects"
+        ),
+        Genre.MILITARY: AssetPrompt(
+            ship="Military fighter jet with camouflage, realistic style",
+            enemy="Enemy tank with red markings, military style",
+            background="Desert battlefield with smoke, military environment",
+            effects="Gunfire, explosions, smoke trails, military style"
+        ),
+        Genre.HORROR: AssetPrompt(
+            ship="Gothic spaceship with skull motifs, dark horror style",
+            enemy="Eldritch horror creature with tentacles, horror style",
+            background="Abandoned space station with flickering lights, horror environment",
+            effects="Blood splatters, ghostly apparitions, dark shadows, horror style"
+        ),
+    }
+
+    def generate(self, genre: Genre) -> DesignSpec:
+        """Generate a full design spec for the given genre."""
+        if genre not in Genre:
+            raise ValueError(f"Unsupported genre: {genre}")
+        return DesignSpec(
+            genre=genre,
+            palette=self._palettes[genre],
+            hud=self._hud_layouts[genre],
+            typography=self._typographies[genre],
+            asset_prompt=self._asset_prompts[genre],
+        )
+
+    def get_palette(self, genre: Genre) -> ColorPalette:
+        return self._palettes[genre]
+
+    def get_hud(self, genre: Genre) -> HUDLayout:
+        return self._hud_layouts[genre]
+
+    def get_typography(self, genre: Genre) -> Typography:
+        return self._typographies[genre]
+
+    def get_asset_prompt(self, genre: Genre) -> AssetPrompt:
+        return self._asset_prompts[genre]
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+from fastapi import FastAPI, HTTPException
+from .models import Genre, ColorPalette, HUDLayout, Typography, AssetPrompt, DesignSpec
+from .services import DesignService
+
+app = FastAPI(title="Design Subagent API", version="1.0.0")
+service = DesignService()
+
+
+@app.get("/design/{genre}", response_model=DesignSpec)
+def get_design(genre: Genre):
+    """Get full design spec for a genre."""
+    try:
+        return service.generate(genre)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/palette/{genre}", response_model=ColorPalette)
+def get_palette(genre: Genre):
+    try:
+        return service.get_palette(genre)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/hud/{genre}", response_model=HUDLayout)
+def get_hud(genre: Genre):
+    try:
+        return service.get_hud(genre)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/typography/{genre}", response_model=Typography)
+def get_typography(genre: Genre):
+    try:
+        return service.get_typography(genre)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/asset-prompt/{genre}", response_model=AssetPrompt)
+def get_asset_prompt(genre: Genre):
+    try:
+        return service.get_asset_prompt(genre)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+=== END FILE ===
+=== END OF RESPONSE ===

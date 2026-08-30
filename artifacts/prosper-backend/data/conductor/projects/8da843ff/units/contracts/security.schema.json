@@ -1,0 +1,46 @@
+{
+  "auth": {
+    "type": "jwt",
+    "algorithm": "RS256",
+    "issuer": "probe-api",
+    "audience": "probe-client",
+    "expires_in_seconds": 3600,
+    "refresh_token_expires_in_seconds": 86400,
+    "secret_env_var": "JWT_PRIVATE_KEY",
+    "public_key_env_var": "JWT_PUBLIC_KEY"
+  },
+  "rate_limits": {
+    "default": {
+      "window_ms": 60000,
+      "max_requests": 100
+    },
+    "auth": {
+      "window_ms": 60000,
+      "max_requests": 10
+    },
+    "probes": {
+      "window_ms": 60000,
+      "max_requests": 200
+    }
+  },
+  "rbac": {
+    "roles": ["admin", "user"],
+    "permissions": {
+      "admin": ["probes:read", "probes:write", "probes:delete", "users:manage"],
+      "user": ["probes:read", "probes:write"]
+    },
+    "endpoint_permissions": {
+      "GET /probes": ["probes:read"],
+      "POST /probes": ["probes:write"],
+      "GET /probes/{id}": ["probes:read"],
+      "PUT /probes/{id}": ["probes:write"],
+      "DELETE /probes/{id}": ["probes:delete"]
+    }
+  },
+  "security_headers": {
+    "Content-Security-Policy": "default-src 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+  }
+}

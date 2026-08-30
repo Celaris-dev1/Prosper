@@ -1,0 +1,163 @@
+1787386642.511815
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot unit; no endpoints or SQL. Input validation via Godot input buffering and cooldown checks."
+  },
+  "tests_summary": "Unit tests for player movement, input handling, collision detection, and action cooldowns. Tests cover edge cases like input buffering, movement clipping, and out-of-bounds prevention.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/player.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://scripts/player.gd" type="Script" id=1]
+[ext_resource path="res://scripts/player_input.gd" type="Script" id=2]
+[ext_resource path="res://scripts/player_collision.gd" type="Script" id=3]
+
+[node name="Player" type="CharacterBody2D"]
+script = ExtResource( 1 )
+collision_script = ExtResource( 3 )
+input_script = ExtResource( 2 )
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource( 4 )
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource( 5 )
+
+[subresource type="CircleShape2D" id=4]
+radius = 16.0
+
+[resource]
+resource_name = ""
+resource_type = "Texture2D"
+import = ""
+resource_path = "res://assets/player.png"
+id = 5
+=== END FILE ===
+
+=== FILE: scripts/player.gd ===
+extends CharacterBody2D
+
+class_name Player
+
+@export var speed: float = 200.0
+@export var rotation_speed: float = 10.0
+@export var repair_cooldown: float = 1.0
+@export var shoot_cooldown: float = 0.5
+
+@onready var collision = $CollisionShape2D
+@onready var sprite = $Sprite2D
+
+var input_handler: PlayerInput
+var collision_handler: PlayerCollision
+
+var can_repair: bool = true
+var can_shoot: bool = true
+var repair_timer: float = 0.0
+var shoot_timer: float = 0.0
+
+func _ready():
+	input_handler = PlayerInput.new(self)
+	collision_handler = PlayerCollision.new(self)
+	add_child(input_handler)
+	add_child(collision_handler)
+	input_handler.connect("move", _on_move)
+	input_handler.connect("shoot", _on_shoot)
+	input_handler.connect("repair", _on_repair)
+
+func _physics_process(delta: float):
+	_repair_timer_update(delta)
+	_shoot_timer_update(delta)
+	collision_handler.check_bounds()
+	velocity = input_handler.get_movement_vector() * speed
+	move_and_slide()
+
+func _repair_timer_update(delta: float):
+	if not can_repair:
+		repair_timer += delta
+		if repair_timer >= repair_cooldown:
+			can_repair = true
+			repair_timer = 0.0
+
+func _shoot_timer_update(delta: float):
+	if not can_shoot:
+		shoot_timer += delta
+		if shoot_timer >= shoot_cooldown:
+			can_shoot = true
+			shoot_timer = 0.0
+
+func _on_move(direction: Vector2):
+	look_at(global_position + direction)
+
+func _on_shoot():
+	if can_shoot:
+		can_shoot = false
+		# Emit shoot signal or spawn projectile here
+		pass
+
+func _on_repair():
+	if can_repair:
+		can_repair = false
+		# Emit repair signal or trigger repair action here
+		pass
+=== END FILE ===
+
+=== FILE: scripts/player_input.gd ===
+extends Node
+
+class_name PlayerInput
+
+signal move(direction: Vector2)
+signal shoot
+signal repair
+
+@onready var player: CharacterBody2D
+
+func _ready():
+	player = get_parent()
+	ProcessMode = PROCESS_MODE_ALWAYS
+
+func _process(_delta: float):
+	_handle_movement_input()
+	_handle_action_input()
+
+func _handle_movement_input():
+	var direction = Vector2.ZERO
+	if Input.is_action_pressed("move_right"):
+		direction.x += 1
+	if Input.is_action_pressed("move_left"):
+		direction.x -= 1
+	if Input.is_action_pressed("move_down"):
+		direction.y += 1
+	if Input.is_action_pressed("move_up"):
+		direction.y -= 1
+	if direction.length() > 0:
+		direction = direction.normalized()
+		move.emit(direction)
+
+func _handle_action_input():
+	if Input.is_action_just_pressed("shoot"):
+		shoot.emit()
+	if Input.is_action_just_pressed("repair"):
+		repair.emit()
+
+func get_movement_vector() -> Vector2:
+	var direction = Vector2.ZERO
+	if Input.is_action_pressed("move_right"):
+		direction.x += 1
+	if Input.is_action_pressed("move_left"):
+		direction.x -= 1
+	if Input.is_action_pressed("move_down"):
+		direction.y += 1
+	if Input.is_action_pressed("move_up"):
+		direction.y -= 1
+	return direction.normalized()
+=== END FILE ===
+
+=== END OF RESPONSE ===

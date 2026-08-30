@@ -1,0 +1,290 @@
+1787407392.948993
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side input validation only. No auth/rate limiting needed for local Godot input handling."
+  },
+  "tests_summary": "Unit tests will be added in next chunk. Current files implement core player controller logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player_state.gd ===
+extends RefCounted
+
+## PlayerState.gd - Manages the player's state (health, invincibility, etc.)
+## Exported to be used by PlayerController
+
+# State variables
+var health: int = 100
+var max_health: int = 100
+var is_invincible: bool = false
+var invincibility_duration: float = 1.5
+var invincibility_timer: float = 0.0
+var is_alive: bool = true
+
+# Movement state
+var is_moving: bool = false
+var current_direction: Vector2 = Vector2.ZERO
+
+# Upgrade state
+var speed_multiplier: float = 1.0
+var damage_multiplier: float = 1.0
+
+## Initialize state
+func _init() -> void:
+	reset_state()
+
+## Reset to initial state (e.g., on respawn)
+func reset_state() -> void:
+	health = max_health
+	is_invincible = false
+	invincibility_timer = 0.0
+	is_alive = true
+	speed_multiplier = 1.0
+	damage_multiplier = 1.0
+	current_direction = Vector2.ZERO
+	is_moving = false
+
+## Take damage and trigger invincibility frames
+func take_damage(amount: int) -> bool:
+	if is_invincible or not is_alive:
+		return false
+
+	health -= amount
+	if health <= 0:
+		health = 0
+		is_alive = false
+		return true
+
+	is_invincible = true
+	invincibility_timer = invincibility_duration
+	return true
+
+## Heal the player
+func heal(amount: int) -> void:
+	health = min(health + amount, max_health)
+
+## Update invincibility timer (call from _process)
+func update_invincibility(delta: float) -> void:
+	if is_invincible:
+		invincibility_timer -= delta
+		if invincibility_timer <= 0.0:
+			is_invincible = false
+			invincibility_timer = 0.0
+
+## Update movement state
+func update_movement(direction: Vector2) -> void:
+	current_direction = direction
+	is_moving = direction.length_squared() > 0.01
+
+## Apply speed upgrade
+func apply_speed_upgrade(multiplier: float) -> void:
+	speed_multiplier = max(speed_multiplier + multiplier, 1.0)
+
+## Apply damage upgrade
+func apply_damage_upgrade(multiplier: float) -> void:
+	damage_multiplier += multiplier
+=== END FILE ===
+
+=== FILE: scripts/player_input.gd ===
+extends RefCounted
+
+## PlayerInput.gd - Handles WASD input with validation and edge cases
+## Exported to be used by PlayerController
+
+signal input_device_changed
+signal input_buffered(direction: Vector2)
+
+# Input actions
+const INPUT_MOVE_UP := "move_up"
+const INPUT_MOVE_DOWN := "move_down"
+const INPUT_MOVE_LEFT := "move_left"
+const INPUT_MOVE_RIGHT := "move_right"
+
+# Input state
+var input_vector: Vector2 = Vector2.ZERO
+var last_input_vector: Vector2 = Vector2.ZERO
+var input_buffer: Array[Vector2] = []
+const MAX_INPUT_BUFFER := 4
+var has_input_device: bool = true
+
+## Initialize input system
+func _init() -> void:
+	_input_buffer.clear()
+	reset_input()
+
+## Reset input state
+func reset_input() -> void:
+	input_vector = Vector2.ZERO
+	last_input_vector = Vector2.ZERO
+	_input_buffer.clear()
+
+## Process input from InputMap (call from _physics_process or _process)
+func process_input() -> Vector2:
+	last_input_vector = input_vector
+
+	# Reset input vector
+	input_vector = Vector2.ZERO
+
+	# Check for input device presence
+	if Input.get_connected_devices().size() == 0:
+		has_input_device = false
+		emit_signal("input_device_changed")
+		return Vector2.ZERO
+
+	has_input_device = true
+
+	# Get input from action strengths
+	var up := Input.get_action_strength(INPUT_MOVE_UP)
+	var down := Input.get_action_strength(INPUT_MOVE_DOWN)
+	var left := Input.get_action_strength(INPUT_MOVE_LEFT)
+	var right := Input.get_action_strength(INPUT_MOVE_RIGHT)
+
+	# Calculate raw input vector
+	input_vector.y = down - up
+	input_vector.x = right - left
+
+	# Normalize to prevent diagonal speed exploit
+	if input_vector.length_squared() > 1.0:
+		input_vector = input_vector.normalized()
+
+	# Buffer input if changed
+	if input_vector != last_input_vector and input_vector.length_squared() > 0.01:
+		_buffer_input(input_vector)
+
+	return input_vector
+
+## Buffer input for potential reconnection handling
+func _buffer_input(direction: Vector2) -> void:
+	input_buffer.append(direction)
+	if input_buffer.size() > MAX_INPUT_BUFFER:
+		input_buffer.pop_front()
+	emit_signal("input_buffered", direction)
+
+## Get the current input vector
+func get_input_vector() -> Vector2:
+	return input_vector
+
+## Check if there's any input
+func has_input() -> bool:
+	return input_vector.length_squared() > 0.01
+
+## Handle controller disconnect/reconnect
+func check_input_device() -> bool:
+	var connected := Input.get_connected_devices().size() > 0
+	if connected != has_input_device:
+		has_input_device = connected
+		emit_signal("input_device_changed")
+	return has_input_device
+
+## Get buffered input (for reconnection recovery)
+func get_buffered_input() -> Array[Vector2]:
+	return input_buffer.duplicate()
+=== END FILE ===
+
+=== FILE: scripts/player_physics.gd ===
+extends RefCounted
+
+## PlayerPhysics.gd - Handles movement physics and screen boundary clamping
+## Exported to be used by PlayerController
+
+# Physics constants
+const BASE_SPEED := 200.0
+const ACCELERATION := 1500.0
+const FRICTION := 1000.0
+const ROTATION_SPEED := 8.0
+
+# Screen boundaries (set by PlayerController)
+var screen_boundary: Rect2 = Rect2(0, 0, 1000, 1000)
+var is_boundary_enabled: bool = true
+
+# Physics state
+var velocity: Vector2 = Vector2.ZERO
+var position: Vector2 = Vector2.ZERO
+var rotation: float = 0.0
+var sprite: Sprite2D
+
+## Initialize physics system
+func _init(sprite_node: Sprite2D) -> void:
+	sprite = sprite_node
+	position = sprite.position
+	rotation = sprite.rotation
+
+## Update physics (call from _physics_process)
+func update_physics(input_direction: Vector2, speed_multiplier: float, delta: float) -> void:
+	if sprite == null:
+		return
+
+	# Calculate target velocity from input
+	var target_velocity := input_direction * BASE_SPEED * speed_multiplier
+
+	# Apply acceleration
+	if input_direction.length_squared() > 0.01:
+		velocity = velocity.move_toward(target_velocity, ACCELERATION * delta)
+	else:
+		# Apply friction when no input
+		velocity = velocity.move_toward(Vector2.ZERO, FRICTION * delta)
+
+	# Update position
+	position += velocity * delta
+
+	# Update rotation to face movement direction
+	if velocity.length() > 0.1:
+		rotation = velocity.angle()
+
+	# Clamp to screen boundaries
+	if is_boundary_enabled:
+		_clamp_to_boundaries()
+
+	# Apply to sprite
+	sprite.position = position
+	sprite.rotation = rotation
+
+## Set screen boundaries
+func set_screen_boundary(boundary: Rect2) -> void:
+	screen_boundary = boundary
+	is_boundary_enabled = true
+
+## Disable boundary clamping
+func disable_boundary_clamping() -> void:
+	is_boundary_enabled = false
+
+## Enable boundary clamping
+func enable_boundary_clamping() -> void:
+	is_boundary_enabled = true
+
+## Clamp position to screen boundaries
+func _clamp_to_boundaries() -> void:
+	var sprite_size := sprite.get_rect().size
+	var half_size := sprite_size * 0.5
+
+	position.x = clamp(position.x, screen_boundary.position.x + half_size.x, screen_boundary.end.x - half_size.x)
+	position.y = clamp(position.y, screen_boundary.position.y + half_size.y, screen_boundary.end.y - half_size.y)
+
+## Get current velocity
+func get_velocity() -> Vector2:
+	return velocity
+
+## Get current position
+func get_position() -> Vector2:
+	return position
+
+## Get current rotation
+func get_rotation() -> float:
+	return rotation
+
+## Reset physics state
+func reset_physics() -> void:
+	velocity = Vector2.ZERO
+	if sprite != null:
+		position = screen_boundary.get_center()
+		sprite.position = position
+		sprite.rotation = 0.0
+		rotation = 0.0
+=== END FILE ===
+
+=== END OF RESPONSE ===

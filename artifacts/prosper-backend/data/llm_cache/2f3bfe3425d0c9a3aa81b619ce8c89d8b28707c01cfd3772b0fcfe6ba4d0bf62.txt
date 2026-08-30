@@ -1,0 +1,70 @@
+1787584764.9799793
+{"unit": "hazard_system", "status": "patched", "files": ["scripts/objects/hazard_manager.gd", "scripts/objects/spike.gd", "scenes/objects/spike.tscn"]}
+
+=== FILE: scripts/objects/hazard_manager.gd ===
+extends Node
+
+signal hazard_activated(hazard_node)
+signal hazard_deactivated(hazard_node)
+
+func _ready():
+	pass
+
+func register_hazard(hazard: Node):
+	hazard.connect("activated", Callable(self, "_on_hazard_activated").bind(hazard))
+	hazard.connect("deactivated", Callable(self, "_on_hazard_deactivated").bind(hazard))
+
+func _on_hazard_activated(hazard: Node):
+	emit_signal("hazard_activated", hazard)
+
+func _on_hazard_deactivated(hazard: Node):
+	emit_signal("hazard_deactivated", hazard)
+=== END FILE ===
+
+=== FILE: scripts/objects/spike.gd ===
+extends Area2D
+
+signal activated
+signal deactivated
+
+@export var damage: int = 1
+@export var is_active: bool = true
+
+func _ready():
+	if is_active:
+		emit_signal("activated")
+	else:
+		emit_signal("deactivated")
+
+func _on_body_entered(body: Node2D):
+	if is_active and body.is_in_group("player"):
+		body.take_damage(damage)
+
+func set_active(active: bool):
+	is_active = active
+	if is_active:
+		emit_signal("activated")
+	else:
+		emit_signal("deactivated")
+=== END FILE ===
+
+=== FILE: scenes/objects/spike.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://assets/sprites/spike.png" type="Texture2D" id=1]
+[ext_resource path="res://scripts/objects/spike.gd" type="Script" id=2]
+
+[node name="Spike" type="Area2D"]
+script = ExtResource(2)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource(3)
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource(1)
+
+[subresource type="RectangleShape2D" id=3]
+size = Vector2(32, 32)
+=== END FILE ===
+
+=== END OF RESPONSE ===

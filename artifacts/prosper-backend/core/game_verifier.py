@@ -581,14 +581,8 @@ class GameVerifier:
             return False, str(e)
 
     def _find_godot(self) -> Optional[str]:
-        for candidate in ["godot4", "godot-4", "godot", "/usr/local/bin/godot4"]:
-            path = self._which(candidate)
-            if path:
-                return path
-        env_path = os.getenv("GODOT_BIN")
-        if env_path and Path(env_path).exists():
-            return env_path
-        return None
+        from conductor.find_bin import find_godot_binary
+        return find_godot_binary()
 
     @staticmethod
     def _which(cmd: str) -> Optional[str]:

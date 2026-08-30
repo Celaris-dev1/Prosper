@@ -1,0 +1,214 @@
+1787597992.1102288
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI system validates game state (health, score, time) before rendering to prevent UI spoofing. No external endpoints or secrets."
+  },
+  "tests_summary": "Tests will be emitted in the next chunk. They will cover HUD updates, clamping, victory screen visibility, and pause on death.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/ui/hud.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/hud_controller.gd" id="1"]
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1")
+
+[node name="Control" type="Control" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="HeartContainer" type="HBoxContainer" parent="Control"]
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 200.0
+offset_bottom = 60.0
+
+[node name="Heart1" type="ColorRect" parent="Control/HeartContainer"]
+custom_minimum_size = Vector2(20, 20)
+color = Color(1, 0, 0, 1)
+
+[node name="Heart2" type="ColorRect" parent="Control/HeartContainer"]
+custom_minimum_size = Vector2(20, 20)
+color = Color(1, 0, 0, 1)
+
+[node name="Heart3" type="ColorRect" parent="Control/HeartContainer"]
+custom_minimum_size = Vector2(20, 20)
+color = Color(1, 0, 0, 1)
+
+[node name="ScoreLabel" type="Label" parent="Control"]
+offset_left = 20.0
+offset_top = 80.0
+offset_right = 200.0
+offset_bottom = 120.0
+text = "Score: 0"
+
+[node name="TimerLabel" type="Label" parent="Control"]
+offset_left = 20.0
+offset_top = 140.0
+offset_right = 200.0
+offset_bottom = 180.0
+text = "Time: 00:00"
+
+[node name="VictoryScreen" type="Control" parent="Control"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VictoryLabel" type="Label" parent="Control/VictoryScreen"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -100.0
+offset_top = -50.0
+offset_right = 100.0
+offset_bottom = 50.0
+text = "Victory!"
+horizontal_alignment = 1
+vertical_alignment = 1
+=== END FILE ===
+=== FILE: scenes/ui/victory_screen.tscn ===
+[gd_scene load_steps=1 format=3]
+
+[node name="VictoryScreen" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VictoryLabel" type="Label" parent="."]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -100.0
+offset_top = -50.0
+offset_right = 100.0
+offset_bottom = 50.0
+text = "Victory!"
+horizontal_alignment = 1
+vertical_alignment = 1
+=== END FILE ===
+=== FILE: scripts/ui/hud_controller.gd ===
+extends CanvasLayer
+## HUD controller for Crystal Caverns.
+## Renders hearts, score, and level timer.
+## Validates game state before rendering to prevent UI spoofing.
+
+signal victory_shown
+
+@export var player: Node2D
+@export var level_system: Node
+
+@onready var heart_container: HBoxContainer = $Control/HeartContainer
+@onready var score_label: Label = $Control/ScoreLabel
+@onready var timer_label: Label = $Control/TimerLabel
+@onready var victory_screen: Control = $Control/VictoryScreen
+
+var _is_paused := false
+
+func _ready() -> void:
+	# Connect to player signals if available
+	if player:
+		if player.has_signal("health_changed"):
+			player.health_changed.connect(_on_health_changed)
+		if player.has_signal("died"):
+			player.died.connect(_on_player_died)
+	if level_system:
+		if level_system.has_signal("score_changed"):
+			level_system.score_changed.connect(_on_score_changed)
+		if level_system.has_signal("time_changed"):
+			level_system.time_changed.connect(_on_time_changed)
+		if level_system.has_signal("all_levels_completed"):
+			level_system.all_levels_completed.connect(_on_all_levels_completed)
+	# Initial update
+	_update_hearts()
+	_update_score()
+	_update_timer()
+	victory_screen.visible = false
+
+func _process(_delta: float) -> void:
+	if _is_paused:
+		return
+	# Continuously update timer if level_system provides it
+	if level_system and not _is_paused:
+		_update_timer()
+
+func _on_health_changed(new_health: int) -> void:
+	_update_hearts(new_health)
+
+func _on_score_changed(new_score: int) -> void:
+	_update_score(new_score)
+
+func _on_time_changed(new_time: float) -> void:
+	_update_timer(new_time)
+
+func _on_player_died() -> void:
+	_is_paused = true
+	# Optionally show death screen or just stop updating
+
+func _on_all_levels_completed() -> void:
+	# Only show victory if all levels completed (validated by level_system)
+	victory_screen.visible = true
+	victory_shown.emit()
+
+func _update_hearts(health: int = -1) -> void:
+	if health < 0:
+		# Try to get from player
+		if player and "health" in player:
+			health = player.health
+		else:
+			health = 0
+	# Clamp to 0-3
+	health = clampi(health, 0, UIConstants.MAX_HEALTH)
+	# Update heart icons (assume heart_container has children representing hearts)
+	for i in range(heart_container.get_child_count()):
+		var heart = heart_container.get_child(i)
+		heart.visible = i < health
+
+func _update_score(score: int = -1) -> void:
+	if score < 0:
+		if level_system and "score" in level_system:
+			score = level_system.score
+		else:
+			score = 0
+	# Prevent overflow
+	score = clampi(score, 0, UIConstants.MAX_SCORE)
+	score_label.text = "Score: %d" % score
+
+func _update_timer(time_left: float = -1.0) -> void:
+	if time_left < 0.0:
+		if level_system and "time_left" in level_system:
+			time_left = level_system.time_left
+		else:
+			time_left = 0.0
+	# Format as mm:ss
+	var minutes := int(time_left) / 60
+	var seconds := int(time_left) % 60
+	timer_label.text = "Time: %02d:%02d" % [minutes, seconds]
+=== END FILE ===
+=== FILE: scripts/ui/ui_constants.gd ===
+class_name UIConstants
+extends RefCounted
+
+const MAX_HEALTH := 3
+const MAX_SCORE := 999999
+const SCORE_OVERFLOW_LIMIT := 999999
+=== END FILE ===
+=== END OF RESPONSE ===

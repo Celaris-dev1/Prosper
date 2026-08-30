@@ -1,0 +1,255 @@
+1786614647.8111134
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side input handler; no endpoints, no secrets, all inputs validated against whitelist."
+  },
+  "tests_summary": "Tests will be emitted in a later chunk; they will cover key mapping, reversal prevention, debounce, multi-key priority, blur clearing, and swipe detection.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: input_handler/keys.py ===
+"""Key mappings and direction constants for the input handler."""
+from enum import Enum
+from typing import Optional
+
+class Direction(Enum):
+    UP = "up"
+    DOWN = "down"
+    LEFT = "left"
+    RIGHT = "right"
+
+# Whitelist of valid direction values
+VALID_DIRECTIONS = {d.value for d in Direction}
+
+# Mapping from keyboard key codes to directions
+KEY_TO_DIRECTION = {
+    "ArrowUp": Direction.UP,
+    "w": Direction.UP,
+    "W": Direction.UP,
+    "ArrowDown": Direction.DOWN,
+    "s": Direction.DOWN,
+    "S": Direction.DOWN,
+    "ArrowLeft": Direction.LEFT,
+    "a": Direction.LEFT,
+    "A": Direction.LEFT,
+    "ArrowRight": Direction.RIGHT,
+    "d": Direction.RIGHT,
+    "D": Direction.RIGHT,
+}
+
+# Set of all keys we care about (for quick lookup)
+VALID_KEYS = set(KEY_TO_DIRECTION.keys())
+
+def key_to_direction(key: str) -> Optional[Direction]:
+    """Convert a keyboard key string to a Direction, or None if not recognized."""
+    return KEY_TO_DIRECTION.get(key)
+
+def is_valid_direction(value: str) -> bool:
+    """Check if a string is a valid direction value."""
+    return value in VALID_DIRECTIONS
+
+def opposite(direction: Direction) -> Direction:
+    """Return the opposite direction."""
+    opposites = {
+        Direction.UP: Direction.DOWN,
+        Direction.DOWN: Direction.UP,
+        Direction.LEFT: Direction.RIGHT,
+        Direction.RIGHT: Direction.LEFT,
+    }
+    return opposites[direction]
+=== END FILE ===
+=== FILE: input_handler/swipe.py ===
+"""Touch/swipe gesture detection for the input handler."""
+from typing import Optional, Tuple
+from .keys import Direction
+
+class SwipeDetector:
+    """Detects swipe direction from touch start/end coordinates."""
+
+    MIN_SWIPE_DISTANCE = 30  # pixels
+
+    def __init__(self, min_distance: int = MIN_SWIPE_DISTANCE):
+        self.min_distance = min_distance
+        self._start: Optional[Tuple[float, float]] = None
+
+    def start_touch(self, x: float, y: float) -> None:
+        """Record the start of a touch."""
+        self._start = (x, y)
+
+    def end_touch(self, x: float, y: float) -> Optional[Direction]:
+        """
+        Process the end of a touch. Returns a Direction if a valid swipe
+        occurred, otherwise None. Ignores touches that started outside the
+        canvas (start is None) or that are too short.
+        """
+        if self._start is None:
+            return None
+        start_x, start_y = self._start
+        self._start = None  # reset for next gesture
+
+        dx = x - start_x
+        dy = y - start_y
+        distance = (dx * dx + dy * dy) ** 0.5
+        if distance < self.min_distance:
+            return None
+
+        # Determine dominant axis
+        if abs(dx) > abs(dy):
+            return Direction.RIGHT if dx > 0 else Direction.LEFT
+        else:
+            return Direction.DOWN if dy > 0 else Direction.UP
+
+    def cancel(self) -> None:
+        """Cancel any in-progress swipe (e.g., on blur)."""
+        self._start = None
+=== END FILE ===
+=== FILE: input_handler/handlers.py ===
+"""Event processing logic: debounce, reversal prevention, multi-key priority."""
+import time
+from typing import Dict, Optional, Set
+from .keys import Direction, opposite, is_valid_direction
+
+class InputEventProcessor:
+    """
+    Processes raw input events (keyboard/touch) and maintains the current
+    direction state with debouncing and reversal prevention.
+    """
+
+    def __init__(self, debounce_ms: float = 50.0):
+        self.debounce_ms = debounce_ms
+        self._held_keys: Dict[str, float] = {}  # key -> last press timestamp
+        self._current_direction: Optional[Direction] = None
+        self._last_direction: Optional[Direction] = None
+
+    def handle_key_down(self, key: str) -> Optional[Direction]:
+        """
+        Process a keydown event. Returns the new direction if the key is
+        valid and passes debounce/reversal checks, otherwise None.
+        """
+        direction = self._key_to_direction(key)
+        if direction is None:
+            return None
+
+        now = time.time() * 1000  # ms
+        last_press = self._held_keys.get(key)
+        if last_press is not None and (now - last_press) < self.debounce_ms:
+            # Debounce: ignore rapid re-presses of the same key
+            return None
+
+        self._held_keys[key] = now
+
+        # Reversal prevention: if the new direction is opposite of current,
+        # ignore it (unless no current direction).
+        if self._current_direction is not None and direction == opposite(self._current_direction):
+            return None
+
+        self._last_direction = self._current_direction
+        self._current_direction = direction
+        return direction
+
+    def handle_key_up(self, key: str) -> None:
+        """Remove a key from the held set."""
+        self._held_keys.pop(key, None)
+
+    def handle_swipe(self, direction: Direction) -> Optional[Direction]:
+        """
+        Process a swipe gesture. Applies the same reversal prevention as keys.
+        Returns the new direction if accepted, else None.
+        """
+        if not isinstance(direction, Direction):
+            return None
+        if self._current_direction is not None and direction == opposite(self._current_direction):
+            return None
+        self._last_direction = self._current_direction
+        self._current_direction = direction
+        return direction
+
+    def get_direction(self) -> Optional[Direction]:
+        """
+        Return the current direction based on the most recently pressed held key.
+        If no keys are held, returns None.
+        """
+        if not self._held_keys:
+            return None
+        # Find the key with the latest timestamp
+        latest_key = max(self._held_keys, key=self._held_keys.get)
+        return self._key_to_direction(latest_key)
+
+    def clear(self) -> None:
+        """Clear all held keys and reset direction state (e.g., on window blur)."""
+        self._held_keys.clear()
+        self._current_direction = None
+        self._last_direction = None
+
+    def _key_to_direction(self, key: str) -> Optional[Direction]:
+        """Map a key string to a Direction, validating against whitelist."""
+        from .keys import key_to_direction
+        return key_to_direction(key)
+=== END FILE ===
+=== FILE: input_handler/index.py ===
+"""Main InputHandler class that integrates keyboard and swipe input."""
+from typing import Optional
+from .keys import Direction, is_valid_direction
+from .swipe import SwipeDetector
+from .handlers import InputEventProcessor
+
+class InputHandler:
+    """
+    Captures keyboard and touch/swipe input, converts to direction commands,
+    and exposes the current direction to the game loop.
+    """
+
+    def __init__(self, debounce_ms: float = 50.0, min_swipe_distance: int = 30):
+        self.processor = InputEventProcessor(debounce_ms)
+        self.swipe_detector = SwipeDetector(min_swipe_distance)
+
+    # --- Keyboard events ---
+    def on_key_down(self, key: str) -> Optional[Direction]:
+        """Handle a keydown event. Returns the new direction if accepted."""
+        return self.processor.handle_key_down(key)
+
+    def on_key_up(self, key: str) -> None:
+        """Handle a keyup event."""
+        self.processor.handle_key_up(key)
+
+    # --- Touch events ---
+    def on_touch_start(self, x: float, y: float) -> None:
+        """Record touch start."""
+        self.swipe_detector.start_touch(x, y)
+
+    def on_touch_end(self, x: float, y: float) -> Optional[Direction]:
+        """
+        Handle touch end. Returns a direction if a valid swipe occurred,
+        otherwise None.
+        """
+        direction = self.swipe_detector.end_touch(x, y)
+        if direction is not None:
+            return self.processor.handle_swipe(direction)
+        return None
+
+    def on_touch_cancel(self) -> None:
+        """Cancel any in-progress swipe."""
+        self.swipe_detector.cancel()
+
+    # --- Window blur ---
+    def on_blur(self) -> None:
+        """Clear all held keys and reset state when window loses focus."""
+        self.processor.clear()
+        self.swipe_detector.cancel()
+
+    # --- Public API ---
+    def get_direction(self) -> Optional[Direction]:
+        """Return the current direction (None if no input)."""
+        return self.processor.get_direction()
+
+    def reset(self) -> None:
+        """Reset all state."""
+        self.processor.clear()
+        self.swipe_detector.cancel()
+=== END FILE ===
+=== END OF RESPONSE ===

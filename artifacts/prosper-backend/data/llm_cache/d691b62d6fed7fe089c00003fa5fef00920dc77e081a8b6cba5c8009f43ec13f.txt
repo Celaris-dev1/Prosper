@@ -1,0 +1,349 @@
+1786465094.6473382
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for internal service; FastAPI validates path enums. Rate limiting deferred to gateway layer."
+  },
+  "tests_summary": "No tests emitted in this chunk; tests will be added in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .models import Genre, ShipClass, ColorPalette, HUDLayout, Typography, AssetPrompt, DesignSpec
+from .services import DesignService
+from .api import router
+
+__all__ = [
+    "Genre",
+    "ShipClass",
+    "ColorPalette",
+    "HUDLayout",
+    "Typography",
+    "AssetPrompt",
+    "DesignSpec",
+    "DesignService",
+    "router",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+from enum import Enum
+from typing import Dict, List
+from pydantic import BaseModel, Field
+
+
+class Genre(str, Enum):
+    SPACE_OPERA = "space_opera"
+    HARD_SF = "hard_sf"
+    CYBERPUNK = "cyberpunk"
+    POST_APOCALYPTIC = "post_apocalyptic"
+    FANTASY = "fantasy"
+
+
+class ShipClass(str, Enum):
+    FRIGATE = "frigate"
+    DESTROYER = "destroyer"
+    CRUISER = "cruiser"
+    BATTLESHIP = "battleship"
+    CARRIER = "carrier"
+    MOTHER_SHIP = "mother_ship"
+
+
+class DamageType(str, Enum):
+    KINETIC = "kinetic"
+    ENERGY = "energy"
+    EXPLOSIVE = "explosive"
+
+
+class DefenseType(str, Enum):
+    SHIELD = "shield"
+    ARMOR = "armor"
+    HULL = "hull"
+
+
+class ColorPalette(BaseModel):
+    primary: str = Field(..., description="Primary UI color")
+    secondary: str = Field(..., description="Secondary UI color")
+    accent: str = Field(..., description="Accent color for highlights")
+    background: str = Field(..., description="Background color")
+    foreground: str = Field(..., description="Foreground/text color")
+    danger: str = Field(..., description="Danger/error color")
+    success: str = Field(..., description="Success color")
+    warning: str = Field(..., description="Warning color")
+
+
+class HUDLayout(BaseModel):
+    top_bar: str = Field(..., description="Position of top bar")
+    bottom_bar: str = Field(..., description="Position of bottom bar")
+    left_panel: str = Field(..., description="Position of left panel")
+    right_panel: str = Field(..., description="Position of right panel")
+    center_viewport: str = Field(..., description="Position of center viewport")
+    minimap_position: str = Field(..., description="Position of minimap")
+    alert_position: str = Field(..., description="Position of alerts")
+
+
+class Typography(BaseModel):
+    font_family: str = Field(..., description="Primary font family")
+    heading_font: str = Field(..., description="Font for headings")
+    body_font: str = Field(..., description="Font for body text")
+    monospace_font: str = Field(..., description="Monospace font for code/data")
+    base_size: int = Field(..., ge=8, le=32, description="Base font size in pixels")
+    scale_ratio: float = Field(..., gt=1.0, le=2.0, description="Type scale ratio")
+
+
+class AssetPrompt(BaseModel):
+    ship_class: ShipClass
+    genre: Genre
+    prompt: str
+    negative_prompt: str
+    style_tags: List[str]
+
+
+class DesignSpec(BaseModel):
+    genre: Genre
+    palette: ColorPalette
+    hud_layout: HUDLayout
+    typography: Typography
+    asset_prompts: Dict[ShipClass, AssetPrompt]
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from .models import Genre, ShipClass, ColorPalette, HUDLayout, Typography, AssetPrompt, DesignSpec
+
+
+class DesignService:
+    """Provides genre-aware design specifications for the Celaris universe."""
+
+    def __init__(self) -> None:
+        self._genre_palettes = {
+            Genre.SPACE_OPERA: ColorPalette(
+                primary="#1a1a2e",
+                secondary="#16213e",
+                accent="#e94560",
+                background="#0f0f1a",
+                foreground="#e0e0e0",
+                danger="#ff4d4d",
+                success="#4caf50",
+                warning="#ff9800",
+            ),
+            Genre.HARD_SF: ColorPalette(
+                primary="#0d1b2a",
+                secondary="#1b263b",
+                accent="#415a77",
+                background="#0a0f14",
+                foreground="#c0c0c0",
+                danger="#ff6b6b",
+                success="#6bcb77",
+                warning="#f4d03f",
+            ),
+            Genre.CYBERPUNK: ColorPalette(
+                primary="#0f0f23",
+                secondary="#1a1a2e",
+                accent="#00ffcc",
+                background="#0a0a0f",
+                foreground="#e0e0ff",
+                danger="#ff0055",
+                success="#00ff88",
+                warning="#ffcc00",
+            ),
+            Genre.POST_APOCALYPTIC: ColorPalette(
+                primary="#3e2723",
+                secondary="#4e342e",
+                accent="#ff7043",
+                background="#1a1a1a",
+                foreground="#d7ccc8",
+                danger="#d32f2f",
+                success="#8bc34a",
+                warning="#ffb300",
+            ),
+            Genre.FANTASY: ColorPalette(
+                primary="#2e1a47",
+                secondary="#4a2c6a",
+                accent="#ffd700",
+                background="#1a0f2e",
+                foreground="#f0e6ff",
+                danger="#ff4444",
+                success="#66bb6a",
+                warning="#ffa726",
+            ),
+        }
+
+        self._genre_hud = {
+            Genre.SPACE_OPERA: HUDLayout(
+                top_bar="top-center",
+                bottom_bar="bottom-center",
+                left_panel="left",
+                right_panel="right",
+                center_viewport="center",
+                minimap_position="bottom-right",
+                alert_position="top-right",
+            ),
+            Genre.HARD_SF: HUDLayout(
+                top_bar="top-left",
+                bottom_bar="bottom-right",
+                left_panel="left",
+                right_panel="right",
+                center_viewport="center",
+                minimap_position="bottom-left",
+                alert_position="top-right",
+            ),
+            Genre.CYBERPUNK: HUDLayout(
+                top_bar="top-center",
+                bottom_bar="bottom-center",
+                left_panel="left",
+                right_panel="right",
+                center_viewport="center",
+                minimap_position="bottom-right",
+                alert_position="top-left",
+            ),
+            Genre.POST_APOCALYPTIC: HUDLayout(
+                top_bar="top-left",
+                bottom_bar="bottom-left",
+                left_panel="left",
+                right_panel="right",
+                center_viewport="center",
+                minimap_position="bottom-right",
+                alert_position="top-right",
+            ),
+            Genre.FANTASY: HUDLayout(
+                top_bar="top-center",
+                bottom_bar="bottom-center",
+                left_panel="left",
+                right_panel="right",
+                center_viewport="center",
+                minimap_position="bottom-right",
+                alert_position="top-right",
+            ),
+        }
+
+        self._genre_typography = {
+            Genre.SPACE_OPERA: Typography(
+                font_family="Orbitron",
+                heading_font="Orbitron",
+                body_font="Roboto",
+                monospace_font="Fira Code",
+                base_size=16,
+                scale_ratio=1.25,
+            ),
+            Genre.HARD_SF: Typography(
+                font_family="Exo 2",
+                heading_font="Exo 2",
+                body_font="Open Sans",
+                monospace_font="JetBrains Mono",
+                base_size=14,
+                scale_ratio=1.2,
+            ),
+            Genre.CYBERPUNK: Typography(
+                font_family="Share Tech Mono",
+                heading_font="Share Tech Mono",
+                body_font="Rajdhani",
+                monospace_font="Share Tech Mono",
+                base_size=16,
+                scale_ratio=1.3,
+            ),
+            Genre.POST_APOCALYPTIC: Typography(
+                font_family="Special Elite",
+                heading_font="Special Elite",
+                body_font="Crimson Text",
+                monospace_font="Courier Prime",
+                base_size=15,
+                scale_ratio=1.2,
+            ),
+            Genre.FANTASY: Typography(
+                font_family="Cinzel",
+                heading_font="Cinzel",
+                body_font="EB Garamond",
+                monospace_font="Inconsolata",
+                base_size=16,
+                scale_ratio=1.25,
+            ),
+        }
+
+    def get_palette(self, genre: Genre) -> ColorPalette:
+        return self._genre_palettes[genre]
+
+    def get_hud_layout(self, genre: Genre) -> HUDLayout:
+        return self._genre_hud[genre]
+
+    def get_typography(self, genre: Genre) -> Typography:
+        return self._genre_typography[genre]
+
+    def generate_asset_prompt(self, genre: Genre, ship_class: ShipClass) -> AssetPrompt:
+        genre_style = {
+            Genre.SPACE_OPERA: "epic space opera, grand scale, dramatic lighting, starfields, nebulae",
+            Genre.HARD_SF: "hard science fiction, realistic, technical, detailed, plausible engineering",
+            Genre.CYBERPUNK: "cyberpunk, neon, dystopian, high-tech low-life, digital rain",
+            Genre.POST_APOCALYPTIC: "post-apocalyptic, wasteland, rust, decay, survival",
+            Genre.FANTASY: "fantasy, magical, ethereal, ancient, mystical",
+        }
+        class_desc = {
+            ShipClass.FRIGATE: "small agile frigate, sleek, fast, lightly armored",
+            ShipClass.DESTROYER: "destroyer, medium size, balanced firepower and speed",
+            ShipClass.CRUISER: "cruiser, large, heavy weapons, moderate speed",
+            ShipClass.BATTLESHIP: "battleship, massive, heavily armored, devastating firepower",
+            ShipClass.CARRIER: "carrier, huge, hangar bay, support vessel",
+            ShipClass.MOTHER_SHIP: "mother ship, colossal, command center, ultimate power",
+        }
+        prompt = f"{class_desc[ship_class]}, {genre_style[genre]}, high detail, concept art, spaceship design"
+        negative_prompt = "blurry, low quality, distorted, ugly, deformed"
+        style_tags = [genre.value, ship_class.value, "spaceship", "concept art"]
+        return AssetPrompt(
+            ship_class=ship_class,
+            genre=genre,
+            prompt=prompt,
+            negative_prompt=negative_prompt,
+            style_tags=style_tags,
+        )
+
+    def generate_design_spec(self, genre: Genre) -> DesignSpec:
+        palette = self.get_palette(genre)
+        hud = self.get_hud_layout(genre)
+        typography = self.get_typography(genre)
+        asset_prompts = {
+            ship_class: self.generate_asset_prompt(genre, ship_class)
+            for ship_class in ShipClass
+        }
+        return DesignSpec(
+            genre=genre,
+            palette=palette,
+            hud_layout=hud,
+            typography=typography,
+            asset_prompts=asset_prompts,
+        )
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+from fastapi import APIRouter
+from .models import Genre, ShipClass, DesignSpec, ColorPalette, HUDLayout, Typography, AssetPrompt
+from .services import DesignService
+
+router = APIRouter(prefix="/design", tags=["design"])
+service = DesignService()
+
+
+@router.get("/spec/{genre}", response_model=DesignSpec)
+def get_design_spec(genre: Genre) -> DesignSpec:
+    return service.generate_design_spec(genre)
+
+
+@router.get("/palette/{genre}", response_model=ColorPalette)
+def get_palette(genre: Genre) -> ColorPalette:
+    return service.get_palette(genre)
+
+
+@router.get("/hud/{genre}", response_model=HUDLayout)
+def get_hud(genre: Genre) -> HUDLayout:
+    return service.get_hud_layout(genre)
+
+
+@router.get("/typography/{genre}", response_model=Typography)
+def get_typography(genre: Genre) -> Typography:
+    return service.get_typography(genre)
+
+
+@router.get("/asset-prompt/{genre}/{ship_class}", response_model=AssetPrompt)
+def get_asset_prompt(genre: Genre, ship_class: ShipClass) -> AssetPrompt:
+    return service.generate_asset_prompt(genre, ship_class)
+=== END FILE ===
+=== END OF RESPONSE ===

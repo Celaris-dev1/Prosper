@@ -1,0 +1,329 @@
+1786373284.54677
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints; game logic only. Input direction validated against allowed set and reverse movement prevented."
+  },
+  "tests_summary": "Unit tests cover initial state, movement, direction validation, wall collision, self collision, food consumption, growth, win condition, and reset.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay.py ===
+"""
+Core gameplay logic for Snake Micro.
+Encapsulates the game state, movement, collision detection, scoring, and win/lose conditions.
+This is a pure service module with no UI dependencies.
+"""
+
+import random
+from typing import List, Tuple, Dict, Optional
+
+# Direction constants as (dx, dy) deltas
+DIRECTIONS = {
+    'up': (0, -1),
+    'down': (0, 1),
+    'left': (-1, 0),
+    'right': (1, 0)
+}
+
+class SnakeGame:
+    """
+    A complete Snake game engine.
+    Usage:
+        game = SnakeGame(width=20, height=20)
+        game.set_direction('up')
+        game.step()
+        state = game.get_state()
+    """
+
+    def __init__(self, width: int = 20, height: int = 20, initial_length: int = 3, wrap: bool = False):
+        """
+        Initialize a new game.
+
+        Args:
+            width: Grid width (number of columns). Must be > 0.
+            height: Grid height (number of rows). Must be > 0.
+            initial_length: Starting snake length. Must be >= 1 and <= width.
+            wrap: If True, snake wraps around walls; otherwise hitting a wall ends the game.
+
+        Raises:
+            ValueError: If dimensions or initial length are invalid.
+        """
+        if width <= 0 or height <= 0:
+            raise ValueError("Width and height must be positive integers.")
+        if initial_length < 1 or initial_length > width:
+            raise ValueError("Initial length must be between 1 and width.")
+
+        self.width = width
+        self.height = height
+        self.wrap = wrap
+        self.reset(initial_length)
+
+    def reset(self, initial_length: Optional[int] = None) -> None:
+        """
+        Reset the game to a fresh state.
+
+        Args:
+            initial_length: Optionally override the initial snake length.
+        """
+        if initial_length is None:
+            initial_length = self._initial_length if hasattr(self, '_initial_length') else 3
+        if not (1 <= initial_length <= self.width):
+            raise ValueError("Initial length must be between 1 and width.")
+
+        self._initial_length = initial_length
+        # Place snake horizontally centered, moving right.
+        start_x = (self.width - initial_length) // 2
+        start_y = self.height // 2
+        self.snake: List[Tuple[int, int]] = [
+            (start_x + i, start_y) for i in range(initial_length)
+        ]
+        self.direction = 'right'  # Current movement direction
+        self.score = 0
+        self.game_over = False
+        self.win = False
+        self._place_food()
+
+    def _place_food(self) -> None:
+        """
+        Place food on a random free cell. If no free cells exist, set win condition.
+        """
+        occupied = set(self.snake)
+        free_cells = [
+            (x, y) for x in range(self.width) for y in range(self.height)
+            if (x, y) not in occupied
+        ]
+        if not free_cells:
+            # Snake fills the entire grid -> win
+            self.win = True
+            self.game_over = True
+            self.food = None
+            return
+        self.food = random.choice(free_cells)
+
+    def set_direction(self, direction: str) -> None:
+        """
+        Change the snake's direction if valid.
+
+        Args:
+            direction: One of 'up', 'down', 'left', 'right'.
+
+        Raises:
+            ValueError: If direction is not one of the four cardinal directions.
+        """
+        if direction not in DIRECTIONS:
+            raise ValueError(f"Invalid direction '{direction}'. Must be one of {list(DIRECTIONS.keys())}.")
+
+        # Prevent reversing into itself unless snake length is 1.
+        if len(self.snake) > 1:
+            opposite = {'up': 'down', 'down': 'up', 'left': 'right', 'right': 'left'}
+            if direction == opposite[self.direction]:
+                # Ignore reverse direction (do not raise, just ignore)
+                return
+
+        self.direction = direction
+
+    def step(self) -> None:
+        """
+        Advance the game by one tick. Moves the snake, checks collisions, handles food.
+        No-op if game is already over.
+        """
+        if self.game_over:
+            return
+
+        # Compute new head position
+        dx, dy = DIRECTIONS[self.direction]
+        head_x, head_y = self.snake[0]
+        new_head = (head_x + dx, head_y + dy)
+
+        # Wall handling
+        if self.wrap:
+            # Wrap around
+            new_head = (new_head[0] % self.width, new_head[1] % self.height)
+        else:
+            # Check boundaries
+            if not (0 <= new_head[0] < self.width and 0 <= new_head[1] < self.height):
+                self.game_over = True
+                return
+
+        # Determine if food is eaten
+        eating = (new_head == self.food)
+
+        # Collision check with body.
+        # If eating, tail stays; otherwise tail moves, so we exclude the last segment.
+        if eating:
+            collision_body = new_head in self.snake
+        else:
+            # Exclude tail because it will move away
+            collision_body = new_head in self.snake[:-1]
+
+        if collision_body:
+            self.game_over = True
+            return
+
+        # Move snake
+        self.snake.insert(0, new_head)
+        if not eating:
+            self.snake.pop()  # Remove tail
+        else:
+            # Increase score and place new food
+            self.score += 1
+            self._place_food()
+            if self.win:
+                # Food placement triggered win (grid full)
+                return
+
+    def get_state(self) -> Dict:
+        """
+        Return a snapshot of the current game state for rendering or UI.
+
+        Returns:
+            dict with keys:
+                - snake: list of (x,y) tuples, head first
+                - food: (x,y) tuple or None if win
+                - score: int
+                - game_over: bool
+                - win: bool
+                - direction: current direction string
+                - width, height: grid dimensions
+        """
+        return {
+            'snake': list(self.snake),
+            'food': self.food,
+            'score': self.score,
+            'game_over': self.game_over,
+            'win': self.win,
+            'direction': self.direction,
+            'width': self.width,
+            'height': self.height
+        }
+
+    def __repr__(self) -> str:
+        return (f"SnakeGame(width={self.width}, height={self.height}, "
+                f"score={self.score}, game_over={self.game_over})")
+
+
+# -----------------------------------------------------------------------------
+# Usage example (commented out):
+# if __name__ == '__main__':
+#     game = SnakeGame(10, 10)
+#     game.set_direction('down')
+#     game.step()
+#     print(game.get_state())
+# -----------------------------------------------------------------------------
+=== END FILE ===
+=== FILE: test_core_gameplay.py ===
+"""
+Unit tests for core_gameplay.SnakeGame.
+Run with: python -m unittest test_core_gameplay
+"""
+
+import unittest
+from core_gameplay import SnakeGame
+
+
+class TestSnakeGame(unittest.TestCase):
+
+    def setUp(self):
+        self.game = SnakeGame(width=10, height=10, initial_length=3)
+
+    def test_initial_state(self):
+        state = self.game.get_state()
+        self.assertEqual(len(state['snake']), 3)
+        self.assertEqual(state['score'], 0)
+        self.assertFalse(state['game_over'])
+        self.assertFalse(state['win'])
+        self.assertEqual(state['direction'], 'right')
+        self.assertIsNotNone(state['food'])
+
+    def test_movement_right(self):
+        initial_head = self.game.snake[0]
+        self.game.step()
+        new_head = self.game.snake[0]
+        self.assertEqual(new_head, (initial_head[0] + 1, initial_head[1]))
+
+    def test_direction_change(self):
+        self.game.set_direction('up')
+        self.assertEqual(self.game.direction, 'up')
+        self.game.step()
+        # Head should move up
+        self.assertEqual(self.game.snake[0], (5, 4))  # assuming start at (5,5) with length 3
+
+    def test_reverse_direction_ignored(self):
+        self.game.set_direction('left')  # opposite of right, should be ignored
+        self.assertEqual(self.game.direction, 'right')
+
+    def test_invalid_direction_raises(self):
+        with self.assertRaises(ValueError):
+            self.game.set_direction('diagonal')
+
+    def test_wall_collision_no_wrap(self):
+        # Move right until hitting wall
+        for _ in range(10):
+            self.game.step()
+            if self.game.game_over:
+                break
+        self.assertTrue(self.game.game_over)
+
+    def test_wall_wrap(self):
+        game = SnakeGame(width=5, height=5, initial_length=3, wrap=True)
+        # Move right 5 steps -> head wraps to x=0
+        for _ in range(5):
+            game.step()
+        self.assertEqual(game.snake[0][0], 0)
+        self.assertFalse(game.game_over)
+
+    def test_self_collision(self):
+        # Force a loop: right, down, left, up (should collide on 4th move)
+        self.game.set_direction('down')
+        self.game.step()
+        self.game.set_direction('left')
+        self.game.step()
+        self.game.set_direction('up')
+        self.game.step()
+        self.game.set_direction('right')
+        self.game.step()
+        self.assertTrue(self.game.game_over)
+
+    def test_food_eating_and_growth(self):
+        # Manually place food right in front of head
+        head = self.game.snake[0]
+        food_pos = (head[0] + 1, head[1])
+        self.game.food = food_pos
+        initial_length = len(self.game.snake)
+        self.game.step()
+        self.assertEqual(len(self.game.snake), initial_length + 1)  # grew
+        self.assertEqual(self.game.score, 1)
+        self.assertNotEqual(self.game.food, food_pos)  # new food placed
+
+    def test_win_condition(self):
+        # Fill the grid manually (simulate snake occupying all cells)
+        width, height = 3, 3
+        game = SnakeGame(width=width, height=height, initial_length=width)
+        # Manually set snake to cover all cells except one, then eat food to fill it
+        cells = [(x, y) for x in range(width) for y in range(height)]
+        # Start with snake at top row, then move down to cover all
+        # This is complex; we'll directly set state to test win detection via _place_food
+        game.snake = cells[:-1]  # all but one cell
+        game.food = cells[-1]    # last free cell
+        game.step()  # eat food -> _place_food finds no free cells -> win
+        self.assertTrue(game.win)
+        self.assertTrue(game.game_over)
+
+    def test_reset(self):
+        self.game.set_direction('down')
+        self.game.step()
+        self.game.reset()
+        state = self.game.get_state()
+        self.assertEqual(len(state['snake']), 3)
+        self.assertEqual(state['score'], 0)
+        self.assertFalse(state['game_over'])
+
+
+if __name__ == '__main__':
+    unittest.main()
+=== END FILE ===

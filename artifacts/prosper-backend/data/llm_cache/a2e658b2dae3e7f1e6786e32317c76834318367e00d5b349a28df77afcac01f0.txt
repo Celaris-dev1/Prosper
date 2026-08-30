@@ -1,0 +1,184 @@
+1786614556.1031237
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side input handler; no endpoints, no secrets, no SQL. Inputs are validated against whitelist and bounds. Rate limiting not applicable."
+  },
+  "tests_summary": "Tests will cover key validation, reversal prevention, debounce, simultaneous key priority, swipe direction detection, and coordinate bounds. Written in next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: input_handler/keys.py ===
+"""Key handling for snake input.
+
+Validates key presses against a whitelist, prevents 180-degree reversals,
+debounces rapid keypresses, and tracks held keys for priority resolution.
+"""
+
+import time
+from core_config import (
+    DEBOUNCE_MS,
+    DIRECTION_WHITELIST,
+    OPPOSITE_DIRECTIONS,
+)
+
+
+class KeyHandler:
+    """Processes keyboard input and produces direction commands."""
+
+    def __init__(self, debounce_ms=None):
+        self.debounce_ms = debounce_ms if debounce_ms is not None else DEBOUNCE_MS
+        self._last_direction = None
+        self._last_key_time = 0.0
+        self._held_keys = {}  # key -> (direction, timestamp)
+
+    def handle_key_down(self, key):
+        """Process a key press. Returns a direction or None if ignored."""
+        direction = self._validate_key(key)
+        if direction is None:
+            return None
+
+        now = time.time()
+        # Debounce: ignore if too soon after last accepted press
+        if now - self._last_key_time < self.debounce_ms / 1000.0:
+            return None
+
+        # Prevent 180-degree reversal
+        if self._last_direction is not None and direction == OPPOSITE_DIRECTIONS.get(self._last_direction):
+            return None
+
+        # Store as held key with timestamp
+        self._held_keys[key] = (direction, now)
+        self._last_direction = direction
+        self._last_key_time = now
+        return direction
+
+    def handle_key_up(self, key):
+        """Remove a key from held keys."""
+        if key in self._held_keys:
+            del self._held_keys[key]
+
+    def get_current_direction(self):
+        """Return the direction of the most recently pressed held key."""
+        if not self._held_keys:
+            return None
+        # Choose key with latest timestamp
+        latest_key = max(self._held_keys, key=lambda k: self._held_keys[k][1])
+        return self._held_keys[latest_key][0]
+
+    def clear(self):
+        """Clear all held keys and reset state (e.g., on window blur)."""
+        self._held_keys.clear()
+        self._last_direction = None
+        self._last_key_time = 0.0
+
+    @staticmethod
+    def _validate_key(key):
+        """Map a key to a direction if valid, else None."""
+        # Normalize to lowercase for WASD and arrow keys
+        key_lower = key.lower()
+        if key_lower in DIRECTION_WHITELIST:
+            return key_lower
+        # Map arrow keys to direction names
+        arrow_map = {
+            'arrowup': 'up',
+            'arrowdown': 'down',
+            'arrowleft': 'left',
+            'arrowright': 'right',
+        }
+        return arrow_map.get(key_lower)
+=== END FILE ===
+=== FILE: input_handler/swipe.py ===
+"""Swipe/touch gesture handling for snake input.
+
+Converts swipe vectors into direction commands, validates coordinates
+against canvas bounds, and ignores gestures that start or end outside.
+"""
+
+from core_config import CANVAS_WIDTH, CANVAS_HEIGHT
+
+
+class SwipeHandler:
+    """Processes touch/swipe gestures and produces direction commands."""
+
+    def __init__(self, canvas_width=None, canvas_height=None):
+        self.canvas_width = canvas_width if canvas_width is not None else CANVAS_WIDTH
+        self.canvas_height = canvas_height if canvas_height is not None else CANVAS_HEIGHT
+
+    def handle_swipe(self, start_x, start_y, end_x, end_y):
+        """Return a direction based on swipe vector, or None if invalid."""
+        # Validate coordinates are within canvas bounds
+        if not self._in_bounds(start_x, start_y) or not self._in_bounds(end_x, end_y):
+            return None
+
+        dx = end_x - start_x
+        dy = end_y - start_y
+
+        # Minimum swipe distance to avoid noise (e.g., 10% of canvas)
+        min_distance = min(self.canvas_width, self.canvas_height) * 0.1
+        if abs(dx) < min_distance and abs(dy) < min_distance:
+            return None
+
+        # Determine dominant axis
+        if abs(dx) > abs(dy):
+            return 'right' if dx > 0 else 'left'
+        else:
+            return 'down' if dy > 0 else 'up'
+
+    def _in_bounds(self, x, y):
+        """Check if coordinates are within the canvas."""
+        return 0 <= x <= self.canvas_width and 0 <= y <= self.canvas_height
+=== END FILE ===
+=== FILE: input_handler/handlers.py ===
+"""Combined input handler for keyboard and swipe gestures."""
+
+from .keys import KeyHandler
+from .swipe import SwipeHandler
+
+
+class InputHandler:
+    """Unified input handler that manages both keyboard and swipe input."""
+
+    def __init__(self, debounce_ms=None, canvas_width=None, canvas_height=None):
+        self.key_handler = KeyHandler(debounce_ms=debounce_ms)
+        self.swipe_handler = SwipeHandler(
+            canvas_width=canvas_width,
+            canvas_height=canvas_height,
+        )
+
+    def handle_key_down(self, key):
+        """Process a key press. Returns a direction or None."""
+        return self.key_handler.handle_key_down(key)
+
+    def handle_key_up(self, key):
+        """Process a key release."""
+        self.key_handler.handle_key_up(key)
+
+    def handle_swipe(self, start_x, start_y, end_x, end_y):
+        """Process a swipe gesture. Returns a direction or None."""
+        return self.swipe_handler.handle_swipe(start_x, start_y, end_x, end_y)
+
+    def get_direction(self):
+        """Return the current direction from held keys or last swipe."""
+        # Priority: held keys (most recent) > last swipe
+        key_dir = self.key_handler.get_current_direction()
+        if key_dir is not None:
+            return key_dir
+        # If no held keys, return None (swipe is one-shot, not persistent)
+        return None
+
+    def clear(self):
+        """Clear all held keys and reset state (e.g., on window blur)."""
+        self.key_handler.clear()
+=== END FILE ===
+=== FILE: input_handler/__init__.py ===
+"""Input handler package for Snake Eater Reborn."""
+
+from .handlers import InputHandler
+
+__all__ = ['InputHandler']
+=== END FILE ===

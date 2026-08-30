@@ -55,7 +55,7 @@ async def _raw_llm_with_tools(
     temp  = temperature if temperature is not None else route["temp"]
     tok   = max_tokens  if max_tokens  is not None else route["max"]
 
-    attempt_list = cost_router.build_attempt_list(mode, 0.0)
+    attempt_list = cost_router.build_attempt_list(mode, 0.0)  # prompt_tokens default 0 → offer low-context too
 
     for provider, base_url, model, keys in attempt_list:
         for key in keys:

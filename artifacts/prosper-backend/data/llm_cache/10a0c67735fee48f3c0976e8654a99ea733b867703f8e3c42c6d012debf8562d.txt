@@ -1,0 +1,54 @@
+1786543799.374786
+[
+  {
+    "id": "core_config",
+    "name": "Core Configuration",
+    "description": "Central configuration constants for grid dimensions, snake speed, colors, and initial state. All values are validated at load time; invalid values fall back to defaults. Handles edge cases like zero or negative grid size, unsupported color formats, and missing keys. This system is imported by all others and provides a single source of truth for game parameters.",
+    "depends_on": [],
+    "output_files": [
+      "systems/core_config/index.js",
+      "systems/core_config/constants.js",
+      "systems/core_config/grid.js",
+      "systems/core_config/colors.js",
+      "systems/core_config/validation.js",
+      "tests/core_config.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "game_state",
+    "name": "Game State Manager",
+    "description": "Manages the mutable game state: snake segments, direction queue, score, phase (menu/playing/gameover), and reset logic. Validates all state transitions to prevent invalid moves (e.g., reversing direction). Handles edge cases like snake length 1, out-of-bounds coordinates, and concurrent updates. Provides a clean API for other systems to read/write state safely.",
+    "depends_on": ["core_config"],
+    "output_files": [
+      "systems/game_state/index.js",
+      "systems/game_state/state.js",
+      "systems/game_state/snake.js",
+      "systems/game_state/score.js",
+      "systems/game_state/phase.js",
+      "tests/game_state.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "input_controller",
+    "name": "Input Controller",
+    "description": "Captures keyboard input (arrow keys, WASD) and translates to direction changes for the snake. Implements input throttling to prevent multiple direction changes per tick, and rejects reverse directions. Validates key codes and handles key repeat events. Edge cases: simultaneous key presses, focus loss, and disabled input during non-game phases.",
+    "depends_on": ["game_state"],
+    "output_files": [
+      "systems/input_controller/index.js",
+      "systems/input_controller/input.js",
+      "systems/input_controller/keys.js",
+      "systems/input_controller/direction.js",
+      "systems/input_controller/throttle.js",
+      "tests/input_controller.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "gameplay_engine",
+    "name": "Gameplay Engine",
+    "description": "Core game loop: updates snake position, checks collisions with walls and self, spawns food, increases score and length, and triggers game over. Uses a fixed timestep for consistent movement. Handles edge cases like snake filling the entire grid, food spawning on snake segments, and rapid growth. Validates all coordinates against grid bounds and prevents out-of-bounds accesses.",

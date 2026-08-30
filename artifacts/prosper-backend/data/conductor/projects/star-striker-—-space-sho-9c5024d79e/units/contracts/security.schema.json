@@ -1,0 +1,94 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["algorithm", "expiresIn", "secretEnvVar"],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"]
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "JWT expiration, e.g. '1h'"
+        },
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name holding the secret"
+        }
+      },
+      "additionalProperties": false
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["public", "authenticated"],
+      "properties": {
+        "public": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "minimum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "authenticated": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "minimum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z_]+$": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["read", "write", "delete"]
+              },
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

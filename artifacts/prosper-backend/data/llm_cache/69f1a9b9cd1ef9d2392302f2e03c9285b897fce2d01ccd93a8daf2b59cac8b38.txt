@@ -1,0 +1,42 @@
+1786790677.5430253
+[
+  {
+    "id": "core_boot_system",
+    "name": "Core Boot & Asset Loading",
+    "description": "Handles Phaser boot and preload scenes. The boot scene (boot) initializes game config and transitions to preload. The preload scene (preload) loads all assets (sprites, audio, tilemaps) with error handling for missing files (retry logic, fallback placeholder). Validates asset integrity on load, logs failures. Edge cases: slow network, partial loads, asset versioning. Uses constants for asset paths. Provides game-wide event emitter for load completion.",
+    "depends_on": [],
+    "output_files": ["systems/core_boot/index.js", "systems/core_boot/boot_scene.js", "systems/core_boot/preload_scene.js", "systems/core_boot/config.js", "systems/core_boot/assets.js"],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Ship Controller",
+    "description": "Implements player ship movement in the game scene (game). Listens to WASD/arrow keys, applies velocity, clamps to bounds. Handles input validation (ignore invalid keys, prevent multiple key events). Edge cases: window blur (pause input), ship collision with asteroids (delegated to combat). Provides ship state (position, velocity, alive). Exposes methods for damage and respawn. Uses Phaser physics.",
+    "depends_on": ["core_boot_system"],
+    "output_files": ["systems/player_controller/index.js", "systems/player_controller/movement.js", "systems/player_controller/input_handler.js", "systems/player_controller/ship.js", "systems/player_controller/constants.js"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat & Collision System",
+    "description": "Handles weapon firing, bullet creation, collision detection between bullets, enemies, asteroids, and ship. Uses Phaser arcade physics. Client-side validation prevents cheating (e.g., speed hacks) and rate-limits fire rate. Handles simultaneous kills, projectile cleanup off-screen. Damage values from constants. Edge cases: bullet-enemy collision, bullet-asteroid collision triggers split, ship-enemy collision damages ship. Emits events for score and lives.",
+    "depends_on": ["player_controller"],
+    "output_files": ["systems/combat_system/index.js", "systems/combat_system/bullets.js", "systems/combat_system/collisions.js", "systems/combat_system/weapon.js", "systems/combat_system/constants.js"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "enemy_wave_system",
+    "name": "Enemy Wave & Asteroid System",
+    "description": "Spawns enemy waves and asteroids in the game scene (game). Uses timers to spawn patterns. Asteroids split into smaller ones on hit. Handles spawn timing, difficulty scaling, off-screen cleanup. Edge cases: wave overlap, spawn during pause, asteroid split recursion. Exposes enemy/asteroid objects to combat system for collision. Validates spawn coordinates to avoid out-of-bounds.",
+    "depends_on": ["combat_system"],
+    "output_files": ["systems/enemy_wave_system/index.js", "systems/enemy_wave_system/spawner.js", "systems/enemy_wave_system/asteroid.js", "systems/enemy_wave_system/enemy.js", "systems/enemy_wave_system/wave_config.js"],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "score_lives_system",
+    "name": "Score, Lives & Game Over",
+    "description": "Tracks score and lives. Listens to combat events for kills and damage. Updates HUD overlay (hud) and game over scene (game_over). Handles game over condition when lives reach zero, shows restart

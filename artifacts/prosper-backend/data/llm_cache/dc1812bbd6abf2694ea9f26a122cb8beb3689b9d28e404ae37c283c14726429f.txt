@@ -1,0 +1,54 @@
+1786459052.6700904
+[
+  {
+    "id": "player_controller",
+    "name": "Player Hover Controller",
+    "description": "Handles hover vehicle movement, physics, camera follow, and input mapping. Validates input axes, clamps speed, and handles collisions with environment. Edge cases: zero delta, paused game, controller disconnect. Uses constant values for tuning, no hardcoded numbers. Ensures vehicle stays within bounds.",
+    "depends_on": [],
+    "output_files": ["player_controller/player_controller.gd", "player_controller/constants.gd", "player_controller/signals.gd", "player_controller/state.gd", "tests/player_controller_test.gd"],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "world_environment",
+    "name": "World Environment and Salvage",
+    "description": "Manages the ruined megacity environment, tower structures, salvageable tech nodes, and collision layers. Handles loading zones, object pooling for debris, and interaction prompts. Edge cases: missing assets, out-of-bounds coordinates, duplicate salvages. Validates interaction requests to prevent cheating.",
+    "depends_on": [],
+    "output_files": ["world_environment/world_environment.gd", "world_environment/constants.gd", "world_environment/signals.gd", "world_environment/state.gd", "tests/world_environment_test.gd"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "enemy_system",
+    "name": "Enemy AI and Spawning",
+    "description": "Controls hostile drones and mech troops, including AI states, patrol, chase, attack, and death. Spawns enemies based on zone configuration and handles cleanup. Edge cases: pathfinding failures, overlapping spawns, memory leaks. Validates spawn requests and limits concurrent enemies.",
+    "depends_on": ["world_environment"],
+    "output_files": ["enemy_system/enemy_system.gd", "enemy_system/constants.gd", "enemy_system/signals.gd", "enemy_system/state.gd", "tests/enemy_system_test.gd"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Handles twin-stick shooting and melee slam attacks, projectile physics, hit detection, damage application, and shield/health. Validates attack inputs, prevents rate-limit abuse, and handles simultaneous kills. Edge cases: projectiles out-of-bounds, melee range checks, damage overflow. All damage values from constants.gd.",
+    "depends_on": ["player_controller", "enemy_system"],
+    "output_files": ["combat_system/combat_system.gd", "combat_system/constants.gd", "combat_system/signals.gd", "combat_system/state.gd", "tests/combat_system_test.gd"],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "loot_upgrade_system",
+    "name": "Loot and Upgrade System",
+    "description": "Manages loot drops from defeated enemies and salvage, inventory, and vehicle upgrades. Applies upgrade effects to player stats, validates upgrade prerequisites, and handles currency. Edge cases: inventory full, duplicate upgrades, invalid item IDs. Uses constants for item definitions.",
+    "depends_on": ["combat_system", "player_controller"],
+    "output_files": ["loot_upgrade_system/loot_upgrade_system.gd", "loot_upgrade_system/constants.gd", "loot_upgrade_system/signals.gd", "loot_upgrade_system/state.gd", "tests/loot_upgrade_system_test.gd"],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "mission_progression",
+    "name": "Mission Progression and Boss Arena",
+    "description": "Manages branching mission map, zone unlocking, and boss arenas every five zones. Tracks player progress, validates mission conditions, and handles save/load. Edge cases: incomplete missions, invalid zone transitions, boss spawn failures. All mission data from constants.gd.",
+    "depends_on": ["world_environment", "enemy_system", "loot_upgrade_system"],
+    "output_files": ["mission_progression/mission_progression.gd", "mission_progression/constants.gd", "mission_progression/signals.gd", "mission_progression/state.gd", "tests/mission_progression_test.gd"],
+    "platform_layer": "client

@@ -1,0 +1,112 @@
+1786716830.9952953
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints are called directly from this UI unit; API calls are made to a separate backend that handles auth/rate limiting. Inputs (e.g., player name) are sanitized before display."
+  },
+  "tests_summary": "No automated tests written in this chunk; unit is frontend-only and will be manually verified via browser. Future chunks may add Playwright tests.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Eater Arcade Deluxe R2</title>
+    <style>
+        body { margin: 0; background: #000; }
+        canvas { display: block; }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <!-- Import map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./src/phaser-shim.js"
+            }
+        }
+    </script>
+    <!-- Set API base URL before module loads -->
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+    <!-- Load game boot file -->
+    <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.js ===
+import Phaser from 'phaser';
+import MenuScene from './scenes/MenuScene.js';
+import HUDScene from './scenes/HUDScene.js';
+import GameOverScene from './scenes/GameOverScene.js';
+import { GameScene } from '../core_gameplay/src/scenes/GameScene.js';
+
+const config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    backgroundColor: '#000000',
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [MenuScene, GameScene, HUDScene, GameOverScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/MenuScene.js ===
+import Phaser from 'phaser';
+import api from '../api.js';
+
+export default class MenuScene extends Phaser.Scene {
+    constructor() {
+        super('MenuScene');
+    }
+
+    create() {
+        // Title
+        this.add.text(this.scale.width / 2, 150, 'SNAKE EATER', { fontSize: '48px', fill: '#fff' }).setOrigin(0.5);
+        this.add.text(this.scale.width / 2, 200, 'ARCADE DELUXE R2', { fontSize: '24px', fill: '#0f0' }).setOrigin(0.5);
+
+        // Start button
+        const startButton = this.add.text(this.scale.width / 2, 300, 'START', { fontSize: '32px', fill: '#fff' })
+            .setOrigin(0.5)
+            .setInteractive({ useHandCursor: true });
+        startButton.on('pointerdown', () => {
+            this.scene.start('GameScene');
+        });
+
+        // High scores
+        this.loadHighScores();
+    }
+
+    async loadHighScores() {
+        try {
+            const scores = await api.getHighScores();
+            // Display top 5
+            let text = 'HIGH SCORES\n';
+            scores.slice(0, 5).forEach((score, index) => {
+                text += `${index + 1}. ${score.name}: ${score.score}\n`;
+            });
+            this.add.text(this.scale.width / 2, 400, text, { fontSize: '20px', fill: '#fff', align: 'center' }).setOrigin(0.5);
+        } catch (e) {
+            console.error('Failed to load high scores', e);
+        }
+    }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

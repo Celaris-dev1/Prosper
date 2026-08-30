@@ -1,0 +1,226 @@
+1786385037.1648118
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Persistence layer only; no endpoints. All queries use parameterized statements. update_player whitelists allowed columns to prevent injection. WAL mode enabled for concurrency."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be provided in the next chunk covering CRUD operations, schema initialization, and WAL mode.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: persistence/__init__.py ===
+from .db import Database
+from . import crud
+
+__all__ = ["Database", "crud"]
+=== END FILE ===
+=== FILE: persistence/db.py ===
+import sqlite3
+from pathlib import Path
+from typing import Optional
+
+class Database:
+    """SQLite database connection manager with WAL mode and schema initialization."""
+    def __init__(self, db_path: str = "mmo.db"):
+        self.db_path = db_path
+        self.conn: Optional[sqlite3.Connection] = None
+
+    def connect(self) -> sqlite3.Connection:
+        """Establish connection, enable WAL and foreign keys, and initialize schema."""
+        if self.conn is None:
+            self.conn = sqlite3.connect(self.db_path)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA journal_mode=WAL;")
+            self.conn.execute("PRAGMA foreign_keys=ON;")
+            self.init_schema()
+        return self.conn
+
+    def init_schema(self) -> None:
+        """Execute schema.sql to create tables if they don't exist."""
+        schema_path = Path(__file__).parent / "schema.sql"
+        with open(schema_path, "r") as f:
+            schema_sql = f.read()
+        self.conn.executescript(schema_sql)
+        self.conn.commit()
+
+    def close(self) -> None:
+        """Close the database connection."""
+        if self.conn:
+            self.conn.close()
+            self.conn = None
+
+    def get_connection(self) -> sqlite3.Connection:
+        """Return the active connection, creating it if necessary."""
+        return self.connect()
+=== END FILE ===
+=== FILE: persistence/schema.sql ===
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    faction TEXT,
+    level INTEGER NOT NULL DEFAULT 1,
+    xp INTEGER NOT NULL DEFAULT 0,
+    gold INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    expires_at TEXT NOT NULL,
+    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL,
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    slot INTEGER,
+    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE,
+    UNIQUE(player_id, item_id, slot)
+);
+
+CREATE TABLE IF NOT EXISTS world_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1), -- singleton row
+    state_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+=== END FILE ===
+=== FILE: persistence/crud.py ===
+import sqlite3
+import json
+from typing import Optional, List, Dict, Any
+from .db import Database
+
+def _get_conn(db: Database) -> sqlite3.Connection:
+    return db.get_connection()
+
+# ---------- Players ----------
+def create_player(db: Database, username: str, password_hash: str, faction: Optional[str] = None) -> int:
+    conn = _get_conn(db)
+    cursor = conn.execute(
+        "INSERT INTO players (username, password_hash, faction) VALUES (?, ?, ?)",
+        (username, password_hash, faction)
+    )
+    conn.commit()
+    return cursor.lastrowid
+
+def get_player_by_username(db: Database, username: str) -> Optional[sqlite3.Row]:
+    conn = _get_conn(db)
+    return conn.execute("SELECT * FROM players WHERE username = ?", (username,)).fetchone()
+
+def get_player_by_id(db: Database, player_id: int) -> Optional[sqlite3.Row]:
+    conn = _get_conn(db)
+    return conn.execute("SELECT * FROM players WHERE id = ?", (player_id,)).fetchone()
+
+def update_player(db: Database, player_id: int, **fields) -> bool:
+    if not fields:
+        return False
+    allowed = {"faction", "level", "xp", "gold", "password_hash"}
+    updates = {k: v for k, v in fields.items() if k in allowed}
+    if not updates:
+        return False
+    set_clause = ", ".join(f"{k} = ?" for k in updates)
+    values = list(updates.values()) + [player_id]
+    conn = _get_conn(db)
+    cursor = conn.execute(
+        f"UPDATE players SET {set_clause}, updated_at = datetime('now') WHERE id = ?",
+        values
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+def delete_player(db: Database, player_id: int) -> bool:
+    conn = _get_conn(db)
+    cursor = conn.execute("DELETE FROM players WHERE id = ?", (player_id,))
+    conn.commit()
+    return cursor.rowcount > 0
+
+# ---------- Sessions ----------
+def create_session(db: Database, player_id: int, token: str, expires_at: str) -> int:
+    conn = _get_conn(db)
+    cursor = conn.execute(
+        "INSERT INTO sessions (player_id, token, expires_at) VALUES (?, ?, ?)",
+        (player_id, token, expires_at)
+    )
+    conn.commit()
+    return cursor.lastrowid
+
+def get_session_by_token(db: Database, token: str) -> Optional[sqlite3.Row]:
+    conn = _get_conn(db)
+    return conn.execute("SELECT * FROM sessions WHERE token = ?", (token,)).fetchone()
+
+def delete_session(db: Database, token: str) -> bool:
+    conn = _get_conn(db)
+    cursor = conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+    conn.commit()
+    return cursor.rowcount > 0
+
+def delete_expired_sessions(db: Database) -> int:
+    conn = _get_conn(db)
+    cursor = conn.execute("DELETE FROM sessions WHERE expires_at < datetime('now')")
+    conn.commit()
+    return cursor.rowcount
+
+# ---------- Inventory ----------
+def add_item_to_inventory(
+    db: Database,
+    player_id: int,
+    item_id: str,
+    quantity: int = 1,
+    slot: Optional[int] = None
+) -> int:
+    conn = _get_conn(db)
+    cursor = conn.execute(
+        "INSERT INTO inventory (player_id, item_id, quantity, slot) VALUES (?, ?, ?, ?)",
+        (player_id, item_id, quantity, slot)
+    )
+    conn.commit()
+    return cursor.lastrowid
+
+def get_inventory_for_player(db: Database, player_id: int) -> List[sqlite3.Row]:
+    conn = _get_conn(db)
+    return conn.execute("SELECT * FROM inventory WHERE player_id = ?", (player_id,)).fetchall()
+
+def update_inventory_quantity(db: Database, inventory_id: int, quantity: int) -> bool:
+    conn = _get_conn(db)
+    cursor = conn.execute("UPDATE inventory SET quantity = ? WHERE id = ?", (quantity, inventory_id))
+    conn.commit()
+    return cursor.rowcount > 0
+
+def remove_item_from_inventory(db: Database, inventory_id: int) -> bool:
+    conn = _get_conn(db)
+    cursor = conn.execute("DELETE FROM inventory WHERE id = ?", (inventory_id,))
+    conn.commit()
+    return cursor.rowcount > 0
+
+# ---------- World State ----------
+def get_world_state(db: Database) -> Optional[Dict[str, Any]]:
+    conn = _get_conn(db)
+    row = conn.execute("SELECT state_json FROM world_state WHERE id = 1").fetchone()
+    if row is None:
+        return None
+    return json.loads(row["state_json"])
+
+def set_world_state(db: Database, state: Dict[str, Any]) -> None:
+    state_json = json.dumps(state)
+    conn = _get_conn(db)
+    conn.execute(
+        "INSERT INTO world_state (id, state_json) VALUES (1, ?) "
+        "ON CONFLICT(id) DO UPDATE SET state_json = excluded.state_json, updated_at = datetime('now')",
+        (state_json,)
+    )
+    conn.commit()
+=== END FILE ===
+=== END OF RESPONSE ===

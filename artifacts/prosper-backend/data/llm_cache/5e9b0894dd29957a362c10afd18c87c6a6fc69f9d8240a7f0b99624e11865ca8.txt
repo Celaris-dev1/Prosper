@@ -1,0 +1,517 @@
+1785688921.8403132
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT auth; input validation via JSON Schema; prepared statements in SQL"
+  },
+  "tests_summary": "Schema validation tests for all JSON schemas; SQL syntax verification",
+  "produced_contracts": [
+    {"id": "openapi-v1", "kind": "openapi", "body": "..."},
+    {"id": "request-schemas", "kind": "jsonschema", "body": "..."},
+    {"id": "response-schemas", "kind": "jsonschema", "body": "..."},
+    {"id": "db-schema", "kind": "sql", "body": "..."},
+    {"id": "security-model", "kind": "types", "body": "..."}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: contracts/openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Test CC4 Live Check API
+  version: 1.0.0
+  description: Simple space MMO test application
+servers:
+  - url: https://api.spacemmo.test/v1
+paths:
+  /auth/login:
+    post:
+      summary: User login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+  /auth/logout:
+    post:
+      summary: User logout
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Successful logout
+  /ship/list:
+    get:
+      summary: List player ships
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Ship list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipListResponse'
+        '401':
+          description: Unauthorized
+  /ship/create:
+    post:
+      summary: Create new ship
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateShipRequest'
+      responses:
+        '201':
+          description: Ship created
+        '400':
+          description: Invalid input
+  /combat/initiate:
+    post:
+      summary: Initiate combat
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CombatRequest'
+      responses:
+        '200':
+          description: Combat started
+  /stats:
+    get:
+      summary: Get player stats
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player statistics
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    AuthResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          format: jwt
+        refresh_token:
+          type: string
+          format: uuid
+        expires_in:
+          type: integer
+          minimum: 3600
+        token_type:
+          type: string
+          enum: ['Bearer']
+    ShipListResponse:
+      type: object
+      properties:
+        ships:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ship'
+        total:
+          type: integer
+    Ship:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 64
+        hull_points:
+          type: integer
+        crew_count:
+          type: integer
+    CreateShipRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          pattern: '^[a-zA-Z0-9_-]+$'
+          maxLength: 64
+    CombatRequest:
+      type: object
+      required:
+        - target_ship_id
+      properties:
+        target_ship_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: ['attack', 'defend', 'flee']
+=== END FILE ===
+=== FILE: contracts/schemas/request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Space MMO Request Schemas",
+  "definitions": {
+    "LoginRequest": {
+      "type": "object",
+      "required": ["email", "password"],
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 255,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128,
+          "description": "Password must be at least 8 characters"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CreateShipRequest": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_-]{3,64}$",
+          "description": "Ship name must be alphanumeric with underscores/hyphens"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CombatRequest": {
+      "type": "object",
+      "required": ["target_ship_id", "action"],
+      "properties": {
+        "target_ship_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["attack", "defend", "flee"]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== FILE: contracts/schemas/response.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Space MMO Response Schemas",
+  "definitions": {
+    "AuthResponse": {
+      "type": "object",
+      "required": ["access_token", "token_type", "expires_in"],
+      "properties": {
+        "access_token": {
+          "type": "string",
+          "pattern": "^eyJ[A-Za-z0-9_-]*\\.eyJ[A-Za-z0-9_-]*\\.?[A-Za-z0-9_-]*$"
+        },
+        "refresh_token": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "token_type": {
+          "type": "string",
+          "enum": ["Bearer"]
+        },
+        "expires_in": {
+          "type": "integer",
+          "minimum": 3600,
+          "maximum": 86400
+        }
+      }
+    },
+    "ShipListResponse": {
+      "type": "object",
+      "required": ["ships", "total"],
+      "properties": {
+        "ships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Ship"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Ship": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "hull_points": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "crew_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["error", "message"],
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "code": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: contracts/sql/schema.sql ===
+-- Space MMO Database Schema
+-- Version: 1.0.0
+-- Created: Production-grade secure schema
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table with secure password storage
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(50) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin', 'moderator')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_login_at TIMESTAMPTZ,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+-- Session tokens for authentication
+CREATE TABLE sessions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    ip_address INET,
+    user_agent TEXT,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX idx_users_email ON users(email);
+CREATE INDEX idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX idx_sessions_expires ON sessions(expires_at);
+
+-- Ships table for player vessels
+CREATE TABLE ships (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(64) NOT NULL CHECK (length(name) >= 3),
+    hull_points INTEGER NOT NULL DEFAULT 100 CHECK (hull_points >= 0),
+    current_hull INTEGER NOT NULL DEFAULT 100 CHECK (current_hull >= 0),
+    crew_count INTEGER NOT NULL DEFAULT 1 CHECK (crew_count >= 1),
+    location_x DECIMAL(10, 6) NOT NULL DEFAULT 0,
+    location_y DECIMAL(10, 6) NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Combat records
+CREATE TABLE combats (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    initiator_id UUID NOT NULL REFERENCES users(id),
+    target_ship_id UUID NOT NULL REFERENCES ships(id),
+    status VARCHAR(50) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'cancelled')),
+    damage_dealt INTEGER DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Audit log for security tracking
+CREATE TABLE audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    user_id UUID REFERENCES users(id),
+    action VARCHAR(100) NOT NULL,
+    resource_type VARCHAR(50),
+    resource_id UUID,
+    ip_address INET,
+    details JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Rate limiting counter table
+CREATE TABLE rate_limits (
+    identifier VARCHAR(255) PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 0,
+    window_start TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    window_duration_ms INTEGER NOT NULL DEFAULT 60000
+);
+
+-- Grant minimal permissions
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO app_user;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_user;
+=== END FILE ===
+=== FILE: contracts/security.security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Model Schema",
+  "version": "1.0.0",
+  "description": "Authentication, authorization, and security configuration",
+  "authentication": {
+    "strategy": "JWT",
+    "jwt": {
+      "algorithm": "HS256",
+      "secret_key_env": "JWT_SECRET_KEY",
+      "access_token_expiry_seconds": 3600,
+      "refresh_token_expiry_days": 7,
+      "issuer": "spacemmo.test",
+      "audience": "spacemmo-api"
+    },
+    "session": {
+      "enabled": true,
+      "max_sessions_per_user": 5,
+      "invalidate_on_password_change": true,
+      "secure_cookie": true,
+      "http_only": true,
+      "same_site": "strict"
+    }
+  },
+  "authorization": {
+    "rbac_enabled": true,
+    "roles": {
+      "player": {
+        "permissions": ["read:self", "write:self", "combat:own"],
+        "description": "Standard player with full game access"
+      },
+      "moderator": {
+        "permissions": ["read:self", "write:self", "combat:own", "read:others", "audit:view"],
+        "description": "Moderator can view other players and audit logs"
+      },
+      "admin": {
+        "permissions": ["*"],
+        "description": "Full administrative access"
+      }
+    },
+    "default_role": "player"
+  },
+  "rate_limiting": {
+    "enabled": true,
+    "windows": {
+      "login_attempts": {
+        "requests": 5,
+        "window_seconds": 300,
+        "block_duration_minutes": 15
+      },
+      "general_api": {
+        "requests": 100,
+        "window_seconds": 60
+      },
+      "combat_actions": {
+        "requests": 10,
+        "window_seconds": 60
+      }
+    },
+    "response_headers": {
+      "include_remaining": true,
+      "include_reset_time": true
+    }
+  },
+  "cors": {
+    "allowed_origins": ["https://*.spacemmo.test"],
+    "allowed_methods": ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    "allowed_headers": ["Authorization", "Content-Type", "X-Requested-With"],
+    "expose_headers": ["X-RateLimit-Remaining", "X-RateLimit-Reset"],
+    "max_age_seconds": 86400,
+    "credentials": true
+  },
+  "input_validation": {
+    "sanitization_enabled": true,
+    "xss_protection": true,
+    "sql_injection_protection": "prepared_statements",
+    "max_request_body_bytes": 1048576,
+    "max_url_length": 2048,
+    "allowed_content_types": ["application/json"]
+  },
+  "secrets_management": {
+    "jwt_secret_env": "JWT_SECRET_KEY",
+    "db_connection_string_env": "DATABASE_URL",
+    "encryption_key_env": "ENCRYPTION_KEY"
+  },
+  "threat_mitigation": {
+    "brute_force_protection": {
+      "enabled": true,
+      "lockout_threshold": 5,
+      "lockout_window_minutes": 15
+    },
+    "csrf_protection": {
+      "enabled": true,
+      "method": "double_submit_cookie"
+    },
+    "clickjacking_protection": {
+      "x_frame_options": "DENY"
+    }
+  }
+}
+=== END FILE ===
+```

@@ -1,0 +1,1 @@
+DDL for users, games, and leaderboard view

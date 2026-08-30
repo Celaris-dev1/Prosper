@@ -1,0 +1,203 @@
+1787486677.1108868
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints secured with JWT, RBAC roles defined, rate limits in security.schema.json"
+  },
+  "tests_summary": "No tests required for contracts unit (static spec files)",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "Full OpenAPI 3.0 spec"},
+    {"id": "player_schema", "kind": "jsonschema", "body": "Player JSON schema"},
+    {"id": "score_schema", "kind": "jsonschema", "body": "Score JSON schema"},
+    {"id": "security_schema", "kind": "security", "body": "JWT auth model, rate limits, RBAC"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Block Blaster API
+  version: 1.0.0
+  description: API for Block Blaster brick-breaker game
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Development server
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+        '401':
+          description: Invalid credentials
+
+  /scores:
+    get:
+      tags: [scores]
+      summary: Get leaderboard
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+    post:
+      tags: [scores]
+      summary: Submit score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                score:
+                  type: integer
+                  minimum: 0
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+
+components:
+  schemas:
+    CreateUserRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        password:
+          type: string
+          minLength: 8
+      required: [username, password]
+    LoginRequest:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+      required: [username, password]
+    Player:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    Score:
+      type: object
+      properties:
+        id:
+          type: integer
+        player_id:
+          type: integer
+        score:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+
+=== FILE: schemas/create_user_request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Create User Request",
+  "type": "object",
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 20,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8
+    }
+  },
+  "required": ["username", "password"],
+  "additionalProperties": false
+}
+=== END FILE ===
+
+=== FILE: schemas/login_request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Login Request",
+  "type": "object",
+  "properties": {
+    "username": {
+      "type": "string"
+    },
+    "password": {
+      "type": "string"
+    }
+  },
+  "required": ["username", "password"],
+  "additionalProperties": false
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

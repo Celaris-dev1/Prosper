@@ -1,0 +1,48 @@
+1787852448.5387352
+[
+  {
+    "id": "level_system",
+    "name": "Level System",
+    "description": "Builds the static environment for the GameScene: a ground rectangle, left/right boundaries, and a ceiling (optional). Handles missing level data by falling back to a default 800x600 layout. Validates coordinates to prevent off-screen geometry. Ensures the ground is solid and non-intersecting with the player spawn. Edge cases: zero-width ground, negative coordinates, and extreme aspect ratios are clamped.",
+    "depends_on": [],
+    "output_files": [
+      "systems/level/index.ts",
+      "systems/level/constants.ts",
+      "systems/level/ground.ts",
+      "systems/level/bounds.ts",
+      "tests/level.test.ts"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Implements player movement in the GameScene using arrow keys. Reads input state, applies horizontal acceleration and friction, clamps the player to level boundaries, and prevents falling through the ground via a simple AABB collision check. Handles rapid key presses and simultaneous inputs without jitter. Validates player spawn position against level bounds and respawns at a safe location if corrupted. All movement constants come from constants.ts and are never hardcoded.",
+    "depends_on": ["level_system"],
+    "output_files": [
+      "systems/player/index.ts",
+      "systems/player/input.ts",
+      "systems/player/movement.ts",
+      "systems/player/constants.ts",
+      "tests/player.test.ts"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "game_scene",
+    "name": "Game Scene Bootstrap",
+    "description": "Configures and initializes the Phaser GameScene. Loads the level and player systems, sets up the camera to follow the player, and handles window resize events to keep the viewport consistent. Catches initialization failures from dependencies and logs a clear error to the console, preventing a silent crash. Manages scene lifecycle (preload, create, update) and ensures the systems are destroyed cleanly on scene shutdown.",
+    "depends_on": ["level_system", "player_controller"],
+    "output_files": [
+      "systems/scene/index.ts",
+      "systems/scene/config.ts",
+      "systems/scene/camera.ts",
+      "systems/scene/events.ts",
+      "tests/scene.test.ts"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  }
+]

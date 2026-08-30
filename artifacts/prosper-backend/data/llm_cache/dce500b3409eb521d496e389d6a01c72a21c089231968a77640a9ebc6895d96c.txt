@@ -1,0 +1,207 @@
+1787644787.3815887
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Auth endpoints (/auth/register, /auth/login) are public by design; all other endpoints require JWT. Rate limits defined per endpoint."
+  },
+  "tests_summary": "No tests written in this unit; contracts only.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0 spec for auth and score endpoints"},
+    {"id": "ddl.sql", "kind": "sql", "body": "DDL for users and scores tables"},
+    {"id": "security.schema.json", "kind": "jsonschema", "body": "JWT, rate limit, and RBAC configuration"},
+    {"id": "schemas/error.schema.json", "kind": "jsonschema", "body": "Error response schema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Small Test Breakout API
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000/api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.schema.json#/definitions/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/user.schema.json#/definitions/User'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.schema.json#/definitions/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.schema.json#/definitions/Error'
+  /auth/login:
+    post:
+      summary: Login and get JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.schema.json#/definitions/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.schema.json#/definitions/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.schema.json#/definitions/Error'
+  /scores:
+    get:
+      summary: Get top scores
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/score.schema.json#/definitions/Score'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.schema.json#/definitions/Error'
+    post:
+      summary: Submit a score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/score.schema.json#/definitions/ScoreSubmission'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/score.schema.json#/definitions/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.schema.json#/definitions/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.schema.json#/definitions/Error'
+  /users/me:
+    get:
+      summary: Get current user info
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User info
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/user.schema.json#/definitions/User'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/error.schema.json#/definitions/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: ddl.sql ===
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX idx_scores_score ON scores(score DESC);
+CREATE INDEX idx_scores_user_id ON scores(user_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "jwt": {
+    "algorithm": "HS256",
+    "expiresIn": "1h",
+    "issuer": "small-test-breakout",
+    "audience": "small-test-breakout-client"
+  },
+  "rateLimits": {
+    "/auth/register": { "windowMs": 60000, "max": 5 },
+    "/auth/login": { "windowMs": 60000, "max": 10 },
+    "/scores": { "windowMs": 60000, "max": 30 }
+  },
+  "rbac": {
+    "roles": ["user", "admin"],
+    "permissions": {
+      "user": ["submit_score", "view_scores"],
+      "admin": ["submit_score", "view_scores", "delete_scores"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/error.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string" }
+      },
+      "required": ["code", "message"]
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

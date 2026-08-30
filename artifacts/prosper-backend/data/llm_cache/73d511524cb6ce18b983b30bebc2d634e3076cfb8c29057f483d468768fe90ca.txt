@@ -1,0 +1,303 @@
+1785749840.8352656
+# Library Management App — Project & API Plan
+
+## 1. Overview
+
+This plan defines the architecture, project structure, and API design for a library management system. The system supports:
+
+- User registration and authentication
+- Role-based authorization (admin, librarian, member, guest)
+- Catalog management (books, authors, categories)
+- Physical copy management (ISBN, barcode, condition)
+- Borrowing and returning workflows
+- Reservations for unavailable books
+- Fine tracking and payments
+- Reporting and dashboard metrics
+
+**API style chosen: REST**  
+REST is preferred for this project because it offers clear resource modeling, predictable caching, idempotent operations, and simpler client integration. A GraphQL alternative is outlined at the end for future flexibility.
+
+---
+
+## 2. Recommended Tech Stack
+
+| Layer | Technology |
+|-------|------------|
+| Backend | Node.js + NestJS (or Express/Fastify) |
+| ORM | Prisma / TypeORM |
+| Database | PostgreSQL |
+| Cache | Redis (for refresh tokens, rate limiting, hot data) |
+| Auth | JWT (access + refresh) + bcrypt/argon2 |
+| API Docs | OpenAPI / Swagger |
+| Frontend | React / Vue / Next.js |
+| Testing | Jest, Supertest, Cypress |
+| Deployment | Docker, CI/CD (GitHub Actions) |
+
+---
+
+## 3. Project Structure
+
+A monorepo layout keeps frontend, backend, and shared contracts together.
+
+```
+library-app/
+├── apps/
+│   ├── api/                     # Backend REST API
+│   │   ├── src/
+│   │   │   ├── main.ts
+│   │   │   ├── app.module.ts
+│   │   │   ├── common/          # guards, interceptors, filters, decorators
+│   │   │   ├── config/          # env config, type-safe settings
+│   │   │   ├── modules/
+│   │   │   │   ├── auth/
+│   │   │   │   ├── users/
+│   │   │   │   ├── books/
+│   │   │   │   ├── authors/
+│   │   │   │   ├── categories/
+│   │   │   │   ├── copies/
+│   │   │   │   ├── loans/
+│   │   │   │   ├── reservations/
+│   │   │   │   ├── fines/
+│   │   │   │   └── reports/
+│   │   │   ├── prisma/          # schema, migrations, seeds
+│   │   │   └── shared/          # DTOs, enums, interfaces
+│   │   └── test/
+│   ├── web/                     # Frontend SPA
+│   │   ├── src/
+│   │   │   ├── components/
+│   │   │   ├── pages/
+│   │   │   ├── hooks/
+│   │   │   ├── services/        # API client
+│   │   │   └── store/           # state management
+│   └── mobile/ (optional)       # React Native app
+├── packages/
+│   └── contracts/               # Shared TypeScript types / API schemas
+├── docs/
+│   ├── api.md
+│   ├── auth-flow.md
+│   └── architecture.md
+├── docker-compose.yml
+├── .env.example
+└── README.md
+```
+
+---
+
+## 4. Database Schema Summary
+
+Core entities and relationships:
+
+- **User** — id, email, passwordHash, firstName, lastName, role, status, createdAt
+- **Role** — enum: `ADMIN`, `LIBRARIAN`, `MEMBER`, `GUEST`
+- **Book** — id, title, description, ISBN, publisher, publishedYear, coverUrl, categoryId, authorIds (many-to-many)
+- **Author** — id, name, bio, birthDate
+- **Category** — id, name, description
+- **BookCopy** — id, bookId, barcode, condition, status (`AVAILABLE`, `BORROWED`, `RESERVED`, `LOST`, `DAMAGED`), location
+- **Loan** — id, copyId, userId, borrowedAt, dueAt, returnedAt, status (`ACTIVE`, `RETURNED`, `OVERDUE`, `LOST`)
+- **Reservation** — id, bookId, userId, copyId (nullable), status (`WAITING`, `READY`, `CANCELLED`, `FULFILLED`), createdAt, expiresAt
+- **Fine** — id, loanId, userId, amount, reason, status (`UNPAID`, `PAID`, `WAIVED`), createdAt
+- **RefreshToken** — id, userId, tokenHash, expiresAt, revokedAt, replacedByTokenId
+
+---
+
+## 5. API Design Principles
+
+- **Base URL**: `/api/v1`
+- **RESTful resources**: nouns, not verbs
+- **HTTP methods**: GET, POST, PATCH, DELETE
+- **Status codes**: 200, 201, 204, 400, 401, 403, 404, 409, 422, 429, 500
+- **Pagination**: `?page=1&limit=20` with `X-Total-Count` header
+- **Filtering**: `?status=AVAILABLE&category=Fiction`
+- **Sorting**: `?sort=title:asc`
+- **Error format**:
+```json
+{
+  "statusCode": 400,
+  "error": "Bad Request",
+  "message": "Validation failed",
+  "details": []
+}
+```
+- **Idempotency**: Use `Idempotency-Key` header for loan creation and payment endpoints.
+- **Versioning**: URL versioning (`/v1`, `/v2`) for breaking changes.
+
+---
+
+## 6. Authentication & Authorization Flows
+
+### 6.1 Authentication Strategy
+
+- **JWT access token** (short-lived, 15 minutes) — sent in `Authorization: Bearer <token>` header.
+- **Refresh token** (long-lived, 7 days) — stored in an HTTP-only, Secure, SameSite=Strict cookie.
+- Refresh token rotation: each refresh returns a new refresh token and revokes the old one.
+- Passwords hashed with **argon2id** or **bcrypt** (cost factor 12).
+- Rate limiting on login/register endpoints (e.g., 5 attempts per 15 minutes per IP).
+
+### 6.2 Roles & Permissions
+
+| Role | Permissions |
+|------|-------------|
+| **ADMIN** | Full access: manage users, librarians, settings, reports, fines, all books/copies/loans |
+| **LIBRARIAN** | Manage books, copies, loans, reservations, fines; view member details; process returns |
+| **MEMBER** | View catalog, borrow/reserve books, manage own profile and active loans |
+| **GUEST** | View catalog and book details only |
+
+### 6.3 Authorization Middleware Flow
+
+1. Extract access token from `Authorization` header.
+2. Verify JWT signature and expiry.
+3. Load user from cache/database (optional, for role/status changes).
+4. Check user status (`ACTIVE`, `SUSPENDED`).
+5. Attach `req.user = { id, role }`.
+6. Use a `@Roles('LIBRARIAN', 'ADMIN')` decorator to enforce role-based access.
+7. For resource ownership, check `req.user.id` against resource owner.
+
+### 6.4 Authentication Endpoints
+
+| Method | Endpoint | Description | Access |
+|--------|----------|-------------|--------|
+| POST | `/auth/register` | Register as member | Public |
+| POST | `/auth/login` | Login, returns access token + sets refresh cookie | Public |
+| POST | `/auth/refresh` | Refresh access token using refresh cookie | Public (with cookie) |
+| POST | `/auth/logout` | Revoke refresh token | Authenticated |
+| POST | `/auth/forgot-password` | Request password reset email | Public |
+| POST | `/auth/reset-password` | Reset password with token | Public |
+| POST | `/auth/change-password` | Change password while logged in | Authenticated |
+
+---
+
+## 7. API Endpoints
+
+### 7.1 Auth
+
+| Method | Endpoint | Description | Roles |
+|--------|----------|-------------|-------|
+| POST | `/auth/register` | Create member account | Public |
+| POST | `/auth/login` | Authenticate user | Public |
+| POST | `/auth/refresh` | Get new access token | Public |
+| POST | `/auth/logout` | Revoke refresh token | Authenticated |
+| POST | `/auth/forgot-password` | Send reset link | Public |
+| POST | `/auth/reset-password` | Set new password | Public |
+| POST | `/auth/change-password` | Change password | Authenticated |
+
+### 7.2 Users
+
+| Method | Endpoint | Description | Roles |
+|--------|----------|-------------|-------|
+| GET | `/users/me` | Get current user profile | Authenticated |
+| PATCH | `/users/me` | Update own profile | Authenticated |
+| GET | `/users` | List users (paginated, filter by role/status) | ADMIN, LIBRARIAN |
+| GET | `/users/:id` | Get user details | ADMIN, LIBRARIAN |
+| POST | `/users` | Create user (e.g., librarian) | ADMIN |
+| PATCH | `/users/:id` | Update user (role, status) | ADMIN |
+| DELETE | `/users/:id` | Deactivate/delete user | ADMIN |
+| GET | `/users/:id/loans` | Get user’s loan history | ADMIN, LIBRARIAN, owner |
+| GET | `/users/:id/fines` | Get user’s fines | ADMIN, LIBRARIAN, owner |
+
+### 7.3 Books & Catalog
+
+| Method | Endpoint | Description | Roles |
+|--------|----------|-------------|-------|
+| GET | `/books` | List books (search, filter, paginate) | Public |
+| GET | `/books/:id` | Get book details with copies and availability | Public |
+| POST | `/books` | Create book | ADMIN, LIBRARIAN |
+| PATCH | `/books/:id` | Update book | ADMIN, LIBRARIAN |
+| DELETE | `/books/:id` | Delete book (soft delete) | ADMIN |
+| GET | `/books/:id/copies` | List copies of a book | Public |
+| GET | `/authors` | List authors | Public |
+| GET | `/authors/:id` | Get author with books | Public |
+| POST | `/authors` | Create author | ADMIN, LIBRARIAN |
+| PATCH | `/authors/:id` | Update author | ADMIN, LIBRARIAN |
+| DELETE | `/authors/:id` | Delete author | ADMIN |
+| GET | `/categories` | List categories | Public |
+| POST | `/categories` | Create category | ADMIN, LIBRARIAN |
+| PATCH | `/categories/:id` | Update category | ADMIN, LIBRARIAN |
+| DELETE | `/categories/:id` | Delete category | ADMIN |
+
+### 7.4 Copies
+
+| Method | Endpoint | Description | Roles |
+|--------|----------|-------------|-------|
+| GET | `/copies` | List all copies (filter by status) | ADMIN, LIBRARIAN |
+| GET | `/copies/:id` | Get copy details | ADMIN, LIBRARIAN |
+| POST | `/copies` | Add copy to a book | ADMIN, LIBRARIAN |
+| PATCH | `/copies/:id` | Update copy status/condition | ADMIN, LIBRARIAN |
+| DELETE | `/copies/:id` | Remove copy | ADMIN |
+| POST | `/copies/:id/scan` | Scan barcode to check in/out | ADMIN, LIBRARIAN |
+
+### 7.5 Loans (Borrowing)
+
+| Method | Endpoint | Description | Roles |
+|--------|----------|-------------|-------|
+| GET | `/loans` | List loans (filter by status, date) | ADMIN, LIBRARIAN |
+| GET | `/loans/:id` | Get loan details | ADMIN, LIBRARIAN, owner |
+| POST | `/loans` | Create loan (borrow a copy) | ADMIN, LIBRARIAN |
+| POST | `/loans/:id/return` | Return a copy | ADMIN, LIBRARIAN |
+| POST | `/loans/:id/renew` | Renew loan (extend due date) | ADMIN, LIBRARIAN, owner |
+| POST | `/loans/:id/claim-lost` | Mark loan as lost | ADMIN, LIBRARIAN |
+| GET | `/loans/overdue` | List overdue loans | ADMIN, LIBRARIAN |
+
+### 7.6 Reservations
+
+| Method | Endpoint | Description | Roles |
+|--------|----------|-------------|-------|
+| GET | `/reservations` | List reservations | ADMIN, LIBRARIAN |
+| GET | `/reservations/me` | List current user’s reservations | Authenticated |
+| POST | `/reservations` | Reserve a book | MEMBER |
+| DELETE | `/reservations/:id` | Cancel reservation | MEMBER (owner), ADMIN, LIBRARIAN |
+| POST | `/reservations/:id/fulfill` | Mark reservation as ready for pickup | ADMIN, LIBRARIAN |
+| POST | `/reservations/:id/expire` | Expire reservation | ADMIN, LIBRARIAN |
+
+### 7.7 Fines & Payments
+
+| Method | Endpoint | Description | Roles |
+|--------|----------|-------------|-------|
+| GET | `/fines` | List fines (filter by status) | ADMIN, LIBRARIAN |
+| GET | `/fines/me` | List current user’s fines | Authenticated |
+| POST | `/fines` | Create fine manually | ADMIN, LIBRARIAN |
+| PATCH | `/fines/:id` | Update fine (amount, reason) | ADMIN |
+| POST | `/fines/:id/pay` | Pay fine (mock or Stripe) | MEMBER (owner), ADMIN |
+| POST | `/fines/:id/waive` | Waive fine | ADMIN |
+
+### 7.8 Reports & Dashboard
+
+| Method | Endpoint | Description | Roles |
+|--------|----------|-------------|-------|
+| GET | `/reports/dashboard` | Summary stats (total books, active loans, overdue, fines) | ADMIN, LIBRARIAN |
+| GET | `/reports/popular-books` | Most borrowed books | ADMIN, LIBRARIAN |
+| GET | `/reports/active-members` | Members with most activity | ADMIN, LIBRARIAN |
+| GET | `/reports/revenue` | Fine revenue by month | ADMIN |
+
+---
+
+## 8. Example Workflows
+
+### 8.1 Borrowing a Book (Librarian)
+
+1. Member requests a book at the desk.
+2. Librarian scans the copy barcode.
+3. `POST /copies/:id/scan` → returns copy status.
+4. If `AVAILABLE`, librarian calls `POST /loans` with `{ copyId, userId, dueDate }`.
+5. System checks:
+   - User is active and not suspended.
+   - User has no overdue loans or unpaid fines (configurable).
+   - Copy is available.
+6. Loan is created; copy status becomes `BORROWED`.
+7. Response includes loan details and due date.
+
+### 8.2 Returning a Book
+
+1. Librarian scans copy barcode.
+2. `POST /loans/:id/return` with `{ copyId }`.
+3. System calculates overdue days and creates a fine if applicable.
+4. Copy status becomes `AVAILABLE`.
+5. If there is a reservation for this book, copy status becomes `RESERVED` and reservation becomes `READY`.
+
+### 8.3 Member Reservation Flow
+
+1. Member searches book via `GET /books?title=...`.
+2. Sees all copies are `BORROWED`.
+3. Calls `POST /reservations` with `{ bookId }`.
+4. Reservation status is `WAITING`.
+5. When a copy is returned, system checks the queue and sets the first reservation to `READY`.
+6

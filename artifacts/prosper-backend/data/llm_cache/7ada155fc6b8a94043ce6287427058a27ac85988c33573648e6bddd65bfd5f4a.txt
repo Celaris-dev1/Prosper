@@ -1,0 +1,138 @@
+1787347297.6064885
+[
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles mountaineer input (WASD, jump, grab), physics-based movement, and stamina management. Validates input to prevent impossible states (e.g., grabbing mid-air without ledge proximity). Edge cases: ledge detection precision, stamina depletion mid-climb, input buffering. Security: no direct position manipulation from client.",
+    "depends_on": [],
+    "output_files": [
+      "systems/player_controller/player.gd",
+      "systems/player_controller/player_input.gd",
+      "systems/player_controller/stamina.gd",
+      "systems/player_controller/physics.gd",
+      "systems/player_controller/constants.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "movement_system",
+    "name": "Movement System",
+    "description": "Core climbing mechanics: ledge detection, grab/release logic, and piton interaction. Uses raycasting for precise ledge detection. Error handling: invalid grab angles, overlapping colliders. Edge cases: rapid grab/release, ledge crumbling. Validates all physics steps to prevent tunneling.",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "systems/movement System/ledge_detector.gd",
+      "systems/movement_system/climbing.gd",
+      "systems/movement_system/piton.gd",
+      "systems/movement_system/collisions.gd",
+      "systems/movement_system/validation.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Manages dodging falling ice and environmental hazards. Implements hit detection, invincibility frames (0.5s), and hazard spawning. Server-side validation for multiplayer (if extended). Edge cases: simultaneous hits, off-screen hazards. Input validation ensures dodge cooldowns are respected.",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "systems/combat_system/hazard.gd",
+      "systems/combat_system/dodge.gd",
+      "systems/combat_system/hitbox.gd",
+      "systems/combat_system/cooldowns.gd",
+      "systems/combat_system/constants.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "level_system",
+    "name": "Level System",
+    "description": "Generates vertical cliff levels with procedural ledges, pitons, and ice hazards. Loads/saves level state (e.g., collected gear). Edge cases: invalid spawn points, overlapping obstacles. Validates level data integrity (e.g., unreachable ledges). Implements the cliff_face scene (level) and summit trigger.",
+    "depends_on": ["player_controller", "movement_system"],
+    "output_files": [
+      "systems/level_system/level_generator.gd",
+      "systems/level_system/obstacle_pool.gd",
+      "systems/level_system/level_state.gd",
+      "systems/level_system/validation.gd",
+      "systems/level_system/cliff_face.tscn"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "scoring_system",
+    "name": "Scoring System",
+    "description": "Tracks collected climbing gear, stamina efficiency, and time bonuses. Serializes high scores to disk. Edge cases: duplicate gear collection, negative scores. Validates score calculations to prevent overflow. Implements the score_display overlay (HUD).",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": [
+      "systems/scoring_system/score_manager.gd",
+      "systems/scoring_system/gear.gd",
+      "systems/scoring_system/bonuses.gd",
+      "systems/scoring_system/storage.gd",
+      "systems/scoring_system/score_display.tscn"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "ui_system",
+    "name": "UI System",
+    "description": "Renders start screen, game-over screen, and HUD (stamina, score). Handles scene transitions. Edge cases: rapid scene switches, missing UI assets. Validates UI state consistency (e.g., no duplicate game-over screens). Implements the start_screen (boot) and game_over_screen scenes.",
+    "depends_on": ["scoring_system"],
+    "output_files": [
+      "systems/ui_system/start_screen.tscn",
+      "systems/ui_system/game_over_screen.tscn",
+      "systems/ui_system/hud.tscn",
+      "systems/ui_system/ui_controller.gd",
+      "systems/ui_system/transitions.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 6
+  },
+  {
+    "id": "audio_system",
+    "name": "Audio System",
+    "description": "Manages SFX (grabs, ice cracks, gear collection) and background music. Supports volume sliders and mute toggles. Edge cases: overlapping sounds, missing audio files. Validates audio file paths and prevents memory leaks from unstopped streams.",
+    "depends_on": [],
+    "output_files": [
+      "systems/audio_system/audio_manager.gd",
+      "systems/audio_system/sfx.gd",
+      "systems/audio_system/music.gd",
+      "systems/audio_system/settings.gd",
+      "systems/audio_system/validation.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "design_subagent",
+    "name": "Design Subagent",
+    "description": "Validates all game systems against the design document. Ensures consistency in mechanics, UI/UX, and progression. Edge cases: conflicting system priorities, missing dependencies. Outputs design validation reports and change requests.",
+    "depends_on": [],
+    "output_files": [
+      "systems/design_subagent/validator.gd",
+      "systems/design_subagent/report_generator.gd",
+      "systems/design_subagent/design_doc.json",
+      "systems/design_subagent/checklist.md",
+      "systems/design_subagent/changes.log"
+    ],
+    "platform_layer": "shared",
+    "priority": 0
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass",
+    "description": "Final integration of all systems. Tests end-to-end workflows (e.g., player climbs, collects gear, reaches summit). Edge cases: system initialization order, resource conflicts. Validates all scene transitions and cross-system signals (e.g., game_over from stamina depletion).",
+    "depends_on": ["player_controller", "combat_system", "level_system", "scoring_system", "ui_system", "audio_system", "movement_system", "design_subagent"],
+    "output_files": [
+      "systems/integration_pass/integration_tests.gd",
+      "systems/integration_pass/workflow_validator.gd",
+      "systems/integration_pass/dependency_graph.json",
+      "systems/integration_pass/error_logs.log",
+      "systems/integration_pass/final_report.md"
+    ],
+    "platform_layer": "shared",
+    "priority": 99
+  }
+]

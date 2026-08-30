@@ -1,0 +1,187 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Leaf Runner Security Schema",
+  "description": "Security configuration including JWT, rate limiting, and RBAC",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "secret": {
+              "type": "string",
+              "description": "JWT secret key (must be set via environment variable)"
+            },
+            "algorithm": {
+              "type": "string",
+              "enum": ["HS256"],
+              "default": "HS256"
+            },
+            "expiry": {
+              "type": "string",
+              "description": "Token expiration time",
+              "default": "24h"
+            },
+            "issuer": {
+              "type": "string",
+              "default": "leafrunner-api"
+            }
+          },
+          "required": ["algorithm", "expiry"]
+        },
+        "cookie": {
+          "type": "object",
+          "properties": {
+            "httpOnly": {
+              "type": "boolean",
+              "default": true
+            },
+            "secure": {
+              "type": "boolean",
+              "default": true
+            },
+            "sameSite": {
+              "type": "string",
+              "enum": ["strict", "lax", "none"],
+              "default": "strict"
+            },
+            "maxAge": {
+              "type": "integer",
+              "default": 86400
+            }
+          }
+        }
+      },
+      "required": ["jwt"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "default": 100
+            },
+            "per": {
+              "type": "integer",
+              "default": 60
+            }
+          },
+          "required": ["requests", "per"]
+        },
+        "endpoints": {
+          "type": "object",
+          "properties": {
+            "/auth/login": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "default": 5
+                },
+                "per": {
+                  "type": "integer",
+                  "default": 60
+                }
+              }
+            },
+            "/scores": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "default": 5
+                },
+                "per": {
+                  "type": "integer",
+                  "default": 60
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": ["default"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["player", "admin"]
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["name", "permissions"]
+          },
+          "default": [
+            {
+              "name": "player",
+              "permissions": [
+                "read:player",
+                "create:score",
+                "read:leaderboard"
+              ]
+            },
+            {
+              "name": "admin",
+              "permissions": [
+                "read:player",
+                "create:player",
+                "read:score",
+                "delete:score",
+                "read:leaderboard"
+              ]
+            }
+          ]
+        }
+      },
+      "required": ["roles"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "directives": {
+          "type": "object",
+          "properties": {
+            "default-src": {
+              "type": "string",
+              "default": "'self'"
+            },
+            "script-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline' https://cdn.jsdelivr.net"
+            },
+            "style-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline'"
+            },
+            "img-src": {
+              "type": "string",
+              "default": "'self' data: https:"
+            },
+            "connect-src": {
+              "type": "string",
+              "default": "'self' https://api.leafrunner.com"
+            }
+          }
+        }
+      }
+    }
+  },
+  "required": ["auth", "rateLimiting", "rbac"]
+}

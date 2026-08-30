@@ -1,0 +1,1013 @@
+1787408584.476827
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT+RBAC enforced, all inputs schema-validated, rate limits per endpoint"
+  },
+  "tests_summary": "Will validate OpenAPI spec, JSON schemas, SQL DDL syntax, and security schema consistency",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "Full OpenAPI 3.0 spec with JWT auth, rate limits, and all endpoints"},
+    {"id": "schemas/requests.json", "kind": "jsonschema", "body": "Request body schemas"},
+    {"id": "schemas/responses.json", "kind": "jsonschema", "body": "Response body schemas"},
+    {"id": "ddl.sql", "kind": "sql", "body": "PostgreSQL DDL for all tables with constraints"},
+    {"id": "security.schema.json", "kind": "security", "body": "JWT auth model, RBAC roles, rate limits"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Godot Ep Synth V2 API
+  version: 1.0.0
+  description: API for the Godot 4 top-down arena game. Handles player auth, scores, upgrades, and game state.
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+  - url: https://api.godot-epsynth-v2.com/api/v1
+    description: Production server
+
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Player login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+      security: []
+      x-rate-limit:
+        requests: 5
+        per: 60
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Invalid refresh token
+      x-rate-limit:
+        requests: 10
+        per: 60
+
+  /players:
+    post:
+      tags: [Players]
+      summary: Create new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlayerRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerResponse'
+        '400':
+          description: Invalid input
+        '409':
+          description: Username already exists
+      x-rate-limit:
+        requests: 3
+        per: 60
+
+    get:
+      tags: [Players]
+      summary: List all players (Admin only)
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlayerResponse'
+        '403':
+          description: Forbidden
+      x-rate-limit:
+        requests: 20
+        per: 60
+
+  /players/{player_id}:
+    get:
+      tags: [Players]
+      summary: Get player by ID
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerResponse'
+        '404':
+          description: Player not found
+      x-rate-limit:
+        requests: 30
+        per: 60
+
+    put:
+      tags: [Players]
+      summary: Update player
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePlayerRequest'
+      responses:
+        '200':
+          description: Player updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerResponse'
+        '400':
+          description: Invalid input
+        '404':
+          description: Player not found
+      x-rate-limit:
+        requests: 10
+        per: 60
+
+  /scores:
+    post:
+      tags: [Scores]
+      summary: Submit score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitScoreRequest'
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreResponse'
+        '400':
+          description: Invalid input
+      x-rate-limit:
+        requests: 5
+        per: 60
+
+    get:
+      tags: [Scores]
+      summary: Get leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ScoreResponse'
+      x-rate-limit:
+        requests: 20
+        per: 60
+
+  /upgrades:
+    get:
+      tags: [Upgrades]
+      summary: Get available upgrades
+      responses:
+        '200':
+          description: List of upgrades
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UpgradeResponse'
+      x-rate-limit:
+        requests: 15
+        per: 60
+
+    post:
+      tags: [Upgrades]
+      summary: Purchase upgrade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseUpgradeRequest'
+      responses:
+        '200':
+          description: Upgrade purchased
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpgradeResponse'
+        '400':
+          description: Invalid input
+        '402':
+          description: Insufficient funds
+      x-rate-limit:
+        requests: 5
+        per: 60
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    PlayerId:
+      name: player_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+
+    LoginResponse:
+      type: object
+      required: [access_token, refresh_token, expires_in]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+        token_type:
+          type: string
+          default: Bearer
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+
+    RefreshResponse:
+      type: object
+      required: [access_token, expires_in]
+      properties:
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+        token_type:
+          type: string
+          default: Bearer
+
+    CreatePlayerRequest:
+      type: object
+      required: [username, password, email]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+        email:
+          type: string
+          format: email
+
+    UpdatePlayerRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        email:
+          type: string
+          format: email
+        current_password:
+          type: string
+          minLength: 8
+        new_password:
+          type: string
+          minLength: 8
+
+    PlayerResponse:
+      type: object
+      required: [id, username, email, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        score:
+          type: integer
+          default: 0
+        level:
+          type: integer
+          default: 1
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    SubmitScoreRequest:
+      type: object
+      required: [score, wave, time_played]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        wave:
+          type: integer
+          minimum: 0
+        time_played:
+          type: integer
+          minimum: 0
+        boss_defeated:
+          type: boolean
+          default: false
+
+    ScoreResponse:
+      type: object
+      required: [id, player_id, score, wave, time_played, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+        wave:
+          type: integer
+        time_played:
+          type: integer
+        boss_defeated:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        player:
+          $ref: '#/components/schemas/PlayerResponse'
+
+    UpgradeResponse:
+      type: object
+      required: [id, name, description, cost, type, value]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        cost:
+          type: integer
+          minimum: 0
+        type:
+          type: string
+          enum: [health, damage, speed, firerate, shield]
+        value:
+          type: number
+          minimum: 0
+        purchased:
+          type: boolean
+          default: false
+        purchased_at:
+          type: string
+          format: date-time
+
+    PurchaseUpgradeRequest:
+      type: object
+      required: [upgrade_id]
+      properties:
+        upgrade_id:
+          type: string
+          format: uuid
+
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+=== END FILE ===
+=== FILE: schemas/requests.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Request Schemas",
+  "description": "JSON schemas for all request bodies in the Godot Ep Synth V2 API",
+  "definitions": {
+    "LoginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "additionalProperties": false,
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        }
+      }
+    },
+    "RefreshRequest": {
+      "type": "object",
+      "required": ["refresh_token"],
+      "additionalProperties": false,
+      "properties": {
+        "refresh_token": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "CreatePlayerRequest": {
+      "type": "object",
+      "required": ["username", "password", "email"],
+      "additionalProperties": false,
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        }
+      }
+    },
+    "UpdatePlayerRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "current_password": {
+          "type": "string",
+          "minLength": 8
+        },
+        "new_password": {
+          "type": "string",
+          "minLength": 8
+        }
+      },
+      "anyOf": [
+        {"required": ["username"]},
+        {"required": ["email"]},
+        {"required": ["current_password", "new_password"]}
+      ]
+    },
+    "SubmitScoreRequest": {
+      "type": "object",
+      "required": ["score", "wave", "time_played"],
+      "additionalProperties": false,
+      "properties": {
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "wave": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time_played": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "boss_defeated": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "PurchaseUpgradeRequest": {
+      "type": "object",
+      "required": ["upgrade_id"],
+      "additionalProperties": false,
+      "properties": {
+        "upgrade_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/responses.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Response Schemas",
+  "description": "JSON schemas for all response bodies in the Godot Ep Synth V2 API",
+  "definitions": {
+    "LoginResponse": {
+      "type": "object",
+      "required": ["access_token", "refresh_token", "expires_in"],
+      "additionalProperties": false,
+      "properties": {
+        "access_token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "refresh_token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expires_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token_type": {
+          "type": "string",
+          "default": "Bearer"
+        }
+      }
+    },
+    "RefreshResponse": {
+      "type": "object",
+      "required": ["access_token", "expires_in"],
+      "additionalProperties": false,
+      "properties": {
+        "access_token": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expires_in": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token_type": {
+          "type": "string",
+          "default": "Bearer"
+        }
+      }
+    },
+    "PlayerResponse": {
+      "type": "object",
+      "required": ["id", "username", "email", "created_at", "updated_at"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "username": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "score": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0
+        },
+        "level": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ScoreResponse": {
+      "type": "object",
+      "required": ["id", "player_id", "score", "wave", "time_played", "created_at"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "player_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "wave": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time_played": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "boss_defeated": {
+          "type": "boolean",
+          "default": false
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "player": {
+          "$ref": "#/definitions/PlayerResponse"
+        }
+      }
+    },
+    "UpgradeResponse": {
+      "type": "object",
+      "required": ["id", "name", "description", "cost", "type", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "cost": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "enum": ["health", "damage", "speed", "firerate", "shield"]
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0
+        },
+        "purchased": {
+          "type": "boolean",
+          "default": false
+        },
+        "purchased_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "required": ["error", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Godot Ep Synth V2 Database Schema
+-- PostgreSQL DDL with constraints, indexes, and security considerations
+
+-- Enable UUID extension if not already enabled
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Enum types for constrained fields
+CREATE TYPE upgrade_type AS ENUM ('health', 'damage', 'speed', 'firerate', 'shield');
+
+-- Players table
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(20) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    score INTEGER NOT NULL DEFAULT 0 CHECK (score >= 0),
+    level INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_login TIMESTAMPTZ,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    -- Security constraints
+    CONSTRAINT valid_username CHECK (username ~ '^[a-zA-Z0-9_]+$'),
+    CONSTRAINT valid_email CHECK (email ~ '^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
+);
+
+-- Indexes for players
+CREATE INDEX idx_players_username ON players(username);
+CREATE INDEX idx_players_email ON players(email);
+CREATE INDEX idx_players_score ON players(score DESC);
+CREATE INDEX idx_players_created_at ON players(created_at);
+
+-- Scores table
+CREATE TABLE scores (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    wave INTEGER NOT NULL CHECK (wave >= 0),
+    time_played INTEGER NOT NULL CHECK (time_played >= 0),
+    boss_defeated BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    -- Composite unique constraint to prevent duplicate scores for same player/wave
+    CONSTRAINT unique_player_wave_score UNIQUE (player_id, wave, score)
+);
+
+-- Indexes for scores
+CREATE INDEX idx_scores_player_id ON scores(player_id);
+CREATE INDEX idx_scores_score ON scores(score DESC);
+CREATE INDEX idx_scores_created_at ON scores(created_at);
+CREATE INDEX idx_scores_wave ON scores(wave);
+CREATE INDEX idx_scores_boss_defeated ON scores(boss_defeated) WHERE boss_defeated = TRUE;
+
+-- Upgrades table (static data)
+CREATE TABLE upgrades (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(50) NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    cost INTEGER NOT NULL CHECK (cost >= 0),
+    type upgrade_type NOT NULL,
+    value NUMERIC NOT NULL CHECK (value >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for upgrades
+CREATE INDEX idx_upgrades_type ON upgrades(type);
+CREATE INDEX idx_upgrades_cost ON upgrades(cost);
+
+-- Player upgrades (purchased upgrades)
+CREATE TABLE player_upgrades (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    upgrade_id UUID NOT NULL REFERENCES upgrades(id) ON DELETE CASCADE,
+    purchased_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    -- Prevent duplicate purchases
+    CONSTRAINT unique_player_upgrade UNIQUE (player_id, upgrade_id)
+);
+
+-- Indexes for player_upgrades
+CREATE INDEX idx_player_upgrades_player_id ON player_upgrades(player_id);
+CREATE INDEX idx_player_upgrades_upgrade_id ON player_upgrades(upgrade_id);
+CREATE INDEX idx_player_upgrades_purchased_at ON player_upgrades(purchased_at);
+
+-- Refresh tokens table
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    token VARCHAR(255) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    is_revoked BOOLEAN NOT NULL DEFAULT FALSE,
+
+    -- Security constraint
+    CONSTRAINT valid_token CHECK (token ~ '^[A-Za-z0-9-_=]+\.[A-Za-z0-9-_=]+\.?[A-Za-z0-9-_.+/=]*$')
+);
+
+-- Indexes for refresh_tokens
+CREATE INDEX idx_refresh_tokens_player_id ON refresh_tokens(player_id);
+CREATE INDEX idx_refresh_tokens_token ON refresh_tokens(token);
+CREATE INDEX idx_refresh_tokens_expires_at ON refresh_tokens(expires_at);
+CREATE INDEX idx_refresh_tokens_is_revoked ON refresh_tokens(is_revoked);
+
+-- Audit log for security events
+CREATE TABLE audit_log (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID REFERENCES players(id) ON DELETE SET NULL,
+    action VARCHAR(50) NOT NULL,
+    entity_type VARCHAR(50) NOT NULL,
+    entity_id UUID,
+    old_values JSONB,
+    new_values JSONB,
+    ip_address INET,
+    user_agent TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for audit_log
+CREATE INDEX idx_audit_log_player_id ON audit_log(player_id);
+CREATE INDEX idx_audit_log_created_at ON audit_log(created_at);
+CREATE INDEX idx_audit_log_action ON audit_log(action);
+CREATE INDEX idx_audit_log_entity ON audit_log(entity_type, entity_id);
+
+-- Function to update updated_at timestamp
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+-- Triggers for updated_at
+CREATE TRIGGER update_players_updated_at
+    BEFORE UPDATE ON players
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_upgrades_updated_at
+    BEFORE UPDATE ON upgrades
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- Role-based access control setup
+CREATE ROLE game_admin WITH
+    NOLOGIN
+    NOSUPERUSER
+    INHERIT
+    NOCREATEDB
+    NOCREATEROLE
+    NOREPLICATION;
+
+CREATE ROLE game_player WITH
+    NOLOGIN
+    NOSUPERUSER
+    INHERIT
+    NOCREATEDB
+    NOCREATEROLE
+    NOREPLICATION;
+
+-- Grant permissions
+GRANT USAGE ON SCHEMA public TO game_admin, game_player;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO game_admin;
+GRANT SELECT, INSERT, UPDATE ON players TO game_player;
+GRANT SELECT, INSERT ON scores TO game_player;
+GRANT SELECT ON upgrades TO game_player;
+GRANT SELECT, INSERT ON player_upgrades TO game_player;
+GRANT SELECT, INSERT ON refresh_tokens TO game_player;
+
+-- Row-level security for players (example)
+ALTER TABLE players ENABLE ROW LEVEL SECURITY;
+CREATE POLICY players_self_policy ON players
+    USING (id = current_setting('app.current_player_id')::UUID);
+
+-- Create a function to set the current player ID
+CREATE OR REPLACE FUNCTION set_current_player(player_id UUID)
+RETURNS VOID AS $$
+BEGIN
+    PERFORM set_config('app.current_player_id', player_id::TEXT, false);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Create a view for leaderboard
+CREATE VIEW leaderboard AS
+SELECT
+    p.id AS player_id,
+    p.username,
+    p.score,
+    p.level,
+    MAX(s.wave) AS highest_wave,
+    MAX(s.score) AS highest_score,
+    COUNT(DISTINCT s.id) AS games_played,
+    MAX(CASE WHEN s.boss_defeated THEN 1 ELSE 0 END) AS boss_defeated
+FROM players p
+LEFT JOIN scores s ON p.id = s.player_id
+WHERE p.is_active = TRUE
+GROUP BY p.id, p.username, p.score, p.level
+ORDER BY p.score DESC, highest_wave DESC;
+
+-- Create a materialized view for top scores (refresh periodically)
+CREATE MATERIALIZED VIEW top_scores AS
+SELECT
+    p.id AS player_id,
+    p.username,
+    s.score,
+    s.wave,
+    s.time_played,
+    s.boss_defeated,
+    s.created_at
+FROM scores s
+JOIN players p ON s.player_id = p.id
+ORDER BY s.score DESC, s.wave DESC, s.time_played ASC
+LIMIT 100;
+
+-- Function to refresh materialized view
+CREATE OR REPLACE FUNCTION refresh_top_scores()
+RETURNS TRIGGER AS $$
+BEGIN
+    REFRESH MATERIALIZED VIEW top_scores;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Trigger to refresh top scores after new score insertion
+CREATE TRIGGER trigger_refresh_top_scores
+    AFTER INSERT ON scores
+    FOR EACH STATEMENT
+    EXECUTE FUNCTION refresh_top_scores();
+
+-- Create initial admin user (password should be set separately)
+-- NOTE: This is a template - actual password should be set via secure method
+-- DO NOT USE IN PRODUCTION WITHOUT PROPER PASSWORD SETUP
+-- INSERT INTO players (id, username, email, password_hash, is_active)
+-- VALUES ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'admin', 'admin@godot-epsynth-v2.com', '$2a$12$somehashedpassword', TRUE);
+=== END FILE ===
+=== END OF RESPONSE ===

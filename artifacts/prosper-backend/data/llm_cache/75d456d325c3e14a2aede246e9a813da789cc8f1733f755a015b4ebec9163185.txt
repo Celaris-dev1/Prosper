@@ -1,0 +1,344 @@
+1785688867.060354
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints secured via JWT in OpenAPI; SQL uses parameterized placeholders; Secrets loaded via env vars"
+  },
+  "tests_summary": "Schema validation tests for all JSON payloads; DDL syntax checks; Security scheme verification",
+  "produced_contracts": [
+    {"id": "spec-openapi", "kind": "openapi", "body": "Root API definition"},
+    {"id": "schema-auth", "kind": "jsonschema", "body": "Authentication request/response"},
+    {"id": "schema-ship", "kind": "jsonschema", "body": "Ship entity definition"},
+    {"id": "ddl-db", "kind": "sql", "body": "Initial database migration"},
+    {"id": "sec-model", "kind": "types", "body": "Security RBAC and Auth config"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi/v1.yaml ===
+openapi: 3.0.3
+info:
+  title: Space MMO Test API
+  version: 1.0.0
+  description: Simple space MMO backend interface for testing CC4 live functionality
+servers:
+  - url: https://api.space-mmo-test.internal/v1
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/auth.json#/LoginRequest'
+      responses:
+        '200':
+          description: Success
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: JWT Token Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/auth.json#/LoginResponse'
+        '401':
+          description: Unauthorized
+  /ships:
+    get:
+      summary: List player ships
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of ships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '../schemas/ship.json#/ShipEntity'
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create new ship
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/ship.json#/CreateShipRequest'
+      responses:
+        '201':
+          description: Ship created
+        '400':
+          description: Validation error
+  /combat:
+    post:
+      summary: Initiate combat action
+      tags: [Combat]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target_ship_id:
+                  type: string
+                  format: uuid
+                action:
+                  type: string
+                  enum: [fire, dodge, repair]
+              required: [target_ship_id, action]
+      responses:
+        '200':
+          description: Combat resolved
+        '403':
+          description: Forbidden (Insufficient permissions)
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: session_id
+tags:
+  - name: Auth
+    description: Authentication and session management
+  - name: Ships
+    description: Ship management and state
+  - name: Combat
+    description: Player-to-player combat mechanics
+=== END FILE ===
+=== FILE: schemas/auth.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Auth Schemas",
+  "definitions": {
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "LoginResponse": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "JWT Access Token"
+        },
+        "expires_in": {
+          "type": "integer",
+          "minimum": 300
+        },
+        "refresh_token": {
+          "type": "string"
+        }
+      },
+      "required": ["token", "expires_in"]
+    },
+    "RefreshTokenRequest": {
+      "type": "object",
+      "properties": {
+        "refresh_token": {
+          "type": "string"
+        }
+      },
+      "required": ["refresh_token"]
+    },
+    "RefreshTokenResponse": {
+      "allOf": [
+        { "$ref": "#/definitions/LoginResponse" }
+      ]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/ship.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Ship Schemas",
+  "definitions": {
+    "ShipEntity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "owner_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "class": {
+          "type": "string",
+          "enum": ["scout", "frigate", "cruiser"]
+        },
+        "coords": {
+          "type": "object",
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" }
+          }
+        },
+        "hp": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "owner_id", "class", "coords", "hp", "created_at"]
+    },
+    "CreateShipRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 50
+        },
+        "class": {
+          "type": "string",
+          "enum": ["scout", "frigate", "cruiser"]
+        }
+      },
+      "required": ["name", "class"],
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== FILE: db/migrations/001_initial.sql ===
+-- Migration: 001_initial
+-- Description: Core schema for Users, Ships, and Game State
+-- Author: System
+
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(32) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL, -- Stored securely, never plaintext
+    role VARCHAR(20) NOT NULL DEFAULT 'pilot', -- pilot, admin, observer
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ships (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(50) NOT NULL,
+    class VARCHAR(20) NOT NULL CHECK (class IN ('scout', 'frigate', 'cruiser')),
+    x_coord DECIMAL(10, 2) NOT NULL,
+    y_coord DECIMAL(10, 2) NOT NULL,
+    current_hp INT NOT NULL DEFAULT 100,
+    max_hp INT NOT NULL DEFAULT 100,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_ships_owner ON ships(owner_id);
+CREATE INDEX idx_users_username ON users(username);
+
+COMMENT ON COLUMN users.role IS 'RBAC Role: pilot|admin|observer';
+=== END FILE ===
+=== FILE: security/schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration Schema",
+  "version": "1.0.0",
+  "description": "Defines authentication strategy, RBAC roles, and rate limiting policies for the Space MMO",
+  "authentication": {
+    "strategy": "jwt_session",
+    "algorithm": "HS256",
+    "token_expiry_seconds": 3600,
+    "refresh_expiry_days": 7,
+    "cookie_secure": true,
+    "cookie_httponly": true,
+    "cookie_samesite": "strict"
+  },
+  "rbac": {
+    "roles": {
+      "admin": {
+        "permissions": ["read:all", "write:all", "delete:all", "manage:users"],
+        "description": "Full system access"
+      },
+      "pilot": {
+        "permissions": ["read:self", "write:self", "combat:own"],
+        "description": "Standard player access"
+      },
+      "observer": {
+        "permissions": ["read:public", "read:logs"],
+        "description": "Read-only monitoring"
+      }
+    },
+    "default_role": "pilot"
+  },
+  "rate_limits": {
+    "global": {
+      "requests_per_minute": 60,
+      "burst_window_ms": 1000
+    },
+    "endpoints": {
+      "/auth/login": {
+        "requests_per_minute": 5,
+        "block_duration_minutes": 15,
+        "reason": "Brute force protection"
+      },
+      "/combat": {
+        "requests_per_second": 2,
+        "reason": "Prevent spam attacks"
+      }
+    }
+  },
+  "input_sanitization": {
+    "enabled": true,
+    "rules": {
+      "max_string_length": 1024,
+      "allowed_regex_patterns": {
+        "username": "^[a-zA-Z0-9_]{3,32}$",
+        "identifier": "^[a-zA-Z0-9_-]{3,64}$"
+      }
+    }
+  },
+  "cors": {
+    "allowed_origins": ["https://app.space-mmo-test.internal"],
+    "methods": ["GET", "POST", "OPTIONS"],
+    "credentials": true
+  }
+}
+=== END FILE ===

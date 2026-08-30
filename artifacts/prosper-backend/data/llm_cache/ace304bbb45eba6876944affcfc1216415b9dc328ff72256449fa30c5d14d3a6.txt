@@ -1,0 +1,207 @@
+1787763365.0127356
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints or user input; design data is static and validated internally."
+  },
+  "tests_summary": "Test file verifies that all design constants (palette, HUD layout, typography, asset prompts) exist, have expected keys, and contain valid Godot types (Color, Vector2, int, String).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent.gd ===
+class_name DesignSubagent
+extends RefCounted
+## Design Subagent for the Pipeline Godot Gate Test.
+## Provides genre-aware color palette, HUD layout, typography, and asset prompts.
+## All data is static and can be consumed by other systems.
+
+# -----------------------------------------------------------------------------
+# Color Palette (genre: arcade ball-and-paddle)
+# -----------------------------------------------------------------------------
+const PALETTE := {
+	"background": Color("#1a1a2e"),
+	"primary": Color("#e94560"),
+	"secondary": Color("#0f3460"),
+	"accent": Color("#ffd700"),
+	"text": Color("#ffffff"),
+	"brick_colors": [
+		Color("#ff6b6b"),
+		Color("#ffa500"),
+		Color("#32cd32"),
+		Color("#1e90ff"),
+		Color("#9370db")
+	],
+	"paddle": Color("#e94560"),
+	"ball": Color("#ffffff"),
+	"lives_icon": Color("#ffd700")
+}
+
+# -----------------------------------------------------------------------------
+# HUD Layout (positions and sizes in pixels, assuming 1280x720 viewport)
+# -----------------------------------------------------------------------------
+const HUD_LAYOUT := {
+	"score_position": Vector2(20, 20),
+	"score_font_size": 32,
+	"lives_position": Vector2(20, 60),
+	"lives_font_size": 24,
+	"message_position": Vector2(640, 360),
+	"message_font_size": 48,
+	"hud_margin": 20,
+	"hud_padding": 10
+}
+
+# -----------------------------------------------------------------------------
+# Typography (font names and sizes)
+# -----------------------------------------------------------------------------
+const TYPOGRAPHY := {
+	"default_font": "res://assets/fonts/arcade.ttf",
+	"title_size": 64,
+	"subtitle_size": 40,
+	"body_size": 24,
+	"small_size": 16
+}
+
+# -----------------------------------------------------------------------------
+# Asset Prompts (for generating art assets)
+# -----------------------------------------------------------------------------
+const ASSET_PROMPTS := {
+	"ball": "A glowing white ball with a subtle blue trail, 16x16 pixels, arcade style",
+	"paddle": "A red horizontal paddle with rounded edges, 128x16 pixels, neon glow",
+	"brick": "A set of colorful bricks (red, orange, green, blue, purple) each 64x32 pixels, flat design",
+	"background": "A dark navy background with subtle grid lines and stars, 1280x720, retro arcade",
+	"lives_icon": "A small golden heart icon, 16x16 pixels, pixel art"
+}
+
+# -----------------------------------------------------------------------------
+# Public API
+# -----------------------------------------------------------------------------
+static func get_palette() -> Dictionary:
+	return PALETTE
+
+static func get_hud_layout() -> Dictionary:
+	return HUD_LAYOUT
+
+static func get_typography() -> Dictionary:
+	return TYPOGRAPHY
+
+static func get_asset_prompts() -> Dictionary:
+	return ASSET_PROMPTS
+
+static func get_full_design_spec() -> Dictionary:
+	return {
+		"palette": PALETTE,
+		"hud_layout": HUD_LAYOUT,
+		"typography": TYPOGRAPHY,
+		"asset_prompts": ASSET_PROMPTS
+	}
+=== END FILE ===
+=== FILE: test_design_subagent.gd ===
+extends SceneTree
+## Simple test for DesignSubagent. Run with: godot --headless -s test_design_subagent.gd
+
+func _init() -> void:
+	_test_palette()
+	_test_hud_layout()
+	_test_typography()
+	_test_asset_prompts()
+	print("All design tests passed.")
+	quit()
+
+func _test_palette() -> void:
+	var palette: Dictionary = DesignSubagent.get_palette()
+	assert(palette.has("background"), "Palette missing background")
+	assert(palette.has("primary"), "Palette missing primary")
+	assert(palette.has("secondary"), "Palette missing secondary")
+	assert(palette.has("accent"), "Palette missing accent")
+	assert(palette.has("text"), "Palette missing text")
+	assert(palette.has("brick_colors"), "Palette missing brick_colors")
+	assert(palette.has("paddle"), "Palette missing paddle")
+	assert(palette.has("ball"), "Palette missing ball")
+	assert(palette.has("lives_icon"), "Palette missing lives_icon")
+	assert(palette["background"] is Color, "background is not Color")
+	assert(palette["primary"] is Color, "primary is not Color")
+	assert(palette["secondary"] is Color, "secondary is not Color")
+	assert(palette["accent"] is Color, "accent is not Color")
+	assert(palette["text"] is Color, "text is not Color")
+	assert(palette["brick_colors"] is Array, "brick_colors is not Array")
+	for color in palette["brick_colors"]:
+		assert(color is Color, "brick color is not Color")
+	assert(palette["paddle"] is Color, "paddle is not Color")
+	assert(palette["ball"] is Color, "ball is not Color")
+	assert(palette["lives_icon"] is Color, "lives_icon is not Color")
+
+func _test_hud_layout() -> void:
+	var hud: Dictionary = DesignSubagent.get_hud_layout()
+	assert(hud.has("score_position"), "HUD missing score_position")
+	assert(hud.has("score_font_size"), "HUD missing score_font_size")
+	assert(hud.has("lives_position"), "HUD missing lives_position")
+	assert(hud.has("lives_font_size"), "HUD missing lives_font_size")
+	assert(hud.has("message_position"), "HUD missing message_position")
+	assert(hud.has("message_font_size"), "HUD missing message_font_size")
+	assert(hud.has("hud_margin"), "HUD missing hud_margin")
+	assert(hud.has("hud_padding"), "HUD missing hud_padding")
+	assert(hud["score_position"] is Vector2, "score_position is not Vector2")
+	assert(hud["score_font_size"] is int, "score_font_size is not int")
+	assert(hud["lives_position"] is Vector2, "lives_position is not Vector2")
+	assert(hud["lives_font_size"] is int, "lives_font_size is not int")
+	assert(hud["message_position"] is Vector2, "message_position is not Vector2")
+	assert(hud["message_font_size"] is int, "message_font_size is not int")
+	assert(hud["hud_margin"] is int, "hud_margin is not int")
+	assert(hud["hud_padding"] is int, "hud_padding is not int")
+
+func _test_typography() -> void:
+	var typography: Dictionary = DesignSubagent.get_typography()
+	assert(typography.has("default_font"), "Typography missing default_font")
+	assert(typography.has("title_size"), "Typography missing title_size")
+	assert(typography.has("subtitle_size"), "Typography missing subtitle_size")
+	assert(typography.has("body_size"), "Typography missing body_size")
+	assert(typography.has("small_size"), "Typography missing small_size")
+	assert(typography["default_font"] is String, "default_font is not String")
+	assert(typography["title_size"] is int, "title_size is not int")
+	assert(typography["subtitle_size"] is int, "subtitle_size is not int")
+	assert(typography["body_size"] is int, "body_size is not int")
+	assert(typography["small_size"] is int, "small_size is not int")
+
+func _test_asset_prompts() -> void:
+	var prompts: Dictionary = DesignSubagent.get_asset_prompts()
+	assert(prompts.has("ball"), "Asset prompts missing ball")
+	assert(prompts.has("paddle"), "Asset prompts missing paddle")
+	assert(prompts.has("brick"), "Asset prompts missing brick")
+	assert(prompts.has("background"), "Asset prompts missing background")
+	assert(prompts.has("lives_icon"), "Asset prompts missing lives_icon")
+	for key in prompts.keys():
+		assert(prompts[key] is String, "Prompt for %s is not String" % key)
+=== END FILE ===
+=== FILE: README.md ===
+# Design Subagent
+
+Provides genre-aware design data for the Pipeline Godot Gate Test:
+- Color palette (arcade style)
+- HUD layout (positions and font sizes)
+- Typography (font path and sizes)
+- Asset prompts (text descriptions for generating art)
+
+## Usage
+
+```gdscript
+var palette = DesignSubagent.get_palette()
+var hud = DesignSubagent.get_hud_layout()
+var typography = DesignSubagent.get_typography()
+var prompts = DesignSubagent.get_asset_prompts()
+```
+
+All data is static and can be consumed by any system in the project.
+
+## Test
+
+Run the test with:
+
+```
+godot --headless -s test_design_subagent.gd
+```
+=== END FILE ===
+=== END OF RESPONSE ===

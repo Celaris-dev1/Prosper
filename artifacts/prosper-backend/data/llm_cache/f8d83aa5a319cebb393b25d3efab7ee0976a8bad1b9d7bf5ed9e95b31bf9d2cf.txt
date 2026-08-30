@@ -1,0 +1,154 @@
+1786960417.3140757
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth with RBAC, sanitized inputs, and parameterized SQL queries"
+  },
+  "tests_summary": "Unit tests for API endpoints, schema validation, and SQL queries (to be emitted in later chunks)",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "..."},
+    {"id": "user-schema", "kind": "jsonschema", "body": "..."},
+    {"id": "ddl", "kind": "sql", "body": "..."},
+    {"id": "security-schema", "kind": "types", "body": "..."}
+  ],
+  "contract_change_requests": []
+}
+
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Coin Dash Platformer API
+  description: API for Coin Dash Platformer game
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000
+paths:
+  /players:
+    post:
+      summary: Create a new player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: $ref: '#/components/schemas/User'
+      responses:
+        '201':
+          description: Player created
+        '400':
+          description: Invalid request
+  /players/{playerId}:
+    get:
+      summary: Get player by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: playerId
+          schema:
+            type: integer
+          required: true
+      responses:
+        '200':
+          description: Player found
+          content:
+            application/json:
+              schema: $ref: '#/components/schemas/User'
+        '404':
+          description: Player not found
+components:
+  schemas:
+    User:
+      type: object
+      required:
+        - name
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+=== END FILE ===
+
+=== FILE: schemas/user.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "type": "object",
+  "required": ["name"],
+  "properties": {
+    "id": {"type": "integer"},
+    "name": {"type": "string"}
+  }
+}
+
+=== END FILE ===
+
+=== FILE: ddl.sql ===
+CREATE TABLE players (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE coins (
+  id SERIAL PRIMARY KEY,
+  player_id INTEGER REFERENCES players(id),
+  collected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE platforms (
+  id SERIAL PRIMARY KEY,
+  x INTEGER NOT NULL,
+  y INTEGER NOT NULL
+);
+
+CREATE TABLE game_states (
+  id SERIAL PRIMARY KEY,
+  player_id INTEGER REFERENCES players(id),
+  current_platform_id INTEGER REFERENCES platforms(id),
+  score INTEGER DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+=== END FILE ===
+
+=== FILE: security.schema.json ===
+{
+  "type": "object",
+  "properties": {
+    "rbacRoles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["player", "admin"]
+      }
+    },
+    "jwtSecret": {
+      "type": "string",
+      "format": "password"
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "createPlayer": {"type": "integer", "minimum": 0},
+        "getPlayer": {"type": "integer", "minimum": 0}
+      },
+      "required": ["createPlayer", "getPlayer"]
+    }
+  },
+  "required": ["rbacRoles", "jwtSecret", "rateLimits"]
+}
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

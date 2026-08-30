@@ -1,0 +1,126 @@
+1787584624.6550195
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot unit; no endpoints or SQL. Input validation via Area2D collision checks. Security mitigations: static body coins prevent physics exploits, double-count prevention via collected flag."
+  },
+  "tests_summary": "Tests will cover: coin collection signal emission, score increment, sparkle animation trigger, double-count prevention, respawn on player death, out-of-bounds handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/objects/coin.gd ===
+extends StaticBody2D
+
+class_name CollectibleCoin
+
+signal coin_collected(score_value: int)
+signal respawn_requested
+
+@export var score_value: int = 10
+@export var respawn_time: float = 2.0
+@export var sparkle_scene: PackedScene
+@export var sprite: Sprite2D
+@export var collision_shape: CollisionShape2D
+@export var animation_player: AnimationPlayer
+
+var collected: bool = false
+var sparkle_instance: Node2D = null
+
+func _ready():
+	sprite.visible = true
+	collision_shape.set_deferred("disabled", false)
+	collected = false
+
+func _on_body_entered(body: Node2D):
+	if collected:
+		return
+	if body is PlayerController:
+		_collect()
+
+func _collect():
+	collected = true
+	sprite.visible = false
+	collision_shape.disabled = true
+	coin_collected.emit(score_value)
+	_trigger_sparkle()
+	await get_tree().create_timer(respawn_time).timeout
+	_respawn()
+
+func _trigger_sparkle():
+	if sparkle_scene:
+		sparkle_instance = sparkle_scene.instantiate()
+		sparkle_instance.global_position = global_position
+		get_parent().add_child(sparkle_instance)
+		sparkle_instance.get_node<AnimationPlayer>("AnimationPlayer").play("sparkle")
+		await sparkle_instance.get_node<AnimationPlayer>("AnimationPlayer").current_animation_finished
+		sparkle_instance.queue_free()
+
+func _respawn():
+	collected = false
+	sprite.visible = true
+	collision_shape.disabled = false
+	respawn_requested.emit()
+
+func _on_fell_out_of_bounds():
+	queue_free()
+
+func _on_player_death():
+	if not collected:
+		return
+	_respawn()
+=== END FILE ===
+
+=== FILE: scripts/objects/collectible_manager.gd ===
+extends Node
+
+class_name CollectibleManager
+
+signal score_changed(new_score: int)
+signal all_coins_collected
+
+@export var coin_scene: PackedScene
+@export var initial_coin_positions: Array[Vector2] = []
+
+var coins: Array[CollectibleCoin] = []
+var total_score: int = 0
+var coins_collected: int = 0
+
+func _ready():
+	_spawn_coins()
+	for coin in coins:
+		coin.coin_collected.connect(_on_coin_collected.bind(coin))
+		coin.respawn_requested.connect(_on_coin_respawned.bind(coin))
+
+func _spawn_coins():
+	for position in initial_coin_positions:
+		var coin = coin_scene.instantiate()
+		coin.global_position = position
+		add_child(coin)
+		coins.append(coin)
+
+func _on_coin_collected(coin: CollectibleCoin):
+	total_score += coin.score_value
+	coins_collected += 1
+	score_changed.emit(total_score)
+	if coins_collected == coins.size():
+		all_coins_collected.emit()
+
+func _on_coin_respawned(coin: CollectibleCoin):
+	coins_collected = max(0, coins_collected - 1)
+
+func reset():
+	total_score = 0
+	coins_collected = 0
+	score_changed.emit(total_score)
+	for coin in coins:
+		coin._respawn()
+
+func get_total_coins() -> int:
+	return coins.size()
+=== END FILE ===
+
+=== END OF RESPONSE ===

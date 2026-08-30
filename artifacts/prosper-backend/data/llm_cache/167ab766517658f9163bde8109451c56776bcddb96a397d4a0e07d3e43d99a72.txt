@@ -1,0 +1,159 @@
+1787411338.1025083
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Scoring system is client-side only; no endpoints or secrets. Inputs (score values) are validated for overflow/negatives."
+  },
+  "tests_summary": "Unit tests will cover: score accumulation, combo multiplier logic, point calculation for enemy types, high score persistence, and edge cases (simultaneous kills, negative scores).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/score/constants.gd ===
+extends RefCounted
+
+## Score-related constants. Do NOT reference movement/player constants here.
+## This file is ONLY for scoring system constants.
+
+# Base point values
+const ENEMY_BASE_SCORE: int = 100
+const PICKUP_BASE_SCORE: int = 50
+const BOSS_BASE_SCORE: int = 5000
+
+# Combo system
+const COMBO_MULTIPLIER_INCREMENT: float = 0.1
+const COMBO_MAX_MULTIPLIER: float = 3.0
+const COMBO_TIMEOUT_SECONDS: float = 2.0
+
+# Score validation
+const MAX_SCORE: int = 2147483647  # 2^31 - 1 (32-bit signed int max)
+const MIN_SCORE: int = 0
+
+# High scores
+const HIGH_SCORES_MAX_ENTRIES: int = 10
+const HIGH_SCORE_SAVE_PATH: String = "user://high_scores.json"
+=== END FILE ===
+
+=== FILE: scripts/score/point_calculator.gd ===
+extends RefCounted
+
+class_name PointCalculator
+
+## Calculates point values for game events (enemies, pickups, boss).
+## Uses constants from constants.gd.
+
+@onready var constants: RefCounted = load("res://scripts/score/constants.gd").new()
+
+## Calculate score for killing an enemy.
+## @param enemy_type: String identifier for enemy type (e.g., "basic", "tank")
+## @param combo_multiplier: float multiplier from combo system (default 1.0)
+## @return int: calculated score
+func calculate_enemy_score(enemy_type: String, combo_multiplier: float = 1.0) -> int:
+	var base: int = constants.ENEMY_BASE_SCORE
+	match enemy_type:
+		"basic":
+			base = int(constants.ENEMY_BASE_SCORE * 1.0)
+		"tank":
+			base = int(constants.ENEMY_BASE_SCORE * 1.5)
+		"fast":
+			base = int(constants.ENEMY_BASE_SCORE * 1.2)
+		"boss_minion":
+			base = int(constants.ENEMY_BASE_SCORE * 2.0)
+		_:
+			base = constants.ENEMY_BASE_SCORE
+
+	var score: int = int(float(base) * combo_multiplier)
+	return _clamp_score(score)
+
+## Calculate score for collecting a pickup.
+## @param pickup_type: String identifier for pickup type (e.g., "health", "powerup")
+## @param combo_multiplier: float multiplier from combo system (default 1.0)
+## @return int: calculated score
+func calculate_pickup_score(pickup_type: String, combo_multiplier: float = 1.0) -> int:
+	var base: int = constants.PICKUP_BASE_SCORE
+	match pickup_type:
+		"health":
+			base = int(constants.PICKUP_BASE_SCORE * 1.0)
+		"powerup":
+			base = int(constants.PICKUP_BASE_SCORE * 1.5)
+		"shield":
+			base = int(constants.PICKUP_BASE_SCORE * 2.0)
+		_:
+			base = constants.PICKUP_BASE_SCORE
+
+	var score: int = int(float(base) * combo_multiplier)
+	return _clamp_score(score)
+
+## Calculate score for defeating the boss.
+## @param time_remaining: float seconds left on boss timer (higher = more bonus)
+## @return int: calculated score
+func calculate_boss_score(time_remaining: float) -> int:
+	var time_bonus: float = clamp(time_remaining / 60.0, 0.0, 1.0)  # Max 1x bonus for full time
+	var score: int = int(float(constants.BOSS_BASE_SCORE) * (1.0 + time_bonus))
+	return _clamp_score(score)
+
+## Clamp score to valid range.
+## @param score: int to clamp
+## @return int: clamped score
+func _clamp_score(score: int) -> int:
+	return clamp(score, constants.MIN_SCORE, constants.MAX_SCORE)
+=== END FILE ===
+
+=== FILE: scripts/score/combo_tracker.gd ===
+extends RefCounted
+
+class_name ComboTracker
+
+signal combo_ended(combo_count: int)
+signal combo_updated(combo_count: int, multiplier: float)
+
+@onready var constants: RefCounted = load("res://scripts/score/constants.gd").new()
+
+var combo_count: int = 0
+var current_multiplier: float = 1.0
+var combo_timer: float = 0.0
+var is_active: bool = false
+
+## Start/reset the combo timer. Call this when a scoring event occurs.
+func hit() -> void:
+	combo_count += 1
+	current_multiplier = min(
+		1.0 + (float(combo_count - 1) * constants.COMBO_MULTIPLIER_INCREMENT),
+		constants.COMBO_MAX_MULTIPLIER
+	)
+	combo_timer = constants.COMBO_TIMEOUT_SECONDS
+	is_active = true
+	combo_updated.emit(combo_count, current_multiplier)
+
+## Update the combo timer. Call this every frame from _process.
+## @param delta: float frame delta
+func update(delta: float) -> void:
+	if not is_active:
+		return
+
+	combo_timer -= delta
+	if combo_timer <= 0.0:
+		_reset_combo()
+
+## Reset the combo to 0.
+func _reset_combo() -> void:
+	combo_ended.emit(combo_count)
+	combo_count = 0
+	current_multiplier = 1.0
+	is_active = false
+
+## Get the current combo multiplier.
+## @return float: current multiplier
+func get_multiplier() -> float:
+	return current_multiplier
+
+## Get the current combo count.
+## @return int: current combo count
+func get_combo_count() -> int:
+	return combo_count
+=== END FILE ===
+
+=== END OF RESPONSE ===

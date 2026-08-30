@@ -1,0 +1,684 @@
+1786381015.6261542
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This is a library/service with no network endpoints. Input validation is applied to genre strings. No secrets or SQL used."
+  },
+  "tests_summary": "Tests cover palette, HUD layout, typography, and asset prompt generation for all supported genres, plus error handling for invalid genres.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .service import DesignSubagent
+from .palette import Palette, get_palette
+from .hud import HUDLayout, HUDComponent, get_hud_layout
+from .typography import Typography, get_typography
+from .asset_prompts import AssetPrompts, get_asset_prompts
+
+__all__ = [
+    "DesignSubagent",
+    "Palette",
+    "get_palette",
+    "HUDLayout",
+    "HUDComponent",
+    "get_hud_layout",
+    "Typography",
+    "get_typography",
+    "AssetPrompts",
+    "get_asset_prompts",
+]
+=== END FILE ===
+=== FILE: design_subagent/palette.py ===
+from dataclasses import dataclass
+from typing import Dict
+
+@dataclass(frozen=True)
+class Palette:
+    background: str
+    primary: str
+    secondary: str
+    accent: str
+    text: str
+    text_secondary: str
+    success: str
+    danger: str
+    warning: str
+
+PALETTES: Dict[str, Palette] = {
+    "fantasy": Palette(
+        background="#1a1a2e",
+        primary="#e94560",
+        secondary="#0f3460",
+        accent="#f5c518",
+        text="#ffffff",
+        text_secondary="#b0b0b0",
+        success="#4caf50",
+        danger="#f44336",
+        warning="#ff9800",
+    ),
+    "sci-fi": Palette(
+        background="#0d1117",
+        primary="#00d4ff",
+        secondary="#1f2937",
+        accent="#ff6b6b",
+        text="#e5e7eb",
+        text_secondary="#9ca3af",
+        success="#10b981",
+        danger="#ef4444",
+        warning="#f59e0b",
+    ),
+    "horror": Palette(
+        background="#0a0a0a",
+        primary="#8b0000",
+        secondary="#2d2d2d",
+        accent="#c0c0c0",
+        text="#e0e0e0",
+        text_secondary="#808080",
+        success="#228b22",
+        danger="#ff0000",
+        warning="#ffa500",
+    ),
+    "post-apocalyptic": Palette(
+        background="#3e2723",
+        primary="#ff7043",
+        secondary="#4e342e",
+        accent="#ffd54f",
+        text="#f5f5f5",
+        text_secondary="#bdbdbd",
+        success="#66bb6a",
+        danger="#e53935",
+        warning="#ffb300",
+    ),
+    "cyberpunk": Palette(
+        background="#0f0f23",
+        primary="#ff00ff",
+        secondary="#00ffff",
+        accent="#ffff00",
+        text="#ffffff",
+        text_secondary="#cccccc",
+        success="#00ff00",
+        danger="#ff0000",
+        warning="#ffaa00",
+    ),
+    "medieval": Palette(
+        background="#2c1e16",
+        primary="#8b4513",
+        secondary="#5d4037",
+        accent="#ffd700",
+        text="#f5f5dc",
+        text_secondary="#d2b48c",
+        success="#556b2f",
+        danger="#b22222",
+        warning="#daa520",
+    ),
+    "steampunk": Palette(
+        background="#1a1a1a",
+        primary="#b87333",
+        secondary="#4a4a4a",
+        accent="#ffd700",
+        text="#f0e68c",
+        text_secondary="#a9a9a9",
+        success="#2e8b57",
+        danger="#cd5c5c",
+        warning="#ff8c00",
+    ),
+    "modern": Palette(
+        background="#f5f5f5",
+        primary="#2196f3",
+        secondary="#e0e0e0",
+        accent="#ff5722",
+        text="#212121",
+        text_secondary="#757575",
+        success="#4caf50",
+        danger="#f44336",
+        warning="#ff9800",
+    ),
+    "anime": Palette(
+        background="#ffe4e1",
+        primary="#ff69b4",
+        secondary="#87ceeb",
+        accent="#ffd700",
+        text="#333333",
+        text_secondary="#666666",
+        success="#32cd32",
+        danger="#ff4500",
+        warning="#ffa500",
+    ),
+    "cartoon": Palette(
+        background="#fff8dc",
+        primary="#ff6347",
+        secondary="#4682b4",
+        accent="#ffd700",
+        text="#2f4f4f",
+        text_secondary="#708090",
+        success="#3cb371",
+        danger="#dc143c",
+        warning="#ff8c00",
+    ),
+}
+
+SUPPORTED_GENRES = frozenset(PALETTES.keys())
+
+def get_palette(genre: str) -> Palette:
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+    genre = genre.strip().lower()
+    if genre not in SUPPORTED_GENRES:
+        raise ValueError(f"Unsupported genre: {genre}. Supported genres: {sorted(SUPPORTED_GENRES)}")
+    return PALETTES[genre]
+=== END FILE ===
+=== FILE: design_subagent/hud.py ===
+from dataclasses import dataclass
+from typing import Dict
+
+@dataclass(frozen=True)
+class HUDComponent:
+    x: float
+    y: float
+    width: float
+    height: float
+
+@dataclass(frozen=True)
+class HUDLayout:
+    health_bar: HUDComponent
+    mana_bar: HUDComponent
+    minimap: HUDComponent
+    chat: HUDComponent
+    inventory: HUDComponent
+    quest_log: HUDComponent
+    skill_bar: HUDComponent
+    experience_bar: HUDComponent
+
+# Base layout (fractions of screen dimensions)
+_BASE = HUDLayout(
+    health_bar=HUDComponent(0.02, 0.02, 0.25, 0.04),
+    mana_bar=HUDComponent(0.02, 0.07, 0.25, 0.04),
+    minimap=HUDComponent(0.78, 0.02, 0.20, 0.20),
+    chat=HUDComponent(0.02, 0.75, 0.35, 0.23),
+    inventory=HUDComponent(0.70, 0.70, 0.28, 0.28),
+    quest_log=HUDComponent(0.55, 0.02, 0.20, 0.30),
+    skill_bar=HUDComponent(0.30, 0.92, 0.40, 0.06),
+    experience_bar=HUDComponent(0.30, 0.86, 0.40, 0.04),
+)
+
+# Genre-specific adjustments (override components if needed)
+_LAYOUTS: Dict[str, HUDLayout] = {
+    "fantasy": _BASE,
+    "sci-fi": HUDLayout(
+        health_bar=HUDComponent(0.02, 0.02, 0.20, 0.03),
+        mana_bar=HUDComponent(0.02, 0.06, 0.20, 0.03),
+        minimap=HUDComponent(0.80, 0.02, 0.18, 0.18),
+        chat=HUDComponent(0.02, 0.78, 0.30, 0.20),
+        inventory=HUDComponent(0.72, 0.72, 0.26, 0.26),
+        quest_log=HUDComponent(0.55, 0.02, 0.22, 0.28),
+        skill_bar=HUDComponent(0.30, 0.93, 0.40, 0.05),
+        experience_bar=HUDComponent(0.30, 0.88, 0.40, 0.03),
+    ),
+    "horror": HUDLayout(
+        health_bar=HUDComponent(0.02, 0.02, 0.30, 0.05),
+        mana_bar=HUDComponent(0.02, 0.08, 0.30, 0.05),
+        minimap=HUDComponent(0.75, 0.02, 0.23, 0.23),
+        chat=HUDComponent(0.02, 0.72, 0.40, 0.26),
+        inventory=HUDComponent(0.68, 0.68, 0.30, 0.30),
+        quest_log=HUDComponent(0.50, 0.02, 0.22, 0.32),
+        skill_bar=HUDComponent(0.25, 0.92, 0.50, 0.06),
+        experience_bar=HUDComponent(0.25, 0.86, 0.50, 0.04),
+    ),
+    "post-apocalyptic": HUDLayout(
+        health_bar=HUDComponent(0.02, 0.02, 0.28, 0.04),
+        mana_bar=HUDComponent(0.02, 0.07, 0.28, 0.04),
+        minimap=HUDComponent(0.76, 0.02, 0.22, 0.22),
+        chat=HUDComponent(0.02, 0.74, 0.38, 0.24),
+        inventory=HUDComponent(0.70, 0.70, 0.28, 0.28),
+        quest_log=HUDComponent(0.52, 0.02, 0.22, 0.30),
+        skill_bar=HUDComponent(0.28, 0.92, 0.44, 0.06),
+        experience_bar=HUDComponent(0.28, 0.86, 0.44, 0.04),
+    ),
+    "cyberpunk": HUDLayout(
+        health_bar=HUDComponent(0.02, 0.02, 0.22, 0.03),
+        mana_bar=HUDComponent(0.02, 0.06, 0.22, 0.03),
+        minimap=HUDComponent(0.79, 0.02, 0.19, 0.19),
+        chat=HUDComponent(0.02, 0.77, 0.32, 0.21),
+        inventory=HUDComponent(0.71, 0.71, 0.27, 0.27),
+        quest_log=HUDComponent(0.54, 0.02, 0.23, 0.29),
+        skill_bar=HUDComponent(0.30, 0.93, 0.40, 0.05),
+        experience_bar=HUDComponent(0.30, 0.88, 0.40, 0.03),
+    ),
+    "medieval": _BASE,
+    "steampunk": HUDLayout(
+        health_bar=HUDComponent(0.02, 0.02, 0.26, 0.04),
+        mana_bar=HUDComponent(0.02, 0.07, 0.26, 0.04),
+        minimap=HUDComponent(0.77, 0.02, 0.21, 0.21),
+        chat=HUDComponent(0.02, 0.75, 0.36, 0.23),
+        inventory=HUDComponent(0.70, 0.70, 0.28, 0.28),
+        quest_log=HUDComponent(0.53, 0.02, 0.22, 0.30),
+        skill_bar=HUDComponent(0.29, 0.92, 0.42, 0.06),
+        experience_bar=HUDComponent(0.29, 0.86, 0.42, 0.04),
+    ),
+    "modern": HUDLayout(
+        health_bar=HUDComponent(0.02, 0.02, 0.20, 0.03),
+        mana_bar=HUDComponent(0.02, 0.06, 0.20, 0.03),
+        minimap=HUDComponent(0.80, 0.02, 0.18, 0.18),
+        chat=HUDComponent(0.02, 0.78, 0.30, 0.20),
+        inventory=HUDComponent(0.72, 0.72, 0.26, 0.26),
+        quest_log=HUDComponent(0.55, 0.02, 0.22, 0.28),
+        skill_bar=HUDComponent(0.30, 0.93, 0.40, 0.05),
+        experience_bar=HUDComponent(0.30, 0.88, 0.40, 0.03),
+    ),
+    "anime": HUDLayout(
+        health_bar=HUDComponent(0.02, 0.02, 0.24, 0.04),
+        mana_bar=HUDComponent(0.02, 0.07, 0.24, 0.04),
+        minimap=HUDComponent(0.78, 0.02, 0.20, 0.20),
+        chat=HUDComponent(0.02, 0.76, 0.34, 0.22),
+        inventory=HUDComponent(0.70, 0.70, 0.28, 0.28),
+        quest_log=HUDComponent(0.54, 0.02, 0.22, 0.30),
+        skill_bar=HUDComponent(0.30, 0.92, 0.40, 0.06),
+        experience_bar=HUDComponent(0.30, 0.86, 0.40, 0.04),
+    ),
+    "cartoon": HUDLayout(
+        health_bar=HUDComponent(0.02, 0.02, 0.25, 0.05),
+        mana_bar=HUDComponent(0.02, 0.08, 0.25, 0.05),
+        minimap=HUDComponent(0.77, 0.02, 0.21, 0.21),
+        chat=HUDComponent(0.02, 0.73, 0.38, 0.25),
+        inventory=HUDComponent(0.69, 0.69, 0.29, 0.29),
+        quest_log=HUDComponent(0.52, 0.02, 0.23, 0.31),
+        skill_bar=HUDComponent(0.28, 0.92, 0.44, 0.06),
+        experience_bar=HUDComponent(0.28, 0.86, 0.44, 0.04),
+    ),
+}
+
+def get_hud_layout(genre: str) -> HUDLayout:
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+    genre = genre.strip().lower()
+    if genre not in _LAYOUTS:
+        raise ValueError(f"Unsupported genre: {genre}. Supported genres: {sorted(_LAYOUTS.keys())}")
+    return _LAYOUTS[genre]
+=== END FILE ===
+=== FILE: design_subagent/typography.py ===
+from dataclasses import dataclass
+from typing import Dict
+
+@dataclass(frozen=True)
+class Typography:
+    font_family: str
+    font_size_title: int
+    font_size_heading: int
+    font_size_body: int
+    font_size_small: int
+    font_weight_normal: int
+    font_weight_bold: int
+    line_height: float
+
+TYPOGRAPHIES: Dict[str, Typography] = {
+    "fantasy": Typography(
+        font_family="Cinzel, serif",
+        font_size_title=48,
+        font_size_heading=32,
+        font_size_body=18,
+        font_size_small=14,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.5,
+    ),
+    "sci-fi": Typography(
+        font_family="Orbitron, sans-serif",
+        font_size_title=44,
+        font_size_heading=30,
+        font_size_body=16,
+        font_size_small=12,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.4,
+    ),
+    "horror": Typography(
+        font_family="Creepster, cursive",
+        font_size_title=52,
+        font_size_heading=34,
+        font_size_body=18,
+        font_size_small=14,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.6,
+    ),
+    "post-apocalyptic": Typography(
+        font_family="Special Elite, monospace",
+        font_size_title=46,
+        font_size_heading=30,
+        font_size_body=17,
+        font_size_small=13,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.5,
+    ),
+    "cyberpunk": Typography(
+        font_family="Share Tech Mono, monospace",
+        font_size_title=42,
+        font_size_heading=28,
+        font_size_body=15,
+        font_size_small=11,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.4,
+    ),
+    "medieval": Typography(
+        font_family="MedievalSharp, serif",
+        font_size_title=50,
+        font_size_heading=32,
+        font_size_body=18,
+        font_size_small=14,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.5,
+    ),
+    "steampunk": Typography(
+        font_family="IM Fell English, serif",
+        font_size_title=48,
+        font_size_heading=30,
+        font_size_body=17,
+        font_size_small=13,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.5,
+    ),
+    "modern": Typography(
+        font_family="Roboto, sans-serif",
+        font_size_title=40,
+        font_size_heading=28,
+        font_size_body=16,
+        font_size_small=12,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.4,
+    ),
+    "anime": Typography(
+        font_family="Comic Sans MS, cursive",
+        font_size_title=44,
+        font_size_heading=30,
+        font_size_body=16,
+        font_size_small=12,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.5,
+    ),
+    "cartoon": Typography(
+        font_family="Bangers, cursive",
+        font_size_title=48,
+        font_size_heading=32,
+        font_size_body=18,
+        font_size_small=14,
+        font_weight_normal=400,
+        font_weight_bold=700,
+        line_height=1.5,
+    ),
+}
+
+def get_typography(genre: str) -> Typography:
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+    genre = genre.strip().lower()
+    if genre not in TYPOGRAPHIES:
+        raise ValueError(f"Unsupported genre: {genre}. Supported genres: {sorted(TYPOGRAPHIES.keys())}")
+    return TYPOGRAPHIES[genre]
+=== END FILE ===
+=== FILE: design_subagent/asset_prompts.py ===
+from dataclasses import dataclass
+from typing import Dict
+
+@dataclass(frozen=True)
+class AssetPrompts:
+    character: str
+    environment: str
+    ui: str
+    item: str
+    effect: str
+
+ASSET_PROMPTS: Dict[str, AssetPrompts] = {
+    "fantasy": AssetPrompts(
+        character="A heroic fantasy character, detailed armor, magical aura, high fantasy style, vibrant colors, 4K",
+        environment="A mystical fantasy landscape, ancient ruins, glowing flora, epic scale, concept art",
+        ui="Fantasy RPG user interface, ornate borders, gold accents, parchment textures, medieval style",
+        item="A legendary fantasy sword, glowing runes, intricate hilt, magical particles, item icon",
+        effect="A swirling magical spell effect, blue and gold particles, dynamic, transparent background",
+    ),
+    "sci-fi": AssetPrompts(
+        character="A futuristic sci-fi soldier, sleek armor, neon lights, cybernetic enhancements, high-tech style",
+        environment="A distant alien planet, futuristic city, holographic displays, space vista, concept art",
+        ui="Sci-fi HUD interface, holographic elements, neon blue, clean lines, futuristic",
+        item="A futuristic energy weapon, glowing core, metallic finish, sci-fi item icon",
+        effect="A plasma beam effect, bright cyan, energy particles, sci-fi style, transparent background",
+    ),
+    "horror": AssetPrompts(
+        character="A terrifying horror creature, dark shadows, blood stains, eerie atmosphere, realistic horror style",
+        environment="A haunted mansion, fog, dim lighting, decaying walls, horror concept art",
+        ui="Horror game UI, dark red accents, grunge textures, unsettling fonts, minimalistic",
+        item="A cursed artifact, dark aura, ancient symbols, horror item icon",
+        effect="A dark mist effect, black and red particles, creepy, transparent background",
+    ),
+    "post-apocalyptic": AssetPrompts(
+        character="A rugged survivor, scavenged armor, gas mask, wasteland style, gritty realism",
+        environment="A post-apocalyptic wasteland, ruined buildings, sand, rusted vehicles, concept art",
+        ui="Post-apocalyptic UI, rusted metal, worn leather, muted colors, survival style",
+        item="A makeshift weapon, duct tape, scrap metal, post-apocalyptic item icon",
+        effect="A dust explosion effect, brown and orange particles, gritty, transparent background",
+    ),
+    "cyberpunk": AssetPrompts(
+        character="A cyberpunk hacker, neon jacket, cybernetic implants, futuristic city, vibrant neon style",
+        environment="A cyberpunk city, neon signs, rain, skyscrapers, dark alley, concept art",
+        ui="Cyberpunk UI, neon pink and cyan, glitch effects, futuristic, high-tech",
+        item="A cybernetic implant, glowing circuits, chrome, cyberpunk item icon",
+        effect="A digital glitch effect, neon colors, pixelated, transparent background",
+    ),
+    "medieval": AssetPrompts(
+        character="A medieval knight, full plate armor, heraldry, castle background, realistic medieval style",
+        environment="A medieval kingdom, castle, village, forests, mountains, concept art",
+        ui="Medieval UI, wood textures, iron borders, parchment, classic fantasy",
+        item="A medieval shield, engraved crest, iron, medieval item icon",
+        effect="A sword slash effect, white and gold, dynamic, transparent background",
+    ),
+    "steampunk": AssetPrompts(
+        character="A steampunk inventor, goggles, brass gear, leather jacket, Victorian style",
+        environment="A steampunk city, airships, gears, steam, Victorian architecture, concept art",
+        ui="Steampunk UI, brass, copper, gears, vintage, industrial",
+        item="A steampunk gadget, brass, gears, glowing core, item icon",
+        effect="A steam burst effect, white and brown, mechanical, transparent background",
+    ),
+    "modern": AssetPrompts(
+        character="A modern action hero, casual clothes, tactical gear, urban setting, realistic style",
+        environment="A modern city, skyscrapers, streets, daylight, concept art",
+        ui="Modern UI, flat design, clean, minimal, blue accents",
+        item="A modern pistol, black, tactical, item icon",
+        effect="A muzzle flash effect, orange and yellow, realistic, transparent background",
+    ),
+    "anime": AssetPrompts(
+        character="An anime character, large eyes, colorful hair, dynamic pose, cel-shaded style",
+        environment="An anime landscape, vibrant colors, dramatic sky, fantasy elements, concept art",
+        ui="Anime UI, bright colors, cute icons, playful, manga style",
+        item="A magical anime staff, glowing orb, cute design, item icon",
+        effect="A sparkle effect, pink and white, magical, transparent background",
+    ),
+    "cartoon": AssetPrompts(
+        character="A cartoon character, exaggerated features, bright colors, simple shapes, comedic style",
+        environment="A cartoon world, colorful, whimsical, exaggerated proportions, concept art",
+        ui="Cartoon UI, bold outlines, bright colors, playful, kid-friendly",
+        item="A cartoon item, oversized, funny, bright, item icon",
+        effect="A cartoon explosion effect, stars, smoke, comedic, transparent background",
+    ),
+}
+
+def get_asset_prompts(genre: str) -> AssetPrompts:
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+    genre = genre.strip().lower()
+    if genre not in ASSET_PROMPTS:
+        raise ValueError(f"Unsupported genre: {genre}. Supported genres: {sorted(ASSET_PROMPTS.keys())}")
+    return ASSET_PROMPTS[genre]
+=== END FILE ===
+=== FILE: design_subagent/service.py ===
+from .palette import Palette, get_palette
+from .hud import HUDLayout, get_hud_layout
+from .typography import Typography, get_typography
+from .asset_prompts import AssetPrompts, get_asset_prompts
+
+class DesignSubagent:
+    """Service that provides genre-aware design assets for the game."""
+
+    def get_palette(self, genre: str) -> Palette:
+        return get_palette(genre)
+
+    def get_hud_layout(self, genre: str) -> HUDLayout:
+        return get_hud_layout(genre)
+
+    def get_typography(self, genre: str) -> Typography:
+        return get_typography(genre)
+
+    def get_asset_prompts(self, genre: str) -> AssetPrompts:
+        return get_asset_prompts(genre)
+
+    def get_all(self, genre: str) -> dict:
+        return {
+            "palette": self.get_palette(genre),
+            "hud_layout": self.get_hud_layout(genre),
+            "typography": self.get_typography(genre),
+            "asset_prompts": self.get_asset_prompts(genre),
+        }
+=== END FILE ===
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent import (
+    DesignSubagent,
+    Palette,
+    HUDLayout,
+    HUDComponent,
+    Typography,
+    AssetPrompts,
+    get_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompts,
+)
+
+class TestDesignSubagent(unittest.TestCase):
+    def setUp(self):
+        self.agent = DesignSubagent()
+        self.genres = [
+            "fantasy",
+            "sci-fi",
+            "horror",
+            "post-apocalyptic",
+            "cyberpunk",
+            "medieval",
+            "steampunk",
+            "modern",
+            "anime",
+            "cartoon",
+        ]
+
+    def test_get_palette_valid(self):
+        for genre in self.genres:
+            with self.subTest(genre=genre):
+                palette = self.agent.get_palette(genre)
+                self.assertIsInstance(palette, Palette)
+                self.assertTrue(palette.background.startswith("#"))
+                self.assertTrue(palette.primary.startswith("#"))
+                self.assertTrue(palette.secondary.startswith("#"))
+                self.assertTrue(palette.accent.startswith("#"))
+                self.assertTrue(palette.text.startswith("#"))
+                self.assertTrue(palette.text_secondary.startswith("#"))
+                self.assertTrue(palette.success.startswith("#"))
+                self.assertTrue(palette.danger.startswith("#"))
+                self.assertTrue(palette.warning.startswith("#"))
+
+    def test_get_hud_layout_valid(self):
+        for genre in self.genres:
+            with self.subTest(genre=genre):
+                layout = self.agent.get_hud_layout(genre)
+                self.assertIsInstance(layout, HUDLayout)
+                for component in [
+                    layout.health_bar,
+                    layout.mana_bar,
+                    layout.minimap,
+                    layout.chat,
+                    layout.inventory,
+                    layout.quest_log,
+                    layout.skill_bar,
+                    layout.experience_bar,
+                ]:
+                    self.assertIsInstance(component, HUDComponent)
+                    self.assertGreaterEqual(component.x, 0.0)
+                    self.assertLessEqual(component.x, 1.0)
+                    self.assertGreaterEqual(component.y, 0.0)
+                    self.assertLessEqual(component.y, 1.0)
+                    self.assertGreater(component.width, 0.0)
+                    self.assertGreater(component.height, 0.0)
+
+    def test_get_typography_valid(self):
+        for genre in self.genres:
+            with self.subTest(genre=genre):
+                typography = self.agent.get_typography(genre)
+                self.assertIsInstance(typography, Typography)
+                self.assertIsInstance(typography.font_family, str)
+                self.assertGreater(typography.font_size_title, 0)
+                self.assertGreater(typography.font_size_heading, 0)
+                self.assertGreater(typography.font_size_body, 0)
+                self.assertGreater(typography.font_size_small, 0)
+                self.assertGreater(typography.font_weight_normal, 0)
+                self.assertGreater(typography.font_weight_bold, 0)
+                self.assertGreater(typography.line_height, 0)
+
+    def test_get_asset_prompts_valid(self):
+        for genre in self.genres:
+            with self.subTest(genre=genre):
+                prompts = self.agent.get_asset_prompts(genre)
+                self.assertIsInstance(prompts, AssetPrompts)
+                self.assertIsInstance(prompts.character, str)
+                self.assertIsInstance(prompts.environment, str)
+                self.assertIsInstance(prompts.ui, str)
+                self.assertIsInstance(prompts.item, str)
+                self.assertIsInstance(prompts.effect, str)
+
+    def test_invalid_genre(self):
+        with self.assertRaises(ValueError):
+            self.agent.get_palette("unknown")
+        with self.assertRaises(ValueError):
+            self.agent.get_hud_layout("unknown")
+        with self.assertRaises(ValueError):
+            self.agent.get_typography("unknown")
+        with self.assertRaises(ValueError):
+            self.agent.get_asset_prompts("unknown")
+
+    def test_empty_genre(self):
+        with self.assertRaises(ValueError):
+            self.agent.get_palette("")
+        with self.assertRaises(ValueError):
+            self.agent.get_hud_layout("  ")
+        with self.assertRaises(ValueError):
+            self.agent.get_typography(None)
+        with self.assertRaises(ValueError):
+            self.agent.get_asset_prompts(123)
+
+    def test_get_all(self):
+        for genre in self.genres:
+            with self.subTest(genre=genre):
+                result = self.agent.get_all(genre)
+                self.assertIn("palette", result)
+                self.assertIn("hud_layout", result)
+                self.assertIn("typography", result)
+                self.assertIn("asset_prompts", result)
+
+    def test_module_functions(self):
+        for genre in self.genres:
+            with self.subTest(genre=genre):
+                self.assertIsInstance(get_palette(genre), Palette)
+                self.assertIsInstance(get_hud_layout(genre), HUDLayout)
+                self.assertIsInstance(get_typography(genre), Typography)
+                self.assertIsInstance(get_asset_prompts(genre), AssetPrompts)
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

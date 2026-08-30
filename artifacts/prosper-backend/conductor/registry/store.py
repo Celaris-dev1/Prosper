@@ -23,7 +23,7 @@ _EXT = {
 
 @dataclass
 class ContractRegistry:
-    root: Path
+    root: Path = Path("./contracts")
 
     def __post_init__(self) -> None:
         self.root = Path(self.root)

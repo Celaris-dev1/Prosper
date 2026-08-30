@@ -1,0 +1,117 @@
+1787487641.407403
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot unit. Input validation via clamped movement and physics bounds."
+  },
+  "tests_summary": "Unit tests will cover paddle movement clamping, ball deflection angles, edge collisions, and input handling. Tests will be in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/physics_constants.gd ===
+extends RefCounted
+
+# Physics constants for paddle and ball behavior
+const PADDLE_WIDTH: float = 100.0
+const PADDLE_HEIGHT: float = 20.0
+const PADDLE_SPEED: float = 600.0
+const PADDLE_MARGIN: float = 20.0  # Minimum distance from screen edge
+
+const BALL_RADIUS: float = 10.0
+const BALL_SPEED: float = 400.0
+const BALL_MAX_ANGLE: float = PI / 3  # ~60 degrees max deflection from vertical
+const BALL_INITIAL_DIRECTION: Vector2 = Vector2(0.0, -1.0)
+
+const SCREEN_WIDTH: float = 800.0
+const SCREEN_HEIGHT: float = 600.0
+=== END FILE ===
+
+=== FILE: scripts/paddle.gd ===
+extends CharacterBody2D
+
+class_name Paddle
+
+@export var speed: float = PhysicsConstants.PADDLE_SPEED
+@export var screen_width: float = PhysicsConstants.SCREEN_WIDTH
+@export var paddle_width: float = PhysicsConstants.PADDLE_WIDTH
+@export var margin: float = PhysicsConstants.PADDLE_MARGIN
+
+func _ready():
+	# Ensure paddle starts centered at bottom
+	position = Vector2(screen_width / 2, screen_height - paddle_height - margin)
+
+func _physics_process(delta):
+	var direction: float = 0.0
+	if Input.is_action_pressed("move_right"):
+		direction += 1.0
+	if Input.is_action_pressed("move_left"):
+		direction -= 1.0
+
+	# Normalize diagonal input to prevent faster diagonal movement
+	if direction != 0.0:
+		direction = sign(direction)
+
+	velocity.x = direction * speed
+	velocity.y = 0.0
+
+	# Clamp position to screen bounds
+	var new_x = position.x + velocity.x * delta
+	new_x = clamp(new_x, paddle_width / 2 + margin, screen_width - paddle_width / 2 - margin)
+	position.x = new_x
+
+	move_and_slide()
+=== END FILE ===
+
+=== FILE: scripts/ball.gd ===
+extends CharacterBody2D
+
+class_name Ball
+
+@export var speed: float = PhysicsConstants.BALL_SPEED
+@export var max_angle: float = PhysicsConstants.BALL_MAX_ANGLE
+@export var initial_direction: Vector2 = PhysicsConstants.BALL_INITIAL_DIRECTION
+
+var direction: Vector2 = Vector2.ZERO
+var is_launched: bool = false
+
+func _ready():
+	# Start at paddle position (will be set by game loop)
+	direction = initial_direction.normalized()
+	velocity = direction * speed
+
+func launch():
+	is_launched = true
+	velocity = direction * speed
+
+func _physics_process(delta):
+	if not is_launched:
+		return
+
+	# Apply velocity
+	move_and_slide()
+
+	# Handle screen edge collisions (top, left, right)
+	if position.y <= 0:
+		direction.y = abs(direction.y)  # Bounce down
+		velocity.y = abs(velocity.y)
+	if position.x <= 0 or position.x >= PhysicsConstants.SCREEN_WIDTH:
+		direction.x = -direction.x  # Bounce horizontally
+		velocity.x = -velocity.x
+
+func deflect(relative_intersect: Vector2):
+	# Calculate deflection angle based on where ball hits paddle
+	var normalized_position = relative_intersect.x / (PhysicsConstants.PADDLE_WIDTH / 2)
+	# Clamp to avoid extreme angles
+	normalized_position = clamp(normalized_position, -1.0, 1.0)
+
+	# Calculate new direction (angle from vertical)
+	var angle: float = normalized_position * max_angle
+	direction = Vector2(sin(angle), -cos(angle)).normalized()
+	velocity = direction * speed
+=== END FILE ===
+
+=== END OF RESPONSE ===

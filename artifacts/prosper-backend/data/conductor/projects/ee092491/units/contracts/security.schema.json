@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PongShip Security Schema",
+  "description": "Security model for PongShip: JWT auth, rate limits, RBAC, CSP.",
+  "auth": {
+    "type": "jwt",
+    "algorithm": "HS256",
+    "token_ttl_seconds": 3600,
+    "claims": ["sub", "username", "role", "iat", "exp"],
+    "secret_env_var": "PONGSHIP_JWT_SECRET",
+    "header_name": "Authorization",
+    "header_scheme": "Bearer"
+  },
+  "rate_limits": {
+    "global": {
+      "requests_per_minute": 120,
+      "burst": 20
+    },
+    "auth": {
+      "requests_per_minute": 10,
+      "burst": 5
+    },
+    "scores_write": {
+      "requests_per_minute": 30,
+      "burst": 10
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": ["scores:read", "scores:write"],
+      "admin": ["scores:read", "scores:write", "users:read", "users:delete"]
+    },
+    "default_role": "player"
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self' 'unsafe-inline'",
+    "img-src": "'self' data:",
+    "connect-src": "'self'"
+  },
+  "sanitisation": {
+    "html_escape": true,
+    "sql_parameterised": true,
+    "input_validation": "json-schema"
+  },
+  "threat_mitigations": {
+    "auth-bypass": "JWT with role claims enforced on every protected endpoint",
+    "xss": "CSP headers + HTML escaping of all user-generated content",
+    "csrf": "JWT in Authorization header (not cookies) + SameSite policy",
+    "sqli": "Parameterised queries only; no raw SQL string interpolation"
+  }
+}

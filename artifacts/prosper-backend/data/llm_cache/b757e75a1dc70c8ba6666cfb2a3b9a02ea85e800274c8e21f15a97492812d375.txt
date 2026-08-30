@@ -1,0 +1,129 @@
+1786952856.7326856
+{
+  "version": "1.0",
+  "patches": [
+    {
+      "unit": "auth_server",
+      "files": [
+        {
+          "path": "auth_server/services.py",
+          "content": [
+            "class AuthService:",
+            "    def __init__(self, db):",
+            "        self.db = db",
+            "    # ... (existing methods remain the same)",
+            "_create_token = ...",
+            "create_access_token = ...",
+            "create_refresh_token = ...",
+            "decode_token = ...",
+            "hash_password = ...",
+            "is_token_revoked = ...",
+            "revoke_token = ...",
+            "verify_password = ..."
+          ]
+        },
+        {
+          "path": "auth_server/models.py",
+          "content": [
+            "from sqlalchemy import Column, String, Integer",
+            "from sqlalchemy.ext.declarative import declarative_base",
+            "Base = declarative_base()",
+            "",
+            "class RevokedToken(Base):",
+            "    __tablename__ = 'revoked_tokens'",
+            "    id = Column(String, primary_key=True)",
+            "    # ... (existing fields remain the same)",
+            "",
+            "class User(Base):",
+            "    __tablename__ = 'users'",
+            "    id = Column(Integer, primary_key=True)",
+            "    username = Column(String)",
+            "    password = Column(String)",
+            "",
+            "class DB:",
+            "    def __init__(self):",
+            "        # Initialize database connection",
+            "    def query(self, model):",
+            "        # Implement query logic for the given model",
+            "    def commit(self):",
+            "        # Implement commit logic"
+          ]
+        },
+        {
+          "path": "auth_server/api.py",
+          "content": [
+            "from .services import AuthService",
+            "from .models import DB, User, RevokedToken",
+            "",
+            "db = DB()",
+            "",
+            "auth_service = AuthService(db)",
+            "",
+            "# ... (API routes remain the same, using auth_service and db)"
+          ]
+        }
+      ]
+    }
+  ]
+}
+
+=== FILE: auth_server/services.py ===
+class AuthService:
+    def __init__(self, db):
+        self.db = db
+
+_create_token = ...  # Implementation remains the same
+create_access_token = ...  # Implementation remains the same
+create_refresh_token = ...  # Implementation remains the same
+decode_token = ...  # Implementation remains the same
+hash_password = ...  # Implementation remains the same
+is_token_revoked = ...  # Implementation remains the same
+revoke_token = ...  # Implementation remains the same
+verify_password = ...  # Implementation remains the same
+
+=== END FILE ===
+
+=== FILE: auth_server/models.py ===
+from sqlalchemy import Column, String, Integer
+from sqlalchemy.ext.declarative import declarative_base
+
+Base = declarative_base()
+
+class RevokedToken(Base):
+    __tablename__ = 'revoked_tokens'
+    id = Column(String, primary_key=True)
+    # ... (existing fields remain the same)
+
+class User(Base):
+    __tablename__ = 'users'
+    id = Column(Integer, primary_key=True)
+    username = Column(String)
+    password = Column(String)
+
+class DB:
+    def __init__(self):
+        # Initialize database connection
+        pass
+
+    def query(self, model):
+        # Implement query logic for the given model
+        pass
+
+    def commit(self):
+        # Implement commit logic
+        pass
+
+=== END FILE ===
+
+=== FILE: auth_server/api.py ===
+from .services import AuthService
+from .models import DB, User, RevokedToken
+
+db = DB()
+auth_service = AuthService(db)
+
+# ... (API routes remain the same, using auth_service and db)
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

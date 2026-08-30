@@ -1,0 +1,288 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "security.schema.json",
+  "title": "Security Schema for Godot Ep Synth V2",
+  "description": "Defines JWT authentication model, rate limiting, and RBAC roles",
+  "type": "object",
+  "properties": {
+    "authentication": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["JWT"],
+          "description": "Authentication mechanism"
+        },
+        "tokenExpiry": {
+          "type": "string",
+          "description": "JWT token expiration duration",
+          "default": "1h"
+        },
+        "refreshTokenExpiry": {
+          "type": "string",
+          "description": "Refresh token expiration duration",
+          "default": "7d"
+        },
+        "secretRotation": {
+          "type": "string",
+          "description": "Frequency of JWT secret rotation",
+          "default": "30d"
+        },
+        "issuer": {
+          "type": "string",
+          "description": "JWT issuer identifier",
+          "default": "godot-ep-synth-v2"
+        },
+        "audience": {
+          "type": "string",
+          "description": "JWT audience identifier",
+          "default": "game-api"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "description": "JWT signing algorithm",
+          "default": "HS256"
+        }
+      },
+      "required": ["type", "tokenExpiry", "refreshTokenExpiry", "issuer", "audience", "algorithm"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether rate limiting is enabled",
+          "default": true
+        },
+        "defaultLimit": {
+          "type": "integer",
+          "description": "Default requests per minute",
+          "default": 100
+        },
+        "burstLimit": {
+          "type": "integer",
+          "description": "Maximum burst requests allowed",
+          "default": 20
+        },
+        "windowMs": {
+          "type": "integer",
+          "description": "Rate limit window in milliseconds",
+          "default": 60000
+        },
+        "endpoints": {
+          "type": "object",
+          "description": "Endpoint-specific rate limits",
+          "properties": {
+            "/auth/login": {
+              "type": "object",
+              "properties": {
+                "limit": { "type": "integer", "default": 5 },
+                "windowMs": { "type": "integer", "default": 60000 }
+              }
+            },
+            "/auth/refresh": {
+              "type": "object",
+              "properties": {
+                "limit": { "type": "integer", "default": 10 },
+                "windowMs": { "type": "integer", "default": 60000 }
+              }
+            },
+            "/player": {
+              "type": "object",
+              "properties": {
+                "limit": { "type": "integer", "default": 30 },
+                "windowMs": { "type": "integer", "default": 60000 }
+              }
+            },
+            "/waves/start": {
+              "type": "object",
+              "properties": {
+                "limit": { "type": "integer", "default": 5 },
+                "windowMs": { "type": "integer", "default": 60000 }
+              }
+            },
+            "/boss": {
+              "type": "object",
+              "properties": {
+                "limit": { "type": "integer", "default": 3 },
+                "windowMs": { "type": "integer", "default": 60000 }
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "trustProxy": {
+          "type": "boolean",
+          "description": "Whether to trust proxy headers for IP",
+          "default": false
+        },
+        "skipFailedRequests": {
+          "type": "boolean",
+          "description": "Whether to count failed requests",
+          "default": true
+        }
+      },
+      "required": ["enabled", "defaultLimit", "windowMs", "endpoints"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "object",
+          "description": "Available RBAC roles",
+          "properties": {
+            "player": {
+              "type": "object",
+              "properties": {
+                "description": { "type": "string", "default": "Regular game player" },
+                "permissions": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": [
+                    "player:read",
+                    "player:update",
+                    "waves:read",
+                    "enemies:read",
+                    "pickups:read",
+                    "pickups:collect",
+                    "boss:read",
+                    "score:read",
+                    "score:submit"
+                  ]
+                }
+              }
+            },
+            "admin": {
+              "type": "object",
+              "properties": {
+                "description": { "type": "string", "default": "Game administrator" },
+                "permissions": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": [
+                    "player:read",
+                    "player:update",
+                    "player:delete",
+                    "waves:read",
+                    "waves:start",
+                    "enemies:read",
+                    "enemies:create",
+                    "enemies:delete",
+                    "pickups:read",
+                    "pickups:create",
+                    "pickups:delete",
+                    "boss:read",
+                    "boss:start",
+                    "score:read",
+                    "score:submit",
+                    "score:delete",
+                    "admin:config"
+                  ]
+                }
+              }
+            },
+            "moderator": {
+              "type": "object",
+              "properties": {
+                "description": { "type": "string", "default": "Game moderator" },
+                "permissions": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": [
+                    "player:read",
+                    "player:update",
+                    "waves:read",
+                    "waves:start",
+                    "enemies:read",
+                    "pickups:read",
+                    "boss:read",
+                    "score:read",
+                    "score:submit"
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "defaultRole": {
+          "type": "string",
+          "description": "Default role assigned to new users",
+          "default": "player"
+        },
+        "roleHierarchy": {
+          "type": "array",
+          "description": "Role inheritance order (higher index = more privileges)",
+          "items": { "type": "string" },
+          "default": ["player", "moderator", "admin"]
+        }
+      },
+      "required": ["roles", "defaultRole", "roleHierarchy"]
+    },
+    "securityHeaders": {
+      "type": "object",
+      "properties": {
+        "csp": {
+          "type": "string",
+          "description": "Content Security Policy header value",
+          "default": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss:;"
+        },
+        "xFrameOptions": {
+          "type": "string",
+          "description": "X-Frame-Options header value",
+          "default": "DENY"
+        },
+        "xContentTypeOptions": {
+          "type": "string",
+          "description": "X-Content-Type-Options header value",
+          "default": "nosniff"
+        },
+        "strictTransportSecurity": {
+          "type": "string",
+          "description": "Strict-Transport-Security header value",
+          "default": "max-age=31536000; includeSubDomains; preload"
+        },
+        "referrerPolicy": {
+          "type": "string",
+          "description": "Referrer-Policy header value",
+          "default": "strict-origin-when-cross-origin"
+        }
+      },
+      "required": ["csp", "xFrameOptions", "xContentTypeOptions"]
+    },
+    "inputValidation": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether input validation is enabled",
+          "default": true
+        },
+        "sanitizeHtml": {
+          "type": "boolean",
+          "description": "Whether to sanitize HTML in string inputs",
+          "default": true
+        },
+        "maxStringLength": {
+          "type": "integer",
+          "description": "Maximum length for string inputs",
+          "default": 1000
+        },
+        "maxArrayLength": {
+          "type": "integer",
+          "description": "Maximum length for array inputs",
+          "default": 100
+        },
+        "maxDepth": {
+          "type": "integer",
+          "description": "Maximum nesting depth for objects/arrays",
+          "default": 10
+        }
+      },
+      "required": ["enabled", "sanitizeHtml", "maxStringLength", "maxArrayLength", "maxDepth"]
+    }
+  },
+  "required": ["authentication", "rateLimiting", "rbac", "securityHeaders", "inputValidation"],
+  "additionalProperties": false
+}

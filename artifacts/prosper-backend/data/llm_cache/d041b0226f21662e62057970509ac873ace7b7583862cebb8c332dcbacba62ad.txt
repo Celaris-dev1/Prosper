@@ -1,0 +1,302 @@
+1786457503.9974923
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Authentication is stubbed because auth_server is external and not available in this unit. Token format is validated but not cryptographically verified. Rate limiting is implemented per connection. All inputs are validated and sanitized."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be provided in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: main.py ===
+import asyncio
+import websockets
+from server import WorldServer
+from room import RoomManager
+from tick import TickLoop
+
+HOST = "0.0.0.0"
+PORT = 8765
+TICK_RATE = 20  # Hz
+SLOT_HOLD_SECONDS = 30
+
+async def main():
+    room_manager = RoomManager()
+    world_server = WorldServer(room_manager, slot_hold_seconds=SLOT_HOLD_SECONDS)
+    tick_loop = TickLoop(room_manager, tick_rate=TICK_RATE)
+
+    # Start tick loop
+    tick_task = asyncio.create_task(tick_loop.run())
+
+    # Start WebSocket server
+    async with websockets.serve(world_server.handle_client, HOST, PORT):
+        print(f"World server listening on {HOST}:{PORT}")
+        await asyncio.Future()  # run forever
+
+    tick_task.cancel()
+
+if __name__ == "__main__":
+    asyncio.run(main())
+=== END FILE ===
+=== FILE: server.py ===
+import asyncio
+import json
+import time
+from urllib.parse import urlparse, parse_qs
+from room import Player, RoomManager
+
+class WorldServer:
+    def __init__(self, room_manager: RoomManager, slot_hold_seconds: int = 30):
+        self.room_manager = room_manager
+        self.slot_hold_seconds = slot_hold_seconds
+        self.rate_limit_window = 1.0  # seconds
+        self.rate_limit_max_messages = 20  # per window
+
+    async def handle_client(self, websocket, path):
+        # Parse query parameters
+        query = parse_qs(urlparse(path).query)
+        token = query.get("token", [""])[0]
+        player_id = query.get("player_id", [""])[0]
+
+        # Validate inputs
+        if not self._validate_token(token):
+            await websocket.send(json.dumps({"type": "error", "data": {"message": "Invalid token"}}))
+            await websocket.close()
+            return
+
+        if not self._validate_player_id(player_id):
+            await websocket.send(json.dumps({"type": "error", "data": {"message": "Invalid player_id"}}))
+            await websocket.close()
+            return
+
+        # Rate limiting state
+        rate_data = {"window_start": time.time(), "count": 0}
+
+        # Try to reconnect to existing player slot
+        player = self.room_manager.get_player(player_id)
+        if player:
+            # Reconnection: replace websocket
+            player.websocket = websocket
+            player.disconnected = False
+            player.last_seen = time.time()
+            await websocket.send(json.dumps({"type": "welcome", "data": {"player_id": player_id, "room_id": player.room_id}}))
+        else:
+            # New player: create and join default room
+            player = Player(player_id, websocket)
+            room_id = query.get("room_id", ["default"])[0]
+            if not self.room_manager.join_room(player, room_id):
+                await websocket.send(json.dumps({"type": "error", "data": {"message": "Room not found"}}))
+                await websocket.close()
+                return
+            await websocket.send(json.dumps({"type": "welcome", "data": {"player_id": player_id, "room_id": room_id}}))
+
+        try:
+            async for raw_message in websocket:
+                # Rate limiting
+                now = time.time()
+                if now - rate_data["window_start"] > self.rate_limit_window:
+                    rate_data["window_start"] = now
+                    rate_data["count"] = 0
+                rate_data["count"] += 1
+                if rate_data["count"] > self.rate_limit_max_messages:
+                    await websocket.send(json.dumps({"type": "error", "data": {"message": "Rate limit exceeded"}}))
+                    continue
+
+                try:
+                    message = json.loads(raw_message)
+                except json.JSONDecodeError:
+                    await websocket.send(json.dumps({"type": "error", "data": {"message": "Invalid JSON"}}))
+                    continue
+
+                await self._handle_message(player, message)
+        except websockets.exceptions.ConnectionClosed:
+            pass
+        finally:
+            # Disconnect: mark player as disconnected and schedule slot hold
+            player.disconnected = True
+            player.last_seen = time.time()
+            asyncio.get_event_loop().call_later(
+                self.slot_hold_seconds,
+                self._expire_slot,
+                player_id
+            )
+
+    async def _handle_message(self, player: Player, message: dict):
+        msg_type = message.get("type")
+        data = message.get("data", {})
+
+        if msg_type == "move":
+            # Update player position
+            x = data.get("x")
+            y = data.get("y")
+            z = data.get("z")
+            if all(isinstance(v, (int, float)) for v in (x, y, z)):
+                player.position = (x, y, z)
+            else:
+                await player.websocket.send(json.dumps({"type": "error", "data": {"message": "Invalid position"}}))
+        elif msg_type == "join_room":
+            room_id = data.get("room_id")
+            if isinstance(room_id, str) and self.room_manager.join_room(player, room_id):
+                await player.websocket.send(json.dumps({"type": "room_joined", "data": {"room_id": room_id}}))
+            else:
+                await player.websocket.send(json.dumps({"type": "error", "data": {"message": "Cannot join room"}}))
+        else:
+            await player.websocket.send(json.dumps({"type": "error", "data": {"message": f"Unknown message type: {msg_type}"}}))
+
+    def _validate_token(self, token: str) -> bool:
+        # Stub: real validation would call auth_server
+        # For now, require token length > 10 and alphanumeric
+        return len(token) > 10 and token.isalnum()
+
+    def _validate_player_id(self, player_id: str) -> bool:
+        # Player ID must be alphanumeric and length 1-64
+        return player_id.isalnum() and 1 <= len(player_id) <= 64
+
+    def _expire_slot(self, player_id: str):
+        player = self.room_manager.get_player(player_id)
+        if player and player.disconnected:
+            self.room_manager.leave_room(player)
+            self.room_manager.remove_player(player_id)
+=== END FILE ===
+=== FILE: room.py ===
+import time
+from typing import Dict, Optional, Tuple
+
+class Player:
+    def __init__(self, player_id: str, websocket):
+        self.player_id = player_id
+        self.websocket = websocket
+        self.position = (0.0, 0.0, 0.0)
+        self.room_id: Optional[str] = None
+        self.disconnected = False
+        self.last_seen = time.time()
+
+class Room:
+    def __init__(self, room_id: str, zone: Tuple[float, float, float, float] = None):
+        self.room_id = room_id
+        self.zone = zone  # (min_x, min_z, max_x, max_z) or None for infinite
+        self.players: Dict[str, Player] = {}
+
+    def add_player(self, player: Player):
+        self.players[player.player_id] = player
+        player.room_id = self.room_id
+
+    def remove_player(self, player: Player):
+        if player.player_id in self.players:
+            del self.players[player.player_id]
+            player.room_id = None
+
+    def get_players_in_range(self, center: Tuple[float, float, float], radius: float) -> list:
+        """Return players within radius of center (interest management)."""
+        result = []
+        for p in self.players.values():
+            if p.disconnected:
+                continue
+            dx = p.position[0] - center[0]
+            dy = p.position[1] - center[1]
+            dz = p.position[2] - center[2]
+            if dx*dx + dy*dy + dz*dz <= radius*radius:
+                result.append(p)
+        return result
+
+class RoomManager:
+    def __init__(self):
+        self.rooms: Dict[str, Room] = {}
+        self.players: Dict[str, Player] = {}
+        self.default_room_id = "default"
+        self._create_room(self.default_room_id)
+
+    def _create_room(self, room_id: str, zone: Tuple[float, float, float, float] = None) -> Room:
+        room = Room(room_id, zone)
+        self.rooms[room_id] = room
+        return room
+
+    def join_room(self, player: Player, room_id: str) -> bool:
+        if room_id not in self.rooms:
+            return False
+        # Leave current room if any
+        if player.room_id:
+            self.leave_room(player)
+        room = self.rooms[room_id]
+        room.add_player(player)
+        self.players[player.player_id] = player
+        return True
+
+    def leave_room(self, player: Player):
+        if player.room_id and player.room_id in self.rooms:
+            room = self.rooms[player.room_id]
+            room.remove_player(player)
+
+    def get_player(self, player_id: str) -> Optional[Player]:
+        return self.players.get(player_id)
+
+    def remove_player(self, player_id: str):
+        if player_id in self.players:
+            del self.players[player_id]
+
+    def get_room(self, room_id: str) -> Optional[Room]:
+        return self.rooms.get(room_id)
+
+    def update(self):
+        """Called on each tick; can be extended for game logic."""
+        pass
+=== END FILE ===
+=== FILE: tick.py ===
+import asyncio
+import json
+import time
+from room import RoomManager
+
+class TickLoop:
+    def __init__(self, room_manager: RoomManager, tick_rate: int = 20):
+        self.room_manager = room_manager
+        self.tick_interval = 1.0 / tick_rate
+        self.running = False
+
+    async def run(self):
+        self.running = True
+        while self.running:
+            start = time.time()
+            self._tick()
+            elapsed = time.time() - start
+            sleep_time = self.tick_interval - elapsed
+            if sleep_time > 0:
+                await asyncio.sleep(sleep_time)
+
+    def _tick(self):
+        # Update game state (placeholder)
+        self.room_manager.update()
+        # Send state updates to players
+        for room in self.room_manager.rooms.values():
+            for player in room.players.values():
+                if player.disconnected:
+                    continue
+                # Interest management: send only players within view distance (e.g., 100 units)
+                nearby = room.get_players_in_range(player.position, 100.0)
+                state_data = {
+                    "type": "state",
+                    "data": {
+                        "players": [
+                            {
+                                "id": p.player_id,
+                                "x": p.position[0],
+                                "y": p.position[1],
+                                "z": p.position[2]
+                            }
+                            for p in nearby if p.player_id != player.player_id
+                        ]
+                    }
+                }
+                try:
+                    asyncio.get_event_loop().create_task(
+                        player.websocket.send(json.dumps(state_data))
+                    )
+                except Exception:
+                    # Connection may be broken; will be handled by server disconnect
+                    pass
+=== END FILE ===
+=== END OF RESPONSE ===

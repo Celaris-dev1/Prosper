@@ -1,0 +1,442 @@
+1786609975.0338516
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No authentication required for a design service; genre input is validated against a whitelist. Rate limiting not implemented but can be added via middleware if deployed publicly."
+  },
+  "tests_summary": "No tests in this chunk; tests will be added in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography, AssetPrompt, DesignSpec
+from .services import generate_design_spec, list_genres
+from .api import app
+
+__all__ = [
+    "ColorPalette",
+    "HUDLayout",
+    "Typography",
+    "AssetPrompt",
+    "DesignSpec",
+    "generate_design_spec",
+    "list_genres",
+    "app",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass
+from typing import List, Tuple
+
+@dataclass
+class ColorPalette:
+    name: str
+    background: str
+    primary: str
+    secondary: str
+    accent: str
+    text: str
+    snake_head: str
+    snake_body: str
+    food: str
+    grid_lines: str
+
+@dataclass
+class HUDLayout:
+    score_position: str
+    score_font_size: int
+    lives_position: str
+    lives_font_size: int
+    level_position: str
+    level_font_size: int
+    pause_button_position: str
+    pause_button_size: Tuple[int, int]
+    background_overlay_opacity: float
+
+@dataclass
+class Typography:
+    font_family: str
+    font_size_base: int
+    font_size_title: int
+    font_size_hud: int
+    font_weight_normal: int
+    font_weight_bold: int
+    letter_spacing: float
+
+@dataclass
+class AssetPrompt:
+    id: str
+    description: str
+    style: str
+    palette: str
+    resolution: Tuple[int, int]
+    format: str
+
+@dataclass
+class DesignSpec:
+    genre: str
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt]
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from .models import ColorPalette, HUDLayout, Typography, AssetPrompt, DesignSpec
+from typing import List
+
+# Genre-specific palettes (deterministic)
+PALETTES = {
+    "classic": {
+        "name": "Classic Green",
+        "background": "#1a1a2e",
+        "primary": "#0f3460",
+        "secondary": "#16213e",
+        "accent": "#e94560",
+        "text": "#ffffff",
+        "snake_head": "#00ff00",
+        "snake_body": "#00cc00",
+        "food": "#ff0000",
+        "grid_lines": "#333333",
+    },
+    "neon": {
+        "name": "Neon Night",
+        "background": "#0d0221",
+        "primary": "#3c096c",
+        "secondary": "#5a189a",
+        "accent": "#ff6d00",
+        "text": "#e0aaff",
+        "snake_head": "#00f5d4",
+        "snake_body": "#00bbf9",
+        "food": "#f15bb5",
+        "grid_lines": "#240046",
+    },
+    "retro": {
+        "name": "Retro Arcade",
+        "background": "#000000",
+        "primary": "#ff00ff",
+        "secondary": "#00ffff",
+        "accent": "#ffff00",
+        "text": "#ffffff",
+        "snake_head": "#00ff00",
+        "snake_body": "#00aa00",
+        "food": "#ff0000",
+        "grid_lines": "#333333",
+    },
+    "dark": {
+        "name": "Dark Mode",
+        "background": "#121212",
+        "primary": "#1f1f1f",
+        "secondary": "#2d2d2d",
+        "accent": "#bb86fc",
+        "text": "#e0e0e0",
+        "snake_head": "#03dac6",
+        "snake_body": "#018786",
+        "food": "#cf6679",
+        "grid_lines": "#333333",
+    },
+}
+
+# HUD layouts per genre
+HUD_LAYOUTS = {
+    "classic": {
+        "score_position": "top-left",
+        "score_font_size": 24,
+        "lives_position": "top-right",
+        "lives_font_size": 20,
+        "level_position": "top-center",
+        "level_font_size": 20,
+        "pause_button_position": "bottom-right",
+        "pause_button_size": (60, 40),
+        "background_overlay_opacity": 0.5,
+    },
+    "neon": {
+        "score_position": "top-left",
+        "score_font_size": 28,
+        "lives_position": "top-right",
+        "lives_font_size": 24,
+        "level_position": "top-center",
+        "level_font_size": 24,
+        "pause_button_position": "bottom-right",
+        "pause_button_size": (70, 50),
+        "background_overlay_opacity": 0.6,
+    },
+    "retro": {
+        "score_position": "top-left",
+        "score_font_size": 20,
+        "lives_position": "top-right",
+        "lives_font_size": 18,
+        "level_position": "top-center",
+        "level_font_size": 18,
+        "pause_button_position": "bottom-right",
+        "pause_button_size": (50, 30),
+        "background_overlay_opacity": 0.4,
+    },
+    "dark": {
+        "score_position": "top-left",
+        "score_font_size": 22,
+        "lives_position": "top-right",
+        "lives_font_size": 20,
+        "level_position": "top-center",
+        "level_font_size": 20,
+        "pause_button_position": "bottom-right",
+        "pause_button_size": (60, 40),
+        "background_overlay_opacity": 0.5,
+    },
+}
+
+# Typography per genre
+TYPOGRAPHIES = {
+    "classic": {
+        "font_family": "Press Start 2P, monospace",
+        "font_size_base": 16,
+        "font_size_title": 32,
+        "font_size_hud": 20,
+        "font_weight_normal": 400,
+        "font_weight_bold": 700,
+        "letter_spacing": 1.0,
+    },
+    "neon": {
+        "font_family": "Orbitron, sans-serif",
+        "font_size_base": 18,
+        "font_size_title": 36,
+        "font_size_hud": 24,
+        "font_weight_normal": 400,
+        "font_weight_bold": 700,
+        "letter_spacing": 2.0,
+    },
+    "retro": {
+        "font_family": "VT323, monospace",
+        "font_size_base": 20,
+        "font_size_title": 40,
+        "font_size_hud": 24,
+        "font_weight_normal": 400,
+        "font_weight_bold": 700,
+        "letter_spacing": 0.5,
+    },
+    "dark": {
+        "font_family": "Roboto, sans-serif",
+        "font_size_base": 16,
+        "font_size_title": 30,
+        "font_size_hud": 20,
+        "font_weight_normal": 400,
+        "font_weight_bold": 500,
+        "letter_spacing": 0.5,
+    },
+}
+
+# Asset prompt templates per genre
+ASSET_PROMPTS = {
+    "classic": [
+        {
+            "id": "snake_head",
+            "description": "A pixel-art snake head facing right, green with black eyes and a red tongue.",
+            "style": "pixel art, 8-bit",
+            "palette": "classic",
+            "resolution": (32, 32),
+            "format": "png",
+        },
+        {
+            "id": "food",
+            "description": "A red apple with a green leaf, pixel art style.",
+            "style": "pixel art, 8-bit",
+            "palette": "classic",
+            "resolution": (16, 16),
+            "format": "png",
+        },
+        {
+            "id": "background",
+            "description": "A dark blue grid background with subtle grid lines.",
+            "style": "minimalist, dark",
+            "palette": "classic",
+            "resolution": (800, 600),
+            "format": "png",
+        },
+    ],
+    "neon": [
+        {
+            "id": "snake_head",
+            "description": "A neon glowing snake head with cyan and magenta gradients, futuristic.",
+            "style": "neon, cyberpunk",
+            "palette": "neon",
+            "resolution": (64, 64),
+            "format": "png",
+        },
+        {
+            "id": "food",
+            "description": "A glowing pink orb with a neon aura.",
+            "style": "neon, cyberpunk",
+            "palette": "neon",
+            "resolution": (32, 32),
+            "format": "png",
+        },
+        {
+            "id": "background",
+            "description": "A dark purple grid with neon cyan lines and a subtle glow.",
+            "style": "neon, cyberpunk",
+            "palette": "neon",
+            "resolution": (1024, 768),
+            "format": "png",
+        },
+    ],
+    "retro": [
+        {
+            "id": "snake_head",
+            "description": "A retro arcade snake head, blocky and colorful.",
+            "style": "retro, arcade",
+            "palette": "retro",
+            "resolution": (16, 16),
+            "format": "png",
+        },
+        {
+            "id": "food",
+            "description": "A pixelated cherry, red with a stem.",
+            "style": "retro, arcade",
+            "palette": "retro",
+            "resolution": (8, 8),
+            "format": "png",
+        },
+        {
+            "id": "background",
+            "description": "A black background with a subtle grid and a retro sun in the corner.",
+            "style": "retro, arcade",
+            "palette": "retro",
+            "resolution": (640, 480),
+            "format": "png",
+        },
+    ],
+    "dark": [
+        {
+            "id": "snake_head",
+            "description": "A sleek dark snake head with a teal glow, modern flat design.",
+            "style": "flat, dark mode",
+            "palette": "dark",
+            "resolution": (48, 48),
+            "format": "png",
+        },
+        {
+            "id": "food",
+            "description": "A glowing purple gem, minimal.",
+            "style": "flat, dark mode",
+            "palette": "dark",
+            "resolution": (24, 24),
+            "format": "png",
+        },
+        {
+            "id": "background",
+            "description": "A dark gray background with a subtle grid and a soft gradient.",
+            "style": "flat, dark mode",
+            "palette": "dark",
+            "resolution": (800, 600),
+            "format": "png",
+        },
+    ],
+}
+
+def _get_palette(genre: str) -> ColorPalette:
+    if genre not in PALETTES:
+        raise ValueError(f"Unsupported genre: {genre}. Supported: {list(PALETTES.keys())}")
+    data = PALETTES[genre]
+    return ColorPalette(**data)
+
+def _get_hud(genre: str) -> HUDLayout:
+    if genre not in HUD_LAYOUTS:
+        raise ValueError(f"Unsupported genre: {genre}. Supported: {list(HUD_LAYOUTS.keys())}")
+    data = HUD_LAYOUTS[genre]
+    return HUDLayout(**data)
+
+def _get_typography(genre: str) -> Typography:
+    if genre not in TYPOGRAPHIES:
+        raise ValueError(f"Unsupported genre: {genre}. Supported: {list(TYPOGRAPHIES.keys())}")
+    data = TYPOGRAPHIES[genre]
+    return Typography(**data)
+
+def _get_asset_prompts(genre: str) -> List[AssetPrompt]:
+    if genre not in ASSET_PROMPTS:
+        raise ValueError(f"Unsupported genre: {genre}. Supported: {list(ASSET_PROMPTS.keys())}")
+    prompts = []
+    for p in ASSET_PROMPTS[genre]:
+        prompts.append(AssetPrompt(**p))
+    return prompts
+
+def generate_design_spec(genre: str) -> DesignSpec:
+    """Generate a complete design specification for the given genre."""
+    palette = _get_palette(genre)
+    hud = _get_hud(genre)
+    typography = _get_typography(genre)
+    asset_prompts = _get_asset_prompts(genre)
+    return DesignSpec(
+        genre=genre,
+        palette=palette,
+        hud=hud,
+        typography=typography,
+        asset_prompts=asset_prompts,
+    )
+
+def list_genres() -> List[str]:
+    return list(PALETTES.keys())
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel
+from typing import List
+from .models import ColorPalette, HUDLayout, Typography, AssetPrompt, DesignSpec
+from .services import generate_design_spec, list_genres
+
+app = FastAPI(title="Design Subagent API", version="1.0.0")
+
+class DesignSpecResponse(BaseModel):
+    genre: str
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt]
+
+@app.get("/design/spec", response_model=DesignSpecResponse)
+def get_design_spec(genre: str = Query(..., description="Game genre")):
+    try:
+        spec = generate_design_spec(genre)
+        return spec
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/design/palette", response_model=ColorPalette)
+def get_palette(genre: str = Query(..., description="Game genre")):
+    try:
+        spec = generate_design_spec(genre)
+        return spec.palette
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/design/hud", response_model=HUDLayout)
+def get_hud(genre: str = Query(..., description="Game genre")):
+    try:
+        spec = generate_design_spec(genre)
+        return spec.hud
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/design/typography", response_model=Typography)
+def get_typography(genre: str = Query(..., description="Game genre")):
+    try:
+        spec = generate_design_spec(genre)
+        return spec.typography
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/design/asset-prompts", response_model=List[AssetPrompt])
+def get_asset_prompts(genre: str = Query(..., description="Game genre")):
+    try:
+        spec = generate_design_spec(genre)
+        return spec.asset_prompts
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/design/genres", response_model=List[str])
+def get_genres():
+    return list_genres()
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,156 @@
+1786442259.251466
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game logic; no endpoints, no secrets, no SQL. Input event types are validated."
+  },
+  "tests_summary": "No tests written in this chunk; unit tests will be provided in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/player/physics.py ===
+class Physics:
+    def __init__(self, gravity=9.8, flap_impulse=-5.0, max_fall_speed=10.0, min_y=0, max_y=800):
+        self.gravity = gravity
+        self.flap_impulse = flap_impulse
+        self.max_fall_speed = max_fall_speed
+        self.min_y = min_y
+        self.max_y = max_y
+        self.y = (min_y + max_y) / 2  # start in middle
+        self.velocity = 0.0
+
+    def update(self, dt):
+        # Apply gravity
+        self.velocity += self.gravity * dt
+        # Clamp velocity to max fall speed
+        if self.velocity > self.max_fall_speed:
+            self.velocity = self.max_fall_speed
+        # Update position
+        self.y += self.velocity * dt
+        # Clamp y position
+        self.clamp_y()
+
+    def flap(self):
+        # Apply upward impulse
+        self.velocity = self.flap_impulse
+
+    def clamp_y(self):
+        if self.y < self.min_y:
+            self.y = self.min_y
+            self.velocity = 0
+        elif self.y > self.max_y:
+            self.y = self.max_y
+            self.velocity = 0
+
+    def reset(self, y=None):
+        self.y = y if y is not None else (self.min_y + self.max_y) / 2
+        self.velocity = 0.0
+=== END FILE ===
+=== FILE: systems/player/input.py ===
+import time
+
+class InputHandler:
+    def __init__(self, debounce_time=0.05):
+        self.debounce_time = debounce_time
+        self.last_tap_time = 0.0
+
+    def handle_event(self, event_type, event_time=None):
+        """
+        Process an input event. Returns True if a tap is accepted (not debounced).
+        event_type: string, e.g., 'tap', 'click', 'keydown'
+        event_time: optional timestamp, defaults to current time.
+        """
+        if event_type not in ('tap', 'click', 'keydown'):
+            return False
+        now = event_time if event_time is not None else time.time()
+        if now - self.last_tap_time >= self.debounce_time:
+            self.last_tap_time = now
+            return True
+        return False
+
+    def reset(self):
+        self.last_tap_time = 0.0
+=== END FILE ===
+=== FILE: systems/player/collision.py ===
+class CollisionDetector:
+    def __init__(self, player_radius=10):
+        self.player_radius = player_radius
+
+    def check_collision(self, player_x, player_y, asteroids):
+        """
+        Check if player collides with any asteroid or screen boundaries.
+        player_x, player_y: player position (center)
+        asteroids: list of objects with x, y, radius (or width/height)
+        Returns True if collision detected.
+        """
+        # Check boundary collision (top/bottom) - handled by physics clamp, but we can also check here
+        # Actually, boundary collision is handled by physics clamping, but we might want to trigger game over if player hits boundary.
+        # We'll check if player_y is at min_y or max_y (i.e., clamped) - but that's not a collision per se.
+        # We'll assume boundary collision is handled elsewhere. We'll just check asteroid collisions.
+        for asteroid in asteroids:
+            # Assume asteroid has x, y, radius
+            dx = player_x - asteroid.x
+            dy = player_y - asteroid.y
+            distance = (dx*dx + dy*dy) ** 0.5
+            if distance < self.player_radius + asteroid.radius:
+                return True
+        return False
+=== END FILE ===
+=== FILE: systems/player/controller.py ===
+from .physics import Physics
+from .input import InputHandler
+from .collision import CollisionDetector
+from .game_state import GameState  # will be defined later
+
+class PlayerController:
+    def __init__(self, config=None):
+        config = config or {}
+        self.physics = Physics(
+            gravity=config.get('gravity', 9.8),
+            flap_impulse=config.get('flap_impulse', -5.0),
+            max_fall_speed=config.get('max_fall_speed', 10.0),
+            min_y=config.get('min_y', 0),
+            max_y=config.get('max_y', 800)
+        )
+        self.input_handler = InputHandler(debounce_time=config.get('debounce_time', 0.05))
+        self.collision_detector = CollisionDetector(player_radius=config.get('player_radius', 10))
+        self.game_state = GameState()
+        self.player_x = config.get('player_x', 100)  # fixed x position
+
+    def handle_input(self, event_type, event_time=None):
+        if self.game_state.state == 'GAME_OVER':
+            # If game over, any tap restarts
+            if self.input_handler.handle_event(event_type, event_time):
+                self.restart()
+            return
+        if self.input_handler.handle_event(event_type, event_time):
+            self.physics.flap()
+
+    def update(self, dt, asteroids):
+        if self.game_state.state != 'PLAYING':
+            return
+        self.physics.update(dt)
+        # Check collisions
+        if self.collision_detector.check_collision(self.player_x, self.physics.y, asteroids):
+            self.game_state.game_over()
+        else:
+            self.game_state.increment_score(dt)  # maybe score based on time or distance
+
+    def restart(self):
+        self.physics.reset()
+        self.game_state.reset()
+        self.input_handler.reset()
+
+    def get_state(self):
+        return {
+            'state': self.game_state.state,
+            'score': self.game_state.score,
+            'y': self.physics.y,
+            'velocity': self.physics.velocity
+        }
+=== END FILE ===
+=== END OF RESPONSE ===

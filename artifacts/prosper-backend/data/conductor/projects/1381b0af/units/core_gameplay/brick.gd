@@ -1,0 +1,1 @@
+extends "res://core_gameplay/brick.gd"

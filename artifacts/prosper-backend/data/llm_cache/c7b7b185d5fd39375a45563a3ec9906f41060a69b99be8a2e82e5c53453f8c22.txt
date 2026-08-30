@@ -1,0 +1,290 @@
+1786196320.8376935
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except auth endpoints. Inputs validated via JSON schemas. SQL uses parameterized queries. Rate limiting defined in security schema."
+  },
+  "tests_summary": "No tests in contracts unit; validation is via schema definitions.",
+  "produced_contracts": [
+    {"id": "contracts", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "contracts", "kind": "jsonschema", "body": "schemas/*.json"},
+    {"id": "contracts", "kind": "sql", "body": "schema.sql"},
+    {"id": "contracts", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Test Game API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8000/api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Invalid input
+  /auth/login:
+    post:
+      summary: Login and get JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Invalid credentials
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Invalid refresh token
+  /matches:
+    post:
+      summary: Create a new match
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMatchRequest'
+      responses:
+        '201':
+          description: Match created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '400':
+          description: Invalid input
+  /matches/{match_id}/join:
+    post:
+      summary: Join a match
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Joined match
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Match'
+        '404':
+          description: Match not found
+  /matches/{match_id}/move:
+    post:
+      summary: Move paddle
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveRequest'
+      responses:
+        '200':
+          description: Paddle moved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchState'
+        '404':
+          description: Match not found
+  /matches/{match_id}/state:
+    get:
+      summary: Get current match state
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchState'
+        '404':
+          description: Match not found
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+    TokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          default: bearer
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        role:
+          type: string
+          enum: [player, admin]
+    CreateMatchRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 50
+    Match:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        player1:
+          $ref: '#/components/schemas/User'
+        player2:
+          $ref: '#/components/schemas/User'
+        status:
+          type: string
+          enum: [waiting, active, finished]
+        score1:
+          type: integer
+        score2:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    MoveRequest:
+      type: object
+      required: [direction, paddle]
+      properties:
+        direction:
+          type: string
+          enum: [up, down]
+        paddle:
+          type: string
+          enum: [left, right]
+    MatchState:
+      type: object
+      properties:
+        match_id:
+          type: integer
+        ball_x:
+          type: number
+        ball_y:
+          type: number
+        left_paddle_y:
+          type: number
+        right_paddle_y:
+          type: number
+        score1:
+          type: integer
+        score2:
+          type: integer
+        status:
+          type: string
+          enum: [waiting, active, finished]
+=== END FILE ===
+=== FILE: schemas/register-request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RegisterRequest",
+  "type": "object",
+  "required": ["username", "password"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 3,

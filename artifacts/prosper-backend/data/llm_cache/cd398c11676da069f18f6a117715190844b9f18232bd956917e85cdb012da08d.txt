@@ -1,0 +1,194 @@
+1787393694.3298712
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend service with no HTTP endpoints; security N/A for internal validation logic"
+  },
+  "tests_summary": "Unit tests for design rule validation, balance checking, and report generation",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .validator import DesignValidator
+from .balance_checker import BalanceChecker
+from .report_generator import ReportGenerator
+from .models import DesignRule, ValidationResult
+
+__all__ = ["DesignValidator", "BalanceChecker", "ReportGenerator", "DesignRule", "ValidationResult"]
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Any
+from enum import Enum
+
+class RuleType(Enum):
+    MECHANIC = "mechanic"
+    BALANCE = "balance"
+    AESTHETIC = "aesthetic"
+    DEPENDENCY = "dependency"
+
+class Severity(Enum):
+    ERROR = "error"
+    WARNING = "warning"
+    INFO = "info"
+
+@dataclass
+class DesignRule:
+    id: str
+    rule_type: RuleType
+    description: str
+    condition: str
+    severity: Severity
+    params: Optional[Dict[str, Any]] = None
+
+@dataclass
+class ValidationResult:
+    rule_id: str
+    passed: bool
+    message: str
+    severity: Severity
+    details: Optional[Dict[str, Any]] = None
+
+@dataclass
+class BalanceCheck:
+    metric: str
+    expected: float
+    actual: float
+    threshold: float
+    passed: bool
+
+@dataclass
+class DesignReport:
+    validation_results: List[ValidationResult]
+    balance_checks: List[BalanceCheck]
+    missing_assets: List[str]
+    conflicts: List[str]
+    summary: str
+=== END FILE ===
+
+=== FILE: design_subagent/validator.py ===
+import json
+from typing import List, Dict, Any, Optional
+from .models import DesignRule, ValidationResult, Severity, RuleType
+
+class DesignValidator:
+    def __init__(self, rules_path: str = "design_subagent/design_rules.json"):
+        self.rules: List[DesignRule] = self._load_rules(rules_path)
+        self._build_rule_index()
+
+    def _load_rules(self, path: str) -> List[DesignRule]:
+        try:
+            with open(path, 'r') as f:
+                raw_rules = json.load(f)
+            return [
+                DesignRule(
+                    id=rule["id"],
+                    rule_type=RuleType(rule["rule_type"]),
+                    description=rule["description"],
+                    condition=rule["condition"],
+                    severity=Severity(rule["severity"]),
+                    params=rule.get("params")
+                )
+                for rule in raw_rules
+            ]
+        except (FileNotFoundError, json.JSONDecodeError, KeyError) as e:
+            raise ValueError(f"Failed to load design rules: {e}")
+
+    def _build_rule_index(self):
+        self.rule_index: Dict[str, DesignRule] = {rule.id: rule for rule in self.rules}
+
+    def validate_system(self, system_data: Dict[str, Any]) -> List[ValidationResult]:
+        results = []
+        for rule in self.rules:
+            result = self._evaluate_rule(rule, system_data)
+            results.append(result)
+        return results
+
+    def _evaluate_rule(self, rule: DesignRule, system_data: Dict[str, Any]) -> ValidationResult:
+        try:
+            # Simple condition evaluation - in production this would use a proper expression evaluator
+            condition = rule.condition
+            for key, value in system_data.items():
+                condition = condition.replace(f"{{{key}}}", str(value))
+
+            # Basic evaluation (for demo - replace with ast.literal_eval or similar in production)
+            passed = eval(condition) if condition else True
+            message = f"Rule {rule.id} passed" if passed else f"Rule {rule.id} failed: {rule.description}"
+            return ValidationResult(
+                rule_id=rule.id,
+                passed=passed,
+                message=message,
+                severity=rule.severity,
+                details={"condition": rule.condition, "system_data": system_data}
+            )
+        except Exception as e:
+            return ValidationResult(
+                rule_id=rule.id,
+                passed=False,
+                message=f"Rule evaluation error: {str(e)}",
+                severity=Severity.ERROR,
+                details={"error": str(e)}
+            )
+
+    def validate_dependency(self, dependencies: Dict[str, List[str]]) -> List[ValidationResult]:
+        results = []
+        for dep, deps_list in dependencies.items():
+            for required in deps_list:
+                if required not in dependencies:
+                    results.append(ValidationResult(
+                        rule_id=f"dep_{dep}_{required}",
+                        passed=False,
+                        message=f"Missing dependency: {required} required by {dep}",
+                        severity=Severity.ERROR,
+                        details={"missing": required, "required_by": dep}
+                    ))
+                else:
+                    results.append(ValidationResult(
+                        rule_id=f"dep_{dep}_{required}",
+                        passed=True,
+                        message=f"Dependency {required} satisfied for {dep}",
+                        severity=Severity.INFO
+                    ))
+        return results
+=== END FILE ===
+
+=== FILE: design_subagent/design_rules.json ===
+[
+  {
+    "id": "mech_001",
+    "rule_type": "mechanic",
+    "description": "Player ship must have movement speed > 0",
+    "condition": "{player_speed} > 0",
+    "severity": "error",
+    "params": {"min_speed": 0.1}
+  },
+  {
+    "id": "balance_001",
+    "rule_type": "balance",
+    "description": "Enemy health should not exceed 1000",
+    "condition": "{enemy_health} <= 1000",
+    "severity": "warning",
+    "params": {"max_health": 1000}
+  },
+  {
+    "id": "aesthetic_001",
+    "rule_type": "aesthetic",
+    "description": "All sprites must have valid texture paths",
+    "condition": "{sprite_path} != '' and {sprite_path}.endswith(('.png', '.jpg', '.svg'))",
+    "severity": "error"
+  },
+  {
+    "id": "dep_001",
+    "rule_type": "dependency",
+    "description": "Weapon system must depend on projectile system",
+    "condition": "'projectile_system' in {dependencies}",
+    "severity": "error"
+  }
+]
+=== END FILE ===
+=== END OF RESPONSE ===

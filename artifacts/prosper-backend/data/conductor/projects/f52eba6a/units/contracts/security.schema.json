@@ -1,0 +1,123 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "secret_env_var": {
+          "type": "string",
+          "description": "Environment variable name containing the JWT secret. Must not be hardcoded.",
+          "example": "JWT_SECRET"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "HS384", "HS512"],
+          "default": "HS256"
+        },
+        "expires_in_seconds": {
+          "type": "integer",
+          "minimum": 300,
+          "default": 3600,
+          "description": "Token lifetime in seconds."
+        },
+        "issuer": {
+          "type": "string",
+          "default": "storm-riders-api"
+        },
+        "audience": {
+          "type": "string",
+          "default": "storm-riders-client"
+        }
+      },
+      "required": ["secret_env_var", "algorithm", "expires_in_seconds"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits (requests per minute).",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "window_ms": {
+            "type": "integer",
+            "minimum": 1000,
+            "description": "Window size in milliseconds."
+          },
+          "max_requests": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum requests per window."
+          }
+        },
+        "required": ["window_ms", "max_requests"]
+      },
+      "default": {
+        "/auth/register": { "window_ms": 60000, "max_requests": 5 },
+        "/auth/login": { "window_ms": 60000, "max_requests": 10 },
+        "/users/me": { "window_ms": 60000, "max_requests": 60 },
+        "/inventory": { "window_ms": 60000, "max_requests": 60 },
+        "/inventory/equip": { "window_ms": 60000, "max_requests": 30 },
+        "/inventory/salvage": { "window_ms": 60000, "max_requests": 30 },
+        "/missions": { "window_ms": 60000, "max_requests": 60 },
+        "/missions/accept": { "window_ms": 60000, "max_requests": 30 },
+        "/missions/complete": { "window_ms": 60000, "max_requests": 30 },
+        "/leaderboard": { "window_ms": 60000, "max_requests": 60 }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control. Each role lists allowed HTTP methods and paths (supports wildcards).",
+      "properties": {
+        "player": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [
+            "GET /users/me",
+            "PUT /users/me",
+            "GET /inventory",
+            "POST /inventory/equip",
+            "POST /inventory/salvage",
+            "GET /missions",
+            "POST /missions/accept",
+            "POST /missions/complete",
+            "GET /leaderboard"
+          ]
+        },
+        "moderator": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [
+            "GET /users/me",
+            "PUT /users/me",
+            "GET /inventory",
+            "POST /inventory/equip",
+            "POST /inventory/salvage",
+            "GET /missions",
+            "POST /missions/accept",
+            "POST /missions/complete",
+            "GET /leaderboard",
+            "GET /missions/*",
+            "PUT /missions/*"
+          ]
+        },
+        "admin": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["*"]
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy for client-side (if applicable).",
+      "properties": {
+        "default-src": { "type": "string", "default": "'self'" },
+        "script-src": { "type": "string", "default": "'self'" },
+        "style-src": { "type": "string", "default": "'self' 'unsafe-inline'" },
+        "img-src": { "type": "string", "default": "'self' data:" }
+      }
+    }
+  },
+  "required": ["jwt", "rate_limits", "rbac"]
+}

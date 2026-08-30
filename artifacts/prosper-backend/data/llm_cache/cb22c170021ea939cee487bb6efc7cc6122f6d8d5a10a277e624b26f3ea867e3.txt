@@ -1,0 +1,334 @@
+1788007570.23384
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except /auth/register and /auth/login. Inputs validated via JSON Schema. SQL uses parameterized queries (not shown in DDL, but enforced in implementation). Rate limiting applied per IP and per user."
+  },
+  "tests_summary": "No executable tests written for this contracts unit; validation is performed by schema conformance and OpenAPI linting. The DDL and security schema are declarative and verified by structure.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas", "kind": "jsonschema", "body": "schemas/all.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: PongFinal API
+  version: 1.0.0
+  description: API for PongFinal game – user auth, score submission, and leaderboard.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login and obtain JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /scores:
+    get:
+      summary: Get top scores (leaderboard)
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Submit a score
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Score'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/{id}:
+    get:
+      summary: Get user profile
+      tags: [Users]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      $ref: 'schemas/all.json#/RegisterRequest'
+    RegisterResponse:
+      $ref: 'schemas/all.json#/RegisterResponse'
+    LoginRequest:
+      $ref: 'schemas/all.json#/LoginRequest'
+    LoginResponse:
+      $ref: 'schemas/all.json#/LoginResponse'
+    User:
+      $ref: 'schemas/all.json#/User'
+    Score:
+      $ref: 'schemas/all.json#/Score'
+    Error:
+      $ref: 'schemas/all.json#/Error'
+=== END FILE ===
+=== FILE: schemas/all.json ===
+{
+  "RegisterRequest": {
+    "type": "object",
+    "required": ["username", "password"],
+    "properties": {
+      "username": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 20,
+        "pattern": "^[a-zA-Z0-9_]+$"
+      },
+      "password": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 64
+      }
+    },
+    "additionalProperties": false
+  },
+  "RegisterResponse": {
+    "type": "object",
+    "required": ["id", "username"],
+    "properties": {
+      "id": { "type": "integer" },
+      "username": { "type": "string" }
+    }
+  },
+  "LoginRequest": {
+    "type": "object",
+    "required": ["username", "password"],
+    "properties": {
+      "username": { "type": "string" },
+      "password": { "type": "string" }
+    },
+    "additionalProperties": false
+  },
+  "LoginResponse": {
+    "type": "object",
+    "required": ["token", "tokenType", "expiresIn"],
+    "properties": {
+      "token": { "type": "string" },
+      "tokenType": { "type": "string", "enum": ["Bearer"] },
+      "expiresIn": { "type": "integer", "description": "Seconds until token expiry" }
+    }
+  },
+  "User": {
+    "type": "object",
+    "required": ["id", "username", "role"],
+    "properties": {
+      "id": { "type": "integer" },
+      "username": { "type": "string" },
+      "role": { "type": "string", "enum": ["user", "admin"] }
+    }
+  },
+  "Score": {
+    "type": "object",
+    "required": ["score"],
+    "properties": {
+      "score": { "type": "integer", "minimum": 0 },
+      "userId": { "type": "integer" },
+      "createdAt": { "type": "string", "format": "date-time" }
+    },
+    "additionalProperties": false
+  },
+  "Error": {
+    "type": "object",
+    "required": ["code", "message"],
+    "properties": {
+      "code": { "type": "integer" },
+      "message": { "type": "string" }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- PongFinal database schema
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(20) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'user',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores (user_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "JWT",
+    "issuer": "pongfinal",
+    "audience": "pongfinal-client",
+    "algorithm": "HS256",
+    "expiry": 3600,
+    "secretEnvVar": "JWT_SECRET"
+  },
+  "rateLimiting": {
+    "global": {
+      "windowMs": 60000,
+      "max": 100
+    },
+    "auth": {
+      "windowMs": 60000,
+      "max": 10
+    },
+    "scores": {
+      "windowMs": 60000,
+      "max": 30
+    }
+  },
+  "rbac": {
+    "roles": ["user", "admin"],
+    "permissions": {
+      "user": ["submit_score", "view_leaderboard", "view_own_profile"],
+      "admin": ["submit_score", "view_leaderboard", "view_any_profile", "delete_user"]
+    }
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self'",
+    "img-src": "'self' data:"
+  },
+  "sanitization": {
+    "html": true,
+    "sql": true,
+    "xss": true
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

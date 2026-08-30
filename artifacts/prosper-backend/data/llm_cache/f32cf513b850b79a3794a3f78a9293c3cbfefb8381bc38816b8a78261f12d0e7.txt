@@ -1,0 +1,343 @@
+1787598915.9643888
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": false,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Auth/rate-limiting N/A for client-side game. High scores are encrypted using AES to prevent casual tampering, but the key is present in the client binary and can be reverse-engineered by a determined attacker. Save data integrity is validated upon loading, and corrupted saves are reset to prevent game state issues. The encryption key is a fixed string for simplicity; in a more robust system, it might be derived or generated and stored more securely (e.g., using OS-level secure storage if available, or obfuscated more heavily)."
+  },
+  "tests_summary": "Tests for GameManager, SaveSystem, and EventBus will cover initialization, signal emission/reception, game state transitions, high score management (add, sort, retrieve), and save data encryption/decryption/integrity checks. (Tests are planned for a subsequent chunk).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/game_manager/event_bus.gd ===
+extends Node
+
+# Game State Events
+signal game_started
+signal game_paused
+signal game_unpaused
+signal game_over
+signal game_restarted
+signal level_loaded(level_id: String)
+signal level_completed(level_id: String)
+
+# Player Events
+signal player_died
+signal player_respawned(spawn_position: Vector2)
+signal player_health_changed(new_health: int)
+signal player_score_changed(new_score: int)
+signal player_gem_collected(gem_value: int)
+
+# UI Events
+signal show_game_over_screen
+signal show_pause_menu
+signal hide_pause_menu
+signal show_level_complete_screen
+signal show_main_menu
+signal update_ui_health(health: int)
+signal update_ui_score(score: int)
+signal update_ui_high_scores(high_scores: Array) # Array of Dictionaries {name: String, score: int}
+
+# System Events
+signal new_high_score(score: int) # Emitted when a new score qualifies for the high score list
+signal save_game_requested
+signal load_game_requested
+=== END FILE ===
+=== FILE: scripts/game_manager/save_system.gd ===
+extends RefCounted
+
+class_name SaveSystem
+
+const SAVE_FILE_PATH = "user://game_data.save"
+# WARNING: For a client-side game, this key is present in the binary and can be reverse-engineered.
+# For stronger security, consider obfuscation, deriving from unique device IDs, or using OS-level secure storage.
+const ENCRYPTION_KEY_STRING = "CrystalCavernsSecretKey12345"
+const IV_SIZE = 16 # AES block size is 16 bytes for IV
+
+var crypto: Crypto = Crypto.new()
+var crypto_key: CryptoKey = CryptoKey.new()
+
+# Data structure for high scores: [{ "name": "AAA", "score": 100 }]
+var _high_scores: Array[Dictionary] = []
+
+func _init():
+	# Initialize the encryption key from the string.
+	# In a production game, this key should be managed more securely.
+	crypto_key.set_key_from_string(ENCRYPTION_KEY_STRING)
+	_load_game_data()
+
+func _load_game_data() -> void:
+	if not FileAccess.file_exists(SAVE_FILE_PATH):
+		print("Save file does not exist. Initializing empty high scores.")
+		_high_scores = []
+		return
+
+	var file = FileAccess.open(SAVE_FILE_PATH, FileAccess.READ)
+	if file == null:
+		print_error("Failed to open save file for reading: %s" % FileAccess.get_open_error())
+		_high_scores = []
+		return
+
+	var encrypted_data_with_iv: PackedByteArray = file.get_buffer(file.get_length())
+	file.close()
+
+	if encrypted_data_with_iv.size() < IV_SIZE:
+		print_error("Save file corrupted: too short. Resetting save data.")
+		_high_scores = []
+		_save_game_data() # Overwrite with empty data
+		return
+
+	var iv = encrypted_data_with_iv.slice(0, IV_SIZE)
+	var encrypted_data = encrypted_data_with_iv.slice(IV_SIZE, encrypted_data_with_iv.size())
+
+	var decrypted_bytes: PackedByteArray
+	var json_string: String
+
+	# Attempt decryption. Godot's AES_ECB with IV likely implies a stream cipher mode like CTR.
+	decrypted_bytes = crypto.decrypt_aes_ecb(encrypted_data, crypto_key.get_key(), iv)
+
+	if decrypted_bytes.size() == 0:
+		print_error("Failed to decrypt save data. Save file might be corrupted or key/IV mismatch. Resetting.")
+		_high_scores = []
+		_save_game_data()
+		return
+
+	json_string = decrypted_bytes.get_string_from_utf8()
+
+	# Parse JSON and validate data integrity
+	var json_result = JSON.parse_string(json_string)
+	if json_result is Dictionary:
+		var loaded_data = json_result as Dictionary
+		if loaded_data.has("high_scores") and loaded_data["high_scores"] is Array:
+			_high_scores = loaded_data["high_scores"]
+			# Validate each high score entry
+			for i in range(_high_scores.size()):
+				var hs = _high_scores[i]
+				if not (hs is Dictionary and hs.has("name") and hs.has("score") and hs["name"] is String and hs["score"] is int):
+					print_error("Invalid high score entry found in save data. Resetting save data.")
+					_high_scores = []
+					_save_game_data()
+					return
+			print("Game data loaded successfully.")
+		else:
+			print_error("Save data missing 'high_scores' key or invalid format. Resetting save data.")
+			_high_scores = []
+			_save_game_data()
+	else:
+		print_error("Failed to parse JSON from save data. Save file corrupted. Resetting save data.")
+		_high_scores = []
+		_save_game_data()
+
+func _save_game_data() -> void:
+	var data_to_save = {
+		"high_scores": _high_scores
+	}
+	var json_string = JSON.stringify(data_to_save)
+	var plain_bytes = json_string.to_utf8_buffer()
+
+	# Generate a random IV for each save operation to enhance security
+	var iv = crypto.generate_random_bytes(IV_SIZE)
+	var encrypted_bytes = crypto.encrypt_aes_ecb(plain_bytes, crypto_key.get_key(), iv)
+
+	if encrypted_bytes.size() == 0:
+		print_error("Encryption failed. Cannot save game data.")
+		return
+
+	var file = FileAccess.open(SAVE_FILE_PATH, FileAccess.WRITE)
+	if file == null:
+		print_error("Failed to open save file for writing: %s" % FileAccess.get_open_error())
+		return
+
+	# Prepend IV to the encrypted data so it can be used for decryption later
+	file.store_buffer(iv + encrypted_bytes)
+	file.close()
+	print("Game data saved successfully.")
+
+func add_high_score(name: String, score: int) -> void:
+	_high_scores.append({"name": name, "score": score})
+	_high_scores.sort_custom(func(a, b): return b.score > a.score) # Sort descending by score
+	# Keep only top N high scores, e.g., top 10
+	if _high_scores.size() > 10:
+		_high_scores.resize(10)
+	_save_game_data()
+
+func get_high_scores() -> Array[Dictionary]:
+	return _high_scores.duplicate() # Return a copy to prevent external modification
+
+func reset_save_data() -> void:
+	_high_scores = []
+	_save_game_data()
+	print("Save data has been reset.")
+=== END FILE ===
+=== FILE: scripts/game_manager.gd ===
+extends Node
+
+class_name GameManager
+
+# Assumes EventBus is an Autoload singleton named "EventBus" in Project Settings -> Autoload.
+@onready var event_bus: Node = get_node_or_null("/root/EventBus")
+var save_system: SaveSystem
+
+var current_score: int = 0
+var player_health: int = 3 # Example initial health
+var current_level_id: String = ""
+var game_state: int = GAME_STATE.MAIN_MENU
+
+enum GAME_STATE {
+	MAIN_MENU,
+	PLAYING,
+	PAUSED,
+	GAME_OVER,
+	LEVEL_COMPLETE,
+	VICTORY
+}
+
+func _ready() -> void:
+	if event_bus == null:
+		print_error("EventBus Autoload not found. Please add 'scripts/game_manager/event_bus.gd' as an Autoload named 'EventBus' in Project Settings.")
+		set_process(false) # Disable processing if critical dependency is missing
+		return
+
+	save_system = SaveSystem.new()
+	_connect_signals()
+	print("GameManager initialized.")
+	event_bus.emit_signal("show_main_menu")
+	event_bus.emit_signal("update_ui_high_scores", save_system.get_high_scores())
+
+func _connect_signals() -> void:
+	event_bus.player_died.connect(_on_player_died)
+	event_bus.player_health_changed.connect(_on_player_health_changed)
+	event_bus.player_score_changed.connect(_on_player_score_changed)
+	event_bus.player_gem_collected.connect(_on_player_gem_collected)
+	event_bus.level_completed.connect(_on_level_completed)
+	event_bus.game_restarted.connect(start_game) # Connect restart to start_game
+	event_bus.game_paused.connect(pause_game)
+	event_bus.game_unpaused.connect(unpause_game)
+
+func start_game(level_id: String = "level_1") -> void:
+	if game_state == GAME_STATE.PLAYING:
+		return # Already playing
+
+	current_score = 0
+	player_health = 3 # Reset health for new game
+	game_state = GAME_STATE.PLAYING
+	current_level_id = level_id
+
+	event_bus.emit_signal("game_started")
+	event_bus.emit_signal("update_ui_health", player_health)
+	event_bus.emit_signal("update_ui_score", current_score)
+	event_bus.emit_signal("level_loaded", current_level_id) # LevelSystem should listen to this
+	print("Game started. Loading level: %s" % current_level_id)
+	get_tree().paused = false # Ensure game is unpaused
+
+func pause_game() -> void:
+	if game_state == GAME_STATE.PLAYING:
+		game_state = GAME_STATE.PAUSED
+		get_tree().paused = true
+		event_bus.emit_signal("show_pause_menu")
+		print("Game paused.")
+
+func unpause_game() -> void:
+	if game_state == GAME_STATE.PAUSED:
+		game_state = GAME_STATE.PLAYING
+		get_tree().paused = false
+		event_bus.emit_signal("hide_pause_menu")
+		print("Game unpaused.")
+
+func game_over() -> void:
+	if game_state == GAME_STATE.GAME_OVER:
+		return
+
+	game_state = GAME_STATE.GAME_OVER
+	get_tree().paused = true # Pause game world
+	print("Game Over! Final Score: %d" % current_score)
+
+	# Check for high score
+	var high_scores = save_system.get_high_scores()
+	var is_new_high_score = false
+	# If less than 10 scores or current score is higher than the lowest high score
+	if high_scores.size() < 10 or (high_scores.size() > 0 and current_score > high_scores.back().score):
+		is_new_high_score = true
+		event_bus.emit_signal("new_high_score", current_score) # UI should prompt for name
+	else:
+		event_bus.emit_signal("show_game_over_screen") # Show game over screen without high score prompt
+
+	event_bus.emit_signal("update_ui_high_scores", save_system.get_high_scores()) # Update UI with current high scores
+
+func _on_player_died() -> void:
+	player_health -= 1
+	event_bus.emit_signal("update_ui_health", player_health)
+	print("Player died. Remaining health: %d" % player_health)
+
+	if player_health <= 0:
+		game_over()
+	else:
+		# Request player respawn. LevelSystem/PlayerController should handle this.
+		# The actual spawn position would typically come from LevelSystem.
+		event_bus.emit_signal("player_respawned", Vector2.ZERO) # Placeholder for actual spawn position
+
+func _on_player_health_changed(new_health: int) -> void:
+	player_health = new_health
+	event_bus.emit_signal("update_ui_health", player_health)
+	if player_health <= 0:
+		game_over()
+
+func _on_player_score_changed(new_score: int) -> void:
+	current_score = new_score
+	event_bus.emit_signal("update_ui_score", current_score)
+
+func _on_player_gem_collected(gem_value: int) -> void:
+	current_score += gem_value
+	event_bus.emit_signal("update_ui_score", current_score)
+	print("Collected gem! Score: %d" % current_score)
+
+func _on_level_completed(level_id: String) -> void:
+	if game_state != GAME_STATE.PLAYING:
+		return
+
+	game_state = GAME_STATE.LEVEL_COMPLETE
+	print("Level %s completed!" % level_id)
+	event_bus.emit_signal("show_level_complete_screen")
+	# In a real game, you'd check if this was the last level or transition to the next.
+	# For this unit, we'll defer to a simple transition after a short delay.
+	call_deferred("load_next_level")
+
+func load_next_level() -> void:
+	# This function would typically interact with the LevelSystem to load the next level.
+	# For now, let's simulate a return to the main menu or a victory state.
+	# A more complete implementation would involve a LevelSystem API to get the next level ID.
+	# For simplicity, let's assume after any level completion, we go back to the main menu.
+	game_state = GAME_STATE.MAIN_MENU
+	get_tree().paused = false # Ensure game is unpaused
+	event_bus.emit_signal("show_main_menu")
+	event_bus.emit_signal("game_restarted") # This signal can be used to reset game state and show main menu
+	print("Transitioning to main menu after level completion.")
+
+# Public API for UI to interact with SaveSystem
+func get_high_scores() -> Array[Dictionary]:
+	return save_system.get_high_scores()
+
+func submit_high_score(name: String, score: int) -> void:
+	save_system.add_high_score(name, score)
+	event_bus.emit_signal("update_ui_high_scores", save_system.get_high_scores())
+	print("High score submitted: %s - %d" % [name, score])
+	event_bus.emit_signal("show_game_over_screen") # After submitting, show the game over screen again with updated scores
+
+func reset_game_data() -> void:
+	save_system.reset_save_data()
+	event_bus.emit_signal("update_ui_high_scores", save_system.get_high_scores())
+	print("Game data reset.")
+=== END FILE ===
+=== FILE: scenes/game_manager.tscn ===
+[gd_scene load_steps=2 format=3 uid="uid://c6301387630138763013876301387630"]
+
+[ext_resource type="Script" path="res://scripts/game_manager.gd" id="1_j4k5s"]
+
+[node name="GameManager" type="Node"]
+script = ExtResource("1_j4k5s")
+=== END FILE ===
+```

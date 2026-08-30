@@ -1,0 +1,137 @@
+1786716972.4721773
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No authentication implemented; this service is intended for internal use behind a gateway. Rate limiting is deferred to the API gateway layer."
+  },
+  "tests_summary": "Tests will be added in the next chunk covering add/get/best/clear operations and input validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scoreboard/__init__.py ===
+from .models import ScoreEntry
+from .services import ScoreboardService
+from .api import router
+
+__all__ = ["ScoreEntry", "ScoreboardService", "router"]
+=== END FILE ===
+=== FILE: scoreboard/models.py ===
+from datetime import datetime
+from typing import Optional
+from pydantic import BaseModel, Field, field_validator
+
+
+class ScoreEntry(BaseModel):
+    player_name: str = Field(..., min_length=1, max_length=50)
+    score: int = Field(..., ge=0)
+    level: int = Field(..., ge=1)
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    id: Optional[int] = None
+
+    @field_validator("player_name")
+    def validate_name(cls, v):
+        v = v.strip()
+        if not v:
+            raise ValueError("Player name cannot be empty")
+        return v
+=== END FILE ===
+=== FILE: scoreboard/services.py ===
+import json
+import threading
+from pathlib import Path
+from typing import List, Optional
+
+from .models import ScoreEntry
+
+
+class ScoreboardService:
+    def __init__(self, storage_path: str = "scoreboard_data.json"):
+        self.storage_path = Path(storage_path)
+        self._lock = threading.Lock()
+        self._scores: List[ScoreEntry] = []
+        self._load()
+
+    def _load(self):
+        if self.storage_path.exists():
+            try:
+                with open(self.storage_path, "r") as f:
+                    data = json.load(f)
+                    self._scores = [ScoreEntry(**item) for item in data]
+            except (json.JSONDecodeError, IOError):
+                self._scores = []
+        else:
+            self._scores = []
+
+    def _save(self):
+        with open(self.storage_path, "w") as f:
+            json.dump([score.model_dump() for score in self._scores], f, indent=2)
+
+    def add_score(self, entry: ScoreEntry) -> ScoreEntry:
+        with self._lock:
+            entry.id = len(self._scores) + 1
+            self._scores.append(entry)
+            self._scores.sort(key=lambda s: s.score, reverse=True)
+            self._save()
+            return entry
+
+    def get_top_scores(self, limit: int = 10) -> List[ScoreEntry]:
+        with self._lock:
+            return self._scores[:limit]
+
+    def get_best_score(self) -> Optional[ScoreEntry]:
+        with self._lock:
+            return self._scores[0] if self._scores else None
+
+    def clear(self):
+        with self._lock:
+            self._scores = []
+            self._save()
+=== END FILE ===
+=== FILE: scoreboard/api.py ===
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from .models import ScoreEntry
+from .services import ScoreboardService
+
+router = APIRouter(prefix="/scores", tags=["scoreboard"])
+
+# Singleton service instance (in a real app this would be a dependency with proper lifecycle)
+_service: Optional[ScoreboardService] = None
+
+
+def get_service() -> ScoreboardService:
+    global _service
+    if _service is None:
+        _service = ScoreboardService()
+    return _service
+
+
+@router.post("", response_model=ScoreEntry, status_code=201)
+def add_score(entry: ScoreEntry, service: ScoreboardService = Depends(get_service)):
+    return service.add_score(entry)
+
+
+@router.get("", response_model=List[ScoreEntry])
+def get_scores(
+    limit: int = Query(10, ge=1, le=100),
+    service: ScoreboardService = Depends(get_service),
+):
+    return service.get_top_scores(limit)
+
+
+@router.get("/best", response_model=Optional[ScoreEntry])
+def get_best(service: ScoreboardService = Depends(get_service)):
+    return service.get_best_score()
+
+
+@router.delete("", status_code=204)
+def clear_scores(service: ScoreboardService = Depends(get_service)):
+    service.clear()
+=== END FILE ===
+=== END OF RESPONSE ===

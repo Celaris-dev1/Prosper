@@ -1,0 +1,259 @@
+1787850047.1230867
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit; no endpoints. Input validation via Phaser physics and keyboard handling. No secrets."
+  },
+  "tests_summary": "No automated tests written in this chunk; unit is client-side and will be manually verified via browser. Later chunks may add tests.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ScaffoldVerify – Player Controller</title>
+  <style>
+    body { margin: 0; padding: 0; background: #1a1a2e; overflow: hidden; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <!-- Load Phaser from CDN (global) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Set API base URL before boot module -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+
+  <!-- Boot module -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene.js';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  scene: [GameScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 300 },
+      debug: false
+    }
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import { PlayerController } from '../player/PlayerController.js';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private playerController!: PlayerController;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload(): void {
+    // No external assets needed; player is a rectangle.
+  }
+
+  create(): void {
+    // Ground
+    const ground = this.add.rectangle(400, 550, 800, 100, 0x2d6a4f);
+    this.physics.add.existing(ground, true); // static body
+
+    // Walls (optional, for wall-slide demonstration)
+    const leftWall = this.add.rectangle(20, 300, 40, 600, 0x1b4332);
+    this.physics.add.existing(leftWall, true);
+    const rightWall = this.add.rectangle(780, 300, 40, 600, 0x1b4332);
+    this.physics.add.existing(rightWall, true);
+
+    // Player
+    this.player = this.add.rectangle(100, 300, 32, 32, 0x66ccff);
+    this.physics.add.existing(this.player);
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.setCollideWorldBounds(true);
+    body.setBounce(0);
+    body.setDragX(0);
+
+    // Colliders
+    this.physics.add.collider(this.player, ground);
+    this.physics.add.collider(this.player, leftWall);
+    this.physics.add.collider(this.player, rightWall);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Player controller
+    this.playerController = new PlayerController(this, this.player, this.cursors);
+  }
+
+  update(time: number, delta: number): void {
+    this.playerController.update(delta);
+  }
+}
+=== END FILE ===
+=== FILE: src/player/PlayerController.ts ===
+import Phaser from 'phaser';
+
+export type PlayerState = 'idle' | 'run' | 'jump' | 'double-jump' | 'wall-slide' | 'fall';
+
+export class PlayerController {
+  private scene: Phaser.Scene;
+  private player: Phaser.GameObjects.Rectangle;
+  private cursors: Phaser.Types.Input.Keyboard.CursorKeys;
+  private body: Phaser.Physics.Arcade.Body;
+
+  // Movement constants
+  private readonly maxSpeed = 200;
+  private readonly acceleration = 800;
+  private readonly friction = 600;
+  private readonly jumpVelocity = -350;
+  private readonly doubleJumpVelocity = -300;
+  private readonly wallSlideSpeed = 100;
+  private readonly coyoteTimeMs = 100;
+  private readonly maxJumps = 2;
+
+  // State tracking
+  private state: PlayerState = 'idle';
+  private jumpsUsed = 0;
+  private coyoteTimer = 0;
+  private lastGrounded = false;
+  private jumpPressed = false;
+  private jumpHeld = false;
+
+  constructor(scene: Phaser.Scene, player: Phaser.GameObjects.Rectangle, cursors: Phaser.Types.Input.Keyboard.CursorKeys) {
+    this.scene = scene;
+    this.player = player;
+    this.cursors = cursors;
+    this.body = player.body as Phaser.Physics.Arcade.Body;
+  }
+
+  update(delta: number): void {
+    this.handleMovement(delta);
+    this.handleJump(delta);
+    this.handleWallSlide();
+    this.updateState();
+  }
+
+  private handleMovement(delta: number): void {
+    const left = this.cursors.left.isDown;
+    const right = this.cursors.right.isDown;
+
+    if (left && !right) {
+      this.body.setAccelerationX(-this.acceleration);
+      this.body.setMaxVelocityX(this.maxSpeed);
+    } else if (right && !left) {
+      this.body.setAccelerationX(this.acceleration);
+      this.body.setMaxVelocityX(this.maxSpeed);
+    } else {
+      // Apply friction
+      this.body.setAccelerationX(0);
+      if (this.body.velocity.x > 0) {
+        this.body.setVelocityX(Math.max(0, this.body.velocity.x - this.friction * delta / 1000));
+      } else if (this.body.velocity.x < 0) {
+        this.body.setVelocityX(Math.min(0, this.body.velocity.x + this.friction * delta / 1000));
+      }
+    }
+  }
+
+  private handleJump(delta: number): void {
+    const onGround = this.body.blocked.down;
+    const justPressed = Phaser.Input.Keyboard.JustDown(this.cursors.up);
+    const isHeld = this.cursors.up.isDown;
+
+    // Coyote time
+    if (onGround) {
+      this.coyoteTimer = this.coyoteTimeMs;
+      this.jumpsUsed = 0;
+    } else {
+      this.coyoteTimer -= delta;
+    }
+
+    // Jump on press
+    if (justPressed) {
+      if (onGround || this.coyoteTimer > 0) {
+        this.body.setVelocityY(this.jumpVelocity);
+        this.jumpsUsed = 1;
+        this.coyoteTimer = 0;
+      } else if (this.jumpsUsed < this.maxJumps) {
+        this.body.setVelocityY(this.doubleJumpVelocity);
+        this.jumpsUsed++;
+      }
+    }
+
+    // Variable jump height: release early to cut jump
+    if (!isHeld && this.body.velocity.y < 0) {
+      this.body.setVelocityY(this.body.velocity.y * 0.5);
+    }
+  }
+
+  private handleWallSlide(): void {
+    const onGround = this.body.blocked.down;
+    const touchingWall = this.body.blocked.left || this.body.blocked.right;
+
+    if (!onGround && touchingWall && this.body.velocity.y > 0) {
+      // Wall slide
+      this.body.setVelocityY(this.wallSlideSpeed);
+      this.state = 'wall-slide';
+    }
+  }
+
+  private updateState(): void {
+    const onGround = this.body.blocked.down;
+    const touchingWall = this.body.blocked.left || this.body.blocked.right;
+
+    if (onGround) {
+      if (this.body.velocity.x !== 0) {
+        this.state = 'run';
+      } else {
+        this.state = 'idle';
+      }
+    } else {
+      if (this.state === 'wall-slide' && touchingWall && this.body.velocity.y > 0) {
+        // keep wall-slide
+      } else if (this.body.velocity.y < 0) {
+        this.state = this.jumpsUsed > 1 ? 'double-jump' : 'jump';
+      } else {
+        this.state = 'fall';
+      }
+    }
+  }
+
+  getState(): PlayerState {
+    return this.state;
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,48 @@
+1787388132.4566016
+[
+  {
+    "id": "core_game_state",
+    "name": "Core Game State System",
+    "description": "Manages game state transitions (start, play, game_over), score tracking, and wave progression. Validates state transitions to prevent invalid sequences (e.g., no game_over → play). Handles edge cases like rapid state changes or missing dependencies. Implements the start screen and game-over screen scenes.",
+    "depends_on": [],
+    "output_files": ["systems/core_game_state/state_manager.gd", "systems/core_game_state/game_state.tres", "systems/core_game_state/constants.gd", "scenes/start_screen.tscn", "scenes/game_over_screen.tscn"],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller System",
+    "description": "Handles player movement, wall patrolling, and input validation. Clamps movement to castle walls, prevents out-of-bounds errors. Implements input buffering for responsiveness and edge cases like simultaneous movement commands. Integrates with the castle_walls scene for collision and pathfinding.",
+    "depends_on": ["core_game_state"],
+    "output_files": ["systems/player_controller/player.gd", "systems/player_controller/input_handler.gd", "systems/player_controller/movement.gd", "scenes/player.tscn", "systems/player_controller/constants.gd"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "siege_defense",
+    "name": "Siege Defense System",
+    "description": "Manages siege units, projectile spawning, and collision detection. Validates projectile ownership to prevent spoofing. Handles edge cases like projectiles hitting multiple targets or breached wall sections. Implements the siege_units and projectiles scenes. Includes cleanup for off-screen projectiles to optimize performance.",
+    "depends_on": ["player_controller", "core_game_state"],
+    "output_files": ["systems/siege_defense/siege_manager.gd", "systems/siege_defense/projectile.gd", "systems/siege_defense/collision.gd", "scenes/siege_units.tscn", "scenes/projectiles.tscn"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "castle_management",
+    "name": "Castle Management System",
+    "description": "Handles wall breaches, repairs, and supply management. Validates repair actions to prevent over-repairing or repairing non-breached sections. Implements the castle_walls scene and tracks supply limits with edge cases like negative values or overflow. Ensures thread-safe supply deductions.",
+    "depends_on": ["core_game_state", "player_controller"],
+    "output_files": ["systems/castle_management/wall_manager.gd", "systems/castle_management/supply_manager.gd", "systems/castle_management/repair.gd", "scenes/castle_walls.tscn", "systems/castle_management/constants.gd"],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "ui_hud",
+    "name": "UI/HUD System",
+    "description": "Manages health, score, supplies, and wave displays. Validates UI updates to prevent flickering or invalid render states. Handles edge cases like rapid score changes or supply depletion. Implements the combat_hud overlay scene and ensures UI elements are responsive to game state changes.",
+    "depends_on": ["core_game_state", "player_controller", "castle_management", "siege_defense"],
+    "output_files": ["systems/ui_hud/hud_manager.gd", "systems/ui_hud/health_display.gd", "systems/ui_hud/score_display.gd", "scenes/combat_hud.tscn", "systems/ui_hud/constants.gd"],
+    "platform_layer": "client",
+    "priority": 5
+  }
+]

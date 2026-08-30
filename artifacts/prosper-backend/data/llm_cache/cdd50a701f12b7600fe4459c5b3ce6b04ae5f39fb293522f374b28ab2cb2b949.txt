@@ -1,0 +1,362 @@
+1787763462.70398
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth required on all endpoints except /auth/register and /auth/login. Input validation via JSON schemas. Rate limits defined in security.schema.json. No secrets hardcoded; JWT secret is environment variable placeholder."
+  },
+  "tests_summary": "No tests written in this contracts unit; deliverables are OpenAPI spec, JSON schemas, SQL DDL, and security schema. Tests will be written in later units.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"},
+    {"id": "error-schema", "kind": "jsonschema", "body": "schemas/error.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Pipeline Phaser Gate Test API
+  version: 1.0.0
+  description: API for the side-scrolling runner game.
+servers:
+  - url: http://localhost:3000/api
+    description: Local development server
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/User.json'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/UserResponse.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /auth/login:
+    post:
+      summary: Login and receive JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/LoginResponse.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /game/score:
+    post:
+      summary: Submit a game score
+      tags: [Game]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ScoreSubmission.json'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/ScoreResponse.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /leaderboard:
+    get:
+      summary: Get top scores
+      tags: [Game]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Number of scores to return (default 10, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          description: Offset for pagination
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Leaderboard.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /health:
+    get:
+      summary: Health check
+      tags: [System]
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    User:
+      $ref: './schemas/User.json'
+    UserResponse:
+      $ref: './schemas/UserResponse.json'
+    LoginRequest:
+      $ref: './schemas/LoginRequest.json'
+    LoginResponse:
+      $ref: './schemas/LoginResponse.json'
+    ScoreSubmission:
+      $ref: './schemas/ScoreSubmission.json'
+    ScoreResponse:
+      $ref: './schemas/ScoreResponse.json'
+    Leaderboard:
+      $ref: './schemas/Leaderboard.json'
+    Error:
+      $ref: './schemas/Error.json'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Database schema for Pipeline Phaser Gate Test
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'user',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    distance INTEGER NOT NULL CHECK (distance >= 0),
+    coins INTEGER NOT NULL CHECK (coins >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores(user_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "secret_env_var": {
+          "type": "string",
+          "description": "Environment variable name containing the JWT secret. Must not be hardcoded.",
+          "example": "JWT_SECRET"
+        },
+        "expires_in": {
+          "type": "string",
+          "description": "Token expiration time (e.g., '1h', '7d').",
+          "example": "1h"
+        },
+        "issuer": {
+          "type": "string",
+          "description": "Token issuer claim.",
+          "example": "pipeline-phaser-gate"
+        }
+      },
+      "required": ["secret_env_var", "expires_in", "issuer"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits (requests per minute).",
+      "properties": {
+        "/auth/register": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 5
+        },
+        "/auth/login": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 10
+        },
+        "/game/score": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 30
+        },
+        "/leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 60
+        },
+        "/health": {
+          "type": "integer",
+          "minimum": 1,
+          "example": 100
+        }
+      },
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions.",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["user", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "user": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_leaderboard"]
+              }
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_leaderboard", "manage_users"]
+              }
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy headers for the client.",
+      "properties": {
+        "default-src": {
+          "type": "string",
+          "example": "'self'"
+        },
+        "script-src": {
+          "type": "string",
+          "example": "'self' 'unsafe-inline'"
+        },
+        "style-src": {
+          "type": "string",
+          "example": "'self' 'unsafe-inline'"
+        },
+        "img-src": {
+          "type": "string",
+          "example": "'self' data:"
+        }
+      }
+    }
+  },
+  "required": ["jwt", "rate_limits", "rbac", "csp"]
+}
+=== END FILE ===
+=== FILE: schemas/error.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Error",
+  "type": "object",
+  "properties": {
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "integer",
+          "description": "HTTP status code",
+          "example": 400
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable error message",
+          "example": "Invalid input"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional list of validation errors"
+        }
+      },
+      "required": ["code", "message"]
+    }
+  },
+  "required": ["error"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

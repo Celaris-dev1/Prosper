@@ -1,0 +1,255 @@
+1786457601.5354762
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all game logic runs in-memory. Input validation is performed on tower placement/upgrade coordinates and resource checks. No secrets or SQL used."
+  },
+  "tests_summary": "No test files emitted in this chunk; tests will be added in later chunks covering game state transitions, tower placement/upgrade, enemy movement, and scoring.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: __init__.py ===
+from .game_state import GameState
+from .towers import Tower, TowerType
+from .enemies import Enemy, EnemyType
+
+__all__ = ["GameState", "Tower", "TowerType", "Enemy", "EnemyType"]
+=== END FILE ===
+=== FILE: towers.py ===
+from enum import Enum
+from typing import Tuple, Optional
+
+class TowerType(Enum):
+    BASIC = "basic"
+    SNIPER = "sniper"
+    CANNON = "cannon"
+    FROST = "frost"
+
+class Tower:
+    def __init__(self, tower_type: TowerType, position: Tuple[int, int], level: int = 1):
+        self.tower_type = tower_type
+        self.position = position
+        self.level = level
+        self.stats = self._get_stats()
+        self.cooldown = 0.0
+
+    def _get_stats(self) -> dict:
+        # Base stats per type, scaled by level
+        base = {
+            TowerType.BASIC: {"damage": 10, "range": 3.0, "fire_rate": 1.0, "cost": 50},
+            TowerType.SNIPER: {"damage": 40, "range": 6.0, "fire_rate": 0.5, "cost": 100},
+            TowerType.CANNON: {"damage": 25, "range": 4.0, "fire_rate": 0.7, "cost": 75},
+            TowerType.FROST: {"damage": 5, "range": 3.5, "fire_rate": 1.2, "cost": 60},
+        }[self.tower_type]
+        # Scale damage and range with level
+        return {
+            "damage": base["damage"] * (1 + 0.5 * (self.level - 1)),
+            "range": base["range"] * (1 + 0.1 * (self.level - 1)),
+            "fire_rate": base["fire_rate"],
+            "cost": base["cost"],
+        }
+
+    def upgrade(self) -> bool:
+        if self.level >= 3:
+            return False
+        self.level += 1
+        self.stats = self._get_stats()
+        return True
+
+    def can_shoot(self, dt: float) -> bool:
+        self.cooldown -= dt
+        if self.cooldown <= 0:
+            self.cooldown = 1.0 / self.stats["fire_rate"]
+            return True
+        return False
+
+    def shoot(self, enemy: "Enemy") -> float:
+        # Returns damage dealt
+        return self.stats["damage"]
+=== END FILE ===
+=== FILE: enemies.py ===
+from enum import Enum
+from typing import Tuple, List
+
+class EnemyType(Enum):
+    RAIDER = "raider"
+    WYVERN = "wyvern"
+    BOSS = "boss"
+
+class Enemy:
+    def __init__(self, enemy_type: EnemyType, path: List[Tuple[int, int]], speed: float = 1.0):
+        self.enemy_type = enemy_type
+        self.path = path
+        self.path_index = 0
+        self.position = path[0] if path else (0, 0)
+        self.health = self._get_base_health()
+        self.max_health = self.health
+        self.speed = speed
+        self.reward = self._get_reward()
+        self.alive = True
+
+    def _get_base_health(self) -> float:
+        return {
+            EnemyType.RAIDER: 50,
+            EnemyType.WYVERN: 100,
+            EnemyType.BOSS: 500,
+        }[self.enemy_type]
+
+    def _get_reward(self) -> int:
+        return {
+            EnemyType.RAIDER: 10,
+            EnemyType.WYVERN: 25,
+            EnemyType.BOSS: 100,
+        }[self.enemy_type]
+
+    def move(self, dt: float) -> None:
+        if not self.alive or self.path_index >= len(self.path):
+            return
+        # Simple movement: move towards next waypoint
+        target = self.path[self.path_index]
+        dx = target[0] - self.position[0]
+        dy = target[1] - self.position[1]
+        distance = (dx**2 + dy**2) ** 0.5
+        if distance < 0.1:
+            self.path_index += 1
+            if self.path_index < len(self.path):
+                self.position = self.path[self.path_index]
+        else:
+            step = self.speed * dt
+            if step >= distance:
+                self.position = target
+                self.path_index += 1
+            else:
+                self.position = (
+                    self.position[0] + dx / distance * step,
+                    self.position[1] + dy / distance * step,
+                )
+
+    def take_damage(self, damage: float) -> None:
+        self.health -= damage
+        if self.health <= 0:
+            self.alive = False
+
+    def is_alive(self) -> bool:
+        return self.alive
+
+    def reached_end(self) -> bool:
+        return self.path_index >= len(self.path)
+=== END FILE ===
+=== FILE: game_state.py ===
+from typing import List, Tuple, Optional
+from .towers import Tower, TowerType
+from .enemies import Enemy, EnemyType
+
+# Constants
+GRID_WIDTH = 20
+GRID_HEIGHT = 15
+START_LIVES = 20
+START_MONEY = 200
+MAX_WAVES = 20
+
+class GameState:
+    def __init__(self):
+        self.grid = [[None for _ in range(GRID_WIDTH)] for _ in range(GRID_HEIGHT)]
+        self.towers: List[Tower] = []
+        self.enemies: List[Enemy] = []
+        self.wave_number = 0
+        self.lives = START_LIVES
+        self.money = START_MONEY
+        self.score = 0
+        self.game_over = False
+        self.won = False
+
+    def place_tower(self, tower_type: TowerType, position: Tuple[int, int]) -> bool:
+        x, y = position
+        if not (0 <= x < GRID_WIDTH and 0 <= y < GRID_HEIGHT):
+            return False
+        if self.grid[y][x] is not None:
+            return False
+        # Check cost
+        cost = self._get_tower_cost(tower_type)
+        if self.money < cost:
+            return False
+        tower = Tower(tower_type, position)
+        self.towers.append(tower)
+        self.grid[y][x] = tower
+        self.money -= cost
+        return True
+
+    def upgrade_tower(self, position: Tuple[int, int]) -> bool:
+        x, y = position
+        if not (0 <= x < GRID_WIDTH and 0 <= y < GRID_HEIGHT):
+            return False
+        tower = self.grid[y][x]
+        if tower is None:
+            return False
+        # Upgrade cost: 50% of base cost
+        cost = int(tower.stats["cost"] * 0.5)
+        if self.money < cost:
+            return False
+        if not tower.upgrade():
+            return False
+        self.money -= cost
+        return True
+
+    def _get_tower_cost(self, tower_type: TowerType) -> int:
+        # Base costs from Tower stats
+        return {
+            TowerType.BASIC: 50,
+            TowerType.SNIPER: 100,
+            TowerType.CANNON: 75,
+            TowerType.FROST: 60,
+        }[tower_type]
+
+    def add_score(self, points: int) -> None:
+        self.score += points
+
+    def lose_life(self, amount: int = 1) -> None:
+        self.lives -= amount
+        if self.lives <= 0:
+            self.lives = 0
+            self.game_over = True
+
+    def update(self, dt: float) -> None:
+        if self.game_over or self.won:
+            return
+        # Update enemies
+        for enemy in self.enemies:
+            enemy.move(dt)
+            if enemy.reached_end():
+                self.lose_life(1)
+                enemy.alive = False
+        # Remove dead enemies and add score
+        self.enemies = [e for e in self.enemies if e.is_alive()]
+        # Towers shoot
+        for tower in self.towers:
+            if tower.can_shoot(dt):
+                target = self._find_target(tower)
+                if target:
+                    damage = tower.shoot(target)
+                    target.take_damage(damage)
+                    if not target.is_alive():
+                        self.add_score(target.reward)
+                        self.money += target.reward
+        # Check win/lose
+        if self.wave_number >= MAX_WAVES and not self.enemies:
+            self.won = True
+            self.game_over = True
+
+    def _find_target(self, tower: Tower) -> Optional[Enemy]:
+        # Find first enemy in range
+        for enemy in self.enemies:
+            if self._in_range(tower, enemy):
+                return enemy
+        return None
+
+    def _in_range(self, tower: Tower, enemy: Enemy) -> bool:
+        dx = tower.position[0] - enemy.position[0]
+        dy = tower.position[1] - enemy.position[1]
+        return (dx**2 + dy**2) ** 0.5 <= tower.stats["range"]
+=== END FILE ===
+=== END OF RESPONSE ===

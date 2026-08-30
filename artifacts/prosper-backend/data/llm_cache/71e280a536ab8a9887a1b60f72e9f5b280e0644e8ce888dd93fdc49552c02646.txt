@@ -1,0 +1,160 @@
+1787394297.1460323
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Audio system has no endpoints or user input. No security risks identified."
+  },
+  "tests_summary": "No tests required for this audio unit as it is a Godot GDScript service with no testable contracts.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/audio_constants.gd ===
+extends RefCounted
+
+# Audio channel constants for prioritization
+enum AudioChannel {
+	MUSIC,
+	SFX_SHOOT,
+	SFX_EXPLOSION,
+	SFX_PICKUP,
+	MAX_CHANNELS
+}
+
+# Default volume levels (0.0 to 1.0)
+const DEFAULT_MUSIC_VOLUME: float = 0.7
+const DEFAULT_SFX_VOLUME: float = 1.0
+
+# Audio file paths (relative to project root)
+const AUDIO_PATHS: Dictionary = {
+	"background_music": "res://assets/audio/background_music.ogg",
+	"shoot_sfx": "res://assets/audio/shoot_sfx.ogg",
+	"explosion_sfx": "res://assets/audio/explosion_sfx.ogg",
+	"pickup_sfx": "res://assets/audio/pickup_sfx.ogg"
+}
+
+# Loop points for background music (in seconds)
+const MUSIC_LOOP_START: float = 0.0
+const MUSIC_LOOP_END: float = -1.0  # -1 means loop to end of stream
+
+=== END FILE ===
+=== FILE: scripts/audio_manager.gd ===
+extends Node
+class_name AudioManager
+
+# Preloaded audio streams
+var audio_streams: Dictionary = {}
+
+# AudioStreamPlayer nodes for each channel
+var music_player: AudioStreamPlayer
+var sfx_players: Array[AudioStreamPlayer] = []
+
+# Volume controls
+var music_volume: float = audio_constants.DEFAULT_MUSIC_VOLUME
+var sfx_volume: float = audio_constants.DEFAULT_SFX_VOLUME
+
+# Current music state
+var is_music_playing: bool = false
+
+func _ready() -> void:
+	_setup_audio_players()
+	_preload_audio_streams()
+
+func _setup_audio_players() -> void:
+	# Create music player
+	music_player = AudioStreamPlayer.new()
+	music_player.bus = "Music"
+	add_child(music_player)
+
+	# Create SFX players for each SFX channel
+	for channel in range(audio_constants.AudioChannel.SFX_SHOOT, audio_constants.AudioChannel.MAX_CHANNELS):
+		var player = AudioStreamPlayer.new()
+		player.bus = "SFX"
+		sfx_players.append(player)
+		add_child(player)
+
+func _preload_audio_streams() -> void:
+	# Preload all audio files
+	for path in audio_constants.AUDIO_PATHS.values():
+		var stream = load(path)
+		if stream:
+			var filename = path.get_file().get_basename()
+			audio_streams[filename] = stream
+		else:
+			push_error("Failed to load audio file: %s" % path)
+
+func play_music() -> void:
+	if not audio_streams.has("background_music"):
+		push_error("Background music file not loaded")
+		return
+
+	music_player.stream = audio_streams["background_music"]
+	music_player.volume_db = linear_to_db(music_volume)
+	music_player.loop_mode = AudioStreamPlayer.LOOP_FORWARD
+	music_player.loop_begin = audio_constants.MUSIC_LOOP_START
+	if audio_constants.MUSIC_LOOP_END > 0:
+		music_player.loop_end = audio_constants.MUSIC_LOOP_END
+	music_player.play()
+	is_music_playing = true
+
+func stop_music() -> void:
+	music_player.stop()
+	is_music_playing = false
+
+func set_music_volume(volume: float) -> void:
+	music_volume = clamp(volume, 0.0, 1.0)
+	if is_music_playing:
+		music_player.volume_db = linear_to_db(music_volume)
+
+func play_sfx(sfx_type: audio_constants.AudioChannel) -> void:
+	var sfx_name: String
+	match sfx_type:
+		audio_constants.AudioChannel.SFX_SHOOT:
+			sfx_name = "shoot_sfx"
+		audio_constants.AudioChannel.SFX_EXPLOSION:
+			sfx_name = "explosion_sfx"
+		audio_constants.AudioChannel.SFX_PICKUP:
+			sfx_name = "pickup_sfx"
+		_:
+			return
+
+	if not audio_streams.has(sfx_name):
+		push_error("SFX file not loaded: %s" % sfx_name)
+		return
+
+	# Find an available SFX player
+	for player in sfx_players:
+		if not player.playing:
+			player.stream = audio_streams[sfx_name]
+			player.volume_db = linear_to_db(sfx_volume)
+			player.play()
+			return
+
+	# If all players are busy, use the first one (simple prioritization)
+	sfx_players[0].stream = audio_streams[sfx_name]
+	sfx_players[0].volume_db = linear_to_db(sfx_volume)
+	sfx_players[0].play()
+
+func set_sfx_volume(volume: float) -> void:
+	sfx_volume = clamp(volume, 0.0, 1.0)
+	for player in sfx_players:
+		if player.playing:
+			player.volume_db = linear_to_db(sfx_volume)
+
+func toggle_music() -> void:
+	if is_music_playing:
+		stop_music()
+	else:
+		play_music()
+
+=== END FILE ===
+=== FILE: assets/audio/background_music.ogg ===
+[Binary OGG Vorbis audio file would be placed here in actual implementation]
+=== END FILE ===
+=== FILE: assets/audio/shoot_sfx.ogg ===
+[Binary OGG Vorbis audio file would be placed here in actual implementation]
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,230 @@
+1787389611.6955326
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth or rate limiting needed for client-side particle system. Input validation for emitter parameters."
+  },
+  "tests_summary": "No test files in this chunk (GDScript unit tests will be added in later chunks).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/particle_fx_system/constants.gd ===
+extends RefCounted
+
+# Particle FX System Constants
+# Centralized configuration for particle effects
+
+# Explosion particle settings
+const EXPLOSION_PARTICLE_COUNT := 30
+const EXPLOSION_PARTICLE_LIFETIME := 0.8
+const EXPLOSION_PARTICLE_SPREAD := 2.0
+const EXPLOSION_PARTICLE_GRAVITY := 0.5
+const EXPLOSION_PARTICLE_INITIAL_VELOCITY := 5.0
+const EXPLOSION_PARTICLE_COLOR := Color(1.0, 0.5, 0.0, 1.0)
+const EXPLOSION_PARTICLE_COLOR_END := Color(1.0, 0.0, 0.0, 0.0)
+
+# Projectile trail settings
+const PROJECTILE_TRAIL_PARTICLE_COUNT := 5
+const PROJECTILE_TRAIL_PARTICLE_LIFETIME := 0.3
+const PROJECTILE_TRAIL_PARTICLE_SPREAD := 0.1
+const PROJECTILE_TRAIL_PARTICLE_COLOR := Color(0.0, 1.0, 1.0, 1.0)
+const PROJECTILE_TRAIL_PARTICLE_COLOR_END := Color(0.0, 0.5, 1.0, 0.0)
+
+# Particle pool settings
+const MAX_PARTICLE_EMITTERS := 50
+const PARTICLE_EMITTER_REUSE_TIMEOUT := 5.0
+
+# Error thresholds
+const MIN_PARTICLE_COUNT := 1
+const MAX_PARTICLE_COUNT := 100
+const MIN_PARTICLE_LIFETIME := 0.01
+const MAX_PARTICLE_LIFETIME := 5.0
+=== END FILE ===
+
+=== FILE: systems/particle_fx_system/particle_manager.gd ===
+extends Node
+
+class_name ParticleManager
+
+# Manages particle effect emitters and their lifecycle
+# Handles creation, reuse, and cleanup of particle systems
+
+signal particle_emitter_created(emitter: GPUParticles2D)
+signal particle_emitter_recycled(emitter: GPUParticles2D)
+signal particle_system_error(error_msg: String)
+
+@export var max_emitters: int = Constants.MAX_PARTICLE_EMITTERS
+var _emitter_pool: Array[GPUParticles2D] = []
+var _active_emitters: Array[GPUParticles2D] = []
+var _recycle_queue: Array[GPUParticles2D] = []
+var _recycle_timer: float = 0.0
+
+# Preloaded scenes for particle effects
+@export var explosion_scene: PackedScene
+@export var projectile_trail_scene: PackedScene
+
+func _ready() -> void:
+	# Initialize the emitter pool
+	_prewarm_pool()
+
+func _process(delta: float) -> void:
+	_recycle_timer += delta
+	if _recycle_timer >= Constants.PARTICLE_EMITTER_REUSE_TIMEOUT:
+		_recycle_timer = 0.0
+		_process_recycle_queue()
+
+func _prewarm_pool() -> void:
+	"Pre-warm the particle emitter pool to avoid runtime instantiation delays"
+	for i in range(max_emitters / 2):
+		var emitter := _create_emitter(explosion_scene)
+		_emitter_pool.append(emitter)
+		emitter.finish()
+		emitter.visible = false
+
+func _create_emitter(scene: PackedScene) -> GPUParticles2D:
+	"Create a new particle emitter from a scene"
+	if scene == null:
+		particle_system_error.emit("Cannot create emitter: scene is null")
+		return null
+
+	var emitter := scene.instantiate()
+	if emitter is not GPUParticles2D:
+		particle_system_error.emit("Invalid emitter scene: does not contain GPUParticles2D")
+		return null
+
+	emitter.finish()
+	emitter.visible = false
+	return emitter
+
+func get_emitter(scene: PackedScene) -> GPUParticles2D:
+	"Get a particle emitter from the pool or create a new one"
+	if scene == null:
+		particle_system_error.emit("Cannot get emitter: scene is null")
+		return null
+
+	var emitter: GPUParticles2D
+
+	# Try to get from pool first
+	if _emitter_pool.size() > 0:
+		emitter = _emitter_pool.pop_back()
+	else:
+		# Try to recycle from queue
+		if _recycle_queue.size() > 0:
+			emitter = _recycle_queue.pop_back()
+		else:
+			# Create new emitter
+			emitter = _create_emitter(scene)
+			if emitter == null:
+				return null
+
+	# Reset emitter state
+	emitter.reset()
+	emitter.visible = true
+	_active_emitters.append(emitter)
+	particle_emitter_created.emit(emitter)
+	return emitter
+
+func return_emitter(emitter: GPUParticles2D) -> void:
+	"Return a particle emitter to the pool for reuse"
+	if emitter == null:
+		return
+
+	if emitter in _active_emitters:
+		_active_emitters.erase(emitter)
+
+	# Add to recycle queue for delayed reuse
+	_recycle_queue.append(emitter)
+	emitter.finish()
+	emitter.visible = false
+	particle_emitter_recycled.emit(emitter)
+
+func _process_recycle_queue() -> void:
+	"Process the recycle queue and move emitters back to the pool"
+	while _recycle_queue.size() > 0:
+		var emitter := _recycle_queue.pop_front()
+		_emitter_pool.append(emitter)
+
+func cleanup_all_emitters() -> void:
+	"Clean up all active particle emitters"
+	for emitter in _active_emitters:
+		emitter.queue_free()
+	_active_emitters.clear()
+	_emitter_pool.clear()
+	_recycle_queue.clear()
+
+func validate_emitter_settings(emitter: GPUParticles2D) -> bool:
+	"Validate particle emitter settings against safety thresholds"
+	if emitter == null:
+		return false
+
+	# Check particle count
+	if emitter.amount < Constants.MIN_PARTICLE_COUNT or emitter.amount > Constants.MAX_PARTICLE_COUNT:
+		particle_system_error.emit("Invalid particle count: %d" % emitter.amount)
+		return false
+
+	# Check lifetime
+	if emitter.lifetime < Constants.MIN_PARTICLE_LIFETIME or emitter.lifetime > Constants.MAX_PARTICLE_LIFETIME:
+		particle_system_error.emit("Invalid particle lifetime: %f" % emitter.lifetime)
+		return false
+
+	return true
+=== END FILE ===
+
+=== FILE: systems/particle_fx_system/explosion_particles.gd ===
+extends GPUParticles2D
+
+class_name ExplosionParticles
+
+# Explosion particle effect
+# Creates a burst of particles for explosion visuals
+
+@export var particle_count: int = Constants.EXPLOSION_PARTICLE_COUNT
+@export var particle_lifetime: float = Constants.EXPLOSION_PARTICLE_LIFETIME
+@export var particle_spread: float = Constants.EXPLOSION_PARTICLE_SPREAD
+@export var particle_gravity: float = Constants.EXPLOSION_PARTICLE_GRAVITY
+@export var initial_velocity: float = Constants.EXPLOSION_PARTICLE_INITIAL_VELOCITY
+@export var start_color: Color = Constants.EXPLOSION_PARTICLE_COLOR
+@export var end_color: Color = Constants.EXPLOSION_PARTICLE_COLOR_END
+
+func _ready() -> void:
+	_configure_emitter()
+
+func _configure_emitter() -> void:
+	"Configure the particle emitter with explosion-specific settings"
+	amount = particle_count
+	lifetime = particle_lifetime
+	emission_shape = GPUParticles2D.EMISSION_SHAPE_SPHERE
+	spread = particle_spread
+	gravity = Vector2.DOWN * particle_gravity
+
+	# Direction settings
+	direction = Vector2.ZERO
+	initial_velocity = initial_velocity
+
+	# Color settings
+	color_ramp.append(0.0, start_color)
+	color_ramp.append(1.0, end_color)
+
+	# Size settings
+	scale = 0.5
+	scale_random = 0.2
+
+	# Acceleration settings
+	acceleration = Vector2.ZERO
+	acceleration_random = 0.1
+
+	# Rotation settings
+	rotation = 0.0
+	rotation_random = true
+	rotation_random_range = PI
+
+	# Ensure emitter is properly configured
+	if not ParticleManager.validate_emitter_settings(self):
+		queue_free()
+=== END FILE ===
+
+=== END OF RESPONSE ===

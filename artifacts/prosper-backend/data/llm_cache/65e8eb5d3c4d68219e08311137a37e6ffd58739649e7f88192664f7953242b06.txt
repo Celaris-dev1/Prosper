@@ -1,0 +1,246 @@
+1786382658.2908337
+[
+  {
+    "id": "network_protocol",
+    "name": "Network Protocol",
+    "description": "Defines the wire format for all client-server messages: JSON schemas, message types, versioning, and serialization/deserialization. Handles malformed messages, unknown types, and protocol version mismatches with graceful rejection. Includes validation helpers to enforce required fields and type checks. Security: prevents buffer overflows by capping message size and nesting depth.",
+    "depends_on": [],
+    "output_files": [
+      "systems/network_protocol/index.js",
+      "systems/network_protocol/constants.js",
+      "systems/network_protocol/schema.js",
+      "systems/network_protocol/validate.js",
+      "systems/network_protocol/encode.js",
+      "systems/network_protocol/decode.js",
+      "systems/network_protocol/errors.js",
+      "systems/network_protocol/version.js",
+      "tests/network_protocol.test.js",
+      "tests/network_protocol_validation.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "logging_system",
+    "name": "Logging System",
+    "description": "Centralized logging with configurable levels (debug, info, warn, error), structured output, and rotation. Handles asynchronous writes, prevents blocking, and masks sensitive data (passwords, tokens). On failure, falls back to console and continues. Edge cases: log file permissions, disk full, concurrent writes. Security: sanitizes log entries to prevent injection attacks.",
+    "depends_on": [],
+    "output_files": [
+      "systems/logging_system/index.js",
+      "systems/logging_system/levels.js",
+      "systems/logging_system/formatter.js",
+      "systems/logging_system/transports.js",
+      "systems/logging_system/rotator.js",
+      "systems/logging_system/sanitizer.js",
+      "systems/logging_system/context.js",
+      "systems/logging_system/async_queue.js",
+      "tests/logging_system.test.js",
+      "tests/logging_system_performance.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "error_handling",
+    "name": "Error Handling",
+    "description": "Unified error taxonomy, error codes, and stack trace normalization across client and server. Provides middleware for WebSocket and HTTP to convert errors into structured responses. Handles uncaught exceptions, promise rejections, and resource cleanup. Edge cases: circular references, non-serializable errors. Security: prevents leaking internal stack traces to clients.",
+    "depends_on": [],
+    "output_files": [
+      "systems/error_handling/index.js",
+      "systems/error_handling/codes.js",
+      "systems/error_handling/classes.js",
+      "systems/error_handling/middleware.js",
+      "systems/error_handling/normalizer.js",
+      "systems/error_handling/serializer.js",
+      "systems/error_handling/hooks.js",
+      "systems/error_handling/cleanup.js",
+      "tests/error_handling.test.js",
+      "tests/error_handling_edge_cases.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "auth_server",
+    "name": "Auth Server",
+    "description": "Standalone authentication service using JWT for register/login/refresh flows and bcrypt for password hashing. Implements rate limiting per IP and per account to prevent brute force. Handles token expiry, refresh token rotation, and revocation. Edge cases: invalid tokens, expired tokens, concurrent logins, account lockout. Security: uses constant-time comparison, salt rounds, and secure token storage.",
+    "depends_on": [],
+    "output_files": [
+      "systems/auth_server/index.js",
+      "systems/auth_server/constants.js",
+      "systems/auth_server/register.js",
+      "systems/auth_server/login.js",
+      "systems/auth_server/refresh.js",
+      "systems/auth_server/hash.js",
+      "systems/auth_server/jwt.js",
+      "systems/auth_server/rate_limit.js",
+      "tests/auth_server.test.js",
+      "tests/auth_server_security.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "SQLite-based storage with WAL mode for concurrent reads/writes. Provides CRUD helpers for entities (players, inventory, factions, etc.) and migration management. Handles connection pooling, transaction rollback, and integrity constraints. Edge cases: database locked, disk full, schema migration failures. Security: parameterized queries to prevent SQL injection, encryption at rest.",
+    "depends_on": [],
+    "output_files": [
+      "systems/persistence_layer/index.js",
+      "systems/persistence_layer/constants.js",
+      "systems/persistence_layer/schema.sql",
+      "systems/persistence_layer/migrations.js",
+      "systems/persistence_layer/db.js",
+      "systems/persistence_layer/crud.js",
+      "systems/persistence_layer/transactions.js",
+      "systems/persistence_layer/backup.js",
+      "tests/persistence_layer.test.js",
+      "tests/persistence_layer_migration.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "WebSocket server managing player connections, room membership, and a 20Hz tick loop for game state updates. Handles connection lifecycle, heartbeat, disconnects, and message routing. Room management includes creation, joining, leaving, and destruction. Edge cases: network partitions, slow clients, message floods. Security: validates origin, enforces message size limits, and isolates rooms.",
+    "depends_on": [],
+    "output_files": [
+      "systems/world_server/index.js",
+      "systems/world_server/constants.js",
+      "systems/world_server/websocket.js",
+      "systems/world_server/rooms.js",
+      "systems/world_server/tick.js",
+      "systems/world_server/handlers.js",
+      "systems/world_server/validation.js",
+      "systems/world_server/heartbeat.js",
+      "tests/world_server.test.js",
+      "tests/world_server_room.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "security",
+    "name": "Security Utilities",
+    "description": "Shared security helpers: input sanitization, rate limiting, CORS, and anti-cheat checks. Provides functions to validate player actions against server state, detect speed hacks, and prevent duplicate commands. Edge cases: malformed input, high-frequency requests, spoofed IPs. Security: uses server-side timestamps and random nonces to prevent replay attacks.",
+    "depends_on": ["network_protocol"],
+    "output_files": [
+      "systems/security/index.js",
+      "systems/security/constants.js",
+      "systems/security/sanitize.js",
+      "systems/security/rate_limit.js",
+      "systems/security/anti_cheat.js",
+      "systems/security/cors.js",
+      "systems/security/nonce.js",
+      "systems/security/validate_action.js",
+      "tests/security.test.js",
+      "tests/security_anti_cheat.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "auth_client",
+    "name": "Auth Client",
+    "description": "Client-side module for login/register UI, token storage, and automatic refresh. Handles session persistence across restarts, token expiry, and server unreachable scenarios. Edge cases: offline mode, multiple tabs, token refresh race conditions. Security: stores tokens in secure storage, never logs credentials.",
+    "depends_on": ["network_protocol"],
+    "output_files": [
+      "systems/auth_client/index.js",
+      "systems/auth_client/constants.js",
+      "systems/auth_client/login.js",
+      "systems/auth_client/register.js",
+      "systems/auth_client/token_store.js",
+      "systems/auth_client/refresh.js",
+      "systems/auth_client/session.js",
+      "systems/auth_client/errors.js",
+      "tests/auth_client.test.js",
+      "tests/auth_client_offline.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "player_state",
+    "name": "Player State",
+    "description": "Defines the player data model: stats, position, inventory, faction membership, and currency. Provides serialization/deserialization for network sync and persistence. Handles state cloning, validation, and versioning. Edge cases: corrupted state, missing fields, max stack sizes. Security: enforces read-only access to sensitive fields.",
+    "depends_on": ["network_protocol"],
+    "output_files": [
+      "systems/player_state/index.js",
+      "systems/player_state/constants.js",
+      "systems/player_state/schema.js",
+      "systems/player_state/stats.js",
+      "systems/player_state/inventory.js",
+      "systems/player_state/position.js",
+      "systems/player_state/faction.js",
+      "systems/player_state/currency.js",
+      "tests/player_state.test.js",
+      "tests/player_state_validation.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "settings_system",
+    "name": "Settings System",
+    "description": "Manages user preferences (graphics, audio, keybindings) with local persistence and sync to server. Handles default values, migration of old settings, and corrupted config files. Edge cases: missing keys, invalid values, concurrent writes. Security: validates all inputs to prevent injection into config.",
+    "depends_on": ["persistence_layer"],
+    "output_files": [
+      "systems/settings_system/index.js",
+      "systems/settings_system/constants.js",
+      "systems/settings_system/defaults.js",
+      "systems/settings_system/load.js",
+      "systems/settings_system/save.js",
+      "systems/settings_system/validate.js",
+      "systems/settings_system/migrate.js",
+      "systems/settings_system/apply.js",
+      "tests/settings_system.test.js",
+      "tests/settings_system_migration.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player movement input, server-side validation, and state interpolation. Client sends input commands (direction, jump) to server; server validates and updates position at 20Hz. Handles latency compensation, prediction, and reconciliation. Edge cases: out-of-order packets, high latency, collision detection. Security: server rejects movement that exceeds max speed or teleports.",
+    "depends_on": ["world_server", "network_protocol"],
+    "output_files": [
+      "systems/player_controller/index.js",
+      "systems/player_controller/constants.js",
+      "systems/player_controller/input.js",
+      "systems/player_controller/movement.js",
+      "systems/player_controller/validation.js",
+      "systems/player_controller/prediction.js",
+      "systems/player_controller/reconciliation.js",
+      "systems/player_controller/collision.js",
+      "tests/player_controller.test.js",
+      "tests/player_controller_latency.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "chat_system",
+    "name": "Chat System",
+    "description": "Player-to-player and global chat with channels (local, global, faction). Handles message broadcasting, profanity filter, and rate limiting. Edge cases: empty messages, long messages, spam, offline players. Security: sanitizes input to prevent XSS, logs chat for moderation, and restricts channel access based on faction.",
+    "depends_on": ["world_server", "network_protocol"],
+    "output_files": [
+      "systems/chat_system/index.js",
+      "systems/chat_system/constants.js",
+      "systems/chat_system/channels.js",
+      "systems/chat_system/message.js",
+      "systems/chat_system/broadcast.js",
+      "systems/chat_system/filter.js",
+      "systems/chat_system/rate_limit.js",
+      "systems/chat_system/history.js",
+      "tests/chat_system.test.js",
+      "tests/chat_system_filter.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "inventory_system",
+    "name": "Inventory System",
+    "description": "Manages player items, stacking, equipping, and dropping. Provides CRUD operations with validation against item definitions and capacity limits. Handles inventory full, item removal, and trade between players. Edge cases: duplicate items, invalid item IDs, race conditions during trade. Security: all item changes are server-authoritative and validated.",

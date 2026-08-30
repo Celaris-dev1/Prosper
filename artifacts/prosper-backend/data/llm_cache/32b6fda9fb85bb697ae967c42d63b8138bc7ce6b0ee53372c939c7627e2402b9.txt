@@ -1,0 +1,173 @@
+1786715736.3735385
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This unit provides a backend service for obstacle generation and does not expose direct API endpoints, hence auth and rate limiting are not applicable here. All service inputs are validated."
+  },
+  "tests_summary": "Unit tests will cover the `ObstacleService` to ensure obstacles are generated correctly within board boundaries, the specified quantity, without overlapping each other or excluded positions. It will also test input validation for the constructor and methods, and the level-based obstacle generation logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: obstacles/__init__.py ===
+from .models import Position, Obstacle
+from .services import ObstacleService
+
+__all__ = ["Position", "Obstacle", "ObstacleService"]
+=== END FILE ===
+=== FILE: obstacles/models.py ===
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Position:
+    """
+    Represents a 2D position on the game board.
+    """
+    x: int
+    y: int
+
+@dataclass(frozen=True)
+class Obstacle:
+    """
+    Represents a single-cell obstacle on the game board.
+    """
+    position: Position
+    # Additional attributes like 'type' (e.g., 'wall', 'rock') could be added later
+    # type: str = "wall"
+=== END FILE ===
+=== FILE: obstacles/config.py ===
+"""
+Configuration settings for the obstacles unit.
+This file can be expanded to include various parameters
+related to obstacle generation, types, or level-specific rules.
+"""
+
+# Example: Default maximum number of obstacles per level
+# MAX_OBSTACLES_PER_LEVEL = 20
+
+# Example: Types of obstacles that could be generated
+# OBSTACLE_TYPES = ["wall", "rock", "water"]
+
+# Example: Base number of obstacles for level 1
+# BASE_OBSTACLES_LEVEL_1 = 5
+=== END FILE ===
+=== FILE: obstacles/services.py ===
+import random
+from typing import List, Set
+
+from .models import Position, Obstacle
+
+class ObstacleService:
+    """
+    Service for generating and managing obstacles on the game board.
+    """
+    def __init__(self, board_width: int, board_height: int):
+        """
+        Initializes the ObstacleService with board dimensions.
+
+        Args:
+            board_width: The width of the game board.
+            board_height: The height of the game board.
+
+        Raises:
+            ValueError: If board_width or board_height are not positive integers.
+        """
+        if not isinstance(board_width, int) or board_width <= 0:
+            raise ValueError("board_width must be a positive integer.")
+        if not isinstance(board_height, int) or board_height <= 0:
+            raise ValueError("board_height must be a positive integer.")
+
+        self.board_width = board_width
+        self.board_height = board_height
+
+    def generate_obstacles(self, num_obstacles: int, exclude_positions: Set[Position] = None) -> List[Obstacle]:
+        """
+        Generates a specified number of unique obstacles on the board,
+        avoiding a set of excluded positions.
+
+        Args:
+            num_obstacles: The desired number of obstacles to generate.
+            exclude_positions: A set of positions that obstacles should not occupy
+                               (e.g., snake body, food).
+
+        Returns:
+            A list of generated Obstacle objects.
+
+        Raises:
+            ValueError: If num_obstacles is negative, or if it's impossible to
+                        generate the requested number of obstacles due to board size
+                        or too many excluded positions.
+        """
+        if not isinstance(num_obstacles, int) or num_obstacles < 0:
+            raise ValueError("num_obstacles must be a non-negative integer.")
+        if num_obstacles == 0:
+            return []
+
+        if exclude_positions is None:
+            exclude_positions = set()
+
+        obstacles: List[Obstacle] = []
+        generated_positions: Set[Position] = set()
+
+        # Calculate total available positions on the board
+        total_board_positions = self.board_width * self.board_height
+
+        # Calculate available unique positions after excluding specified ones
+        available_unique_positions = total_board_positions - len(exclude_positions)
+
+        if num_obstacles > available_unique_positions:
+            raise ValueError(
+                f"Cannot generate {num_obstacles} obstacles. Only {available_unique_positions} unique positions "
+                f"available on a {self.board_width}x{self.board_height} board after excluding "
+                f"{len(exclude_positions)} positions."
+            )
+
+        while len(obstacles) < num_obstacles:
+            x = random.randint(0, self.board_width - 1)
+            y = random.randint(0, self.board_height - 1)
+            new_position = Position(x, y)
+
+            # Check if the position is already taken by another generated obstacle
+            # or is in the list of positions to exclude.
+            if new_position not in generated_positions and new_position not in exclude_positions:
+                obstacles.append(Obstacle(position=new_position))
+                generated_positions.add(new_position)
+
+        return obstacles
+
+    def get_obstacles_for_level(self, level: int, initial_snake_positions: Set[Position]) -> List[Obstacle]:
+        """
+        Generates obstacles for a specific game level.
+        The number of obstacles typically increases with the level.
+
+        Args:
+            level: The current game level (positive integer).
+            initial_snake_positions: A set of positions occupied by the snake
+                                     at the start of the level, which obstacles
+                                     should avoid.
+
+        Returns:
+            A list of Obstacle objects for the given level.
+
+        Raises:
+            ValueError: If level is not a positive integer.
+        """
+        if not isinstance(level, int) or level <= 0:
+            raise ValueError("level must be a positive integer.")
+
+        # Example logic: Increase obstacles with level, with a cap.
+        # This formula can be adjusted based on game design.
+        # For instance, 5 base obstacles + 2 more per level.
+        # Cap at 1/3 of the total board positions to ensure playability.
+        num_obstacles = min(
+            5 + level * 2,
+            (self.board_width * self.board_height) // 3
+        )
+
+        return self.generate_obstacles(num_obstacles, exclude_positions=initial_snake_positions)
+=== END FILE ===
+=== END OF RESPONSE ===

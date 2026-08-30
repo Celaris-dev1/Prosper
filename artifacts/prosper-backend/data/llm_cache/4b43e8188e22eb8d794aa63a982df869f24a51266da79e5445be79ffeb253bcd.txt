@@ -1,0 +1,175 @@
+1786375588.6446548
+```json
+[
+  {
+    "id": "auth_server",
+    "name": "Auth Server",
+    "description": "JWT-based authentication backend handling register, login, and token refresh. Uses bcrypt for password hashing with 12 salt rounds. Rate limiting via sliding window per IP and per account (5/min login, 20/min register). Handles token expiration (15min access, 7day refresh), revocation on password change, and replay attack prevention via jti claims. All inputs validated server-side: email format, password strength (min 8 chars, mixed case + digit), username sanitization against control characters and reserved words.",
+    "depends_on": [],
+    "output_files": [
+      "systems/auth_server/auth_server.gd",
+      "systems/auth_server/constants.gd",
+      "systems/auth_server/signals.gd",
+      "systems/auth_server/state.gd",
+      "systems/auth_server/jwt.gd",
+      "systems/auth_server/bcrypt.gd",
+      "systems/auth_server/rate_limiter.gd",
+      "systems/auth_server/handlers.gd",
+      "systems/auth_server/types.gd",
+      "systems/auth_server/config.gd",
+      "tests/auth_server_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "SQLite-backed data access layer with WAL mode enabled for concurrent reads. Provides schema migration system, parameterized query helpers, and CRUD wrappers for all game entities (players, items, factions, trades). Handles database lock contention with retry logic (3 attempts, 50ms backoff), connection pooling per thread, and graceful recovery from corrupted WAL files. All queries parameterized to prevent SQL injection; schema versioning enforced via PRAGMA user_version.",
+    "depends_on": [],
+    "output_files": [
+      "systems/persistence_layer/persistence_layer.gd",
+      "systems/persistence_layer/constants.gd",
+      "systems/persistence_layer/signals.gd",
+      "systems/persistence_layer/state.gd",
+      "systems/persistence_layer/schema.gd",
+      "systems/persistence_layer/migrations.gd",
+      "systems/persistence_layer/crud.gd",
+      "systems/persistence_layer/query_builder.gd",
+      "systems/persistence_layer/connection_pool.gd",
+      "systems/persistence_layer/config.gd",
+      "tests/persistence_layer_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "Authoritative WebSocket server managing game rooms, connection lifecycle, and a 20Hz tick loop for world state simulation. Handles reconnection with session resume (30s grace window), room capacity limits (100 per room, 10 rooms per shard), and graceful shutdown with state flush. Message routing validated against schema contracts; malformed packets rejected with error codes. Tick loop uses fixed timestep with accumulator to prevent physics drift. Broadcast delta-compressed state updates at 20Hz to connected clients.",
+    "depends_on": [],
+    "output_files": [
+      "systems/world_server/world_server.gd",
+      "systems/world_server/constants.gd",
+      "systems/world_server/signals.gd",
+      "systems/world_server/state.gd",
+      "systems/world_server/websocket.gd",
+      "systems/world_server/room_manager.gd",
+      "systems/world_server/tick_loop.gd",
+      "systems/world_server/message_router.gd",
+      "systems/world_server/session.gd",
+      "systems/world_server/config.gd",
+      "tests/world_server_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Client-side ship input handling and server-side authoritative movement validation. Translates raw input (throttle, pitch, yaw, roll) into ship commands sent to world_server at 20Hz. Server validates movement against max acceleration, collision bounds, and stun/disable states. Handles input buffering (100ms window), deadzone calibration, and controller disconnect timeout (5s auto-idle). Rejects out-of-bounds coordinates and speed-hack attempts; clamps all values to server-defined limits from constants.gd.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "systems/player_controller/player_controller.gd",
+      "systems/player_controller/constants.gd",
+      "systems/player_controller/signals.gd",
+      "systems/player_controller/state.gd",
+      "systems/player_controller/input_handler.gd",
+      "systems/player_controller/movement_validator.gd",
+      "systems/player_controller/command_builder.gd",
+      "systems/player_controller/controller_map.gd",
+      "systems/player_controller/utils.gd",
+      "systems/player_controller/config.gd",
+      "tests/player_controller_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "network_sync",
+    "name": "Network Sync",
+    "description": "State synchronization layer handling delta compression, interpolation, and extrapolation of entity states across the network. Receives 20Hz state snapshots from world_server, applies client-side interpolation (150ms buffer) for smooth rendering, and extrapolates for high-latency connections. Handles packet loss with snapshots (full state every 1s), out-of-order packet reordering, and clock synchronization via NTP-style offset calculation. Validates entity IDs and state hashes to prevent desync and spoofed entities.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "systems/network_sync/network_sync.gd",
+      "systems/network_sync/constants.gd",
+      "systems/network_sync/signals.gd",
+      "systems/network_sync/state.gd",
+      "systems/network_sync/delta_compressor.gd",
+      "systems/network_sync/interpolator.gd",
+      "systems/network_sync/extrapolator.gd",
+      "systems/network_sync/snapshot_manager.gd",
+      "systems/network_sync/clock_sync.gd",
+      "systems/network_sync/config.gd",
+      "tests/network_sync_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "galaxy_generator",
+    "name": "Galaxy Generator",
+    "description": "Procedural generation of star systems, planets, stations, and jump routes using seeded RNG for deterministic world generation. Generates 10,000+ star systems with 3-tier hierarchy (core, mid, fringe), resource distributions, and NPC population density. Handles generation edge cases: overlapping celestial bodies, unreachable fringe systems, and resource scarcity zones. All generation validated against galaxy topology constraints; results persisted via persistence_layer for deterministic reload. Seeds stored per-galaxy with versioning to support future expansion.",
+    "depends_on": ["persistence_layer"],
+    "output_files": [
+      "systems/galaxy_generator/galaxy_generator.gd",
+      "systems/galaxy_generator/constants.gd",
+      "systems/galaxy_generator/signals.gd",
+      "systems/galaxy_generator/state.gd",
+      "systems/galaxy_generator/rng.gd",
+      "systems/galaxy_generator/star_system.gd",
+      "systems/galaxy_generator/planet_gen.gd",
+      "systems/galaxy_generator/route_gen.gd",
+      "systems/galaxy_generator/resource_dist.gd",
+      "systems/galaxy_generator/config.gd",
+      "tests/galaxy_generator_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 3
+  },
+  {
+    "id": "ship_system",
+    "name": "Ship System",
+    "description": "Defines ship classes, stats, loadouts, and equipment slots. Ships have hull, shield, cargo capacity, weapon mounts, and module slots. Validates loadout legality (power budget, slot compatibility, faction restrictions) and handles ship destruction, repair, and upgrade paths. Edge cases: over-capacity cargo on ship swap, destroyed ship insurance recovery, and loadout persistence across sessions. All stats sourced from constants.gd — never hardcoded in logic. Server-side validation prevents illegal loadout injection.",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "systems/ship_system/ship_system.gd",
+      "systems/ship_system/constants.gd",
+      "systems/ship_system/signals.gd",
+      "systems/ship_system/state.gd",
+      "systems/ship_system/ship_classes.gd",
+      "systems/ship_system/loadout_validator.gd",
+      "systems/ship_system/modules.gd",
+      "systems/ship_system/repair_manager.gd",
+      "systems/ship_system/upgrade_path.gd",
+      "systems/ship_system/config.gd",
+      "tests/ship_system_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 4
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Authoritative weapon firing, projectile physics, hit detection, and shield/health damage application. Server-side validation prevents client-side damage injection and aimbot cheating. Handles simultaneous kills, respawn immunity (2s), out-of-bounds projectile cleanup, and friendly-fire rules per faction. Rate-limited to prevent fire-rate exploits (max 10 shots/sec per weapon). All damage values from constants.gd — never client-supplied. Damage falloff, armor penetration, and critical hits computed server-side with deterministic RNG.",
+    "depends_on": ["player_controller", "world_server", "ship_system"],
+    "output_files": [
+      "systems/combat_system/combat_system.gd",
+      "systems/combat_system/constants.gd",
+      "systems/combat_system/signals.gd",
+      "systems/combat_system/state.gd",
+      "systems/combat_system/weapons.gd",
+      "systems/combat_system/projectiles.gd",
+      "systems/combat_system/hit_detection.gd",
+      "systems/combat_system/damage_calc.gd",
+      "systems/combat_system/respawn_manager.gd",
+      "systems/combat_system/config.gd",
+      "tests/combat_system_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 5
+  },
+  {
+    "id": "physics_system",
+    "name": "Physics System",
+    "description": "Server-side physics simulation for ship movement, collision detection, and spatial partitioning. Uses fixed timestep (50ms) with swept collision for fast-moving

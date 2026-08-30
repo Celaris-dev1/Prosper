@@ -1,0 +1,48 @@
+1787578525.7447214
+[
+    {
+        "id": "player_controller",
+        "name": "Player Controller",
+        "description": "Handles player movement (run, jump, gravity), collision detection with platforms/spikes, and input validation. Implements the player scene (player.tscn) with sprite, collision shape, and animation states. Edge cases: input buffering for jumps, coyote time (0.1s), and slope handling. Error handling: invalid input states (e.g., double jumps without unlock) are clamped.",
+        "depends_on": [],
+        "output_files": ["scenes/player/player.tscn", "scripts/player/player.gd", "scripts/player/state_machine.gd", "assets/player/sprite.png", "assets/player/animations.tres"],
+        "platform_layer": "client",
+        "priority": 1
+    },
+    {
+        "id": "level_system",
+        "name": "Level System",
+        "description": "Manages level loading, progression, and the exit portal trigger. Implements the level scenes (level_1.tscn, level_2.tscn, level_3.tscn) with platforms, spikes, coins, and the exit portal. Edge cases: validates level completion (all coins optional), resets player state on level restart, and handles out-of-bounds falls. Error handling: missing level files or invalid portal configurations log errors and fall back to level 1.",
+        "depends_on": ["player_controller"],
+        "output_files": ["scenes/levels/level_1.tscn", "scenes/levels/level_2.tscn", "scenes/levels/level_3.tscn", "scripts/levels/level_manager.gd", "scripts/levels/portal.gd"],
+        "platform_layer": "client",
+        "priority": 2
+    },
+    {
+        "id": "collectible_system",
+        "name": "Collectible System",
+        "description": "Manages glowing coins (score increment +10 per coin) and their visual/audio feedback. Implements the coin scene (coin.tscn) with area detection and animation. Edge cases: prevents double-counting coins, handles rapid collection (debounce 0.2s), and syncs score updates to the HUD. Error handling: invalid coin IDs or missing audio files gracefully skip feedback.",
+        "depends_on": ["player_controller"],
+        "output_files": ["scenes/objects/coin.tscn", "scripts/objects/coin.gd", "scripts/collectibles/collectible_manager.gd", "assets/sfx/coin.wav", "assets/sprites/coin.png"],
+        "platform_layer": "client",
+        "priority": 2
+    },
+    {
+        "id": "hud_system",
+        "name": "HUD System",
+        "description": "Renders the HUD (score, lives, level number) as a CanvasLayer overlay (hud.tscn). Implements dynamic updates via signals from player/level systems. Edge cases: handles score overflow (max 9999), life count clamping (0-3), and level number formatting (e.g., 'LEVEL 1'). Error handling: missing fonts or textures fall back to defaults.",
+        "depends_on": ["player_controller", "level_system", "collectible_system"],
+        "output_files": ["scenes/ui/hud.tscn", "scripts/ui/hud_controller.gd", "scripts/ui/score_manager.gd", "assets/fonts/hud_font.tres", "assets/ui/hud_background.png"],
+        "platform_layer": "client",
+        "priority": 3
+    },
+    {
+        "id": "hazard_system",
+        "name": "Hazard System",
+        "description": "Manages spikes (damage: -1 life) and other environmental hazards. Implements the spike scene (spike.tscn) with area-based damage detection. Edge cases: prevents rapid repeated damage (invulnerability frames 1s), handles player respawn positioning, and syncs life updates to the HUD. Error handling: invalid spike placements (e.g., floating) log warnings but remain functional.",
+        "depends_on": ["player_controller"],
+        "output_files": ["scenes/objects/spike.tscn", "scripts/objects/spike.gd", "scripts/hazards/hazard_manager.gd", "assets/sprites/spike.png", "assets/sfx/hurt.wav"],
+        "platform_layer": "client",
+        "priority": 2
+    }
+]

@@ -1,0 +1,169 @@
+1788072898.68335
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Static design module with no I/O, endpoints, or user input. No security surface."
+  },
+  "tests_summary": "Tests verify that the design system exports all required fields (palette, typography, HUD layout, asset prompts) and that getDesignSystem returns the default for any genre.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/design/tokens.ts ===
+/**
+ * Design tokens for PongDone.
+ * Provides genre-aware color palette, HUD layout, typography, and asset prompts.
+ * Consumed by all downstream systems (scenes, UI, asset generation).
+ */
+
+export interface Palette {
+  background: number;
+  paddleLeft: number;
+  paddleRight: number;
+  ball: number;
+  text: number;
+  score: number;
+  net: number;
+}
+
+export const defaultPalette: Palette = {
+  background: 0x000000,
+  paddleLeft: 0x00ff00,
+  paddleRight: 0xff0000,
+  ball: 0xffffff,
+  text: 0xffffff,
+  score: 0xffff00,
+  net: 0x333333,
+};
+
+export interface Typography {
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  stroke: string;
+  strokeThickness: number;
+}
+
+export const defaultTypography: Typography = {
+  fontFamily: '"Press Start 2P", monospace',
+  fontSize: 24,
+  color: '#ffffff',
+  stroke: '#000000',
+  strokeThickness: 4,
+};
+
+export interface HudLayout {
+  scoreY: number;
+  scoreGap: number;
+  netWidth: number;
+  netDash: number;
+  netGap: number;
+  paddleOffset: number;
+}
+
+export const defaultHudLayout: HudLayout = {
+  scoreY: 30,
+  scoreGap: 100,
+  netWidth: 4,
+  netDash: 10,
+  netGap: 10,
+  paddleOffset: 30,
+};
+
+export interface AssetPrompts {
+  ball: string;
+  paddleLeft: string;
+  paddleRight: string;
+  background: string;
+  audioHit: string;
+  audioScore: string;
+}
+
+export const defaultAssetPrompts: AssetPrompts = {
+  ball: 'A simple white glowing circle for a retro Pong ball, 8-bit style, transparent background',
+  paddleLeft: 'A green vertical rectangle paddle for Pong, 8-bit style, with subtle glow, transparent background',
+  paddleRight: 'A red vertical rectangle paddle for Pong, 8-bit style, with subtle glow, transparent background',
+  background: 'A black background with a subtle grid pattern for a retro arcade game, 8-bit style',
+  audioHit: 'A short retro blip sound effect for ball hitting paddle, 8-bit style',
+  audioScore: 'A short retro beep sound effect for scoring, 8-bit style',
+};
+
+export interface DesignSystem {
+  palette: Palette;
+  typography: Typography;
+  hud: HudLayout;
+  assetPrompts: AssetPrompts;
+}
+
+export const defaultDesignSystem: DesignSystem = {
+  palette: defaultPalette,
+  typography: defaultTypography,
+  hud: defaultHudLayout,
+  assetPrompts: defaultAssetPrompts,
+};
+
+/**
+ * Returns a design system for a given genre.
+ * Currently returns the default retro design; can be extended for genre-specific variants.
+ */
+export function getDesignSystem(genre: string = 'retro'): DesignSystem {
+  return defaultDesignSystem;
+}
+=== END FILE ===
+=== FILE: src/design/index.ts ===
+export * from './tokens';
+=== END FILE ===
+=== FILE: test/design.test.ts ===
+import {
+  defaultDesignSystem,
+  getDesignSystem,
+  Palette,
+  Typography,
+  HudLayout,
+  AssetPrompts,
+} from '../src/design';
+
+describe('Design System', () => {
+  it('should have a default palette with all required colors', () => {
+    const palette: Palette = defaultDesignSystem.palette;
+    expect(palette.background).toBeDefined();
+    expect(palette.paddleLeft).toBeDefined();
+    expect(palette.paddleRight).toBeDefined();
+    expect(palette.ball).toBeDefined();
+    expect(palette.text).toBeDefined();
+    expect(palette.score).toBeDefined();
+    expect(palette.net).toBeDefined();
+  });
+
+  it('should have typography with font family and size', () => {
+    const typography: Typography = defaultDesignSystem.typography;
+    expect(typography.fontFamily).toContain('monospace');
+    expect(typography.fontSize).toBeGreaterThan(0);
+  });
+
+  it('should have HUD layout with score position', () => {
+    const hud: HudLayout = defaultDesignSystem.hud;
+    expect(hud.scoreY).toBeGreaterThan(0);
+    expect(hud.scoreGap).toBeGreaterThan(0);
+  });
+
+  it('should have asset prompts for all assets', () => {
+    const prompts: AssetPrompts = defaultDesignSystem.assetPrompts;
+    expect(prompts.ball).toBeTruthy();
+    expect(prompts.paddleLeft).toBeTruthy();
+    expect(prompts.paddleRight).toBeTruthy();
+    expect(prompts.background).toBeTruthy();
+    expect(prompts.audioHit).toBeTruthy();
+    expect(prompts.audioScore).toBeTruthy();
+  });
+
+  it('should return default design system for any genre', () => {
+    const design = getDesignSystem('neon');
+    expect(design).toEqual(defaultDesignSystem);
+  });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

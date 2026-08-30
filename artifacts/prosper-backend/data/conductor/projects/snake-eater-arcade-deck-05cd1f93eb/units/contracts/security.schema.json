@@ -1,0 +1,151 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "description": "Security model for the Snake Eater Arcade Deck API",
+  "type": "object",
+  "required": ["jwt", "rbac", "rateLimits", "csp"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["algorithm", "expiresIn", "secretEnvVar"],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "default": "HS256"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration, e.g. '15m'",
+          "default": "15m"
+        },
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name holding the JWT secret",
+          "default": "JWT_SECRET"
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["game:create", "game:read", "game:update", "game:delete", "leaderboard:submit"]
+              }
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["game:create", "game:read", "game:update", "game:delete", "leaderboard:submit", "user:read", "user:update"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["global", "auth", "game", "leaderboard"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Window in milliseconds",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Max requests per window",
+              "default": 100
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Max auth requests per window",
+              "default": 10
+            }
+          }
+        },
+        "game": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Max game API requests per window",
+              "default": 50
+            }
+          }
+        },
+        "leaderboard": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Max leaderboard requests per window",
+              "default": 30
+            }
+          }
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "required": ["defaultSrc", "scriptSrc", "styleSrc", "imgSrc"],
+      "properties": {
+        "defaultSrc": {
+          "type": "string",
+          "default": "'self'"
+        },
+        "scriptSrc": {
+          "type": "string",
+          "default": "'self'"
+        },
+        "styleSrc": {
+          "type": "string",
+          "default": "'self' 'unsafe-inline'"
+        },
+        "imgSrc": {
+          "type": "string",
+          "default": "'self' data:"
+        }
+      }
+    }
+  }
+}

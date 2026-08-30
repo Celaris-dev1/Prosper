@@ -1,0 +1,242 @@
+1787394298.687574
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game logic. Input validation via Godot signals and type hints."
+  },
+  "tests_summary": "Unit tests will be added in next chunk covering enemy movement, spawning, and collision.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/enemy_constants.gd ===
+extends RefCounted
+
+# Enemy constants for the Godot Ep Synth V2 game
+# Centralized configuration for enemy behavior, spawning, and balancing
+
+# Enemy types
+enum EnemyType { BASIC, FAST, TANK, BOSS }
+
+# Movement speeds (pixels per second)
+const SPEED_BASIC := 120.0
+const SPEED_FAST := 200.0
+const SPEED_TANK := 80.0
+const SPEED_BOSS := 100.0
+
+# Health values
+const HEALTH_BASIC := 30
+const HEALTH_FAST := 20
+const HEALTH_TANK := 60
+const HEALTH_BOSS := 500
+
+# Damage values
+const DAMAGE_BASIC := 10
+const DAMAGE_FAST := 5
+const DAMAGE_TANK := 20
+const DAMAGE_BOSS := 40
+
+# Spawn settings
+const SPAWN_DISTANCE_MIN := 200.0
+const SPAWN_DISTANCE_MAX := 400.0
+const DESPAWN_DISTANCE := 600.0
+
+# Wave settings
+const WAVE_BASE_ENEMIES := 5
+const WAVE_ENEMY_INCREMENT := 2
+const WAVE_SPAWN_DELAY := 1.5
+
+# Collision
+const COLLISION_SHAPE_RADIUS := 16.0
+const PLAYER_DETECTION_RADIUS := 200.0
+
+# Visual
+const SPRITE_SCALE := Vector2(0.8, 0.8)
+const ANIMATION_SPEED := 4.0
+
+# Pathfinding
+const PATHFINDING_UPDATE_INTERVAL := 0.2
+const DIRECT_MOVEMENT_FALLBACK := true
+=== END FILE ===
+
+=== FILE: scripts/enemy.gd ===
+extends CharacterBody2D
+class_name Enemy
+
+# Enemy base class handling core behavior, health, and collisions
+# Emits signals for events like death, damage, and despawn
+
+signal health_changed(new_health: int, max_health: int)
+signal died
+signal despawned
+signal damage_dealt(amount: int)
+
+@export var enemy_type: EnemyType = EnemyType.BASIC
+@export var speed: float = EnemyConstants.SPEED_BASIC
+@export var max_health: int = EnemyConstants.HEALTH_BASIC
+@export var damage: int = EnemyConstants.DAMAGE_BASIC
+@export var score_value: int = 100
+
+var health: int
+var is_active: bool = true
+var target_position: Vector2
+var screen_bounds: Rect2
+
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+@onready var sprite: Sprite2D = $Sprite2D
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+@onready var ai: EnemyAI = $EnemyAI
+
+func _ready() -> void:
+	health = max_health
+	_setup_enemy_appearance()
+	ai.connect("target_updated", _on_target_updated)
+	ai.start()
+
+func _setup_enemy_appearance() -> void:
+	match enemy_type:
+		EnemyType.BASIC:
+			sprite.modulate = Color(1.0, 0.5, 0.5)  # Red
+		EnemyType.FAST:
+			sprite.modulate = Color(0.5, 0.5, 1.0)  # Blue
+		EnemyType.TANK:
+			sprite.modulate = Color(0.5, 1.0, 0.5)  # Green
+		EnemyType.BOSS:
+			sprite.modulate = Color(1.0, 0.0, 1.0)  # Purple
+			sprite.scale = Vector2(1.5, 1.5)
+	sprite.scale = EnemyConstants.SPRITE_SCALE
+
+func _on_target_updated(new_position: Vector2) -> void:
+	target_position = new_position
+
+func _physics_process(delta: float) -> void:
+	if not is_active:
+		return
+
+	ai.update(delta)
+	_move_toward_target(delta)
+	_check_screen_bounds()
+
+func _move_toward_target(delta: float) -> void:
+	var direction := (target_position - global_position).normalized()
+	velocity = direction * speed
+	move_and_slide()
+
+func _check_screen_bounds() -> void:
+	if screen_bounds.has_point(global_position):
+		return
+
+	# Despawn if outside screen bounds
+	despawn()
+
+func take_damage(amount: int) -> void:
+	if not is_active:
+		return
+
+	health = max(0, health - amount)
+	health_changed.emit(health, max_health)
+
+	if health <= 0:
+		_die()
+
+func _die() -> void:
+	is_active = false
+	died.emit()
+	animation_player.play("death")
+	await animation_player.animation_finished
+	queue_free()
+
+func deal_damage() -> int:
+	damage_dealt.emit(damage)
+	return damage
+
+func despawn() -> void:
+	if not is_active:
+		return
+
+	is_active = false
+	despawned.emit()
+	queue_free()
+
+func set_screen_bounds(bounds: Rect2) -> void:
+	screen_bounds = bounds
+=== END FILE ===
+
+=== FILE: scripts/enemy_ai.gd ===
+extends Node
+class_name EnemyAI
+
+# Enemy AI controller handling pathfinding and movement logic
+# Falls back to direct movement if pathfinding fails
+
+signal target_updated(new_position: Vector2)
+
+@export var pathfinding_enabled: bool = true
+@export var update_interval: float = EnemyConstants.PATHFINDING_UPDATE_INTERVAL
+
+var target: Node2D
+var path: PoolVector2Array = []
+var current_path_index: int = 0
+var time_since_last_update: float = 0.0
+var navigation_server: NavigationServer2D
+
+func _ready() -> void:
+	navigation_server = get_tree().root.get_node("NavigationServer2D")
+	if navigation_server == null:
+		pathfinding_enabled = false
+		push_warning("NavigationServer2D not found, falling back to direct movement")
+
+func start() -> void:
+	_find_player()
+
+func _find_player() -> void:
+	var player = get_tree().get_first_node_in_group("player")
+	if player != null:
+		target = player
+		_update_target_position()
+
+func _update_target_position() -> void:
+	if target != null:
+		target_updated.emit(target.global_position)
+
+func update(delta: float) -> void:
+	if target == null:
+		_find_player()
+		return
+
+	time_since_last_update += delta
+	if time_since_last_update >= update_interval:
+		time_since_last_update = 0.0
+		_update_target_position()
+
+		if pathfinding_enabled and navigation_server != null:
+			_update_path()
+		else:
+			# Fallback to direct movement
+			pass
+
+func _update_path() -> void:
+	if target == null:
+		return
+
+	var start_pos := get_parent().global_position
+	var end_pos := target.global_position
+
+	var new_path := navigation_server.get_simple_path(
+		start_pos,
+		end_pos,
+		true
+	)
+
+	if new_path.size() > 1:
+		path = new_path
+		current_path_index = 0
+	else:
+		# Fallback to direct movement
+		path = []
+=== END FILE ===
+
+=== END OF RESPONSE ===

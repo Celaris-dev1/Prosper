@@ -1,0 +1,491 @@
+1786460992.766859
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints are defined in this unit; combat logic is a service layer. Input validation is applied to all public methods. Rate limiting is not applicable at this layer."
+  },
+  "tests_summary": "Tests will be added in a later chunk covering weapon firing, projectile physics, hit detection, shield/health application, and validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: combat_system/models.py ===
+"""Data models for the combat system."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Optional, Tuple
+
+
+class DamageType(Enum):
+    KINETIC = "kinetic"
+    ENERGY = "energy"
+    EXPLOSIVE = "explosive"
+
+
+@dataclass(frozen=True)
+class Vector3:
+    x: float
+    y: float
+    z: float
+
+    def __add__(self, other: "Vector3") -> "Vector3":
+        return Vector3(self.x + other.x, self.y + other.y, self.z + other.z)
+
+    def __sub__(self, other: "Vector3") -> "Vector3":
+        return Vector3(self.x - other.x, self.y - other.y, self.z - other.z)
+
+    def __mul__(self, scalar: float) -> "Vector3":
+        return Vector3(self.x * scalar, self.y * scalar, self.z * scalar)
+
+    def __truediv__(self, scalar: float) -> "Vector3":
+        if scalar == 0:
+            raise ValueError("Cannot divide by zero")
+        return Vector3(self.x / scalar, self.y / scalar, self.z / scalar)
+
+    def dot(self, other: "Vector3") -> float:
+        return self.x * other.x + self.y * other.y + self.z * other.z
+
+    def cross(self, other: "Vector3") -> "Vector3":
+        return Vector3(
+            self.y * other.z - self.z * other.y,
+            self.z * other.x - self.x * other.z,
+            self.x * other.y - self.y * other.x,
+        )
+
+    def magnitude(self) -> float:
+        return (self.x**2 + self.y**2 + self.z**2) ** 0.5
+
+    def normalized(self) -> "Vector3":
+        mag = self.magnitude()
+        if mag == 0:
+            return Vector3(0, 0, 0)
+        return self / mag
+
+
+@dataclass
+class Health:
+    max_hp: float
+    current_hp: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.max_hp <= 0:
+            raise ValueError("max_hp must be positive")
+        self.current_hp = self.max_hp
+
+    def take_damage(self, amount: float) -> float:
+        """Apply damage, return actual damage dealt (clamped to 0)."""
+        if amount < 0:
+            raise ValueError("Damage amount cannot be negative")
+        actual = min(amount, self.current_hp)
+        self.current_hp -= actual
+        return actual
+
+    def heal(self, amount: float) -> float:
+        """Heal, return actual healing applied."""
+        if amount < 0:
+            raise ValueError("Heal amount cannot be negative")
+        actual = min(amount, self.max_hp - self.current_hp)
+        self.current_hp += actual
+        return actual
+
+    @property
+    def is_dead(self) -> bool:
+        return self.current_hp <= 0
+
+
+@dataclass
+class Shield:
+    max_shield: float
+    current_shield: float = field(init=False)
+    recharge_rate: float = 0.0  # per second
+    recharge_delay: float = 0.0  # seconds after damage before recharge starts
+
+    def __post_init__(self) -> None:
+        if self.max_shield < 0:
+            raise ValueError("max_shield cannot be negative")
+        self.current_shield = self.max_shield
+
+    def absorb(self, amount: float) -> float:
+        """Absorb damage, return leftover damage that passes through."""
+        if amount < 0:
+            raise ValueError("Damage amount cannot be negative")
+        absorbed = min(amount, self.current_shield)
+        self.current_shield -= absorbed
+        return amount - absorbed
+
+    def recharge(self, dt: float) -> None:
+        """Recharge shield over time."""
+        if self.recharge_rate <= 0:
+            return
+        self.current_shield = min(self.max_shield, self.current_shield + self.recharge_rate * dt)
+
+
+@dataclass
+class Damage:
+    amount: float
+    damage_type: DamageType
+    source_id: Optional[str] = None
+    position: Optional[Vector3] = None
+
+
+@dataclass
+class HitResult:
+    hit: bool
+    damage_dealt: float
+    shield_damage: float
+    health_damage: float
+    target_id: Optional[str] = None
+    projectile_id: Optional[str] = None
+    position: Optional[Vector3] = None
+    message: str = ""
+=== FILE: combat_system/weapons.py ===
+"""Weapon definitions and firing logic."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Optional
+
+from .models import Damage, DamageType, Vector3
+
+
+@dataclass
+class WeaponConfig:
+    name: str
+    damage: float
+    fire_rate: float  # shots per second
+    projectile_speed: float
+    projectile_lifetime: float
+    ammo_per_shot: int = 1
+    max_ammo: Optional[int] = None
+    spread_degrees: float = 0.0
+    damage_type: DamageType = DamageType.KINETIC
+    cooldown: float = 0.0  # extra cooldown beyond fire rate
+
+
+class Weapon:
+    """Base weapon class with cooldown and ammo management."""
+
+    def __init__(self, config: WeaponConfig, owner_id: str) -> None:
+        self.config = config
+        self.owner_id = owner_id
+        self._last_fire_time = 0.0
+        self._ammo = config.max_ammo if config.max_ammo is not None else None
+
+    @property
+    def ammo(self) -> Optional[int]:
+        return self._ammo
+
+    @property
+    def is_ready(self) -> bool:
+        now = time.time()
+        interval = 1.0 / self.config.fire_rate if self.config.fire_rate > 0 else 0.0
+        return (now - self._last_fire_time) >= (interval + self.config.cooldown)
+
+    def can_fire(self) -> bool:
+        if not self.is_ready:
+            return False
+        if self._ammo is not None and self._ammo <= 0:
+            return False
+        return True
+
+    def fire(self, origin: Vector3, direction: Vector3) -> Optional[Damage]:
+        """Attempt to fire. Returns a Damage object if successful, else None."""
+        if not self.can_fire():
+            return None
+
+        # Apply spread if any
+        if self.config.spread_degrees > 0:
+            direction = self._apply_spread(direction, self.config.spread_degrees)
+
+        self._last_fire_time = time.time()
+        if self._ammo is not None:
+            self._ammo -= self.config.ammo_per_shot
+
+        return Damage(
+            amount=self.config.damage,
+            damage_type=self.config.damage_type,
+            source_id=self.owner_id,
+            position=origin,
+        )
+
+    def reload(self, amount: int) -> int:
+        """Add ammo, return amount actually added."""
+        if self._ammo is None or self.config.max_ammo is None:
+            return 0
+        actual = min(amount, self.config.max_ammo - self._ammo)
+        self._ammo += actual
+        return actual
+
+    def _apply_spread(self, direction: Vector3, spread_degrees: float) -> Vector3:
+        """Apply random spread to direction vector."""
+        import math
+        import random
+
+        # Convert spread to radians
+        spread_rad = math.radians(spread_degrees)
+        # Random angle within cone
+        theta = random.uniform(-spread_rad, spread_rad)
+        phi = random.uniform(0, 2 * math.pi)
+
+        # Build a rotation matrix around the direction's perpendicular
+        # Simple approach: rotate around arbitrary axis
+        # For simplicity, we'll just perturb the direction slightly
+        # This is a placeholder; real implementation would use quaternions
+        # We'll add a small random offset
+        offset = Vector3(
+            random.uniform(-spread_rad, spread_rad),
+            random.uniform(-spread_rad, spread_rad),
+            random.uniform(-spread_rad, spread_rad),
+        )
+        new_dir = direction + offset
+        return new_dir.normalized()
+
+
+class PlasmaCannon(Weapon):
+    def __init__(self, owner_id: str) -> None:
+        config = WeaponConfig(
+            name="Plasma Cannon",
+            damage=25.0,
+            fire_rate=2.0,
+            projectile_speed=40.0,
+            projectile_lifetime=2.0,
+            ammo_per_shot=1,
+            max_ammo=50,
+            spread_degrees=2.0,
+            damage_type=DamageType.ENERGY,
+        )
+        super().__init__(config, owner_id)
+
+
+class Railgun(Weapon):
+    def __init__(self, owner_id: str) -> None:
+        config = WeaponConfig(
+            name="Railgun",
+            damage=80.0,
+            fire_rate=0.5,
+            projectile_speed=100.0,
+            projectile_lifetime=1.5,
+            ammo_per_shot=1,
+            max_ammo=10,
+            spread_degrees=0.0,
+            damage_type=DamageType.KINETIC,
+        )
+        super().__init__(config, owner_id)
+
+
+class MissileLauncher(Weapon):
+    def __init__(self, owner_id: str) -> None:
+        config = WeaponConfig(
+            name="Missile Launcher",
+            damage=60.0,
+            fire_rate=0.8,
+            projectile_speed=25.0,
+            projectile_lifetime=3.0,
+            ammo_per_shot=1,
+            max_ammo=8,
+            spread_degrees=1.0,
+            damage_type=DamageType.EXPLOSIVE,
+        )
+        super().__init__(config, owner_id)
+=== FILE: combat_system/projectiles.py ===
+"""Projectile physics and lifecycle."""
+from __future__ import annotations
+
+import math
+import uuid
+from dataclasses import dataclass, field
+from typing import Optional
+
+from .models import Damage, Vector3
+
+
+@dataclass
+class Projectile:
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    owner_id: str
+    position: Vector3
+    velocity: Vector3
+    damage: Damage
+    lifetime: float
+    radius: float = 0.5
+    is_active: bool = True
+
+    def update(self, dt: float) -> None:
+        """Move projectile and reduce lifetime."""
+        if not self.is_active:
+            return
+        self.position = self.position + self.velocity * dt
+        self.lifetime -= dt
+        if self.lifetime <= 0:
+            self.is_active = False
+
+    def distance_to(self, other: Vector3) -> float:
+        return (self.position - other).magnitude()
+
+    def intersects_sphere(self, center: Vector3, radius: float) -> bool:
+        """Check collision with a sphere."""
+        return self.distance_to(center) <= (self.radius + radius)
+
+
+class ProjectileManager:
+    """Manages all active projectiles."""
+
+    def __init__(self) -> None:
+        self._projectiles: dict[str, Projectile] = {}
+
+    def spawn(self, owner_id: str, origin: Vector3, direction: Vector3,
+              speed: float, damage: Damage, lifetime: float) -> Projectile:
+        """Create a new projectile."""
+        velocity = direction.normalized() * speed
+        proj = Projectile(
+            owner_id=owner_id,
+            position=origin,
+            velocity=velocity,
+            damage=damage,
+            lifetime=lifetime,
+        )
+        self._projectiles[proj.id] = proj
+        return proj
+
+    def update_all(self, dt: float) -> None:
+        """Update all projectiles and remove expired ones."""
+        for proj in list(self._projectiles.values()):
+            proj.update(dt)
+            if not proj.is_active:
+                del self._projectiles[proj.id]
+
+    def get_projectiles(self) -> list[Projectile]:
+        return list(self._projectiles.values())
+
+    def remove(self, projectile_id: str) -> None:
+        self._projectiles.pop(projectile_id, None)
+=== FILE: combat_system/combat_manager.py ===
+"""Combat manager: handles firing, hit detection, damage application, and validation."""
+from __future__ import annotations
+
+import time
+from typing import Dict, List, Optional, Tuple
+
+from .models import Damage, Health, HitResult, Shield, Vector3
+from .projectiles import Projectile, ProjectileManager
+from .weapons import Weapon
+
+
+class CombatEntity:
+    """Represents an entity that can take damage and have weapons."""
+
+    def __init__(self, entity_id: str, health: Health, shield: Optional[Shield] = None,
+                 weapons: Optional[List[Weapon]] = None) -> None:
+        self.entity_id = entity_id
+        self.health = health
+        self.shield = shield
+        self.weapons = weapons or []
+        self.position: Vector3 = Vector3(0, 0, 0)
+        self.radius: float = 1.0
+
+    def take_damage(self, damage: Damage) -> HitResult:
+        """Apply damage to entity, considering shield first."""
+        if damage.amount < 0:
+            raise ValueError("Damage amount cannot be negative")
+
+        shield_damage = 0.0
+        health_damage = 0.0
+
+        if self.shield is not None:
+            leftover = self.shield.absorb(damage.amount)
+            shield_damage = damage.amount - leftover
+            health_damage = self.health.take_damage(leftover)
+        else:
+            health_damage = self.health.take_damage(damage.amount)
+
+        return HitResult(
+            hit=True,
+            damage_dealt=shield_damage + health_damage,
+            shield_damage=shield_damage,
+            health_damage=health_damage,
+            target_id=self.entity_id,
+            position=damage.position,
+        )
+
+    def update(self, dt: float) -> None:
+        """Update shield recharge."""
+        if self.shield is not None:
+            self.shield.recharge(dt)
+
+
+class CombatManager:
+    """Central combat logic with validation for multiplayer."""
+
+    def __init__(self) -> None:
+        self._entities: Dict[str, CombatEntity] = {}
+        self._projectile_manager = ProjectileManager()
+        self._last_update_time = time.time()
+
+    def register_entity(self, entity: CombatEntity) -> None:
+        if entity.entity_id in self._entities:
+            raise ValueError(f"Entity {entity.entity_id} already registered")
+        self._entities[entity.entity_id] = entity
+
+    def unregister_entity(self, entity_id: str) -> None:
+        self._entities.pop(entity_id, None)
+
+    def get_entity(self, entity_id: str) -> Optional[CombatEntity]:
+        return self._entities.get(entity_id)
+
+    def fire_weapon(self, entity_id: str, weapon_index: int,
+                    origin: Vector3, direction: Vector3) -> Optional[Projectile]:
+        """Validate and fire a weapon for an entity."""
+        entity = self._entities.get(entity_id)
+        if entity is None:
+            return None
+        if weapon_index < 0 or weapon_index >= len(entity.weapons):
+            return None
+
+        weapon = entity.weapons[weapon_index]
+        damage = weapon.fire(origin, direction)
+        if damage is None:
+            return None
+
+        # Spawn projectile
+        proj = self._projectile_manager.spawn(
+            owner_id=entity_id,
+            origin=origin,
+            direction=direction,
+            speed=weapon.config.projectile_speed,
+            damage=damage,
+            lifetime=weapon.config.projectile_lifetime,
+        )
+        return proj
+
+    def update(self, dt: float) -> None:
+        """Update all projectiles and entities."""
+        self._projectile_manager.update_all(dt)
+        for entity in self._entities.values():
+            entity.update(dt)
+
+    def check_hits(self) -> List[HitResult]:
+        """Check all projectiles against all entities and apply damage."""
+        hits: List[HitResult] = []
+        for proj in self._projectile_manager.get_projectiles():
+            if not proj.is_active:
+                continue
+            for entity in self._entities.values():
+                if entity.entity_id == proj.owner_id:
+                    continue  # no friendly fire
+                if proj.intersects_sphere(entity.position, entity.radius):
+                    hit_result = entity.take_damage(proj.damage)
+                    hit_result.projectile_id = proj.id
+                    hits.append(hit_result)
+                    self._projectile_manager.remove(proj.id)
+                    break  # projectile consumed
+        return hits
+
+    def get_projectiles(self) -> List[Projectile]:
+        return self._projectile_manager.get_projectiles()
+=== END FILE ===

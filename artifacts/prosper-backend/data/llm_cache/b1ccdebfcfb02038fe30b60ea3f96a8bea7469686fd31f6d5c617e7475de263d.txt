@@ -1,0 +1,631 @@
+1786383681.290901
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Register and login are public by design; all other endpoints require JWT. Input validation is enforced via JSON schemas. Secrets are referenced via environment variable. Rate limits are defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; this unit produces static contract definitions (OpenAPI, JSON Schema, SQL DDL, security schema).",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas-common", "kind": "jsonschema", "body": "schemas/common.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: MMO v7 API
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/RegisterRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/RegisterResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /auth/login:
+    post:
+      summary: Login and get JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/LoginRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/LoginResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /world/state:
+    get:
+      summary: Get current world state
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/WorldState'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /player/move:
+    post:
+      summary: Move player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/MoveRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/MoveResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /player/chat:
+    post:
+      summary: Send chat message
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/ChatRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/ChatResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /combat/attack:
+    post:
+      summary: Attack another player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/AttackRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/AttackResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /factions:
+    get:
+      summary: List factions
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/FactionList'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /factions/join:
+    post:
+      summary: Join a faction
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/FactionJoinRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/FactionJoinResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /economy/market:
+    get:
+      summary: Get market listings
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/MarketList'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /economy/trade:
+    post:
+      summary: Execute a trade
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/TradeRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/TradeResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+  /matchmaking/join:
+    post:
+      summary: Join matchmaking queue
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/common.json#/definitions/MatchmakingJoinRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/MatchmakingJoinResponse'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/common.json#/definitions/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/definitions/Error'
+=== END FILE ===
+=== FILE: schemas/common.json ===
+{
+  "definitions": {
+    "Position": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      },
+      "required": ["x", "y"]
+    },
+    "Player": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "username": { "type": "string" },
+        "position": { "$ref": "#/definitions/Position" },
+        "health": { "type": "integer" },
+        "faction_id": { "type": ["string", "null"] }
+      },
+      "required": ["id", "username", "position", "health"]
+    },
+    "RegisterRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "password": { "type": "string", "minLength": 8, "maxLength": 64 }
+      },
+      "required": ["username", "password"]
+    },
+    "RegisterResponse": {
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "player": { "$ref": "#/definitions/Player" }
+      },
+      "required": ["token", "player"]
+    },
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      },
+      "required": ["username", "password"]
+    },
+    "LoginResponse": {
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "player": { "$ref": "#/definitions/Player" }
+      },
+      "required": ["token", "player"]
+    },
+    "WorldState": {
+      "type": "object",
+      "properties": {
+        "players": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Player" }
+        },
+        "world_time": { "type": "integer" }
+      },
+      "required": ["players", "world_time"]
+    },
+    "MoveRequest": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": ["up", "down", "left", "right"]
+        }
+      },
+      "required": ["direction"]
+    },
+    "MoveResponse": {
+      "type": "object",
+      "properties": {
+        "player": { "$ref": "#/definitions/Player" }
+      },
+      "required": ["player"]
+    },
+    "ChatRequest": {
+      "type": "object",
+      "properties": {
+        "message": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["message"]
+    },
+    "ChatResponse": {
+      "type": "object",
+      "properties": {
+        "message_id": { "type": "string" }
+      },
+      "required": ["message_id"]
+    },
+    "AttackRequest": {
+      "type": "object",
+      "properties": {
+        "target_id": { "type": "string" }
+      },
+      "required": ["target_id"]
+    },
+    "AttackResponse": {
+      "type": "object",
+      "properties": {
+        "damage": { "type": "integer" },
+        "target_health": { "type": "integer" }
+      },
+      "required": ["damage", "target_health"]
+    },
+    "Faction": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "members": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "required": ["id", "name"]
+    },
+    "FactionList": {
+      "type": "object",
+      "properties": {
+        "factions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Faction" }
+        }
+      },
+      "required": ["factions"]
+    },
+    "FactionJoinRequest": {
+      "type": "object",
+      "properties": {
+        "faction_id": { "type": "string" }
+      },
+      "required": ["faction_id"]
+    },
+    "FactionJoinResponse": {
+      "type": "object",
+      "properties": {
+        "player": { "$ref": "#/definitions/Player" }
+      },
+      "required": ["player"]
+    },
+    "MarketItem": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "price": { "type": "number" },
+        "quantity": { "type": "integer" }
+      },
+      "required": ["id", "name", "price", "quantity"]
+    },
+    "MarketList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/MarketItem" }
+        }
+      },
+      "required": ["items"]
+    },
+    "TradeRequest": {
+      "type": "object",
+      "properties": {
+        "item_id": { "type": "string" },
+        "quantity": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["item_id", "quantity"]
+    },
+    "TradeResponse": {
+      "type": "object",
+      "properties": {
+        "transaction_id": { "type": "string" },
+        "total_price": { "type": "number" }
+      },
+      "required": ["transaction_id", "total_price"]
+    },
+    "MatchmakingJoinRequest": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["pvp", "pve"] }
+      },
+      "required": ["mode"]
+    },
+    "MatchmakingJoinResponse": {
+      "type": "object",
+      "properties": {
+        "queue_id": { "type": "string" },
+        "estimated_wait_seconds": { "type": "integer" }
+      },
+      "required": ["queue_id", "estimated_wait_seconds"]
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string" }
+      },
+      "required": ["code", "message"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- MMO v7 Database Schema
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(20) UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Players table
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    position_x DOUBLE PRECISION NOT NULL DEFAULT 0,
+    position_y DOUBLE PRECISION NOT NULL DEFAULT 0,
+    health INTEGER NOT NULL DEFAULT 100,
+    faction_id UUID,
+    last_active TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- World state table (singleton row)
+CREATE TABLE world_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    world_time BIGINT NOT NULL DEFAULT 0
+);
+
+-- Factions table
+CREATE TABLE factions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(50) UNIQUE NOT NULL,
+    leader_id UUID REFERENCES players(id) ON DELETE SET NULL
+);
+
+-- Faction members junction table
+CREATE TABLE faction_members (
+    faction_id UUID NOT NULL REFERENCES factions(id) ON DELETE CASCADE,
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    PRIMARY KEY (faction_id, player_id)
+);
+
+-- Market items table
+CREATE TABLE market_items (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(50) NOT NULL,
+    price NUMERIC(10,2) NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity >= 0)
+);
+
+-- Transactions table
+CREATE TABLE transactions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL REFERENCES market_items(id),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    total_price NUMERIC(10,2) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Matchmaking queue table
+CREATE TABLE matchmaking_queue (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    mode VARCHAR(10) NOT NULL CHECK (mode IN ('pvp', 'pve')),
+    joined_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Indexes
+CREATE INDEX idx_players_user_id ON players(user_id);
+CREATE INDEX idx_players_faction_id ON players(faction_id);
+CREATE INDEX idx_faction_members_player_id ON faction_members(player_id);
+CREATE INDEX idx_transactions_player_id ON transactions(player_id);
+CREATE INDEX idx_matchmaking_queue_player_id ON matchmaking_queue(player_id);
+CREATE INDEX idx_matchmaking_queue_mode ON matchmaking_queue(mode);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "algorithm": { "type": "string", "enum": ["HS256"] },
+        "expires_in_seconds": { "type": "integer", "minimum": 300 },
+        "secret_env_var": { "type": "string" }
+      },
+      "required": ["algorithm", "expires_in_seconds", "secret_env_var"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "object",
+          "properties": {
+            "window_ms": { "type": "integer" },
+            "max_requests": { "type": "integer" }
+          },
+          "required": ["window_ms", "max_requests"]
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "window_ms": { "type": "integer" },
+            "max_requests": { "type": "integer" }
+          },
+          "required": ["window_ms", "max_requests"]
+        }
+      },
+      "required": ["default", "auth"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  },
+  "required": ["jwt", "rate_limits", "rbac"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

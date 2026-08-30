@@ -1,0 +1,211 @@
+1787387633.3540556
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend utility scripts with no network endpoints; input validation via type hints and manual checks."
+  },
+  "tests_summary": "Unit tests for design validator, asset optimizer, and dependency graph modules will be included in next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from design_subagent.design_validator import DesignValidator
+from design_subagent.asset_optimizer import AssetOptimizer
+from design_subagent.dependency_graph import DependencyGraph
+
+__all__ = ["DesignValidator", "AssetOptimizer", "DependencyGraph"]
+=== END FILE ===
+
+=== FILE: design_subagent/design_validator.py ===
+import os
+import re
+import json
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+class DesignValidator:
+    """Validates Godot scene files for naming conventions and node hierarchies."""
+
+    SNAKE_CASE_PATTERN = re.compile(r'^[a-z0-9_]+$')
+    SCENE_EXTENSIONS = {'.tscn', '.scn'}
+    VALID_NODE_TYPES = {
+        'Node2D', 'CharacterBody2D', 'Area2D', 'TileMap',
+        'Sprite2D', 'CollisionShape2D', 'AnimationPlayer'
+    }
+
+    def __init__(self, project_root: str = "res://"):
+        self.project_root = Path(project_root)
+        self.issues: List[Dict] = []
+
+    def validate_scene_naming(self, scene_path: str) -> bool:
+        """Check if scene file follows snake_case naming convention."""
+        path = Path(scene_path)
+        if path.suffix not in self.SCENE_EXTENSIONS:
+            return False
+
+        stem = path.stem
+        if not self.SNAKE_CASE_PATTERN.match(stem):
+            self.issues.append({
+                "type": "naming_convention",
+                "file": str(path),
+                "message": f"Scene name '{stem}' must be snake_case"
+            })
+            return False
+        return True
+
+    def validate_node_hierarchy(self, scene_content: str) -> bool:
+        """Validate node types and hierarchy in scene file."""
+        valid = True
+        lines = scene_content.split('\n')
+
+        for i, line in enumerate(lines):
+            line = line.strip()
+            if line.startswith('[') and line.endswith(']'):
+                node_type = line[1:-1].split(':')[0]
+                if node_type not in self.VALID_NODE_TYPES:
+                    self.issues.append({
+                        "type": "invalid_node_type",
+                        "line": i + 1,
+                        "node_type": node_type,
+                        "message": f"Invalid node type '{node_type}'"
+                    })
+                    valid = False
+        return valid
+
+    def validate_scene(self, scene_path: str) -> Dict:
+        """Full validation of a single scene file."""
+        result = {
+            "path": scene_path,
+            "valid": True,
+            "issues": []
+        }
+
+        if not self.validate_scene_naming(scene_path):
+            result["valid"] = False
+
+        try:
+            with open(scene_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+                if not self.validate_node_hierarchy(content):
+                    result["valid"] = False
+        except IOError as e:
+            result["valid"] = False
+            result["issues"].append({
+                "type": "file_error",
+                "message": str(e)
+            })
+
+        result["issues"] = self.issues.copy()
+        self.issues.clear()
+        return result
+
+    def generate_report(self, output_path: str = "res://reports/design_report.json") -> None:
+        """Generate validation report for all scenes in project."""
+        report = {
+            "scenes_validated": 0,
+            "valid_scenes": 0,
+            "invalid_scenes": 0,
+            "issues": []
+        }
+
+        for root, _, files in os.walk(self.project_root):
+            for file in files:
+                if Path(file).suffix in self.SCENE_EXTENSIONS:
+                    scene_path = os.path.join(root, file)
+                    validation = self.validate_scene(scene_path)
+                    report["scenes_validated"] += 1
+                    if validation["valid"]:
+                        report["valid_scenes"] += 1
+                    else:
+                        report["invalid_scenes"] += 1
+                    report["issues"].extend(validation["issues"])
+
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        with open(output_path, 'w', encoding='utf-8') as f:
+            json.dump(report, f, indent=2)
+=== END FILE ===
+
+=== FILE: design_subagent/asset_optimizer.py ===
+import os
+import json
+from pathlib import Path
+from typing import Dict, List, Optional
+
+class AssetOptimizer:
+    """Optimizes game assets by analyzing and reporting on potential improvements."""
+
+    SUPPORTED_EXTENSIONS = {
+        '.png', '.jpg', '.jpeg', '.svg',
+        '.wav', '.mp3', '.ogg',
+        '.tres', '.res'
+    }
+
+    def __init__(self, project_root: str = "res://"):
+        self.project_root = Path(project_root)
+        self.issues: List[Dict] = []
+
+    def analyze_asset(self, asset_path: str) -> Dict:
+        """Analyze a single asset file for optimization opportunities."""
+        path = Path(asset_path)
+        result = {
+            "path": str(path),
+            "size_bytes": os.path.getsize(asset_path),
+            "optimizable": False,
+            "recommendations": []
+        }
+
+        ext = path.suffix.lower()
+        if ext in ('.png', '.jpg', '.jpeg'):
+            if result["size_bytes"] > 1024 * 1024:  # >1MB
+                result["optimizable"] = True
+                result["recommendations"].append(
+                    "Consider compressing image (target <1MB)"
+                )
+            if ext == '.png' and path.stem.endswith('_normal'):
+                result["recommendations"].append(
+                    "Normal maps should use BC5 compression if supported"
+                )
+
+        elif ext in ('.wav', '.mp3', '.ogg'):
+            if result["size_bytes"] > 5 * 1024 * 1024:  # >5MB
+                result["optimizable"] = True
+                result["recommendations"].append(
+                    "Consider converting to OGG Vorbis for better compression"
+                )
+
+        return result
+
+    def scan_assets(self) -> List[Dict]:
+        """Scan all assets in project and return optimization report."""
+        assets = []
+
+        for root, _, files in os.walk(self.project_root):
+            for file in files:
+                if Path(file).suffix.lower() in self.SUPPORTED_EXTENSIONS:
+                    asset_path = os.path.join(root, file)
+                    try:
+                        assets.append(self.analyze_asset(asset_path))
+                    except OSError:
+                        continue
+        return assets
+
+    def generate_report(self, output_path: str = "res://reports/asset_report.json") -> None:
+        """Generate optimization report for all assets."""
+        assets = self.scan_assets()
+        report = {
+            "total_assets": len(assets),
+            "optimizable_assets": sum(1 for a in assets if a["optimizable"]),
+            "total_size_bytes": sum(a["size_bytes"] for a in assets),
+            "assets": assets
+        }
+
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        with open(output_path, 'w', encoding='utf-8') as f:
+            json.dump(report, f, indent=2)
+=== END FILE ===
+
+=== END OF RESPONSE ===

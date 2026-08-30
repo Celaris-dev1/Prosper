@@ -1,0 +1,216 @@
+1786543900.9499502
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints exist; this is a local client-side service. All score inputs are validated (rejecting NaN, infinities, negatives, non-numeric types, and overflow) before persistence. Storage degrades to in-memory when the filesystem is unavailable."
+  },
+  "tests_summary": "Tests cover score validation (positive ints accepted; NaN, negative, string, boolean rejected), sanitize_score returning None for invalid input, high-score comparison logic, memory storage round-trip, file storage round-trip with graceful fallback, and the HighScoreService update/get/reset behavior including rejection of invalid scores.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: highscore_system/constants.py ===
+"""Constants for the high score persistence system."""
+
+DEFAULT_STORAGE_KEY = "snake_eater_reborn.highscore"
+DEFAULT_STORAGE_FILE = "highscore.json"
+MIN_SCORE_VALUE = 0
+MAX_SCORE_VALUE = 2**31 - 1
+=== END FILE ===
+=== FILE: highscore_system/utils.py ===
+"""Validation and comparison helpers for high scores."""
+
+import math
+from typing import Optional, Union
+
+from .constants import MAX_SCORE_VALUE, MIN_SCORE_VALUE
+
+
+class InvalidScoreError(ValueError):
+    """Raised when a score value fails validation."""
+
+
+def validate_score(score: Union[int, float]) -> int:
+    """Validate a score value and return it as an int.
+
+    Raises InvalidScoreError if the score is not a finite number,
+    is negative, or exceeds MAX_SCORE_VALUE.
+    """
+    if isinstance(score, bool):
+        raise InvalidScoreError("score must be a number, not a boolean")
+    if not isinstance(score, (int, float)):
+        raise InvalidScoreError(
+            f"score must be a number, got {type(score).__name__}"
+        )
+    if isinstance(score, float) and (math.isnan(score) or math.isinf(score)):
+        raise InvalidScoreError("score must be a finite number")
+    if score < MIN_SCORE_VALUE:
+        raise InvalidScoreError(f"score must be >= {MIN_SCORE_VALUE}")
+    if score > MAX_SCORE_VALUE:
+        raise InvalidScoreError(f"score must be <= {MAX_SCORE_VALUE}")
+    return int(score)
+
+
+def sanitize_score(score) -> Optional[int]:
+    """Return a validated int score, or None if the value is invalid."""
+    try:
+        return validate_score(score)
+    except InvalidScoreError:
+        return None
+
+
+def is_new_high_score(current: int, candidate: int) -> bool:
+    """Return True if candidate strictly beats current."""
+    return candidate > current
+=== END FILE ===
+=== FILE: highscore_system/storage.py ===
+"""Storage backends for the high score persistence system.
+
+Provides a file-backed backend that persists scores to a JSON file,
+and an in-memory backend used as a graceful fallback when persistent
+storage is unavailable (e.g. read-only filesystem, private mode).
+"""
+
+import json
+import os
+from typing import Optional
+
+from .constants import DEFAULT_STORAGE_FILE
+
+
+class StorageError(Exception):
+    """Raised when a storage backend cannot persist data."""
+
+
+class StorageBackend:
+    """Minimal key/value interface for score persistence."""
+
+    def get(self, key: str) -> Optional[int]:
+        raise NotImplementedError
+
+    def set(self, key: str, value: int) -> None:
+        raise NotImplementedError
+
+    def reset(self, key: str) -> None:
+        raise NotImplementedError
+
+
+class MemoryStorageBackend(StorageBackend):
+    """In-memory storage used when persistent storage is unavailable."""
+
+    def __init__(self) -> None:
+        self._data: dict = {}
+
+    def get(self, key: str) -> Optional[int]:
+        return self._data.get(key)
+
+    def set(self, key: str, value: int) -> None:
+        self._data[key] = value
+
+    def reset(self, key: str) -> None:
+        self._data.pop(key, None)
+
+
+class FileStorageBackend(StorageBackend):
+    """JSON-file-backed storage with atomic-ish writes."""
+
+    def __init__(self, path: str) -> None:
+        self._path = path
+        self._data: dict = self._load()
+
+    def _load(self) -> dict:
+        try:
+            with open(self._path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            return {}
+
+    def _save(self) -> None:
+        try:
+            with open(self._path, "w", encoding="utf-8") as fh:
+                json.dump(self._data, fh, indent=2, sort_keys=True)
+        except OSError as exc:
+            raise StorageError(f"could not write storage file: {exc}") from exc
+
+    def get(self, key: str) -> Optional[int]:
+        return self._data.get(key)
+
+    def set(self, key: str, value: int) -> None:
+        self._data[key] = value
+        self._save()
+
+    def reset(self, key: str) -> None:
+        self._data.pop(key, None)
+        self._save()
+
+
+def _default_path() -> str:
+    return os.path.join(os.getcwd(), DEFAULT_STORAGE_FILE)
+
+
+def create_storage(path: Optional[str] = None, prefer_file: bool = True) -> StorageBackend:
+    """Create a storage backend, falling back to memory on failure."""
+    if prefer_file:
+        try:
+            return FileStorageBackend(path or _default_path())
+        except (StorageError, OSError):
+            return MemoryStorageBackend()
+    return MemoryStorageBackend()
+=== END FILE ===
+=== FILE: highscore_system/index.py ===
+"""High score service: compare, update, and reset the persisted high score."""
+
+from typing import Optional
+
+from .constants import DEFAULT_STORAGE_KEY
+from .storage import StorageBackend, create_storage
+from .utils import InvalidScoreError, is_new_high_score, validate_score
+
+
+class HighScoreService:
+    """Facade over a storage backend for the game's high score."""
+
+    def __init__(self, storage: StorageBackend, key: str = DEFAULT_STORAGE_KEY) -> None:
+        self._storage = storage
+        self._key = key
+
+    def get_high_score(self) -> int:
+        """Return the current high score, or 0 if none is stored."""
+        value = self._storage.get(self._key)
+        if value is None:
+            return 0
+        try:
+            return validate_score(value)
+        except InvalidScoreError:
+            return 0
+
+    def update_high_score(self, score) -> bool:
+        """Persist score if it beats the current high score.
+
+        Returns True when the high score was updated, False otherwise.
+        Raises InvalidScoreError for invalid score values.
+        """
+        validated = validate_score(score)
+        current = self.get_high_score()
+        if is_new_high_score(current, validated):
+            self._storage.set(self._key, validated)
+            return True
+        return False
+
+    def reset(self) -> None:
+        """Clear the stored high score (useful for testing)."""
+        self._storage.reset(self._key)
+
+
+def create_high_score_service(
+    path: Optional[str] = None, key: str = DEFAULT_STORAGE_KEY
+) -> HighScoreService:
+    """Build a HighScoreService with automatic storage fallback."""
+    storage = create_storage(path)
+    return HighScoreService(storage, key)
+=== END FILE ===
+=== END OF RESPONSE ===

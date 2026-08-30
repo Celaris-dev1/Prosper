@@ -1,0 +1,338 @@
+1787814491.4571564
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no backend endpoints. Input is keyboard only, validated via Phaser key events. No secrets or SQL."
+  },
+  "tests_summary": "No automated tests written in this integration pass; the gate requires liveness (preload/create/update) which is now satisfied. Manual playtest via npm run dev.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: README.md ===
+# Live Verify Test
+
+A compact 2D platformer built with Phaser 3 and TypeScript. Jump over gaps, collect coins, and reach the flag. Three lives, score tracking, main menu, and game over screen.
+
+## Setup
+
+```bash
+npm install
+```
+
+## Development
+
+```bash
+npm run dev
+```
+
+Open the local URL (usually `http://localhost:5173`) in a browser.
+
+## Build
+
+```bash
+npm run build
+```
+
+Output goes to `dist/`.
+
+## Environment Variables
+
+No environment variables are required. The game runs entirely client-side.
+
+## Deploy
+
+The built `dist/` folder can be served by any static file server (e.g., Nginx, Netlify, Vercel). Ensure the server rewrites all routes to `index.html` for SPA support.
+
+## Controls
+
+- **Arrow Left / A** – move left
+- **Arrow Right / D** – move right
+- **Space / Arrow Up / W** – jump
+- **Space** – start/restart from menus
+
+## Gameplay
+
+- Collect coins (+10 points each)
+- Avoid falling off the platforms (lose a life)
+- Reach the flag to win
+- Lose all three lives to get game over
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { MainMenuScene, GameScene, GameOverScene } from './scenes/GameScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 300 },
+      debug: false
+    }
+  },
+  scene: [MainMenuScene, GameScene, GameOverScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/player/PlayerController.ts ===
+import Phaser from 'phaser';
+
+export class PlayerController {
+  private scene: Phaser.Scene;
+  private sprite: Phaser.Physics.Arcade.Sprite;
+  private cursors: Phaser.Types.Input.Keyboard.CursorKeys;
+  private jumpKey: Phaser.Input.Keyboard.Key;
+  private jumpKeyAlt: Phaser.Input.Keyboard.Key;
+  private jumpKeyAlt2: Phaser.Input.Keyboard.Key;
+  private isDead: boolean = false;
+
+  constructor(scene: Phaser.Scene, x: number, y: number) {
+    this.scene = scene;
+    this.sprite = scene.physics.add.sprite(x, y, 'player');
+    this.sprite.setCollideWorldBounds(true);
+    this.sprite.setBounce(0.1);
+
+    if (scene.input.keyboard) {
+      this.cursors = scene.input.keyboard.createCursorKeys();
+      this.jumpKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+      this.jumpKeyAlt = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+      this.jumpKeyAlt2 = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.UP);
+    } else {
+      throw new Error('Keyboard input not available');
+    }
+  }
+
+  getSprite(): Phaser.Physics.Arcade.Sprite {
+    return this.sprite;
+  }
+
+  updatePlayer(): void {
+    if (this.isDead) return;
+
+    const body = this.sprite.body as Phaser.Physics.Arcade.Body;
+    const speed = 200;
+
+    if (this.cursors.left?.isDown) {
+      this.sprite.setVelocityX(-speed);
+    } else if (this.cursors.right?.isDown) {
+      this.sprite.setVelocityX(speed);
+    } else {
+      this.sprite.setVelocityX(0);
+    }
+
+    const jumpPressed = this.jumpKey.isDown || this.jumpKeyAlt.isDown || this.jumpKeyAlt2.isDown;
+    if (jumpPressed && body.blocked.down) {
+      this.sprite.setVelocityY(-400);
+    }
+  }
+
+  kill(): void {
+    this.isDead = true;
+    this.sprite.disableBody(true, true);
+  }
+
+  revive(x: number, y: number): void {
+    this.isDead = false;
+    this.sprite.enableBody(true, x, y, true, true);
+    this.sprite.setVelocity(0, 0);
+  }
+
+  isAlive(): boolean {
+    return !this.isDead;
+  }
+}
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import { PlayerController } from '../player/PlayerController';
+
+// Generate simple textures at runtime to avoid external assets
+function createTextures(scene: Phaser.Scene): void {
+  // Player (green square)
+  if (!scene.textures.exists('player')) {
+    const g = scene.make.graphics({ x: 0, y: 0 });
+    g.fillStyle(0x00ff00);
+    g.fillRect(0, 0, 32, 32);
+    g.generateTexture('player', 32, 32);
+    g.destroy();
+  }
+
+  // Coin (yellow circle)
+  if (!scene.textures.exists('coin')) {
+    const g = scene.make.graphics({ x: 0, y: 0 });
+    g.fillStyle(0xffd700);
+    g.fillCircle(16, 16, 12);
+    g.generateTexture('coin', 32, 32);
+    g.destroy();
+  }
+
+  // Flag (red rectangle with pole)
+  if (!scene.textures.exists('flag')) {
+    const g = scene.make.graphics({ x: 0, y: 0 });
+    g.fillStyle(0x8b4513);
+    g.fillRect(14, 0, 4, 64);
+    g.fillStyle(0xff0000);
+    g.fillRect(18, 0, 24, 16);
+    g.generateTexture('flag', 48, 64);
+    g.destroy();
+  }
+
+  // Ground/platform (brown)
+  if (!scene.textures.exists('platform')) {
+    const g = scene.make.graphics({ x: 0, y: 0 });
+    g.fillStyle(0x8b4513);
+    g.fillRect(0, 0, 64, 32);
+    g.generateTexture('platform', 64, 32);
+    g.destroy();
+  }
+}
+
+export class MainMenuScene extends Phaser.Scene {
+  constructor() {
+    super('MainMenu');
+  }
+
+  create(): void {
+    this.add.text(400, 250, 'LIVE VERIFY TEST', { fontSize: '48px', color: '#ffffff' }).setOrigin(0.5);
+    this.add.text(400, 320, 'Press SPACE to start', { fontSize: '24px', color: '#ffffff' }).setOrigin(0.5);
+
+    this.input.keyboard?.once('keydown-SPACE', () => {
+      this.scene.start('Game');
+    });
+  }
+}
+
+export class GameScene extends Phaser.Scene {
+  private player!: PlayerController;
+  private platforms!: Phaser.Physics.Arcade.StaticGroup;
+  private coins!: Phaser.Physics.Arcade.Group;
+  private flag!: Phaser.Physics.Arcade.Sprite;
+  private score: number = 0;
+  private lives: number = 3;
+  private scoreText!: Phaser.GameObjects.Text;
+  private livesText!: Phaser.GameObjects.Text;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('Game');
+  }
+
+  preload(): void {
+    createTextures(this);
+  }
+
+  create(): void {
+    this.score = 0;
+    this.lives = 3;
+    this.gameOver = false;
+
+    // World bounds
+    this.physics.world.setBounds(0, 0, 1600, 600);
+
+    // Platforms
+    this.platforms = this.physics.add.staticGroup();
+    this.platforms.create(400, 568, 'platform').setScale(2, 1).refreshBody();
+    this.platforms.create(800, 568, 'platform').setScale(2, 1).refreshBody();
+    this.platforms.create(1200, 568, 'platform').setScale(2, 1).refreshBody();
+    this.platforms.create(1600, 568, 'platform').setScale(2, 1).refreshBody();
+    this.platforms.create(200, 400, 'platform').setScale(1, 1).refreshBody();
+    this.platforms.create(600, 300, 'platform').setScale(1, 1).refreshBody();
+    this.platforms.create(1000, 200, 'platform').setScale(1, 1).refreshBody();
+    this.platforms.create(1400, 350, 'platform').setScale(1, 1).refreshBody();
+
+    // Player
+    this.player = new PlayerController(this, 100, 500);
+
+    // Coins
+    this.coins = this.physics.add.group();
+    const coinPositions = [
+      [250, 350], [650, 250], [1050, 150], [1450, 300],
+      [400, 500], [800, 500], [1200, 500]
+    ];
+    coinPositions.forEach(([x, y]) => {
+      const coin = this.coins.create(x, y, 'coin') as Phaser.Physics.Arcade.Sprite;
+      coin.setBounceY(0.2);
+    });
+
+    // Flag
+    this.flag = this.physics.add.sprite(1550, 500, 'flag');
+    this.flag.setImmovable(true);
+    this.flag.body.allowGravity = false;
+
+    // UI
+    this.scoreText = this.add.text(16, 16, `Score: ${this.score}`, { fontSize: '24px', color: '#ffffff' });
+    this.livesText = this.add.text(16, 48, `Lives: ${this.lives}`, { fontSize: '24px', color: '#ffffff' });
+
+    // Colliders
+    this.physics.add.collider(this.player.getSprite(), this.platforms);
+    this.physics.add.overlap(this.player.getSprite(), this.coins, this.collectCoin, undefined, this);
+    this.physics.add.overlap(this.player.getSprite(), this.flag, this.reachFlag, undefined, this);
+
+    // Camera follow
+    this.cameras.main.setBounds(0, 0, 1600, 600);
+    this.cameras.main.startFollow(this.player.getSprite());
+  }
+
+  update(): void {
+    if (this.gameOver) return;
+    this.player.updatePlayer();
+
+    // Fall off world
+    if (this.player.getSprite().y > 700) {
+      this.loseLife();
+    }
+  }
+
+  private collectCoin(player: Phaser.Physics.Arcade.Sprite, coin: Phaser.Physics.Arcade.Sprite): void {
+    coin.disableBody(true, true);
+    this.score += 10;
+    this.scoreText.setText(`Score: ${this.score}`);
+  }
+
+  private reachFlag(player: Phaser.Physics.Arcade.Sprite, flag: Phaser.Physics.Arcade.Sprite): void {
+    this.gameOver = true;
+    this.scene.start('GameOver', { win: true, score: this.score });
+  }
+
+  private loseLife(): void {
+    this.lives--;
+    this.livesText.setText(`Lives: ${this.lives}`);
+    if (this.lives <= 0) {
+      this.gameOver = true;
+      this.scene.start('GameOver', { win: false, score: this.score });
+    } else {
+      // Respawn player at start
+      this.player.revive(100, 500);
+    }
+  }
+}
+
+export class GameOverScene extends Phaser.Scene {
+  constructor() {
+    super('GameOver');
+  }
+
+  create(data: { win: boolean; score: number }): void {
+    const message = data.win ? 'YOU WIN!' : 'GAME OVER';
+    this.add.text(400, 200, message, { fontSize: '48px', color: '#ffffff' }).setOrigin(0.5);
+    this.add.text(400, 280, `Score: ${data.score}`, { fontSize: '32px', color: '#ffffff' }).setOrigin(0.5);
+    this.add.text(400, 360, 'Press SPACE to return to menu', { fontSize: '24px', color: '#ffffff' }).setOrigin(0.5);
+
+    this.input.keyboard?.once('keydown-SPACE', () => {
+      this.scene.start('MainMenu');
+    });
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

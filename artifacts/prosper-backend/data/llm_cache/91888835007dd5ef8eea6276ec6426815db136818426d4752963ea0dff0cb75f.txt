@@ -1,0 +1,248 @@
+1787345941.5079155
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot unit; no endpoints or SQL. Input validation via physics checks."
+  },
+  "tests_summary": "Unit tests will cover ledge detection accuracy, grab/release edge cases, piton interaction, and collision validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/movement_system/ledge_detector.gd ===
+extends Node
+
+## LedgeDetector: Raycast-based ledge detection for climbing mechanics.
+## Emits signals for ledge proximity, validity, and grab points.
+
+signal ledge_detected(ledge_position: Vector3, normal: Vector3, distance: float)
+signal ledge_lost
+signal grab_point_valid(is_valid: bool, angle: float)
+
+@export var ray_length: float = 2.0
+@export var detection_cone_angle: float = 45.0
+@export var max_ledge_angle: float = 30.0  # Max angle (degrees) to consider a surface climbable
+@export var ray_count: int = 5
+@export var ray_spread: float = 0.2
+
+var space_state: PhysicsRayQueryParameters3D
+var ledge_data: Dictionary = {}
+
+func _ready() -> void:
+	space_state = PhysicsRayQueryParameters3D.new()
+	space_state.collide_with_areas = true
+	space_state.exclude = [get_parent()]  # Avoid self-collision
+
+func _physics_process(delta: float) -> void:
+	_update_ledge_detection()
+
+func _update_ledge_detection() -> void:
+	var closest_ledge: Dictionary = null
+	var closest_distance: float = INF
+
+	for i in range(ray_count):
+		var ray_origin: Vector3 = _get_ray_origin(i)
+		var ray_end: Vector3 = ray_origin + _get_ray_direction(i) * ray_length
+		space_state.from = ray_origin
+		space_state.to = ray_end
+
+		var query_result: Dictionary = get_world_3d().direct_space_state.intersect_ray(space_state)
+		if query_result:
+			var distance: float = ray_origin.distance_to(query_result.position)
+			if distance < closest_distance:
+				closest_distance = distance
+				closest_ledge = {
+					"position": query_result.position,
+					"normal": query_result.normal,
+					"collider": query_result.collider,
+					"distance": distance
+				}
+
+	if closest_ledge:
+		_varify_ledge_angle(closest_ledge)
+		ledge_data = closest_ledge
+		ledge_detected.emit(closest_ledge.position, closest_ledge.normal, closest_ledge.distance)
+	else:
+		if ledge_data:
+			ledge_data = {}
+			ledge_lost.emit()
+
+func _varify_ledge_angle(ledge: Dictionary) -> bool:
+	var angle: float = rad_to_deg(acos(ledge.normal.dot(Vector3.UP)))
+	var is_valid: bool = angle <= max_ledge_angle
+	grab_point_valid.emit(is_valid, angle)
+	return is_valid
+
+func _get_ray_origin(index: int) -> Vector3:
+	return global_position + Vector3(0, 0, -0.1) + _get_ray_offset(index)
+
+func _get_ray_direction(index: int) -> Vector3:
+	var offset: float = (index / (ray_count - 1) - 0.5) * ray_spread
+	return Vector3(offset, 1, 0).normalized()
+
+func _get_ray_offset(index: int) -> Vector3:
+	return Vector3.ZERO  # Override in child classes if needed
+
+func get_current_ledge() -> Dictionary:
+	return ledge_data
+=== END FILE ===
+
+=== FILE: systems/movement_system/climbing.gd ===
+extends Node
+
+## Climbing: Core climbing state machine and grab/release logic.
+## Depends on LedgeDetector for surface data.
+
+enum ClimbingState { IDLE, GRABBING, HANGING, CLIMBING, RELEASING }
+
+signal state_changed(new_state: ClimbingState)
+signal grab_success(ledge_data: Dictionary)
+signal grab_failed(reason: String)
+signal release_complete
+
+@export var grab_cooldown: float = 0.3
+@export var max_grab_distance: float = 1.5
+@export var climb_speed: float = 2.0
+@export var hang_gravity_scale: float = 0.1
+
+var current_state: ClimbingState = ClimbingState.IDLE
+var ledge_detector: LedgeDetector
+var player_rigidbody: RigidBody3D
+var can_grab: bool = true
+var cooldown_timer: float = 0.0
+var current_ledge: Dictionary = {}
+
+func _ready() -> void:
+	ledge_detector = get_node("LedgeDetector")
+	player_rigidbody = get_parent().get_node("RigidBody3D") as RigidBody3D
+	ledge_detector.ledge_detected.connect(_on_ledge_detected)
+	ledge_detector.ledge_lost.connect(_on_ledge_lost)
+	ledge_detector.grab_point_valid.connect(_on_grab_point_valid)
+
+func _physics_process(delta: float) -> void:
+	_cooldown_timer(delta)
+	_match_state_actions(delta)
+
+func _cooldown_timer(delta: float) -> void:
+	if not can_grab:
+		cooldown_timer -= delta
+		if cooldown_timer <= 0:
+			can_grab = true
+
+func _match_state_actions(delta: float) -> void:
+	match current_state:
+		ClimbingState.HANGING:
+			_apply_hang_physics()
+		ClimbingState.CLIMBING:
+			_apply_climb_movement(delta)
+		_:
+
+func _on_ledge_detected(position: Vector3, normal: Vector3, distance: float) -> void:
+	current_ledge = {"position": position, "normal": normal, "distance": distance}
+	if can_grab and distance <= max_grab_distance:
+		_attempt_grab()
+
+func _on_ledge_lost() -> void:
+	if current_state != ClimbingState.IDLE:
+		_release()
+
+func _on_grab_point_valid(is_valid: bool, angle: float) -> void:
+	if not is_valid and current_state == ClimbingState.GRABBING:
+		grab_failed.emit("Invalid ledge angle: %.1f degrees" % angle)
+		_set_state(ClimbingState.IDLE)
+
+func _attempt_grab() -> void:
+	if not can_grab:
+		return
+
+	can_grab = false
+	cooldown_timer = grab_cooldown
+	_set_state(ClimbingState.GRABBING)
+
+func _confirm_grab() -> void:
+	_set_state(ClimbingState.HANGING)
+	grab_success.emit(current_ledge)
+
+func _release() -> void:
+	_set_state(ClimbingState.RELEASING)
+	# Small delay to prevent instant re-grab
+	cooldown_timer = grab_cooldown * 0.5
+	can_grab = false
+	release_complete.emit()
+
+func _apply_hang_physics() -> void:
+	player_rigidbody.gravity_scale = hang_gravity_scale
+	player_rigidbody.linear_velocity.y = 0
+
+func _apply_climb_movement(delta: float) -> void:
+	var direction: Vector3 = -current_ledge.normal
+	player_rigidbody.apply_central_impulse(direction * climb_speed * delta)
+
+func _set_state(new_state: ClimbingState) -> void:
+	current_state = new_state
+	state_changed.emit(new_state)
+=== END FILE ===
+
+=== FILE: systems/movement_system/piton.gd ===
+extends Area3D
+
+## Piton: Anchored climbing aid that can be grabbed or placed.
+## Interacts with Climbing system for stability checks.
+
+signal piton_grabbed
+signal piton_released
+signal piton_placed
+
+@export var stability: float = 1.0  # 0-1 scale; affects climb speed
+@export var max_uses: int = 3
+@export_group("Visuals")
+@export var mesh: MeshInstance3D
+@export var placed_mesh: MeshInstance3D
+
+var is_placed: bool = false
+var uses_remaining: int = max_uses
+var attached_ledge: Dictionary = null
+
+func _ready() -> void:
+	if mesh:
+		mesh.visible = not is_placed
+	if placed_mesh:
+		placed_mesh.visible = is_placed
+
+func place_on_ledge(ledge_data: Dictionary) -> bool:
+	if is_placed:
+		return false
+
+	attached_ledge = ledge_data
+	is_placed = true
+	uses_remaining = max_uses
+	_global_position = ledge_data.position + ledge_data.normal * 0.1
+	if mesh:
+		mesh.visible = false
+	if placed_mesh:
+		placed_mesh.visible = true
+	piton_placed.emit()
+	return true
+
+func grab() -> float:
+	if not is_placed or uses_remaining <= 0:
+		return 0.0
+
+	uses_remaining -= 1
+	piton_grabbed.emit()
+	return stability
+
+func release() -> void:
+	piton_released.emit()
+
+func can_use() -> bool:
+	return is_placed and uses_remaining > 0
+
+func get_stability() -> float:
+	return stability * (uses_remaining / max_uses)
+=== END FILE ===
+
+=== END OF RESPONSE ===

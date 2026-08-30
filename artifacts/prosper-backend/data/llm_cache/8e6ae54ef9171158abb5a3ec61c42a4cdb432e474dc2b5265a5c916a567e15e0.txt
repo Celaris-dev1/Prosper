@@ -1,0 +1,177 @@
+1788073188.5254908
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "GET /scores (leaderboard) is intentionally public. Rate limiting will be defined in security.schema.json in a subsequent chunk."
+  },
+  "tests_summary": "No tests are generated for contract definitions (OpenAPI, JSON Schema, DDL) as they are declarative specifications. Validation of these contracts would typically occur via schema validators or integration tests against an implementation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: PongDone API
+  description: API for submitting and retrieving Pong game scores.
+  version: 1.0.0
+servers:
+  - url: /api/v1
+    description: Local development server
+paths:
+  /scores:
+    post:
+      summary: Submit a new game score
+      operationId: submitScore
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/scoreSubmission.json'
+      responses:
+        '201':
+          description: Score submitted successfully
+        '400':
+          description: Invalid request payload
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+        '401':
+          description: Unauthorized - missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+        '403':
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+        '429':
+          description: Too Many Requests - rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+    get:
+      summary: Get the game leaderboard
+      operationId: getLeaderboard
+      responses:
+        '200':
+          description: A list of leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/leaderboardEntry.json'
+        '400':
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ScoreSubmission:
+      $ref: './schemas/scoreSubmission.json'
+    LeaderboardEntry:
+      $ref: './schemas/leaderboardEntry.json'
+    Error:
+      $ref: './schemas/error.json'
+=== END FILE ===
+=== FILE: schemas/scoreSubmission.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScoreSubmission",
+  "description": "Schema for submitting a new game score.",
+  "type": "object",
+  "required": [
+    "playerName",
+    "score"
+  ],
+  "properties": {
+    "playerName": {
+      "type": "string",
+      "description": "The name of the player submitting the score.",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "score": {
+      "type": "integer",
+      "description": "The score achieved by the player.",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/leaderboardEntry.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "LeaderboardEntry",
+  "description": "Schema for a single entry in the game leaderboard.",
+  "type": "object",
+  "required": [
+    "id",
+    "playerName",
+    "score",
+    "timestamp"
+  ],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "description": "Unique identifier for the score entry.",
+      "minimum": 1
+    },
+    "playerName": {
+      "type": "string",
+      "description": "The name of the player.",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "score": {
+      "type": "integer",
+      "description": "The score achieved by the player.",
+      "minimum": 0
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "The timestamp when the score was recorded (ISO 8601 format)."
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- DDL for the PongDone game scores table.
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    player_name VARCHAR(255) NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Index for faster leaderboard retrieval by score and timestamp
+CREATE INDEX IF NOT EXISTS idx_scores_score_timestamp ON scores (score DESC, timestamp ASC);
+
+-- Index for player name lookups, if needed
+CREATE INDEX IF NOT EXISTS idx_scores_player_name ON scores (player_name);
+=== END FILE ===
+```

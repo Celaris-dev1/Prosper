@@ -444,6 +444,8 @@ def test_T4_9_docker_compose_one_service_per_ir_service():
             return self._contracts.get(key)
         def __setitem__(self, key, value):
             self._contracts[key] = value
+        def list_ids(self):
+            return list(self._contracts.keys())
 
     contracts = MockContracts()
     for i in range(3):
@@ -464,9 +466,11 @@ def test_T4_9_docker_compose_one_service_per_ir_service():
     # Count service blocks
     import re
     service_blocks = re.findall(r'^\s{2}(\w+):', compose, re.MULTILINE)
-    # Should have 3 service blocks (plus maybe volumes)
-    actual_services = [s for s in service_blocks if s != 'volumes']
-    assert len(actual_services) == 3, f"Expected 3 service blocks in docker-compose, got {len(actual_services)}: {actual_services}"
+    # Should have 3 service blocks + 3 volume blocks (service_0_data, service_1_data, service_2_data)
+    service_names = [s for s in service_blocks if not s.endswith('_data')]
+    volume_names = [s for s in service_blocks if s.endswith('_data')]
+    assert len(service_names) == 3, f"Expected 3 service blocks in docker-compose, got {len(service_names)}: {service_names}"
+    assert len(volume_names) == 3, f"Expected 3 volume blocks in docker-compose, got {len(volume_names)}: {volume_names}"
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -476,7 +480,7 @@ def test_T4_9_docker_compose_one_service_per_ir_service():
 def test_T4_10_cross_service_calls_use_contract_endpoints():
     """Build IR where service B calls service A's /api/fleet endpoint.
     Assert service B's generated client code references correct host/port."""
-    from conductor.models import Service, Unit, UnitKind, UnitContract, GameSystemUnit
+    from conductor.models import Service, Unit, UnitKind, UnitContract, GameSystemUnit, GameSystemUnit
     from conductor.integrator import inject_cross_service_client
 
     # Create mock service trees - file keys must contain system.id
@@ -555,13 +559,39 @@ def test_T4_10_cross_service_calls_use_contract_endpoints():
 
 def test_T4_11_roblox_multi_place_output():
     """Build Roblox tier-3 IR with 2 places. Assert output contains 2 .rbxlx files and a rojo.json linking both."""
-    from conductor.models import Service, Unit, UnitKind, UnitContract
+    from conductor.models import Service, Unit, UnitKind, UnitContract, GameSystemUnit
     from conductor.integrator import merge_services
 
     # Create 2 Roblox services
     services = [
-        Service(id="game_service", systems=[make_game_system_unit(id="game_system", platform="roblox", genre="mmo")]),
-        Service(id="lobby_service", systems=[make_game_system_unit(id="lobby_system", platform="roblox", genre="mmo")]),
+        Service(
+            id="game_service",
+            name="Game Service",
+            systems=[
+                GameSystemUnit(
+                    id="game_system",
+                    title="Game System",
+                    kind=UnitKind.SERVICE,
+                    summary="Roblox game system",
+                    platform="roblox+lua",
+                    genre="mmo",
+                )
+            ]
+        ),
+        Service(
+            id="lobby_service",
+            name="Lobby Service",
+            systems=[
+                GameSystemUnit(
+                    id="lobby_system",
+                    title="Lobby System",
+                    kind=UnitKind.SERVICE,
+                    summary="Roblox lobby system",
+                    platform="roblox+lua",
+                    genre="mmo",
+                )
+            ]
+        ),
     ]
 
     # Mock contracts
@@ -572,6 +602,8 @@ def test_T4_11_roblox_multi_place_output():
             return self._contracts.get(key)
         def __setitem__(self, key, value):
             self._contracts[key] = value
+        def list_ids(self):
+            return list(self._contracts.keys())
 
     contracts = MockContracts()
     for svc in services:
@@ -613,10 +645,28 @@ def test_T4_12_single_service_merge_unchanged():
     ir = make_ir_basic(tier=1)
 
     # Create single service
-    from conductor.models import Service
+    from conductor.models import Service, GameSystemUnit, UnitKind
     service = Service(
         id="single_service",
-        systems=[make_game_system_unit(id="system_a"), make_game_system_unit(id="system_b")]
+        name="Single Service",
+        systems=[
+            GameSystemUnit(
+                id="system_a",
+                title="System A",
+                kind=UnitKind.SERVICE,
+                summary="System A",
+                platform="godot+gdscript",
+                genre="rpg"
+            ),
+            GameSystemUnit(
+                id="system_b",
+                title="System B",
+                kind=UnitKind.SERVICE,
+                summary="System B",
+                platform="godot+gdscript",
+                genre="rpg"
+            )
+        ]
     )
 
     # Mock contracts
@@ -643,14 +693,66 @@ def test_T4_12_single_service_merge_unchanged():
 def test_T4_13_celaris_docker_compose_builds():
     """Build Celaris-spec fixture IR (4 services: Battlefield/Archives/Vault/Lab).
     Run merge. Assert generated docker-compose.yml passes docker compose config --quiet validation."""
-    from conductor.models import Service, UnitKind
+    from conductor.models import Service, GameSystemUnit, UnitKind
 
     # Create 4 Celaris services
     services = [
-        Service(id="battlefield", systems=[make_game_system_unit(id="battle_system", platform="godot", genre="space_mmo")]),
-        Service(id="archives", systems=[make_game_system_unit(id="persistence_system", platform="godot", genre="space_mmo")]),
-        Service(id="vault", systems=[make_game_system_unit(id="economy_system", platform="godot", genre="space_mmo")]),
-        Service(id="lab", systems=[make_game_system_unit(id="mining_system", platform="godot", genre="space_mmo")]),
+        Service(
+            id="battlefield",
+            name="Battlefield",
+            systems=[
+                GameSystemUnit(
+                    id="battle_system",
+                    title="Battle System",
+                    kind=UnitKind.SERVICE,
+                    summary="Battle system for space MMO",
+                    platform="godot+gdscript",
+                    genre="space_mmo"
+                )
+            ]
+        ),
+        Service(
+            id="archives",
+            name="Archives",
+            systems=[
+                GameSystemUnit(
+                    id="persistence_system",
+                    title="Persistence System",
+                    kind=UnitKind.SERVICE,
+                    summary="Persistence system for space MMO",
+                    platform="godot+gdscript",
+                    genre="space_mmo"
+                )
+            ]
+        ),
+        Service(
+            id="vault",
+            name="Vault",
+            systems=[
+                GameSystemUnit(
+                    id="economy_system",
+                    title="Economy System",
+                    kind=UnitKind.SERVICE,
+                    summary="Economy system for space MMO",
+                    platform="godot+gdscript",
+                    genre="space_mmo"
+                )
+            ]
+        ),
+        Service(
+            id="lab",
+            name="Lab",
+            systems=[
+                GameSystemUnit(
+                    id="mining_system",
+                    title="Mining System",
+                    kind=UnitKind.SERVICE,
+                    summary="Mining system for space MMO",
+                    platform="godot+gdscript",
+                    genre="space_mmo"
+                )
+            ]
+        ),
     ]
 
     # Mock contracts
@@ -661,6 +763,8 @@ def test_T4_13_celaris_docker_compose_builds():
             return self._contracts.get(key)
         def __setitem__(self, key, value):
             self._contracts[key] = value
+        def list_ids(self):
+            return list(self._contracts.keys())
 
     contracts = MockContracts()
     for svc in services:
@@ -782,6 +886,142 @@ def test_build_audio_prompts_entity_driven():
         assert "entity_id" in p
         assert "prompt" in p
         assert any(word in p["prompt"].lower() for word in ["marine", "tank", "gunfire", "engine", "cannon"])
+
+
+# ── Completeness gate + escalation (the runtime defect-class contracts) ──
+import conductor.builder as builder_mod
+from conductor.decomposer import GameDecomposer, GameSystemUnit
+
+
+def test_completeness_gate_flags_concatenated_json():
+    """A schema file carrying two glued JSON documents must be rejected."""
+    files = [{
+        "path": "schemas/Player.json",
+        "body": '{"id": {"type": "string"}}\n{"name": {"type": "string"}}',
+    }]
+    violations = builder_mod._completeness_gate(files)
+    assert violations, "concatenated JSON must be flagged"
+    joined = "\n".join(violations).lower()
+    assert "invalid json" in joined
+    assert "extra data" in joined
+
+
+def test_completeness_gate_flags_syntax_broken_py():
+    """A python file whose body is a truncated statement is flagged."""
+    files = [{"path": "tests/test_auth.py", "body": "def auth():\n    return 1\n\nclass Broken(\n" }]
+    violations = builder_mod._completeness_gate(files)
+    assert any("syntax error" in v.lower() for v in violations)
+
+
+def test_backfill_sets_estimated_files_when_empty():
+    """Backfilling output_files must also populate estimated_files so file-heavy
+    units trigger count-based chunking."""
+    d = GameDecomposer()
+    scale = {"files_per_unit": 5, "tier": 3}
+    u = GameSystemUnit(
+        id="world_server", title="World Server", kind="service", summary="x",
+        description="y", depends_on=[], contracts_in=[], contracts_out=[],
+        estimated_endpoints=0, estimated_files=0, notes="", platform="godot",
+        genre="fantasy", platform_layer="shared", output_files=[], patch_budget=12,
+        verify_after_build=True, priority=1,
+    )
+    fixed = d._backfill_output_files([u], "godot", scale)
+    assert fixed[0].estimated_files == 1
+    assert fixed[0].output_files == ["systems/world_server/index.gd"]
+
+
+def test_backfill_preserves_existing_estimate():
+    """An LLM-declared estimate is kept; backfill only fills when 0."""
+    d = GameDecomposer()
+    scale = {"files_per_unit": 5, "tier": 3}
+    u = GameSystemUnit(
+        id="combat_system", title="Combat", kind="service", summary="x",
+        description="y", depends_on=[], contracts_in=[], contracts_out=[],
+        estimated_endpoints=0, estimated_files=7, notes="", platform="godot",
+        genre="fantasy", platform_layer="shared",
+        output_files=["combat.gd"], patch_budget=12, verify_after_build=True, priority=2,
+    )
+    fixed = d._backfill_output_files([u], "godot", scale)
+    assert fixed[0].estimated_files == 7
+    assert fixed[0].output_files == ["combat.gd"]
+
+
+def test_fence_unwrap_trailing_space_python():
+    """A fenced ```python ... ``` block whose closing fence has trailing
+    whitespace must unwrap cleanly — the body must not retain a literal ```."""
+    raw = '''=== FILE: design_subagent/test_design.py ===
+```python
+"""Unit tests for the Design Subagent."""
+import unittest
+
+class TestDesign(unittest.TestCase):
+    def test_ok(self):
+        self.assertEqual(1, 1)
+
+if __name__ == "__main__":
+    unittest.main()
+```
+'''
+    blocks = builder_mod._extract_file_blocks(raw)
+    assert blocks, "fenced block should be extracted"
+    body = blocks[0]["body"]
+    assert "```" not in body, "closing fence must be stripped"
+    violations = builder_mod._completeness_gate(blocks)
+    assert not violations, f"valid fenced python flagged: {violations}"
+
+
+def test_fence_unwrap_clean_block():
+    """A clean fenced block still unwraps normally."""
+    raw = "=== FILE: x/f.py ===\n```python\ndef f():\n    return 1\n```\n"
+    blocks = builder_mod._extract_file_blocks(raw)
+    assert blocks and blocks[0]["body"] == "def f():\n    return 1"
+    assert "```" not in blocks[0]["body"]
+
+
+def test_trailing_end_file_marker_not_leaked_into_final_body():
+    """The LAST file block must not swallow the trailing === END FILE === and
+    === END OF RESPONSE === markers into its body — that leaked markers into
+    app.py/json bodies and broke py_compile/json.loads."""
+    raw = '''=== FILE: config.py ===
+MAX_USERS = 100
+=== END FILE ===
+=== FILE: app.py ===
+def health():
+    return {"status": "ok"}
+
+if __name__ == "__main__":
+    print("ok")
+=== END FILE ===
+=== END OF RESPONSE ===
+'''
+    blocks = builder_mod._extract_file_blocks(raw)
+    assert len(blocks) == 2
+    app = blocks[1]["body"]
+    assert "=== END FILE ===" not in app
+    assert "=== END OF RESPONSE" not in app
+    violations = builder_mod._completeness_gate(blocks)
+    assert not violations, f"leaked marker into body: {violations}"
+
+
+def test_trailing_end_file_marker_json_body():
+    """A .json file as the last block must not carry the trailing markers."""
+    raw = '''=== FILE: schemas/common.json ===
+{"$schema": "http://json-schema.org/schema#", "type": "object", "properties": {}}
+=== END FILE ===
+=== END OF RESPONSE ===
+'''
+    blocks = builder_mod._extract_file_blocks(raw)
+    assert len(blocks) == 1
+    assert "=== END FILE ===" not in blocks[0]["body"]
+    violations = builder_mod._completeness_gate(blocks)
+    assert not violations, f"json body leaked marker: {violations}"
+
+
+def test_completeness_gate_accepts_valid_python_with_unicode():
+    """Valid Python with non-ascii characters and a trailing newline passes."""
+    body = '# encoding=utf-8\n"""Threats and mitigations — JWT + RBAC."""\ndef x():\n    return "ok"\n'
+    violations = builder_mod._completeness_gate([{"path": "auth/security.py", "body": body}])
+    assert not violations, f"valid py flagged: {violations}"
 
 
 if __name__ == "__main__":

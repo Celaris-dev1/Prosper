@@ -1,0 +1,134 @@
+1788070111.8959363
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit; no endpoints. Input validation on score increments prevents negative/overflow values."
+  },
+  "tests_summary": "Tests will be emitted in the next chunk covering score validation, event emission, and display sync.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/score/constants.ts ===
+export const MAX_SCORE = 9999;
+export const INITIAL_SCORE = 0;
+export const SCORE_UPDATED_EVENT = 'score-updated';
+export const BALL_RESET_EVENT = 'ball-reset';
+export const LEFT_PLAYER = 'left';
+export const RIGHT_PLAYER = 'right';
+=== END FILE ===
+=== FILE: systems/score/events.ts ===
+import Phaser from 'phaser';
+
+export class ScoreEventEmitter extends Phaser.Events.EventEmitter {}
+=== END FILE ===
+=== FILE: systems/score/display.ts ===
+import Phaser from 'phaser';
+import { SCORE_UPDATED_EVENT } from './constants';
+import { ScoreEventEmitter } from './events';
+
+export class ScoreDisplay {
+  private scene: Phaser.Scene;
+  private text: Phaser.GameObjects.Text;
+  private emitter: ScoreEventEmitter;
+
+  constructor(scene: Phaser.Scene, emitter: ScoreEventEmitter) {
+    this.scene = scene;
+    this.emitter = emitter;
+    this.text = this.scene.add.text(
+      this.scene.scale.width / 2,
+      20,
+      '0 : 0',
+      { fontFamily: 'Arial', fontSize: '32px', color: '#ffffff' }
+    ).setOrigin(0.5, 0.5);
+    this.emitter.on(SCORE_UPDATED_EVENT, this.updateScore, this);
+  }
+
+  updateScore(left: number, right: number): void {
+    this.text.setText(`${left} : ${right}`);
+  }
+
+  destroy(): void {
+    this.emitter.off(SCORE_UPDATED_EVENT, this.updateScore, this);
+    this.text.destroy();
+  }
+}
+=== END FILE ===
+=== FILE: systems/score/index.ts ===
+import { MAX_SCORE, INITIAL_SCORE, SCORE_UPDATED_EVENT, BALL_RESET_EVENT, LEFT_PLAYER, RIGHT_PLAYER } from './constants';
+import { ScoreEventEmitter } from './events';
+import { ScoreDisplay } from './display';
+
+export type PlayerSide = 'left' | 'right';
+
+export class ScoreSystem {
+  private scores: Record<PlayerSide, number>;
+  private emitter: ScoreEventEmitter;
+  private ballResetHandler: (() => void) | null = null;
+
+  constructor(initialLeft: number = INITIAL_SCORE, initialRight: number = INITIAL_SCORE) {
+    this.scores = {
+      [LEFT_PLAYER]: initialLeft,
+      [RIGHT_PLAYER]: initialRight,
+    };
+    this.emitter = new ScoreEventEmitter();
+  }
+
+  getScore(player: PlayerSide): number {
+    return this.scores[player];
+  }
+
+  incrementScore(player: PlayerSide): void {
+    const current = this.scores[player];
+    const newScore = current + 1;
+    if (this.isValidScore(newScore)) {
+      this.scores[player] = newScore;
+      this.emitScoreUpdated();
+      this.triggerBallReset();
+    }
+  }
+
+  resetScores(): void {
+    this.scores[LEFT_PLAYER] = INITIAL_SCORE;
+    this.scores[RIGHT_PLAYER] = INITIAL_SCORE;
+    this.emitScoreUpdated();
+  }
+
+  onScoreUpdated(callback: (left: number, right: number) => void): void {
+    this.emitter.on(SCORE_UPDATED_EVENT, callback);
+  }
+
+  onBallReset(callback: () => void): void {
+    this.emitter.on(BALL_RESET_EVENT, callback);
+  }
+
+  setBallResetHandler(handler: () => void): void {
+    this.ballResetHandler = handler;
+  }
+
+  getEmitter(): ScoreEventEmitter {
+    return this.emitter;
+  }
+
+  private isValidScore(score: number): boolean {
+    return score >= 0 && score <= MAX_SCORE;
+  }
+
+  private emitScoreUpdated(): void {
+    this.emitter.emit(SCORE_UPDATED_EVENT, this.scores[LEFT_PLAYER], this.scores[RIGHT_PLAYER]);
+  }
+
+  private triggerBallReset(): void {
+    if (this.ballResetHandler) {
+      this.ballResetHandler();
+    } else {
+      this.emitter.emit(BALL_RESET_EVENT);
+    }
+  }
+}
+
+export { ScoreDisplay, ScoreEventEmitter };
+=== END FILE ===

@@ -1,0 +1,150 @@
+1786544371.8580692
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Frontend UI unit. This initial chunk sets up the basic Phaser game and a boot scene. No direct API calls or user inputs are handled, so specific input validation, authentication, or rate limiting are not applicable yet. These concerns will be addressed in subsequent chunks as interactive features and API integrations are implemented."
+  },
+  "tests_summary": "No dedicated test files are written in this chunk. The files provide the basic Phaser game setup and a boot scene. Manual verification involves opening `index.html` in a browser to confirm Phaser loads, the 'Loading...' screen appears, and no console errors are present. The `phaser-shim.js` ensures `import Phaser from 'phaser'` resolves correctly.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Eater Reborn</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+        canvas { display: block; margin: 0 auto; }
+    </style>
+    <!-- Phaser CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+    <script>
+        // Set API_BASE_URL before the module loads, as required.
+        // This will be consumed by any API client modules if needed in later stages.
+        window.API_BASE_URL = window.location.origin + '/api';
+    </script>
+</head>
+<body>
+    <!-- The game canvas will be appended here by Phaser -->
+    <!-- Game boot file, loaded as a module. The Conductor is assumed to transpile .ts to .js for browser execution. -->
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// phaser-shim.js
+// This file provides a default export for the global Phaser object,
+// allowing `import Phaser from 'phaser'` to work with the CDN-loaded Phaser
+// which exposes Phaser globally but not as an ES module default export.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { BootScene } from './scenes/BootScene';
+// Other scenes (MenuScene, GameScene, GameOverScene) will be imported and added here in subsequent chunks.
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO, // Use WebGL if available, otherwise Canvas
+    width: 800,        // Game width in pixels
+    height: 600,       // Game height in pixels
+    backgroundColor: '#2d2d2d', // Dark background for the game
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the parent container
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game horizontally and vertically
+    },
+    scene: [
+        BootScene, // The initial scene to load assets and transition
+        // Placeholder for other scenes to be added later:
+        // MenuScene,
+        // GameScene,
+        // GameOverScene,
+    ],
+    physics: {
+        default: 'arcade', // Use Arcade Physics for simple collision detection
+        arcade: {
+            debug: false, // Set to true to show physics bodies for debugging
+        }
+    }
+};
+
+// Ensure the DOM is fully loaded before creating the Phaser game instance.
+window.addEventListener('load', () => {
+    new Phaser.Game(config);
+});
+=== END FILE ===
+=== FILE: src/scenes/BootScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * The BootScene is responsible for loading initial assets (like a loading bar, logo, or main menu assets)
+ * and then transitioning to the next appropriate scene (e.g., MenuScene).
+ */
+export class BootScene extends Phaser.Scene {
+    constructor() {
+        super('BootScene');
+    }
+
+    preload() {
+        // Display a simple loading message or a progress bar background
+        const centerX = this.cameras.main.width / 2;
+        const centerY = this.cameras.main.height / 2;
+
+        this.add.text(centerX, centerY - 50, 'Loading Game Assets...', {
+            fontFamily: 'Arial',
+            fontSize: '24px',
+            color: '#ffffff'
+        }).setOrigin(0.5);
+
+        // Load a placeholder image for demonstration.
+        // In a real scenario, this would be a game logo or a loading screen background.
+        // Assuming 'assets/phaser3-logo.png' exists at the unit root's assets folder.
+        this.load.image('logo', 'assets/phaser3-logo.png');
+
+        // You can also create a simple graphic texture if no external assets are available yet:
+        // this.add.graphics().fillStyle(0xffffff, 1).fillRect(0, 0, 100, 100).generateTexture('whiteSquare', 100, 100);
+        // this.load.image('whiteSquare'); // Load the generated texture
+    }
+
+    create() {
+        const centerX = this.cameras.main.width / 2;
+        const centerY = this.cameras.main.height / 2;
+
+        // Display the loaded logo
+        this.add.image(centerX, centerY - 50, 'logo').setScale(0.5);
+
+        // Add a "Press any key to start" or similar message, or just transition
+        this.add.text(centerX, centerY + 50, 'Assets Loaded!', {
+            fontFamily: 'Arial',
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(0.5);
+
+        // Simulate a short delay before transitioning to the next scene.
+        // In a full game, this might be where you check for user input or
+        // automatically transition after all critical assets are loaded.
+        this.time.delayedCall(2000, () => {
+            console.log('BootScene finished loading assets. Ready for next scene.');
+            // In the next chunk, this will transition to the MenuScene:
+            // this.scene.start('MenuScene');
+            // For now, we remain on this scene as other scenes are not yet implemented.
+        }, [], this);
+    }
+}
+=== END FILE ===
+```

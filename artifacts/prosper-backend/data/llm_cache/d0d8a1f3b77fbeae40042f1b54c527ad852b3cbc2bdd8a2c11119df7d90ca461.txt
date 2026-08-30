@@ -1,0 +1,155 @@
+1787600126.1871474
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side entity system; no endpoints. Spawn positions validated against world bounds; entity IDs generated with random suffix to prevent duplication exploits."
+  },
+  "tests_summary": "No test files emitted in this chunk; tests will be added in a later chunk covering spawn validation, out-of-bounds removal, and gem collection signal.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/entities/entity_manager.gd ===
+extends Node
+## EntityManager: spawns and manages dynamic entities (bats, spike pits, gems).
+## Validates spawn positions, tracks spawned IDs, and removes out-of-bounds entities.
+
+signal gem_collected(gem: Node2D, score_value: int)
+signal bat_spawned(bat: Node2D)
+signal spike_pit_spawned(spike_pit: Node2D)
+
+const BAT_SCENE := preload("res://scenes/entities/bat.tscn")
+const SPIKE_PIT_SCENE := preload("res://scenes/entities/spike_pit.tscn")
+const GEM_SCENE := preload("res://scenes/entities/gem.tscn")
+
+## World bounds (can be set externally). Defaults to a 1000x600 area.
+var world_bounds := Rect2(0, 0, 1000, 600)
+
+## Tracks spawned entity IDs to prevent duplication exploits.
+var _spawned_ids := {}
+
+## Spawn a bat at the given position.
+func spawn_bat(pos: Vector2) -> Node2D:
+	if not _is_valid_spawn_position(pos):
+		push_warning("Invalid bat spawn position: %s" % pos)
+		return null
+	var bat := BAT_SCENE.instantiate()
+	bat.position = pos
+	bat.entity_id = _generate_entity_id("bat")
+	_spawned_ids[bat.entity_id] = bat
+	add_child(bat)
+	bat_spawned.emit(bat)
+	return bat
+
+## Spawn a spike pit at the given position.
+func spawn_spike_pit(pos: Vector2) -> Node2D:
+	if not _is_valid_spawn_position(pos):
+		push_warning("Invalid spike pit spawn position: %s" % pos)
+		return null
+	var spike_pit := SPIKE_PIT_SCENE.instantiate()
+	spike_pit.position = pos
+	spike_pit.entity_id = _generate_entity_id("spike_pit")
+	_spawned_ids[spike_pit.entity_id] = spike_pit
+	add_child(spike_pit)
+	spike_pit_spawned.emit(spike_pit)
+	return spike_pit
+
+## Spawn a gem at the given position.
+func spawn_gem(pos: Vector2, score_value: int = 10) -> Node2D:
+	if not _is_valid_spawn_position(pos):
+		push_warning("Invalid gem spawn position: %s" % pos)
+		return null
+	var gem := GEM_SCENE.instantiate()
+	gem.position = pos
+	gem.score_value = score_value
+	gem.entity_id = _generate_entity_id("gem")
+	_spawned_ids[gem.entity_id] = gem
+	add_child(gem)
+	gem.collected.connect(_on_gem_collected.bind(gem))
+	return gem
+
+## Remove an entity by reference.
+func remove_entity(entity: Node2D) -> void:
+	if entity == null:
+		return
+	if entity.entity_id and _spawned_ids.has(entity.entity_id):
+		_spawned_ids.erase(entity.entity_id)
+	entity.queue_free()
+
+## Check if a position is within world bounds.
+func _is_valid_spawn_position(pos: Vector2) -> bool:
+	return world_bounds.has_point(pos)
+
+## Generate a unique entity ID.
+func _generate_entity_id(prefix: String) -> String:
+	var id := "%s_%d" % [prefix, randi()]
+	while _spawned_ids.has(id):
+		id = "%s_%d" % [prefix, randi()]
+	return id
+
+## Called when a gem is collected.
+func _on_gem_collected(gem: Node2D) -> void:
+	gem_collected.emit(gem, gem.score_value)
+	remove_entity(gem)
+
+## Remove entities that fall out of the world.
+func _process(_delta: float) -> void:
+	for entity in _spawned_ids.values():
+		if entity and not world_bounds.has_point(entity.global_position):
+			remove_entity(entity)
+=== END FILE ===
+=== FILE: scenes/entities/bat.tscn ===
+[gd_scene load_steps=3 format=3 uid="uid://bat"]
+
+[ext_resource type="Script" path="res://scripts/entities/bat_ai.gd" id="1"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_1"]
+radius = 12.0
+
+[node name="Bat" type="CharacterBody2D"]
+script = ExtResource("1")
+collision_layer = 2
+collision_mask = 1
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_1")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = null
+=== END FILE ===
+=== FILE: scenes/entities/spike_pit.tscn ===
+[gd_scene load_steps=3 format=3 uid="uid://spike"]
+
+[ext_resource type="Script" path="res://scripts/entities/spike_pit.gd" id="1"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_1"]
+size = Vector2(32, 32)
+
+[node name="SpikePit" type="Area2D"]
+script = ExtResource("1")
+collision_layer = 4
+collision_mask = 1
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D_1")
+=== END FILE ===
+=== FILE: scenes/entities/gem.tscn ===
+[gd_scene load_steps=3 format=3 uid="uid://gem"]
+
+[ext_resource type="Script" path="res://scripts/entities/gem.gd" id="1"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_1"]
+radius = 8.0
+
+[node name="Gem" type="Area2D"]
+script = ExtResource("1")
+collision_layer = 8
+collision_mask = 1
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_1")
+=== END FILE ===
+=== END OF RESPONSE ===

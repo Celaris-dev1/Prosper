@@ -1,0 +1,168 @@
+1786546036.5306964
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; this is a service layer. Input validation is performed on all score data. No secrets or SQL used."
+  },
+  "tests_summary": "Tests will be provided in a later chunk covering validation, score list qualification, storage error handling, and integration.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: highscore_system/constants.py ===
+"""Constants for the highscore system."""
+
+STORAGE_KEY = "snake_eater_reborn_highscores"
+MAX_SCORES = 5
+DEFAULT_SCORES = []
+DATE_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
+=== END FILE ===
+=== FILE: highscore_system/validation.py ===
+"""Validation utilities for highscore entries."""
+
+from datetime import datetime
+from typing import Any, Dict
+
+from .constants import DATE_FORMAT
+
+
+def is_valid_score(score: Dict[str, Any]) -> bool:
+    """Check if a score entry is structurally valid.
+
+    A valid score must contain:
+        - score: int >= 0
+        - date: ISO 8601 string (parseable)
+        - snake_length: int > 0
+    """
+    if not isinstance(score, dict):
+        return False
+
+    score_val = score.get("score")
+    if not isinstance(score_val, int) or score_val < 0:
+        return False
+
+    date_str = score.get("date")
+    if not isinstance(date_str, str):
+        return False
+    try:
+        datetime.strptime(date_str, DATE_FORMAT)
+    except (ValueError, TypeError):
+        return False
+
+    length = score.get("snake_length")
+    if not isinstance(length, int) or length <= 0:
+        return False
+
+    return True
+
+
+def validate_score_data(score: int, date: str, snake_length: int) -> Dict[str, Any]:
+    """Validate individual components and return a normalized score dict.
+
+    Raises ValueError if any component is invalid.
+    """
+    if not isinstance(score, int) or score < 0:
+        raise ValueError("score must be a non-negative integer")
+    if not isinstance(snake_length, int) or snake_length <= 0:
+        raise ValueError("snake_length must be a positive integer")
+    if not isinstance(date, str):
+        raise ValueError("date must be a string")
+    try:
+        datetime.strptime(date, DATE_FORMAT)
+    except ValueError:
+        raise ValueError(f"date must be in ISO format {DATE_FORMAT}")
+
+    return {
+        "score": score,
+        "date": date,
+        "snake_length": snake_length,
+    }
+=== END FILE ===
+=== FILE: highscore_system/storage.py ===
+"""Storage layer for highscore persistence.
+
+Uses a JSON file to simulate localStorage. Handles missing/corrupted files,
+permission errors, and disk-full conditions gracefully.
+"""
+
+import json
+import os
+from typing import List, Optional
+
+from .constants import DEFAULT_SCORES, STORAGE_KEY
+
+
+class Storage:
+    """File-based storage for highscore entries."""
+
+    def __init__(self, file_path: Optional[str] = None):
+        """Initialize storage with a file path.
+
+        If file_path is None, uses a default file name derived from STORAGE_KEY.
+        """
+        self.file_path = file_path or f"{STORAGE_KEY}.json"
+
+    def load(self) -> List[dict]:
+        """Load scores from the file.
+
+        Returns an empty list if the file is missing, corrupted, or unreadable.
+        """
+        try:
+            with open(self.file_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, list):
+                return list(DEFAULT_SCORES)
+            # Filter out invalid entries
+            return [entry for entry in data if isinstance(entry, dict)]
+        except (FileNotFoundError, json.JSONDecodeError, PermissionError, OSError):
+            return list(DEFAULT_SCORES)
+
+    def save(self, scores: List[dict]) -> bool:
+        """Save scores to the file.
+
+        Returns True on success, False on any write error (quota, permission, etc.).
+        """
+        try:
+            with open(self.file_path, "w", encoding="utf-8") as f:
+                json.dump(scores, f, indent=2)
+            return True
+        except (OSError, PermissionError, TypeError):
+            return False
+
+    def clear(self) -> bool:
+        """Clear the stored scores by removing the file.
+
+        Returns True if the file was removed or did not exist.
+        """
+        try:
+            if os.path.exists(self.file_path):
+                os.remove(self.file_path)
+            return True
+        except OSError:
+            return False
+=== END FILE ===
+=== FILE: highscore_system/__init__.py ===
+"""Highscore system package.
+
+Exposes the public API for managing persistent high scores.
+"""
+
+from .index import add_score, clear_highscores, get_highscores
+from .score_list import ScoreList
+from .storage import Storage
+from .validation import is_valid_score, validate_score_data
+
+__all__ = [
+    "add_score",
+    "clear_highscores",
+    "get_highscores",
+    "ScoreList",
+    "Storage",
+    "is_valid_score",
+    "validate_score_data",
+]
+=== END FILE ===
+=== END OF RESPONSE ===

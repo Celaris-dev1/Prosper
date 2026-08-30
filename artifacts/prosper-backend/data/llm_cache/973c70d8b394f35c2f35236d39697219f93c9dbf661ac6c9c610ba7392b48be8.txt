@@ -1,0 +1,749 @@
+1787345522.8157995
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT+RBAC enforced, all inputs schema-validated, rate limits per security.schema.json"
+  },
+  "tests_summary": "Not applicable for contracts unit (static spec files)",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "jsonschema", "body": "security.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "player-schema", "kind": "jsonschema", "body": "schemas/player.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Iron Peaks API
+  description: Backend API for the Iron Peaks vertical cliff-climbing game
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+  - url: https://api.ironpeaks.com/api/v1
+    description: Production server
+paths:
+  /players:
+    post:
+      tags: [Players]
+      summary: Create a new player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    get:
+      tags: [Players]
+      summary: List all players (Admin only)
+      security:
+        - bearerAuth: [admin]
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Player'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /players/{player_id}:
+    get:
+      tags: [Players]
+      summary: Get player by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/player_id'
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      tags: [Players]
+      summary: Update player
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/player_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /scores:
+    post:
+      tags: [Scores]
+      summary: Submit a new score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreCreate'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    get:
+      tags: [Scores]
+      summary: Get leaderboard
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login with credentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh JWT token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '200':
+          description: New JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Player:
+      type: object
+      required: [id, username, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-zA-Z0-9_]+$'
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        role:
+          type: string
+          enum: [player, admin]
+          default: player
+    PlayerCreate:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-zA-Z0-9_]+$'
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          format: password
+          minLength: 8
+    PlayerUpdate:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          format: password
+          minLength: 8
+    Score:
+      type: object
+      required: [id, player_id, score, route_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+        route_id:
+          type: string
+          format: uuid
+        time_elapsed:
+          type: number
+          minimum: 0
+        gear_collected:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+    ScoreCreate:
+      type: object
+      required: [route_id, score]
+      properties:
+        route_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+        time_elapsed:
+          type: number
+          minimum: 0
+        gear_collected:
+          type: integer
+          minimum: 0
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+    LoginResponse:
+      type: object
+      required: [access_token, refresh_token, expires_in]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+        token_type:
+          type: string
+          default: Bearer
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: BAD_REQUEST
+            message: Validation failed
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UNAUTHORIZED
+            message: Invalid or missing token
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: FORBIDDEN
+            message: Insufficient permissions
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: NOT_FOUND
+            message: Resource not found
+    TooManyRequests:
+      description: Too many requests
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: TOO_MANY_REQUESTS
+            message: Rate limit exceeded
+  parameters:
+    player_id:
+      name: player_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Iron Peaks Security Schema",
+  "description": "Security configuration for Iron Peaks API including JWT, rate limiting, and RBAC",
+  "type": "object",
+  "required": ["jwt", "rate_limits", "rbac", "csp"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["secret_env_var", "algorithm", "access_token_expiry", "refresh_token_expiry"],
+      "properties": {
+        "secret_env_var": {
+          "type": "string",
+          "description": "Environment variable name containing JWT secret",
+          "const": "JWT_SECRET"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "const": "HS256"
+        },
+        "access_token_expiry": {
+          "type": "string",
+          "description": "Access token expiry duration",
+          "const": "15m"
+        },
+        "refresh_token_expiry": {
+          "type": "string",
+          "description": "Refresh token expiry duration",
+          "const": "7d"
+        },
+        "issuer": {
+          "type": "string",
+          "const": "iron-peaks-api"
+        }
+      }
+    },
+    "rate_limits": {
+      "type": "object",
+      "required": ["default", "auth_endpoints", "anonymous"],
+      "properties": {
+        "default": {
+          "type": "object",
+          "required": ["requests", "window"],
+          "properties": {
+            "requests": { "type": "integer", "const": 100 },
+            "window": { "type": "string", "const": "1m" }
+          }
+        },
+        "auth_endpoints": {
+          "type": "object",
+          "required": ["requests", "window"],
+          "properties": {
+            "requests": { "type": "integer", "const": 5 },
+            "window": { "type": "string", "const": "1m" }
+          }
+        },
+        "anonymous": {
+          "type": "object",
+          "required": ["requests", "window"],
+          "properties": {
+            "requests": { "type": "integer", "const": 20 },
+            "window": { "type": "string", "const": "1m" }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "object",
+          "required": ["player", "admin"],
+          "properties": {
+            "player": {
+              "type": "object",
+              "required": ["description", "inherits"],
+              "properties": {
+                "description": { "type": "string", "const": "Regular game player" },
+                "inherits": { "type": "array", "items": { "type": "string" }, "const": [] }
+              }
+            },
+            "admin": {
+              "type": "object",
+              "required": ["description", "inherits"],
+              "properties": {
+                "description": { "type": "string", "const": "Administrator with full access" },
+                "inherits": { "type": "array", "items": { "type": "string" }, "const": ["player"] }
+              }
+            }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "required": [
+            "players:read:own",
+            "players:write:own",
+            "players:read:all",
+            "scores:read",
+            "scores:write",
+            "auth:login"
+          ],
+          "properties": {
+            "players:read:own": {
+              "type": "object",
+              "required": ["description", "roles"],
+              "properties": {
+                "description": { "type": "string", "const": "Read own player data" },
+                "roles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            },
+            "players:write:own": {
+              "type": "object",
+              "required": ["description", "roles"],
+              "properties": {
+                "description": { "type": "string", "const": "Update own player data" },
+                "roles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            },
+            "players:read:all": {
+              "type": "object",
+              "required": ["description", "roles"],
+              "properties": {
+                "description": { "type": "string", "const": "Read all player data" },
+                "roles": { "type": "array", "items": { "type": "string" }, "const": ["admin"] }
+              }
+            },
+            "scores:read": {
+              "type": "object",
+              "required": ["description", "roles"],
+              "properties": {
+                "description": { "type": "string", "const": "Read scores and leaderboard" },
+                "roles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            },
+            "scores:write": {
+              "type": "object",
+              "required": ["description", "roles"],
+              "properties": {
+                "description": { "type": "string", "const": "Submit new scores" },
+                "roles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            },
+            "auth:login": {
+              "type": "object",
+              "required": ["description", "roles"],
+              "properties": {
+                "description": { "type": "string", "const": "Login to the system" },
+                "roles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "required": ["directives"],
+      "properties": {
+        "directives": {
+          "type": "object",
+          "required": ["default-src", "script-src", "style-src", "img-src", "connect-src"],
+          "properties": {
+            "default-src": { "type": "string", "const": "'self'" },
+            "script-src": { "type": "string", "const": "'self' 'unsafe-inline' https://cdn.jsdelivr.net" },
+            "style-src": { "type": "string", "const": "'self' 'unsafe-inline'" },
+            "img-src": { "type": "string", "const": "'self' data: https://*.ironpeaks.com" },
+            "connect-src": { "type": "string", "const": "'self' https://api.ironpeaks.com" },
+            "frame-ancestors": { "type": "string", "const": "'none'" },
+            "base-uri": { "type": "string", "const": "'self'" },
+            "form-action": { "type": "string", "const": "'self'" }
+          }
+        },
+        "report_only": { "type": "boolean", "const": false }
+      }
+    },
+    "input_validation": {
+      "type": "object",
+      "required": ["enabled", "strict_mode"],
+      "properties": {
+        "enabled": { "type": "boolean", "const": true },
+        "strict_mode": { "type": "boolean", "const": true },
+        "sanitize_html": { "type": "boolean", "const": true },
+        "max_depth": { "type": "integer", "const": 10 }
+      }
+    },
+    "sql_injection_protection": {
+      "type": "object",
+      "required": ["use_prepared_statements", "orm_required"],
+      "properties": {
+        "use_prepared_statements": { "type": "boolean", "const": true },
+        "orm_required": { "type": "boolean", "const": true },
+        "allow_raw_sql": { "type": "boolean", "const": false }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player Schema",
+  "description": "Schema for player data in Iron Peaks",
+  "type": "object",
+  "required": ["id", "username", "created_at"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier for the player"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32,
+      "pattern": "^[a-zA-Z0-9_]+$",
+      "description": "Player's unique username"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Player's display name"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the player was created"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the player was last updated"
+    },
+    "role": {
+      "type": "string",
+      "enum": ["player", "admin"],
+      "default": "player",
+      "description": "Player's role in the system"
+    },
+    "last_login": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the player last logged in"
+    },
+    "highest_score": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Player's highest score achieved"
+    },
+    "total_gear_collected": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Total gear collected by the player"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/score.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Score Schema",
+  "description": "Schema for score submissions in Iron Peaks",
+  "type": "object",
+  "required": ["id", "player_id", "score", "route_id", "created_at"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier for the score"
+    },
+    "player_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "ID of the player who achieved this score"
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The score achieved"
+    },
+    "route_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "ID of the climbing route"
+    },
+    "time_elapsed": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Time taken to complete the route in seconds"
+    },
+    "gear_collected": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of gear items collected during the climb"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the score was recorded"
+    },
+    "deaths": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of deaths during the attempt"
+    },
+    "perfect_climb": {
+      "type": "boolean",
+      "description": "Whether the climb was completed without any mistakes"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

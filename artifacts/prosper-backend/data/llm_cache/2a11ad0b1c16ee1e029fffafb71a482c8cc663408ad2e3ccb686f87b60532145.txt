@@ -1,0 +1,401 @@
+1786372853.120526
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Public endpoints (register, login, leaderboard) do not require auth; protected endpoints enforce JWT. Rate limiting applied per endpoint in security schema."
+  },
+  "tests_summary": "No executable tests written; this unit defines contracts. OpenAPI schemas are internally consistent and cross-referenced with JSON Schema files.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas/user.schema.json", "kind": "jsonschema", "body": "schemas/user.schema.json"},
+    {"id": "schemas/auth.schema.json", "kind": "jsonschema", "body": "schemas/auth.schema.json"},
+    {"id": "schemas/score.schema.json", "kind": "jsonschema", "body": "schemas/score.schema.json"},
+    {"id": "schemas/leaderboard.schema.json", "kind": "jsonschema", "body": "schemas/leaderboard.schema.json"},
+    {"id": "schemas/error.schema.json", "kind": "jsonschema", "body": "schemas/error.schema.json"},
+    {"id": "ddl.sql", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security.schema.json", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Snake Micro API
+  version: 1.0.0
+  description: Backend API for Snake Micro game – user auth, score submission, and leaderboard.
+servers:
+  - url: /api/v1
+tags:
+  - name: Auth
+  - name: Users
+  - name: Scores
+  - name: Leaderboard
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and get JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Get current user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /scores:
+    post:
+      tags: [Scores]
+      summary: Submit a game score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreRequest'
+      responses:
+        '201':
+          description: Score saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /leaderboard:
+    get:
+      tags: [Leaderboard]
+      summary: Get top scores (optionally filtered by game mode)
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of entries to return (default 10, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: game_mode
+          in: query
+          required: false
+          description: Filter by game mode (e.g., 'classic', 'backforth')
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    User:
+      type: object
+      required: [id, username, email, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+        email:
+          type: string
+          format: email
+        created_at:
+          type: string
+          format: date-time
+    RegisterRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+          description: JWT token
+        user:
+          $ref: '#/components/schemas/User'
+    ScoreRequest:
+      type: object
+      required: [score, game_mode]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        game_mode:
+          type: string
+          enum: [classic, backforth]
+    Score:
+      type: object
+      required: [id, user_id, score, game_mode, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+        game_mode:
+          type: string
+          enum: [classic, backforth]
+        created_at:
+          type: string
+          format: date-time
+    LeaderboardEntry:
+      type: object
+      required: [username, score, game_mode, created_at]
+      properties:
+        username:
+          type: string
+        score:
+          type: integer
+        game_mode:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Error code (e.g., 'INVALID_CREDENTIALS')
+        message:
+          type: string
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+=== END FILE ===
+=== FILE: schemas/user.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://snakemicro.example.com/schemas/user.schema.json",
+  "title": "User",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 30
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": ["id", "username", "email", "created_at"]
+}
+=== END FILE ===
+=== FILE: schemas/auth.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://snakemicro.example.com/schemas/auth.schema.json",
+  "title": "Auth",
+  "type": "object",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string", "minLength": 8, "maxLength": 128 }
+      },
+      "required": ["username", "email", "password"]
+    },
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      },
+      "required": ["username", "password"]
+    },
+    "AuthResponse": {
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "user": { "$ref": "user.schema.json" }
+      },
+      "required": ["token", "user"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/score.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://snakemicro.example.com/schemas/score.schema.json",
+  "title": "Score",
+  "type": "object",
+  "definitions": {
+    "ScoreRequest": {
+      "type": "object",
+      "properties": {
+        "score": { "type": "integer", "minimum": 0 },
+        "game_mode": { "type": "string", "enum": ["classic", "backforth"] }
+      },
+      "required": ["score", "game_mode"]
+    },
+    "Score": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "user_id": { "type": "string", "format": "uuid" },
+        "score": { "type": "integer", "minimum": 0 },
+        "game_mode": { "type": "string", "enum": ["classic", "backforth"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "user_id", "score", "game_mode", "created_at"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/leaderboard.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://snakemicro.example.com/schemas/leaderboard.schema.json",
+  "title": "LeaderboardEntry",
+  "type": "object",
+  "properties": {
+    "username": { "type": "string" },
+    "score": { "type": "integer" },
+    "game_mode": { "type": "string" },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "required": ["username", "score", "game_mode", "created_at"]
+}
+=== END FILE ===
+=== FILE: schemas/error.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://snakemicro.example.com/schemas/error.schema.json",
+  "title": "Error",
+  "type": "object",
+  "properties": {
+    "code": { "type": "string" },
+    "message": { "type": "string" }
+  },
+  "required": ["code", "message"]
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Snake Micro Database Schema
+-- PostgreSQL syntax
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE

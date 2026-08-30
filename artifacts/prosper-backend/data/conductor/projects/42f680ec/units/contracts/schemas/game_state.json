@@ -1,0 +1,206 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "GameState",
+  "description": "Complete state of a Stormveil Keep game session",
+  "type": "object",
+  "required": ["wave", "health", "supplies", "walls", "enemies", "defender", "score", "time_remaining"],
+  "properties": {
+    "wave": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Current wave number (1-based)"
+    },
+    "health": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Castle health percentage"
+    },
+    "supplies": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Remaining supplies for repairs and special actions"
+    },
+    "walls": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/WallSection"
+      },
+      "minItems": 1
+    },
+    "enemies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Enemy"
+      }
+    },
+    "defender": {
+      "$ref": "#/definitions/Defender"
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Current player score"
+    },
+    "time_remaining": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Time remaining in current wave (seconds)"
+    },
+    "game_over": {
+      "type": "boolean",
+      "description": "Whether the game has ended (win or lose)"
+    },
+    "victory": {
+      "type": "boolean",
+      "description": "Whether the player has won the game"
+    }
+  },
+  "definitions": {
+    "WallSection": {
+      "type": "object",
+      "required": ["id", "health", "max_health", "position"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for this wall section"
+        },
+        "health": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Current health of the wall section"
+        },
+        "max_health": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum health of the wall section"
+        },
+        "position": {
+          "type": "object",
+          "required": ["x", "y"],
+          "properties": {
+            "x": {
+              "type": "number",
+              "description": "X coordinate of the wall section"
+            },
+            "y": {
+              "type": "number",
+              "description": "Y coordinate of the wall section"
+            }
+          }
+        },
+        "breached": {
+          "type": "boolean",
+          "description": "Whether the wall section has been breached (health <= 0)"
+        }
+      }
+    },
+    "Enemy": {
+      "type": "object",
+      "required": ["id", "type", "health", "max_health", "position", "speed"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique identifier for this enemy"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["grunt", "archer", "battering_ram", "siege_tower"],
+          "description": "Type of enemy unit"
+        },
+        "health": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Current health of the enemy"
+        },
+        "max_health": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum health of the enemy"
+        },
+        "position": {
+          "type": "object",
+          "required": ["x", "y"],
+          "properties": {
+            "x": {
+              "type": "number",
+              "description": "X coordinate of the enemy"
+            },
+            "y": {
+              "type": "number",
+              "description": "Y coordinate of the enemy"
+            }
+          }
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Movement speed of the enemy"
+        },
+        "target_wall": {
+          "type": "string",
+          "description": "ID of the wall section this enemy is targeting (if applicable)"
+        },
+        "attack_cooldown": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Time until next attack (seconds)"
+        },
+        "damage": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Damage dealt per attack"
+        }
+      }
+    },
+    "Defender": {
+      "type": "object",
+      "required": ["position", "health", "arrows", "stones"],
+      "properties": {
+        "position": {
+          "type": "object",
+          "required": ["x", "y"],
+          "properties": {
+            "x": {
+              "type": "number",
+              "description": "X coordinate of the defender"
+            },
+            "y": {
+              "type": "number",
+              "description": "Y coordinate of the defender"
+            }
+          }
+        },
+        "health": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Current health of the defender"
+        },
+        "arrows": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of arrows remaining"
+        },
+        "stones": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of stones remaining for repairs"
+        },
+        "cooldown": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Time until next action can be performed (seconds)"
+        },
+        "facing_direction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360,
+          "description": "Current facing direction in degrees"
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

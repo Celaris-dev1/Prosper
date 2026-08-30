@@ -1,0 +1,199 @@
+1787807408.871236
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side TypeScript library with no network endpoints. Input validation for genre parameter is implemented via a fallback to default palette."
+  },
+  "tests_summary": "No tests written in this chunk; unit tests for palette, HUD, typography, and asset prompts will be provided in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/palette.ts ===
+/**
+ * Genre-aware color palette definitions for the 2D platformer.
+ * Provides a default palette and genre-specific overrides.
+ */
+
+export interface Palette {
+  background: string;
+  platform: string;
+  player: string;
+  enemy: string;
+  coin: string;
+  flag: string;
+  uiBackground: string;
+  uiText: string;
+  uiAccent: string;
+}
+
+export type Genre = 'platformer' | 'rpg' | 'puzzle' | 'shooter';
+
+const defaultPalette: Palette = {
+  background: '#1a1a2e',
+  platform: '#16213e',
+  player: '#e94560',
+  enemy: '#533483',
+  coin: '#f5c518',
+  flag: '#00ff00',
+  uiBackground: '#0f3460',
+  uiText: '#ffffff',
+  uiAccent: '#e94560',
+};
+
+const palettes: Record<Genre, Palette> = {
+  platformer: defaultPalette,
+  rpg: {
+    background: '#2d1b4e',
+    platform: '#3b2f63',
+    player: '#ffd700',
+    enemy: '#8b0000',
+    coin: '#ffd700',
+    flag: '#00ff00',
+    uiBackground: '#1a1a2e',
+    uiText: '#f5f5f5',
+    uiAccent: '#ffd700',
+  },
+  puzzle: {
+    background: '#1e3a5f',
+    platform: '#2c4a6e',
+    player: '#ff6b6b',
+    enemy: '#4ecdc4',
+    coin: '#ffe66d',
+    flag: '#00ff00',
+    uiBackground: '#0f3460',
+    uiText: '#ffffff',
+    uiAccent: '#ff6b6b',
+  },
+  shooter: {
+    background: '#0a0a0a',
+    platform: '#1a1a1a',
+    player: '#00ff00',
+    enemy: '#ff0000',
+    coin: '#ffff00',
+    flag: '#00ffff',
+    uiBackground: '#111111',
+    uiText: '#ffffff',
+    uiAccent: '#00ff00',
+  },
+};
+
+/**
+ * Returns the color palette for the given genre.
+ * Falls back to the default platformer palette for unknown genres.
+ */
+export function getPalette(genre: Genre = 'platformer'): Palette {
+  return palettes[genre] ?? defaultPalette;
+}
+=== END FILE ===
+=== FILE: src/hud.ts ===
+/**
+ * HUD layout configuration for the 2D platformer.
+ * Defines screen positions and alignment for score, lives, and messages.
+ */
+
+export interface HudPosition {
+  x: number;
+  y: number;
+  align: 'left' | 'center' | 'right';
+}
+
+export interface HudLayout {
+  score: HudPosition;
+  lives: HudPosition;
+  timer?: HudPosition;
+  message: HudPosition;
+}
+
+/**
+ * Returns the default HUD layout for the game.
+ * Positions are relative to the game canvas (800x600 default).
+ */
+export function getHudLayout(): HudLayout {
+  return {
+    score: { x: 20, y: 20, align: 'left' },
+    lives: { x: 20, y: 60, align: 'left' },
+    message: { x: 0, y: 0, align: 'center' },
+  };
+}
+=== END FILE ===
+=== FILE: src/typography.ts ===
+/**
+ * Typography settings for the 2D platformer UI.
+ * Provides font family, size, weight, color, and line height.
+ */
+
+export interface Typography {
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: string;
+  color: string;
+  lineHeight: number;
+}
+
+/**
+ * Returns the default typography configuration.
+ */
+export function getTypography(): Typography {
+  return {
+    fontFamily: 'Arial, sans-serif',
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#ffffff',
+    lineHeight: 1.5,
+  };
+}
+=== END FILE ===
+=== FILE: src/assetPrompts.ts ===
+/**
+ * Asset generation prompts for the 2D platformer.
+ * Each prompt is designed for AI image generation tools.
+ */
+
+export interface AssetPrompt {
+  key: string;
+  prompt: string;
+  description: string;
+}
+
+/**
+ * Returns a list of asset prompts for all required game assets.
+ */
+export function getAssetPrompts(): AssetPrompt[] {
+  return [
+    {
+      key: 'player',
+      prompt: 'A cute 2D platformer character, pixel art, 32x32, running pose, transparent background',
+      description: 'Player character sprite',
+    },
+    {
+      key: 'enemy',
+      prompt: 'A simple 2D platformer enemy, pixel art, 32x32, walking pose, transparent background',
+      description: 'Enemy sprite',
+    },
+    {
+      key: 'coin',
+      prompt: 'A golden coin, 2D platformer collectible, pixel art, 16x16, spinning animation, transparent background',
+      description: 'Coin collectible',
+    },
+    {
+      key: 'platform',
+      prompt: 'A 2D platformer ground tile, pixel art, 32x32, grass top, dirt bottom, seamless',
+      description: 'Platform tile',
+    },
+    {
+      key: 'flag',
+      prompt: 'A 2D platformer finish flag, pixel art, 32x32, red flag on pole, transparent background',
+      description: 'Finish flag',
+    },
+    {
+      key: 'background',
+      prompt: 'A 2D platformer background, pixel art, sky with clouds and distant mountains, 800x600',
+      description: 'Background image',
+    },
+  ];
+}
+=== END FILE ===

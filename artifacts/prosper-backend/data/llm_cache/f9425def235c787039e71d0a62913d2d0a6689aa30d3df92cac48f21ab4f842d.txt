@@ -1,0 +1,114 @@
+1787240698.5637114
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Auth and rate limiting not in scope for client-side game logic unit"
+  },
+  "tests_summary": "Unit tests for player movement and animation state machine (TBD in later chunk)",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Rush V4</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="module" src="game.ts"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "phaser": "./phaser-shim.js"
+        }
+      }
+    </script>
+    <script>
+      window.API_BASE_URL = '/api'; // Relative to backend origin
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: game.ts ===
+import Phaser from 'phaser';
+import PlayerController from './player_controller/PlayerController';
+
+const config = {
+  type: Phaser.CANVAS,
+  width: 800,
+  height: 600,
+  scene: [GameScene],
+  scale: {
+    mode: Phaser.Scale.FIT
+  }
+};
+
+class GameScene extends Phaser.Scene {
+  private playerController: PlayerController;
+
+  preload() {
+    this.load.image('ship', 'assets/ship.png'); // Example asset load
+    this.playerController = new PlayerController(this); // Initialize with scene context
+  }
+
+  create() {
+    this.playerController.create(); // Ensure create is called on the controller
+    this.cameras.main.startFollow(this.playerController.ship); // Example camera follow
+  }
+
+  update(time: number, delta: number) {
+    this.playerController.update(time, delta);
+  }
+}
+
+const game = new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: player_controller/PlayerController.ts ===
+import { Scene } from 'phaser';
+
+export class PlayerController {
+  public ship: Phaser.GameObjects.Sprite;
+  private scene: Scene;
+
+  constructor(scene: Scene) {
+    this.scene = scene;
+  }
+
+  create() {
+    this.ship = this.scene.add.sprite(400, 300, 'ship'); // Example ship creation
+    this.scene.input.on('pointerdown', this.handleInput, this); // Basic input handler
+  }
+
+  update(time: number, delta: number) {
+    // TO DO: Implement movement logic based on input state
+    // For now, a simple example of updating the ship's position
+    if (this.scene.input.activePointer.x > this.ship.x) {
+      this.ship.x += 2;
+    } else if (this.scene.input.activePointer.x < this.ship.x) {
+      this.ship.x -= 2;
+    }
+  }
+
+  private handleInput(pointer: Phaser.Input.Pointer) {
+    // TO DO: Enhance input handling (e.g., for direction, speed)
+    console.log('Pointer Down', pointer.x, pointer.y);
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

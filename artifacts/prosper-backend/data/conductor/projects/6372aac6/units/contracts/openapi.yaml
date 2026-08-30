@@ -1,0 +1,295 @@
+openapi: 3.0.0
+info:
+  title: Celaris API
+  version: 1.0.0
+  description: API for Celaris space MMO
+servers:
+  - url: https://api.celaris.game/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/all.json#/definitions/RegisterRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/Player'
+        '400':
+          description: Invalid input
+  /auth/login:
+    post:
+      summary: Login and get JWT token
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/all.json#/definitions/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/AuthResponse'
+        '401':
+          description: Invalid credentials
+  /auth/refresh:
+    post:
+      summary: Refresh JWT token
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/all.json#/definitions/RefreshRequest'
+      responses:
+        '200':
+          description: New token
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/AuthResponse'
+        '401':
+          description: Invalid refresh token
+  /players/me:
+    get:
+      summary: Get current player profile
+      tags: [Players]
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/Player'
+        '401':
+          description: Unauthorized
+  /players/{player_id}:
+    get:
+      summary: Get player by ID (admin only)
+      tags: [Players]
+      parameters:
+        - name: player_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/Player'
+        '403':
+          description: Forbidden
+        '404':
+          description: Player not found
+  /ships:
+    get:
+      summary: List ships owned by current player
+      tags: [Ships]
+      responses:
+        '200':
+          description: List of ships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/all.json#/definitions/Ship'
+        '401':
+          description: Unauthorized
+    post:
+      summary: Create a new ship
+      tags: [Ships]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/all.json#/definitions/CreateShipRequest'
+      responses:
+        '201':
+          description: Ship created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/Ship'
+        '400':
+          description: Invalid input
+  /ships/{ship_id}:
+    get:
+      summary: Get ship details
+      tags: [Ships]
+      parameters:
+        - name: ship_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ship details
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/Ship'
+        '404':
+          description: Ship not found
+    put:
+      summary: Update ship (e.g., loadout)
+      tags: [Ships]
+      parameters:
+        - name: ship_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/all.json#/definitions/UpdateShipRequest'
+      responses:
+        '200':
+          description: Ship updated
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/Ship'
+        '404':
+          description: Ship not found
+    delete:
+      summary: Delete ship
+      tags: [Ships]
+      parameters:
+        - name: ship_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Ship deleted
+        '404':
+          description: Ship not found
+  /combat/engage:
+    post:
+      summary: Initiate combat between two players
+      tags: [Combat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/all.json#/definitions/EngageCombatRequest'
+      responses:
+        '201':
+          description: Combat created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/CombatResult'
+        '400':
+          description: Invalid input
+  /combat/{combat_id}:
+    get:
+      summary: Get combat result
+      tags: [Combat]
+      parameters:
+        - name: combat_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Combat result
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/CombatResult'
+        '404':
+          description: Combat not found
+  /market/items:
+    get:
+      summary: List market items
+      tags: [Market]
+      responses:
+        '200':
+          description: List of market items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/all.json#/definitions/MarketItem'
+        '401':
+          description: Unauthorized
+  /market/purchase:
+    post:
+      summary: Purchase an item
+      tags: [Market]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/all.json#/definitions/PurchaseRequest'
+      responses:
+        '200':
+          description: Purchase successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/TransactionResult'
+        '400':
+          description: Invalid input
+  /market/sell:
+    post:
+      summary: Sell an item
+      tags: [Market]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/all.json#/definitions/SellRequest'
+      responses:
+        '200':
+          description: Sell successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/all.json#/definitions/TransactionResult'
+        '400':
+          description: Invalid input
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

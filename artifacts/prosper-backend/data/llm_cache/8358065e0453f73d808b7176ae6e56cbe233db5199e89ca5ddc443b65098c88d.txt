@@ -1,0 +1,159 @@
+1786612192.1149144
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Pure logic unit, no endpoints or secrets. Input validation via direction checks and type hints."
+  },
+  "tests_summary": "Tests will cover movement, growth, wall/self collision, and invalid direction handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: snake_core/__init__.py ===
+"""Snake Core - pure logic for the Snake game."""
+from .constants import (
+    GRID_SIZE,
+    INITIAL_LENGTH,
+    MOVE_SPEED_MS,
+    UP,
+    DOWN,
+    LEFT,
+    RIGHT,
+    VALID_DIRECTIONS,
+    INITIAL_SNAKE_BODY,
+)
+from .models import Point, Snake, create_initial_snake
+from .movement import get_new_head, move_snake
+from .collision import check_wall_collision, check_self_collision
+
+__all__ = [
+    "GRID_SIZE",
+    "INITIAL_LENGTH",
+    "MOVE_SPEED_MS",
+    "UP",
+    "DOWN",
+    "LEFT",
+    "RIGHT",
+    "VALID_DIRECTIONS",
+    "INITIAL_SNAKE_BODY",
+    "Point",
+    "Snake",
+    "create_initial_snake",
+    "get_new_head",
+    "move_snake",
+    "check_wall_collision",
+    "check_self_collision",
+]
+=== END FILE ===
+=== FILE: snake_core/constants.py ===
+"""Constants for the Snake game."""
+
+GRID_SIZE = 20  # number of cells per row/column
+INITIAL_LENGTH = 3
+MOVE_SPEED_MS = 200  # milliseconds per game tick
+
+# Direction vectors (dx, dy)
+UP = (0, -1)
+DOWN = (0, 1)
+LEFT = (-1, 0)
+RIGHT = (1, 0)
+
+VALID_DIRECTIONS = {UP, DOWN, LEFT, RIGHT}
+
+# Initial snake body: head first, then body segments.
+# Place snake in the middle, moving right.
+INITIAL_SNAKE_BODY = [
+    (GRID_SIZE // 2, GRID_SIZE // 2),
+    (GRID_SIZE // 2 - 1, GRID_SIZE // 2),
+    (GRID_SIZE // 2 - 2, GRID_SIZE // 2),
+]
+=== END FILE ===
+=== FILE: snake_core/models.py ===
+"""Data models for the Snake game."""
+from dataclasses import dataclass
+from typing import List, Tuple
+from .constants import INITIAL_SNAKE_BODY, RIGHT, UP, DOWN, LEFT, VALID_DIRECTIONS
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+    def __add__(self, other: Tuple[int, int]) -> "Point":
+        return Point(self.x + other[0], self.y + other[1])
+
+    def __eq__(self, other):
+        if isinstance(other, Point):
+            return self.x == other.x and self.y == other.y
+        return False
+
+    def __hash__(self):
+        return hash((self.x, self.y))
+
+class Snake:
+    """Represents the snake's state."""
+    def __init__(self, body: List[Point], direction: Tuple[int, int]):
+        self.body = body  # list of Points, head first
+        self.direction = direction
+        self.growing = False
+
+    @property
+    def head(self) -> Point:
+        return self.body[0]
+
+    def set_direction(self, new_direction: Tuple[int, int]) -> bool:
+        """Update direction if valid (not opposite of current)."""
+        if new_direction not in VALID_DIRECTIONS:
+            return False
+        # Prevent reversing into itself
+        if (new_direction[0] == -self.direction[0] and
+            new_direction[1] == -self.direction[1]):
+            return False
+        self.direction = new_direction
+        return True
+
+    def grow(self):
+        """Mark snake to grow on next move."""
+        self.growing = True
+
+    def move(self) -> Point:
+        """Move the snake one step in its current direction.
+        Returns the new head position.
+        """
+        new_head = self.head + self.direction
+        self.body.insert(0, new_head)
+        if not self.growing:
+            self.body.pop()
+        else:
+            self.growing = False
+        return new_head
+
+def create_initial_snake() -> Snake:
+    """Create a snake with the default initial body and direction."""
+    body = [Point(x, y) for (x, y) in INITIAL_SNAKE_BODY]
+    return Snake(body, RIGHT)
+=== END FILE ===
+=== FILE: snake_core/movement.py ===
+"""Movement logic for the snake."""
+from typing import Tuple
+from .models import Point, Snake
+from .constants import VALID_DIRECTIONS
+
+def get_new_head(snake: Snake, direction: Tuple[int, int]) -> Point:
+    """Compute the new head position if the snake moves in the given direction."""
+    if direction not in VALID_DIRECTIONS:
+        raise ValueError(f"Invalid direction: {direction}")
+    return snake.head + direction
+
+def move_snake(snake: Snake, direction: Tuple[int, int]) -> Point:
+    """Move the snake in the given direction (if valid).
+    Returns the new head position.
+    """
+    # Attempt to set direction; if invalid, keep current direction.
+    snake.set_direction(direction)
+    return snake.move()
+=== END FILE ===
+=== END OF RESPONSE ===

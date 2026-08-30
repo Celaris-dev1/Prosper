@@ -1,0 +1,439 @@
+1786526403.4727883
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for a local game service; inputs are validated (IDs, moves). Rate limiting not applied as this is a single-player local service."
+  },
+  "tests_summary": "No tests in this chunk; will be added in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/models.py ===
+"""Data models for the Fruit Catch game."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import List, Optional
+
+
+class ItemType(str, Enum):
+    FRUIT = "fruit"
+    BOMB = "bomb"
+
+
+class GameState(str, Enum):
+    PLAYING = "playing"
+    GAME_OVER = "game_over"
+
+
+@dataclass
+class Basket:
+    x: float
+    y: float
+    width: float = 80.0
+    height: float = 20.0
+    speed: float = 300.0  # pixels per second
+
+    def to_dict(self) -> dict:
+        return {
+            "x": self.x,
+            "y": self.y,
+            "width": self.width,
+            "height": self.height,
+        }
+
+
+@dataclass
+class FallingItem:
+    id: int
+    item_type: ItemType
+    x: float
+    y: float
+    width: float = 30.0
+    height: float = 30.0
+    speed: float = 150.0  # pixels per second
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "type": self.item_type.value,
+            "x": self.x,
+            "y": self.y,
+            "width": self.width,
+            "height": self.height,
+        }
+
+
+@dataclass
+class GameStateData:
+    """Full snapshot of the game state for a client."""
+    state: GameState
+    score: int
+    basket: Basket
+    items: List[FallingItem] = field(default_factory=list)
+    width: float = 800.0
+    height: float = 600.0
+    time: float = 0.0
+
+    def to_dict(self) -> dict:
+        return {
+            "state": self.state.value,
+            "score": self.score,
+            "basket": self.basket.to_dict(),
+            "items": [item.to_dict() for item in self.items],
+            "width": self.width,
+            "height": self.height,
+            "time": self.time,
+        }
+=== END FILE ===
+=== FILE: core_gameplay/services.py ===
+"""Core game logic and service for Fruit Catch."""
+from __future__ import annotations
+
+import random
+import time
+import uuid
+from typing import Dict, Optional
+
+from .models import Basket, FallingItem, GameState, GameStateData, ItemType
+
+
+class Game:
+    """Represents a single game instance."""
+
+    def __init__(
+        self,
+        width: float = 800.0,
+        height: float = 600.0,
+        basket_speed: float = 300.0,
+        fall_speed_min: float = 100.0,
+        fall_speed_max: float = 250.0,
+        spawn_interval: float = 1.0,
+        bomb_probability: float = 0.2,
+    ) -> None:
+        self.width = width
+        self.height = height
+        self.basket = Basket(
+            x=width / 2,
+            y=height - 30,
+            width=80.0,
+            height=20.0,
+            speed=basket_speed,
+        )
+        self.items: list[FallingItem] = []
+        self.score = 0
+        self.state = GameState.PLAYING
+        self.time = 0.0
+        self._spawn_timer = 0.0
+        self._next_item_id = 0
+        self._spawn_interval = spawn_interval
+        self._fall_speed_min = fall_speed_min
+        self._fall_speed_max = fall_speed_max
+        self._bomb_probability = bomb_probability
+
+    def move_left(self, dt: float) -> None:
+        """Move basket left by dt seconds."""
+        if self.state != GameState.PLAYING:
+            return
+        self.basket.x -= self.basket.speed * dt
+        self.basket.x = max(self.basket.x, self.basket.width / 2)
+
+    def move_right(self, dt: float) -> None:
+        """Move basket right by dt seconds."""
+        if self.state != GameState.PLAYING:
+            return
+        self.basket.x += self.basket.speed * dt
+        self.basket.x = min(self.basket.x, self.width - self.basket.width / 2)
+
+    def _spawn_item(self) -> None:
+        """Spawn a new falling item (fruit or bomb)."""
+        item_type = (
+            ItemType.BOMB
+            if random.random() < self._bomb_probability
+            else ItemType.FRUIT
+        )
+        x = random.uniform(20.0, self.width - 20.0)
+        speed = random.uniform(self._fall_speed_min, self._fall_speed_max)
+        item = FallingItem(
+            id=self._next_item_id,
+            item_type=item_type,
+            x=x,
+            y=0.0,
+            speed=speed,
+        )
+        self._next_item_id += 1
+        self.items.append(item)
+
+    def _check_collision(self, item: FallingItem) -> bool:
+        """Check if item collides with basket."""
+        # Simple AABB collision
+        return (
+            item.x - item.width / 2 < self.basket.x + self.basket.width / 2
+            and item.x + item.width / 2 > self.basket.x - self.basket.width / 2
+            and item.y - item.height / 2 < self.basket.y + self.basket.height / 2
+            and item.y + item.height / 2 > self.basket.y - self.basket.height / 2
+        )
+
+    def update(self, dt: float) -> None:
+        """Advance the game by dt seconds."""
+        if self.state != GameState.PLAYING:
+            return
+
+        self.time += dt
+        self._spawn_timer += dt
+
+        # Spawn new items
+        while self._spawn_timer >= self._spawn_interval:
+            self._spawn_item()
+            self._spawn_timer -= self._spawn_interval
+
+        # Update item positions
+        for item in self.items:
+            item.y += item.speed * dt
+
+        # Check collisions and remove off-screen items
+        remaining_items = []
+        for item in self.items:
+            if self._check_collision(item):
+                if item.item_type == ItemType.FRUIT:
+                    self.score += 10
+                else:
+                    # Bomb hit -> game over
+                    self.state = GameState.GAME_OVER
+                    break
+            elif item.y - item.height / 2 > self.height:
+                # Item fell past bottom
+                if item.item_type == ItemType.FRUIT:
+                    # Missed fruit -> game over
+                    self.state = GameState.GAME_OVER
+                    break
+                # Bombs that fall off are harmless, just remove
+            else:
+                remaining_items.append(item)
+
+        self.items = remaining_items
+
+    def get_state(self) -> GameStateData:
+        """Return a snapshot of the current game state."""
+        return GameStateData(
+            state=self.state,
+            score=self.score,
+            basket=self.basket,
+            items=self.items,
+            width=self.width,
+            height=self.height,
+            time=self.time,
+        )
+
+
+class GameService:
+    """Manages multiple game instances by ID."""
+
+    def __init__(self) -> None:
+        self._games: Dict[str, Game] = {}
+
+    def create_game(self) -> str:
+        """Create a new game and return its ID."""
+        game_id = uuid.uuid4().hex
+        self._games[game_id] = Game()
+        return game_id
+
+    def get_game(self, game_id: str) -> Optional[Game]:
+        """Retrieve a game by ID, or None if not found."""
+        return self._games.get(game_id)
+
+    def delete_game(self, game_id: str) -> bool:
+        """Delete a game. Returns True if deleted, False if not found."""
+        if game_id in self._games:
+            del self._games[game_id]
+            return True
+        return False
+
+    def move(self, game_id: str, direction: str, dt: float) -> Optional[GameStateData]:
+        """Move the basket in a direction. Returns updated state or None if game not found."""
+        game = self.get_game(game_id)
+        if game is None:
+            return None
+        if direction == "left":
+            game.move_left(dt)
+        elif direction == "right":
+            game.move_right(dt)
+        else:
+            raise ValueError("Direction must be 'left' or 'right'")
+        return game.get_state()
+
+    def update(self, game_id: str, dt: float) -> Optional[GameStateData]:
+        """Advance the game by dt. Returns updated state or None if game not found."""
+        game = self.get_game(game_id)
+        if game is None:
+            return None
+        game.update(dt)
+        return game.get_state()
+=== END FILE ===
+=== FILE: core_gameplay/api.py ===
+"""Simple HTTP API for the Fruit Catch game using only the standard library."""
+from __future__ import annotations
+
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Dict, Tuple
+from urllib.parse import urlparse, parse_qs
+
+from .services import GameService
+
+
+class GameAPIHandler(BaseHTTPRequestHandler):
+    """HTTP handler that exposes REST endpoints for game management."""
+
+    service = GameService()
+
+    def _send_json(self, data: dict, status: int = 200) -> None:
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _read_body(self) -> dict:
+        content_length = int(self.headers.get("Content-Length", 0))
+        if content_length == 0:
+            return {}
+        raw = self.rfile.read(content_length)
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parse_qs(parsed.query)
+
+        if path == "/games":
+            # List all game IDs (for debugging)
+            game_ids = list(self.service._games.keys())
+            self._send_json({"game_ids": game_ids})
+        elif path.startswith("/games/"):
+            parts = path.split("/")
+            if len(parts) == 3:
+                game_id = parts[2]
+                game = self.service.get_game(game_id)
+                if game is None:
+                    self._send_json({"error": "Game not found"}, 404)
+                else:
+                    self._send_json(game.get_state().to_dict())
+            else:
+                self._send_json({"error": "Invalid path"}, 400)
+        else:
+            self._send_json({"error": "Not found"}, 404)
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/games":
+            # Create a new game
+            game_id = self.service.create_game()
+            self._send_json({"game_id": game_id}, 201)
+        elif path.startswith("/games/") and path.endswith("/move"):
+            parts = path.split("/")
+            if len(parts) == 4:
+                game_id = parts[2]
+                body = self._read_body()
+                direction = body.get("direction")
+                dt = body.get("dt", 0.1)
+                if direction not in ("left", "right"):
+                    self._send_json({"error": "direction must be 'left' or 'right'"}, 400)
+                    return
+                try:
+                    dt = float(dt)
+                except (TypeError, ValueError):
+                    self._send_json({"error": "dt must be a number"}, 400)
+                    return
+                state = self.service.move(game_id, direction, dt)
+                if state is None:
+                    self._send_json({"error": "Game not found"}, 404)
+                else:
+                    self._send_json(state.to_dict())
+            else:
+                self._send_json({"error": "Invalid path"}, 400)
+        elif path.startswith("/games/") and path.endswith("/update"):
+            parts = path.split("/")
+            if len(parts) == 4:
+                game_id = parts[2]
+                body = self._read_body()
+                dt = body.get("dt", 0.1)
+                try:
+                    dt = float(dt)
+                except (TypeError, ValueError):
+                    self._send_json({"error": "dt must be a number"}, 400)
+                    return
+                state = self.service.update(game_id, dt)
+                if state is None:
+                    self._send_json({"error": "Game not found"}, 404)
+                else:
+                    self._send_json(state.to_dict())
+            else:
+                self._send_json({"error": "Invalid path"}, 400)
+        else:
+            self._send_json({"error": "Not found"}, 404)
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path.startswith("/games/"):
+            parts = path.split("/")
+            if len(parts) == 3:
+                game_id = parts[2]
+                deleted = self.service.delete_game(game_id)
+                if deleted:
+                    self._send_json({"deleted": True})
+                else:
+                    self._send_json({"error": "Game not found"}, 404)
+            else:
+                self._send_json({"error": "Invalid path"}, 400)
+        else:
+            self._send_json({"error": "Not found"}, 404)
+
+    def log_message(self, format: str, *args) -> None:
+        # Suppress default logging to keep output clean
+        pass
+
+
+def run_server(host: str = "127.0.0.1", port: int = 8000) -> None:
+    """Start the HTTP server."""
+    server = HTTPServer((host, port), GameAPIHandler)
+    print(f"Fruit Catch API running at http://{host}:{port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    run_server()
+=== END FILE ===
+=== FILE: core_gameplay/__init__.py ===
+"""Fruit Catch core gameplay package."""
+from .models import Basket, FallingItem, GameState, GameStateData, ItemType
+from .services import Game, GameService
+
+__all__ = [
+    "Basket",
+    "FallingItem",
+    "GameState",
+    "GameStateData",
+    "ItemType",
+    "Game",
+    "GameService",
+]
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,86 @@
+1788070171.9561718
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only; no backend endpoints. Input validation is limited to UI event handling. No secrets or SQL."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be provided in later chunks covering HUD updates, menu interactions, and game-over display.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>PongShip</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #000; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <script type="module" src="./src/boot.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/boot.js ===
+import Phaser from 'phaser';
+import UIPongScene from './scenes/UIPongScene.js';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [UIPongScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/ui/HUD.js ===
+export default class HUD {
+  constructor(scene) {
+    this.scene = scene;
+    this.scoreText = scene.add.text(10, 10, 'Score: 0', {
+      fontSize: '20px',
+      fill: '#ffffff',
+      fontFamily: 'Arial'
+    });
+    this.scoreText.setScrollFactor(0);
+  }
+
+  updateScore(score) {
+    this.scoreText.setText(`Score: ${score}`);
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

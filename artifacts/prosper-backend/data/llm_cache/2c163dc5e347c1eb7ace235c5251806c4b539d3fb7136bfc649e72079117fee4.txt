@@ -1,0 +1,275 @@
+1786789633.6970305
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This unit is a backend service providing design data. It does not expose external APIs, process user input, or interact with databases, thus many OWASP mitigations (like auth, rate limiting, SQL injection) are not applicable. Internal data structures use Python's `dataclasses` for type safety and clarity, ensuring basic input validation for internal consistency."
+  },
+  "tests_summary": "No dedicated test files were requested for this chunk. The generated files are self-contained and provide default design elements based on the 'Space Shooter' genre. Future tests would involve verifying the structure and content of the generated `DesignElements` object against expected values for the genre.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass, field
+from typing import List, Dict, Tuple
+
+@dataclass
+class ColorPalette:
+    """Defines the color scheme for the game."""
+    primary: str = "#00BFFF"  # Deep Sky Blue - for UI elements, player ship highlights
+    secondary: str = "#FFD700" # Gold - for important highlights, power-ups
+    accent: str = "#FF4500"   # Orange Red - for explosions, enemy highlights
+    background: str = "#0A0A1A" # Very Dark Blue/Black - for space background
+    text_primary: str = "#FFFFFF" # White - for main text
+    text_secondary: str = "#CCCCCC" # Light Gray - for secondary text, disabled elements
+    enemy_primary: str = "#DC143C" # Crimson - for enemy ships
+    asteroid_primary: str = "#8B4513" # Saddle Brown
+
+@dataclass
+class HUDElement:
+    """Represents a single HUD element's properties."""
+    name: str
+    position: Tuple[float, float]  # Normalized coordinates (0.0 to 1.0)
+    size: Tuple[float, float]      # Normalized size (width, height)
+    color: str
+    font_key: str = "body" # Key referring to a font in Typography
+
+@dataclass
+class HUDLayout:
+    """Defines the layout of various HUD elements."""
+    elements: Dict[str, HUDElement] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not self.elements:
+            # Default layout for a top-down space shooter
+            self.elements = {
+                "player_health_bar": HUDElement(
+                    name="Player Health",
+                    position=(0.1, 0.95), # Bottom-left, slightly up
+                    size=(0.2, 0.03),
+                    color="#00FF00", # Green
+                    font_key="body"
+                ),
+                "score_display": HUDElement(
+                    name="Score",
+                    position=(0.9, 0.95), # Bottom-right, slightly up
+                    size=(0.1, 0.03),
+                    color="#FFD700", # Gold
+                    font_key="title"
+                ),
+                "weapon_icon": HUDElement(
+                    name="Weapon Icon",
+                    position=(0.05, 0.05), # Top-left
+                    size=(0.05, 0.05),
+                    color="#FFFFFF",
+                    font_key="body"
+                ),
+                "wave_indicator": HUDElement(
+                    name="Wave Indicator",
+                    position=(0.5, 0.95), # Bottom-center
+                    size=(0.1, 0.03),
+                    color="#FFFFFF",
+                    font_key="title"
+                ),
+                "game_over_message": HUDElement(
+                    name="Game Over Message",
+                    position=(0.5, 0.5), # Center
+                    size=(0.4, 0.1),
+                    color="#FF4500", # Orange Red
+                    font_key="title"
+                )
+            }
+
+@dataclass
+class FontStyle:
+    """Defines properties for a specific font style."""
+    family: str
+    size: int
+    weight: str = "normal" # e.g., "normal", "bold"
+    color_key: str = "text_primary" # Key referring to a color in ColorPalette
+
+@dataclass
+class Typography:
+    """Defines the typography for different text elements."""
+    fonts: Dict[str, FontStyle] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not self.fonts:
+            # Default typography for a space shooter
+            self.fonts = {
+                "title": FontStyle(family="Orbitron", size=48, weight="bold", color_key="text_primary"),
+                "heading": FontStyle(family="Orbitron", size=32, weight="bold", color_key="text_primary"),
+                "body": FontStyle(family="Roboto Mono", size=20, color_key="text_secondary"),
+                "ui": FontStyle(family="Roboto Mono", size=24, color_key="text_primary")
+            }
+
+@dataclass
+class AssetPrompt:
+    """Defines a prompt for generating a specific game asset."""
+    category: str # e.g., "spaceship", "enemy", "asteroid", "explosion", "background"
+    description: str
+    style_keywords: List[str] = field(default_factory=lambda: ["futuristic", "sci-fi", "retro-futuristic"])
+    color_palette_hint: List[str] = field(default_factory=list) # e.g., ["primary", "accent"]
+
+@dataclass
+class DesignElements:
+    """Aggregates all generated design elements."""
+    palette: ColorPalette
+    hud_layout: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt]
+=== END FILE ===
+=== FILE: design_subagent/generator.py ===
+from typing import List
+from design_subagent.models import (
+    ColorPalette, HUDLayout, Typography, AssetPrompt, DesignElements
+)
+
+class DesignGenerator:
+    """
+    Generates genre-aware design elements for the Star Striker game.
+    Currently hardcoded for a "Space Shooter" genre.
+    """
+
+    def generate_color_palette(self) -> ColorPalette:
+        """
+        Generates a color palette suitable for a space shooter.
+        """
+        # These are the defaults from models.py, explicitly creating for clarity
+        return ColorPalette(
+            primary="#00BFFF",      # Deep Sky Blue
+            secondary="#FFD700",    # Gold
+            accent="#FF4500",       # Orange Red
+            background="#0A0A1A",   # Very Dark Blue/Black
+            text_primary="#FFFFFF", # White
+            text_secondary="#CCCCCC", # Light Gray
+            enemy_primary="#DC143C", # Crimson
+            asteroid_primary="#8B4513" # Saddle Brown
+        )
+
+    def generate_hud_layout(self) -> HUDLayout:
+        """
+        Generates a HUD layout suitable for a top-down space shooter.
+        """
+        # The HUDLayout model has default elements, so we can just instantiate it.
+        return HUDLayout()
+
+    def generate_typography(self) -> Typography:
+        """
+        Generates typography settings suitable for a space shooter.
+        """
+        # The Typography model has default fonts, so we can just instantiate it.
+        return Typography()
+
+    def generate_asset_prompts(self) -> List[AssetPrompt]:
+        """
+        Generates a list of asset prompts for a space shooter.
+        """
+        base_style = ["futuristic", "sci-fi", "retro-futuristic", "pixel art style"] # Added pixel art as a common style for retro shooters
+        return [
+            AssetPrompt(
+                category="player_spaceship",
+                description="A sleek, agile player spaceship with blue and white accents.",
+                style_keywords=base_style + ["heroic", "streamlined"],
+                color_palette_hint=["primary", "text_primary"]
+            ),
+            AssetPrompt(
+                category="enemy_spaceship_basic",
+                description="A small, red, angular enemy spaceship.",
+                style_keywords=base_style + ["menacing", "geometric"],
+                color_palette_hint=["enemy_primary"]
+            ),
+            AssetPrompt(
+                category="enemy_spaceship_heavy",
+                description="A large, heavily armored enemy spaceship, dark grey with red highlights.",
+                style_keywords=base_style + ["imposing", "robust"],
+                color_palette_hint=["enemy_primary", "text_secondary"]
+            ),
+            AssetPrompt(
+                category="asteroid_small",
+                description="A small, jagged asteroid, dark brown and grey.",
+                style_keywords=base_style + ["rocky", "natural"],
+                color_palette_hint=["asteroid_primary"]
+            ),
+            AssetPrompt(
+                category="asteroid_large",
+                description="A large, irregular asteroid with visible cracks and craters.",
+                style_keywords=base_style + ["rocky", "craggy"],
+                color_palette_hint=["asteroid_primary"]
+            ),
+            AssetPrompt(
+                category="player_projectile",
+                description="A bright blue energy projectile.",
+                style_keywords=base_style + ["energetic", "fast"],
+                color_palette_hint=["primary"]
+            ),
+            AssetPrompt(
+                category="enemy_projectile",
+                description="A glowing red laser projectile.",
+                style_keywords=base_style + ["energetic", "dangerous"],
+                color_palette_hint=["accent"]
+            ),
+            AssetPrompt(
+                category="explosion",
+                description="A fiery explosion with orange and red hues.",
+                style_keywords=base_style + ["dynamic", "destructive"],
+                color_palette_hint=["accent", "secondary"]
+            ),
+            AssetPrompt(
+                category="background_stars",
+                description="A dense field of distant stars against a dark blue-black nebula.",
+                style_keywords=base_style + ["cosmic", "vast"],
+                color_palette_hint=["background", "text_primary"]
+            ),
+            AssetPrompt(
+                category="powerup_shield",
+                description="A glowing, translucent blue shield icon.",
+                style_keywords=base_style + ["protective", "glowing"],
+                color_palette_hint=["primary"]
+            ),
+            AssetPrompt(
+                category="powerup_weapon",
+                description="A golden, stylized weapon icon.",
+                style_keywords=base_style + ["powerful", "sharp"],
+                color_palette_hint=["secondary"]
+            )
+        ]
+
+    def generate_design_elements(self) -> DesignElements:
+        """
+        Generates all design elements for the game.
+        """
+        palette = self.generate_color_palette()
+        hud_layout = self.generate_hud_layout()
+        typography = self.generate_typography()
+        asset_prompts = self.generate_asset_prompts()
+
+        return DesignElements(
+            palette=palette,
+            hud_layout=hud_layout,
+            typography=typography,
+            asset_prompts=asset_prompts
+        )
+=== END FILE ===
+=== FILE: design_subagent/__init__.py ===
+from .models import (
+    ColorPalette, HUDElement, HUDLayout, FontStyle, Typography, AssetPrompt, DesignElements
+)
+from .generator import DesignGenerator
+
+__all__ = [
+    "ColorPalette",
+    "HUDElement",
+    "HUDLayout",
+    "FontStyle",
+    "Typography",
+    "AssetPrompt",
+    "DesignElements",
+    "DesignGenerator",
+]
+=== END FILE ===
+```

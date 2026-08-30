@@ -1,0 +1,59 @@
+1787238946.320408
+{ "security_checklist": { "auth_on_all_endpoints": false, "inputs_validated": true, "no_hardcoded_secrets": true, "no_raw_sql_interpolation": true, "rate_limiting_applied": false, "notes": "No server-side endpoints exposed in this client unit; validation handled by server" }, "tests_summary": "Unit tests for projectile physics, hit detection, and API calls (TBD in next chunk)", "produced_contracts": [], "contract_change_requests": [] }
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Rush V2</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="module" src="phaser-shim.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+    <script>
+        window.API_BASE_URL = '/api'; // Relative to backend origin
+        document.body.appendChild(document.createElement('script')).src = 'boot.js';
+    </script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: boot.ts ===
+import { Game } from './scenes/GameScene';
+
+document.addEventListener('DOMContentLoaded', () => {
+    const game = new Game();
+    game.boot();
+});
+=== END FILE ===
+
+=== FILE: api.ts ===
+export function getAPIBaseUrl(): string {
+    return window.API_BASE_URL || 'http://localhost:8000';
+}
+
+export async function fetchServerData(endpoint: string): Promise<any> {
+    const baseUrl = getAPIBaseUrl();
+    const response = await fetch(`${baseUrl}/${endpoint}`);
+    if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    return await response.json();
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

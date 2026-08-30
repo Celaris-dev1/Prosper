@@ -1,0 +1,95 @@
+1786912548.6215913
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints or database interactions in this unit."
+  },
+  "tests_summary": "Unit tests for color palette, HUD layout, and typography validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import generate_asset_prompt, validate_game_aesthetics
+
+__all__ = ["ColorPalette", "HUDLayout", "Typography", "generate_asset_prompt", "validate_game_aesthetics"]
+
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+class ColorPalette:
+    def __init__(self, primary, secondary, background):
+        self.primary = primary
+        self.secondary = secondary
+        self.background = background
+
+    @classmethod
+    def desert_theme(cls):
+        return cls("#F5DEB3", "#964B00", "#C9C3B5")
+
+class HUDLayout:
+    def __init__(self, font_size, margin):
+        self.font_size = font_size
+        self.margin = margin
+
+    @classmethod
+    def standard_layout(cls):
+        return cls(24, 10)
+
+class Typography:
+    def __init__(self, font_family, font_color):
+        self.font_family = font_family
+        self.font_color = font_color
+
+    @classmethod
+    def game_typography(cls):
+        return cls("Arial", "#000000")
+
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import ColorPalette, HUDLayout, Typography
+
+def generate_asset_prompt(theme: str) -> str:
+    if theme == "desert":
+        return "Generate assets for a desert-themed snake game with a warm color palette."
+    else:
+        raise ValueError("Only 'desert' theme is supported currently.")
+
+def validate_game_aesthetics(palette: ColorPalette, layout: HUDLayout, typography: Typography) -> bool:
+    # Basic validation example; can be expanded with more specific rules
+    return (isinstance(palette, ColorPalette) and 
+            isinstance(layout, HUDLayout) and 
+            isinstance(typography, Typography))
+
+=== END FILE ===
+
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent import generate_asset_prompt, validate_game_aesthetics
+from design_subagent.models import ColorPalette, HUDLayout, Typography
+
+class TestDesignSubagent(unittest.TestCase):
+
+    def test_generate_asset_prompt(self):
+        self.assertEqual(generate_asset_prompt("desert"), "Generate assets for a desert-themed snake game with a warm color palette.")
+        with self.assertRaises(ValueError):
+            generate_asset_prompt("forest")
+
+    def test_validate_game_aesthetics(self):
+        palette = ColorPalette("primary", "secondary", "background")
+        layout = HUDLayout(24, 10)
+        typography = Typography("font", "#color")
+        self.assertTrue(validate_game_aesthetics(palette, layout, typography))
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

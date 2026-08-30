@@ -1,0 +1,206 @@
+{
+  "definitions": {
+    "AuthRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["token", "user"],
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "JWT access token"
+        },
+        "user": {
+          "$ref": "#/definitions/User"
+        }
+      }
+    },
+    "User": {
+      "type": "object",
+      "required": ["id", "username", "role"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "username": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["player", "admin"]
+        }
+      }
+    },
+    "GameState": {
+      "type": "object",
+      "required": ["sessionId", "player", "score", "level", "enemies", "bullets", "asteroids"],
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "player": {
+          "$ref": "#/definitions/Player"
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "enemies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Enemy"
+          }
+        },
+        "bullets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Bullet"
+          }
+        },
+        "asteroids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Asteroid"
+          }
+        }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "required": ["x", "y", "health"],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "health": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "Enemy": {
+      "type": "object",
+      "required": ["id", "x", "y", "type"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["fighter", "bomber", "boss"]
+        }
+      }
+    },
+    "Bullet": {
+      "type": "object",
+      "required": ["id", "x", "y", "owner"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "owner": {
+          "type": "string",
+          "enum": ["player", "enemy"]
+        }
+      }
+    },
+    "Asteroid": {
+      "type": "object",
+      "required": ["id", "x", "y", "size"],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        }
+      }
+    },
+    "ScoreSubmit": {
+      "type": "object",
+      "required": ["score"],
+      "properties": {
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "required": ["username", "score", "rank"],
+      "properties": {
+        "username": {
+          "type": "string"
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

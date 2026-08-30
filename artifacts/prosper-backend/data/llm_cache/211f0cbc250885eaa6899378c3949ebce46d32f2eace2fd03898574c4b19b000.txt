@@ -1,0 +1,48 @@
+1787581529.0625587
+[
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player movement (run, jump), physics, and collision detection. Validates input to prevent invalid states (e.g., double jumps). Edge cases: mid-air collisions, platform edges, and input buffering. Implements the player scene with sprite, collision shape, and animation states.",
+    "depends_on": [],
+    "output_files": ["scenes/player/player.tscn", "scripts/player/player.gd", "scripts/player/physics.gd", "scripts/player/animation.gd", "scripts/player/input.gd"],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "level_system",
+    "name": "Level System",
+    "description": "Manages level loading, progression, and exit conditions. Validates level data integrity (e.g., missing platforms or exit portals). Edge cases: invalid level files, missing dependencies, and restart logic. Implements the level scenes (level_1, level_2, level_3) and the level_manager node.",
+    "depends_on": ["player_controller"],
+    "output_files": ["scenes/levels/level_1.tscn", "scenes/levels/level_2.tscn", "scenes/levels/level_3.tscn", "scripts/levels/level_manager.gd", "scripts/levels/level_loader.gd"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "collectible_system",
+    "name": "Collectible System",
+    "description": "Handles coin collection, scoring, and visual feedback. Validates coin placement to avoid overlaps with platforms/spikes. Edge cases: rapid collection, out-of-bounds coins, and score overflow. Implements the coin scene and the score_manager node.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": ["scenes/collectibles/coin.tscn", "scripts/collectibles/coin.gd", "scripts/collectibles/score_manager.gd", "scripts/collectibles/collection_feedback.gd", "resources/collectibles/coin_sprite.tres"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "hazard_system",
+    "name": "Hazard System",
+    "description": "Manages spikes and other hazards, including damage logic and life deduction. Validates hazard placement to ensure fairness (e.g., no hidden spikes). Edge cases: invincibility frames, simultaneous collisions, and life zero handling. Implements the spike scene and the hazard_manager node.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": ["scenes/hazards/spike.tscn", "scripts/hazards/spike.gd", "scripts/hazards/hazard_manager.gd", "scripts/hazards/damage_handler.gd", "resources/hazards/spike_sprite.tres"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "hud_system",
+    "name": "HUD System",
+    "description": "Renders the HUD with score, lives, and level number. Validates data updates to prevent visual glitches (e.g., score flickering). Edge cases: screen resizing, font scaling, and dynamic updates. Implements the hud scene and the hud_controller node.",
+    "depends_on": ["player_controller", "level_system", "collectible_system", "hazard_system"],
+    "output_files": ["scenes/ui/hud.tscn", "scripts/ui/hud_controller.gd", "scripts/ui/score_display.gd", "scripts/ui/lives_display.gd", "scripts/ui/level_display.gd"],
+    "platform_layer": "client",
+    "priority": 4
+  }
+]

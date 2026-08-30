@@ -1,0 +1,670 @@
+1787387692.0540574
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT+RBAC enforced, all inputs schema-validated, rate limits defined in security.schema.json"
+  },
+  "tests_summary": "No tests in this unit (contracts-only). Validation occurs via OpenAPI tooling and schema validators.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "security", "body": "security.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "player-schema", "kind": "jsonschema", "body": "schemas/player.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Stormveil Keep API
+  description: API for the top-down fantasy action game Stormveil Keep. Handles player state, enemy data, and castle defense mechanics.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development server
+  - url: https://api.stormveil-keep.com/api/v1
+    description: Production server
+paths:
+  /players:
+    post:
+      tags: [Players]
+      summary: Create a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      security:
+        - bearerAuth: []
+    get:
+      tags: [Players]
+      summary: List all players (Admin only)
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '429':
+          description: Too many requests
+      security:
+        - bearerAuth: []
+  /players/{playerId}:
+    get:
+      tags: [Players]
+      summary: Get player by ID
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Player not found
+        '429':
+          description: Too many requests
+      security:
+        - bearerAuth: []
+    put:
+      tags: [Players]
+      summary: Update player
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Player updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '404':
+          description: Player not found
+        '429':
+          description: Too many requests
+      security:
+        - bearerAuth: []
+    delete:
+      tags: [Players]
+      summary: Delete player (Admin only)
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '204':
+          description: Player deleted
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Player not found
+        '429':
+          description: Too many requests
+      security:
+        - bearerAuth: []
+  /enemies:
+    get:
+      tags: [Enemies]
+      summary: List all enemies
+      responses:
+        '200':
+          description: List of enemies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Enemy'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      security:
+        - bearerAuth: []
+  /castle/gate:
+    get:
+      tags: [Castle]
+      summary: Get castle gate status
+      responses:
+        '200':
+          description: Gate status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GateStatus'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      security:
+        - bearerAuth: []
+    post:
+      tags: [Castle]
+      summary: Update castle gate status (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GateUpdate'
+      responses:
+        '200':
+          description: Gate status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GateStatus'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '429':
+          description: Too many requests
+      security:
+        - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    PlayerId:
+      name: playerId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    Player:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        health:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        position:
+          $ref: '#/components/schemas/Position'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, name, health, position, createdAt, updatedAt]
+    PlayerCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        health:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        position:
+          $ref: '#/components/schemas/Position'
+      required: [name, health, position]
+    PlayerUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        health:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        position:
+          $ref: '#/components/schemas/Position'
+    Position:
+      type: object
+      properties:
+        x:
+          type: integer
+        y:
+          type: integer
+      required: [x, y]
+    Enemy:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [siege_ram, archer, knight, mage]
+        health:
+          type: integer
+          minimum: 0
+          maximum: 500
+        position:
+          $ref: '#/components/schemas/Position'
+        damage:
+          type: integer
+          minimum: 0
+      required: [id, type, health, position, damage]
+    GateStatus:
+      type: object
+      properties:
+        health:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        isOpen:
+          type: boolean
+        lastUpdated:
+          type: string
+          format: date-time
+      required: [health, isOpen, lastUpdated]
+    GateUpdate:
+      type: object
+      properties:
+        health:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        isOpen:
+          type: boolean
+      required: [health, isOpen]
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Stormveil Keep Security Schema",
+  "description": "Defines JWT authentication, rate limiting, and RBAC for the Stormveil Keep API.",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "secret": {
+              "type": "string",
+              "description": "JWT secret key (must be at least 32 characters). Injected via environment variable.",
+              "minLength": 32
+            },
+            "algorithm": {
+              "type": "string",
+              "enum": ["HS256"],
+              "default": "HS256"
+            },
+            "expiry": {
+              "type": "string",
+              "description": "JWT expiry duration (e.g., '24h', '1d').",
+              "default": "24h"
+            },
+            "issuer": {
+              "type": "string",
+              "description": "JWT issuer identifier.",
+              "default": "stormveil-keep-api"
+            }
+          },
+          "required": ["secret", "algorithm", "expiry", "issuer"]
+        },
+        "refreshToken": {
+          "type": "object",
+          "properties": {
+            "expiry": {
+              "type": "string",
+              "description": "Refresh token expiry duration.",
+              "default": "7d"
+            },
+            "secret": {
+              "type": "string",
+              "description": "Refresh token secret (must be at least 32 characters).",
+              "minLength": 32
+            }
+          },
+          "required": ["expiry", "secret"]
+        }
+      },
+      "required": ["jwt", "refreshToken"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Rate limit window in milliseconds.",
+              "default": 900000
+            },
+            "maxRequests": {
+              "type": "integer",
+              "description": "Maximum requests per window.",
+              "default": 100
+            }
+          },
+          "required": ["windowMs", "maxRequests"]
+        },
+        "authEndpoints": {
+          "type": "object",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "default": 300000
+            },
+            "maxRequests": {
+              "type": "integer",
+              "default": 5
+            }
+          },
+          "required": ["windowMs", "maxRequests"]
+        },
+        "playerEndpoints": {
+          "type": "object",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "default": 60000
+            },
+            "maxRequests": {
+              "type": "integer",
+              "default": 30
+            }
+          },
+          "required": ["windowMs", "maxRequests"]
+        }
+      },
+      "required": ["global", "authEndpoints", "playerEndpoints"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["player", "admin"]
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "read:player",
+                    "create:player",
+                    "update:player",
+                    "delete:player",
+                    "read:enemy",
+                    "read:gate",
+                    "update:gate",
+                    "admin:all"
+                  ]
+                }
+              }
+            },
+            "required": ["name", "permissions"]
+          },
+          "default": [
+            {
+              "name": "player",
+              "permissions": [
+                "read:player",
+                "create:player",
+                "update:player",
+                "read:enemy",
+                "read:gate"
+              ]
+            },
+            {
+              "name": "admin",
+              "permissions": [
+                "read:player",
+                "create:player",
+                "update:player",
+                "delete:player",
+                "read:enemy",
+                "read:gate",
+                "update:gate",
+                "admin:all"
+              ]
+            }
+          ]
+        }
+      },
+      "required": ["roles"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "directives": {
+          "type": "object",
+          "properties": {
+            "default-src": {
+              "type": "string",
+              "default": "'self'"
+            },
+            "script-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline' https://cdn.example.com"
+            },
+            "style-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline'"
+            },
+            "img-src": {
+              "type": "string",
+              "default": "'self' data: https://*.example.com"
+            },
+            "connect-src": {
+              "type": "string",
+              "default": "'self' http://localhost:8080 https://api.stormveil-keep.com"
+            }
+          },
+          "required": ["default-src", "script-src", "style-src", "img-src", "connect-src"]
+        }
+      },
+      "required": ["directives"]
+    }
+  },
+  "required": ["auth", "rateLimits", "rbac", "csp"]
+}
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player Schema",
+  "description": "Schema for player data in Stormveil Keep.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier for the player."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "description": "Player's display name."
+    },
+    "health": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Player's current health points."
+    },
+    "position": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "description": "X-coordinate of the player's position."
+        },
+        "y": {
+          "type": "integer",
+          "description": "Y-coordinate of the player's position."
+        }
+      },
+      "required": ["x", "y"],
+      "description": "Player's position in the game world."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Timestamp when the player was created."
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Timestamp when the player was last updated."
+    }
+  },
+  "required": ["id", "name", "health", "position", "createdAt", "updatedAt"],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Stormveil Keep Database Schema
+-- PostgreSQL DDL for game state, players, enemies, and castle gate.
+
+-- Enable UUID extension if not already enabled
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Players table
+CREATE TABLE IF NOT EXISTS players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(50) NOT NULL,
+    health INTEGER NOT NULL CHECK (health >= 0 AND health <= 1000),
+    position_x INTEGER NOT NULL,
+    position_y INTEGER NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    CONSTRAINT valid_position CHECK (position_x IS NOT NULL AND position_y IS NOT NULL)
+);
+
+-- Enemies table
+CREATE TABLE IF NOT EXISTS enemies (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    type VARCHAR(20) NOT NULL CHECK (type IN ('siege_ram', 'archer', 'knight', 'mage')),
+    health INTEGER NOT NULL CHECK (health >= 0 AND health <= 500),
+    position_x INTEGER NOT NULL,
+    position_y INTEGER NOT NULL,
+    damage INTEGER NOT NULL CHECK (damage >= 0),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+-- Castle gate table (singleton)
+CREATE TABLE IF NOT EXISTS castle_gate (
+    id SERIAL PRIMARY KEY,
+    health INTEGER NOT NULL CHECK (health >= 0 AND health <= 5000),
+    is_open BOOLEAN NOT NULL DEFAULT FALSE,
+    last_updated TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+-- Users table for authentication (separate from game players)
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+-- Refresh tokens table
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token VARCHAR(255) NOT NULL UNIQUE,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX IF NOT EXISTS idx_players_name ON players(name);
+CREATE INDEX IF NOT EXISTS idx_enemies_type ON enemies(type);
+CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_token ON refresh_tokens(token);
+
+-- Audit triggers for updated_at fields
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_players_updated_at
+BEFORE UPDATE ON players
+FOR EACH ROW
+EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_users_updated_at
+BEFORE UPDATE ON users
+FOR EACH ROW
+EXECUTE FUNCTION update_updated_at_column();
+
+-- Initial data: Insert admin role if not exists
+INSERT INTO users (username, password_hash, role)
+SELECT 'admin', '$2a$10$dummyhashforinitialsetup', 'admin'
+WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin');
+
+-- Initial castle gate state
+INSERT INTO castle_gate (health, is_open)
+SELECT 5000, FALSE
+WHERE NOT EXISTS (SELECT 1 FROM castle_gate);
+=== END FILE ===
+=== END OF RESPONSE ===

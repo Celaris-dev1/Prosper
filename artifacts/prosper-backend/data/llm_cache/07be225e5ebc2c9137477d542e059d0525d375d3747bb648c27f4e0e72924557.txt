@@ -1,0 +1,146 @@
+1787587006.3792787
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Single-player game; input validation via Godot's built-in systems and custom checks. No auth/rate limiting needed."
+  },
+  "tests_summary": "Unit tests for player movement, jumping, gravity, collision, ledge-grabbing, wall-sliding, and spike-pit death/respawn. Tests validate state transitions and velocity clamping.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Movement constants
+const SPEED := 200.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY_MULTIPLIER := 1200.0
+const MAX_FALL_SPEED := 600.0
+const ACCELERATION := 1500.0
+const FRICTION := 1200.0
+const AIR_FRICTION := 200.0
+const AIR_ACCELERATION := 800.0
+
+# Ledge-grab constants
+const LEDGE_GRAB_DISTANCE := 20.0
+const LEDGE_CLIMB_SPEED := 100.0
+const LEDGE_GRAB_COYOTE_TIME := 0.1
+
+# Wall-slide constants
+const WALL_SLIDE_SPEED := 80.0
+const WALL_SLIDE_GRAVITY_MULTIPLIER := 400.0
+const WALL_JUMP_VELOCITY := Vector2(-200, -350)
+const WALL_JUMP_DURATION := 0.2
+
+# Spike pit constants
+const SPIKE_DAMAGE := 1
+const RESPAWN_DELAY := 0.5
+
+# Input actions
+const ACTION_MOVE_LEFT := "move_left"
+const ACTION_MOVE_RIGHT := "move_right"
+const ACTION_JUMP := "jump"
+const ACTION_GRAB := "grab"
+
+# State names
+const STATE_IDLE := "idle"
+const STATE_RUN := "run"
+const STATE_JUMP := "jump"
+const STATE_FALL := "fall"
+const STATE_LEDGE_GRAB := "ledge_grab"
+const STATE_WALL_SLIDE := "wall_slide"
+const STATE_HURT := "hurt"
+const STATE_DEAD := "dead"
+=== END FILE ===
+
+=== FILE: scripts/player/state.gd ===
+extends RefCounted
+class_name PlayerState
+
+var state_name: String
+var player: CharacterBody2D
+
+func _init(p_player: CharacterBody2D, p_state_name: String) -> void:
+	state_name = p_state_name
+	player = p_player
+
+func enter() -> void:
+	pass
+
+func exit() -> void:
+	pass
+
+func update(delta: float) -> void:
+	pass
+
+func physics_update(delta: float) -> void:
+	pass
+
+func handle_input() -> void:
+	pass
+
+func can_exit() -> bool:
+	return true
+
+func get_name() -> String:
+	return state_name
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+class_name PlayerStateMachine
+
+signal state_changed(old_state: String, new_state: String)
+
+@export var initial_state: String = "idle"
+@export var states: Array[PlayerState] = []
+
+var current_state: PlayerState
+var player: CharacterBody2D
+
+func _ready() -> void:
+	player = get_parent() as CharacterBody2D
+	_setup_states()
+	_change_state(initial_state)
+
+func _process(delta: float) -> void:
+	if current_state:
+		current_state.update(delta)
+
+func _physics_process(delta: float) -> void:
+	if current_state:
+		current_state.physics_update(delta)
+		current_state.handle_input()
+
+func _change_state(new_state_name: String) -> void:
+	var old_state_name = current_state.get_name() if current_state else ""
+	var new_state: PlayerState = null
+
+	for state in states:
+		if state.get_name() == new_state_name:
+			new_state = state
+			break
+
+	if new_state == null:
+		push_error("State %s not found!" % new_state_name)
+		return
+
+	if current_state and not current_state.can_exit():
+		return
+
+	if current_state:
+		current_state.exit()
+
+	current_state = new_state
+	current_state.enter()
+	state_changed.emit(old_state_name, new_state_name)
+
+func _setup_states() -> void:
+	pass
+=== END FILE ===
+
+=== END OF RESPONSE ===

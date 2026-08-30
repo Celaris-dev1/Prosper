@@ -1,0 +1,203 @@
+1787394658.5531244
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for Godot GDScript collision system. Inputs validated via type checks and layer masks."
+  },
+  "tests_summary": "Unit tests will cover collision detection, hitbox registration, damage calculation, and immunity frame logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/collision_constants.gd ===
+extends RefCounted
+
+## Collision layer and mask constants for the game.
+## These must match the layer numbers configured in the Godot project settings.
+
+# Player
+const LAYER_PLAYER: int = 1
+const MASK_PLAYER: int = 1 << 0
+
+# Enemies
+const LAYER_ENEMY: int = 2
+const MASK_ENEMY: int = 1 << 1
+
+# Projectiles (player and enemy)
+const LAYER_PROJECTILE: int = 4
+const MASK_PROJECTILE: int = 1 << 2
+
+# Pickups
+const LAYER_PICKUP: int = 8
+const MASK_PICKUP: int = 1 << 3
+
+# Collision masks for Area2D nodes
+const MASK_PLAYER_PROJECTILE: int = MASK_ENEMY | MASK_PICKUP
+const MASK_ENEMY_PROJECTILE: int = MASK_PLAYER | MASK_PICKUP
+const MASK_PLAYER_BODY: int = MASK_ENEMY | MASK_PICKUP
+const MASK_ENEMY_BODY: int = MASK_PLAYER | MASK_PROJECTILE
+
+# Damage types
+enum DamageType { PLAYER, ENEMY, ENVIRONMENT }
+
+# Default immunity frame duration (seconds)
+const DEFAULT_IMMUNITY_DURATION: float = 1.0
+
+=== END FILE ===
+
+=== FILE: scripts/hitbox.gd ===
+extends Area2D
+
+class_name Hitbox
+
+## Generic hitbox component for entities (player, enemies, projectiles).
+## Emits signals on collision and handles layer/mask configuration.
+
+signal hit(entity: Node2D, damage_info: Dictionary)
+signal overlap_started(entity: Node2D)
+signal overlap_ended(entity: Node2D)
+
+@export var damage: int = 1
+@export var damage_type: CollisionConstants.DamageType = CollisionConstants.DamageType.ENVIRONMENT
+@export var is_trigger: bool = false
+@export var collision_layer: int = 0
+@export var collision_mask: int = 0
+
+var owner: Node2D
+var _active: bool = true
+
+func _ready() -> void:
+	if owner == null:
+		owner = get_parent()
+	_update_collision_layers()
+
+func _update_collision_layers() -> void:
+	collision_layer = collision_layer
+	collision_mask = collision_mask
+	monitoring = _active
+	monitorable = _active
+
+func set_active(active: bool) -> void:
+	_active = active
+	monitoring = active
+	monitorable = active
+
+func _on_body_entered(body: Node2D) -> void:
+	if not _active:
+		return
+	if body is Hitbox:
+		body = body.owner
+	emit_signal("overlap_started", body)
+	_handle_collision(body)
+
+func _on_body_exited(body: Node2D) -> void:
+	if not _active:
+		return
+	if body is Hitbox:
+		body = body.owner
+	emit_signal("overlap_ended", body)
+
+func _handle_collision(entity: Node2D) -> void:
+	if entity == owner:
+		return
+	if not _should_collide_with(entity):
+		return
+
+	var damage_info: Dictionary = {
+		"damage": damage,
+		"damage_type": damage_type,
+		"source": owner,
+		"hitbox": self
+	}
+	emit_signal("hit", entity, damage_info)
+	emit_signal("overlap_started", entity)
+
+func _should_collide_with(entity: Node2D) -> bool:
+	if entity is Hitbox:
+		return false
+	if entity is not Node2D:
+		return false
+	return true
+
+func _enter_tree() -> void:
+	await owner.ready
+	_update_collision_layers()
+
+func _exit_tree() -> void:
+	pass
+
+=== END FILE ===
+
+=== FILE: scripts/damage_calculator.gd ===
+extends RefCounted
+
+class_name DamageCalculator
+
+## Centralized damage calculation system.
+## Handles damage modifiers, resistances, and special effects.
+
+@export var base_damage_multiplier: float = 1.0
+@export var player_damage_multiplier: float = 1.0
+@export var enemy_damage_multiplier: float = 1.0
+
+var _random: RandomNumberGenerator
+
+func _init() -> void:
+	_random = RandomNumberGenerator.new()
+	_random.randomize()
+
+## Calculate final damage after all modifiers
+func calculate_damage(
+	raw_damage: int,
+	damage_type: CollisionConstants.DamageType,
+	target: Node2D,
+	source: Node2D
+) -> int:
+	var damage: float = float(raw_damage)
+
+	# Apply base multiplier
+	damage *= base_damage_multiplier
+
+	# Apply type-specific multipliers
+	match damage_type:
+		CollisionConstants.DamageType.PLAYER:
+			damage *= player_damage_multiplier
+		CollisionConstants.DamageType.ENEMY:
+			damage *= enemy_damage_multiplier
+		_:
+			pass
+
+	# Apply target-specific modifiers if available
+	if target.has_method("get_damage_multiplier"):
+		var target_multiplier: float = target.call("get_damage_multiplier", damage_type)
+		damage *= target_multiplier
+
+	# Apply source-specific modifiers if available
+	if source.has_method("get_damage_bonus"):
+		var source_bonus: float = source.call("get_damage_bonus", damage_type)
+		damage *= (1.0 + source_bonus)
+
+	# Add random variance (±10%)
+	var variance: float = _random.randf_range(-0.1, 0.1)
+	damage *= (1.0 + variance)
+
+	return max(1, int(damage))
+
+## Calculate critical hit chance (0-100)
+func calculate_critical_chance(source: Node2D) -> float:
+	if source.has_method("get_crit_chance"):
+		return source.call("get_crit_chance")
+	return 0.0
+
+## Apply critical hit multiplier
+func apply_critical_hit(damage: int, is_critical: bool) -> int:
+	if not is_critical:
+		return damage
+	return int(damage * 1.5)
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

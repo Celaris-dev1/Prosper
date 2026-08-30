@@ -1,0 +1,320 @@
+1786612381.8446982
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "This unit provides an internal design generation service and does not expose API endpoints, handle secrets, or interact with databases directly. Input validation is performed on the genre parameter and by Pydantic models for configuration data."
+  },
+  "tests_summary": "Unit tests would cover the `DesignGeneratorService` to ensure that it correctly loads the default configuration, applies genre-specific overrides, and produces valid `DesignElements` objects for each defined genre. Edge cases like invalid genre input would also be tested.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+```
+=== FILE: design_subagent/__init__.py ===
+from .models import Genre, ColorPalette, Typography, HUDLayout, AssetPrompt, DesignElements
+from .services import DesignGeneratorService
+from .config import DesignConfig
+
+__all__ = [
+    "Genre",
+    "ColorPalette",
+    "Typography",
+    "HUDLayout",
+    "AssetPrompt",
+    "DesignElements",
+    "DesignGeneratorService",
+    "DesignConfig",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+from enum import Enum
+from pydantic import BaseModel, Field
+from typing import Dict, Any
+
+class Genre(str, Enum):
+    """
+    Defines the available game genres for design generation.
+    """
+    ARCADE = "arcade"
+    RETRO = "retro"
+    SCI_FI = "sci_fi"
+    FANTASY = "fantasy"
+    CLASSIC = "classic" # A more generic "snake" look
+
+class ColorPalette(BaseModel):
+    """
+    Represents a color palette for the game.
+    Colors are defined as hex strings (e.g., "#RRGGBB").
+    """
+    primary: str = Field(..., description="Main color for snake, UI elements")
+    secondary: str = Field(..., description="Secondary color for accents, food")
+    accent: str = Field(..., description="Highlight color for score, power-ups")
+    background: str = Field(..., description="Game background color")
+    text_primary: str = Field(..., description="Main text color for score, messages")
+    text_secondary: str = Field(..., description="Secondary text color for smaller details")
+    wall: str = Field(..., description="Color for game boundaries/walls")
+
+class Typography(BaseModel):
+    """
+    Defines typography settings for the game.
+    """
+    font_title: str = Field(..., description="Font family for game titles and main headings")
+    font_body: str = Field(..., description="Font family for general game text and descriptions")
+    font_ui: str = Field(..., description="Font family for UI elements like score, buttons")
+    font_size_base: int = Field(..., description="Base font size in pixels, other sizes can be derived")
+
+class HUDLayout(BaseModel):
+    """
+    Defines the layout and basic styling for Head-Up Display elements.
+    Positions are dictionaries to allow flexible definitions (e.g., {'x': 10, 'y': 10, 'anchor': 'top-left'}).
+    """
+    score_position: Dict[str, Any] = Field(..., description="Position of the score display")
+    lives_position: Dict[str, Any] = Field(..., description="Position of the lives display")
+    game_over_position: Dict[str, Any] = Field(..., description="Position of the 'Game Over' message")
+    font_size_score: int = Field(..., description="Font size for the score display")
+    font_size_message: int = Field(..., description="Font size for game messages (e.g., Game Over)")
+
+class AssetPrompt(BaseModel):
+    """
+    Provides text prompts for generating game assets, useful for AI art tools.
+    """
+    snake_body: str = Field(..., description="Text prompt for generating snake body segment assets")
+    food_item: str = Field(..., description="Text prompt for generating food item assets")
+    wall: str = Field(..., description="Text prompt for generating wall/boundary assets")
+    background_elements: str = Field(..., description="Text prompt for generating background decorative elements")
+    power_up: str = Field(..., description="Text prompt for generating power-up assets")
+
+class DesignElements(BaseModel):
+    """
+    Aggregates all design elements for a specific game genre.
+    """
+    genre: Genre = Field(..., description="The genre these design elements belong to")
+    palette: ColorPalette = Field(..., description="The color palette for the game")
+    typography: Typography = Field(..., description="The typography settings for the game")
+    hud_layout: HUDLayout = Field(..., description="The HUD layout settings for the game")
+    asset_prompts: AssetPrompt = Field(..., description="Text prompts for generating game assets")
+=== END FILE ===
+=== FILE: design_subagent/config.py ===
+from typing import Dict, Any
+from pydantic import BaseModel
+from .models import Genre, ColorPalette, Typography, HUDLayout, AssetPrompt
+
+class DesignConfig(BaseModel):
+    """
+    Configuration for design elements, including defaults and genre-specific overrides.
+    """
+    default_palette: ColorPalette
+    default_typography: Typography
+    default_hud_layout: HUDLayout
+    default_asset_prompts: AssetPrompt
+    genre_overrides: Dict[Genre, Dict[str, Dict[str, Any]]] = {}
+
+    @classmethod
+    def load_default_config(cls) -> "DesignConfig":
+        """
+        Loads the default design configuration with predefined genre overrides.
+        """
+        # Define default values
+        default_palette = ColorPalette(
+            primary="#4CAF50", secondary="#8BC34A", accent="#FFC107",
+            background="#212121", text_primary="#FFFFFF", text_secondary="#BDBDBD",
+            wall="#757575"
+        )
+        default_typography = Typography(
+            font_title="Press Start 2P", font_body="Roboto", font_ui="Press Start 2P",
+            font_size_base=16
+        )
+        default_hud_layout = HUDLayout(
+            score_position={'x': 20, 'y': 20, 'anchor': 'top-left'},
+            lives_position={'x': 780, 'y': 20, 'anchor': 'top-right'},
+            game_over_position={'x': 400, 'y': 300, 'anchor': 'center'},
+            font_size_score=24,
+            font_size_message=48
+        )
+        default_asset_prompts = AssetPrompt(
+            snake_body="A simple, blocky green snake segment, pixel art style.",
+            food_item="A red pixelated apple, classic arcade style.",
+            wall="Dark grey pixelated wall block, simple and clear.",
+            background_elements="Subtle dark grid pattern, pixel art.",
+            power_up="A glowing yellow star, pixel art."
+        )
+
+        # Define genre-specific overrides
+        genre_overrides = {
+            Genre.ARCADE: {
+                "palette": {
+                    "primary": "#00FF00", "secondary": "#FFFF00", "accent": "#FF00FF",
+                    "background": "#000000", "text_primary": "#FFFFFF", "text_secondary": "#00FF00",
+                    "wall": "#808080"
+                },
+                "typography": {
+                    "font_title": "Press Start 2P", "font_body": "Press Start 2P", "font_ui": "Press Start 2P",
+                    "font_size_base": 18
+                },
+                "asset_prompts": {
+                    "snake_body": "Bright green pixelated snake segment, classic arcade style.",
+                    "food_item": "Shiny red pixelated cherry, arcade game style.",
+                    "wall": "Dark grey pixelated wall with subtle scanlines, arcade.",
+                    "background_elements": "Retro arcade game grid background, subtle neon glow.",
+                    "power_up": "Flashing pixelated coin, arcade style."
+                }
+            },
+            Genre.RETRO: {
+                "palette": {
+                    "primary": "#008080", "secondary": "#C0C0C0", "accent": "#FFD700",
+                    "background": "#000080", "text_primary": "#FFFFFF", "text_secondary": "#C0C0C0",
+                    "wall": "#404040"
+                },
+                "typography": {
+                    "font_title": "VT323", "font_body": "VT323", "font_ui": "VT323",
+                    "font_size_base": 16
+                },
+                "asset_prompts": {
+                    "snake_body": "8-bit style green snake segment, very blocky.",
+                    "food_item": "Simple 8-bit red square, retro game style.",
+                    "wall": "Dark blue 8-bit wall blocks, very basic.",
+                    "background_elements": "Simple dark blue background with faint 8-bit grid.",
+                    "power_up": "Small 8-bit diamond, retro game style."
+                }
+            },
+            Genre.SCI_FI: {
+                "palette": {
+                    "primary": "#00FFFF", "secondary": "#FF00FF", "accent": "#FFFF00",
+                    "background": "#0A0A2A", "text_primary": "#00FFFF", "text_secondary": "#AAAAAA",
+                    "wall": "#333366"
+                },
+                "typography": {
+                    "font_title": "Orbitron", "font_body": "Share Tech Mono", "font_ui": "Orbitron",
+                    "font_size_base": 17
+                },
+                "asset_prompts": {
+                    "snake_body": "Sleek, glowing blue cybernetic snake segment, futuristic.",
+                    "food_item": "Floating, pulsating energy orb, sci-fi style.",
+                    "wall": "Metallic, glowing blue force field wall, futuristic.",
+                    "background_elements": "Dark space background with distant stars and neon grid lines.",
+                    "power_up": "Small, rotating holographic cube, sci-fi."
+                }
+            },
+            Genre.FANTASY: {
+                "palette": {
+                    "primary": "#388E3C", "secondary": "#FFEB3B", "accent": "#D32F2F",
+                    "background": "#42210B", "text_primary": "#F5F5DC", "text_secondary": "#D2B48C",
+                    "wall": "#8B4513"
+                },
+                "typography": {
+                    "font_title": "MedievalSharp", "font_body": "Merriweather", "font_ui": "MedievalSharp",
+                    "font_size_base": 15
+                },
+                "asset_prompts": {
+                    "snake_body": "Scaly, earthy green serpent segment, fantasy style.",
+                    "food_item": "Glowing magical berry, fantasy forest style.",
+                    "wall": "Rough stone wall blocks, ancient fantasy ruins.",
+                    "background_elements": "Dark enchanted forest with glowing mushrooms and ancient trees.",
+                    "power_up": "Mystical glowing rune, fantasy."
+                }
+            }
+        }
+
+        return cls(
+            default_palette=default_palette,
+            default_typography=default_typography,
+            default_hud_layout=default_hud_layout,
+            default_asset_prompts=default_asset_prompts,
+            genre_overrides=genre_overrides
+        )
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from typing import TypeVar, Type, Dict, Any
+from pydantic import BaseModel
+from .models import Genre, DesignElements, ColorPalette, Typography, HUDLayout, AssetPrompt
+from .config import DesignConfig
+
+T = TypeVar('T', bound=BaseModel)
+
+class DesignGeneratorService:
+    """
+    Service to generate genre-aware design elements for the game.
+    It uses a DesignConfig to provide default values and genre-specific overrides.
+    """
+    def __init__(self, config: DesignConfig):
+        """
+        Initializes the DesignGeneratorService with a given configuration.
+
+        Args:
+            config: An instance of DesignConfig containing default and override design data.
+        """
+        self._config = config
+
+    def _merge_configs(self, base_config: T, override_data: Dict[str, Any], model_type: Type[T]) -> T:
+        """
+        Merges override data into a base Pydantic model instance.
+        Only fields present in override_data will replace those in base_config.
+
+        Args:
+            base_config: The base Pydantic model instance to merge into.
+            override_data: A dictionary of data to override in the base_config.
+            model_type: The Pydantic model type to instantiate with the merged data.
+
+        Returns:
+            A new instance of model_type with merged data.
+        """
+        if not override_data:
+            return base_config
+        
+        # Convert base_config to a dict, then update with overrides
+        merged_data = base_config.model_dump()
+        merged_data.update(override_data)
+        
+        # Create a new instance of the model_type with the merged data, ensuring validation
+        return model_type(**merged_data)
+
+    def generate_design_elements(self, genre: Genre) -> DesignElements:
+        """
+        Generates a complete set of design elements for a given genre.
+        It starts with default values and applies genre-specific overrides.
+
+        Args:
+            genre: The desired game genre (e.g., Genre.ARCADE).
+
+        Returns:
+            A DesignElements object containing the palette, typography, HUD layout, and asset prompts
+            tailored to the specified genre.
+
+        Raises:
+            ValueError: If an invalid genre is provided.
+        """
+        # Input validation for genre enum
+        if not isinstance(genre, Genre):
+            raise ValueError(f"Invalid genre provided. Must be one of {list(Genre)}.")
+
+        genre_override_data = self._config.genre_overrides.get(genre, {})
+
+        # Merge ColorPalette: default + genre-specific overrides
+        palette_override = genre_override_data.get("palette", {})
+        palette = self._merge_configs(self._config.default_palette, palette_override, ColorPalette)
+
+        # Merge Typography: default + genre-specific overrides
+        typography_override = genre_override_data.get("typography", {})
+        typography = self._merge_configs(self._config.default_typography, typography_override, Typography)
+
+        # Merge HUD Layout: default + genre-specific overrides (currently no overrides defined, but structure allows)
+        hud_layout_override = genre_override_data.get("hud_layout", {})
+        hud_layout = self._merge_configs(self._config.default_hud_layout, hud_layout_override, HUDLayout)
+
+        # Merge Asset Prompts: default + genre-specific overrides
+        asset_prompts_override = genre_override_data.get("asset_prompts", {})
+        asset_prompts = self._merge_configs(self._config.default_asset_prompts, asset_prompts_override, AssetPrompt)
+
+        return DesignElements(
+            genre=genre,
+            palette=palette,
+            typography=typography,
+            hud_layout=hud_layout,
+            asset_prompts=asset_prompts
+        )
+=== END FILE ===
+=== END OF RESPONSE ===

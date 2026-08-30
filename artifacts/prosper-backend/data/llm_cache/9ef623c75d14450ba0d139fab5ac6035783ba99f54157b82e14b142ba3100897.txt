@@ -1,0 +1,116 @@
+1787410909.330216
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot input/movement. Inputs are validated via Godot API and delta checks."
+  },
+  "tests_summary": "No test files in this chunk (Godot scene + scripts only). Input validation and edge cases (zero delta) handled in movement.gd.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Movement constants
+const SPEED := 300.0
+const ROTATION_SPEED := 5.0
+const ACCELERATION := 12.0
+const FRICTION := 10.0
+const SCREEN_MARGIN := 50.0
+
+# Input action names
+const ACTION_MOVE_UP := "move_up"
+const ACTION_MOVE_DOWN := "move_down"
+const ACTION_MOVE_LEFT := "move_left"
+const ACTION_MOVE_RIGHT := "move_right"
+
+# Physics
+const MIN_DELTA := 0.001
+
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd ===
+extends RefCounted
+
+class_name InputHandler
+
+const Constants = preload("res://scripts/player/constants.gd")
+
+var _input_vector: Vector2 = Vector2.ZERO
+
+func _init() -> void:
+	pass
+
+func get_input_direction() -> Vector2:
+	var input_vector := Vector2.ZERO
+	input_vector.x = Input.get_axis(Constants.ACTION_MOVE_RIGHT, Constants.ACTION_MOVE_LEFT)
+	input_vector.y = Input.get_axis(Constants.ACTION_MOVE_DOWN, Constants.ACTION_MOVE_UP)
+	_input_vector = input_vector
+	return _input_vector
+
+func is_any_input_pressed() -> bool:
+	return _input_vector.length_squared() > 0.0
+
+=== END FILE ===
+
+=== FILE: scripts/player/movement.gd ===
+extends RefCounted
+
+class_name Movement
+
+const Constants = preload("res://scripts/player/constants.gd")
+
+var velocity: Vector2 = Vector2.ZERO
+var position: Vector2 = Vector2.ZERO
+var rotation: float = 0.0
+var screen_size: Vector2 = Vector2.ZERO
+
+func _init(screen_size_vec: Vector2) -> void:
+	screen_size = screen_size_vec
+
+func update(delta: float, input_direction: Vector2, global_position: Vector2) -> void:
+	if delta <= Constants.MIN_DELTA:
+		return
+
+	position = global_position
+	rotation = _calculate_rotation(input_direction)
+	velocity = _calculate_velocity(input_direction, delta)
+	_position = _clamp_to_screen(global_position + velocity * delta)
+
+func _calculate_rotation(input_direction: Vector2) -> float:
+	if input_direction.length_squared() > 0.0:
+		return input_direction.angle()
+	return rotation
+
+func _calculate_velocity(input_direction: Vector2, delta: float) -> Vector2:
+	var target_velocity := input_direction * Constants.SPEED
+	var acceleration := Constants.ACCELERATION * delta
+	var friction := Constants.FRICTION * delta
+
+	if input_direction.length_squared() > 0.0:
+		velocity = velocity.move_toward(target_velocity, acceleration)
+	else:
+		velocity = velocity.move_toward(Vector2.ZERO, friction)
+	return velocity
+
+func _clamp_to_screen(new_position: Vector2) -> Vector2:
+	var clamped_x := clamp(new_position.x, Constants.SCREEN_MARGIN, screen_size.x - Constants.SCREEN_MARGIN)
+	var clamped_y := clamp(new_position.y, Constants.SCREEN_MARGIN, screen_size.y - Constants.SCREEN_MARGIN)
+	return Vector2(clamped_x, clamped_y)
+
+func get_velocity() -> Vector2:
+	return velocity
+
+func get_position() -> Vector2:
+	return position
+
+func get_rotation() -> float:
+	return rotation
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

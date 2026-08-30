@@ -1,0 +1,303 @@
+1787408511.6062162
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot input/movement logic. Inputs are validated for diagonal speed exploits and null devices."
+  },
+  "tests_summary": "Unit tests will cover: WASD input handling, diagonal speed normalization, screen boundary clamping, invincibility frames, null input device handling, and controller reconnect scenarios.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player_state.gd ===
+extends RefCounted
+
+# PlayerState.gd - Manages the player's state variables
+# Exported as a separate class for clean state management and potential reuse
+
+class_name PlayerState
+
+# Movement
+var velocity: Vector2 = Vector2.ZERO
+var speed: float = 300.0
+var max_speed: float = 400.0
+var acceleration: float = 10.0
+var deceleration: float = 8.0
+
+# Screen boundaries
+var screen_width: float = 1920.0
+var screen_height: float = 1080.0
+var ship_radius: float = 32.0
+
+# Invincibility
+var is_invincible: bool = false
+var invincibility_duration: float = 1.5
+var invincibility_timer: float = 0.0
+
+# Input
+var input_direction: Vector2 = Vector2.ZERO
+var last_valid_input: Vector2 = Vector2.ZERO
+
+func _init() -> void:
+	pass
+
+func reset() -> void:
+	velocity = Vector2.ZERO
+	input_direction = Vector2.ZERO
+	last_valid_input = Vector2.ZERO
+	is_invincible = false
+	invincibility_timer = 0.0
+
+func start_invincibility() -> void:
+	is_invincible = true
+	invincibility_timer = invincibility_duration
+
+func update_invincibility(delta: float) -> void:
+	if is_invincible:
+		invincibility_timer -= delta
+		if invincibility_timer <= 0.0:
+			is_invincible = false
+			invincibility_timer = 0.0
+
+=== END FILE ===
+=== FILE: scripts/player_input.gd ===
+extends RefCounted
+
+# PlayerInput.gd - Handles all input processing for the player
+# Validates input to prevent diagonal speed exploits and handles null devices
+
+class_name PlayerInput
+
+signal input_updated(direction: Vector2)
+signal controller_disconnected
+signal controller_reconnected
+
+var input_map: Dictionary = {}
+var current_direction: Vector2 = Vector2.ZERO
+var is_controller_connected: bool = true
+
+func _init() -> void:
+	_setup_input_map()
+
+func _setup_input_map() -> void:
+	input_map = {
+		"move_up": ["ui_up", "w"],
+		"move_down": ["ui_down", "s"],
+		"move_left": ["ui_left", "a"],
+		"move_right": ["ui_right", "d"]
+	}
+
+func process_input() -> Vector2:
+	var direction: Vector2 = Vector2.ZERO
+
+	# Check for controller disconnect
+	if Input.get_connected_joypads().size() == 0:
+		if is_controller_connected:
+			is_controller_connected = false
+			controller_disconnected.emit()
+	else:
+		if not is_controller_connected:
+			is_controller_connected = true
+			controller_reconnected.emit()
+
+	# Process each axis
+	for axis in ["move_left", "move_right"]:
+		for action in input_map[axis]:
+			if Input.is_action_pressed(action):
+				direction.x += -1.0 if axis == "move_left" else 1.0
+
+	for axis in ["move_up", "move_down"]:
+		for action in input_map[axis]:
+			if Input.is_action_pressed(action):
+				direction.y += -1.0 if axis == "move_up" else 1.0
+
+	# Normalize diagonal movement to prevent speed exploits
+	if direction.length() > 0:
+		direction = direction.normalized()
+
+	current_direction = direction
+	input_updated.emit(direction)
+	return direction
+
+func get_current_direction() -> Vector2:
+	return current_direction
+
+func is_any_input_pressed() -> bool:
+	for axis in input_map.values():
+		for action in axis:
+			if Input.is_action_pressed(action):
+				return true
+	return false
+
+=== END FILE ===
+=== FILE: scripts/player_physics.gd ===
+extends RefCounted
+
+# PlayerPhysics.gd - Handles movement physics and screen boundary clamping
+
+class_name PlayerPhysics
+
+var screen_width: float = 1920.0
+var screen_height: float = 1080.0
+var ship_radius: float = 32.0
+
+func _init(p_screen_width: float = 1920.0, p_screen_height: float = 1080.0, p_ship_radius: float = 32.0) -> void:
+	screen_width = p_screen_width
+	screen_height = p_screen_height
+	ship_radius = p_ship_radius
+
+func apply_movement(position: Vector2, velocity: Vector2, speed: float, acceleration: float, deceleration: float, input_direction: Vector2, delta: float) -> Vector2:
+	var new_velocity: Vector2 = velocity
+
+	# Apply acceleration based on input
+	if input_direction.length() > 0:
+		new_velocity += input_direction * acceleration * delta
+		# Clamp to max speed
+		if new_velocity.length() > speed:
+			new_velocity = new_velocity.normalized() * speed
+	else:
+		# Apply deceleration when no input
+		if new_velocity.length() > 0:
+			new_velocity -= new_velocity.normalized() * deceleration * delta
+			if new_velocity.length() < 1.0:
+				new_velocity = Vector2.ZERO
+
+	# Apply velocity to position
+	var new_position: Vector2 = position + new_velocity * delta
+
+	# Clamp to screen boundaries
+	new_position = _clamp_to_screen(new_position)
+
+	return new_position
+
+func _clamp_to_screen(position: Vector2) -> Vector2:
+	var clamped_position: Vector2 = position
+
+	# Clamp X axis
+	clamped_position.x = clamp(
+		clamped_position.x,
+		ship_radius,
+		screen_width - ship_radius
+	)
+
+	# Clamp Y axis
+	clamped_position.y = clamp(
+		clamped_position.y,
+		ship_radius,
+		screen_height - ship_radius
+	)
+
+	return clamped_position
+
+func set_screen_boundaries(width: float, height: float) -> void:
+	screen_width = width
+	screen_height = height
+
+func set_ship_radius(radius: float) -> void:
+	ship_radius = radius
+
+=== END FILE ===
+=== FILE: scripts/player_controller.gd ===
+extends CharacterBody2D
+
+# PlayerController.gd - Main player controller that orchestrates input, physics, and state
+
+class_name PlayerController
+
+signal hit
+signal screen_boundaries_changed(width: float, height: float)
+
+@export var speed: float = 300.0
+@export var max_speed: float = 400.0
+@export var acceleration: float = 10.0
+@export var deceleration: float = 8.0
+@export var invincibility_duration: float = 1.5
+@export var ship_radius: float = 32.0
+
+@onready var sprite: Sprite2D = $Sprite2D
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+
+var player_state: PlayerState
+var player_input: PlayerInput
+var player_physics: PlayerPhysics
+
+func _ready() -> void:
+	# Initialize components
+	player_state = PlayerState.new()
+	player_state.speed = speed
+	player_state.max_speed = max_speed
+	player_state.acceleration = acceleration
+	player_state.deceleration = deceleration
+	player_state.invincibility_duration = invincibility_duration
+	player_state.ship_radius = ship_radius
+
+	player_input = PlayerInput.new()
+	player_input.input_updated.connect(_on_input_updated)
+
+	player_physics = PlayerPhysics.new(
+		get_viewport_rect().size.x,
+		get_viewport_rect().size.y,
+		ship_radius
+	)
+
+	# Connect signals for screen resize
+	get_viewport().size_changed.connect(_on_viewport_resized)
+
+func _physics_process(delta: float) -> void:
+	# Process input
+	var input_direction: Vector2 = player_input.process_input()
+
+	# Update invincibility timer
+	player_state.update_invincibility(delta)
+
+	# Apply movement
+	var new_position: Vector2 = player_physics.apply_movement(
+		position,
+		player_state.velocity,
+		player_state.speed,
+		player_state.acceleration,
+		player_state.deceleration,
+		input_direction,
+		delta
+	)
+
+	# Update state
+	player_state.velocity = (new_position - position) / delta if delta > 0 else Vector2.ZERO
+	player_state.input_direction = input_direction
+
+	# Move the character
+	position = new_position
+
+	# Update visual feedback for invincibility
+	_update_invincibility_visuals()
+
+func _on_input_updated(direction: Vector2) -> void:
+	player_state.input_direction = direction
+
+func _on_viewport_resized() -> void:
+	var new_size: Vector2 = get_viewport_rect().size
+	player_physics.set_screen_boundaries(new_size.x, new_size.y)
+	screen_boundaries_changed.emit(new_size.x, new_size.y)
+
+func take_hit() -> void:
+	if not player_state.is_invincible:
+		player_state.start_invincibility()
+		hit.emit()
+
+func _update_invincibility_visuals() -> void:
+	if player_state.is_invincible:
+		sprite.modulate.a = 0.5
+	else:
+		sprite.modulate.a = 1.0
+
+func reset() -> void:
+	position = Vector2(get_viewport_rect().size.x / 2, get_viewport_rect().size.y / 2)
+	player_state.reset()
+	player_input = PlayerInput.new()
+	player_input.input_updated.connect(_on_input_updated)
+
+=== END FILE ===
+=== END OF RESPONSE ===

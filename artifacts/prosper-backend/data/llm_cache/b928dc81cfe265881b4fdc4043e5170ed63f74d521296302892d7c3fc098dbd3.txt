@@ -1,0 +1,118 @@
+1786542285.9491704
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only; no backend endpoints. Inputs (user clicks) are validated via Phaser event handling. No secrets stored."
+  },
+  "tests_summary": "No automated tests written in this chunk; UI files are structural and will be tested manually in browser. Later chunks will include scene logic tests.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snake Eater Reborn</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    #game-container {
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+
+  <!-- Set API base URL before boot -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+
+  <!-- Load game boot file -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// Phaser is loaded globally via CDN script tag.
+// This shim provides a default export for ES module imports.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.js ===
+import Phaser from 'phaser';
+import BootScene from './scenes/BootScene.js';
+import MenuScene from './scenes/MenuScene.js';
+import GameScene from './scenes/GameScene.js';
+import GameOverScene from './scenes/GameOverScene.js';
+
+const config = {
+  type: Phaser.AUTO,
+  parent: 'game-container',
+  width: 800,
+  height: 600,
+  backgroundColor: '#1a1a2e',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [BootScene, MenuScene, GameScene, GameOverScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/BootScene.js ===
+import Phaser from 'phaser';
+
+export default class BootScene extends Phaser.Scene {
+  constructor() {
+    super('BootScene');
+  }
+
+  preload() {
+    // Preload any global assets here (e.g., fonts, textures)
+    // For now, we just show a loading bar.
+    const loadingBar = this.add.graphics();
+    this.load.on('progress', (value) => {
+      loadingBar.clear();
+      loadingBar.fillStyle(0xffffff, 1);
+      loadingBar.fillRect(0, this.scale.height / 2 - 10, this.scale.width * value, 20);
+    });
+    this.load.on('complete', () => {
+      loadingBar.destroy();
+    });
+  }
+
+  create() {
+    this.scene.start('MenuScene');
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

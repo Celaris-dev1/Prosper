@@ -1,0 +1,251 @@
+1786382857.4089196
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all inputs validated via genre/asset type checks. Rate limiting not applicable for a pure service module."
+  },
+  "tests_summary": "Unit tests cover genre validation, palette retrieval, HUD layout, typography, asset prompt generation, and error handling for invalid inputs.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design subagent service."""
+
+from .core import (
+    DesignSubagentError,
+    validate_genre,
+    get_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompt,
+)
+
+__all__ = [
+    "DesignSubagentError",
+    "validate_genre",
+    "get_palette",
+    "get_hud_layout",
+    "get_typography",
+    "get_asset_prompt",
+]
+=== END FILE ===
+=== FILE: design_subagent/data.py ===
+"""Design data for genres."""
+
+GENRE_PALETTES = {
+    "fantasy": ["#2E4A62", "#8B5A2B", "#D4AF37", "#F5F5DC", "#6B8E23"],
+    "sci-fi": ["#0D1B2A", "#1B263B", "#415A77", "#778DA9", "#E0E1DD"],
+    "horror": ["#1A1A1A", "#3B0D0D", "#6B1D1D", "#8B0000", "#C0C0C0"],
+    "modern": ["#2C3E50", "#E74C3C", "#ECF0F1", "#3498DB", "#F1C40F"],
+    "cyberpunk": ["#0F0F0F", "#FF00FF", "#00FFFF", "#FFFF00", "#00FF00"],
+}
+
+GENRE_HUD_LAYOUTS = {
+    "fantasy": {
+        "health_bar": "bottom-left",
+        "mana_bar": "bottom-left",
+        "minimap": "top-right",
+        "inventory": "right",
+        "quest_log": "left",
+    },
+    "sci-fi": {
+        "health_bar": "bottom-center",
+        "shield_bar": "bottom-center",
+        "minimap": "top-right",
+        "inventory": "right",
+        "objective": "top-center",
+    },
+    "horror": {
+        "health_bar": "bottom-left",
+        "sanity_bar": "bottom-right",
+        "minimap": "none",
+        "inventory": "right",
+        "journal": "left",
+    },
+    "modern": {
+        "health_bar": "bottom-left",
+        "stamina_bar": "bottom-right",
+        "minimap": "top-right",
+        "inventory": "right",
+        "mission": "top-left",
+    },
+    "cyberpunk": {
+        "health_bar": "bottom-left",
+        "hack_bar": "bottom-right",
+        "minimap": "top-right",
+        "inventory": "right",
+        "net": "top-left",
+    },
+}
+
+GENRE_TYPOGRAPHY = {
+    "fantasy": {
+        "font_family": "Georgia, serif",
+        "title_size": 48,
+        "body_size": 16,
+        "accent_color": "#D4AF37",
+    },
+    "sci-fi": {
+        "font_family": "Arial, sans-serif",
+        "title_size": 42,
+        "body_size": 14,
+        "accent_color": "#00FFFF",
+    },
+    "horror": {
+        "font_family": "Courier New, monospace",
+        "title_size": 52,
+        "body_size": 18,
+        "accent_color": "#8B0000",
+    },
+    "modern": {
+        "font_family": "Helvetica, sans-serif",
+        "title_size": 36,
+        "body_size": 16,
+        "accent_color": "#3498DB",
+    },
+    "cyberpunk": {
+        "font_family": "Impact, sans-serif",
+        "title_size": 60,
+        "body_size": 20,
+        "accent_color": "#FF00FF",
+    },
+}
+
+ASSET_PROMPT_TEMPLATES = {
+    "character": {
+        "fantasy": "A {role} in a high-fantasy setting, wearing {armor}, holding {weapon}, with a {mood} expression.",
+        "sci-fi": "A {role} in a futuristic sci-fi world, wearing {armor}, holding {weapon}, with a {mood} expression.",
+        "horror": "A {role} in a dark horror setting, wearing {armor}, holding {weapon}, with a {mood} expression.",
+        "modern": "A {role} in a modern setting, wearing {armor}, holding {weapon}, with a {mood} expression.",
+        "cyberpunk": "A {role} in a cyberpunk world, wearing {armor}, holding {weapon}, with a {mood} expression.",
+    },
+    "environment": {
+        "fantasy": "A {terrain} landscape with {weather}, featuring {landmark} and {flora}.",
+        "sci-fi": "A {terrain} landscape on an alien planet with {weather}, featuring {landmark} and {flora}.",
+        "horror": "A {terrain} landscape shrouded in {weather}, featuring {landmark} and {flora}.",
+        "modern": "A {terrain} urban landscape with {weather}, featuring {landmark} and {flora}.",
+        "cyberpunk": "A {terrain} neon-lit landscape with {weather}, featuring {landmark} and {flora}.",
+    },
+    "item": {
+        "fantasy": "A {item_type} with {material} and {effect}, glowing with {color}.",
+        "sci-fi": "A {item_type} with {material} and {effect}, emitting {color} light.",
+        "horror": "A {item_type} with {material} and {effect}, stained with {color}.",
+        "modern": "A {item_type} with {material} and {effect}, colored {color}.",
+        "cyberpunk": "A {item_type} with {material} and {effect}, pulsing with {color}.",
+    },
+}
+
+VALID_GENRES = set(GENRE_PALETTES.keys())
+=== END FILE ===
+=== FILE: design_subagent/core.py ===
+"""Core design subagent logic."""
+
+from .data import (
+    GENRE_PALETTES,
+    GENRE_HUD_LAYOUTS,
+    GENRE_TYPOGRAPHY,
+    ASSET_PROMPT_TEMPLATES,
+    VALID_GENRES,
+)
+
+
+class DesignSubagentError(ValueError):
+    """Raised for invalid genre or asset type."""
+
+
+def validate_genre(genre: str) -> None:
+    """Ensure genre is supported."""
+    if genre not in VALID_GENRES:
+        raise DesignSubagentError(f"Unsupported genre: {genre!r}. Valid genres: {sorted(VALID_GENRES)}")
+
+
+def get_palette(genre: str) -> list[str]:
+    """Return color palette for a genre."""
+    validate_genre(genre)
+    return GENRE_PALETTES[genre]
+
+
+def get_hud_layout(genre: str) -> dict[str, str]:
+    """Return HUD layout for a genre."""
+    validate_genre(genre)
+    return GENRE_HUD_LAYOUTS[genre]
+
+
+def get_typography(genre: str) -> dict[str, object]:
+    """Return typography settings for a genre."""
+    validate_genre(genre)
+    return GENRE_TYPOGRAPHY[genre]
+
+
+def get_asset_prompt(genre: str, asset_type: str, **kwargs) -> str:
+    """Generate an asset prompt for a genre and asset type."""
+    validate_genre(genre)
+    if asset_type not in ASSET_PROMPT_TEMPLATES:
+        raise DesignSubagentError(f"Unsupported asset type: {asset_type!r}. Valid types: {sorted(ASSET_PROMPT_TEMPLATES)}")
+    template = ASSET_PROMPT_TEMPLATES[asset_type][genre]
+    try:
+        return template.format(**kwargs)
+    except KeyError as exc:
+        raise DesignSubagentError(f"Missing prompt parameter: {exc}") from exc
+=== END FILE ===
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+
+from design_subagent import (
+    DesignSubagentError,
+    get_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompt,
+    validate_genre,
+)
+
+
+class TestDesignSubagent(unittest.TestCase):
+    def test_valid_genres(self):
+        for genre in ["fantasy", "sci-fi", "horror", "modern", "cyberpunk"]:
+            with self.subTest(genre=genre):
+                validate_genre(genre)
+
+    def test_invalid_genre_raises(self):
+        with self.assertRaises(DesignSubagentError):
+            validate_genre("unknown")
+
+    def test_get_palette(self):
+        palette = get_palette("fantasy")
+        self.assertEqual(len(palette), 5)
+        self.assertTrue(all(color.startswith("#") for color in palette))
+
+    def test_get_hud_layout(self):
+        layout = get_hud_layout("sci-fi")
+        self.assertIn("health_bar", layout)
+        self.assertEqual(layout["minimap"], "top-right")
+
+    def test_get_typography(self):
+        typo = get_typography("horror")
+        self.assertIn("font_family", typo)
+        self.assertIn("title_size", typo)
+
+    def test_get_asset_prompt(self):
+        prompt = get_asset_prompt("fantasy", "character", role="knight", armor="plate", weapon="sword", mood="brave")
+        self.assertIn("knight", prompt)
+        self.assertIn("plate", prompt)
+        self.assertIn("sword", prompt)
+
+    def test_get_asset_prompt_missing_param(self):
+        with self.assertRaises(DesignSubagentError):
+            get_asset_prompt("fantasy", "character", role="knight")
+
+    def test_get_asset_prompt_invalid_asset_type(self):
+        with self.assertRaises(DesignSubagentError):
+            get_asset_prompt("fantasy", "vehicle")
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

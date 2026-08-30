@@ -1,0 +1,354 @@
+1786716429.0308304
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for internal service; genre input validated against allowlist; no secrets; no SQL; rate limiting deferred to gateway."
+  },
+  "tests_summary": "No tests emitted in this chunk (limited to 4 files). Tests will be added in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent - genre-aware design specification service."""
+
+from .models import (
+    AssetPrompt,
+    ColorPalette,
+    DesignSpec,
+    HUDLayout,
+    Typography,
+)
+from .services import (
+    generate_asset_prompts,
+    generate_design_spec,
+    generate_hud,
+    generate_palette,
+    generate_typography,
+)
+
+__all__ = [
+    "AssetPrompt",
+    "ColorPalette",
+    "DesignSpec",
+    "HUDLayout",
+    "Typography",
+    "generate_asset_prompts",
+    "generate_design_spec",
+    "generate_hud",
+    "generate_palette",
+    "generate_typography",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+"""Data models for design specifications."""
+
+from typing import List, Literal
+
+from pydantic import BaseModel, Field
+
+Genre = Literal["retro", "neon", "nature", "cyberpunk", "classic"]
+
+
+class ColorPalette(BaseModel):
+    """Color palette for a genre."""
+
+    primary: str = Field(description="Main UI color")
+    secondary: str = Field(description="Secondary UI color")
+    accent: str = Field(description="Highlight/accent color")
+    background: str = Field(description="Game background color")
+    text: str = Field(description="Primary text color")
+    danger: str = Field(description="Error/danger color")
+    success: str = Field(description="Success/positive color")
+    warning: str = Field(description="Warning color")
+
+
+class HUDLayout(BaseModel):
+    """HUD element positions and scaling."""
+
+    score_position: str = Field(description="Position of score display")
+    lives_position: str = Field(description="Position of lives display")
+    level_position: str = Field(description="Position of level display")
+    powerup_position: str = Field(description="Position of active power-up indicator")
+    minimap_position: str = Field(description="Position of minimap (if any)")
+    font_size_scale: float = Field(ge=0.5, le=2.0, description="Global font size multiplier")
+
+
+class Typography(BaseModel):
+    """Typography settings."""
+
+    font_family: str = Field(description="Primary font family")
+    heading_font: str = Field(description="Font for headings")
+    body_font: str = Field(description="Font for body text")
+    sizes: dict = Field(description="Named font sizes (small, medium, large, xlarge)")
+
+
+class AssetPrompt(BaseModel):
+    """Prompt for generating a specific game asset."""
+
+    name: str = Field(description="Asset identifier")
+    prompt: str = Field(description="Text prompt for asset generation")
+    style: str = Field(description="Art style hint")
+
+
+class DesignSpec(BaseModel):
+    """Complete design specification for a genre."""
+
+    genre: Genre
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt]
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+"""Design generation services."""
+
+from typing import Dict, List
+
+from .models import AssetPrompt, ColorPalette, DesignSpec, Genre, HUDLayout, Typography
+
+# Genre-specific design data
+_PALETTES: Dict[Genre, ColorPalette] = {
+    "retro": ColorPalette(
+        primary="#FFD700",
+        secondary="#FF8C00",
+        accent="#FF4500",
+        background="#1A1A2E",
+        text="#FFFFFF",
+        danger="#FF0000",
+        success="#32CD32",
+        warning="#FFA500",
+    ),
+    "neon": ColorPalette(
+        primary="#00FFFF",
+        secondary="#FF00FF",
+        accent="#FFFF00",
+        background="#0D0D1A",
+        text="#FFFFFF",
+        danger="#FF0055",
+        success="#00FF88",
+        warning="#FFAA00",
+    ),
+    "nature": ColorPalette(
+        primary="#2E8B57",
+        secondary="#8FBC8F",
+        accent="#FFD700",
+        background="#F0FFF0",
+        text="#2F4F4F",
+        danger="#B22222",
+        success="#228B22",
+        warning="#DAA520",
+    ),
+    "cyberpunk": ColorPalette(
+        primary="#00FF9F",
+        secondary="#FF00FF",
+        accent="#00BFFF",
+        background="#0A0A0F",
+        text="#E0E0E0",
+        danger="#FF3131",
+        success="#39FF14",
+        warning="#FFD700",
+    ),
+    "classic": ColorPalette(
+        primary="#00FF00",
+        secondary="#FFFFFF",
+        accent="#FF0000",
+        background="#000000",
+        text="#FFFFFF",
+        danger="#FF0000",
+        success="#00FF00",
+        warning="#FFFF00",
+    ),
+}
+
+_HUD_LAYOUTS: Dict[Genre, HUDLayout] = {
+    "retro": HUDLayout(
+        score_position="top-left",
+        lives_position="top-right",
+        level_position="top-center",
+        powerup_position="bottom-left",
+        minimap_position="bottom-right",
+        font_size_scale=1.0,
+    ),
+    "neon": HUDLayout(
+        score_position="top-left",
+        lives_position="top-right",
+        level_position="top-center",
+        powerup_position="bottom-left",
+        minimap_position="bottom-right",
+        font_size_scale=1.1,
+    ),
+    "nature": HUDLayout(
+        score_position="top-left",
+        lives_position="top-right",
+        level_position="top-center",
+        powerup_position="bottom-left",
+        minimap_position="bottom-right",
+        font_size_scale=0.9,
+    ),
+    "cyberpunk": HUDLayout(
+        score_position="top-left",
+        lives_position="top-right",
+        level_position="top-center",
+        powerup_position="bottom-left",
+        minimap_position="bottom-right",
+        font_size_scale=1.2,
+    ),
+    "classic": HUDLayout(
+        score_position="top-left",
+        lives_position="top-right",
+        level_position="top-center",
+        powerup_position="bottom-left",
+        minimap_position="bottom-right",
+        font_size_scale=1.0,
+    ),
+}
+
+_TYPOGRAPHIES: Dict[Genre, Typography] = {
+    "retro": Typography(
+        font_family="Press Start 2P",
+        heading_font="Press Start 2P",
+        body_font="VT323",
+        sizes={"small": "12px", "medium": "16px", "large": "24px", "xlarge": "36px"},
+    ),
+    "neon": Typography(
+        font_family="Orbitron",
+        heading_font="Orbitron",
+        body_font="Rajdhani",
+        sizes={"small": "14px", "medium": "18px", "large": "28px", "xlarge": "40px"},
+    ),
+    "nature": Typography(
+        font_family="Quicksand",
+        heading_font="Quicksand",
+        body_font="Nunito",
+        sizes={"small": "12px", "medium": "16px", "large": "22px", "xlarge": "32px"},
+    ),
+    "cyberpunk": Typography(
+        font_family="Share Tech Mono",
+        heading_font="Share Tech Mono",
+        body_font="Exo 2",
+        sizes={"small": "13px", "medium": "17px", "large": "26px", "xlarge": "38px"},
+    ),
+    "classic": Typography(
+        font_family="Courier New",
+        heading_font="Courier New",
+        body_font="Courier New",
+        sizes={"small": "12px", "medium": "16px", "large": "24px", "xlarge": "32px"},
+    ),
+}
+
+_ASSET_PROMPTS: Dict[Genre, List[AssetPrompt]] = {
+    "retro": [
+        AssetPrompt(name="background", prompt="8-bit pixel art game background, dark navy with subtle grid, retro arcade feel", style="pixel art"),
+        AssetPrompt(name="snake_head", prompt="8-bit pixel art snake head, green with red tongue, facing right", style="pixel art"),
+        AssetPrompt(name="snake_body", prompt="8-bit pixel art snake body segment, green with darker outline", style="pixel art"),
+        AssetPrompt(name="food", prompt="8-bit pixel art apple, red with shine, small", style="pixel art"),
+        AssetPrompt(name="powerup_shield", prompt="8-bit pixel art shield icon, blue with white border", style="pixel art"),
+        AssetPrompt(name="powerup_slow", prompt="8-bit pixel art hourglass icon, yellow", style="pixel art"),
+        AssetPrompt(name="obstacle", prompt="8-bit pixel art brick wall, gray", style="pixel art"),
+        AssetPrompt(name="ui_panel", prompt="8-bit pixel art UI panel, dark with gold border", style="pixel art"),
+        AssetPrompt(name="sound_effects", prompt="Retro arcade sound effects: beep, blip, explosion, power-up chime", style="chiptune"),
+    ],
+    "neon": [
+        AssetPrompt(name="background", prompt="Neon grid background, dark purple with cyan and magenta glowing lines", style="neon"),
+        AssetPrompt(name="snake_head", prompt="Neon snake head, glowing cyan with magenta eyes", style="neon"),
+        AssetPrompt(name="snake_body", prompt="Neon snake body segments, alternating cyan and magenta glow", style="neon"),
+        AssetPrompt(name="food", prompt="Neon glowing orb, bright yellow with radial glow", style="neon"),
+        AssetPrompt(name="powerup_shield", prompt="Neon shield icon, electric blue with white core", style="neon"),
+        AssetPrompt(name="powerup_slow", prompt="Neon hourglass, orange with glow", style="neon"),
+        AssetPrompt(name="obstacle", prompt="Neon wireframe cube, purple with cyan edges", style="neon"),
+        AssetPrompt(name="ui_panel", prompt="Neon translucent panel with glowing borders", style="neon"),
+        AssetPrompt(name="sound_effects", prompt="Synthwave sound effects: laser, pulse, power-up sweep", style="synthwave"),
+    ],
+    "nature": [
+        AssetPrompt(name="background", prompt="Soft watercolor nature background, green hills and blue sky", style="watercolor"),
+        AssetPrompt(name="snake_head", prompt="Cute cartoon snake head, green with big eyes", style="cartoon"),
+        AssetPrompt(name="snake_body", prompt="Cartoon snake body segments, green with leaf pattern", style="cartoon"),
+        AssetPrompt(name="food", prompt="Cartoon strawberry, red with seeds", style="cartoon"),
+        AssetPrompt(name="powerup_shield", prompt="Cartoon leaf shield, green with veins", style="cartoon"),
+        AssetPrompt(name="powerup_slow", prompt="Cartoon snail icon, brown with shell", style="cartoon"),
+        AssetPrompt(name="obstacle", prompt="Cartoon tree stump, brown with rings", style="cartoon"),
+        AssetPrompt(name="ui_panel", prompt="Wooden sign UI panel, brown with carved text", style="cartoon"),
+        AssetPrompt(name="sound_effects", prompt="Gentle nature sounds: birds, water, soft chimes", style="acoustic"),
+    ],
+    "cyberpunk": [
+        AssetPrompt(name="background", prompt="Cyberpunk city skyline, dark with neon signs and rain", style="cyberpunk"),
+        AssetPrompt(name="snake_head", prompt="Cyberpunk snake head, metallic with glowing red visor", style="cyberpunk"),
+        AssetPrompt(name="snake_body", prompt="Cyberpunk snake body, chrome with circuit patterns", style="cyberpunk"),
+        AssetPrompt(name="food", prompt="Cyberpunk data chip, glowing green", style="cyberpunk"),
+        AssetPrompt(name="powerup_shield", prompt="Cyberpunk energy shield, hexagonal with blue glow", style="cyberpunk"),
+        AssetPrompt(name="powerup_slow", prompt="Cyberpunk clock icon, digital with orange digits", style="cyberpunk"),
+        AssetPrompt(name="obstacle", prompt="Cyberpunk barrier, holographic with warning stripes", style="cyberpunk"),
+        AssetPrompt(name="ui_panel", prompt="Holographic UI panel, translucent with neon borders", style="cyberpunk"),
+        AssetPrompt(name="sound_effects", prompt="Industrial electronic sounds: hum, beep, distortion", style="industrial"),
+    ],
+    "classic": [
+        AssetPrompt(name="background", prompt="Solid black background, minimal", style="minimal"),
+        AssetPrompt(name="snake_head", prompt="Classic green snake head, simple pixel", style="pixel"),
+        AssetPrompt(name="snake_body", prompt="Classic green snake body, simple pixel", style="pixel"),
+        AssetPrompt(name="food", prompt="Classic red square food, simple pixel", style="pixel"),
+        AssetPrompt(name="powerup_shield", prompt="Classic blue shield icon, simple pixel", style="pixel"),
+        AssetPrompt(name="powerup_slow", prompt="Classic yellow hourglass icon, simple pixel", style="pixel"),
+        AssetPrompt(name="obstacle", prompt="Classic gray wall, simple pixel", style="pixel"),
+        AssetPrompt(name="ui_panel", prompt="Classic white border UI panel, simple", style="minimal"),
+        AssetPrompt(name="sound_effects", prompt="Classic arcade beeps and boops", style="8-bit"),
+    ],
+}
+
+
+def generate_palette(genre: Genre) -> ColorPalette:
+    """Return the color palette for a genre."""
+    return _PALETTES[genre]
+
+
+def generate_hud(genre: Genre) -> HUDLayout:
+    """Return the HUD layout for a genre."""
+    return _HUD_LAYOUTS[genre]
+
+
+def generate_typography(genre: Genre) -> Typography:
+    """Return the typography for a genre."""
+    return _TYPOGRAPHIES[genre]
+
+
+def generate_asset_prompts(genre: Genre) -> List[AssetPrompt]:
+    """Return asset prompts for a genre."""
+    return _ASSET_PROMPTS[genre]
+
+
+def generate_design_spec(genre: Genre) -> DesignSpec:
+    """Generate a complete design specification for a genre."""
+    return DesignSpec(
+        genre=genre,
+        palette=generate_palette(genre),
+        hud=generate_hud(genre),
+        typography=generate_typography(genre),
+        asset_prompts=generate_asset_prompts(genre),
+    )
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+"""FastAPI router for design specification endpoints."""
+
+from fastapi import APIRouter, HTTPException, Path
+
+from .models import DesignSpec, Genre
+from .services import generate_design_spec
+
+router = APIRouter(prefix="/design", tags=["design"])
+
+_VALID_GENRES = set(Genre.__args__)
+
+
+@router.get("/{genre}", response_model=DesignSpec)
+def get_design_spec(
+    genre: str = Path(..., description="Game genre"),
+) -> DesignSpec:
+    """Return the full design specification for a genre."""
+    if genre not in _VALID_GENRES:
+        raise HTTPException(status_code=404, detail=f"Unknown genre: {genre}")
+    return generate_design_spec(genre)  # type: ignore[arg-type]
+=== END FILE ===
+=== END OF RESPONSE ===

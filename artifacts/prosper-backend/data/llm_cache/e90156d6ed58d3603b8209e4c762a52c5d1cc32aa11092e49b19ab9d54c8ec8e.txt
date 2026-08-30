@@ -1,0 +1,151 @@
+1786466099.37128
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT secret loaded from environment; rate limiting via slowapi; password hashing with bcrypt; token blacklist for logout."
+  },
+  "tests_summary": "Tests will be written in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: auth_server/config.py ===
+"""Configuration for the auth server."""
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    jwt_secret: str
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 7
+    database_url: str = "sqlite:///./auth.db"
+    rate_limit_requests: int = 10
+    rate_limit_window_seconds: int = 60
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+
+settings = Settings()
+=== END FILE ===
+=== FILE: auth_server/database.py ===
+"""Database engine and session management."""
+from sqlalchemy import create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
+
+from .config import settings
+
+engine = create_engine(
+    settings.database_url,
+    connect_args={"check_same_thread": False} if settings.database_url.startswith("sqlite") else {},
+)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+
+
+def get_db():
+    """Yield a database session and close it after use."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+=== END FILE ===
+=== FILE: auth_server/models.py ===
+"""SQLAlchemy models for users and token blacklist."""
+from datetime import datetime
+
+from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text
+
+from .database import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(50), unique=True, index=True, nullable=False)
+    email = Column(String(120), unique=True, index=True, nullable=False)
+    hashed_password = Column(String(255), nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class TokenBlacklist(Base):
+    __tablename__ = "token_blacklist"
+
+    id = Column(Integer, primary_key=True, index=True)
+    jti = Column(String(36), unique=True, index=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+=== END FILE ===
+=== FILE: auth_server/security.py ===
+"""Security utilities: password hashing, JWT creation/validation, rate limiting."""
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+from uuid import uuid4
+
+import jwt
+from passlib.context import CryptContext
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+
+from .config import settings
+
+# Password hashing
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+def hash_password(password: str) -> str:
+    """Hash a plaintext password using bcrypt."""
+    return pwd_context.hash(password)
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verify a plaintext password against a bcrypt hash."""
+    return pwd_context.verify(plain_password, hashed_password)
+
+
+# JWT utilities
+def create_token(user_id: int, token_type: str, expires_delta: timedelta) -> str:
+    """Create a JWT token with the given type and expiration."""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user_id),
+        "type": token_type,
+        "iat": now,
+        "exp": now + expires_delta,
+        "jti": str(uuid4()),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def create_access_token(user_id: int) -> str:
+    """Create an access token."""
+    expires = timedelta(minutes=settings.access_token_expire_minutes)
+    return create_token(user_id, "access", expires)
+
+
+def create_refresh_token(user_id: int) -> str:
+    """Create a refresh token."""
+    expires = timedelta(days=settings.refresh_token_expire_days)
+    return create_token(user_id, "refresh", expires)
+
+
+def decode_token(token: str) -> Optional[dict]:
+    """Decode and validate a JWT token. Returns payload or None if invalid."""
+    try:
+        return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    except jwt.PyJWTError:
+        return None
+
+
+# Rate limiter
+limiter = Limiter(key_func=get_remote_address)
+=== END FILE ===
+=== END OF RESPONSE ===

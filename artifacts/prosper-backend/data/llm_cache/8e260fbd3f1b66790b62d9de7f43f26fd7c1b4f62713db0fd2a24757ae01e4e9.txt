@@ -1,0 +1,223 @@
+1786443149.0835783
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Health endpoint is public; all other endpoints require JWT. Input validation enforced via JSON schemas. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this unit; contracts are static definitions (OpenAPI, JSON Schema, SQL DDL, security schema).",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "..."},
+    {"id": "schemas/User.json", "kind": "jsonschema", "body": "..."},
+    {"id": "schemas/Score.json", "kind": "jsonschema", "body": "..."},
+    {"id": "ddl.sql", "kind": "sql", "body": "..."}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Flappy Orbit API
+  version: 1.0.0
+  description: API for Flappy Orbit game
+servers:
+  - url: /api/v1
+tags:
+  - name: Auth
+  - name: Scores
+  - name: Health
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/AuthRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/AuthResponse.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '409':
+          description: Conflict (username already exists)
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /auth/login:
+    post:
+      summary: Login
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/AuthRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/AuthResponse.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /scores:
+    get:
+      summary: Get leaderboard
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Score.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    post:
+      summary: Submit a score
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ScoreSubmission.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Score.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /health:
+    get:
+      summary: Health check
+      tags: [Health]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: schemas/User.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "type": "object",
+  "properties": {
+    "id": { "type": "integer" },
+    "username": { "type": "string", "minLength": 3, "maxLength": 30 },
+    "email": { "type": "string", "format": "email" },
+    "role": { "type": "string", "enum": ["player", "admin"] },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "required": ["id", "username", "role", "created_at"]
+}
+=== END FILE ===
+=== FILE: schemas/Score.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Score",
+  "type": "object",
+  "properties": {
+    "id": { "type": "integer" },
+    "user_id": { "type": "integer" },
+    "score": { "type": "integer", "minimum": 0 },
+    "created_at": { "type": "string", "format": "date-time" }
+  },
+  "required": ["id", "user_id", "score", "created_at"]
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Users table
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(30) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Scores table
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Index for leaderboard queries
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+=== END FILE ===
+=== END OF RESPONSE ===

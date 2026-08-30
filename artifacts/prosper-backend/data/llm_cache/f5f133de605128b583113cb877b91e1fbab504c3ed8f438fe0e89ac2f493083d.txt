@@ -1,0 +1,135 @@
+1787763592.292053
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is a pure design data provider; no endpoints or secrets. Inputs (genre, screen dimensions) are validated via defaults and type checks."
+  },
+  "tests_summary": "No tests emitted in this chunk; tests will be added in a later chunk covering palette, HUD, and typography functions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/types.ts ===
+export interface ColorPalette {
+  background: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  text: string;
+  ui: string;
+}
+
+export interface HUDLayout {
+  score: { x: number; y: number; align: 'left' | 'center' | 'right' };
+  coins: { x: number; y: number; align: 'left' | 'center' | 'right' };
+  distance: { x: number; y: number; align: 'left' | 'center' | 'right' };
+  gameOver: { x: number; y: number; align: 'center' };
+}
+
+export interface Typography {
+  fontFamily: string;
+  sizes: {
+    title: number;
+    hud: number;
+    body: number;
+  };
+  colors: {
+    title: string;
+    hud: string;
+    body: string;
+  };
+}
+
+export interface AssetPrompt {
+  id: string;
+  type: 'player' | 'obstacle' | 'coin' | 'background' | 'ui';
+  description: string;
+  style: string;
+  colors: string[];
+}
+
+export interface DesignSpec {
+  palette: ColorPalette;
+  hud: HUDLayout;
+  typography: Typography;
+  assetPrompts: AssetPrompt[];
+}
+=== END FILE ===
+=== FILE: design_subagent/palette.ts ===
+import { ColorPalette } from './types';
+
+const PALETTES: Record<string, ColorPalette> = {
+  neon: {
+    background: '#0f0f23',
+    primary: '#00ffcc',
+    secondary: '#ff00ff',
+    accent: '#ffff00',
+    text: '#ffffff',
+    ui: '#1a1a2e',
+  },
+  retro: {
+    background: '#2d1b4e',
+    primary: '#ff6b6b',
+    secondary: '#4ecdc4',
+    accent: '#ffe66d',
+    text: '#f7fff7',
+    ui: '#1a1a2e',
+  },
+  nature: {
+    background: '#1b4332',
+    primary: '#95d5b2',
+    secondary: '#74c69d',
+    accent: '#d8f3dc',
+    text: '#f0f3bd',
+    ui: '#2d6a4f',
+  },
+};
+
+export function getColorPalette(genre: string): ColorPalette {
+  const key = genre.toLowerCase();
+  return PALETTES[key] ?? PALETTES.neon; // default to neon
+}
+=== END FILE ===
+=== FILE: design_subagent/hud.ts ===
+import { HUDLayout } from './types';
+
+export function getHUDLayout(screenWidth: number, screenHeight: number): HUDLayout {
+  const margin = 20;
+  return {
+    score: { x: margin, y: margin, align: 'left' },
+    coins: { x: screenWidth / 2, y: margin, align: 'center' },
+    distance: { x: screenWidth - margin, y: margin, align: 'right' },
+    gameOver: { x: screenWidth / 2, y: screenHeight / 2, align: 'center' },
+  };
+}
+=== END FILE ===
+=== FILE: design_subagent/typography.ts ===
+import { Typography } from './types';
+
+const TYPOGRAPHIES: Record<string, Typography> = {
+  neon: {
+    fontFamily: '"Press Start 2P", monospace',
+    sizes: { title: 32, hud: 16, body: 12 },
+    colors: { title: '#00ffcc', hud: '#ffffff', body: '#aaaaaa' },
+  },
+  retro: {
+    fontFamily: '"Courier New", monospace',
+    sizes: { title: 28, hud: 14, body: 10 },
+    colors: { title: '#ff6b6b', hud: '#f7fff7', body: '#cccccc' },
+  },
+  nature: {
+    fontFamily: '"Trebuchet MS", sans-serif',
+    sizes: { title: 30, hud: 15, body: 11 },
+    colors: { title: '#95d5b2', hud: '#f0f3bd', body: '#d8f3dc' },
+  },
+};
+
+export function getTypography(genre: string): Typography {
+  const key = genre.toLowerCase();
+  return TYPOGRAPHIES[key] ?? TYPOGRAPHIES.neon;
+}
+=== END FILE ===
+=== END OF RESPONSE ===

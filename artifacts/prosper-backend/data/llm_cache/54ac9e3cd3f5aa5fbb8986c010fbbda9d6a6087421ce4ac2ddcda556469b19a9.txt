@@ -1,0 +1,125 @@
+1786967261.0958805
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No external endpoints or DB interactions in this design subagent unit."
+  },
+  "tests_summary": "Unit tests for color palette, HUD layout, and typography consistency across asset prompts.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import generate_asset_prompt
+
+__all__ = ["ColorPalette", "HUDLayout", "Typography", "generate_asset_prompt"]
+
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+class ColorPalette:
+    def __init__(self, primary, secondary, background):
+        self.primary = primary
+        self.secondary = secondary
+        self.background = background
+
+    @classmethod
+    def default(cls):
+        return cls("#3498db", "#f1c40f", "#f9f9f9")
+
+class HUDLayout:
+    def __init__(self, score_font, life_font, font_size=24):
+        self.score_font = score_font
+        self.life_font = life_font
+        self.font_size = font_size
+
+    @classmethod
+    def default(cls):
+        return cls("Arial", "Arial", 24)
+
+class Typography:
+    def __init__(self, font_family, font_size=18):
+        self.font_family = font_family
+        self.font_size = font_size
+
+    @classmethod
+    def default(cls):
+        return cls("Open Sans", 18)
+
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import Typography, ColorPalette, HUDLayout
+
+def generate_asset_prompt(level_theme: str) -> dict:
+    """
+    Generates asset prompts based on the level theme.
+    
+    :param level_theme: Theme of the level (e.g., "forest", "desert")
+    :return: Dictionary containing typography, color palette, and HUD layout for the asset prompt
+    """
+    typography = Typography.default()
+    color_palette = ColorPalette.default()
+    hud_layout = HUDLayout.default()
+    
+    # Simple theme-based adjustments (expand as needed)
+    if level_theme == "forest":
+        color_palette = ColorPalette("#228B22", "#708090", "#f9f9f9")
+        typography.font_size = 20
+    elif level_theme == "desert":
+        color_palette = ColorPalette("#FFD700", "#808000", "#f9f9f9")
+        typography.font_size = 22
+    
+    return {
+        "typography": typography.__dict__,
+        "color_palette": color_palette.__dict__,
+        "hud_layout": hud_layout.__dict__
+    }
+
+=== END FILE ===
+
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent.services import generate_asset_prompt
+from design_subagent.models import ColorPalette, Typography, HUDLayout
+
+class TestDesignSubagent(unittest.TestCase):
+
+    def test_default_color_palette(self):
+        cp = ColorPalette.default()
+        self.assertEqual(cp.primary, "#3498db")
+        self.assertEqual(cp.secondary, "#f1c40f")
+        self.assertEqual(cp.background, "#f9f9f9")
+
+    def test_generate_asset_prompt_forest(self):
+        prompt = generate_asset_prompt("forest")
+        self.assertEqual(prompt["color_palette"]["primary"], "#228B22")
+        self.assertEqual(prompt["typography"]["font_size"], 20)
+
+    def test_generate_asset_prompt_desert(self):
+        prompt = generate_asset_prompt("desert")
+        self.assertEqual(prompt["color_palette"]["primary"], "#FFD700")
+        self.assertEqual(prompt["typography"]["font_size"], 22)
+
+    def test_default_hud_layout(self):
+        hud = HUDLayout.default()
+        self.assertEqual(hud.score_font, "Arial")
+        self.assertEqual(hud.life_font, "Arial")
+        self.assertEqual(hud.font_size, 24)
+
+    def test_default_typography(self):
+        typo = Typography.default()
+        self.assertEqual(typo.font_family, "Open Sans")
+        self.assertEqual(typo.font_size, 18)
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

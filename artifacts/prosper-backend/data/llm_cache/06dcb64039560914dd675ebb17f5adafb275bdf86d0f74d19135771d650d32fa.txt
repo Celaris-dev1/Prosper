@@ -1,0 +1,119 @@
+1788071069.18654
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game; no endpoints. Input validation via state transition guards."
+  },
+  "tests_summary": "Tests will cover GameState transitions and constants integrity (to be added in next chunk).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PongShip</title>
+  <style>
+    body {
+      margin: 0;
+      background: #000;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <script type="module" src="./systems/game/index.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: systems/game/constants.ts ===
+export const GAME_WIDTH = 800;
+export const GAME_HEIGHT = 600;
+export const PADDLE_WIDTH = 20;
+export const PADDLE_HEIGHT = 100;
+export const PADDLE_OFFSET = 30;
+export const BALL_SIZE = 16;
+export const BALL_SPEED = 300;
+export const PADDLE_SPEED = 300;
+export const SCORE_FONT = '32px Arial';
+export const SCORE_COLOR = '#ffffff';
+=== END FILE ===
+=== FILE: systems/game/state.ts ===
+export type GameStatus = 'running' | 'paused' | 'reset';
+
+export class GameState {
+  private status: GameStatus = 'reset';
+  private scoreLeft = 0;
+  private scoreRight = 0;
+
+  getStatus(): GameStatus {
+    return this.status;
+  }
+
+  getScoreLeft(): number {
+    return this.scoreLeft;
+  }
+
+  getScoreRight(): number {
+    return this.scoreRight;
+  }
+
+  start(): void {
+    if (this.status === 'running') {
+      throw new Error('Game already running');
+    }
+    this.status = 'running';
+  }
+
+  pause(): void {
+    if (this.status !== 'running') {
+      throw new Error('Cannot pause when not running');
+    }
+    this.status = 'paused';
+  }
+
+  resume(): void {
+    if (this.status !== 'paused') {
+      throw new Error('Cannot resume when not paused');
+    }
+    this.status = 'running';
+  }
+
+  reset(): void {
+    this.status = 'reset';
+    this.scoreLeft = 0;
+    this.scoreRight = 0;
+  }
+
+  addScoreLeft(): void {
+    if (this.status !== 'running') {
+      throw new Error('Cannot score when not running');
+    }
+    this.scoreLeft++;
+  }
+
+  addScoreRight(): void {
+    if (this.status !== 'running') {
+      throw new Error('Cannot score when not running');
+    }
+    this.scoreRight++;
+  }
+}
+=== END FILE ===

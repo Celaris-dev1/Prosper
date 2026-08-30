@@ -1,0 +1,376 @@
+1787682599.6079028
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth required on protected endpoints; input validation via JSON schemas; rate limits defined in security.schema.json; SQL uses parameterized queries (DDL only, no queries)."
+  },
+  "tests_summary": "No tests written in this contracts unit; tests will be generated in subsequent units.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "error-schema", "kind": "jsonschema", "body": "schemas/error.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Medium Test Platformer API
+  version: 1.0.0
+  description: API for the Medium Test Platformer game.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegistration'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login and get JWT token
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me:
+    get:
+      summary: Get current user profile
+      tags: [Users]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /scores:
+    post:
+      summary: Submit a score
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmission'
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid score
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      summary: Get high scores
+      tags: [Scores]
+      parameters:
+        - name: limit
+          in: query
+          description: Number of scores to return (default 10, max 50)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: List of high scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid limit parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    UserRegistration:
+      $ref: './schemas/user-registration.json'
+    LoginRequest:
+      $ref: './schemas/login-request.json'
+    AuthResponse:
+      $ref: './schemas/auth-response.json'
+    User:
+      $ref: './schemas/user.json'
+    ScoreSubmission:
+      $ref: './schemas/score-submission.json'
+    Score:
+      $ref: './schemas/score.json'
+    Error:
+      $ref: './schemas/error.json'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Medium Test Platformer Database Schema
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores(user_id);
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Security model for the Medium Test Platformer API: JWT authentication, rate limiting, and RBAC roles.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration",
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256"],
+          "default": "HS256"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration time (e.g., '1h', '7d')",
+          "default": "1h"
+        },
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name holding the JWT secret",
+          "default": "JWT_SECRET"
+        }
+      },
+      "required": ["algorithm", "expiresIn", "secretEnvVar"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint group",
+      "properties": {
+        "auth": {
+          "type": "object",
+          "description": "Rate limit for auth endpoints (register/login)",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "default": 10
+            }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "scores": {
+          "type": "object",
+          "description": "Rate limit for score submission",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "default": 30
+            }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "general": {
+          "type": "object",
+          "description": "Default rate limit for all other endpoints",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "default": 100
+            }
+          },
+          "required": ["windowMs", "max"]
+        }
+      },
+      "required": ["auth", "scores", "general"]
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "default": ["player", "admin"]
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of roles to allowed actions",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_own_profile"]
+              },
+              "default": ["submit_score", "view_own_profile"]
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_own_profile", "view_all_scores", "manage_users"]
+              },
+              "default": ["submit_score", "view_own_profile", "view_all_scores", "manage_users"]
+            }
+          },
+          "required": ["player", "admin"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy for the client",
+      "properties": {
+        "defaultSrc": {
+          "type": "string",
+          "default": "'self'"
+        },
+        "scriptSrc": {
+          "type": "string",
+          "default": "'self'"
+        },
+        "styleSrc": {
+          "type": "string",
+          "default": "'self' 'unsafe-inline'"
+        },
+        "imgSrc": {
+          "type": "string",
+          "default": "'self' data:"
+        }
+      },
+      "required": ["defaultSrc", "scriptSrc", "styleSrc", "imgSrc"]
+    }
+  },
+  "required": ["jwt", "rateLimiting", "rbac", "csp"]
+}
+=== END FILE ===
+=== FILE: schemas/error.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Error",
+  "type": "object",
+  "properties": {
+    "error": {
+      "type": "string",
+      "description": "Error code"
+    },
+    "message": {
+      "type": "string",
+      "description": "Human-readable error message"
+    },
+    "status": {
+      "type": "integer",
+      "description": "HTTP status code"
+    }
+  },
+  "required": ["error", "message", "status"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,791 @@
+1787586697.3312047
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All contracts are declarative; no executable code in this unit"
+  },
+  "tests_summary": "No executable tests in contracts unit; schemas and specs are validated by tooling",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "player-state-schema", "kind": "jsonschema", "body": "schemas/player_state.json"},
+    {"id": "game-session-schema", "kind": "jsonschema", "body": "schemas/game_session.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Crystal Caverns API
+  description: REST API for Crystal Caverns platformer game state, scores, and sessions
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development
+  - url: https://api.crystal-caverns.game/api/v1
+    description: Production
+paths:
+  /sessions:
+    post:
+      summary: Create a new game session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameSessionCreate'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    get:
+      summary: List all sessions for the authenticated player
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GameSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /sessions/{sessionId}:
+    get:
+      summary: Get a specific session
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    patch:
+      summary: Update session state (e.g., save progress)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameSessionUpdate'
+      responses:
+        '200':
+          description: Updated session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /scores:
+    post:
+      summary: Submit a score for a session
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmit'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    get:
+      summary: Get global leaderboard
+      responses:
+        '200':
+          description: Top scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /players:
+    post:
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '409':
+          description: Username already taken
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    get:
+      summary: Get player profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Too many requests
+      headers:
+        X-RateLimit-Retry-After-Seconds:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      required:
+        - error
+        - message
+    Player:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        createdAt:
+          type: string
+          format: date-time
+        stats:
+          $ref: '#/components/schemas/PlayerStats'
+      required:
+        - id
+        - username
+        - createdAt
+        - stats
+    PlayerStats:
+      type: object
+      properties:
+        totalScore:
+          type: integer
+          minimum: 0
+        gemsCollected:
+          type: integer
+          minimum: 0
+        sessionsPlayed:
+          type: integer
+          minimum: 0
+        deaths:
+          type: integer
+          minimum: 0
+      required:
+        - totalScore
+        - gemsCollected
+        - sessionsPlayed
+        - deaths
+    PlayerCreate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+      required:
+        - username
+        - password
+    GameSession:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        playerId:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/PlayerState'
+        score:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - playerId
+        - state
+        - score
+        - createdAt
+        - updatedAt
+    GameSessionCreate:
+      type: object
+      properties:
+        initialState:
+          $ref: '#/components/schemas/PlayerState'
+      required:
+        - initialState
+    GameSessionUpdate:
+      type: object
+      properties:
+        state:
+          $ref: '#/components/schemas/PlayerState'
+        score:
+          type: integer
+          minimum: 0
+      required:
+        - state
+    PlayerState:
+      type: object
+      properties:
+        position:
+          type: object
+          properties:
+            x:
+              type: number
+            y:
+              type: number
+          required:
+            - x
+            - y
+        velocity:
+          type: object
+          properties:
+            x:
+              type: number
+            y:
+              type: number
+          required:
+            - x
+            - y
+        health:
+          type: integer
+          minimum: 0
+          maximum: 3
+        gems:
+          type: integer
+          minimum: 0
+        inventory:
+          type: array
+          items:
+            type: string
+        currentLevel:
+          type: string
+        isAlive:
+          type: boolean
+      required:
+        - position
+        - velocity
+        - health
+        - gems
+        - inventory
+        - currentLevel
+        - isAlive
+    Score:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        playerId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        value:
+          type: integer
+          minimum: 0
+        gemsCollected:
+          type: integer
+          minimum: 0
+        timeElapsed:
+          type: number
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - playerId
+        - sessionId
+        - value
+        - gemsCollected
+        - timeElapsed
+        - createdAt
+    ScoreSubmit:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        value:
+          type: integer
+          minimum: 0
+        gemsCollected:
+          type: integer
+          minimum: 0
+        timeElapsed:
+          type: number
+          minimum: 0
+      required:
+        - sessionId
+        - value
+        - gemsCollected
+        - timeElapsed
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "title": "Crystal Caverns Security Schema",
+  "description": "JWT auth model, rate limits, and RBAC roles for Crystal Caverns API",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "algorithm": { "type": "string", "enum": ["HS256", "RS256"] },
+            "secret": { "type": "string", "minLength": 32 },
+            "expiry": { "type": "string", "format": "duration", "default": "PT1H" },
+            "issuer": { "type": "string", "default": "crystal-caverns-api" },
+            "audience": { "type": "string", "default": "crystal-caverns-client" }
+          },
+          "required": ["algorithm", "secret", "expiry"]
+        },
+        "refreshToken": {
+          "type": "object",
+          "properties": {
+            "expiry": { "type": "string", "format": "duration", "default": "P7D" },
+            "rotationEnabled": { "type": "boolean", "default": true }
+          }
+        }
+      },
+      "required": ["jwt"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "requestsPerMinute": { "type": "integer", "minimum": 1, "default": 100 },
+            "burstRequests": { "type": "integer", "minimum": 1, "default": 10 }
+          },
+          "required": ["requestsPerMinute"]
+        },
+        "authenticated": {
+          "type": "object",
+          "properties": {
+            "requestsPerMinute": { "type": "integer", "minimum": 1, "default": 1000 },
+            "burstRequests": { "type": "integer", "minimum": 1, "default": 50 }
+          },
+          "required": ["requestsPerMinute"]
+        },
+        "endpoints": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "requestsPerMinute": { "type": "integer", "minimum": 1 },
+              "burstRequests": { "type": "integer", "minimum": 1 }
+            },
+            "required": ["requestsPerMinute"]
+          },
+          "default": {}
+        }
+      },
+      "required": ["global", "authenticated"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "enum": ["guest", "player", "moderator", "admin"] },
+              "permissions": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            },
+            "required": ["name", "permissions"]
+          },
+          "default": [
+            {
+              "name": "guest",
+              "permissions": ["read:public"]
+            },
+            {
+              "name": "player",
+              "permissions": [
+                "read:own",
+                "write:own",
+                "read:leaderboard",
+                "create:session"
+              ]
+            },
+            {
+              "name": "moderator",
+              "permissions": [
+                "read:all",
+                "write:all",
+                "ban:player",
+                "kick:player"
+              ]
+            },
+            {
+              "name": "admin",
+              "permissions": [
+                "read:all",
+                "write:all",
+                "delete:all",
+                "manage:roles",
+                "manage:config"
+              ]
+            }
+          ]
+        },
+        "defaultRole": { "type": "string", "enum": ["guest", "player", "moderator", "admin"], "default": "guest" }
+      },
+      "required": ["roles", "defaultRole"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "directives": {
+          "type": "object",
+          "properties": {
+            "default-src": { "type": "string", "default": "'self'" },
+            "script-src": { "type": "string", "default": "'self' 'unsafe-inline' https://cdn.jsdelivr.net" },
+            "style-src": { "type": "string", "default": "'self' 'unsafe-inline'" },
+            "img-src": { "type": "string", "default": "'self' data: https:" },
+            "connect-src": { "type": "string", "default": "'self' http://localhost:8080 https://api.crystal-caverns.game" },
+            "font-src": { "type": "string", "default": "'self' https:" },
+            "object-src": { "type": "string", "default": "'none'" },
+            "frame-src": { "type": "string", "default": "'none'" }
+          },
+          "required": ["default-src"]
+        },
+        "reportOnly": { "type": "boolean", "default": false },
+        "reportUri": { "type": "string", "format": "uri" }
+      },
+      "required": ["directives"]
+    },
+    "inputValidation": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "sanitizeHtml": { "type": "boolean", "default": true },
+        "maxStringLength": { "type": "integer", "minimum": 1, "default": 1024 },
+        "maxArrayLength": { "type": "integer", "minimum": 1, "default": 100 },
+        "maxDepth": { "type": "integer", "minimum": 1, "default": 10 }
+      },
+      "required": ["enabled"]
+    },
+    "sqlInjectionProtection": {
+      "type": "object",
+      "properties": {
+        "usePreparedStatements": { "type": "boolean", "default": true },
+        "allowRawSql": { "type": "boolean", "default": false },
+        "escapeUserInput": { "type": "boolean", "default": true }
+      },
+      "required": ["usePreparedStatements"]
+    }
+  },
+  "required": ["auth", "rateLimits", "rbac", "csp", "inputValidation", "sqlInjectionProtection"]
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Crystal Caverns Database Schema
+-- PostgreSQL DDL
+
+-- Enable UUID extension
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Players table
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(20) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    last_login TIMESTAMP WITH TIME ZONE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT valid_username CHECK (username ~ '^[a-zA-Z0-9_]+$')
+);
+
+-- Player stats table
+CREATE TABLE player_stats (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    total_score BIGINT NOT NULL DEFAULT 0,
+    gems_collected BIGINT NOT NULL DEFAULT 0,
+    sessions_played INTEGER NOT NULL DEFAULT 0,
+    deaths INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    UNIQUE(player_id)
+);
+
+-- Game sessions table
+CREATE TABLE game_sessions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    state JSONB NOT NULL,
+    score INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    INDEX (player_id),
+    INDEX (created_at)
+);
+
+-- Scores table
+CREATE TABLE scores (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    session_id UUID NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+    value INTEGER NOT NULL CHECK (value >= 0),
+    gems_collected INTEGER NOT NULL CHECK (gems_collected >= 0),
+    time_elapsed DECIMAL(10, 3) NOT NULL CHECK (time_elapsed >= 0),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    INDEX (player_id),
+    INDEX (session_id),
+    INDEX (value DESC),
+    INDEX (created_at)
+);
+
+-- Refresh tokens table
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    token VARCHAR(255) NOT NULL UNIQUE,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    is_revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    INDEX (player_id),
+    INDEX (token),
+    INDEX (expires_at)
+);
+
+-- Roles table
+CREATE TABLE roles (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(20) NOT NULL UNIQUE CHECK (name IN ('guest', 'player', 'moderator', 'admin')),
+    description TEXT
+);
+
+-- Permissions table
+CREATE TABLE permissions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(50) NOT NULL UNIQUE,
+    description TEXT
+);
+
+-- Role permissions junction table
+CREATE TABLE role_permissions (
+    role_id UUID NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    permission_id UUID NOT NULL REFERENCES permissions(id) ON DELETE CASCADE,
+    PRIMARY KEY (role_id, permission_id)
+);
+
+-- Player roles junction table
+CREATE TABLE player_roles (
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    role_id UUID NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    PRIMARY KEY (player_id, role_id)
+);
+
+-- Audit log table
+CREATE TABLE audit_log (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID REFERENCES players(id) ON DELETE SET NULL,
+    action VARCHAR(50) NOT NULL,
+    entity_type VARCHAR(50) NOT NULL,
+    entity_id UUID,
+    old_value JSONB,
+    new_value JSONB,
+    ip_address INET,
+    user_agent TEXT,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    INDEX (player_id),
+    INDEX (entity_type, entity_id),
+    INDEX (created_at)
+);
+
+-- Rate limiting table
+CREATE TABLE rate_limits (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    identifier VARCHAR(255) NOT NULL,
+    endpoint VARCHAR(255),
+    request_count INTEGER NOT NULL DEFAULT 0,
+    last_request TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    INDEX (identifier),
+    INDEX (endpoint),
+    INDEX (expires_at)
+);
+
+-- Function to update updated_at timestamp
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+-- Triggers for updated_at
+CREATE TRIGGER update_players_updated_at
+    BEFORE UPDATE ON players
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_player_stats_updated_at
+    BEFORE UPDATE ON player_stats
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_game_sessions_updated_at
+    BEFORE UPDATE ON game_sessions
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- Initial data
+INSERT INTO roles (name, description) VALUES
+    ('guest', 'Unauthenticated users with read-only access to public data'),
+    ('player', 'Authenticated players with access to their own data'),
+    ('moderator', 'Moderators with elevated privileges'),
+    ('admin', 'Administrators with full access');
+
+INSERT INTO permissions (name, description) VALUES
+    ('read:public', 'Read public data'),
+    ('read:own', 'Read own data'),
+    ('write:own', 'Write own data'),
+    ('read:leaderboard', 'Read leaderboard'),
+    ('create:session', 'Create game sessions'),
+    ('read:all', 'Read all data'),
+    ('write:all', 'Write all data'),
+    ('ban:player', 'Ban players'),
+    ('kick:player', 'Kick players'),
+    ('delete:all', 'Delete all data'),
+    ('manage:roles', 'Manage roles'),
+    ('manage:config', 'Manage configuration');
+
+-- Assign permissions to roles
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r, permissions p
+WHERE
+    (r.name = 'guest' AND p.name = 'read:public') OR
+    (r.name = 'player' AND p.name IN ('read:public', 'read:own', 'write:own', 'read:leaderboard', 'create:session')) OR
+    (r.name = 'moderator' AND p.name IN ('read:public', 'read:own', 'write:own', 'read:leaderboard', 'create:session', 'read:all', 'write:all', 'ban:player', 'kick:player')) OR
+    (r.name = 'admin' AND p.name IN ('read:public', 'read:own', 'write:own', 'read:leaderboard', 'create:session', 'read:all', 'write:all', 'ban:player', 'kick:player', 'delete:all', 'manage:roles', 'manage:config'));
+
+-- Assign default role to existing players (if any)
+INSERT INTO player_roles (player_id, role_id)
+SELECT p.id, r.id
+FROM players p, roles r
+WHERE r.name = 'player'
+ON CONFLICT DO NOTHING;
+=== END FILE ===
+=== END OF RESPONSE ===

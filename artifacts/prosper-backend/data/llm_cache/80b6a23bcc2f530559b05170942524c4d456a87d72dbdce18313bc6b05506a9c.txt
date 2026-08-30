@@ -1,0 +1,46 @@
+1787585358.4403837
+{"unit": "collectible_system", "action": "patch"}
+=== FILE: scripts/objects/coin.gd ===
+extends Area2D
+
+signal collected
+
+@export var value: int = 1
+@export var speed: float = 200.0
+@export var direction: Vector2 = Vector2.UP
+
+var _target_position: Vector2
+var _collected: bool = false
+var _monitorable: bool = true
+var _monitoring: bool = false
+
+func _ready():
+	$AnimationPlayer.play("spin")
+
+func _physics_process(delta: float):
+	if _collected:
+		global_position = global_position.move_toward(_target_position, speed * delta)
+		if global_position.distance_to(_target_position) < 5.0:
+			queue_free()
+
+func collect(target: Node2D):
+	_collected = true
+	_target_position = target.global_position
+	$AnimationPlayer.play("collect")
+	collected.emit(self)
+
+func _set_physics_process(enable: bool):
+	set_physics_process(enable)
+
+func _on_body_entered(body: Node2D):
+	if body.is_in_group("player") and _monitorable and not _collected:
+		collect(body)
+
+func set_monitorable(enable: bool):
+	_monitorable = enable
+
+func set_monitoring(enable: bool):
+	_monitoring = enable
+	_set_physics_process(enable)
+=== END FILE ===
+=== END OF RESPONSE ===

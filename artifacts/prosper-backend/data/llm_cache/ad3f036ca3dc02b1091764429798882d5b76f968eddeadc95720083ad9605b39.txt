@@ -1,0 +1,108 @@
+1786542336.8356586
+[
+  {
+    "id": "config_system",
+    "name": "Configuration and Constants",
+    "description": "Centralized game configuration: grid dimensions, tile size, snake speed, scene keys (MainMenu, Game, GameOver), color palette, and score rules. Reads from a single constants.js to avoid hardcoding. Validates grid size is positive integer, speed is within bounds, and scene keys are unique strings. Handles missing or invalid config by falling back to defaults and logging warnings. No user input here, but ensures all other systems reference consistent values.",
+    "depends_on": [],
+    "output_files": [
+      "systems/config/index.js",
+      "systems/config/constants.js",
+      "systems/config/sceneKeys.js",
+      "systems/config/validation.js",
+      "tests/config.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "input_system",
+    "name": "Arrow Key Input Handler",
+    "description": "Captures arrow key presses and translates them into direction vectors (up, down, left, right). Prevents invalid direction reversal (e.g., cannot go left while moving right) by tracking current direction. Uses Phaser keyboard events; ignores held keys to avoid double-stepping. Handles edge cases of rapid key presses by queueing the latest valid direction. Validates that only arrow keys trigger events; other keys are ignored. Exposes a getDirection() method for the snake system.",
+    "depends_on": ["config_system"],
+    "output_files": [
+      "systems/input/index.js",
+      "systems/input/keys.js",
+      "systems/input/directionQueue.js",
+      "systems/input/handlers.js",
+      "tests/input.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "snake_logic_system",
+    "name": "Snake Movement and Growth Logic",
+    "description": "Manages the snake's body as an array of grid coordinates. Handles movement on a timer, growth when food is eaten, and collision detection with self. Implements wrap-around at screen edges (grid boundaries) per game spec. Validates that all coordinates are integers within grid bounds; throws on out-of-range. Handles edge cases like empty snake (initial length 3), and prevents movement if game is paused or over. Provides methods to move, grow, and check self-collision.",
+    "depends_on": ["config_system"],
+    "output_files": [
+      "systems/snake_logic/index.js",
+      "systems/snake_logic/snake.js",
+      "systems/snake_logic/movement.js",
+      "systems/snake_logic/collision.js",
+      "tests/snake_logic.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "food_logic_system",
+    "name": "Food Spawning and Placement",
+    "description": "Generates food at random grid positions that are not occupied by the snake. Ensures spawn position is within bounds and does not overlap snake body. Handles edge case where entire grid is filled (game win condition) by emitting an event. Uses seeded random for testability; validates random generator output. If spawn fails after N attempts, defaults to a safe corner and logs error. Provides methods to spawn, get position, and check if food is eaten.",
+    "depends_on": ["config_system"],
+    "output_files": [
+      "systems/food_logic/index.js",
+      "systems/food_logic/spawner.js",
+      "systems/food_logic/position.js",
+      "systems/food_logic/events.js",
+      "tests/food_logic.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "game_scene_system",
+    "name": "Game Scene (Core Gameplay)",
+    "description": "Implements the 'Game' scene using Phaser arcade physics. Initializes snake, food, and input systems; sets up a timer for snake movement. Handles food collision (via overlap) to trigger growth and score increment. On self-collision, transitions to the GameOver scene with the final score. Manages scene lifecycle: preload, create, update. Validates that all required systems are present; gracefully shuts down timer on scene stop. Edge cases: pause on window blur, reset on restart.",
+    "depends_on": ["config_system", "input_system", "snake_logic_system", "food_logic_system"],
+    "output_files": [
+      "systems/game_scene/index.js",
+      "systems/game_scene/scene.js",
+      "systems/game_scene/update.js",
+      "systems/game_scene/collisionHandlers.js",
+      "tests/game_scene.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "menu_scene_system",
+    "name": "Main Menu Scene",
+    "description": "Implements the 'MainMenu' scene showing the game title and a Start button. Uses Phaser UI elements; validates button clicks only trigger once. On Start, transitions to the Game scene. Handles edge cases like rapid clicking (debounce) and missing assets (falls back to text). Provides visual feedback on hover. Ensures the scene is only accessible when game is not already running.",
+    "depends_on": ["config_system", "game_scene_system"],
+    "output_files": [
+      "systems/menu_scene/index.js",
+      "systems/menu_scene/scene.js",
+      "systems/menu_scene/button.js",
+      "systems/menu_scene/transitions.js",
+      "tests/menu_scene.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 6
+  },
+  {
+    "id": "game_over_scene_system",
+    "name": "Game Over Scene",
+    "description": "Implements the 'GameOver' scene displaying the final score and a Try Again button. Reads score from game scene data; validates score is a non-negative integer. Button triggers transition back to the MainMenu scene. Handles edge cases of missing score (defaults to 0) and double-click protection. Provides a clean state reset for next game.",
+    "depends_on": ["config_system", "game_scene_system"],
+    "output_files": [
+      "systems/game_over_scene/index.js",
+      "systems/game_over_scene/scene.js",
+      "systems/game_over_scene/display.js",
+      "systems/game_over_scene/button.js",
+      "tests/game_over_scene.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 7
+  }
+]

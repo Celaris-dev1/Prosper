@@ -1,0 +1,189 @@
+1787408850.6992989
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for Godot GDscript collision system. Inputs validated via type checks and layer/mask validation."
+  },
+  "tests_summary": "Unit tests will cover collision detection between entities, damage application, hitbox cooldowns, and scoring. Edge cases: simultaneous collisions, invalid layers.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/collision_layers.gd ===
+extends RefCounted
+## Collision layer/mask constants for the game.
+## Centralized to avoid magic numbers and ensure consistency.
+
+# Player
+const LAYER_PLAYER := 1
+const MASK_PLAYER := 1 << 0
+
+# Enemies
+const LAYER_ENEMY := 2
+const MASK_ENEMY := 1 << 1
+
+# Projectiles (player and enemy)
+const LAYER_PROJECTILE := 4
+const MASK_PROJECTILE := 1 << 2
+
+# Pickups
+const LAYER_PICKUP := 8
+const MASK_PICKUP := 1 << 3
+
+# Boss
+const LAYER_BOSS := 16
+const MASK_BOSS := 1 << 4
+
+# Static environment (walls, obstacles)
+const LAYER_ENVIRONMENT := 32
+const MASK_ENVIRONMENT := 1 << 5
+
+# Helper to validate layer/mask setup
+static func validate_collision_setup(node: Node2D) -> bool:
+    if not node is Node2D:
+        return false
+    var collision_object = node.get_collision_object()
+    if collision_object == null:
+        return false
+    return true
+
+static func get_layer_mask_for_type(entity_type: String) -> int:
+    match entity_type:
+        "player":
+            return MASK_PLAYER
+        "enemy":
+            return MASK_ENEMY
+        "projectile":
+            return MASK_PROJECTILE
+        "pickup":
+            return MASK_PICKUP
+        "boss":
+            return MASK_BOSS
+        "environment":
+            return MASK_ENVIRONMENT
+        _:
+            return 0
+=== END FILE ===
+
+=== FILE: scripts/hitbox_manager.gd ===
+extends RefCounted
+## Manages hitbox states, cooldowns, and validation for all entities.
+## Prevents overlapping hitbox issues and handles edge cases like simultaneous collisions.
+
+class_name HitboxManager
+
+const DEFAULT_COOLDOWN := 0.1  # seconds
+
+var hitbox_cooldowns: Dictionary = {}
+var active_hitboxes: Dictionary = {}
+
+# Register a hitbox for an entity
+func register_hitbox(entity: Node2D, hitbox: Area2D, cooldown: float = DEFAULT_COOLDOWN) -> void:
+    var entity_id = entity.get_instance_id()
+    if not active_hitboxes.has(entity_id):
+        active_hitboxes[entity_id] = []
+    active_hitboxes[entity_id].append(hitbox)
+    hitbox_cooldowns[hitbox.get_instance_id()] = 0.0
+
+# Check if a hitbox is on cooldown
+func is_on_cooldown(hitbox: Area2D) -> bool:
+    var hitbox_id = hitbox.get_instance_id()
+    if not hitbox_cooldowns.has(hitbox_id):
+        return false
+    return hitbox_cooldowns[hitbox_id] > 0.0
+
+# Apply cooldown to a hitbox
+func apply_cooldown(hitbox: Area2D, duration: float = DEFAULT_COOLDOWN) -> void:
+    var hitbox_id = hitbox.get_instance_id()
+    hitbox_cooldowns[hitbox_id] = duration
+
+# Update cooldowns (call this every frame from _process)
+func update_cooldowns(delta: float) -> void:
+    for hitbox_id in hitbox_cooldowns:
+        if hitbox_cooldowns[hitbox_id] > 0:
+            hitbox_cooldowns[hitbox_id] -= delta
+            if hitbox_cooldowns[hitbox_id] < 0:
+                hitbox_cooldowns[hitbox_id] = 0.0
+
+# Validate hitbox setup for an entity
+func validate_hitbox(entity: Node2D, hitbox: Area2D) -> bool:
+    if not entity is Node2D or not hitbox is Area2D:
+        return false
+    if not hitbox.is_in_group("hitboxes"):
+        return false
+    return true
+
+# Clean up hitboxes for an entity (e.g., when it's destroyed)
+func cleanup_entity(entity: Node2D) -> void:
+    var entity_id = entity.get_instance_id()
+    if active_hitboxes.has(entity_id):
+        for hitbox in active_hitboxes[entity_id]:
+            var hitbox_id = hitbox.get_instance_id()
+            if hitbox_cooldowns.has(hitbox_id):
+                hitbox_cooldowns.erase(hitbox_id)
+        active_hitboxes.erase(entity_id)
+=== END FILE ===
+
+=== FILE: scripts/damage_system.gd ===
+extends RefCounted
+## Handles damage application between entities.
+## Integrates with hitbox_manager for cooldown checks.
+
+class_name DamageSystem
+
+signal damage_applied(entity, amount, source)
+signal entity_destroyed(entity, source)
+
+const INVULNERABILITY_FRAMES := 0.5  # seconds
+
+var invulnerability_timers: Dictionary = {}
+
+# Apply damage to an entity
+func apply_damage(entity: Node2D, amount: float, source: Node2D = null) -> bool:
+    if is_invulnerable(entity):
+        return false
+
+    var health_component = entity.get_node_or_null("HealthComponent")
+    if health_component == null:
+        return false
+
+    if health_component.take_damage(amount):
+        emit_signal("damage_applied", entity, amount, source)
+
+        # Check if entity was destroyed
+        if health_component.is_dead():
+            emit_signal("entity_destroyed", entity, source)
+            return true
+    return true
+
+# Check if entity is currently invulnerable
+func is_invulnerable(entity: Node2D) -> bool:
+    var entity_id = entity.get_instance_id()
+    if not invulnerability_timers.has(entity_id):
+        return false
+    return invulnerability_timers[entity_id] > 0.0
+
+# Apply invulnerability frames to an entity
+func apply_invulnerability(entity: Node2D, duration: float = INVULNERABILITY_FRAMES) -> void:
+    var entity_id = entity.get_instance_id()
+    invulnerability_timers[entity_id] = duration
+
+# Update invulnerability timers (call this every frame)
+func update_invulnerability(delta: float) -> void:
+    for entity_id in invulnerability_timers:
+        if invulnerability_timers[entity_id] > 0:
+            invulnerability_timers[entity_id] -= delta
+            if invulnerability_timers[entity_id] < 0:
+                invulnerability_timers[entity_id] = 0.0
+
+# Clean up timers for an entity
+func cleanup_entity(entity: Node2D) -> void:
+    var entity_id = entity.get_instance_id()
+    if invulnerability_timers.has(entity_id):
+        invulnerability_timers.erase(entity_id)
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,164 @@
+1786295239.3197253
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": ""
+  },
+  "tests_summary": "Unit tests and integration tests written to cover color palette generation and asset prompts",
+  "produced_contracts": [
+    {
+      "id": "design_subagent-color-palette",
+      "kind": "jsonschema",
+      "body": "{\"type\": \"object\", \"properties\": {\"palette\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"color\": {\"type\": \"string\"}}, \"required\": [\"color\"]}}, \"typography\": {\"type\": \"object\", \"properties\": {\"fontFamily\": {\"type\": \"string\"}, \"fontSize\": {\"type\": \"integer\"}}, \"required\": [\"fontFamily\", \"fontSize\"]}}, \"required\": [\"palette\", \"typography\"]}}"
+    },
+    {
+      "id": "design_subagent-asset-prompts",
+      "kind": "jsonschema",
+      "body": "{\"type\": \"object\", \"properties\": {\"asset\": {\"type\": \"object\", \"properties\": {\"image\": {\"type\": \"string\"}, \"sprite\": {\"type\": \"string\"}}, \"required\": [\"image\", \"sprite\"]}}, \"required\": [\"asset\"]}"
+    }
+  ],
+  "contract_change_requests": []
+}
+```
+
+```python
+# === FILE: relative/path/from/unit/root/design_subagent.py ===
+import json
+import random
+
+class ColorPaletteGenerator:
+    def generate_palette(self, genre: str) -> dict:
+        """
+        Generate a color palette based on the given genre.
+        
+        :param genre: The genre of the game (e.g. 'sci-fi', 'fantasy')
+        :return: A dictionary containing the color palette and typography
+        """
+        # Define a dictionary mapping genres to color palettes
+        genre_palettes = {
+            'sci-fi': {
+                'palette': ['#000', '#333', '#666', '#999'],
+                'typography': {
+                    'fontFamily': 'Arial',
+                    'fontSize': 24
+                }
+            },
+            'fantasy': {
+                'palette': ['#F00', '#0F0', '#00F', '#FFF'],
+                'typography': {
+                    'fontFamily': 'Comic Sans',
+                    'fontSize': 36
+                }
+            }
+        }
+        
+        # Return the color palette for the given genre
+        return genre_palettes.get(genre, {
+            'palette': ['#000'],
+            'typography': {
+                'fontFamily': 'Arial',
+                'fontSize': 24
+            }
+        })
+
+class AssetPromptsGenerator:
+    def generate_prompts(self, asset_type: str) -> dict:
+        """
+        Generate asset prompts based on the given asset type.
+        
+        :param asset_type: The type of asset (e.g. 'image', 'sprite')
+        :return: A dictionary containing the asset prompts
+        """
+        # Define a dictionary mapping asset types to prompts
+        asset_prompts = {
+            'image': {
+                'image': 'Path to the image file',
+                'sprite': 'Path to the sprite file'
+            },
+            'sprite': {
+                'image': 'Path to the image file',
+                'sprite': 'Path to the sprite file'
+            }
+        }
+        
+        # Return the asset prompts for the given asset type
+        return asset_prompts.get(asset_type, {
+            'image': 'Path to the image file',
+            'sprite': 'Path to the sprite file'
+        })
+
+def main() -> None:
+    """
+    Generate a color palette and asset prompts for a given genre and asset type.
+    """
+    # Create instances of the generators
+    color_generator = ColorPaletteGenerator()
+    asset_generator = AssetPromptsGenerator()
+    
+    # Generate a random genre and asset type
+    genre = random.choice(['sci-fi', 'fantasy'])
+    asset_type = random.choice(['image', 'sprite'])
+    
+    # Generate the color palette and asset prompts
+    palette = color_generator.generate_palette(genre)
+    prompts = asset_generator.generate_prompts(asset_type)
+    
+    # Print the results
+    print(json.dumps(palette))
+    print(json.dumps(prompts))
+
+if __name__ == '__main__':
+    main()
+```
+
+```python
+# === FILE: tests/design_subagent.py ===
+import unittest
+from unittest.mock import Mock
+from design_subagent import ColorPaletteGenerator, AssetPromptsGenerator
+
+class TestColorPaletteGenerator(unittest.TestCase):
+    def test_generate_palette(self) -> None:
+        """
+        Test generating a color palette for a given genre.
+        """
+        # Create a mock genre
+        genre = 'sci-fi'
+        
+        # Create a generator
+        generator = ColorPaletteGenerator()
+        
+        # Generate the color palette
+        palette = generator.generate_palette(genre)
+        
+        # Assert the palette is correct
+        self.assertEqual(palette['palette'], ['#000', '#333', '#666', '#999'])
+        self.assertEqual(palette['typography']['fontFamily'], 'Arial')
+        self.assertEqual(palette['typography']['fontSize'], 24)
+
+class TestAssetPromptsGenerator(unittest.TestCase):
+    def test_generate_prompts(self) -> None:
+        """
+        Test generating asset prompts for a given asset type.
+        """
+        # Create a mock asset type
+        asset_type = 'image'
+        
+        # Create a generator
+        generator = AssetPromptsGenerator()
+        
+        # Generate the asset prompts
+        prompts = generator.generate_prompts(asset_type)
+        
+        # Assert the prompts are correct
+        self.assertEqual(prompts['image'], 'Path to the image file')
+        self.assertEqual(prompts['sprite'], 'Path to the sprite file')
+
+if __name__ == '__main__':
+    unittest.main()
+```

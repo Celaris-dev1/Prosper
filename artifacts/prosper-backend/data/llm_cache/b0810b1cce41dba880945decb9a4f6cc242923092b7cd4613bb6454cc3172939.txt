@@ -1,0 +1,181 @@
+1788017555.5668612
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Static design module with no I/O, endpoints, or secrets. All values are constants."
+  },
+  "tests_summary": "One test file verifies the default design config contains expected palette, typography, HUD layout, and asset prompts.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/design.ts ===
+/**
+ * Design Subagent - Genre-aware design decisions for PongCheck2.
+ * Provides color palette, HUD layout, typography, and asset prompts.
+ */
+
+export interface ColorPalette {
+  /** Background color (hex number for Phaser) */
+  background: number;
+  /** Paddle color */
+  paddle: number;
+  /** Ball color */
+  ball: number;
+  /** Primary text color */
+  text: number;
+  /** Accent color for highlights */
+  accent: number;
+}
+
+export interface Typography {
+  /** Font family name */
+  fontFamily: string;
+  /** Base font size in pixels */
+  fontSize: number;
+  /** Font color as CSS string */
+  color: string;
+}
+
+export interface HudLayout {
+  /** Position of the score text (top center) */
+  scorePosition: { x: number; y: number };
+  /** Position of control instructions (bottom center) */
+  instructionPosition: { x: number; y: number };
+}
+
+export interface AssetPrompts {
+  /** Prompt for generating ball sprite */
+  ball: string;
+  /** Prompt for generating paddle sprite */
+  paddle: string;
+  /** Prompt for generating background */
+  background: string;
+  /** Prompt for generating sound effects */
+  sound: string;
+}
+
+export interface DesignConfig {
+  palette: ColorPalette;
+  typography: Typography;
+  hud: HudLayout;
+  assetPrompts: AssetPrompts;
+}
+
+/**
+ * Default design configuration for a retro arcade Pong game.
+ * Uses a black background, white paddles/ball, and neon accent.
+ */
+export const defaultDesign: DesignConfig = {
+  palette: {
+    background: 0x000000,
+    paddle: 0xffffff,
+    ball: 0xffffff,
+    text: 0xffffff,
+    accent: 0xff00ff,
+  },
+  typography: {
+    fontFamily: 'Arial, sans-serif',
+    fontSize: 32,
+    color: '#ffffff',
+  },
+  hud: {
+    scorePosition: { x: 400, y: 50 },
+    instructionPosition: { x: 400, y: 550 },
+  },
+  assetPrompts: {
+    ball: 'A simple white circle for a pong ball, retro arcade style.',
+    paddle: 'A white rectangle for a pong paddle, minimal design.',
+    background: 'A black background with subtle neon grid lines.',
+    sound: 'A short blip sound for ball hits.',
+  },
+};
+
+/**
+ * Returns a design configuration for a given genre.
+ * Currently only supports 'retro' (default); other genres fall back to default.
+ * @param genre - Genre identifier (e.g., 'retro', 'neon', 'minimal')
+ */
+export function getDesignConfig(genre: string = 'retro'): DesignConfig {
+  // For now, only one genre is defined; extend with a map if needed.
+  return defaultDesign;
+}
+
+/**
+ * Generates an array of asset prompts from a design config.
+ * @param config - Design configuration
+ * @returns Array of prompt strings
+ */
+export function generateAssetPrompts(config: DesignConfig = defaultDesign): string[] {
+  return [
+    config.assetPrompts.ball,
+    config.assetPrompts.paddle,
+    config.assetPrompts.background,
+    config.assetPrompts.sound,
+  ];
+}
+=== END FILE ===
+=== FILE: design_subagent/index.ts ===
+/**
+ * Public API for the design subagent.
+ */
+export {
+  defaultDesign,
+  getDesignConfig,
+  generateAssetPrompts,
+} from './design';
+
+export type {
+  ColorPalette,
+  Typography,
+  HudLayout,
+  AssetPrompts,
+  DesignConfig,
+} from './design';
+=== END FILE ===
+=== FILE: design_subagent/design.test.ts ===
+import {
+  defaultDesign,
+  getDesignConfig,
+  generateAssetPrompts,
+} from './design';
+
+describe('Design Subagent', () => {
+  test('default design has expected palette', () => {
+    expect(defaultDesign.palette.background).toBe(0x000000);
+    expect(defaultDesign.palette.paddle).toBe(0xffffff);
+    expect(defaultDesign.palette.ball).toBe(0xffffff);
+    expect(defaultDesign.palette.text).toBe(0xffffff);
+    expect(defaultDesign.palette.accent).toBe(0xff00ff);
+  });
+
+  test('default design has typography settings', () => {
+    expect(defaultDesign.typography.fontFamily).toContain('Arial');
+    expect(defaultDesign.typography.fontSize).toBe(32);
+    expect(defaultDesign.typography.color).toBe('#ffffff');
+  });
+
+  test('default design has HUD layout', () => {
+    expect(defaultDesign.hud.scorePosition).toEqual({ x: 400, y: 50 });
+    expect(defaultDesign.hud.instructionPosition).toEqual({ x: 400, y: 550 });
+  });
+
+  test('getDesignConfig returns default for any genre', () => {
+    expect(getDesignConfig('retro')).toBe(defaultDesign);
+    expect(getDesignConfig('neon')).toBe(defaultDesign);
+  });
+
+  test('generateAssetPrompts returns four prompts', () => {
+    const prompts = generateAssetPrompts();
+    expect(prompts).toHaveLength(4);
+    expect(prompts[0]).toContain('ball');
+    expect(prompts[1]).toContain('paddle');
+    expect(prompts[2]).toContain('background');
+    expect(prompts[3]).toContain('sound');
+  });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

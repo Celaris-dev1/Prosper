@@ -1,0 +1,80 @@
+1788074239.5336578
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>UI System</title>
+</head>
+<body>
+    <script src="phaser-shim.js"></script>
+    <script src="src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+// Minimal Phaser shim for UI system
+const Phaser = {
+    AUTO: 0,
+    CANVAS: 1,
+    WEBGL: 2,
+    Scene: class {
+        constructor(key) {
+            this.key = key;
+            this.add = {
+                text: (x, y, text, style) => {
+                    console.log(`Text added at (${x}, ${y}): ${text}`);
+                    return { setOrigin: () => {} };
+                }
+            };
+        }
+    },
+    Game: class {
+        constructor(config) {
+            console.log('Game initialized with config:', config);
+            if (config.scene) {
+                config.scene.forEach(scene => {
+                    if (typeof scene === 'function') {
+                        new scene();
+                    } else if (typeof scene === 'object' && scene.create) {
+                        scene.create();
+                    }
+                });
+            }
+        }
+    }
+};
+window.Phaser = Phaser;
+=== END FILE ===
+
+=== FILE: src/main.ts ===
+import { UIScene } from './scenes/UIScene';
+
+declare const Phaser: any;
+
+const config: any = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    scene: [UIScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: src/scenes/UIScene.ts ===
+declare const Phaser: any;
+
+export class UIScene extends Phaser.Scene {
+    constructor() {
+        super('UIScene');
+    }
+
+    create(): void {
+        this.add.text(100, 100, 'UI System', { fontSize: '32px', color: '#fff' });
+    }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,159 @@
+1786717055.910835
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Public service for game audio assets; no sensitive data. Input validation via whitelist of sound names. Rate limiting not implemented but can be added if needed."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be provided in the next chunk covering sound generation and API endpoints.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: audio_sfx/__init__.py ===
+from .services import generate_sound, list_sounds
+from .api import app
+
+__all__ = ["generate_sound", "list_sounds", "app"]
+=== END FILE ===
+=== FILE: audio_sfx/services.py ===
+import numpy as np
+import io
+import wave
+from typing import Dict, Callable
+
+SAMPLE_RATE = 22050
+
+def _encode_wav(samples: np.ndarray) -> bytes:
+    # samples: float array in [-1, 1]
+    # Convert to 16-bit PCM
+    pcm = (samples * 32767).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(SAMPLE_RATE)
+        wav.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+def _tone(freq: float, duration: float, volume: float = 0.5, decay: float = 0.0) -> np.ndarray:
+    t = np.linspace(0, duration, int(SAMPLE_RATE * duration), endpoint=False)
+    wave = np.sin(2 * np.pi * freq * t)
+    if decay > 0:
+        envelope = np.exp(-decay * t)
+        wave *= envelope
+    return wave * volume
+
+def _noise(duration: float, volume: float = 0.5) -> np.ndarray:
+    t = np.linspace(0, duration, int(SAMPLE_RATE * duration), endpoint=False)
+    return np.random.uniform(-1, 1, len(t)) * volume
+
+def _square(freq: float, duration: float, volume: float = 0.5) -> np.ndarray:
+    t = np.linspace(0, duration, int(SAMPLE_RATE * duration), endpoint=False)
+    wave = np.sign(np.sin(2 * np.pi * freq * t))
+    return wave * volume
+
+def _sweep(freq_start: float, freq_end: float, duration: float, volume: float = 0.5) -> np.ndarray:
+    t = np.linspace(0, duration, int(SAMPLE_RATE * duration), endpoint=False)
+    phase = 2 * np.pi * (freq_start * t + (freq_end - freq_start) * t**2 / (2 * duration))
+    return np.sin(phase) * volume
+
+# Sound generators
+def _eat() -> np.ndarray:
+    # short high blip
+    return _tone(880, 0.1, volume=0.3, decay=20)
+
+def _powerup() -> np.ndarray:
+    # ascending arpeggio
+    notes = [523, 659, 784, 1047]
+    parts = []
+    for i, freq in enumerate(notes):
+        parts.append(_tone(freq, 0.1, volume=0.4, decay=10))
+    return np.concatenate(parts)
+
+def _shield() -> np.ndarray:
+    # metallic sound
+    return _square(440, 0.2, volume=0.3) + _noise(0.2, volume=0.1)
+
+def _explosion() -> np.ndarray:
+    # noise burst with low frequency
+    noise = _noise(0.5, volume=0.8)
+    low = _tone(60, 0.5, volume=0.5, decay=5)
+    return noise + low
+
+def _gameover() -> np.ndarray:
+    # descending tones
+    notes = [440, 349, 262, 196]
+    parts = []
+    for freq in notes:
+        parts.append(_tone(freq, 0.2, volume=0.4, decay=5))
+    return np.concatenate(parts)
+
+def _levelup() -> np.ndarray:
+    # quick fanfare
+    notes = [523, 659, 784, 1047, 1319]
+    parts = []
+    for freq in notes:
+        parts.append(_tone(freq, 0.15, volume=0.4, decay=8))
+    return np.concatenate(parts)
+
+def _move() -> np.ndarray:
+    # very short tick
+    return _tone(1200, 0.02, volume=0.2, decay=50)
+
+def _hiss() -> np.ndarray:
+    # snake hiss
+    return _noise(0.3, volume=0.3)
+
+SOUND_GENERATORS: Dict[str, Callable[[], np.ndarray]] = {
+    "eat": _eat,
+    "powerup": _powerup,
+    "shield": _shield,
+    "explosion": _explosion,
+    "gameover": _gameover,
+    "levelup": _levelup,
+    "move": _move,
+    "hiss": _hiss,
+}
+
+def list_sounds() -> list[str]:
+    return sorted(SOUND_GENERATORS.keys())
+
+def generate_sound(name: str) -> bytes:
+    if name not in SOUND_GENERATORS:
+        raise ValueError(f"Unknown sound: {name}")
+    samples = SOUND_GENERATORS[name]()
+    # Normalize to avoid clipping
+    max_val = np.max(np.abs(samples))
+    if max_val > 1.0:
+        samples = samples / max_val
+    return _encode_wav(samples)
+=== END FILE ===
+=== FILE: audio_sfx/api.py ===
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import Response
+from .services import generate_sound, list_sounds
+
+app = FastAPI(title="Snake Eater Audio SFX Service", version="1.0.0")
+
+@app.get("/sfx", response_model=list[str])
+def get_sfx_list():
+    return list_sounds()
+
+@app.get("/sfx/{name}")
+def get_sfx(name: str):
+    try:
+        audio_bytes = generate_sound(name)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Sound not found")
+    return Response(content=audio_bytes, media_type="audio/wav")
+=== END FILE ===
+=== FILE: audio_sfx/__main__.py ===
+import uvicorn
+
+if __name__ == "__main__":
+    uvicorn.run("audio_sfx.api:app", host="0.0.0.0", port=8000, reload=True)
+=== END FILE ===
+=== END OF RESPONSE ===

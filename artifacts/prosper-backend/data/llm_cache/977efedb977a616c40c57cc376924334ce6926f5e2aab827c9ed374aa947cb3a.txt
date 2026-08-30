@@ -1,0 +1,94 @@
+1786384492.9425118
+[
+  {
+    "id": "auth_server",
+    "name": "Authentication Server",
+    "description": "Handles JWT-based registration, login, and token refresh. Uses bcrypt for password hashing and enforces rate limiting to prevent brute-force attacks. Validates all inputs (email format, password strength, token expiry) and returns standardized error codes. Edge cases include duplicate accounts, invalid tokens, expired refresh tokens, and concurrent login attempts. Security: secrets stored in environment variables, tokens signed with RS256, and all endpoints require HTTPS in production.",
+    "depends_on": [],
+    "output_files": [
+      "systems/auth_server/auth_server.gd",
+      "systems/auth_server/auth_controller.gd",
+      "systems/auth_server/auth_service.gd",
+      "systems/auth_server/auth_repository.gd",
+      "systems/auth_server/token_manager.gd",
+      "systems/auth_server/config.gd",
+      "systems/auth_server/schema.gd",
+      "systems/auth_server/middleware.gd",
+      "systems/auth_server/tests/test_auth.gd",
+      "systems/auth_server/tests/test_tokens.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "SQLite database layer with WAL mode enabled for concurrent reads. Provides CRUD helpers for all game entities (players, items, quests, factions). Handles schema migrations, connection pooling, and transaction management. Validates all queries against schema constraints and rolls back on failure. Edge cases include concurrent writes, foreign key violations, and database corruption. Security: parameterized queries to prevent SQL injection, encrypted at-rest storage for sensitive data.",
+    "depends_on": [],
+    "output_files": [
+      "systems/persistence_layer/database.gd",
+      "systems/persistence_layer/schema.gd",
+      "systems/persistence_layer/query_builder.gd",
+      "systems/persistence_layer/migration.gd",
+      "systems/persistence_layer/connection_pool.gd",
+      "systems/persistence_layer/transaction.gd",
+      "systems/persistence_layer/repositories/player_repo.gd",
+      "systems/persistence_layer/repositories/item_repo.gd",
+      "systems/persistence_layer/repositories/quest_repo.gd",
+      "systems/persistence_layer/tests/test_db.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "networking",
+    "name": "Network Layer",
+    "description": "Abstraction over WebSocket communication for both client and server. Handles connection lifecycle, message serialization (JSON/BSON), and automatic reconnection with exponential backoff. Validates message schemas and drops malformed packets. Edge cases include network drops, out-of-order messages, and large payloads. Security: end-to-end encryption (TLS), message size limits, and origin validation.",
+    "depends_on": [],
+    "output_files": [
+      "systems/networking/network_manager.gd",
+      "systems/networking/websocket_client.gd",
+      "systems/networking/websocket_server.gd",
+      "systems/networking/message_serializer.gd",
+      "systems/networking/message_validator.gd",
+      "systems/networking/connection_handler.gd",
+      "systems/networking/reconnect_logic.gd",
+      "systems/networking/packet_queue.gd",
+      "systems/networking/config.gd",
+      "systems/networking/tests/test_network.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "input_handler",
+    "name": "Input Handler",
+    "description": "Captures keyboard, mouse, and gamepad input for the player. Maps raw input to game actions (move, attack, interact). Handles input buffering and dead zones for analog sticks. Edge cases include multiple simultaneous key presses, input latency, and device disconnection. Security: no sensitive data processed, but ensures input is not injected into game logic.",
+    "depends_on": [],
+    "output_files": [
+      "systems/input_handler/input_manager.gd",
+      "systems/input_handler/keyboard_mapper.gd",
+      "systems/input_handler/gamepad_mapper.gd",
+      "systems/input_handler/mouse_mapper.gd",
+      "systems/input_handler/action_buffer.gd",
+      "systems/input_handler/dead_zone.gd",
+      "systems/input_handler/config.gd",
+      "systems/input_handler/input_events.gd",
+      "systems/input_handler/tests/test_input.gd",
+      "systems/input_handler/tests/test_actions.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "audio_system",
+    "name": "Audio System",
+    "description": "Manages sound effects and background music for the client. Loads audio assets, handles playback, volume control, and 3D positional audio. Handles edge cases like missing audio files, concurrent playback, and device audio changes. Security: restricts audio file paths to prevent path traversal.",
+    "depends_on": [],
+    "output_files": [
+      "systems/audio_system/audio_manager.gd",
+      "systems/audio_system/sound_effect.gd",
+      "systems/audio_system/music_player.gd",
+      "systems/audio_system/audio_bus.gd",
+      "systems/audio_system/positional_audio.gd",
+      "systems/audio

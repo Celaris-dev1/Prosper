@@ -15,6 +15,7 @@ Algorithm:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass, field, asdict
@@ -125,26 +126,25 @@ class GameSpecIR:
 
 EXTRACTION_PROMPT = """You are Prosper's Spec Extractor. Extract structured data from a game specification into the GameSpecIR schema.
 
-SCHEMA REFERENCE:
-- GameSpecIR: tier (0-4), platforms[], genres[], domains[], numeric_tables[], entities[], services[]
-- DomainEntry: name (matches domain_registry/ filename), config (validated against domain's schema), tier_min
-- NumericTable: name, rows[] (verbatim row data - COPY NUMBERS EXACTLY, NEVER SUMMARIZE)
-- EntityEntry: id (snake_case stable), name, domain, needs_sprite, needs_model_3d, needs_audio, properties (everything else)
-- ServiceEntry: id, name, domains[] (which domains live in this service)
-- RobloxIR: datastores[], remote_events[], remote_functions[], game_passes[], dev_products[], services_used[]
-- OpenWorldIR: map_size_km, chunk_size_m, biomes[], poi_types[], procedural, fast_travel
-- RTSIR: factions[], unit_types[], pathfinding_algo ("astar"|"flowfield"), fog_of_war, tech_tree_depth, max_concurrent_units
+Return ONLY valid JSON matching this EXACT structure (no extra fields, no prose, no markdown):
+{
+  "numeric_tables": [{"name": "table_name", "rows": [{"col1": "val1", "col2": "val2"}]}],
+  "entities": [{"id": "snake_case_id", "name": "Display Name", "domain": "owning_domain", "needs_sprite": true, "needs_model_3d": false, "needs_audio": true, "properties": {}}],
+  "domains": [{"name": "domain_name", "config": {}, "tier_min": 0}],
+  "genres": ["genre1", "genre2"],
+  "platforms": ["platform1", "platform2"],
+  "services": [{"id": "service_id", "name": "Service Name", "domains": ["domain1", "domain2"]}]
+}
 
-EXTRACTION RULES:
-1. COPY ALL NUMERIC VALUES VERBATIM FROM THE SPEC. Do not round, approximate, or summarize.
-2. Every named table in the spec becomes a NumericTable with exact column headers and row values.
-3. Every named entity (ship class, enemy type, item, building, NPC, weapon, etc.) becomes an EntityEntry.
-4. Detect domains by matching spec content to domain_registry/ filenames.
-5. Tier derivation: count domains, numeric_tables, services; check keywords ("guild", "persistent world", "thousands of players", "MMO", "nation", "fleet")
-6. Platform detection: explicit mentions, file extensions (.lua, .gd, .js, .py), keywords ("Roblox", "Godot", "Phaser", "Unity")
-7. Genre detection: explicit genre statements, gameplay mechanics described
+The JSON MUST contain all these top-level keys (numeric_tables, entities, domains, genres, platforms, services). Use empty arrays [] if no data for that category.
 
-Return ONLY valid JSON matching GameSpecIR schema. No prose, no markdown.
+SPEC CHUNK:
+{chunk}
+
+DOMAIN REGISTRY (match domain names exactly):
+{domain_names}
+
+Extract GameSpecIR data from this chunk. Return ONLY JSON matching the schema above.
 """
 
 ROBLOX_EXTRACTION_PROMPT = """Extract Roblox-specific data from this game specification.
@@ -195,27 +195,44 @@ Look for: faction names, unit types/classes, pathfinding mentions, fog of war, t
 
 
 def split_into_chunks(text: str, max_tokens: int = 500) -> list[str]:
-    """Split spec into sections by major headings (##, ###), or ~500-token chunks if unstructured."""
+    """Split spec into sections by major headings (##, ###), or ~500-token chunks if unstructured.
+
+    To reduce LLM calls, we group small adjacent chunks together.
+    """
     # Try splitting by major markdown headings (## and ###) first
     # Don't split on # (top-level title) or comment lines
     heading_pattern = r'\n#{2,3} '
     parts = re.split(heading_pattern, text)
 
     if len(parts) > 1:
-        # Has major headings - use them
+        # Has major headings - group small parts together to reduce LLM calls
         chunks = []
+        current_chunk = ""
+        target_size = 1500  # ~375 tokens per chunk - smaller for LLM token limits
+
         for part in parts:
             part = part.strip()
-            if part:
-                chunks.append(part)
+            if not part:
+                continue
+
+            # If adding this part would exceed target size, start new chunk
+            if current_chunk and len(current_chunk) + len(part) > target_size:
+                chunks.append(current_chunk.strip())
+                current_chunk = part
+            else:
+                current_chunk += ("\n\n" if current_chunk else "") + part
+
+        if current_chunk.strip():
+            chunks.append(current_chunk.strip())
+
         return chunks
 
-    # No clear major headings - split by ~500 tokens (roughly 2000 chars)
+    # No clear major headings - split by ~500 tokens (roughly 1500 chars)
     chunks = []
     current = ""
     for line in text.split('\n'):
         current += line + '\n'
-        if len(current) > 2000:
+        if len(current) > 1500:  # Reduced from 3000
             chunks.append(current.strip())
             current = ""
     if current.strip():
@@ -245,7 +262,7 @@ def load_domain_registry() -> dict[str, dict]:
 
 
 async def extract_with_llm(prompt: str, system: str = "") -> dict:
-    """Call LLM for extraction. Uses core.llm.llm_call."""
+    """Call LLM for extraction. Uses core.llm.llm_call with retry logic for rate limits."""
     try:
         from core.llm import llm_call
     except ImportError:
@@ -253,24 +270,55 @@ async def extract_with_llm(prompt: str, system: str = "") -> dict:
         return {}
 
     full_prompt = f"{system}\n\n{prompt}" if system else prompt
-    response = await llm_call(full_prompt, max_tokens=4000)
 
-    # Extract JSON from response
-    text = response if isinstance(response, str) else str(response)
+    # Retry logic for rate limits
+    max_retries = 3
+    base_delay = 5.0  # seconds
 
-    # Try to find JSON object
-    json_match = re.search(r'\{.*\}', text, re.DOTALL)
-    if json_match:
+    for attempt in range(max_retries + 1):
         try:
-            return json.loads(json_match.group())
-        except json.JSONDecodeError:
-            pass
+            response = await asyncio.wait_for(
+                llm_call(full_prompt, max_tokens=4000),
+                timeout=120.0  # 2 minute timeout per chunk
+            )
+        except asyncio.TimeoutError:
+            print(f"[spec_extractor] WARNING: LLM call timed out after 120s")
+            return {}
+        except Exception as e:
+            print(f"[spec_extractor] WARNING: LLM call failed: {e}")
+            return {}
 
-    # Try full text
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        return {}
+        # Extract JSON from response
+        text = response if isinstance(response, str) else str(response)
+
+        # Check for rate limit error in response
+        if "429" in text or "rate limit" in text.lower() or "Rate limit reached" in text:
+            if attempt < max_retries:
+                delay = base_delay * (2 ** attempt)  # Exponential backoff
+                print(f"[spec_extractor] Rate limit hit, retrying in {delay}s (attempt {attempt + 1}/{max_retries})")
+                await asyncio.sleep(delay)
+                continue
+            else:
+                print(f"[spec_extractor] WARNING: Max retries exceeded for rate limit")
+                return {}
+
+        # Extract JSON from response
+        json_match = re.search(r'\{.*\}', text, re.DOTALL)
+        if json_match:
+            try:
+                return json.loads(json_match.group())
+            except json.JSONDecodeError:
+                pass
+
+        # Try full text
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return {}
+
+    # All retries exhausted
+    print(f"[spec_extractor] WARNING: Max retries exceeded")
+    return {}
 
 
 async def extract_game_spec_ir(raw_spec: str, title: str = "Untitled Game") -> GameSpecIR:
@@ -293,16 +341,20 @@ async def extract_game_spec_ir(raw_spec: str, title: str = "Untitled Game") -> G
     detected_genres = set()
 
     for chunk in chunks:
-        extraction_prompt = f"""
+        # Build system prompt with the schema and instructions
+        system_prompt = EXTRACTION_PROMPT + f"""
+
 SPEC CHUNK:
 {chunk}
 
 DOMAIN REGISTRY (match domain names exactly):
 {json.dumps(domain_names, indent=2)}
 
-Extract GameSpecIR data from this chunk. Return ONLY JSON matching the schema.
+Extract GameSpecIR data from this chunk. Return ONLY JSON matching the schema above.
 """
-        result = await extract_with_llm(extraction_prompt, EXTRACTION_PROMPT)
+
+        extraction_prompt = "Extract GameSpecIR data from this chunk. Return ONLY JSON matching the schema."
+        result = await extract_with_llm(extraction_prompt, system_prompt)
 
         if not result:
             continue
@@ -405,7 +457,7 @@ Extract GameSpecIR data from this chunk. Return ONLY JSON matching the schema.
         domains=[DomainEntry(**d) for d in all_domains],
         numeric_tables=[NumericTable(**t) for t in unique_tables],
         entities=[EntityEntry(**e) for e in unique_entities],
-        services=[ServiceEntry(**s) for s in all_services],
+        services=[ServiceEntry(**{k: v for k, v in s.items() if k in ["id", "name", "domains"]}) for s in all_services],
         roblox=roblox_ir,
         open_world=open_world_ir,
         rts=rts_ir,
@@ -463,7 +515,7 @@ def detect_platforms(raw_spec: str) -> set[str]:
 
     for platform, keywords in platform_keywords.items():
         if any(k in spec_lower for k in keywords):
-            platforms.add(platform)
+            platforms.add(platform)  # Already lowercase
 
     # Default to phaser if nothing detected
     if not platforms:

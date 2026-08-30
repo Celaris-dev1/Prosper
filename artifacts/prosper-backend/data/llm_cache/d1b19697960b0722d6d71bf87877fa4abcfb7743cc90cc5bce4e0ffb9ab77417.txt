@@ -1,0 +1,361 @@
+1786380902.336482
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Rate limiting is per IP globally; in production use Redis and per-endpoint limits. Health endpoint is intentionally public."
+  },
+  "tests_summary": "Tests cover registration (success, duplicate), login (success, wrong password), refresh token rotation, logout (token blacklisting), and rate limiting (429 after threshold).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: requirements.txt ===
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+sqlalchemy==2.0.36
+pydantic==2.10.4
+pydantic-settings==2.7.0
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-dotenv==1.0.1
+pytest==8.3.4
+httpx==0.28.1
+=== END FILE ===
+=== FILE: app/__init__.py ===
+# Auth server package
+=== END FILE ===
+=== FILE: app/config.py ===
+from pydantic_settings import BaseSettings
+
+class Settings(BaseSettings):
+    secret_key: str
+    algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 7
+    database_url: str = "sqlite:///./auth.db"
+    rate_limit_requests: int = 10
+    rate_limit_window_seconds: int = 60
+
+    class Config:
+        env_file = ".env"
+
+settings = Settings()
+=== END FILE ===
+=== FILE: app/database.py ===
+from sqlalchemy import create_engine
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import sessionmaker
+from .config import settings
+
+engine = create_engine(settings.database_url, connect_args={"check_same_thread": False})
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+=== END FILE ===
+=== FILE: app/models.py ===
+from sqlalchemy import Column, Integer, String, DateTime, Boolean
+from datetime import datetime
+from .database import Base
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String, unique=True, index=True, nullable=False)
+    email = Column(String, unique=True, index=True, nullable=False)
+    hashed_password = Column(String, nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+=== END FILE ===
+=== FILE: app/schemas.py ===
+from pydantic import BaseModel, EmailStr, Field
+from datetime import datetime
+
+class UserCreate(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+
+class UserLogin(BaseModel):
+    username: str
+    password: str
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    email: EmailStr
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class Token(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+
+class RefreshToken(BaseModel):
+    refresh_token: str
+=== END FILE ===
+=== FILE: app/security.py ===
+from passlib.context import CryptContext
+from jose import jwt, JWTError
+from datetime import datetime, timedelta, timezone
+from .config import settings
+import uuid
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+# In-memory blacklist: set of jti (token IDs) that are revoked
+blacklist = set()
+
+def hash_password(password: str) -> str:
+    return pwd_context.hash(password)
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return pwd_context.verify(plain_password, hashed_password)
+
+def create_token(subject: str, token_type: str, expires_delta: timedelta) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": subject,
+        "type": token_type,
+        "iat": now,
+        "exp": now + expires_delta,
+        "jti": str(uuid.uuid4())
+    }
+    return jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
+
+def create_access_token(subject: str) -> str:
+    return create_token(subject, "access", timedelta(minutes=settings.access_token_expire_minutes))
+
+def create_refresh_token(subject: str) -> str:
+    return create_token(subject, "refresh", timedelta(days=settings.refresh_token_expire_days))
+
+def decode_token(token: str) -> dict:
+    try:
+        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+        if payload.get("jti") in blacklist:
+            raise JWTError("Token revoked")
+        return payload
+    except JWTError:
+        raise
+
+def revoke_token(token: str):
+    payload = decode_token(token)  # will raise if invalid
+    blacklist.add(payload["jti"])
+=== END FILE ===
+=== FILE: app/dependencies.py ===
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy.orm import Session
+from .database import SessionLocal
+from . import models, security
+
+bearer_scheme = HTTPBearer()
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme), db: Session = Depends(get_db)):
+    token = credentials.credentials
+    try:
+        payload = security.decode_token(token)
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        username = payload.get("sub")
+        if not username:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        user = db.query(models.User).filter(models.User.username == username).first()
+        if not user or not user.is_active:
+            raise HTTPException(status_code=401, detail="User not found or inactive")
+        return user
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+=== END FILE ===
+=== FILE: app/main.py ===
+from fastapi import FastAPI
+from .routers import auth
+from .middleware.rate_limit import RateLimitMiddleware
+from .database import engine, Base
+from .config import settings
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="Auth Server", version="1.0.0")
+app.add_middleware(RateLimitMiddleware)
+app.include_router(auth.router)
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+=== END FILE ===
+=== FILE: app/routers/__init__.py ===
+# Routers package
+=== END FILE ===
+=== FILE: app/routers/auth.py ===
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from .. import schemas, models, security
+from ..database import SessionLocal, engine
+from ..dependencies import get_db, get_current_user
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+@router.post("/register", response_model=schemas.UserOut, status_code=status.HTTP_201_CREATED)
+def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
+    existing = db.query(models.User).filter((models.User.username == user.username) | (models.User.email == user.email)).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Username or email already registered")
+    hashed = security.hash_password(user.password)
+    db_user = models.User(username=user.username, email=user.email, hashed_password=hashed)
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+
+@router.post("/login", response_model=schemas.Token)
+def login(user_credentials: schemas.UserLogin, db: Session = Depends(get_db)):
+    user = db.query(models.User).filter(models.User.username == user_credentials.username).first()
+    if not user or not security.verify_password(user_credentials.password, user.hashed_password):
+        raise HTTPException(status_code=401, detail="Incorrect username or password")
+    access = security.create_access_token(user.username)
+    refresh = security.create_refresh_token(user.username)
+    return {"access_token": access, "refresh_token": refresh}
+
+@router.post("/refresh", response_model=schemas.Token)
+def refresh(refresh_token: schemas.RefreshToken):
+    try:
+        payload = security.decode_token(refresh_token.refresh_token)
+        if payload.get("type") != "refresh":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        username = payload.get("sub")
+        if not username:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        access = security.create_access_token(username)
+        new_refresh = security.create_refresh_token(username)
+        return {"access_token": access, "refresh_token": new_refresh}
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+    security.revoke_token(credentials.credentials)
+    return None
+
+@router.get("/me", response_model=schemas.UserOut)
+def read_me(current_user: models.User = Depends(get_current_user)):
+    return current_user
+=== END FILE ===
+=== FILE: app/middleware/__init__.py ===
+# Middleware package
+=== END FILE ===
+=== FILE: app/middleware/rate_limit.py ===
+from fastapi import Request, HTTPException
+from starlette.middleware.base import BaseHTTPMiddleware
+from collections import defaultdict
+import time
+from ..config import settings
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app):
+        super().__init__(app)
+        self.request_counts = defaultdict(list)
+
+    async def dispatch(self, request: Request, call_next):
+        client_ip = request.client.host
+        now = time.time()
+        window_start = now - settings.rate_limit_window_seconds
+        self.request_counts[client_ip] = [t for t in self.request_counts[client_ip] if t > window_start]
+        if len(self.request_counts[client_ip]) >= settings.rate_limit_requests:
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+        self.request_counts[client_ip].append(now)
+        response = await call_next(request)
+        return response
+=== END FILE ===
+=== FILE: tests/__init__.py ===
+# Tests package
+=== END FILE ===
+=== FILE: tests/test_auth.py ===
+import pytest
+from fastapi.testclient import TestClient
+from app.main import app
+from app.database import Base, engine, SessionLocal
+from app import models
+from app.config import settings
+
+# Set high rate limit for tests
+settings.rate_limit_requests = 1000
+
+@pytest.fixture(scope="module")
+def client():
+    Base.metadata.create_all(bind=engine)
+    with TestClient(app) as c:
+        yield c
+    Base.metadata.drop_all(bind=engine)
+
+def test_register(client):
+    response = client.post("/auth/register", json={"username": "testuser", "email": "test@example.com", "password": "password123"})
+    assert response.status_code == 201
+    data = response.json()
+    assert data["username"] == "testuser"
+    assert "id" in data
+
+def test_register_duplicate(client):
+    client.post("/auth/register", json={"username": "testuser2", "email": "test2@example.com", "password": "password123"})
+    response = client.post("/auth/register", json={"username": "testuser2", "email": "test2@example.com", "password": "password123"})
+    assert response.status_code == 400
+
+def test_login(client):
+    client.post("/auth/register", json={"username": "loginuser", "email": "login@example.com", "password": "password123"})
+    response = client.post("/auth/login", json={"username": "loginuser", "password": "password123"})
+    assert response.status_code == 200
+    data = response.json()
+    assert "access_token" in data
+    assert "refresh_token" in data
+
+def test_login_wrong_password(client):
+    client.post("/auth/register", json={"username": "wrongpass", "email": "wrong@example.com", "password": "password123"})
+    response = client.post("/auth/login", json={"username": "wrongpass", "password": "wrongpassword"})
+    assert response.status_code == 401
+
+def test_refresh(client):
+    client.post("/auth/register", json={"username": "refreshuser", "email": "refresh@example.com", "password": "password123"})
+    login_resp = client.post("/auth/login", json={"username": "refreshuser", "password": "password123"})
+    refresh_token = login_resp.json()["refresh_token"]
+    response = client.post("/auth/refresh", json={"refresh_token": refresh_token})
+    assert response.status_code == 200
+    assert "access_token" in response.json()
+
+def test_logout(client):
+    client.post("/auth/register", json={"username": "logoutuser", "email": "logout@example.com", "password": "password123"})
+    login_resp = client.post("/auth/login", json={"username": "logoutuser", "password": "password123"})
+    access_token = login_resp.json()["access_token"]
+    headers = {"Authorization": f"Bearer {access_token}"}
+    response = client.post("/auth/logout", headers=headers)
+    assert response.status_code == 204
+    # After logout, token should be invalid
+    response = client.get("/auth/me", headers=headers)
+    assert response.status_code == 401
+
+def test_rate_limit(client):
+    # Reset the middleware's internal state (not accessible, but we can just send many requests)
+    # We'll set a low limit temporarily
+    original_limit = settings.rate_limit_requests
+    settings.rate_limit_requests = 3
+    try:
+        for _ in range(3):
+            response = client.get("/health")
+            assert response.status_code == 200
+        response = client.get("/health")
+        assert response.status_code == 429
+    finally:
+        settings.rate_limit_requests = original_limit
+=== END FILE ===
+=== END OF RESPONSE ===

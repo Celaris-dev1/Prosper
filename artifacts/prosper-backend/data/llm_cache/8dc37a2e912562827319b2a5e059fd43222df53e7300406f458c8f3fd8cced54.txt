@@ -1,0 +1,361 @@
+1786545114.4267962
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all inputs validated via validate.py. No secrets or SQL used."
+  },
+  "tests_summary": "Tests will be written in the next chunk covering validation functions, color conversion, and edge cases.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: config_system/__init__.py ===
+"""Core Configuration System for Snake Eater Reborn."""
+
+from .constants import (
+    GRID_WIDTH,
+    GRID_HEIGHT,
+    TILE_SIZE,
+    MOVEMENT_SPEEDS,
+    DEFAULT_SPEED_LEVEL,
+    COLORS,
+    INITIAL_SNAKE_LENGTH,
+    GROWTH_PER_FOOD,
+    SCORE_PER_FOOD,
+    WALL_COLLISION_PENALTY,
+    SELF_COLLISION_PENALTY,
+    MIN_GRID_SIZE,
+    MAX_GRID_SIZE,
+    MIN_TILE_SIZE,
+    MAX_TILE_SIZE,
+    MIN_SPEED,
+    MAX_SPEED,
+)
+from .validate import (
+    ConfigValidationError,
+    validate_grid_size,
+    validate_tile_size,
+    validate_speed,
+    validate_speed_level,
+    validate_color,
+    validate_game_rules,
+)
+from .utils import hex_to_rgb, rgb_to_hex, clamp
+
+__all__ = [
+    "GRID_WIDTH",
+    "GRID_HEIGHT",
+    "TILE_SIZE",
+    "MOVEMENT_SPEEDS",
+    "DEFAULT_SPEED_LEVEL",
+    "COLORS",
+    "INITIAL_SNAKE_LENGTH",
+    "GROWTH_PER_FOOD",
+    "SCORE_PER_FOOD",
+    "WALL_COLLISION_PENALTY",
+    "SELF_COLLISION_PENALTY",
+    "MIN_GRID_SIZE",
+    "MAX_GRID_SIZE",
+    "MIN_TILE_SIZE",
+    "MAX_TILE_SIZE",
+    "MIN_SPEED",
+    "MAX_SPEED",
+    "ConfigValidationError",
+    "validate_grid_size",
+    "validate_tile_size",
+    "validate_speed",
+    "validate_speed_level",
+    "validate_color",
+    "validate_game_rules",
+    "hex_to_rgb",
+    "rgb_to_hex",
+    "clamp",
+]
+=== END FILE ===
+=== FILE: config_system/constants.py ===
+"""Centralized constants for the Snake Eater Reborn game."""
+
+from typing import Dict, Tuple
+
+# Grid dimensions (in cells)
+GRID_WIDTH: int = 20
+GRID_HEIGHT: int = 20
+
+# Tile size in pixels
+TILE_SIZE: int = 20
+
+# Movement speeds (cells per second) for different difficulty levels
+MOVEMENT_SPEEDS: Dict[str, float] = {
+    "slow": 5.0,
+    "normal": 8.0,
+    "fast": 12.0,
+}
+
+# Default speed level
+DEFAULT_SPEED_LEVEL: str = "normal"
+
+# Colors (RGB tuples)
+COLORS: Dict[str, Tuple[int, int, int]] = {
+    "background": (0, 0, 0),
+    "snake_head": (0, 255, 0),
+    "snake_body": (0, 200, 0),
+    "food": (255, 0, 0),
+    "wall": (128, 128, 128),
+    "score_text": (255, 255, 255),
+}
+
+# Game rules
+INITIAL_SNAKE_LENGTH: int = 3
+GROWTH_PER_FOOD: int = 1
+SCORE_PER_FOOD: int = 10
+WALL_COLLISION_PENALTY: int = 0  # Game over, no penalty
+SELF_COLLISION_PENALTY: int = 0  # Game over, no penalty
+
+# Validation limits
+MIN_GRID_SIZE: int = 5
+MAX_GRID_SIZE: int = 100
+MIN_TILE_SIZE: int = 5
+MAX_TILE_SIZE: int = 100
+MIN_SPEED: float = 1.0
+MAX_SPEED: float = 20.0
+=== END FILE ===
+=== FILE: config_system/validate.py ===
+"""Validation functions for configuration values."""
+
+from typing import Any, Dict, Tuple
+
+from .constants import (
+    MIN_GRID_SIZE,
+    MAX_GRID_SIZE,
+    MIN_TILE_SIZE,
+    MAX_TILE_SIZE,
+    MIN_SPEED,
+    MAX_SPEED,
+    MOVEMENT_SPEEDS,
+    COLORS,
+)
+
+
+class ConfigValidationError(ValueError):
+    """Raised when a configuration value is invalid."""
+
+
+def validate_grid_size(width: int, height: int) -> Tuple[int, int]:
+    """Validate grid dimensions.
+
+    Args:
+        width: Number of columns.
+        height: Number of rows.
+
+    Returns:
+        The validated (width, height) tuple.
+
+    Raises:
+        ConfigValidationError: If either dimension is not an integer or out of range.
+    """
+    if not isinstance(width, int) or not isinstance(height, int):
+        raise ConfigValidationError("Grid dimensions must be integers.")
+    if width < MIN_GRID_SIZE or width > MAX_GRID_SIZE:
+        raise ConfigValidationError(
+            f"Grid width must be between {MIN_GRID_SIZE} and {MAX_GRID_SIZE}."
+        )
+    if height < MIN_GRID_SIZE or height > MAX_GRID_SIZE:
+        raise ConfigValidationError(
+            f"Grid height must be between {MIN_GRID_SIZE} and {MAX_GRID_SIZE}."
+        )
+    return width, height
+
+
+def validate_tile_size(size: int) -> int:
+    """Validate tile size in pixels.
+
+    Args:
+        size: Tile size in pixels.
+
+    Returns:
+        The validated tile size.
+
+    Raises:
+        ConfigValidationError: If size is not an integer or out of range.
+    """
+    if not isinstance(size, int):
+        raise ConfigValidationError("Tile size must be an integer.")
+    if size < MIN_TILE_SIZE or size > MAX_TILE_SIZE:
+        raise ConfigValidationError(
+            f"Tile size must be between {MIN_TILE_SIZE} and {MAX_TILE_SIZE}."
+        )
+    return size
+
+
+def validate_speed(speed: float) -> float:
+    """Validate movement speed in cells per second.
+
+    Args:
+        speed: Movement speed.
+
+    Returns:
+        The validated speed.
+
+    Raises:
+        ConfigValidationError: If speed is not a number or out of range.
+    """
+    if not isinstance(speed, (int, float)):
+        raise ConfigValidationError("Speed must be a number.")
+    speed = float(speed)
+    if speed < MIN_SPEED or speed > MAX_SPEED:
+        raise ConfigValidationError(
+            f"Speed must be between {MIN_SPEED} and {MAX_SPEED}."
+        )
+    return speed
+
+
+def validate_speed_level(level: str) -> str:
+    """Validate a speed level name.
+
+    Args:
+        level: Speed level key.
+
+    Returns:
+        The validated speed level.
+
+    Raises:
+        ConfigValidationError: If level is not a known speed level.
+    """
+    if level not in MOVEMENT_SPEEDS:
+        raise ConfigValidationError(
+            f"Unknown speed level '{level}'. Valid levels: {list(MOVEMENT_SPEEDS.keys())}"
+        )
+    return level
+
+
+def validate_color(color: Any) -> Tuple[int, int, int]:
+    """Validate a color value.
+
+    Supports:
+        - Tuple of three ints (R, G, B) each 0-255.
+        - Hex string like '#RRGGBB' or 'RRGGBB'.
+
+    Args:
+        color: Color value.
+
+    Returns:
+        The validated RGB tuple.
+
+    Raises:
+        ConfigValidationError: If color format is unsupported or out of range.
+    """
+    if isinstance(color, tuple):
+        if len(color) != 3:
+            raise ConfigValidationError("RGB tuple must have exactly 3 elements.")
+        for channel in color:
+            if not isinstance(channel, int) or not (0 <= channel <= 255):
+                raise ConfigValidationError(
+                    "RGB channels must be integers between 0 and 255."
+                )
+        return color
+    if isinstance(color, str):
+        # Remove leading '#' if present
+        hex_str = color.lstrip('#')
+        if len(hex_str) != 6:
+            raise ConfigValidationError("Hex color must be 6 digits (e.g., 'RRGGBB').")
+        try:
+            r = int(hex_str[0:2], 16)
+            g = int(hex_str[2:4], 16)
+            b = int(hex_str[4:6], 16)
+        except ValueError:
+            raise ConfigValidationError("Hex color contains non-hex characters.")
+        return (r, g, b)
+    raise ConfigValidationError(
+        "Unsupported color format. Use RGB tuple or hex string."
+    )
+
+
+def validate_game_rules(rules: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate game rule overrides.
+
+    Args:
+        rules: Dictionary of rule overrides.
+
+    Returns:
+        The validated rules dictionary.
+
+    Raises:
+        ConfigValidationError: If any rule value is invalid.
+    """
+    # We only validate known keys; unknown keys are ignored (or could be rejected).
+    # For simplicity, we validate the ones we know.
+    validated = {}
+    if "initial_snake_length" in rules:
+        val = rules["initial_snake_length"]
+        if not isinstance(val, int) or val < 1:
+            raise ConfigValidationError("initial_snake_length must be a positive integer.")
+        validated["initial_snake_length"] = val
+    if "growth_per_food" in rules:
+        val = rules["growth_per_food"]
+        if not isinstance(val, int) or val < 0:
+            raise ConfigValidationError("growth_per_food must be a non-negative integer.")
+        validated["growth_per_food"] = val
+    if "score_per_food" in rules:
+        val = rules["score_per_food"]
+        if not isinstance(val, int) or val < 0:
+            raise ConfigValidationError("score_per_food must be a non-negative integer.")
+        validated["score_per_food"] = val
+    # Add more as needed.
+    return validated
+=== END FILE ===
+=== FILE: config_system/utils.py ===
+"""Utility functions for configuration handling."""
+
+from typing import Tuple
+
+from .validate import validate_color
+
+
+def hex_to_rgb(hex_str: str) -> Tuple[int, int, int]:
+    """Convert a hex color string to an RGB tuple.
+
+    Args:
+        hex_str: Hex string like '#RRGGBB' or 'RRGGBB'.
+
+    Returns:
+        RGB tuple.
+
+    Raises:
+        ValueError: If the hex string is invalid.
+    """
+    return validate_color(hex_str)
+
+
+def rgb_to_hex(rgb: Tuple[int, int, int]) -> str:
+    """Convert an RGB tuple to a hex color string.
+
+    Args:
+        rgb: RGB tuple.
+
+    Returns:
+        Hex string like '#RRGGBB'.
+
+    Raises:
+        ValueError: If the RGB tuple is invalid.
+    """
+    rgb = validate_color(rgb)
+    return "#{:02X}{:02X}{:02X}".format(*rgb)
+
+
+def clamp(value: float, min_value: float, max_value: float) -> float:
+    """Clamp a value between min and max.
+
+    Args:
+        value: The value to clamp.
+        min_value: Minimum allowed value.
+        max_value: Maximum allowed value.
+
+    Returns:
+        The clamped value.
+    """
+    return max(min_value, min(value, max_value))
+=== END FILE ===
+=== END OF RESPONSE ===

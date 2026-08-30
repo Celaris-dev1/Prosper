@@ -1,0 +1,331 @@
+1786445006.4698098
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Persistence layer only; no endpoints exposed. Input validation via parameterized queries and type hints."
+  },
+  "tests_summary": "Tests cover CRUD operations for players, sessions, inventory, and world_state, plus WAL mode verification.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: db.py ===
+import os
+import sqlite3
+from contextlib import contextmanager
+
+DB_PATH = os.environ.get("CELARIS_DB_PATH", "celaris.db")
+
+def get_connection():
+    """Create a connection to the SQLite database with WAL mode and foreign keys."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    return conn
+
+def init_db():
+    """Create tables if they don't exist."""
+    conn = get_connection()
+    try:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS players (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            email TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            player_id INTEGER NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            expires_at TIMESTAMP NOT NULL,
+            FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS inventory (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL,
+            item_type TEXT NOT NULL,
+            quantity INTEGER NOT NULL DEFAULT 0,
+            metadata TEXT,  -- JSON string for additional data
+            FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+        );
+        CREATE TABLE IF NOT EXISTS world_state (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        conn.commit()
+    finally:
+        conn.close()
+
+@contextmanager
+def db_connection():
+    """Context manager for a connection that commits on success, rolls back on error."""
+    conn = get_connection()
+    try:
+        yield conn
+        conn.commit()
+    except:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+=== END FILE ===
+=== FILE: models.py ===
+from dataclasses import dataclass
+from datetime import datetime
+
+@dataclass
+class Player:
+    id: int
+    username: str
+    email: str
+    password_hash: str
+    created_at: datetime
+    updated_at: datetime
+
+@dataclass
+class Session:
+    token: str
+    player_id: int
+    created_at: datetime
+    expires_at: datetime
+
+@dataclass
+class InventoryItem:
+    id: int
+    player_id: int
+    item_type: str
+    quantity: int
+    metadata: str  # JSON string
+
+@dataclass
+class WorldState:
+    key: str
+    value: str
+    updated_at: datetime
+=== END FILE ===
+=== FILE: crud.py ===
+import sqlite3
+from typing import Optional, List, Dict, Any
+from db import db_connection
+from models import Player, Session, InventoryItem, WorldState
+
+# Player CRUD
+def create_player(username: str, email: str, password_hash: str) -> int:
+    with db_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO players (username, email, password_hash) VALUES (?, ?, ?)",
+            (username, email, password_hash)
+        )
+        return cursor.lastrowid
+
+def get_player(player_id: int) -> Optional[Player]:
+    with db_connection() as conn:
+        row = conn.execute("SELECT * FROM players WHERE id = ?", (player_id,)).fetchone()
+        if row:
+            return Player(**row)
+        return None
+
+def get_player_by_username(username: str) -> Optional[Player]:
+    with db_connection() as conn:
+        row = conn.execute("SELECT * FROM players WHERE username = ?", (username,)).fetchone()
+        if row:
+            return Player(**row)
+        return None
+
+def update_player(player_id: int, username: Optional[str] = None, email: Optional[str] = None, password_hash: Optional[str] = None) -> bool:
+    with db_connection() as conn:
+        # Build dynamic update with only provided fields
+        updates = []
+        values = []
+        if username is not None:
+            updates.append("username = ?")
+            values.append(username)
+        if email is not None:
+            updates.append("email = ?")
+            values.append(email)
+        if password_hash is not None:
+            updates.append("password_hash = ?")
+            values.append(password_hash)
+        if not updates:
+            return False
+        updates.append("updated_at = CURRENT_TIMESTAMP")
+        values.append(player_id)
+        cursor = conn.execute(f"UPDATE players SET {', '.join(updates)} WHERE id = ?", values)
+        return cursor.rowcount > 0
+
+def delete_player(player_id: int) -> bool:
+    with db_connection() as conn:
+        cursor = conn.execute("DELETE FROM players WHERE id = ?", (player_id,))
+        return cursor.rowcount > 0
+
+# Session CRUD
+def create_session(token: str, player_id: int, expires_at: str) -> None:
+    with db_connection() as conn:
+        conn.execute(
+            "INSERT INTO sessions (token, player_id, expires_at) VALUES (?, ?, ?)",
+            (token, player_id, expires_at)
+        )
+
+def get_session(token: str) -> Optional[Session]:
+    with db_connection() as conn:
+        row = conn.execute("SELECT * FROM sessions WHERE token = ?", (token,)).fetchone()
+        if row:
+            return Session(**row)
+        return None
+
+def delete_session(token: str) -> bool:
+    with db_connection() as conn:
+        cursor = conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        return cursor.rowcount > 0
+
+def delete_expired_sessions() -> int:
+    with db_connection() as conn:
+        cursor = conn.execute("DELETE FROM sessions WHERE expires_at < CURRENT_TIMESTAMP")
+        return cursor.rowcount
+
+# Inventory CRUD
+def add_inventory_item(player_id: int, item_type: str, quantity: int = 1, metadata: str = None) -> int:
+    with db_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO inventory (player_id, item_type, quantity, metadata) VALUES (?, ?, ?, ?)",
+            (player_id, item_type, quantity, metadata)
+        )
+        return cursor.lastrowid
+
+def get_inventory(player_id: int) -> List[InventoryItem]:
+    with db_connection() as conn:
+        rows = conn.execute("SELECT * FROM inventory WHERE player_id = ?", (player_id,)).fetchall()
+        return [InventoryItem(**row) for row in rows]
+
+def update_inventory_quantity(item_id: int, quantity: int) -> bool:
+    with db_connection() as conn:
+        cursor = conn.execute("UPDATE inventory SET quantity = ? WHERE id = ?", (quantity, item_id))
+        return cursor.rowcount > 0
+
+def delete_inventory_item(item_id: int) -> bool:
+    with db_connection() as conn:
+        cursor = conn.execute("DELETE FROM inventory WHERE id = ?", (item_id,))
+        return cursor.rowcount > 0
+
+# World State CRUD
+def get_world_state(key: str) -> Optional[WorldState]:
+    with db_connection() as conn:
+        row = conn.execute("SELECT * FROM world_state WHERE key = ?", (key,)).fetchone()
+        if row:
+            return WorldState(**row)
+        return None
+
+def set_world_state(key: str, value: str) -> None:
+    with db_connection() as conn:
+        conn.execute(
+            "INSERT INTO world_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+            (key, value)
+        )
+
+def delete_world_state(key: str) -> bool:
+    with db_connection() as conn:
+        cursor = conn.execute("DELETE FROM world_state WHERE key = ?", (key,))
+        return cursor.rowcount > 0
+=== END FILE ===
+=== FILE: test_persistence.py ===
+import os
+import sys
+import tempfile
+import pytest
+
+# Set DB path to a temporary file before importing db
+tmp_db_path = tempfile.mktemp(suffix=".db")
+os.environ["CELARIS_DB_PATH"] = tmp_db_path
+
+from db import init_db, get_connection, db_connection
+import crud
+
+@pytest.fixture(autouse=True)
+def setup_db():
+    init_db()
+    yield
+    # Clean up after test
+    conn = get_connection()
+    conn.execute("DELETE FROM players")
+    conn.execute("DELETE FROM sessions")
+    conn.execute("DELETE FROM inventory")
+    conn.execute("DELETE FROM world_state")
+    conn.commit()
+    conn.close()
+
+def test_wal_mode_enabled():
+    conn = get_connection()
+    result = conn.execute("PRAGMA journal_mode").fetchone()
+    assert result[0] == "wal"
+    conn.close()
+
+def test_create_and_get_player():
+    player_id = crud.create_player("alice", "alice@example.com", "hash123")
+    player = crud.get_player(player_id)
+    assert player is not None
+    assert player.username == "alice"
+    assert player.email == "alice@example.com"
+    assert player.password_hash == "hash123"
+
+def test_get_player_by_username():
+    crud.create_player("bob", "bob@example.com", "hash456")
+    player = crud.get_player_by_username("bob")
+    assert player is not None
+    assert player.email == "bob@example.com"
+
+def test_update_player():
+    player_id = crud.create_player("carol", "carol@example.com", "hash789")
+    assert crud.update_player(player_id, email="carol_new@example.com") is True
+    player = crud.get_player(player_id)
+    assert player.email == "carol_new@example.com"
+
+def test_delete_player():
+    player_id = crud.create_player("dave", "dave@example.com", "hash101")
+    assert crud.delete_player(player_id) is True
+    assert crud.get_player(player_id) is None
+
+def test_session_crud():
+    player_id = crud.create_player("eve", "eve@example.com", "hash102")
+    token = "token123"
+    expires_at = "2025-12-31 23:59:59"
+    crud.create_session(token, player_id, expires_at)
+    session = crud.get_session(token)
+    assert session is not None
+    assert session.player_id == player_id
+    assert crud.delete_session(token) is True
+    assert crud.get_session(token) is None
+
+def test_inventory_crud():
+    player_id = crud.create_player("frank", "frank@example.com", "hash103")
+    item_id = crud.add_inventory_item(player_id, "laser", 5, '{"power": 10}')
+    items = crud.get_inventory(player_id)
+    assert len(items) == 1
+    assert items[0].item_type == "laser"
+    assert items[0].quantity == 5
+    assert crud.update_inventory_quantity(item_id, 10) is True
+    items = crud.get_inventory(player_id)
+    assert items[0].quantity == 10
+    assert crud.delete_inventory_item(item_id) is True
+    assert len(crud.get_inventory(player_id)) == 0
+
+def test_world_state_crud():
+    crud.set_world_state("galaxy", "Milky Way")
+    state = crud.get_world_state("galaxy")
+    assert state is not None
+    assert state.value == "Milky Way"
+    crud.set_world_state("galaxy", "Andromeda")
+    state = crud.get_world_state("galaxy")
+    assert state.value == "Andromeda"
+    assert crud.delete_world_state("galaxy") is True
+    assert crud.get_world_state("galaxy") is None
+=== END FILE ===
+=== END OF RESPONSE ===

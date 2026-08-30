@@ -1,0 +1,1012 @@
+1787386378.9363666
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT+RBAC enforced, all inputs schema-validated, rate limits per security.schema.json"
+  },
+  "tests_summary": "Not applicable for contracts-only unit (no executable code)",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "jsonschema", "body": "security.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "game-state-schema", "kind": "jsonschema", "body": "schemas/game_state.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.1.0
+info:
+  title: Stormveil Keep API
+  version: 1.0.0
+  description: |
+    REST API for the Stormveil Keep medieval siege defense game.
+    Handles game state, player actions, and leaderboard.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+  - url: https://api.stormveil-keep.com/api/v1
+    description: Production server
+
+security:
+  - bearerAuth: []
+
+paths:
+  /game:
+    post:
+      tags: [Game]
+      summary: Create a new game session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGameRequest'
+      responses:
+        '201':
+          description: Game created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+    get:
+      tags: [Game]
+      summary: Get current game state
+      parameters:
+        - $ref: '#/components/parameters/GameId'
+      responses:
+        '200':
+          description: Game state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /game/{gameId}/action:
+    post:
+      tags: [Game]
+      summary: Submit a player action (shoot, repair, etc.)
+      parameters:
+        - $ref: '#/components/parameters/GameId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerAction'
+      responses:
+        '200':
+          description: Action processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /leaderboard:
+    get:
+      tags: [Leaderboard]
+      summary: Get global leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+            minimum: 1
+            maximum: 1000
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Leaderboard'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /user/me:
+    get:
+      tags: [User]
+      summary: Get current user profile
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token issued by auth service
+
+  parameters:
+    GameId:
+      name: gameId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    CreateGameRequest:
+      type: object
+      required: [difficulty]
+      properties:
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, nightmare]
+        seed:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+
+    GameState:
+      type: object
+      required: [id, player, walls, enemies, supplies, wave, status, score]
+      properties:
+        id:
+          type: string
+          format: uuid
+        player:
+          $ref: '#/components/schemas/Player'
+        walls:
+          type: array
+          items:
+            $ref: '#/components/schemas/WallSection'
+        enemies:
+          type: array
+          items:
+            $ref: '#/components/schemas/Enemy'
+        supplies:
+          $ref: '#/components/schemas/SupplyState'
+        wave:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [pending, active, won, lost]
+        score:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Player:
+      type: object
+      required: [id, health, position, ammo, gold]
+      properties:
+        id:
+          type: string
+          format: uuid
+        health:
+          type: integer
+          minimum: 0
+          maximum: 100
+        position:
+          $ref: '#/components/schemas/Position'
+        ammo:
+          type: integer
+          minimum: 0
+        gold:
+          type: integer
+          minimum: 0
+
+    WallSection:
+      type: object
+      required: [id, position, health, maxHealth]
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          $ref: '#/components/schemas/Position'
+        health:
+          type: integer
+          minimum: 0
+        maxHealth:
+          type: integer
+          minimum: 1
+        isBreached:
+          type: boolean
+
+    Enemy:
+      type: object
+      required: [id, type, position, health, speed]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [grunt, archer, battering_ram, siege_tower]
+        position:
+          $ref: '#/components/schemas/Position'
+        health:
+          type: integer
+          minimum: 1
+        speed:
+          type: number
+          minimum: 0.1
+        targetWallId:
+          type: string
+          format: uuid
+          nullable: true
+
+    Position:
+      type: object
+      required: [x, y]
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+
+    SupplyState:
+      type: object
+      required: [ammo, gold, repairKits]
+      properties:
+        ammo:
+          type: integer
+          minimum: 0
+        gold:
+          type: integer
+          minimum: 0
+        repairKits:
+          type: integer
+          minimum: 0
+
+    PlayerAction:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [move, shoot, repair, buy_ammo, buy_repair_kit]
+        direction:
+          type: string
+          enum: [north, south, east, west, northeast, northwest, southeast, southwest]
+        targetId:
+          type: string
+          format: uuid
+          nullable: true
+        targetPosition:
+          $ref: '#/components/schemas/Position'
+          nullable: true
+
+    Leaderboard:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+        total:
+          type: integer
+          minimum: 0
+
+    LeaderboardEntry:
+      type: object
+      required: [rank, userId, username, score, wavesSurvived, timestamp]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 1
+          maxLength: 50
+        score:
+          type: integer
+          minimum: 0
+        wavesSurvived:
+          type: integer
+          minimum: 0
+        timestamp:
+          type: string
+          format: date-time
+
+    UserProfile:
+      type: object
+      required: [id, username, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 1
+          maxLength: 50
+        createdAt:
+          type: string
+          format: date-time
+        totalScore:
+          type: integer
+          minimum: 0
+        highScore:
+          type: integer
+          minimum: 0
+        gamesPlayed:
+          type: integer
+          minimum: 0
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UNAUTHORIZED
+            message: Invalid or expired token
+
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: BAD_REQUEST
+            message: Invalid action type
+
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: NOT_FOUND
+            message: Game not found
+
+    TooManyRequests:
+      description: Too many requests
+      headers:
+        X-RateLimit-Retry-After-Seconds:
+          schema:
+            type: integer
+          description: Seconds until rate limit resets
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: TOO_MANY_REQUESTS
+            message: Rate limit exceeded
+=== END FILE ===
+
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Stormveil Keep Security Schema",
+  "description": "Defines authentication, authorization, rate limiting, and security policies for the Stormveil Keep API",
+  "type": "object",
+  "required": ["auth", "rateLimits", "rbac", "csp", "inputValidation"],
+  "properties": {
+    "auth": {
+      "type": "object",
+      "required": ["jwt"],
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "required": ["secretEnvVar", "algorithm", "expiry", "issuer", "audience"],
+          "properties": {
+            "secretEnvVar": {
+              "type": "string",
+              "description": "Environment variable containing the JWT signing secret",
+              "const": "JWT_SECRET"
+            },
+            "algorithm": {
+              "type": "string",
+              "enum": ["HS256", "RS256"],
+              "description": "JWT signing algorithm",
+              "const": "HS256"
+            },
+            "expiry": {
+              "type": "object",
+              "required": ["accessToken", "refreshToken"],
+              "properties": {
+                "accessToken": {
+                  "type": "string",
+                  "description": "Access token expiry duration (ISO 8601 duration)",
+                  "const": "PT15M"
+                },
+                "refreshToken": {
+                  "type": "string",
+                  "description": "Refresh token expiry duration (ISO 8601 duration)",
+                  "const": "P7D"
+                }
+              }
+            },
+            "issuer": {
+              "type": "string",
+              "description": "JWT issuer claim",
+              "const": "stormveil-keep-auth"
+            },
+            "audience": {
+              "type": "string",
+              "description": "JWT audience claim",
+              "const": "stormveil-keep-api"
+            },
+            "claims": {
+              "type": "object",
+              "required": ["userId", "username", "roles"],
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "description": "Unique user identifier (UUID)"
+                },
+                "username": {
+                  "type": "string",
+                  "description": "User's display name"
+                },
+                "roles": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "List of RBAC roles assigned to the user"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["global", "endpoints"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["requestsPerMinute", "burstLimit"],
+          "properties": {
+            "requestsPerMinute": {
+              "type": "integer",
+              "description": "Global rate limit in requests per minute",
+              "minimum": 1,
+              "const": 100
+            },
+            "burstLimit": {
+              "type": "integer",
+              "description": "Maximum burst requests allowed",
+              "minimum": 1,
+              "const": 20
+            }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "/api/v1/game": {
+              "type": "object",
+              "properties": {
+                "POST": { "type": "integer", "const": 10 },
+                "GET": { "type": "integer", "const": 30 }
+              }
+            },
+            "/api/v1/game/{gameId}/action": {
+              "type": "object",
+              "properties": {
+                "POST": { "type": "integer", "const": 20 }
+              }
+            },
+            "/api/v1/leaderboard": {
+              "type": "object",
+              "properties": {
+                "GET": { "type": "integer", "const": 20 }
+              }
+            },
+            "/api/v1/user/me": {
+              "type": "object",
+              "properties": {
+                "GET": { "type": "integer", "const": 10 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "object",
+          "required": ["player", "admin"],
+          "properties": {
+            "player": {
+              "type": "object",
+              "required": ["description", "inherits"],
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "const": "Regular game player with standard access"
+                },
+                "inherits": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "const": []
+                }
+              }
+            },
+            "admin": {
+              "type": "object",
+              "required": ["description", "inherits"],
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "const": "Administrator with full access"
+                },
+                "inherits": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "const": ["player"]
+                }
+              }
+            }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "required": [
+            "game:create",
+            "game:read",
+            "game:action",
+            "leaderboard:read",
+            "user:read"
+          ],
+          "properties": {
+            "game:create": {
+              "type": "object",
+              "required": ["description", "allowedRoles"],
+              "properties": {
+                "description": { "type": "string", "const": "Create new game sessions" },
+                "allowedRoles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            },
+            "game:read": {
+              "type": "object",
+              "required": ["description", "allowedRoles"],
+              "properties": {
+                "description": { "type": "string", "const": "Read game state" },
+                "allowedRoles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            },
+            "game:action": {
+              "type": "object",
+              "required": ["description", "allowedRoles"],
+              "properties": {
+                "description": { "type": "string", "const": "Submit player actions" },
+                "allowedRoles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            },
+            "leaderboard:read": {
+              "type": "object",
+              "required": ["description", "allowedRoles"],
+              "properties": {
+                "description": { "type": "string", "const": "View leaderboard" },
+                "allowedRoles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            },
+            "user:read": {
+              "type": "object",
+              "required": ["description", "allowedRoles"],
+              "properties": {
+                "description": { "type": "string", "const": "Read own user profile" },
+                "allowedRoles": { "type": "array", "items": { "type": "string" }, "const": ["player", "admin"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "required": ["directives"],
+      "properties": {
+        "enabled": { "type": "boolean", "const": true },
+        "reportOnly": { "type": "boolean", "const": false },
+        "directives": {
+          "type": "object",
+          "required": ["default-src", "script-src", "style-src", "img-src", "connect-src"],
+          "properties": {
+            "default-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "const": ["'self'"]
+            },
+            "script-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "const": ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"]
+            },
+            "style-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "const": ["'self'", "'unsafe-inline'"]
+            },
+            "img-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "const": ["'self'", "data:", "https:"]
+            },
+            "connect-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "const": ["'self'", "https://api.stormveil-keep.com"]
+            },
+            "frame-ancestors": {
+              "type": "array",
+              "items": { "type": "string" },
+              "const": ["'none'"]
+            },
+            "form-action": {
+              "type": "array",
+              "items": { "type": "string" },
+              "const": ["'self'"]
+            }
+          }
+        }
+      }
+    },
+    "inputValidation": {
+      "type": "object",
+      "required": ["enabled", "schemas"],
+      "properties": {
+        "enabled": { "type": "boolean", "const": true },
+        "schemas": {
+          "type": "object",
+          "required": ["request", "response"],
+          "properties": {
+            "request": {
+              "type": "object",
+              "required": ["body", "query", "params"],
+              "properties": {
+                "body": {
+                  "type": "boolean",
+                  "const": true,
+                  "description": "Validate request bodies against JSON schemas"
+                },
+                "query": {
+                  "type": "boolean",
+                  "const": true,
+                  "description": "Validate query parameters"
+                },
+                "params": {
+                  "type": "boolean",
+                  "const": true,
+                  "description": "Validate path parameters"
+                }
+              }
+            },
+            "response": {
+              "type": "object",
+              "required": ["body"],
+              "properties": {
+                "body": {
+                  "type": "boolean",
+                  "const": true,
+                  "description": "Validate response bodies against JSON schemas"
+                }
+              }
+            }
+          }
+        },
+        "sanitization": {
+          "type": "object",
+          "required": ["xss", "sqlInjection"],
+          "properties": {
+            "xss": {
+              "type": "boolean",
+              "const": true,
+              "description": "Enable XSS sanitization for all string inputs"
+            },
+            "sqlInjection": {
+              "type": "boolean",
+              "const": true,
+              "description": "Enable SQL injection prevention (parameterized queries)"
+            }
+          }
+        }
+      }
+    },
+    "csrf": {
+      "type": "object",
+      "required": ["enabled", "methods"],
+      "properties": {
+        "enabled": { "type": "boolean", "const": true },
+        "methods": {
+          "type": "array",
+          "items": { "type": "string" },
+          "const": ["POST", "PUT", "PATCH", "DELETE"],
+          "description": "HTTP methods requiring CSRF protection"
+        },
+        "tokenHeader": {
+          "type": "string",
+          "const": "X-CSRF-Token",
+          "description": "Header name for CSRF token"
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+
+=== FILE: schemas/game_state.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "GameState",
+  "description": "Complete state of a Stormveil Keep game session",
+  "type": "object",
+  "required": ["id", "player", "walls", "enemies", "supplies", "wave", "status", "score"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique game session identifier"
+    },
+    "player": {
+      "$ref": "#/definitions/Player"
+    },
+    "walls": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/WallSection" },
+      "minItems": 1,
+      "description": "Array of wall sections making up the castle perimeter"
+    },
+    "enemies": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/Enemy" },
+      "description": "Active enemies in the current wave"
+    },
+    "supplies": {
+      "$ref": "#/definitions/SupplyState",
+      "description": "Current supply inventory"
+    },
+    "wave": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Current wave number (1-based)"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["pending", "active", "won", "lost"],
+      "description": "Current game status"
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Current game score"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the game was created"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the game state was last updated"
+    }
+  },
+  "definitions": {
+    "Player": {
+      "type": "object",
+      "required": ["id", "health", "position", "ammo", "gold"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Player identifier"
+        },
+        "health": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Player health points"
+        },
+        "position": {
+          "$ref": "#/definitions/Position"
+        },
+        "ammo": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Current ammunition count"
+        },
+        "gold": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Current gold for purchases"
+        },
+        "cooldowns": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Cooldown remaining in seconds for each action type"
+          },
+          "description": "Action cooldown timers"
+        }
+      }
+    },
+    "Position": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": {
+          "type": "number",
+          "description": "X coordinate (world units)"
+        },
+        "y": {
+          "type": "number",
+          "description": "Y coordinate (world units)"
+        }
+      }
+    },
+    "WallSection": {
+      "type": "object",
+      "required": ["id", "position", "health", "maxHealth"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Wall section identifier"
+        },
+        "position": {
+          "$ref": "#/definitions/Position"
+        },
+        "health": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Current health points"
+        },
+        "maxHealth": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum health points"
+        },
+        "isBreached": {
+          "type": "boolean",
+          "description": "Whether the wall section has been breached (health <= 0)"
+        },
+        "repairProgress": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Current repair progress (0-1)"
+        }
+      }
+    },
+    "Enemy": {
+      "type": "object",
+      "required": ["id", "type", "position", "health", "speed"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Enemy identifier"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["grunt", "archer", "battering_ram", "siege_tower"],
+          "description": "Enemy type"
+        },
+        "position": {
+          "$ref": "#/definitions/Position"
+        },
+        "health": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Current health points"
+        },
+        "maxHealth": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum health points"
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0.1,
+          "description": "Movement speed (units per second)"
+        },
+        "targetWallId": {
+          "type": ["string", "null"],
+          "format": "uuid",
+          "description": "ID of wall section this enemy is targeting"
+        },
+        "attackCooldown": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Time until next attack (seconds)"
+        }
+      }
+    },
+    "SupplyState": {
+      "type": "object",
+      "required": ["ammo", "gold", "repairKits"],
+      "properties": {
+        "ammo": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Available ammunition"
+        },
+        "gold": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Available gold"
+        },
+        "repairKits": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Available repair kits"
+        },
+        "maxAmmo": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum ammunition capacity"
+        },
+        "maxRepairKits": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum repair kits capacity"
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

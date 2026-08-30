@@ -1,0 +1,419 @@
+1787486440.4590113
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints secured with JWT+RBAC, input validation via JSON schemas, rate limits defined in security.schema.json"
+  },
+  "tests_summary": "No test files in this unit (contracts-only). Validation occurs via OpenAPI tooling and schema validators.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "Full OpenAPI 3.0 spec for Block Blaster endpoints"},
+    {"id": "schemas/player", "kind": "jsonschema", "body": "Player data schema"},
+    {"id": "schemas/score", "kind": "jsonschema", "body": "Score data schema"},
+    {"id": "security.schema", "kind": "security", "body": "JWT auth model, rate limits, RBAC roles"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Block Blaster API
+  description: REST API for the Block Blaster brick-breaker game
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+  - url: https://api.blockblaster.game/api/v1
+    description: Production server
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: Player created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '409':
+          description: Username already exists
+      security: []
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and receive JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Invalid credentials
+      security: []
+
+  /players/me:
+    get:
+      tags: [Players]
+      summary: Get current player profile
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+      security:
+        - bearerAuth: []
+
+  /scores:
+    get:
+      tags: [Scores]
+      summary: Get global leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: List of top scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+      security:
+        - bearerAuth: []
+
+    post:
+      tags: [Scores]
+      summary: Submit a new score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score:
+                  type: integer
+                  minimum: 0
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid score
+      security:
+        - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    CreateUserRequest:
+      $ref: './schemas/create_user_request.json'
+    LoginRequest:
+      $ref: './schemas/login_request.json'
+    Player:
+      $ref: './schemas/player.json'
+    Score:
+      $ref: './schemas/score.json'
+    Session:
+      $ref: './schemas/session.json'
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player",
+  "description": "Player profile data",
+  "type": "object",
+  "required": ["id", "username", "created_at"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique player identifier"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 20,
+      "pattern": "^[a-zA-Z0-9_]+$",
+      "description": "Player's username"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "description": "Player's display name"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Account creation timestamp"
+    },
+    "last_login": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Last login timestamp"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/score.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Score",
+  "description": "Game score entry",
+  "type": "object",
+  "required": ["id", "player_id", "score", "created_at"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique score identifier"
+    },
+    "player_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Player who achieved this score"
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Score value"
+    },
+    "level": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Game level achieved"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the score was recorded"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Block Blaster Security Schema",
+  "description": "Security configuration for Block Blaster API",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "secret": {
+              "type": "string",
+              "description": "JWT signing secret (environment variable reference)"
+            },
+            "algorithm": {
+              "type": "string",
+              "enum": ["HS256", "RS256"],
+              "default": "HS256"
+            },
+            "expiry": {
+              "type": "string",
+              "description": "Token expiration duration",
+              "default": "24h"
+            },
+            "issuer": {
+              "type": "string",
+              "description": "JWT issuer",
+              "default": "blockblaster.game"
+            }
+          },
+          "required": ["secret", "algorithm", "expiry"]
+        },
+        "refresh_token": {
+          "type": "object",
+          "properties": {
+            "expiry": {
+              "type": "string",
+              "description": "Refresh token expiration duration",
+              "default": "7d"
+            },
+            "rotation": {
+              "type": "boolean",
+              "description": "Whether to rotate refresh tokens",
+              "default": true
+            }
+          }
+        }
+      },
+      "required": ["jwt"]
+    },
+    "rate_limiting": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "description": "Requests per window",
+              "default": 100
+            },
+            "window": {
+              "type": "string",
+              "description": "Time window for rate limiting",
+              "default": "1m"
+            }
+          }
+        },
+        "auth_endpoints": {
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "default": 10
+            },
+            "window": {
+              "type": "string",
+              "default": "1m"
+            }
+          }
+        },
+        "game_endpoints": {
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "default": 60
+            },
+            "window": {
+              "type": "string",
+              "default": "1m"
+            }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["player", "admin"]
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["name", "permissions"]
+          },
+          "default": [
+            {
+              "name": "player",
+              "permissions": [
+                "scores:read",
+                "scores:create",
+                "players:read_self",
+                "players:update_self"
+              ]
+            },
+            {
+              "name": "admin",
+              "permissions": [
+                "players:read_all",
+                "players:update_all",
+                "scores:read_all",
+                "scores:delete",
+                "system:stats"
+              ]
+            }
+          ]
+        },
+        "default_role": {
+          "type": "string",
+          "default": "player"
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "directives": {
+          "type": "object",
+          "properties": {
+            "default-src": {
+              "type": "string",
+              "default": "'self'"
+            },
+            "script-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline'"
+            },
+            "style-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline'"
+            },
+            "img-src": {
+              "type": "string",
+              "default": "'self' data:"
+            },
+            "connect-src": {
+              "type": "string",
+              "default": "'self' https://api.blockblaster.game"
+            }
+          }
+        }
+      }
+    }
+  },
+  "required": ["auth", "rate_limiting", "rbac"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

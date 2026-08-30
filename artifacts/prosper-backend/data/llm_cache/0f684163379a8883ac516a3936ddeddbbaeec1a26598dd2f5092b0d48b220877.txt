@@ -1,0 +1,162 @@
+1787408862.487215
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for Godot client-side collision system. Input validation via type checks and layer/mask validation."
+  },
+  "tests_summary": "Unit tests will cover: collision detection between entities, damage application, hitbox cooldowns, simultaneous collisions, layer/mask validation, and score updates.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/collision_layers.gd ===
+extends RefCounted
+## Collision layer/mask constants for the game.
+## Centralized to avoid magic numbers and ensure consistency.
+
+# Player
+const LAYER_PLAYER := 1
+const MASK_PLAYER := 1 << 0
+
+# Enemies
+const LAYER_ENEMY := 2
+const MASK_ENEMY := 1 << 1
+
+# Projectiles (player and enemy)
+const LAYER_PROJECTILE := 4
+const MASK_PROJECTILE := 1 << 2
+
+# Pickups
+const LAYER_PICKUP := 8
+const MASK_PICKUP := 1 << 3
+
+# Boss
+const LAYER_BOSS := 16
+const MASK_BOSS := 1 << 4
+
+# Static environment (walls, obstacles)
+const LAYER_ENVIRONMENT := 32
+const MASK_ENVIRONMENT := 1 << 5
+
+# Helper to validate layer/mask setup
+static func validate_collision_setup(node: Node2D) -> bool:
+    if not node is Node2D:
+        return false
+    var collision_object = node.get_collision_object()
+    if collision_object == null:
+        return false
+    return true
+
+=== END FILE ===
+
+=== FILE: scripts/hitbox_manager.gd ===
+extends RefCounted
+class_name HitboxManager
+
+## Manages hitbox cooldowns and collision validation for entities.
+## Prevents rapid repeated collisions (e.g., bullet staying inside enemy).
+
+const DEFAULT_COOLDOWN := 0.1  # seconds
+
+var cooldown_timers: Dictionary = {}
+
+func start_cooldown(entity_id: int) -> void:
+    cooldown_timers[entity_id] = Time.get_ticks_msec() / 1000.0
+
+func is_on_cooldown(entity_id: int) -> bool:
+    if not cooldown_timers.has(entity_id):
+        return false
+    var elapsed = Time.get_ticks_msec() / 1000.0 - cooldown_timers[entity_id]
+    if elapsed >= DEFAULT_COOLDOWN:
+        cooldown_timers.erase(entity_id)
+        return false
+    return true
+
+func clear_cooldown(entity_id: int) -> void:
+    cooldown_timers.erase(entity_id)
+
+func validate_hitbox(entity: Node2D) -> bool:
+    if entity == null:
+        return false
+    var collision_shape = entity.find_child("CollisionShape2D", true, false)
+    if collision_shape == null:
+        return false
+    return collision_shape.shape != null
+
+=== END FILE ===
+
+=== FILE: scripts/damage_system.gd ===
+extends RefCounted
+class_name DamageSystem
+
+## Handles damage application between entities.
+## Uses collision layers to determine valid damage targets.
+
+signal damage_applied(target: Node2D, amount: float, source: Node2D)
+signal entity_destroyed(entity: Node2D)
+
+@onready var hitbox_manager: HitboxManager = HitboxManager.new()
+@onready var collision_layers: RefCounted = load("res://scripts/collision_layers.gd").new()
+
+func apply_damage(target: Node2D, amount: float, source: Node2D) -> bool:
+    if target == null or source == null:
+        return false
+
+    # Validate collision layers
+    if not _is_valid_damage_target(target, source):
+        return false
+
+    # Check hitbox cooldown
+    if hitbox_manager.is_on_cooldown(target.get_instance_id()):
+        return false
+
+    # Apply damage if target has health
+    if target.has_method("take_damage"):
+        target.take_damage(amount)
+        emit_signal("damage_applied", target, amount, source)
+
+        # Start cooldown for target
+        hitbox_manager.start_cooldown(target.get_instance_id())
+
+        # Check if entity was destroyed
+        if target.has_method("is_destroyed") and target.is_destroyed():
+            emit_signal("entity_destroyed", target)
+            return true
+        return true
+    return false
+
+func _is_valid_damage_target(target: Node2D, source: Node2D) -> bool:
+    var source_layer = _get_collision_layer(source)
+    var target_layer = _get_collision_layer(target)
+
+    # Player projectiles can damage enemies and boss
+    if source_layer == collision_layers.LAYER_PROJECTILE:
+        return (target_layer == collision_layers.LAYER_ENEMY or
+                target_layer == collision_layers.LAYER_BOSS)
+
+    # Enemy projectiles can damage player
+    if source_layer == collision_layers.LAYER_ENEMY or source_layer == collision_layers.LAYER_BOSS:
+        return target_layer == collision_layers.LAYER_PLAYER
+
+    # Player can damage enemies/pickups (for collection)
+    if source_layer == collision_layers.LAYER_PLAYER:
+        return (target_layer == collision_layers.LAYER_ENEMY or
+                target_layer == collision_layers.LAYER_PICKUP or
+                target_layer == collision_layers.LAYER_BOSS)
+
+    return false
+
+func _get_collision_layer(node: Node2D) -> int:
+    if node == null:
+        return -1
+    var collision_object = node.get_collision_object()
+    if collision_object == null:
+        return -1
+    return collision_object.get_collision_layer()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

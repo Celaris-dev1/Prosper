@@ -1,0 +1,303 @@
+1787683091.522478
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit with no backend endpoints; input validation via Phaser physics and keyboard handling. No secrets or SQL involved."
+  },
+  "tests_summary": "No automated tests written in this chunk; unit is a service class with no test harness yet. Tests will be added in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Medium Test Platformer - Player Controller</title>
+  <style>
+    body { margin: 0; background: #1a1a2e; overflow: hidden; }
+    canvas { display: block; }
+  </style>
+  <!-- Load Phaser from CDN (stable version) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <!-- Set API base URL before module boot loads -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+</head>
+<body>
+  <!-- Boot module -->
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// Phaser ESM only has named exports; provide a default export for convenience.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: api.js ===
+// Central API base URL helper.
+// Reads window.API_BASE_URL (set in index.html) or falls back to localhost.
+export function getApiBaseUrl() {
+  return window.API_BASE_URL || 'http://localhost:8000';
+}
+
+export default { getApiBaseUrl };
+=== END FILE ===
+=== FILE: src/PlayerController.ts ===
+import Phaser from 'phaser';
+
+/**
+ * Configuration for PlayerController.
+ */
+export interface PlayerControllerConfig {
+  /** Horizontal acceleration (px/s^2) */
+  accel: number;
+  /** Maximum horizontal speed (px/s) */
+  maxSpeed: number;
+  /** Ground friction (deceleration when no input) */
+  friction: number;
+  /** Initial jump velocity (px/s, negative = up) */
+  jumpVelocity: number;
+  /** Double jump velocity (px/s, usually slightly less than jumpVelocity) */
+  doubleJumpVelocity: number;
+  /** Coyote time in ms (grace period after leaving ground) */
+  coyoteTime: number;
+  /** Wall slide max fall speed (px/s) */
+  wallSlideMaxSpeed: number;
+  /** Wall jump horizontal impulse (px/s) */
+  wallJumpVelocity: number;
+  /** Gravity scale applied during wall slide (0..1) */
+  wallSlideGravityScale: number;
+  /** Whether double jump is enabled */
+  enableDoubleJump: boolean;
+  /** Whether wall slide / wall jump is enabled */
+  enableWallSlide: boolean;
+}
+
+/**
+ * Player movement state machine.
+ */
+export type PlayerState =
+  | 'idle'
+  | 'run'
+  | 'jump'
+  | 'fall'
+  | 'double-jump'
+  | 'wall-slide';
+
+/**
+ * Handles player movement, jumping, wall-sliding, and animation state.
+ * Designed to be used with a Phaser Arcade Physics sprite.
+ */
+export class PlayerController {
+  public state: PlayerState = 'idle';
+  public isOnGround: boolean = false;
+  public isTouchingWall: boolean = false;
+  public wallDirection: 1 | -1 = 1; // 1 = right wall, -1 = left wall
+
+  private scene: Phaser.Scene;
+  private sprite: Phaser.Physics.Arcade.Sprite;
+  private config: PlayerControllerConfig;
+  private cursors: Phaser.Types.Input.Keyboard.CursorKeys;
+  private jumpKey: Phaser.Input.Keyboard.Key;
+  private coyoteTimer: number = 0;
+  private jumpsUsed: number = 0;
+  private lastGroundedAt: number = 0;
+  private lastWallTouchAt: number = 0;
+  private wallSlideActive: boolean = false;
+
+  constructor(
+    scene: Phaser.Scene,
+    sprite: Phaser.Physics.Arcade.Sprite,
+    config: Partial<PlayerControllerConfig> = {}
+  ) {
+    this.scene = scene;
+    this.sprite = sprite;
+    this.config = {
+      accel: 2000,
+      maxSpeed: 300,
+      friction: 1500,
+      jumpVelocity: -500,
+      doubleJumpVelocity: -450,
+      coyoteTime: 100,
+      wallSlideMaxSpeed: 100,
+      wallJumpVelocity: 400,
+      wallSlideGravityScale: 0.3,
+      enableDoubleJump: true,
+      enableWallSlide: true,
+      ...config,
+    };
+
+    // Input setup
+    this.cursors = scene.input.keyboard!.createCursorKeys();
+    this.jumpKey = scene.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+
+    // Physics setup
+    const body = this.sprite.body as Phaser.Physics.Arcade.Body;
+    body.setCollideWorldBounds(true);
+    body.setMaxVelocityX(this.config.maxSpeed);
+    body.setDragX(this.config.friction);
+    body.setGravityY(0); // gravity is handled by the scene's world gravity
+  }
+
+  /**
+   * Call this every frame from the scene's update loop.
+   */
+  public update(time: number, delta: number): void {
+    const body = this.sprite.body as Phaser.Physics.Arcade.Body;
+
+    // Update ground/wall detection
+    this.isOnGround = body.blocked.down || body.touching.down;
+    this.isTouchingWall = body.blocked.left || body.blocked.right || body.touching.left || body.touching.right;
+
+    if (this.isOnGround) {
+      this.lastGroundedAt = time;
+      this.jumpsUsed = 0;
+    }
+
+    if (this.isTouchingWall) {
+      this.lastWallTouchAt = time;
+      if (body.blocked.left || body.touching.left) {
+        this.wallDirection = -1;
+      } else if (body.blocked.right || body.touching.right) {
+        this.wallDirection = 1;
+      }
+    }
+
+    // Horizontal movement
+    const left = this.cursors.left.isDown;
+    const right = this.cursors.right.isDown;
+    let moveX = 0;
+    if (left) moveX = -1;
+    else if (right) moveX = 1;
+
+    if (moveX !== 0) {
+      body.setAccelerationX(moveX * this.config.accel);
+    } else {
+      body.setAccelerationX(0);
+    }
+
+    // Jump handling
+    const jumpPressed = Phaser.Input.Keyboard.JustDown(this.jumpKey);
+    if (jumpPressed) {
+      this.tryJump(time);
+    }
+
+    // Wall slide
+    this.updateWallSlide(time, delta);
+
+    // Update state machine
+    this.updateState();
+  }
+
+  private tryJump(time: number): void {
+    const body = this.sprite.body as Phaser.Physics.Arcade.Body;
+
+    // Coyote time: can jump shortly after leaving ground
+    const coyoteActive = (time - this.lastGroundedAt) <= this.config.coyoteTime;
+
+    // Wall jump: if touching wall and not on ground
+    if (this.config.enableWallSlide && this.isTouchingWall && !this.isOnGround) {
+      // Wall jump: push away from wall and upward
+      body.setVelocityX(-this.wallDirection * this.config.wallJumpVelocity);
+      body.setVelocityY(this.config.jumpVelocity * 0.8);
+      this.jumpsUsed = 1; // allow double jump after wall jump
+      this.state = 'jump';
+      return;
+    }
+
+    // Ground / coyote jump
+    if (this.isOnGround || coyoteActive) {
+      body.setVelocityY(this.config.jumpVelocity);
+      this.jumpsUsed = 1;
+      this.state = 'jump';
+      return;
+    }
+
+    // Double jump
+    if (this.config.enableDoubleJump && this.jumpsUsed < 2) {
+      body.setVelocityY(this.config.doubleJumpVelocity);
+      this.jumpsUsed = 2;
+      this.state = 'double-jump';
+      return;
+    }
+  }
+
+  private updateWallSlide(time: number, delta: number): void {
+    const body = this.sprite.body as Phaser.Physics.Arcade.Body;
+
+    if (!this.config.enableWallSlide) {
+      this.wallSlideActive = false;
+      return;
+    }
+
+    // Wall slide only when falling, touching wall, and not on ground
+    const falling = body.velocity.y > 0;
+    if (this.isTouchingWall && falling && !this.isOnGround) {
+      this.wallSlideActive = true;
+      // Reduce fall speed
+      if (body.velocity.y > this.config.wallSlideMaxSpeed) {
+        body.setVelocityY(this.config.wallSlideMaxSpeed);
+      }
+      // Apply reduced gravity
+      body.setGravityY(this.scene.physics.world.gravity.y * this.config.wallSlideGravityScale);
+    } else {
+      this.wallSlideActive = false;
+      // Reset gravity to world default
+      body.setGravityY(this.scene.physics.world.gravity.y);
+    }
+  }
+
+  private updateState(): void {
+    const body = this.sprite.body as Phaser.Physics.Arcade.Body;
+
+    if (this.wallSlideActive) {
+      this.state = 'wall-slide';
+    } else if (this.isOnGround) {
+      if (Math.abs(body.velocity.x) > 10) {
+        this.state = 'run';
+      } else {
+        this.state = 'idle';
+      }
+    } else {
+      if (body.velocity.y < 0) {
+        this.state = this.jumpsUsed > 1 ? 'double-jump' : 'jump';
+      } else {
+        this.state = 'fall';
+      }
+    }
+  }
+
+  /**
+   * Returns the current animation key based on state.
+   * Override this in a subclass or extend the controller to map states to animations.
+   */
+  public getAnimationKey(): string {
+    switch (this.state) {
+      case 'idle': return 'idle';
+      case 'run': return 'run';
+      case 'jump': return 'jump';
+      case 'fall': return 'fall';
+      case 'double-jump': return 'double-jump';
+      case 'wall-slide': return 'wall-slide';
+      default: return 'idle';
+    }
+  }
+}
+
+export default PlayerController;
+=== END FILE ===

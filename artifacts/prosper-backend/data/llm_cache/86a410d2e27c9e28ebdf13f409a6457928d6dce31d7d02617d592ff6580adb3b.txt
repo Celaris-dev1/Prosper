@@ -1,0 +1,94 @@
+1786787909.7328844
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game; no endpoints. Input validation via Phaser input handling and asset manifest checks."
+  },
+  "tests_summary": "No tests written in this chunk; integration tests will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameConfig } from './config';
+import { BootScene } from './scenes/BootScene';
+import { MainMenuScene } from './scenes/MainMenuScene';
+import { GameScene } from './scenes/GameScene';
+import { UIScene } from './scenes/UIScene';
+import { GameOverScene } from './scenes/GameOverScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  ...GameConfig,
+  scene: [BootScene, MainMenuScene, GameScene, UIScene, GameOverScene],
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import { DESIGN } from './integration';
+
+export const GameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: DESIGN.GAME_WIDTH,
+  height: DESIGN.GAME_HEIGHT,
+  backgroundColor: DESIGN.BACKGROUND_COLOR,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: false,
+    },
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+};
+=== END FILE ===
+=== FILE: src/integration.ts ===
+// Central re-export layer for all dependency units.
+// This ensures every import within this unit resolves to a local file.
+export * from './core_gameplay';
+export * from './ui_system';
+export * from './score_persistence';
+export * from './asset_manifest';
+export * from './design_subagent';
+=== END FILE ===
+=== FILE: src/scenes/BootScene.ts ===
+import Phaser from 'phaser';
+import { ASSET_MANIFEST } from '../integration';
+
+export class BootScene extends Phaser.Scene {
+  constructor() {
+    super('BootScene');
+  }
+
+  preload() {
+    // Load all assets from the manifest
+    for (const asset of ASSET_MANIFEST) {
+      switch (asset.type) {
+        case 'image':
+          this.load.image(asset.key, asset.path);
+          break;
+        case 'spritesheet':
+          this.load.spritesheet(asset.key, asset.path, asset.frameConfig);
+          break;
+        case 'audio':
+          this.load.audio(asset.key, asset.path);
+          break;
+        default:
+          console.warn(`Unknown asset type: ${asset.type}`);
+      }
+    }
+  }
+
+  create() {
+    this.scene.start('MainMenuScene');
+  }
+}
+=== END FILE ===

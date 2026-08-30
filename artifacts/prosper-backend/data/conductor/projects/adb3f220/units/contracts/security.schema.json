@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "algorithm": { "type": "string", "enum": ["HS256"] },
+        "expiresIn": { "type": "string", "example": "1h" },
+        "secretEnvVar": { "type": "string", "example": "JWT_SECRET" }
+      },
+      "required": ["algorithm", "expiresIn", "secretEnvVar"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "example": 60000 },
+            "max": { "type": "integer", "example": 100 }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "example": 60000 },
+            "max": { "type": "integer", "example": 10 }
+          }
+        },
+        "game": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "example": 60000 },
+            "max": { "type": "integer", "example": 30 }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["game:create", "game:read", "game:move", "game:end"] }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["game:read", "user:read", "leaderboard:read"] }
+            }
+          }
+        }
+      }
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"]
+}

@@ -1,0 +1,371 @@
+1786375484.909367
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints; all inputs are validated via schema checks. Rate limiting not applicable."
+  },
+  "tests_summary": "Unit tests for simulator (deterministic seed, damage calculation, TTK computation) and analyzer (dominant strategy detection, outlier detection, pacing checks).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: balance_validator/__init__.py ===
+"""Balance Validator - Monte Carlo combat simulation and analysis."""
+__version__ = "0.1.0"
+=== FILE: balance_validator/config.py ===
+"""Configuration and default data for the balance validator."""
+from dataclasses import dataclass, field
+from typing import Dict, List, Tuple
+
+@dataclass(frozen=True)
+class SimulationConfig:
+    """Configuration for the Monte Carlo simulation."""
+    iterations: int = 100_000
+    random_seed: int = 42
+    player_health: float = 100.0
+    player_armor: float = 0.0
+    weapon_spread: float = 0.05          # base spread in radians
+    damage_variance: float = 0.1         # ±10% damage variance
+    critical_chance: float = 0.05
+    critical_multiplier: float = 2.0
+    distance: float = 20.0               # engagement distance in meters
+    time_step: float = 0.1               # seconds per simulation tick
+    max_sim_time: float = 30.0           # max seconds per duel
+
+@dataclass(frozen=True)
+class WeaponStats:
+    """Weapon statistics for simulation."""
+    name: str
+    damage_per_shot: float
+    shots_per_second: float
+    magazine_size: int
+    reload_time: float
+    accuracy: float  # probability of hit (0-1)
+    armor_penetration: float = 0.0       # fraction of armor ignored (0-1)
+
+DEFAULT_WEAPONS: Dict[str, WeaponStats] = {
+    "pistol": WeaponStats(
+        name="Pistol",
+        damage_per_shot=15.0,
+        shots_per_second=4.0,
+        magazine_size=12,
+        reload_time=1.5,
+        accuracy=0.8,
+        armor_penetration=0.1
+    ),
+    "smg": WeaponStats(
+        name="SMG",
+        damage_per_shot=10.0,
+        shots_per_second=12.0,
+        magazine_size=30,
+        reload_time=2.0,
+        accuracy=0.6,
+        armor_penetration=0.2
+    ),
+    "rifle": WeaponStats(
+        name="Assault Rifle",
+        damage_per_shot=25.0,
+        shots_per_second=6.0,
+        magazine_size=25,
+        reload_time=2.2,
+        accuracy=0.7,
+        armor_penetration=0.3
+    ),
+    "shotgun": WeaponStats(
+        name="Shotgun",
+        damage_per_shot=8.0,  # per pellet
+        shots_per_second=1.5,
+        magazine_size=6,
+        reload_time=3.0,
+        accuracy=0.5,
+        armor_penetration=0.0,
+        # special: multiple pellets handled in simulator
+    ),
+    "sniper": WeaponStats(
+        name="Sniper Rifle",
+        damage_per_shot=80.0,
+        shots_per_second=0.5,
+        magazine_size=5,
+        reload_time=3.5,
+        accuracy=0.95,
+        armor_penetration=0.8
+    )
+}
+
+# Shotgun pellet count (not in base dataclass, we'll extend later)
+SHOTGUN_PELLETS = 8
+
+# Pacing thresholds (in seconds)
+TTK_FAST_THRESHOLD = 0.5
+TTK_SLOW_THRESHOLD = 5.0
+DOMINANT_WIN_RATE = 0.65
+PROGRESSION_PACING_MIN = 0.2   # minimum TTK improvement per upgrade tier
+
+@dataclass
+class BalanceReport:
+    """Aggregate report from simulation."""
+    weapon_name: str
+    average_ttk: float
+    win_rate: float
+    ttk_stddev: float
+    ttk_outlier_count: int
+    dominant_strategy: bool = False
+    pacing_issue: bool = False
+    notes: str = ""
+=== FILE: balance_validator/models.py ===
+"""Data models for the balance validator."""
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+import numpy as np
+
+@dataclass
+class DuelResult:
+    """Result of a single simulated duel between two weapons."""
+    weapon_a_name: str
+    weapon_b_name: str
+    winner: str  # "A", "B", or "draw"
+    ttk_winner: float
+    ttk_loser: float
+    shots_fired_winner: int
+    shots_hit_winner: int
+    damage_dealt_winner: float
+    damage_taken_winner: float
+
+@dataclass
+class SimulationOutput:
+    """Aggregated results across all iterations."""
+    weapon_name: str
+    duels: List[DuelResult] = field(default_factory=list)
+    average_ttk: float = 0.0
+    ttk_stddev: float = 0.0
+    win_rate: float = 0.0
+    ttk_outliers: List[float] = field(default_factory=list)
+    ttk_outlier_threshold: float = 0.0
+
+    def compute_statistics(self) -> None:
+        """Compute summary statistics from collected duels."""
+        if not self.duels:
+            return
+        ttks = [d.ttk_winner for d in self.duels]
+        self.average_ttk = float(np.mean(ttks))
+        self.ttk_stddev = float(np.std(ttks))
+        wins = sum(1 for d in self.duels if d.winner == "A")
+        self.win_rate = wins / len(self.duels)
+        # Outlier detection using IQR
+        q75, q25 = np.percentile(ttks, [75, 25])
+        iqr = q75 - q25
+        threshold = q75 + 1.5 * iqr
+        self.ttk_outlier_threshold = threshold
+        self.ttk_outliers = [t for t in ttks if t > threshold]
+=== FILE: balance_validator/simulator.py ===
+"""Monte Carlo combat simulator."""
+import random
+import numpy as np
+from typing import Dict, List, Tuple, Optional
+from dataclasses import dataclass
+
+from .config import SimulationConfig, WeaponStats, DEFAULT_WEAPONS, SHOTGUN_PELLETS
+from .models import DuelResult, SimulationOutput
+
+class CombatSimulator:
+    """Simulates weapon duels using Monte Carlo methods."""
+
+    def __init__(self, config: SimulationConfig):
+        self.config = config
+        self.rng = random.Random(config.random_seed)
+
+    def _roll_damage(self, base_damage: float) -> float:
+        """Apply damage variance and critical hit."""
+        variance = 1.0 + self.rng.uniform(-self.config.damage_variance, self.config.damage_variance)
+        damage = base_damage * variance
+        if self.rng.random() < self.config.critical_chance:
+            damage *= self.config.critical_multiplier
+        return damage
+
+    def _compute_hit_probability(self, weapon: WeaponStats, distance: float) -> float:
+        """Compute hit probability based on weapon accuracy and distance falloff."""
+        # Simple linear falloff: accuracy decreases with distance
+        base_accuracy = weapon.accuracy
+        # Assume effective range ~50m; beyond that accuracy drops
+        falloff = max(0.0, 1.0 - (distance / 50.0) * 0.5)
+        return base_accuracy * falloff
+
+    def _simulate_duel(self, weapon_a: WeaponStats, weapon_b: WeaponStats) -> DuelResult:
+        """Simulate a single duel between two weapons."""
+        # Players have same stats
+        health_a = self.config.player_health
+        health_b = self.config.player_health
+        armor_a = self.config.player_armor
+        armor_b = self.config.player_armor
+
+        # Weapon state
+        mag_a = weapon_a.magazine_size
+        mag_b = weapon_b.magazine_size
+        reload_timer_a = 0.0
+        reload_timer_b = 0.0
+        time_since_shot_a = 0.0
+        time_since_shot_b = 0.0
+        shots_fired_a = 0
+        shots_fired_b = 0
+        shots_hit_a = 0
+        shots_hit_b = 0
+        damage_dealt_a = 0.0
+        damage_dealt_b = 0.0
+
+        time = 0.0
+        # Time step loop
+        while time < self.config.max_sim_time:
+            # Update reload timers
+            if reload_timer_a > 0:
+                reload_timer_a -= self.config.time_step
+                if reload_timer_a <= 0:
+                    mag_a = weapon_a.magazine_size
+                    reload_timer_a = 0.0
+            if reload_timer_b > 0:
+                reload_timer_b -= self.config.time_step
+                if reload_timer_b <= 0:
+                    mag_b = weapon_b.magazine_size
+                    reload_timer_b = 0.0
+
+            # Fire weapon A if possible
+            if mag_a > 0 and reload_timer_a <= 0 and time_since_shot_a <= 0:
+                # Fire
+                shots_fired_a += 1
+                mag_a -= 1
+                time_since_shot_a = 1.0 / weapon_a.shots_per_second
+                # Hit chance
+                hit_prob = self._compute_hit_probability(weapon_a, self.config.distance)
+                if self.rng.random() < hit_prob:
+                    shots_hit_a += 1
+                    # Damage calculation
+                    if weapon_a.name == "Shotgun":
+                        # Multiple pellets
+                        pellets = SHOTGUN_PELLETS
+                        for _ in range(pellets):
+                            # Each pellet has independent hit chance (same accuracy)
+                            if self.rng.random() < hit_prob:
+                                dmg = self._roll_damage(weapon_a.damage_per_shot)
+                                # Armor reduction
+                                effective_armor = armor_b * (1.0 - weapon_a.armor_penetration)
+                                dmg = max(0.0, dmg - effective_armor * 0.5)  # armor reduces damage
+                                health_b -= dmg
+                                damage_dealt_a += dmg
+                                if health_b <= 0:
+                                    break
+                    else:
+                        dmg = self._roll_damage(weapon_a.damage_per_shot)
+                        effective_armor = armor_b * (1.0 - weapon_a.armor_penetration)
+                        dmg = max(0.0, dmg - effective_armor * 0.5)
+                        health_b -= dmg
+                        damage_dealt_a += dmg
+
+                if health_b <= 0:
+                    # A wins
+                    return DuelResult(
+                        weapon_a_name=weapon_a.name,
+                        weapon_b_name=weapon_b.name,
+                        winner="A",
+                        ttk_winner=time,
+                        ttk_loser=time,
+                        shots_fired_winner=shots_fired_a,
+                        shots_hit_winner=shots_hit_a,
+                        damage_dealt_winner=damage_dealt_a,
+                        damage_taken_winner=damage_dealt_b
+                    )
+                # Check reload after firing
+                if mag_a == 0:
+                    reload_timer_a = weapon_a.reload_time
+
+            # Fire weapon B similarly
+            if mag_b > 0 and reload_timer_b <= 0 and time_since_shot_b <= 0:
+                shots_fired_b += 1
+                mag_b -= 1
+                time_since_shot_b = 1.0 / weapon_b.shots_per_second
+                hit_prob = self._compute_hit_probability(weapon_b, self.config.distance)
+                if self.rng.random() < hit_prob:
+                    shots_hit_b += 1
+                    if weapon_b.name == "Shotgun":
+                        pellets = SHOTGUN_PELLETS
+                        for _ in range(pellets):
+                            if self.rng.random() < hit_prob:
+                                dmg = self._roll_damage(weapon_b.damage_per_shot)
+                                effective_armor = armor_a * (1.0 - weapon_b.armor_penetration)
+                                dmg = max(0.0, dmg - effective_armor * 0.5)
+                                health_a -= dmg
+                                damage_dealt_b += dmg
+                                if health_a <= 0:
+                                    break
+                    else:
+                        dmg = self._roll_damage(weapon_b.damage_per_shot)
+                        effective_armor = armor_a * (1.0 - weapon_b.armor_penetration)
+                        dmg = max(0.0, dmg - effective_armor * 0.5)
+                        health_a -= dmg
+                        damage_dealt_b += dmg
+
+                if health_a <= 0:
+                    return DuelResult(
+                        weapon_a_name=weapon_a.name,
+                        weapon_b_name=weapon_b.name,
+                        winner="B",
+                        ttk_winner=time,
+                        ttk_loser=time,
+                        shots_fired_winner=shots_fired_b,
+                        shots_hit_winner=shots_hit_b,
+                        damage_dealt_winner=damage_dealt_b,
+                        damage_taken_winner=damage_dealt_a
+                    )
+                if mag_b == 0:
+                    reload_timer_b = weapon_b.reload_time
+
+            # Update timers
+            time_since_shot_a -= self.config.time_step
+            time_since_shot_b -= self.config.time_step
+            time += self.config.time_step
+
+        # Timeout - draw
+        return DuelResult(
+            weapon_a_name=weapon_a.name,
+            weapon_b_name=weapon_b.name,
+            winner="draw",
+            ttk_winner=time,
+            ttk_loser=time,
+            shots_fired_winner=shots_fired_a,
+            shots_hit_winner=shots_hit_a,
+            damage_dealt_winner=damage_dealt_a,
+            damage_taken_winner=damage_dealt_b
+        )
+
+    def run_simulation(self, weapons: Dict[str, WeaponStats]) -> Dict[str, SimulationOutput]:
+        """Run Monte Carlo simulation for all weapon pairings."""
+        results = {}
+        weapon_names = list(weapons.keys())
+        for i, name_a in enumerate(weapon_names):
+            weapon_a = weapons[name_a]
+            output = SimulationOutput(weapon_name=name_a)
+            for name_b in weapon_names[i+1:]:  # avoid duplicate pairings
+                weapon_b = weapons[name_b]
+                for _ in range(self.config.iterations):
+                    duel = self._simulate_duel(weapon_a, weapon_b)
+                    output.duels.append(duel)
+            if output.duels:
+                output.compute_statistics()
+            results[name_a] = output
+        return results
+
+def run_default_simulation(config: Optional[SimulationConfig] = None) -> Dict[str, SimulationOutput]:
+    """Convenience function to run default simulation."""
+    if config is None:
+        config = SimulationConfig()
+    sim = CombatSimulator(config)
+    return sim.run_simulation(DEFAULT_WEAPONS)
+=== FILE: balance_validator/analyzer.py ===
+"""Analysis of simulation results to detect balance issues."""
+from typing import Dict, List, Tuple
+from .config import (
+    SimulationConfig,
+    BalanceReport,
+    TTK_FAST_THRESHOLD,
+    TTK_SLOW_THRESH

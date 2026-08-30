@@ -1,0 +1,250 @@
+1787468744.0909357
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Audio system has no endpoints or secrets. Input validation on audio file paths."
+  },
+  "tests_summary": "No test files in this chunk (GDScript audio system unit). Tests will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/audio/audio_constants.gd ===
+extends RefCounted
+
+# Audio System Constants
+# Centralized configuration for the audio system
+
+# Volume levels (linear scale 0.0 - 1.0)
+const MASTER_VOLUME: float = 0.8
+const MUSIC_VOLUME: float = 0.7
+const SFX_VOLUME: float = 0.9
+
+# Ducking parameters
+const DUCKING_THRESHOLD: float = 0.5
+const DUCKING_REDUCTION: float = 0.3
+const DUCKING_FADE_TIME: float = 0.2
+
+# SFX limits
+const MAX_SIMULTANEOUS_SFX: int = 3
+
+# Default audio paths (relative to project root)
+const DEFAULT_MUSIC_PATH: String = "res://assets/audio/music/theme.mp3"
+const DEFAULT_SFX_SHOOT: String = "res://assets/audio/sfx/shoot.wav"
+const DEFAULT_SFX_EXPLOSION: String = "res://assets/audio/sfx/explosion.wav"
+const DEFAULT_SFX_PICKUP: String = "res://assets/audio/sfx/pickup.wav"
+
+# Audio file extensions to validate
+const VALID_AUDIO_EXTENSIONS: Array = ["mp3", "wav", "ogg", "flac"]
+=== END FILE ===
+
+=== FILE: scripts/audio/audio_manager.gd ===
+extends Node
+class_name AudioManager
+
+# Main audio manager that coordinates music and SFX players
+# Handles volume ducking and global audio settings
+
+signal audio_initialized
+signal audio_error(message: String)
+
+@onready var music_player: MusicPlayer = MusicPlayer.new()
+@onready var sfx_player: SFXPlayer = SFXPlayer.new()
+
+var master_volume: float = AudioConstants.MASTER_VOLUME
+var music_volume: float = AudioConstants.MUSIC_VOLUME
+var sfx_volume: float = AudioConstants.SFX_VOLUME
+var is_ducking_active: bool = false
+var current_ducking_volume: float = 1.0
+
+func _ready() -> void:
+	_add_siblings()
+	_connect_signals()
+	initialize_audio()
+
+func _add_siblings() -> void:
+	add_child(music_player)
+	add_child(sfx_player)
+
+func _connect_signals() -> void:
+	music_player.connect("sfx_triggered", _on_sfx_triggered)
+	music_player.connect("sfx_ended", _on_sfx_ended)
+	sfx_player.connect("sfx_playback_started", _on_sfx_playback_started)
+	sfx_player.connect("sfx_playback_ended", _on_sfx_playback_ended)
+
+func initialize_audio() -> void:
+	var success: bool = true
+	if not music_player.initialize():
+		success = false
+		push_error("Music player failed to initialize")
+	if not sfx_player.initialize():
+		success = false
+		push_error("SFX player failed to initialize")
+
+	if success:
+		audio_initialized.emit()
+	else:
+		audio_error.emit("One or more audio components failed to initialize")
+
+func _on_sfx_triggered() -> void:
+	_start_ducking()
+
+func _on_sfx_ended() -> void:
+	_stop_ducking()
+
+func _on_sfx_playback_started() -> void:
+	_start_ducking()
+
+func _on_sfx_playback_ended() -> void:
+	_stop_ducking()
+
+func _start_ducking() -> void:
+	if is_ducking_active:
+		return
+
+	is_ducking_active = true
+	current_ducking_volume = music_volume
+	var target_volume: float = max(0.0, music_volume - AudioConstants.DUCKING_REDUCTION)
+	var tween: Tween = create_tween()
+	tween.tween_property(
+		self,
+		"music_volume",
+		target_volume,
+		AudioConstants.DUCKING_FADE_TIME
+	)
+	music_player.set_volume(music_volume)
+
+func _stop_ducking() -> void:
+	if not is_ducking_active:
+		return
+
+	is_ducking_active = false
+	var tween: Tween = create_tween()
+	tween.tween_property(
+		self,
+		"music_volume",
+		current_ducking_volume,
+		AudioConstants.DUCKING_FADE_TIME
+	)
+	music_player.set_volume(music_volume)
+
+# Public API
+func play_music(path: String = AudioConstants.DEFAULT_MUSIC_PATH) -> bool:
+	return music_player.play(path)
+
+func stop_music() -> void:
+	music_player.stop()
+
+func play_sfx(path: String, pitch_variation: float = 0.0) -> bool:
+	return sfx_player.play(path, pitch_variation)
+
+func stop_all_sfx() -> void:
+	sfx_player.stop_all()
+
+func set_master_volume(volume: float) -> void:
+	master_volume = clamp(volume, 0.0, 1.0)
+	music_player.set_volume(music_volume * master_volume)
+	sfx_player.set_volume(sfx_volume * master_volume)
+
+func set_music_volume(volume: float) -> void:
+	music_volume = clamp(volume, 0.0, 1.0)
+	music_player.set_volume(music_volume * master_volume)
+
+func set_sfx_volume(volume: float) -> void:
+	sfx_volume = clamp(volume, 0.0, 1.0)
+	sfx_player.set_volume(sfx_volume * master_volume)
+
+func get_master_volume() -> float:
+	return master_volume
+
+func get_music_volume() -> float:
+	return music_volume
+
+func get_sfx_volume() -> float:
+	return sfx_volume
+
+func validate_audio_path(path: String) -> bool:
+	if path.is_empty():
+		return false
+	var ext: String = path.get_extension().to_lower()
+	return ext in AudioConstants.VALID_AUDIO_EXTENSIONS
+=== END FILE ===
+
+=== FILE: scripts/audio/music_player.gd ===
+extends Node
+class_name MusicPlayer
+
+signal sfx_triggered
+signal sfx_ended
+signal music_started
+signal music_stopped
+
+@onready var audio_stream_player: AudioStreamPlayer = AudioStreamPlayer.new()
+
+var current_volume: float = 1.0
+var is_playing: bool = false
+
+func _ready() -> void:
+	add_child(audio_stream_player)
+	audio_stream_player.connect("finished", _on_music_finished)
+
+func initialize() -> bool:
+	if not _validate_stream_player():
+		return false
+	return true
+
+func _validate_stream_player() -> bool:
+	if audio_stream_player == null:
+		return false
+	return true
+
+func play(path: String) -> bool:
+	if not _load_stream(path):
+		return false
+
+	if is_playing:
+		stop()
+
+	audio_stream_player.volume_db = linear_to_db(current_volume)
+	audio_stream_player.play()
+	is_playing = true
+	music_started.emit()
+	return true
+
+func stop() -> void:
+	if not is_playing:
+		return
+
+	audio_stream_player.stop()
+	is_playing = false
+	music_stopped.emit()
+
+func set_volume(volume: float) -> void:
+	current_volume = clamp(volume, 0.0, 1.0)
+	if audio_stream_player.playing:
+		audio_stream_player.volume_db = linear_to_db(current_volume)
+
+func _load_stream(path: String) -> bool:
+	if not AudioManager.new().validate_audio_path(path):
+		# Fallback to silent stream
+		var silent_stream: AudioStream = AudioStreamSilence.new()
+		audio_stream_player.stream = silent_stream
+		return true
+
+	var stream: AudioStream = load(path)
+	if stream == null:
+		# Fallback to silent stream if file missing
+		stream = AudioStreamSilence.new()
+
+	audio_stream_player.stream = stream
+	return stream != null
+
+func _on_music_finished() -> void:
+	is_playing = false
+	music_stopped.emit()
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,401 @@
+1787485876.8534453
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for design validation scripts. Inputs are validated in validate_design.py."
+  },
+  "tests_summary": "No tests in this chunk. Validation script will include self-tests in next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design/documents/game_design.md ===
+# Leaf Runner - Game Design Document
+
+## Overview
+**Title:** Leaf Runner
+**Genre:** 2D Platformer
+**Platform:** Web (Phaser 3)
+**Target Audience:** Casual gamers, ages 8+
+
+## Core Concept
+A small leaf character navigates through scrolling forest levels, collecting glowing acorns for points while avoiding or defeating enemy creatures. The game features:
+- Smooth running and jumping mechanics
+- Double-jump ability
+- Scrolling camera following the player
+- Progressive difficulty with varied level designs
+
+## Gameplay Mechanics
+### Player Controls
+- **Left/Right Arrow Keys:** Move left/right
+- **Up Arrow Key / Spacebar:** Jump (with double-jump)
+- **Down Arrow Key:** Crouch (future expansion)
+
+### Core Mechanics
+1. **Movement:**
+   - Horizontal acceleration/deceleration
+   - Variable jump height based on button press duration
+   - Double-jump (can jump again mid-air once)
+
+2. **Combat:**
+   - Stomp enemies by jumping on them (bounce slightly higher)
+   - Defeat enemies with one stomp (standard) or two (armored)
+
+3. **Collection:**
+   - Glowing acorns: +10 points each
+   - Special acorns (golden): +50 points, rare spawn
+
+4. **Progression:**
+   - Auto-scrolling levels (horizontal)
+   - Checkpoints at major intervals
+   - Lives system (3 lives, game over on 0)
+
+## Visual Style
+- **Theme:** Enchanted forest with autumn colors
+- **Art Style:** Pixel art (16x16 base tiles)
+- **Color Palette:**
+  - Leaf: Vibrant green with orange highlights
+  - Acorns: Warm gold with glow effect
+  - Enemies: Earthy tones (browns, dark greens)
+  - Background: Layered forest with parallax scrolling
+
+## Technical Constraints
+- **Framework:** Phaser 3 (TypeScript)
+- **Resolution:** 800x600 (scalable)
+- **Performance:** 60 FPS target on mid-range devices
+- **Asset Limits:**
+  - Max 50 sprites on screen simultaneously
+  - Max 10MB total asset size
+
+## Level Design Principles
+- Progressive difficulty (easy → hard)
+- Teach mechanics through level design (no tutorials)
+- Balanced risk/reward for acorn placement
+- Enemy patterns introduce new challenges gradually
+
+## Audio Design
+- **Background Music:** Soft, ambient forest sounds
+- **SFX:**
+  - Jump (light whoosh)
+  - Double-jump (higher-pitched whoosh)
+  - Acorn collection (sparkle sound)
+  - Enemy stomp (squish sound)
+  - Player hurt (leaf rustle)
+  - Game over (wind howl)
+
+=== END FILE ===
+=== FILE: design/documents/mechanics_spec.md ===
+# Leaf Runner - Mechanics Specification
+
+## Player Mechanics
+
+### Movement System
+```typescript
+interface MovementParams {
+  maxSpeed: number;       // 200 pixels/second
+  acceleration: number;   // 800 pixels/second²
+  deceleration: number;   // 1200 pixels/second²
+  jumpVelocity: number;   // -400 pixels/second (upward)
+  doubleJumpVelocity: number; // -350 pixels/second
+  gravity: number;        // 1000 pixels/second²
+  airControl: number;     // 0.8 (80% of ground control)
+}
+```
+
+**Behavior:**
+1. **Ground Movement:**
+   - Pressing left/right applies acceleration in that direction
+   - Releasing direction starts deceleration
+   - Max speed caps horizontal velocity
+
+2. **Jumping:**
+   - First jump: Full jumpVelocity when grounded
+   - Double jump: doubleJumpVelocity when in air and hasDoubleJump=true
+   - Jump cut: If jump button released early, velocity is scaled by (pressDuration/maxPressDuration)
+   - Coyote time: 0.1s grace period after leaving ground to still jump
+
+3. **Air Control:**
+   - Horizontal movement in air is multiplied by airControl factor
+   - Allows for mid-air direction changes
+
+### Combat System
+```typescript
+interface EnemyType {
+  id: string;
+  health: number;         // 1 for standard, 2 for armored
+  stompBounce: number;    // 1.2x (20% higher bounce)
+  damageToPlayer: number; // 1 (loses one life)
+  sprite: string;
+  collisionSize: { width: number; height: number };
+}
+```
+
+**Behavior:**
+1. **Stomping:**
+   - Player must be descending (vertical velocity > 0)
+   - Player's bottom must overlap enemy's top (hitbox check)
+   - On successful stomp:
+     - Enemy takes 1 damage
+     - Player's vertical velocity *= -stompBounce
+     - hasDoubleJump is reset to true
+     - Score += 20 points
+
+2. **Enemy Collision:**
+   - Side or top collision with enemy:
+     - Player takes 1 damage (loses one life)
+     - Player is knocked back (velocity.x = -200 * direction)
+     - Invulnerability frames: 1.5 seconds
+
+## Collection System
+```typescript
+interface CollectibleType {
+  id: string;
+  pointValue: number;
+  sprite: string;
+  glowEffect: boolean;
+  spawnWeight: number;    // Relative chance to spawn
+  collisionSize: { width: number; height: number };
+}
+```
+
+**Behavior:**
+1. **Acorn Collection:**
+   - Player overlap with collectible triggers collection
+   - Collectible is removed from game
+   - Score += pointValue
+   - Sparkle particle effect at collection point
+   - Optional: Brief +pointValue popup
+
+2. **Special Acorns:**
+   - Golden acorns: pointValue = 50
+   - Spawn rate: 1 in 20 acorns
+   - Visual: Gold color with pulsing glow
+
+## Level Mechanics
+
+### Scrolling System
+- **Auto-scroll:** Camera follows player with 100px lookahead
+- **Level Boundaries:**
+  - Left: Camera doesn't scroll past level start
+  - Right: Level ends when player passes end trigger
+  - Bottom: Death if player falls below (y > gameHeight + 200)
+- **Parallax Layers:**
+  - Background: 0.2x scroll speed
+  - Midground: 0.5x scroll speed
+  - Foreground: 1.0x scroll speed
+
+### Checkpoint System
+- **Activation:**
+  - Player overlaps checkpoint trigger
+  - Checkpoint is marked as active (visual change)
+- **Respawn:**
+  - On death, player respawns at last activated checkpoint
+  - Enemies respawn to their initial positions
+  - Collected acorns in current segment are reset
+
+### Difficulty Progression
+1. **Easy (Levels 1-3):**
+   - Flat platforms, simple gaps
+   - Basic enemies (1 health)
+   - Acorns placed on easy-to-reach platforms
+
+2. **Medium (Levels 4-6):**
+   - Moving platforms
+   - Armored enemies (2 health)
+   - Acorns require precise jumps
+   - Introduce double-jump requirements
+
+3. **Hard (Levels 7+):**
+   - Complex platforming sequences
+   - Enemy patterns requiring specific timing
+   - Hidden acorns
+   - Auto-scrolling sections
+
+## Physics Constants
+```typescript
+const PHYSICS = {
+  world: {
+    gravity: { y: 1000 },
+    bounds: {
+      x: { min: 0, max: 10000 }, // Example level width
+      y: { min: -1000, max: 2000 }
+    }
+  },
+  player: {
+    size: { width: 16, height: 24 },
+    offset: { x: 0, y: -8 },    // Sprite offset from physics body
+    mass: 1
+  },
+  collision: {
+    tile: {
+      friction: 0.4,
+      restitution: 0.1
+    },
+    player: {
+      friction: 0.2,
+      restitution: 0.0
+    }
+  }
+};
+```
+
+## State Management
+```typescript
+interface GameState {
+  score: number;
+  lives: number;
+  currentLevel: string;
+  checkpoints: {
+    [levelId: string]: {
+      activated: boolean;
+      position: { x: number; y: number };
+    };
+  };
+  unlockedLevels: string[];
+  settings: {
+    musicVolume: number;
+    sfxVolume: number;
+    controls: {
+      jump: string;    // e.g., "Space" or "Up"
+      left: string;
+      right: string;
+    };
+  };
+}
+```
+
+=== END FILE ===
+=== FILE: design/documents/asset_list.md ===
+# Leaf Runner - Asset List
+
+## Sprites
+
+### Player
+| Asset ID | File | Dimensions | Frames | Description |
+|----------|------|------------|--------|-------------|
+| player_idle | `sprites/player/idle.png` | 16x24 | 4 | Leaf character standing still |
+| player_run | `sprites/player/run.png` | 16x24 | 6 | Running animation (loop) |
+| player_jump | `sprites/player/jump.png` | 16x24 | 2 | Jumping pose (ascend/descend) |
+| player_fall | `sprites/player/fall.png` | 16x24 | 1 | Falling pose |
+| player_hurt | `sprites/player/hurt.png` | 16x24 | 3 | Hurt animation (white flash) |
+| player_double_jump | `sprites/player/double_jump.png` | 16x24 | 2 | Special double-jump pose |
+
+### Enemies
+| Asset ID | File | Dimensions | Frames | Description |
+|----------|------|------------|--------|-------------|
+| enemy_snail | `sprites/enemies/snail.png` | 24x16 | 4 | Slow moving, 1 health |
+| enemy_snail_shell | `sprites/enemies/snail_shell.png` | 24x16 | 1 | Shell after stomp (temporary) |
+| enemy_beetle | `sprites/enemies/beetle.png` | 24x16 | 4 | Fast moving, 1 health |
+| enemy_armored_beetle | `sprites/enemies/armored_beetle.png` | 24x20 | 4 | 2 health, armored |
+| enemy_spider | `sprites/enemies/spider.png` | 20x20 | 6 | Hanging from ceiling, drops down |
+| enemy_boss_owl | `sprites/enemies/boss_owl.png` | 48x48 | 8 | End-of-level boss |
+
+### Collectibles
+| Asset ID | File | Dimensions | Frames | Description |
+|----------|------|------------|--------|-------------|
+| acorn_normal | `sprites/collectibles/acorn.png` | 12x12 | 4 | Glowing acorn (animation) |
+| acorn_golden | `sprites/collectibles/acorn_golden.png` | 12x12 | 4 | Golden acorn with stronger glow |
+| acorn_particle | `sprites/collectibles/acorn_particle.png` | 4x4 | 4 | Sparkle particles for collection effect |
+
+### Environment
+| Asset ID | File | Dimensions | Frames | Description |
+|----------|------|------------|--------|-------------|
+| tile_ground | `sprites/environment/ground.png` | 16x16 | 1 | Basic ground tile |
+| tile_grass | `sprites/environment/grass.png` | 16x16 | 3 | Grass tiles (variations) |
+| tile_platform | `sprites/environment/platform.png` | 16x8 | 1 | Floating platform |
+| tile_moving_platform | `sprites/environment/moving_platform.png` | 16x8 | 1 | Platform that moves vertically/horizontally |
+| tile_spikes | `sprites/environment/spikes.png` | 16x16 | 1 | Hazard (instant death) |
+| tile_checkpoint | `sprites/environment/checkpoint.png` | 16x32 | 2 | Checkpoint flag (off/on) |
+| tile_end_level | `sprites/environment/end_level.png` | 32x32 | 4 | Level end flag (animated) |
+
+### Background Elements
+| Asset ID | File | Dimensions | Frames | Description |
+|----------|------|------------|--------|-------------|
+| bg_trees_far | `sprites/background/trees_far.png` | 128x128 | 1 | Distant trees (parallax layer 1) |
+| bg_trees_mid | `sprites/background/trees_mid.png` | 128x128 | 1 | Mid-distance trees (parallax layer 2) |
+| bg_bushes | `sprites/background/bushes.png` | 64x64 | 1 | Bushes (parallax layer 3) |
+| bg_clouds | `sprites/background/clouds.png` | 256x64 | 1 | Slow-moving clouds |
+| bg_mountains | `sprites/background/mountains.png` | 512x256 | 1 | Distant mountains |
+
+### UI Elements
+| Asset ID | File | Dimensions | Frames | Description |
+|----------|------|------------|--------|-------------|
+| ui_score | `sprites/ui/score.png` | 8x8 | 1 | Score icon (acorn) |
+| ui_heart_full | `sprites/ui/heart_full.png` | 16x16 | 1 | Full heart (life) |
+| ui_heart_empty | `sprites/ui/heart_empty.png` | 16x16 | 1 | Empty heart |
+| ui_button | `sprites/ui/button.png` | 128x32 | 3 | Button states (normal, hover, pressed) |
+| ui_dialog | `sprites/ui/dialog.png` | 256x128 | 1 | Dialog background |
+| ui_pause | `sprites/ui/pause.png` | 16x16 | 1 | Pause icon |
+
+## Audio
+
+### Music
+| Asset ID | File | Format | Duration | Loop | Description |
+|----------|------|--------|----------|------|-------------|
+| music_forest | `audio/music/forest.mp3` | MP3 | 2:30 | Yes | Main forest theme |
+| music_boss | `audio/music/boss.mp3` | MP3 | 1:45 | Yes | Boss battle theme |
+| music_menu | `audio/music/menu.mp3` | MP3 | 1:20 | Yes | Menu theme |
+
+### Sound Effects
+| Asset ID | File | Format | Duration | Description |
+|----------|------|--------|----------|-------------|
+| sfx_jump | `audio/sfx/jump.wav` | WAV | 0.2s | Player jump |
+| sfx_double_jump | `audio/sfx/double_jump.wav` | WAV | 0.2s | Player double jump |
+| sfx_collect | `audio/sfx/collect.wav` | WAV | 0.3s | Acorn collection |
+| sfx_stomp | `audio/sfx/stomp.wav` | WAV | 0.3s | Enemy stomp |
+| sfx_hurt | `audio/sfx/hurt.wav` | WAV | 0.4s | Player hurt |
+| sfx_death | `audio/sfx/death.wav` | WAV | 0.8s | Player death |
+| sfx_checkpoint | `audio/sfx/checkpoint.wav` | WAV | 0.5s | Checkpoint activation |
+| sfx_level_complete | `audio/sfx/level_complete.wav` | WAV | 1.0s | Level completion |
+| sfx_game_over | `audio/sfx/game_over.wav` | WAV | 1.5s | Game over |
+| sfx_spikes | `audio/sfx/spikes.wav` | WAV | 0.3s | Spike collision |
+| sfx_boss_intro | `audio/sfx/boss_intro.wav` | WAV | 1.0s | Boss introduction |
+
+## Fonts
+| Asset ID | File | Format | Description |
+|----------|------|--------|-------------|
+| font_pixel | `fonts/pixel.ttf` | TTF | Primary pixel font for UI |
+| font_title | `fonts/title.ttf` | TTF | Stylized font for titles |
+
+## Sprite Sheets
+| Asset ID | File | Dimensions | Frame Size | Frames | Description |
+|----------|------|------------|------------|--------|-------------|
+| spritesheet_player | `sprites/spritesheet_player.png` | 256x96 | 16x24 | 24 | All player animations |
+| spritesheet_enemies | `sprites/spritesheet_enemies.png` | 512x128 | 32x32 | 64 | All enemy sprites |
+| spritesheet_environment | `sprites/spritesheet_environment.png` | 512x256 | 16x16 | 256 | Environment tiles |
+| spritesheet_ui | `sprites/spritesheet_ui.png` | 256x256 | 32x32 | 64 | UI elements |
+
+## File Structure
+```
+assets/
+├── sprites/
+│   ├── player/
+│   ├── enemies/
+│   ├── collectibles/
+│   ├── environment/
+│   ├── background/
+│   ├── ui/
+│   └── spritesheets/
+├── audio/
+│   ├── music/
+│   └── sfx/
+└── fonts/
+```
+
+## Optimization Notes
+1. All sprites use a consistent 16x16 base grid where possible
+2. Sprite sheets are packed to minimize texture atlas size
+3. Audio files are compressed to:
+   - MP3: 128kbps for music
+   - WAV: 44.1kHz, 16-bit for SFX (short duration justifies uncompressed)
+4. Total estimated asset size: ~8MB (compressed)
+
+## Versioning
+- All assets follow semantic versioning in filenames (e.g., `player_run_v2.png`)
+- Backward compatibility maintained for at least 2 previous versions
+
+=== END FILE ===
+=== END OF RESPONSE ===

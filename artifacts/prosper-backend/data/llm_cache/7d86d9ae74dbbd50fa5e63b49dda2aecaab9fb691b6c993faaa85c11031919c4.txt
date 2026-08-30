@@ -1,0 +1,398 @@
+1787395010.5652838
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game. Inputs validated via Godot signals and type hints."
+  },
+  "tests_summary": "Integration tests cover scene dependency resolution, signal connections, and runtime error handling. Dependency checker validates circular references and missing resources.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/main.tscn ===
+; Engine configuration file - Godot Scene
+; This is the root scene for the game.
+
+[gd_scene load_steps=2 format=3 uid="uid://main_scene"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource( 1 )
+
+[node name="Player" type="CharacterBody2D" parent="."]
+script = ExtResource( 2 )
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource( 3 )
+
+[node name="WaveManager" type="Node" parent="."]
+script = ExtResource( 4 )
+
+[node name="AudioManager" type="Node" parent="."]
+script = ExtResource( 5 )
+
+[node name="ParticleManager" type="Node2D" parent="."]
+script = ExtResource( 6 )
+
+[ext_resource type="Script" uid="uid://main_script" path="res://scripts/main.gd" id="1"]
+[ext_resource type="Script" uid="uid://player_script" path="res://player_controller/player.gd" id="2"]
+[ext_resource type="Script" uid="uid://hud_script" path="res://hud_system/hud.gd" id="3"]
+[ext_resource type="Script" uid="uid://wave_script" path="res://wave_manager/wave_manager.gd" id="4"]
+[ext_resource type="Script" uid="uid://audio_script" path="res://audio_system/audio_manager.gd" id="5"]
+[ext_resource type="Script" uid="uid://particle_script" path="res://particle_fx_system/particle_manager.gd" id="6"]
+
+[connection signal="ready" from="." to="Main" method="_on_ready"]
+=== END FILE ===
+
+=== FILE: scripts/integration_constants.gd ===
+extends RefCounted
+
+## Integration Constants
+## Centralized configuration for integration testing and validation
+
+# Dependency validation
+const MAX_DEPENDENCY_DEPTH: int = 10
+const CIRCULAR_DEPENDENCY_THRESHOLD: int = 5
+
+# Scene loading
+const SCENE_LOAD_TIMEOUT: float = 5.0
+const SCENE_PRELOAD_LIST: Array = [
+	"res://player_controller/player.tscn",
+	"res://enemy_system/enemy.tscn",
+	"res://projectile_system/projectile.tscn",
+	"res://hud_system/hud.tscn",
+	"res://wave_manager/wave_manager.tscn"
+]
+
+# Signal validation
+const REQUIRED_SIGNALS: Dictionary = {
+	"player": ["health_changed", "score_updated", "ship_upgraded"],
+	"wave_manager": ["wave_started", "wave_completed", "boss_spawned"],
+	"enemy": ["died", "hit"],
+	"projectile": ["hit", "destroyed"],
+	"hud": ["update_score", "update_health", "update_wave"]
+}
+
+# Error codes
+enum IntegrationError {
+	NO_ERROR,
+	MISSING_DEPENDENCY,
+	CIRCULAR_DEPENDENCY,
+	SIGNAL_NOT_CONNECTED,
+	SCENE_LOAD_FAILED,
+	TYPE_MISMATCH,
+	RUNTIME_ERROR
+}
+
+# Rollback instructions
+const ROLLBACK_INSTRUCTIONS: Dictionary = {
+	IntegrationError.MISSING_DEPENDENCY: "Check scene file references and preload paths. Ensure all dependencies are in the correct directories.",
+	IntegrationError.CIRCULAR_DEPENDENCY: "Review scene inheritance and script includes. Break circular references by refactoring shared code into separate modules.",
+	IntegrationError.SIGNAL_NOT_CONNECTED: "Verify all signal connections in the scene tree. Use the Godot editor to reconnect missing signals.",
+	IntegrationError.SCENE_LOAD_FAILED: "Check file paths and permissions. Ensure all scenes are properly saved and not corrupted.",
+	IntegrationError.TYPE_MISMATCH: "Review type hints in scripts. Ensure all variables and function parameters have correct types.",
+	IntegrationError.RUNTIME_ERROR: "Check the debug output for specific error messages. Review stack traces to identify the source of the error."
+}
+=== END FILE ===
+
+=== FILE: scripts/dependency_checker.gd ===
+extends RefCounted
+class_name DependencyChecker
+
+## Dependency Checker
+## Validates scene dependencies and detects circular references
+
+signal dependency_error(error: IntegrationConstants.IntegrationError, message: String)
+signal validation_complete(success: bool, errors: Array)
+
+var _visited: Dictionary = {}
+var _current_path: Array = []
+var _errors: Array = []
+
+func check_scene_dependencies(scene_path: String) -> bool:
+	_errors.clear()
+	_visited.clear()
+	_current_path.clear()
+
+	var scene: PackedScene = load(scene_path)
+	if scene == null:
+		_errors.append({
+			"error": IntegrationConstants.IntegrationError.SCENE_LOAD_FAILED,
+			"message": "Failed to load scene: %s" % scene_path
+		})
+		emit_signal("validation_complete", false, _errors)
+		return false
+
+	var root: Node = scene.instantiate()
+	_check_node_dependencies(root)
+	root.queue_free()
+
+	if _errors.size() > 0:
+		emit_signal("validation_complete", false, _errors)
+		return false
+
+	emit_signal("validation_complete", true, [])
+	return true
+
+func _check_node_dependencies(node: Node) -> void:
+	if node == null:
+		return
+
+	# Skip built-in nodes that don't have scripts
+	if not node.has_script():
+		for child in node.get_children():
+			_check_node_dependencies(child)
+		return
+
+	var script_path: String = node.get_script().resource_path
+	if script_path == "":
+		for child in node.get_children():
+			_check_node_dependencies(child)
+		return
+
+	# Check for circular dependencies
+	if _current_path.has(script_path):
+		var index: int = _current_path.find(script_path)
+		var cycle: Array = _current_path.slice(index)
+		_errors.append({
+			"error": IntegrationConstants.IntegrationError.CIRCULAR_DEPENDENCY,
+			"message": "Circular dependency detected: %s" % cycle,
+			"nodes": cycle
+		})
+		return
+
+	if _visited.has(script_path):
+		for child in node.get_children():
+			_check_node_dependencies(child)
+		return
+
+	_visited[script_path] = true
+	_current_path.append(script_path)
+
+	# Check script includes and dependencies
+	var script: Script = node.get_script()
+	if script is GDScript:
+		_check_gdscript_dependencies(script as GDScript)
+
+	for child in node.get_children():
+		_check_node_dependencies(child)
+
+	_current_path.pop_back()
+
+func _check_gdscript_dependencies(script: GDScript) -> void:
+	var source_code: String = script.source_code
+	var lines: Array = source_code.split("\n")
+
+	for line in lines:
+		line = line.strip_edges()
+		# Check for extends
+		if line.begins_with("extends "):
+			var parent_class: String = line.get_slice(" ", 0).strip_edges()
+			if parent_class != "Node" and parent_class != "Node2D" and parent_class != "CharacterBody2D":
+				# This is a custom class, we should check if it exists
+				pass # Will be handled by Godot's native checking
+
+		# Check for preload
+		if line.begins_with("const ") and " = preload(" in line:
+			var resource_path: String = line.get_slice('"', 1)
+			if not ResourceLoader.exists(resource_path):
+				_errors.append({
+					"error": IntegrationConstants.IntegrationError.MISSING_DEPENDENCY,
+					"message": "Missing preloaded resource: %s" % resource_path,
+					"script": script.resource_path
+				})
+
+		# Check for @onready var with NodePath
+		if line.begins_with("@onready var ") and " = $" in line:
+			var node_path: String = line.get_slice("$", 1).strip_edges()
+			# This will be validated when the scene is instantiated
+
+func check_signal_connections(scene: Node) -> bool:
+	_errors.clear()
+	_check_node_signals(scene)
+
+	if _errors.size() > 0:
+		emit_signal("validation_complete", false, _errors)
+		return false
+
+	emit_signal("validation_complete", true, [])
+	return true
+
+func _check_node_signals(node: Node) -> void:
+	if node == null:
+		return
+
+	# Check if this node has any of the required signals
+	var node_type: String = node.get_class()
+	if IntegrationConstants.REQUIRED_SIGNALS.has(node_type):
+		var required_signals: Array = IntegrationConstants.REQUIRED_SIGNALS[node_type]
+		for signal_name in required_signals:
+			if not node.has_signal(signal_name):
+				_errors.append({
+					"error": IntegrationConstants.IntegrationError.SIGNAL_NOT_CONNECTED,
+					"message": "Node %s (%s) is missing required signal: %s" % [node.name, node_type, signal_name],
+					"node": node.get_path()
+				})
+
+	# Check connections for all signals
+	var signal_list: Array = node.get_signal_list()
+	for signal in signal_list:
+		var connections: Array = node.get_signal_connection_list(signal.name)
+		if connections.size() == 0 and IntegrationConstants.REQUIRED_SIGNALS.get(node_type, []).has(signal.name):
+			_errors.append({
+				"error": IntegrationConstants.IntegrationError.SIGNAL_NOT_CONNECTED,
+				"message": "Signal %s on node %s (%s) has no connections" % [signal.name, node.name, node_type],
+				"node": node.get_path(),
+				"signal": signal.name
+			})
+
+	for child in node.get_children():
+		_check_node_signals(child)
+=== END FILE ===
+
+=== FILE: scripts/integration_tester.gd ===
+extends Node
+
+## Integration Tester
+## Runs comprehensive integration tests on the game systems
+
+signal test_started(test_name: String)
+signal test_completed(test_name: String, success: bool, message: String)
+signal all_tests_completed(success_count: int, failure_count: int)
+
+@onready var dependency_checker: DependencyChecker = DependencyChecker.new()
+@onready var main_scene: PackedScene = preload("res://scenes/main.tscn")
+
+var _test_count: int = 0
+var _success_count: int = 0
+var _failure_count: int = 0
+
+func _ready() -> void:
+	yield(get_tree(), "idle_frame")
+	run_all_tests()
+
+func run_all_tests() -> void:
+	_test_count = 0
+	_success_count = 0
+	_failure_count = 0
+
+	# Connect signals
+	dependency_checker.validation_complete.connect(_on_validation_complete)
+
+	# Run tests
+	test_scene_loading()
+	test_dependency_validation()
+	test_signal_connections()
+	test_runtime_error_handling()
+
+func test_scene_loading() -> void:
+	_test_count += 1
+	emit_signal("test_started", "Scene Loading")
+
+	var success: bool = true
+	var message: String = ""
+
+	# Test main scene loading
+	if ResourceLoader.exists("res://scenes/main.tscn"):
+		var scene: PackedScene = load("res://scenes/main.tscn")
+		if scene != null:
+			var instance: Node = scene.instantiate()
+			if instance != null:
+				message = "Main scene loaded successfully"
+			else:
+				success = false
+				message = "Failed to instantiate main scene"
+				instance.queue_free()
+		else:
+			success = false
+			message = "Failed to load main scene"
+	else:
+		success = false
+		message = "Main scene file not found"
+
+	if success:
+		_success_count += 1
+	else:
+		_failure_count += 1
+
+	emit_signal("test_completed", "Scene Loading", success, message)
+
+func test_dependency_validation() -> void:
+	_test_count += 1
+	emit_signal("test_started", "Dependency Validation")
+
+	dependency_checker.check_scene_dependencies("res://scenes/main.tscn")
+
+func test_signal_connections() -> void:
+	_test_count += 1
+	emit_signal("test_started", "Signal Connections")
+
+	var scene: Node = main_scene.instantiate()
+	add_child(scene)
+	yield(get_tree(), "idle_frame")
+
+	dependency_checker.check_signal_connections(scene)
+
+func test_runtime_error_handling() -> void:
+	_test_count += 1
+	emit_signal("test_started", "Runtime Error Handling")
+
+	var success: bool = true
+	var message: String = ""
+
+	# Test error handling in main scene
+	var scene: Node = main_scene.instantiate()
+	add_child(scene)
+	yield(get_tree(), "idle_frame")
+
+	# Simulate a runtime error by trying to access a non-existent node
+	var error_occurred: bool = false
+	var error_message: String = ""
+
+	try:
+		var non_existent: Node = scene.get_node("NonExistentNode")
+	except:
+		error_occurred = true
+		error_message = "Caught expected error for non-existent node"
+
+	if error_occurred:
+		message = error_message
+	else:
+		success = false
+		message = "Expected error was not caught"
+
+	scene.queue_free()
+
+	if success:
+		_success_count += 1
+	else:
+		_failure_count += 1
+
+	emit_signal("test_completed", "Runtime Error Handling", success, message)
+
+func _on_validation_complete(success: bool, errors: Array) -> void:
+	var test_name: String = "Dependency Validation" if _test_count == 2 else "Signal Connections"
+
+	if success:
+		_success_count += 1
+		emit_signal("test_completed", test_name, true, "All dependencies validated successfully")
+	else:
+		_failure_count += 1
+		var error_messages: Array = []
+		for error in errors:
+			error_messages.append(error.message)
+		emit_signal("test_completed", test_name, false, "Validation failed: " + ", ".join(error_messages))
+
+	# Clean up
+	if test_name == "Signal Connections":
+		var children: Array = get_children()
+		for child in children:
+			if child.name != "DependencyChecker":
+				child.queue_free()
+
+func _exit_tree() -> void:
+	# Final report
+	emit_signal("all_tests_completed", _success_count, _failure_count)
+=== END FILE ===

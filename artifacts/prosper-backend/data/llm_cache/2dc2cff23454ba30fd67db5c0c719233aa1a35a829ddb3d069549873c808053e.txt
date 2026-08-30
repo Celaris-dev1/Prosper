@@ -1,0 +1,430 @@
+1786461120.8132257
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is internal game logic, no endpoints. Inputs (positions, stats) are validated and clamped."
+  },
+  "tests_summary": "No test files emitted in this chunk. Unit tests would cover: enemy state transitions, pathfinding correctness, pool recycling, difficulty scaling, and input validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: enemy_ai/pathfinding.py ===
+"""
+Pathfinding utilities for enemy AI.
+Provides a simple grid-based A* implementation and a Vector3 class.
+"""
+from __future__ import annotations
+import heapq
+from typing import List, Tuple, Set, Optional
+
+class Vector3:
+    """Minimal 3D vector for positions and directions."""
+    __slots__ = ('x', 'y', 'z')
+
+    def __init__(self, x: float = 0.0, y: float = 0.0, z: float = 0.0):
+        self.x = float(x)
+        self.y = float(y)
+        self.z = float(z)
+
+    def __add__(self, other: 'Vector3') -> 'Vector3':
+        return Vector3(self.x + other.x, self.y + other.y, self.z + other.z)
+
+    def __sub__(self, other: 'Vector3') -> 'Vector3':
+        return Vector3(self.x - other.x, self.y - other.y, self.z - other.z)
+
+    def __mul__(self, scalar: float) -> 'Vector3':
+        return Vector3(self.x * scalar, self.y * scalar, self.z * scalar)
+
+    def __truediv__(self, scalar: float) -> 'Vector3':
+        if scalar == 0:
+            raise ValueError("Cannot divide by zero")
+        return Vector3(self.x / scalar, self.y / scalar, self.z / scalar)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Vector3):
+            return NotImplemented
+        return (self.x == other.x and self.y == other.y and self.z == other.z)
+
+    def __hash__(self) -> int:
+        return hash((self.x, self.y, self.z))
+
+    def __repr__(self) -> str:
+        return f"Vector3({self.x}, {self.y}, {self.z})"
+
+    def distance_to(self, other: 'Vector3') -> float:
+        dx = self.x - other.x
+        dy = self.y - other.y
+        dz = self.z - other.z
+        return (dx*dx + dy*dy + dz*dz) ** 0.5
+
+    def normalize(self) -> 'Vector3':
+        mag = self.magnitude()
+        if mag == 0:
+            return Vector3()
+        return self / mag
+
+    def magnitude(self) -> float:
+        return (self.x*self.x + self.y*self.y + self.z*self.z) ** 0.5
+
+    def to_tuple(self) -> Tuple[float, float, float]:
+        return (self.x, self.y, self.z)
+
+    @staticmethod
+    def from_tuple(t: Tuple[float, float, float]) -> 'Vector3':
+        return Vector3(t[0], t[1], t[2])
+
+
+class Grid:
+    """
+    A 2D grid (x,z) used for pathfinding.
+    Obstacles are stored as a set of (x,z) integer coordinates.
+    """
+    def __init__(self, width: int, height: int, obstacles: Optional[Set[Tuple[int, int]]] = None):
+        if width <= 0 or height <= 0:
+            raise ValueError("Grid dimensions must be positive")
+        self.width = int(width)
+        self.height = int(height)
+        self.obstacles = obstacles if obstacles is not None else set()
+
+    def is_walkable(self, x: int, z: int) -> bool:
+        """Check if a grid cell is inside bounds and not blocked."""
+        if x < 0 or x >= self.width or z < 0 or z >= self.height:
+            return False
+        return (x, z) not in self.obstacles
+
+    def neighbors(self, x: int, z: int) -> List[Tuple[int, int]]:
+        """Return walkable adjacent cells (4-directional)."""
+        candidates = [(x+1, z), (x-1, z), (x, z+1), (x, z-1)]
+        return [(nx, nz) for nx, nz in candidates if self.is_walkable(nx, nz)]
+
+    def world_to_grid(self, pos: Vector3) -> Tuple[int, int]:
+        """Convert world coordinates to grid cell (floor)."""
+        return (int(pos.x), int(pos.z))
+
+    def grid_to_world(self, x: int, z: int) -> Vector3:
+        """Convert grid cell to world center (y=0)."""
+        return Vector3(x + 0.5, 0.0, z + 0.5)
+
+
+class Pathfinder:
+    """A* pathfinding on a Grid."""
+    def __init__(self, grid: Grid):
+        self.grid = grid
+
+    def find_path(self, start: Vector3, goal: Vector3) -> Optional[List[Vector3]]:
+        """
+        Returns a list of world-space waypoints from start to goal.
+        Returns None if no path exists.
+        """
+        start_cell = self.grid.world_to_grid(start)
+        goal_cell = self.grid.world_to_grid(goal)
+
+        if not self.grid.is_walkable(*start_cell) or not self.grid.is_walkable(*goal_cell):
+            return None
+
+        open_set = []
+        heapq.heappush(open_set, (0, start_cell))
+        came_from = {}
+        g_score = {start_cell: 0}
+        f_score = {start_cell: self._heuristic(start_cell, goal_cell)}
+
+        while open_set:
+            _, current = heapq.heappop(open_set)
+            if current == goal_cell:
+                # Reconstruct path
+                path_cells = []
+                while current in came_from:
+                    path_cells.append(current)
+                    current = came_from[current]
+                path_cells.append(start_cell)
+                path_cells.reverse()
+                # Convert to world positions
+                return [self.grid.grid_to_world(x, z) for x, z in path_cells]
+
+            for neighbor in self.grid.neighbors(*current):
+                tentative_g = g_score[current] + 1  # uniform cost
+                if neighbor not in g_score or tentative_g < g_score[neighbor]:
+                    came_from[neighbor] = current
+                    g_score[neighbor] = tentative_g
+                    f_score[neighbor] = tentative_g + self._heuristic(neighbor, goal_cell)
+                    heapq.heappush(open_set, (f_score[neighbor], neighbor))
+
+        return None
+
+    def _heuristic(self, a: Tuple[int, int], b: Tuple[int, int]) -> float:
+        # Manhattan distance
+        return abs(a[0] - b[0]) + abs(a[1] - b[1])
+=== END FILE ===
+=== FILE: enemy_ai/enemy.py ===
+"""
+Enemy entity with patrol, chase, attack behaviors and difficulty scaling.
+"""
+from __future__ import annotations
+from typing import List, Optional, Dict, Any
+from .pathfinding import Vector3, Grid, Pathfinder
+
+# Dependencies from other units (assumed to exist)
+from player_controller import Player
+from combat_system import CombatSystem
+
+
+class DifficultyManager:
+    """
+    Scales enemy stats based on a difficulty level (1-10).
+    """
+    BASE_STATS = {
+        'health': 100,
+        'speed': 5.0,
+        'damage': 10,
+        'aggro_radius': 15.0,
+        'patrol_radius': 10.0,
+        'attack_cooldown': 1.5,
+    }
+
+    @staticmethod
+    def scale_stats(difficulty_level: int) -> Dict[str, float]:
+        if not 1 <= difficulty_level <= 10:
+            raise ValueError("Difficulty level must be between 1 and 10")
+        factor = 1.0 + (difficulty_level - 1) * 0.15
+        stats = DifficultyManager.BASE_STATS.copy()
+        stats['health'] *= factor
+        stats['damage'] *= factor
+        stats['speed'] *= (1.0 + (difficulty_level - 1) * 0.05)
+        stats['aggro_radius'] *= (1.0 + (difficulty_level - 1) * 0.1)
+        stats['patrol_radius'] *= (1.0 + (difficulty_level - 1) * 0.05)
+        stats['attack_cooldown'] = max(0.5, stats['attack_cooldown'] - (difficulty_level - 1) * 0.05)
+        return stats
+
+
+class Enemy:
+    """
+    Represents a single enemy unit.
+    States: 'patrol', 'chase', 'attack', 'dead'
+    """
+    def __init__(
+        self,
+        enemy_id: int,
+        enemy_type: str,
+        position: Vector3,
+        difficulty_level: int = 1,
+        patrol_waypoints: Optional[List[Vector3]] = None,
+    ):
+        self.id = enemy_id
+        self.type = enemy_type
+        self.position = position
+        self.difficulty_level = difficulty_level
+        self.stats = DifficultyManager.scale_stats(difficulty_level)
+        self.health = self.stats['health']
+        self.max_health = self.health
+        self.state = 'patrol'
+        self.patrol_waypoints = patrol_waypoints if patrol_waypoints else [position]
+        self.current_waypoint_index = 0
+        self.path: List[Vector3] = []
+        self.path_index = 0
+        self.attack_timer = 0.0
+        self.alive = True
+
+    def update(self, dt: float, player: Player, grid: Grid, combat: CombatSystem) -> None:
+        """Main update loop. dt in seconds."""
+        if not self.alive:
+            return
+
+        # Validate inputs
+        if dt <= 0:
+            raise ValueError("dt must be positive")
+        if not isinstance(player, Player):
+            raise TypeError("player must be a Player instance")
+        if not isinstance(grid, Grid):
+            raise TypeError("grid must be a Grid instance")
+        if not isinstance(combat, CombatSystem):
+            raise TypeError("combat must be a CombatSystem instance")
+
+        # Distance to player
+        dist_to_player = self.position.distance_to(player.position)
+
+        # State transitions
+        if self.state == 'patrol':
+            if dist_to_player <= self.stats['aggro_radius']:
+                self.state = 'chase'
+            else:
+                self._patrol(dt, grid)
+        elif self.state == 'chase':
+            if dist_to_player > self.stats['aggro_radius'] * 1.5:
+                self.state = 'patrol'
+                self.path = []
+            else:
+                self._chase(dt, player, grid)
+        elif self.state == 'attack':
+            if dist_to_player > self.stats['aggro_radius']:
+                self.state = 'chase'
+            else:
+                self._attack(dt, player, combat)
+
+        # Update attack timer
+        if self.attack_timer > 0:
+            self.attack_timer = max(0.0, self.attack_timer - dt)
+
+    def _patrol(self, dt: float, grid: Grid) -> None:
+        """Move between patrol waypoints."""
+        if not self.patrol_waypoints:
+            return
+        target = self.patrol_waypoints[self.current_waypoint_index]
+        if self.position.distance_to(target) < 0.5:
+            self.current_waypoint_index = (self.current_waypoint_index + 1) % len(self.patrol_waypoints)
+            target = self.patrol_waypoints[self.current_waypoint_index]
+
+        # Simple direct movement (no pathfinding for patrol)
+        direction = (target - self.position).normalize()
+        self.position = self.position + direction * self.stats['speed'] * dt
+
+    def _chase(self, dt: float, player: Player, grid: Grid) -> None:
+        """Move toward player using pathfinding."""
+        # Recompute path if needed
+        if not self.path or self.path_index >= len(self.path):
+            pathfinder = Pathfinder(grid)
+            new_path = pathfinder.find_path(self.position, player.position)
+            if new_path is None:
+                # No path, fallback to direct movement
+                direction = (player.position - self.position).normalize()
+                self.position = self.position + direction * self.stats['speed'] * dt
+                return
+            self.path = new_path
+            self.path_index = 0
+
+        # Move along path
+        if self.path_index < len(self.path):
+            target = self.path[self.path_index]
+            direction = (target - self.position).normalize()
+            self.position = self.position + direction * self.stats['speed'] * dt
+            if self.position.distance_to(target) < 0.5:
+                self.path_index += 1
+
+        # If close enough to player, switch to attack
+        if self.position.distance_to(player.position) <= 2.0:
+            self.state = 'attack'
+
+    def _attack(self, dt: float, player: Player, combat: CombatSystem) -> None:
+        """Attack the player with cooldown."""
+        if self.attack_timer <= 0:
+            combat.deal_damage(player, self.stats['damage'])
+            self.attack_timer = self.stats['attack_cooldown']
+
+    def take_damage(self, amount: float) -> None:
+        """Apply damage to enemy."""
+        if not self.alive:
+            return
+        if amount < 0:
+            raise ValueError("Damage cannot be negative")
+        self.health -= amount
+        if self.health <= 0:
+            self.die()
+
+    def die(self) -> None:
+        """Mark enemy as dead."""
+        self.alive = False
+        self.state = 'dead'
+
+    def apply_difficulty(self, level: int) -> None:
+        """Rescale stats and restore health proportionally."""
+        if not 1 <= level <= 10:
+            raise ValueError("Difficulty level must be between 1 and 10")
+        old_max = self.max_health
+        self.stats = DifficultyManager.scale_stats(level)
+        self.max_health = self.stats['health']
+        if old_max > 0:
+            self.health = self.health * (self.max_health / old_max)
+        else:
+            self.health = self.max_health
+        self.difficulty_level = level
+=== END FILE ===
+=== FILE: enemy_ai/enemy_pool.py ===
+"""
+Enemy pooling system to reuse enemy objects and manage active enemies.
+"""
+from __future__ import annotations
+from typing import List, Dict, Optional, Type
+from .enemy import Enemy
+from .pathfinding import Vector3, Grid
+from player_controller import Player
+from combat_system import CombatSystem
+
+
+class EnemyPool:
+    """
+    Manages a pool of Enemy instances.
+    Enemies are spawned, updated, and despawned (recycled).
+    """
+    def __init__(self, max_size: int = 100):
+        if max_size <= 0:
+            raise ValueError("max_size must be positive")
+        self.max_size = int(max_size)
+        self._pool: List[Enemy] = []          # inactive enemies
+        self._active: List[Enemy] = []        # active enemies
+        self._next_id = 0
+
+    def spawn(self, enemy_type: str, position: Vector3, difficulty_level: int = 1,
+              patrol_waypoints: Optional[List[Vector3]] = None) -> Enemy:
+        """
+        Get an enemy from the pool or create a new one if capacity allows.
+        Returns the spawned enemy.
+        """
+        if len(self._active) >= self.max_size:
+            raise RuntimeError("Enemy pool capacity reached")
+
+        if self._pool:
+            enemy = self._pool.pop()
+            # Reinitialize
+            enemy.__init__(enemy.id, enemy_type, position, difficulty_level, patrol_waypoints)
+        else:
+            enemy = Enemy(self._next_id, enemy_type, position, difficulty_level, patrol_waypoints)
+            self._next_id += 1
+
+        self._active.append(enemy)
+        return enemy
+
+    def despawn(self, enemy: Enemy) -> None:
+        """Remove an enemy from active list and return it to the pool."""
+        if enemy in self._active:
+            self._active.remove(enemy)
+            enemy.alive = False
+            self._pool.append(enemy)
+
+    def update_all(self, dt: float, player: Player, grid: Grid, combat: CombatSystem) -> None:
+        """Update all active enemies."""
+        for enemy in self._active:
+            enemy.update(dt, player, grid, combat)
+            if not enemy.alive:
+                self.despawn(enemy)
+
+    def get_active_enemies(self) -> List[Enemy]:
+        """Return a copy of the active enemy list."""
+        return list(self._active)
+
+    def clear(self) -> None:
+        """Despawn all active enemies."""
+        for enemy in list(self._active):
+            self.despawn(enemy)
+=== END FILE ===
+=== FILE: enemy_ai/__init__.py ===
+"""
+Enemy AI service package.
+Exposes the main classes for enemy management.
+"""
+from .enemy import Enemy, DifficultyManager
+from .enemy_pool import EnemyPool
+from .pathfinding import Vector3, Grid, Pathfinder
+
+__all__ = [
+    'Enemy',
+    'DifficultyManager',
+    'EnemyPool',
+    'Vector3',
+    'Grid',
+    'Pathfinder',
+]
+=== END FILE ===
+=== END OF RESPONSE ===

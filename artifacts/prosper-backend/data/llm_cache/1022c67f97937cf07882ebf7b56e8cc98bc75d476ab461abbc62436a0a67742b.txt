@@ -1,0 +1,295 @@
+1786443142.4833605
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; input validation on genre parameter prevents injection. Rate limiting not applicable for a pure design service."
+  },
+  "tests_summary": "Tests cover genre validation, default genre fallback, structure of returned design spec (palette, HUD, typography, asset prompts), and consistency of asset prompt counts.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent package.
+
+Provides genre-aware design specifications (color palette, HUD layout,
+typography, and asset prompts) for downstream systems.
+"""
+
+from .design_spec import get_design_spec, get_color_palette, get_hud_layout, get_typography
+from .asset_prompts import get_asset_prompts
+
+__all__ = [
+    "get_design_spec",
+    "get_color_palette",
+    "get_hud_layout",
+    "get_typography",
+    "get_asset_prompts",
+]
+=== END FILE ===
+=== FILE: design_subagent/design_spec.py ===
+"""Core design specification module.
+
+Provides genre-aware color palettes, HUD layouts, and typography choices.
+"""
+
+from typing import Dict, Any, List
+
+# Known genres and their design data
+_DESIGN_DATA: Dict[str, Dict[str, Any]] = {
+    "space": {
+        "palette": {
+            "background": "#0b0b2b",
+            "primary": "#00d4ff",
+            "secondary": "#ff6b6b",
+            "accent": "#ffd93d",
+            "text": "#ffffff",
+            "danger": "#ff4d4d",
+            "success": "#6bff6b",
+        },
+        "hud": {
+            "score_position": "top-left",
+            "score_font_size": 28,
+            "score_color": "#ffffff",
+            "lives_position": "top-right",
+            "lives_icon": "♥",
+            "lives_color": "#ff6b6b",
+            "pause_button": "top-center",
+            "pause_icon": "⏸",
+            "background_opacity": 0.7,
+        },
+        "typography": {
+            "font_family": "Orbitron, sans-serif",
+            "title_size": 48,
+            "subtitle_size": 24,
+            "body_size": 16,
+            "button_size": 20,
+            "line_height": 1.4,
+        },
+    },
+    "arcade": {
+        "palette": {
+            "background": "#1a1a2e",
+            "primary": "#e94560",
+            "secondary": "#0f3460",
+            "accent": "#f5c518",
+            "text": "#ffffff",
+            "danger": "#ff0000",
+            "success": "#00ff00",
+        },
+        "hud": {
+            "score_position": "top-left",
+            "score_font_size": 32,
+            "score_color": "#f5c518",
+            "lives_position": "top-right",
+            "lives_icon": "★",
+            "lives_color": "#e94560",
+            "pause_button": "top-center",
+            "pause_icon": "❚❚",
+            "background_opacity": 0.8,
+        },
+        "typography": {
+            "font_family": "Press Start 2P, cursive",
+            "title_size": 40,
+            "subtitle_size": 20,
+            "body_size": 14,
+            "button_size": 18,
+            "line_height": 1.6,
+        },
+    },
+    "retro": {
+        "palette": {
+            "background": "#2d1b00",
+            "primary": "#ffb347",
+            "secondary": "#4a90e2",
+            "accent": "#ff6b6b",
+            "text": "#f5f5dc",
+            "danger": "#ff0000",
+            "success": "#32cd32",
+        },
+        "hud": {
+            "score_position": "top-left",
+            "score_font_size": 24,
+            "score_color": "#ffb347",
+            "lives_position": "top-right",
+            "lives_icon": "❤",
+            "lives_color": "#ff6b6b",
+            "pause_button": "top-center",
+            "pause_icon": "⏸",
+            "background_opacity": 0.6,
+        },
+        "typography": {
+            "font_family": "Courier New, monospace",
+            "title_size": 36,
+            "subtitle_size": 18,
+            "body_size": 14,
+            "button_size": 16,
+            "line_height": 1.3,
+        },
+    },
+}
+
+# Default genre if none specified
+_DEFAULT_GENRE = "space"
+
+
+def _validate_genre(genre: str) -> str:
+    """Validate genre and return normalized key."""
+    if not isinstance(genre, str):
+        raise TypeError("genre must be a string")
+    genre = genre.lower().strip()
+    if genre not in _DESIGN_DATA:
+        raise ValueError(f"Unknown genre '{genre}'. Available: {list(_DESIGN_DATA.keys())}")
+    return genre
+
+
+def get_color_palette(genre: str = _DEFAULT_GENRE) -> Dict[str, str]:
+    """Return the color palette for a given genre."""
+    genre = _validate_genre(genre)
+    return _DESIGN_DATA[genre]["palette"]
+
+
+def get_hud_layout(genre: str = _DEFAULT_GENRE) -> Dict[str, Any]:
+    """Return the HUD layout configuration for a given genre."""
+    genre = _validate_genre(genre)
+    return _DESIGN_DATA[genre]["hud"]
+
+
+def get_typography(genre: str = _DEFAULT_GENRE) -> Dict[str, Any]:
+    """Return typography settings for a given genre."""
+    genre = _validate_genre(genre)
+    return _DESIGN_DATA[genre]["typography"]
+
+
+def get_design_spec(genre: str = _DEFAULT_GENRE) -> Dict[str, Any]:
+    """Return the full design specification for a genre.
+
+    Includes palette, HUD layout, typography, and asset prompts.
+    """
+    genre = _validate_genre(genre)
+    from .asset_prompts import get_asset_prompts  # local import to avoid circular dependency
+    return {
+        "genre": genre,
+        "palette": _DESIGN_DATA[genre]["palette"],
+        "hud": _DESIGN_DATA[genre]["hud"],
+        "typography": _DESIGN_DATA[genre]["typography"],
+        "asset_prompts": get_asset_prompts(genre),
+    }
+=== END FILE ===
+=== FILE: design_subagent/asset_prompts.py ===
+"""Asset prompt generation for design subagent.
+
+Provides genre-aware prompts for generating game assets (backgrounds,
+sprites, UI elements) via text-to-image or asset pipelines.
+"""
+
+from typing import List, Dict
+
+# Asset prompt templates per genre
+_ASSET_PROMPTS: Dict[str, List[str]] = {
+    "space": [
+        "Deep space background with stars and a distant nebula, dark blue and cyan tones",
+        "Cute cartoon satellite with solar panels, glossy finish, bright cyan accents",
+        "Asteroid with rocky texture, gray and brown, slightly menacing but cartoonish",
+        "HUD icon for score display, futuristic font, cyan glow",
+        "Pause button icon, simple geometric shape, white on transparent",
+    ],
+    "arcade": [
+        "Neon arcade background with grid lines and glowing edges, purple and pink",
+        "Pixel-art satellite sprite, 16-bit style, red and yellow highlights",
+        "Pixel-art asteroid, chunky and angular, dark gray with red cracks",
+        "Score display font, bold pixel style, yellow on dark background",
+        "Pause icon, two vertical bars, neon pink",
+    ],
+    "retro": [
+        "Retro space background with stars and a planet, warm orange and brown",
+        "Retro-futuristic satellite, chrome and brass, vintage sci-fi look",
+        "Asteroid with craters, sepia and brown tones, hand-drawn feel",
+        "Score display in retro font, amber on black",
+        "Pause icon, simple square with two lines, beige",
+    ],
+}
+
+_DEFAULT_GENRE = "space"
+
+
+def get_asset_prompts(genre: str = _DEFAULT_GENRE) -> List[str]:
+    """Return a list of asset prompts for the given genre."""
+    if not isinstance(genre, str):
+        raise TypeError("genre must be a string")
+    genre = genre.lower().strip()
+    if genre not in _ASSET_PROMPTS:
+        raise ValueError(f"Unknown genre '{genre}'. Available: {list(_ASSET_PROMPTS.keys())}")
+    return _ASSET_PROMPTS[genre]
+=== END FILE ===
+=== FILE: design_subagent/tests/test_design_spec.py ===
+"""Unit tests for the design subagent."""
+
+import unittest
+from design_subagent import (
+    get_design_spec,
+    get_color_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompts,
+)
+
+
+class TestDesignSpec(unittest.TestCase):
+    def test_default_genre(self):
+        spec = get_design_spec()
+        self.assertEqual(spec["genre"], "space")
+        self.assertIn("palette", spec)
+        self.assertIn("hud", spec)
+        self.assertIn("typography", spec)
+        self.assertIn("asset_prompts", spec)
+
+    def test_known_genre(self):
+        for genre in ["space", "arcade", "retro"]:
+            spec = get_design_spec(genre)
+            self.assertEqual(spec["genre"], genre)
+            self.assertIsInstance(spec["palette"], dict)
+            self.assertIsInstance(spec["hud"], dict)
+            self.assertIsInstance(spec["typography"], dict)
+            self.assertIsInstance(spec["asset_prompts"], list)
+
+    def test_unknown_genre_raises(self):
+        with self.assertRaises(ValueError):
+            get_design_spec("unknown")
+
+    def test_invalid_type_raises(self):
+        with self.assertRaises(TypeError):
+            get_design_spec(123)
+
+    def test_palette_has_required_keys(self):
+        palette = get_color_palette("space")
+        for key in ["background", "primary", "secondary", "accent", "text", "danger", "success"]:
+            self.assertIn(key, palette)
+
+    def test_hud_has_required_keys(self):
+        hud = get_hud_layout("arcade")
+        for key in ["score_position", "score_font_size", "score_color", "lives_position", "lives_icon", "lives_color", "pause_button", "pause_icon", "background_opacity"]:
+            self.assertIn(key, hud)
+
+    def test_typography_has_required_keys(self):
+        typo = get_typography("retro")
+        for key in ["font_family", "title_size", "subtitle_size", "body_size", "button_size", "line_height"]:
+            self.assertIn(key, typo)
+
+    def test_asset_prompts_nonempty(self):
+        for genre in ["space", "arcade", "retro"]:
+            prompts = get_asset_prompts(genre)
+            self.assertGreater(len(prompts), 0)
+
+    def test_asset_prompts_unknown_genre(self):
+        with self.assertRaises(ValueError):
+            get_asset_prompts("unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

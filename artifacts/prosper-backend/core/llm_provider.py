@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 # ── Data Models ───────────────────────────────────────────────────────────────
 
 class ProviderName(str, Enum):
+    FIREWORKS = "fireworks"
     PUTER = "puter"
     GROQ = "groq"
     ANTHROPIC = "anthropic"
@@ -130,6 +131,76 @@ class LLMProvider(ABC):
         self.metrics.last_error_at = datetime.utcnow()
 
 
+# ── Fireworks Provider (Primary, OpenAI-compatible) ─────────────────────────
+
+class FireworksProvider(LLMProvider):
+    """Fireworks AI — primary provider. OpenAI-compatible chat completions."""
+
+    def __init__(self):
+        super().__init__(ProviderName.FIREWORKS)
+
+    async def is_configured(self) -> bool:
+        return bool(os.getenv("FIREWORKS_API_KEY"))
+
+    def _endpoint_and_model(self) -> tuple:
+        base = os.getenv("FIREWORKS_BASE", "https://api.fireworks.ai/inference/v1")
+        model = os.getenv("FIREWORKS_MODEL", "accounts/fireworks/models/deepseek-v4-flash-0731")
+        return base, model
+
+    async def call(self, req: LLMRequest) -> str:
+        import httpx
+
+        try:
+            start = time.time()
+            base, model = self._endpoint_and_model()
+
+            payload = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": req.system or "You are a helpful assistant."},
+                    {"role": "user", "content": req.prompt},
+                ],
+                "max_tokens": req.max_tokens,
+                "temperature": req.temperature,
+            }
+
+            async with httpx.AsyncClient(timeout=120) as client:
+                resp = await client.post(
+                    f"{base}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {os.getenv('FIREWORKS_API_KEY')}",
+                        "Content-Type": "application/json",
+                    },
+                    json=payload,
+                )
+
+            if resp.status_code >= 400:
+                err = resp.text[:300]
+                logger.error(f"Fireworks HTTP {resp.status_code}: {err}")
+                resp.raise_for_status()
+
+            data = resp.json()
+            choice = data["choices"][0]
+            content = choice["message"].get("content") or ""
+            if isinstance(content, list):
+                content = " ".join(p["text"] for p in content if p.get("text"))
+            if not content:
+                # Reasoning models (e.g. deepseek-v4-flash) spend their first
+                # tokens on reasoning; on tiny max_tokens the visible content
+                # is empty while the reasoning block holds the answer.
+                content = choice["message"].get("reasoning_content") or ""
+            tokens = (data.get("usage") or {}).get("total_tokens", 0)
+            latency_ms = (time.time() - start) * 1000
+
+            cost = (tokens * 0.0000002) / 1000  # $0.20 per 1M tokens
+            self.record_success(tokens=tokens, cost=cost, latency_ms=latency_ms)
+            return content
+
+        except Exception as e:
+            self.record_failure(str(e))
+            raise
+
+
 # ── Puter.js Provider (Local Execution) ────────────────────────────────────
 
 class PuterProvider(LLMProvider):
@@ -192,10 +263,10 @@ class GroqProvider(LLMProvider):
             "vision": ("GROQ_API_KEY_VISION", "GROQ_MODEL_VISION", "meta-llama/llama-4-maverick-17b-128e-instruct"),
             "speech": ("GROQ_API_KEY_SPEECH", "GROQ_MODEL_SPEECH", "whisper-large-v3-turbo"),
             "text": ("GROQ_API_KEY_TEXT", "GROQ_MODEL_TEXT", "openai/gpt-oss-120b"),
-            "function": ("GROQ_API_KEY_FUNCTION", "GROQ_MODEL_FUNCTION", "meta-llama/llama-4-scout-17b-16e-instruct"),
-            "reasoning": ("GROQ_API_KEY_REASONING", "GROQ_MODEL_REASONING", "qwen/qwen3-32b"),
+            "function": ("GROQ_API_KEY_FUNCTION", "GROQ_MODEL_FUNCTION", "openai/gpt-oss-120b"),
+            "reasoning": ("GROQ_API_KEY_REASONING", "GROQ_MODEL_REASONING", "qwen/qwen3.6-27b"),
             "safety": ("GROQ_API_KEY_SAFETY", "GROQ_MODEL_SAFETY", "openai/gpt-oss-safeguard-20b"),
-            "general": ("GROQ_API_KEY", "GROQ_MODEL", "llama-3.3-70b-versatile"),
+            "general": ("GROQ_API_KEY", "GROQ_MODEL", "openai/gpt-oss-120b"),
         }
 
         key_env, model_env, default_model = key_map.get(task_type, key_map["general"])
@@ -414,14 +485,16 @@ class LLMProviderChain:
     """
     Manages multiple LLM providers with intelligent fallback.
     Priority order:
-      1. Puter.js
-      2. Groq
-      3. Anthropic
-      4. Google
-      5. OpenRouter
+      1. Fireworks
+      2. Puter.js
+      3. Groq
+      4. Anthropic
+      5. Google
+      6. OpenRouter
     """
 
     PRIORITY_ORDER = [
+        ProviderName.FIREWORKS,
         ProviderName.PUTER,
         ProviderName.GROQ,
         ProviderName.ANTHROPIC,
@@ -431,6 +504,7 @@ class LLMProviderChain:
 
     def __init__(self):
         self.providers: Dict[ProviderName, LLMProvider] = {
+            ProviderName.FIREWORKS: FireworksProvider(),
             ProviderName.PUTER: PuterProvider(),
             ProviderName.GROQ: GroqProvider(),
             ProviderName.ANTHROPIC: AnthropicProvider(),
@@ -452,7 +526,7 @@ class LLMProviderChain:
         if not available:
             raise RuntimeError(
                 "No LLM providers configured. Set one of: "
-                "PUTER_API_URL, GROQ_API_KEY, ANTHROPIC_API_KEY, GOOGLE_API_KEY, OPENROUTER_API_KEY"
+                "FIREWORKS_API_KEY, PUTER_API_URL, GROQ_API_KEY, ANTHROPIC_API_KEY, GOOGLE_API_KEY, OPENROUTER_API_KEY"
             )
 
         last_error = None

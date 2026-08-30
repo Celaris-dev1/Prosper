@@ -1,0 +1,179 @@
+1787390916.3805897
+[
+    {
+        "id": "core_assets",
+        "name": "Core Assets System",
+        "description": "Provides foundational assets including sprites (player ship, enemies, projectiles, pickups), space background, and basic UI elements. Validates all images for correct dimensions/format. Handles missing asset fallbacks (e.g., placeholder sprites). Ensures all sprites have transparent backgrounds for proper rendering. Outputs optimized .png/.import files.",
+        "depends_on": [],
+        "output_files": [
+            "assets/sprites/player_ship.png",
+            "assets/sprites/player_ship.import",
+            "assets/sprites/enemies/enemy1.png",
+            "assets/sprites/enemies/enemy1.import",
+            "assets/backgrounds/space.png"
+        ],
+        "platform_layer": "client",
+        "priority": 0
+    },
+    {
+        "id": "audio_system",
+        "name": "Audio System",
+        "description": "Manages all sound effects (shooting, explosions, pickups) and background music. Implements volume sliders via AudioStreamPlayer nodes. Validates audio file formats (WAV/OGG) and handles missing files with silent fallbacks. Prevents audio overlap with cooldowns. Supports dynamic pitch modulation for enemy variations.",
+        "depends_on": [],
+        "output_files": [
+            "assets/audio/sfx/shoot.ogg",
+            "assets/audio/sfx/shoot.import",
+            "assets/audio/sfx/explosion.ogg",
+            "assets/audio/music/background.ogg",
+            "systems/audio/audio_manager.gd"
+        ],
+        "platform_layer": "client",
+        "priority": 0
+    },
+    {
+        "id": "player_controller",
+        "name": "Player Controller System",
+        "description": "Handles WASD input for player ship movement, rotation, and shooting. Implements acceleration/deceleration physics. Validates input sanity (e.g., no diagonal speed boosts). Clamps ship position to screen bounds. Manages invincibility frames post-hit (1s). Outputs the player scene with attached scripts.",
+        "depends_on": ["core_assets"],
+        "output_files": [
+            "scenes/player.tscn",
+            "scripts/player.gd",
+            "scripts/player_movement.gd",
+            "scripts/player_shooting.gd",
+            "scripts/player_health.gd"
+        ],
+        "platform_layer": "client",
+        "priority": 1
+    },
+    {
+        "id": "projectile_system",
+        "name": "Projectile System",
+        "description": "Manages projectile spawning, movement, and collision for both player and enemies. Implements object pooling for performance. Validates projectile speed/damage from config. Handles edge cases: screen boundary cleanup, friendly-fire prevention. Outputs projectile scene and manager script.",
+        "depends_on": ["core_assets", "player_controller"],
+        "output_files": [
+            "scenes/projectile.tscn",
+            "scripts/projectile.gd",
+            "scripts/projectile_manager.gd",
+            "scripts/projectile_pool.gd",
+            "config/projectile_config.gd"
+        ],
+        "platform_layer": "client",
+        "priority": 2
+    },
+    {
+        "id": "enemy_system",
+        "name": "Enemy System",
+        "description": "Controls enemy spawning, AI (basic chase/flee behaviors), and wave progression. Implements the wave_manager node to trigger boss after wave 5. Validates enemy count/speed scaling per wave. Handles edge cases: last enemy in wave triggers next wave, no enemies spawn if player is dead. Outputs enemy scenes and wave manager.",
+        "depends_on": ["core_assets", "projectile_system"],
+        "output_files": [
+            "scenes/enemies/enemy1.tscn",
+            "scripts/enemies/enemy_base.gd",
+            "scripts/enemies/enemy_ai.gd",
+            "scripts/wave_manager.gd",
+            "config/wave_config.gd"
+        ],
+        "platform_layer": "client",
+        "priority": 3
+    },
+    {
+        "id": "collision_system",
+        "name": "Collision System",
+        "description": "Handles all collision detection (player-enemy, projectile-enemy, player-pickup) via Area2D nodes. Implements score increments on kills, health deductions on hits. Validates collision layers/masks. Edge cases: simultaneous collisions, hitbox disable during invincibility. Outputs collision scripts and signal bus.",
+        "depends_on": ["player_controller", "projectile_system", "enemy_system"],
+        "output_files": [
+            "scripts/collision_handler.gd",
+            "scripts/hitbox_manager.gd",
+            "scripts/damage_system.gd",
+            "autoloads/signal_bus.gd",
+            "config/collision_layers.tres"
+        ],
+        "platform_layer": "client",
+        "priority": 4
+    },
+    {
+        "id": "hud_system",
+        "name": "HUD System",
+        "description": "Renders the combat_hud overlay with score, wave number, health bar, and timer. Implements dynamic updates via signals. Validates font/color visibility against space background. Edge cases: screen resize handling, boss health bar appearance. Outputs HUD scene and scripts.",
+        "depends_on": ["player_controller", "enemy_system", "collision_system"],
+        "output_files": [
+            "scenes/ui/hud.tscn",
+            "scripts/ui/hud_controller.gd",
+            "scripts/ui/score_display.gd",
+            "scripts/ui/health_bar.gd",
+            "scripts/ui/wave_timer.gd"
+        ],
+        "platform_layer": "client",
+        "priority": 5
+    },
+    {
+        "id": "particle_system",
+        "name": "Particle System",
+        "description": "Manages explosion and pickup particle effects via GPUParticles2D. Preloads all particle materials for performance. Validates emitter parameters (e.g., no infinite loops). Edge cases: cleanup on scene changes, emission scaling with damage. Outputs particle scenes and manager.",
+        "depends_on": ["core_assets", "collision_system"],
+        "output_files": [
+            "scenes/particles/explosion.tscn",
+            "scenes/particles/pickup_effect.tscn",
+            "scripts/particle_manager.gd",
+            "assets/materials/particle_material.tres",
+            "config/particle_config.gd"
+        ],
+        "platform_layer": "client",
+        "priority": 5
+    },
+    {
+        "id": "game_manager",
+        "name": "Game Manager System",
+        "description": "Orchestrates game states (menu, play, pause, game_over), win/lose conditions, and scene transitions. Implements the galaxy_map scene (boot) for main menu. Validates state transitions (e.g., no pause during boss fight). Edge cases: input buffering during transitions, save/load for high scores.",
+        "depends_on": ["hud_system", "particle_system", "enemy_system"],
+        "output_files": [
+            "scenes/game_manager.tscn",
+            "scripts/game_manager.gd",
+            "scripts/state_machine.gd",
+            "scenes/ui/main_menu.tscn",
+            "autoloads/game_state.gd"
+        ],
+        "platform_layer": "client",
+        "priority": 6
+    },
+    {
+        "id": "design_subagent",
+        "name": "Design Subagent",
+        "description": "Validates all systems against the FRONTEND_SCENE_PLAN and game design document. Ensures scene keys (e.g., galaxy_map, combat_hud) are implemented correctly. Checks for missing assets, inconsistent naming, or unhandled edge cases. Outputs a design validation report and auto-generates placeholder content for gaps.",
+        "depends_on": [],
+        "output_files": [
+            "systems/design_subagent/validator.gd",
+            "systems/design_subagent/report_generator.gd",
+            "systems/design_subagent/placeholders.gd",
+            "config/design_rules.json",
+            "tests/design_validation.test.gd"
+        ],
+        "platform_layer": "shared",
+        "priority": -1
+    },
+    {
+        "id": "integration_pass",
+        "name": "Integration Pass",
+        "description": "Final integration of all systems: connects signals, validates scene dependencies, and runs end-to-end tests. Ensures the galaxy_map scene (boot) loads correctly, combat_hud updates in real-time, and all collision layers interact. Handles cross-system edge cases (e.g., particle effects triggering on kill signals). Outputs the final build and integration test suite.",
+        "depends_on": [
+            "core_assets",
+            "audio_system",
+            "player_controller",
+            "projectile_system",
+            "enemy_system",
+            "collision_system",
+            "hud_system",
+            "particle_system",
+            "game_manager",
+            "design_subagent"
+        ],
+        "output_files": [
+            "build/integration_test.gd",
+            "build/final_project.godot",
+            "build/export_presets.cfg",
+            "tests/integration.test.gd",
+            "build/validation_log.txt"
+        ],
+        "platform_layer": "client",
+        "priority": 99
+    }
+]

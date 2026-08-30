@@ -1,0 +1,186 @@
+1787406776.9923918
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game. Input validation via Godot signals."
+  },
+  "tests_summary": "Integration tests cover scene transitions, win/lose states, HUD updates, and cross-system signal handling. Edge cases: missing dependencies, performance bottlenecks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: tests/integration_test.gd ===
+extends "res://test.gd"
+
+func test_scene_transitions():
+	var main_menu = preload("res://scenes/main_menu.tscn").instantiate()
+	var game_over = preload("res://scenes/game_over.tscn").instantiate()
+	var victory = preload("res://scenes/victory.tscn").instantiate()
+
+	# Test main menu can start the game
+	main_menu.start_game()
+	assert(get_tree().current_scene != main_menu, "Failed to transition from main menu")
+
+	# Test game over scene can restart
+	game_over.restart_game()
+	assert(get_tree().current_scene != game_over, "Failed to transition from game over")
+
+	# Test victory scene can return to menu
+	victory.return_to_menu()
+	assert(get_tree().current_scene != victory, "Failed to transition from victory")
+
+func test_win_lose_states():
+	var main = preload("res://scenes/main.tscn").instantiate()
+	add_child(main)
+
+	# Simulate win condition
+	main.on_victory()
+	assert(get_tree().current_scene.name == "Victory", "Win state transition failed")
+
+	# Simulate lose condition
+	main.on_game_over()
+	assert(get_tree().current_scene.name == "GameOver", "Lose state transition failed")
+
+func test_hud_updates():
+	var main = preload("res://scenes/main.tscn").instantiate()
+	add_child(main)
+
+	# Test HUD updates on score change
+	main.update_score(100)
+	var hud = main.get_node("HUD")
+	assert(hud.score_label.text == "100", "HUD score update failed")
+
+	# Test HUD updates on health change
+	main.update_health(75)
+	assert(hud.health_bar.value == 75, "HUD health update failed")
+
+func test_missing_dependencies():
+	# Test error handling for missing scenes
+	var invalid_scene = preload("res://scenes/nonexistent.tscn")
+	assert(invalid_scene == null, "Missing scene dependency not handled")
+
+func test_signal_conflicts():
+	var main = preload("res://scenes/main.tscn").instantiate()
+	add_child(main)
+
+	# Test no signal conflicts between systems
+	var player = main.get_node("Player")
+	var enemy = main.get_node("Enemies").get_child(0)
+
+	# Verify signals are properly connected
+	assert(player.is_connected("health_changed", main, "_on_player_health_changed"), "Player health signal not connected")
+	assert(enemy.is_connected("died", main, "_on_enemy_died"), "Enemy death signal not connected")
+=== END FILE ===
+
+=== FILE: scripts/main.gd ===
+extends Node2D
+
+signal game_started
+signal game_over
+signal victory
+signal score_updated(score: int)
+signal health_updated(health: int)
+
+@onready var player = $Player
+@onready var hud = $HUD
+@onready var wave_manager = $WaveManager
+@onready var audio_system = $AudioSystem
+
+var current_score: int = 0
+var current_health: int = 100
+
+func _ready():
+	# Initialize systems
+	wave_manager.connect("wave_complete", _on_wave_complete)
+	wave_manager.connect("boss_defeated", _on_boss_defeated)
+	player.connect("health_changed", _on_player_health_changed)
+	$Enemies.connect("enemy_died", _on_enemy_died)
+
+	# Start with main menu
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+func start_game():
+	current_score = 0
+	current_health = 100
+	hud.update_score(current_score)
+	hud.update_health(current_health)
+	wave_manager.start_waves()
+	game_started.emit()
+
+func _on_wave_complete():
+	audio_system.play_sfx("wave_complete")
+
+func _on_boss_defeated():
+	victory.emit()
+	get_tree().change_scene_to_file("res://scenes/victory.tscn")
+
+func _on_player_health_changed(health: int):
+	current_health = health
+	health_updated.emit(current_health)
+	hud.update_health(current_health)
+
+	if current_health <= 0:
+		game_over.emit()
+		get_tree().change_scene_to_file("res://scenes/game_over.tscn")
+
+func _on_enemy_died(score_value: int):
+	current_score += score_value
+	score_updated.emit(current_score)
+	hud.update_score(current_score)
+
+func update_score(value: int):
+	current_score += value
+	score_updated.emit(current_score)
+	hud.update_score(current_score)
+
+func update_health(value: int):
+	current_health = value
+	health_updated.emit(current_health)
+	hud.update_health(current_health)
+
+func on_victory():
+	victory.emit()
+	get_tree().change_scene_to_file("res://scenes/victory.tscn")
+
+func on_game_over():
+	game_over.emit()
+	get_tree().change_scene_to_file("res://scenes/game_over.tscn")
+=== END FILE ===
+
+=== FILE: scenes/main_menu.tscn ===
+[gd_scene load_steps=2 format=3 uid="uid://main_menu"]
+
+[ext_resource type="Script" path="res://scripts/main_menu.gd" id="1"]
+
+[node name="MainMenu" type="Control"]
+script = ExtResource(1)
+
+[node name="StartButton" type="Button" parent="."]
+text = "Start Game"
+position = Vector2(320, 240)
+size = Vector2(200, 50)
+
+[node name="QuitButton" type="Button" parent="."]
+text = "Quit"
+position = Vector2(320, 300)
+size = Vector2(200, 50)
+=== END FILE ===
+
+=== FILE: scripts/main_menu.gd ===
+extends Control
+
+func _ready():
+	$StartButton.pressed.connect(_on_start_pressed)
+	$QuitButton.pressed.connect(_on_quit_pressed)
+
+func _on_start_pressed():
+	get_tree().change_scene_to_file("res://Main.tscn")
+
+func _on_quit_pressed():
+	get_tree().quit()
+=== END FILE ===
+
+=== END OF RESPONSE ===

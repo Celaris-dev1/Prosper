@@ -1,0 +1,93 @@
+1787394765.347846
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot scoring. Inputs validated via score_validator.gd."
+  },
+  "tests_summary": "Unit tests will cover score increment/decrement, combo multiplier logic, overflow handling, and validation edge cases.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/score_constants.gd ===
+extends RefCounted
+
+# Score constants for the game
+const BASE_ENEMY_SCORE: int = 100
+const BASE_PICKUP_SCORE: int = 50
+const BASE_BOSS_SCORE: int = 5000
+const COMBO_THRESHOLD_SECONDS: float = 2.0
+const MAX_COMBO_MULTIPLIER: int = 4
+const SCORE_OVERFLOW_LIMIT: int = 2147483647  # Max 32-bit signed int
+const MIN_SCORE: int = 0
+
+# Multiplier steps (combo level -> multiplier)
+const COMBO_MULTIPLIERS: Array = [1, 2, 3, 4]
+=== END FILE ===
+
+=== FILE: scripts/score_validator.gd ===
+extends RefCounted
+
+class_name ScoreValidator
+
+const ScoreConstants := preload("res://scripts/score_constants.gd")
+
+func validate_score_increment(amount: int) -> bool:
+    if amount <= 0:
+        push_error("Invalid score increment: %d (must be positive)" % amount)
+        return false
+    if amount > ScoreConstants.SCORE_OVERFLOW_LIMIT:
+        push_error("Score increment too large: %d (exceeds overflow limit)" % amount)
+        return false
+    return true
+
+func validate_score_decrement(amount: int, current_score: int) -> bool:
+    if amount <= 0:
+        push_error("Invalid score decrement: %d (must be positive)" % amount)
+        return false
+    if current_score - amount < ScoreConstants.MIN_SCORE:
+        push_error("Score decrement would result in negative score: %d - %d" % [current_score, amount])
+        return false
+    return true
+
+func validate_combo_multiplier(multiplier: int) -> bool:
+    if multiplier < 1 or multiplier > ScoreConstants.MAX_COMBO_MULTIPLIER:
+        push_error("Invalid combo multiplier: %d (must be between 1 and %d)" % [multiplier, ScoreConstants.MAX_COMBO_MULTIPLIER])
+        return false
+    return true
+=== END FILE ===
+
+=== FILE: scripts/score_multiplier.gd ===
+extends RefCounted
+
+class_name ScoreMultiplier
+
+const ScoreConstants := preload("res://scripts/score_constants.gd")
+
+var current_combo: int = 0
+var last_kill_time: float = 0.0
+var current_multiplier: int = 1
+
+func update_combo(time_since_last_kill: float) -> void:
+    if time_since_last_kill > ScoreConstants.COMBO_THRESHOLD_SECONDS:
+        reset_combo()
+    else:
+        current_combo += 1
+        current_multiplier = min(current_combo, ScoreConstants.MAX_COMBO_MULTIPLIER)
+        current_multiplier = ScoreConstants.COMBO_MULTIPLIERS[current_multiplier - 1] if current_multiplier - 1 < ScoreConstants.COMBO_MULTIPLIERS.size() else ScoreConstants.MAX_COMBO_MULTIPLIER
+
+func reset_combo() -> void:
+    current_combo = 0
+    current_multiplier = 1
+
+func get_current_multiplier() -> int:
+    return current_multiplier
+
+func record_kill() -> void:
+    last_kill_time = Time.get_ticks_msec() / 1000.0
+=== END FILE ===
+
+=== END OF RESPONSE ===

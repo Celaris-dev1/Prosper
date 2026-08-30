@@ -158,7 +158,7 @@ async def start_conductor_v2_job(req: ConductorV2StartRequest, background_tasks:
 
     # Decompose first so we can return the plan immediately
     decomposer = GameDecomposer()
-    systems = await decomposer.decompose(
+    decomposed = await decomposer.decompose(
         title=req.title,
         description=description,
         platform=req.platform,
@@ -167,6 +167,8 @@ async def start_conductor_v2_job(req: ConductorV2StartRequest, background_tasks:
         max_players=req.max_players,
         extra_systems=req.extra_systems,
     )
+    systems = decomposed if isinstance(decomposed, list) else decomposed[0]
+    frontend_plan = {} if not isinstance(decomposed, tuple) else decomposed[1]
 
     job: Dict[str, Any] = {
         "id": job_id,
@@ -316,7 +318,7 @@ async def _run_conductor_v2(job: Dict[str, Any], systems: list[GameSystemUnit]):
     registry = ContractRegistry(workspace_root / "projects" / job["id"] / "contracts")
     client = OrchestratorClient()
     builder = UnitBuilder(client)
-    gate = Gate(auto_approve=False, interactive=False)  # non-interactive for API
+    gate = Gate(interactive=False)  # non-interactive for API
     queue = BuildQueue(
         plan=_make_plan(job, systems),
         store=store,

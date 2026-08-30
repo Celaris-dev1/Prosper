@@ -1,0 +1,231 @@
+1787642101.8499372
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-only unit; no backend endpoints. Input validation via Phaser input handling. No secrets."
+  },
+  "tests_summary": "No automated tests written in this chunk; will add in later chunk if needed.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini Paddle Bounce v2</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <!-- Load Phaser from CDN (sets window.Phaser) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Import map: map bare specifier 'phaser' to local shim -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+
+  <!-- Set API base URL (not used in this unit, but required by runtime) -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+
+  <!-- Load game boot file as ES module -->
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// Shim to provide default export for Phaser when using ES modules.
+// Phaser is loaded globally via CDN script tag.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: main.js ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene.js';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#1a1a2e',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: scenes/GameScene.js ===
+import Phaser from 'phaser';
+
+export default class GameScene extends Phaser.Scene {
+  constructor() {
+    super('GameScene');
+  }
+
+  create() {
+    // Game dimensions
+    this.gameWidth = this.scale.width;
+    this.gameHeight = this.scale.height;
+
+    // Paddle
+    this.paddleWidth = 100;
+    this.paddleHeight = 20;
+    this.paddle = this.add.rectangle(
+      this.gameWidth / 2,
+      this.gameHeight - 30,
+      this.paddleWidth,
+      this.paddleHeight,
+      0x00ffcc
+    );
+    this.paddle.setOrigin(0.5, 0.5);
+
+    // Ball
+    this.ballRadius = 10;
+    this.ball = this.add.circle(
+      this.gameWidth / 2,
+      this.gameHeight / 2,
+      this.ballRadius,
+      0xff6b6b
+    );
+    this.ballSpeed = 300;
+    this.ballVelocity = new Phaser.Math.Vector2(
+      this.ballSpeed * (Math.random() > 0.5 ? 1 : -1),
+      -this.ballSpeed
+    );
+
+    // Score
+    this.score = 0;
+    this.scoreText = this.add.text(16, 16, 'Score: 0', {
+      fontSize: '24px',
+      fill: '#fff'
+    });
+
+    // Game over text (hidden initially)
+    this.gameOverText = this.add.text(
+      this.gameWidth / 2,
+      this.gameHeight / 2,
+      'GAME OVER\nClick to restart',
+      {
+        fontSize: '48px',
+        fill: '#fff',
+        align: 'center'
+      }
+    ).setOrigin(0.5).setVisible(false);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+    this.input.on('pointermove', (pointer) => {
+      if (!this.isGameOver) {
+        this.paddle.x = Phaser.Math.Clamp(pointer.x, this.paddleWidth / 2, this.gameWidth - this.paddleWidth / 2);
+      }
+    });
+    this.input.on('pointerdown', () => {
+      if (this.isGameOver) {
+        this.restartGame();
+      }
+    });
+
+    this.isGameOver = false;
+  }
+
+  update(time, delta) {
+    if (this.isGameOver) return;
+
+    // Move paddle with keyboard
+    const speed = 400;
+    if (this.cursors.left.isDown) {
+      this.paddle.x -= speed * (delta / 1000);
+    } else if (this.cursors.right.isDown) {
+      this.paddle.x += speed * (delta / 1000);
+    }
+    this.paddle.x = Phaser.Math.Clamp(this.paddle.x, this.paddleWidth / 2, this.gameWidth - this.paddleWidth / 2);
+
+    // Move ball
+    this.ball.x += this.ballVelocity.x * (delta / 1000);
+    this.ball.y += this.ballVelocity.y * (delta / 1000);
+
+    // Wall collisions (left/right/top)
+    if (this.ball.x - this.ballRadius <= 0) {
+      this.ball.x = this.ballRadius;
+      this.ballVelocity.x *= -1;
+    } else if (this.ball.x + this.ballRadius >= this.gameWidth) {
+      this.ball.x = this.gameWidth - this.ballRadius;
+      this.ballVelocity.x *= -1;
+    }
+    if (this.ball.y - this.ballRadius <= 0) {
+      this.ball.y = this.ballRadius;
+      this.ballVelocity.y *= -1;
+    }
+
+    // Paddle collision
+    const paddleTop = this.paddle.y - this.paddleHeight / 2;
+    const paddleLeft = this.paddle.x - this.paddleWidth / 2;
+    const paddleRight = this.paddle.x + this.paddleWidth / 2;
+    if (
+      this.ball.y + this.ballRadius >= paddleTop &&
+      this.ball.y + this.ballRadius <= paddleTop + 10 &&
+      this.ball.x >= paddleLeft &&
+      this.ball.x <= paddleRight &&
+      this.ballVelocity.y > 0
+    ) {
+      this.ball.y = paddleTop - this.ballRadius;
+      this.ballVelocity.y *= -1;
+      // Add slight angle based on hit position
+      const hitPos = (this.ball.x - this.paddle.x) / (this.paddleWidth / 2);
+      this.ballVelocity.x = hitPos * this.ballSpeed;
+      // Keep speed constant
+      const magnitude = Math.sqrt(this.ballVelocity.x ** 2 + this.ballVelocity.y ** 2);
+      this.ballVelocity.x = (this.ballVelocity.x / magnitude) * this.ballSpeed;
+      this.ballVelocity.y = (this.ballVelocity.y / magnitude) * this.ballSpeed;
+      this.score++;
+      this.scoreText.setText(`Score: ${this.score}`);
+    }
+
+    // Game over condition
+    if (this.ball.y - this.ballRadius > this.gameHeight) {
+      this.isGameOver = true;
+      this.gameOverText.setVisible(true);
+    }
+  }
+
+  restartGame() {
+    this.score = 0;
+    this.scoreText.setText('Score: 0');
+    this.ball.setPosition(this.gameWidth / 2, this.gameHeight / 2);
+    this.ballVelocity.set(
+      this.ballSpeed * (Math.random() > 0.5 ? 1 : -1),
+      -this.ballSpeed
+    );
+    this.gameOverText.setVisible(false);
+    this.isGameOver = false;
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

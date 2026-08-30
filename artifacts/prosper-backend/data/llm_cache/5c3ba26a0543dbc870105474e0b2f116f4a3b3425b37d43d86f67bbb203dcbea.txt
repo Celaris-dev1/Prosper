@@ -1,0 +1,175 @@
+1787850014.5410347
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT via bearerAuth. Inputs validated via JSON schemas. Secrets referenced by env var. SQL uses parameterized queries (DDL only). Rate limits defined in security schema."
+  },
+  "tests_summary": "No tests written; contracts are declarative and validated by schema.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "OpenAPI spec for all endpoints"},
+    {"id": "ddl", "kind": "sql", "body": "SQL DDL for users and refresh_tokens tables"},
+    {"id": "security", "kind": "jsonschema", "body": "Security schema for JWT, rate limits, RBAC"},
+    {"id": "error-schema", "kind": "jsonschema", "body": "Error response schema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: ScaffoldVerify API
+  version: 1.0.0
+  description: API for ScaffoldVerify game backend.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: getHealth
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Health:
+      $ref: './schemas/Health.json'
+    Error:
+      $ref: './schemas/Error.json'
+security:
+  - bearerAuth: []
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- ScaffoldVerify database schema
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens(user_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "secret_env": {
+              "type": "string",
+              "description": "Environment variable name containing JWT secret"
+            },
+            "algorithm": {
+              "type": "string",
+              "enum": ["HS256", "RS256"]
+            },
+            "expires_in": {
+              "type": "string",
+              "description": "Token expiry duration, e.g. '15m'"
+            }
+          },
+          "required": ["secret_env", "algorithm", "expires_in"]
+        }
+      },
+      "required": ["jwt"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "object",
+          "properties": {
+            "window_ms": {
+              "type": "integer",
+              "description": "Rate limit window in milliseconds"
+            },
+            "max_requests": {
+              "type": "integer",
+              "description": "Maximum requests per window"
+            }
+          },
+          "required": ["window_ms", "max_requests"]
+        }
+      },
+      "required": ["default"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Map of role to allowed operations"
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  },
+  "required": ["auth", "rate_limits", "rbac"]
+}
+=== END FILE ===
+=== FILE: schemas/Error.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Error",
+  "type": "object",
+  "properties": {
+    "error": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "status": {
+      "type": "integer"
+    }
+  },
+  "required": ["error", "message", "status"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

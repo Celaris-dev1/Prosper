@@ -1,0 +1,192 @@
+1786384029.93531
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for internal design service; all endpoints are read-only and return static data. Inputs are validated where applicable (none currently). Rate limiting not applied as service is internal and low-risk."
+  },
+  "tests_summary": "Tests cover all endpoints return 200 and expected JSON structure, and that design_rules functions return valid data.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent service package."""
+=== END FILE ===
+=== FILE: design_subagent/design_rules.py ===
+"""Design rules and asset prompt generation for the MMO prototype."""
+
+PALETTE = {
+    "primary": "#2c3e50",
+    "secondary": "#e74c3c",
+    "accent": "#f1c40f",
+    "background": "#ecf0f1",
+    "text": "#2c3e50",
+    "success": "#27ae60",
+    "warning": "#f39c12",
+    "danger": "#c0392b"
+}
+
+HUD_LAYOUT = {
+    "top_left": ["health", "mana"],
+    "top_right": ["minimap", "quest_tracker"],
+    "bottom_left": ["chat", "combat_log"],
+    "bottom_right": ["inventory", "skills"],
+    "center_bottom": ["action_bar"]
+}
+
+TYPOGRAPHY = {
+    "font_family": "Inter, sans-serif",
+    "headings": {"size": "24px", "weight": 700},
+    "body": {"size": "14px", "weight": 400},
+    "small": {"size": "12px", "weight": 400}
+}
+
+ASSET_PROMPTS = {
+    "character": "Stylized low-poly fantasy character, vibrant colors, full body, transparent background",
+    "environment": "Isometric game environment, lush green fields, distant mountains, clear sky, vibrant palette",
+    "ui_icon": "Flat vector icon, rounded corners, high contrast, game UI style, 64x64"
+}
+
+
+def get_palette():
+    """Return the color palette."""
+    return PALETTE
+
+
+def get_hud_layout():
+    """Return the HUD layout."""
+    return HUD_LAYOUT
+
+
+def get_typography():
+    """Return typography rules."""
+    return TYPOGRAPHY
+
+
+def get_asset_prompts():
+    """Return asset generation prompts."""
+    return ASSET_PROMPTS
+=== END FILE ===
+=== FILE: design_subagent/app.py ===
+"""Flask application for the Design Subagent service."""
+
+from flask import Flask, jsonify
+
+from design_subagent.design_rules import (
+    get_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompts
+)
+
+app = Flask(__name__)
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    """Health check endpoint."""
+    return jsonify({"status": "ok"})
+
+
+@app.route("/palette", methods=["GET"])
+def palette():
+    """Return the color palette."""
+    return jsonify(get_palette())
+
+
+@app.route("/hud", methods=["GET"])
+def hud():
+    """Return the HUD layout."""
+    return jsonify(get_hud_layout())
+
+
+@app.route("/typography", methods=["GET"])
+def typography():
+    """Return typography rules."""
+    return jsonify(get_typography())
+
+
+@app.route("/asset_prompts", methods=["GET"])
+def asset_prompts():
+    """Return asset generation prompts."""
+    return jsonify(get_asset_prompts())
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+=== END FILE ===
+=== FILE: design_subagent/test_design.py ===
+"""Tests for the Design Subagent service."""
+
+import pytest
+from design_subagent.app import app
+from design_subagent.design_rules import (
+    get_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompts
+)
+
+
+@pytest.fixture
+def client():
+    """Create a test client."""
+    app.config["TESTING"] = True
+    with app.test_client() as client:
+        yield client
+
+
+def test_health(client):
+    """Health endpoint returns ok."""
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok"}
+
+
+def test_palette_endpoint(client):
+    """Palette endpoint returns valid palette."""
+    response = client.get("/palette")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "primary" in data
+    assert "secondary" in data
+
+
+def test_hud_endpoint(client):
+    """HUD endpoint returns valid layout."""
+    response = client.get("/hud")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "top_left" in data
+    assert "bottom_right" in data
+
+
+def test_typography_endpoint(client):
+    """Typography endpoint returns valid rules."""
+    response = client.get("/typography")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "font_family" in data
+    assert "headings" in data
+
+
+def test_asset_prompts_endpoint(client):
+    """Asset prompts endpoint returns valid prompts."""
+    response = client.get("/asset_prompts")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "character" in data
+    assert "environment" in data
+
+
+def test_design_rules_functions():
+    """Design rules functions return non-empty dicts."""
+    assert get_palette()
+    assert get_hud_layout()
+    assert get_typography()
+    assert get_asset_prompts()
+=== END FILE ===
+=== END OF RESPONSE ===

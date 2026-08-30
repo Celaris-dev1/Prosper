@@ -1,0 +1,416 @@
+1787763405.7437823
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Pure data/design module with no network endpoints, secrets, or SQL. Palette id lookups fall back to a safe default, so untrusted ids cannot crash or inject."
+  },
+  "tests_summary": "Tests planned for the next chunk: palette fallback behavior, typography/hud layout construction from a palette, and asset manifest completeness.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/palette.ts ===
+/**
+ * Genre-aware color palettes for the Pipeline Phaser Gate Test runner.
+ * Consumed by HUD, typography, and asset generation.
+ */
+
+export interface Palette {
+  /** Unique identifier for the palette. */
+  id: string;
+  /** Human-readable name. */
+  name: string;
+  /** Main background color (sky / backdrop). */
+  background: string;
+  /** Ground / floor color. */
+  ground: string;
+  /** Player character color. */
+  player: string;
+  /** Obstacle color. */
+  obstacle: string;
+  /** Coin color. */
+  coin: string;
+  /** Primary HUD text color. */
+  hudText: string;
+  /** Accent color for highlights / labels. */
+  hudAccent: string;
+  /** Game-over overlay background. */
+  gameOverBg: string;
+  /** Game-over title text color. */
+  gameOverText: string;
+  /** Particle / trail effect color. */
+  particle: string;
+}
+
+export const PALETTES: Readonly<Record<string, Palette>> = {
+  neon: {
+    id: 'neon',
+    name: 'Neon Runner',
+    background: '#0b0f1a',
+    ground: '#1a2233',
+    player: '#00e5ff',
+    obstacle: '#ff3d71',
+    coin: '#ffd700',
+    hudText: '#e6f7ff',
+    hudAccent: '#00e5ff',
+    gameOverBg: 'rgba(11, 15, 26, 0.85)',
+    gameOverText: '#ff3d71',
+    particle: '#00e5ff',
+  },
+  sunset: {
+    id: 'sunset',
+    name: 'Sunset Sprint',
+    background: '#2b1055',
+    ground: '#3d1f5c',
+    player: '#ff9a3d',
+    obstacle: '#ff3d3d',
+    coin: '#ffe066',
+    hudText: '#fff3e0',
+    hudAccent: '#ff9a3d',
+    gameOverBg: 'rgba(43, 16, 85, 0.85)',
+    gameOverText: '#ff3d3d',
+    particle: '#ff9a3d',
+  },
+  forest: {
+    id: 'forest',
+    name: 'Forest Dash',
+    background: '#1b3a2a',
+    ground: '#2d5a3f',
+    player: '#8bc34a',
+    obstacle: '#795548',
+    coin: '#ffd54f',
+    hudText: '#e8f5e9',
+    hudAccent: '#8bc34a',
+    gameOverBg: 'rgba(27, 58, 42, 0.85)',
+    gameOverText: '#ff7043',
+    particle: '#aed581',
+  },
+  cyber: {
+    id: 'cyber',
+    name: 'Cyber Circuit',
+    background: '#12002b',
+    ground: '#1f0a3d',
+    player: '#ff2ec4',
+    obstacle: '#00ff9f',
+    coin: '#ffe600',
+    hudText: '#f0e6ff',
+    hudAccent: '#ff2ec4',
+    gameOverBg: 'rgba(18, 0, 43, 0.85)',
+    gameOverText: '#00ff9f',
+    particle: '#ff2ec4',
+  },
+};
+
+export const DEFAULT_PALETTE_ID = 'neon';
+
+export function getPalette(id: string = DEFAULT_PALETTE_ID): Palette {
+  return PALETTES[id] ?? PALETTES[DEFAULT_PALETTE_ID];
+}
+
+export function listPaletteIds(): string[] {
+  return Object.keys(PALETTES);
+}
+=== END FILE ===
+=== FILE: src/typography.ts ===
+/**
+ * Typography specifications for HUD elements.
+ * Colors reference the active palette; sizes are in pixels.
+ */
+
+import { getPalette, type Palette } from './palette';
+
+export interface FontSpec {
+  /** CSS font family stack. */
+  family: string;
+  /** Font size in pixels. */
+  size: number;
+  /** Font weight (100-900). */
+  weight: number;
+  /** Text color (hex or rgba). */
+  color: string;
+}
+
+export interface TypographySpec {
+  /** Game title on the start screen. */
+  title: FontSpec;
+  /** Live score readout. */
+  score: FontSpec;
+  /** Coin counter label. */
+  coinLabel: FontSpec;
+  /** Coin counter value. */
+  coinValue: FontSpec;
+  /** Distance readout. */
+  distance: FontSpec;
+  /** Speed indicator. */
+  speed: FontSpec;
+  /** Game-over headline. */
+  gameOverTitle: FontSpec;
+  /** Game-over stats block. */
+  gameOverStats: FontSpec;
+  /** Restart / prompt text. */
+  prompt: FontSpec;
+}
+
+const FONT_FAMILY = "'Press Start 2P', 'Courier New', monospace";
+const FONT_FAMILY_BODY = "'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
+
+export function buildTypography(palette: Palette): TypographySpec {
+  return {
+    title: {
+      family: FONT_FAMILY,
+      size: 48,
+      weight: 700,
+      color: palette.hudAccent,
+    },
+    score: {
+      family: FONT_FAMILY,
+      size: 28,
+      weight: 700,
+      color: palette.hudText,
+    },
+    coinLabel: {
+      family: FONT_FAMILY_BODY,
+      size: 16,
+      weight: 600,
+      color: palette.hudAccent,
+    },
+    coinValue: {
+      family: FONT_FAMILY,
+      size: 22,
+      weight: 700,
+      color: palette.coin,
+    },
+    distance: {
+      family: FONT_FAMILY,
+      size: 20,
+      weight: 700,
+      color: palette.hudText,
+    },
+    speed: {
+      family: FONT_FAMILY_BODY,
+      size: 14,
+      weight: 600,
+      color: palette.hudAccent,
+    },
+    gameOverTitle: {
+      family: FONT_FAMILY,
+      size: 40,
+      weight: 700,
+      color: palette.gameOverText,
+    },
+    gameOverStats: {
+      family: FONT_FAMILY_BODY,
+      size: 20,
+      weight: 600,
+      color: palette.hudText,
+    },
+    prompt: {
+      family: FONT_FAMILY_BODY,
+      size: 18,
+      weight: 600,
+      color: palette.hudAccent,
+    },
+  };
+}
+
+export function getTypography(paletteId?: string): TypographySpec {
+  return buildTypography(getPalette(paletteId));
+}
+=== END FILE ===
+=== FILE: src/hud.ts ===
+/**
+ * HUD layout coordinates and sizing for the runner game.
+ * Coordinates are relative to a 960x540 logical viewport.
+ */
+
+import { getPalette, type Palette } from './palette';
+import { buildTypography, type TypographySpec } from './typography';
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface HudLayout {
+  /** Logical viewport size. */
+  viewport: { width: number; height: number };
+  /** Live score position (top-left). */
+  score: Point;
+  /** Coin counter position (top-center). */
+  coin: Point;
+  /** Distance readout position (top-right). */
+  distance: Point;
+  /** Speed indicator position (below distance). */
+  speed: Point;
+  /** Game-over panel bounds. */
+  gameOverPanel: Rect;
+  /** Game-over title position. */
+  gameOverTitle: Point;
+  /** Game-over stats position. */
+  gameOverStats: Point;
+  /** Restart prompt position. */
+  restartPrompt: Point;
+  /** Ground line Y coordinate. */
+  groundY: number;
+  /** Player spawn position. */
+  playerSpawn: Point;
+}
+
+export const VIEWPORT_WIDTH = 960;
+export const VIEWPORT_HEIGHT = 540;
+
+export function buildHudLayout(palette: Palette, typography: TypographySpec): HudLayout {
+  const margin = 24;
+  const topY = margin;
+  const groundY = VIEWPORT_HEIGHT - 80;
+
+  return {
+    viewport: { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT },
+    score: { x: margin, y: topY },
+    coin: { x: VIEWPORT_WIDTH / 2, y: topY },
+    distance: { x: VIEWPORT_WIDTH - margin, y: topY },
+    speed: { x: VIEWPORT_WIDTH - margin, y: topY + typography.distance.size + 8 },
+    gameOverPanel: {
+      x: VIEWPORT_WIDTH / 2 - 220,
+      y: VIEWPORT_HEIGHT / 2 - 140,
+      width: 440,
+      height: 280,
+    },
+    gameOverTitle: { x: VIEWPORT_WIDTH / 2, y: VIEWPORT_HEIGHT / 2 - 90 },
+    gameOverStats: { x: VIEWPORT_WIDTH / 2, y: VIEWPORT_HEIGHT / 2 - 20 },
+    restartPrompt: { x: VIEWPORT_WIDTH / 2, y: VIEWPORT_HEIGHT / 2 + 80 },
+    groundY,
+    playerSpawn: { x: 160, y: groundY },
+  };
+}
+
+export function getHudLayout(paletteId?: string): HudLayout {
+  const palette = getPalette(paletteId);
+  return buildHudLayout(palette, buildTypography(palette));
+}
+=== END FILE ===
+=== FILE: src/assets.ts ===
+/**
+ * Asset prompts and manifest for procedural / external asset generation.
+ * Each prompt describes the visual or audio asset and the palette it uses.
+ */
+
+import { getPalette, type Palette } from './palette';
+
+export type AssetType = 'sprite' | 'image' | 'audio';
+
+export interface AssetPrompt {
+  /** Unique asset key used by Phaser loaders. */
+  key: string;
+  /** Asset type. */
+  type: AssetType;
+  /** Human-readable description for asset generation. */
+  description: string;
+  /** Palette id this asset should be rendered with. */
+  paletteId: string;
+  /** Pixel dimensions (sprites/images). */
+  size?: { width: number; height: number };
+  /** Number of frames for animated sprites. */
+  frames?: number;
+  /** Audio properties (audio assets). */
+  audio?: { loop: boolean; volume: number };
+}
+
+export interface AssetManifest {
+  player: AssetPrompt;
+  obstacle: AssetPrompt;
+  coin: AssetPrompt;
+  background: AssetPrompt;
+  ground: AssetPrompt;
+  particle: AssetPrompt;
+  jumpSound: AssetPrompt;
+  coinSound: AssetPrompt;
+  gameOverSound: AssetPrompt;
+}
+
+export function buildAssetManifest(palette: Palette): AssetManifest {
+  return {
+    player: {
+      key: 'player',
+      type: 'sprite',
+      description: `Side-view runner character, 2-frame run cycle, flat vector style in ${palette.player} with ${palette.hudAccent} accents.`,
+      paletteId: palette.id,
+      size: { width: 48, height: 48 },
+      frames: 2,
+    },
+    obstacle: {
+      key: 'obstacle',
+      type: 'sprite',
+      description: `Hazard block / spike in ${palette.obstacle}, high contrast against ${palette.background}.`,
+      paletteId: palette.id,
+      size: { width: 40, height: 40 },
+      frames: 1,
+    },
+    coin: {
+      key: 'coin',
+      type: 'sprite',
+      description: `Spinning coin in ${palette.coin} with a subtle glow, 4-frame spin animation.`,
+      paletteId: palette.id,
+      size: { width: 24, height: 24 },
+      frames: 4,
+    },
+    background: {
+      key: 'background',
+      type: 'image',
+      description: `Parallax backdrop in ${palette.background} with distant silhouettes and ${palette.particle} highlights.`,
+      paletteId: palette.id,
+      size: { width: 960, height: 540 },
+    },
+    ground: {
+      key: 'ground',
+      type: 'image',
+      description: `Ground strip in ${palette.ground} with a ${palette.hudAccent} top edge line.`,
+      paletteId: palette.id,
+      size: { width: 960, height: 80 },
+    },
+    particle: {
+      key: 'particle',
+      type: 'image',
+      description: `Small glowing particle in ${palette.particle} for speed trails.`,
+      paletteId: palette.id,
+      size: { width: 8, height: 8 },
+    },
+    jumpSound: {
+      key: 'jumpSound',
+      type: 'audio',
+      description: 'Short upward "whoosh" jump effect, 0.2s.',
+      paletteId: palette.id,
+      audio: { loop: false, volume: 0.6 },
+    },
+    coinSound: {
+      key: 'coinSound',
+      type: 'audio',
+      description: 'Bright "ding" pickup effect, 0.15s.',
+      paletteId: palette.id,
+      audio: { loop: false, volume: 0.7 },
+    },
+    gameOverSound: {
+      key: 'gameOverSound',
+      type: 'audio',
+      description: 'Low descending "thud" game-over effect, 0.4s.',
+      paletteId: palette.id,
+      audio: { loop: false, volume: 0.8 },
+    },
+  };
+}
+
+export function getAssetManifest(paletteId?: string): AssetManifest {
+  return buildAssetManifest(getPalette(paletteId));
+}
+=== END FILE ===
+=== END OF RESPONSE ===

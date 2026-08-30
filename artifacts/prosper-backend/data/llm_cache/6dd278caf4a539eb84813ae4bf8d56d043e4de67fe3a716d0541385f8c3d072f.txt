@@ -1,0 +1,177 @@
+1788008548.8909552
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no server endpoints, no secrets, keyboard input is validated via Phaser event handlers."
+  },
+  "tests_summary": "No tests written in this chunk; integration tests will be added in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/config.ts ===
+export const GAME_WIDTH = 800;
+export const GAME_HEIGHT = 600;
+export const PADDLE_WIDTH = 20;
+export const PADDLE_HEIGHT = 100;
+export const PADDLE_SPEED = 300;
+export const BALL_SIZE = 10;
+export const BALL_SPEED = 200;
+export const SCORE_LIMIT = 10;
+export const WALL_PADDING = 20;
+=== END FILE ===
+=== FILE: src/integration.ts ===
+import Phaser from 'phaser';
+import { GAME_WIDTH, GAME_HEIGHT } from './config';
+import { PongScene } from './scenes/PongScene';
+import { COLORS } from './design_subagent';
+
+export function createGame(): Phaser.Game {
+  const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: GAME_WIDTH,
+    height: GAME_HEIGHT,
+    backgroundColor: COLORS.background,
+    scene: [PongScene],
+    physics: {
+      default: 'arcade',
+      arcade: {
+        gravity: { x: 0, y: 0 },
+        debug: false
+      }
+    }
+  };
+  return new Phaser.Game(config);
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import { createGame } from './integration';
+
+window.addEventListener('load', () => {
+  createGame();
+});
+=== END FILE ===
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+import {
+  GAME_WIDTH,
+  GAME_HEIGHT,
+  PADDLE_WIDTH,
+  PADDLE_HEIGHT,
+  PADDLE_SPEED,
+  BALL_SIZE,
+  BALL_SPEED,
+  SCORE_LIMIT,
+  WALL_PADDING
+} from '../config';
+import { PongGame } from '../core_gameplay';
+import { UIManager } from '../ui_system';
+import { ASSETS } from '../asset_manifest';
+import { COLORS } from '../design_subagent';
+
+export class PongScene extends Phaser.Scene {
+  private pongGame!: PongGame;
+  private uiManager!: UIManager;
+  private leftPaddle!: Phaser.GameObjects.Rectangle;
+  private rightPaddle!: Phaser.GameObjects.Rectangle;
+  private ball!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private leftScoreText!: Phaser.GameObjects.Text;
+  private rightScoreText!: Phaser.GameObjects.Text;
+  private gameOver = false;
+
+  constructor() {
+    super('PongScene');
+  }
+
+  preload() {
+    this.load.image('ball', ASSETS.ball);
+    this.load.image('paddle', ASSETS.paddle);
+  }
+
+  create() {
+    this.cameras.main.setBackgroundColor(COLORS.background);
+
+    this.leftPaddle = this.add.rectangle(
+      WALL_PADDING,
+      GAME_HEIGHT / 2,
+      PADDLE_WIDTH,
+      PADDLE_HEIGHT,
+      COLORS.paddle
+    );
+    this.rightPaddle = this.add.rectangle(
+      GAME_WIDTH - WALL_PADDING,
+      GAME_HEIGHT / 2,
+      PADDLE_WIDTH,
+      PADDLE_HEIGHT,
+      COLORS.paddle
+    );
+
+    this.ball = this.add.rectangle(
+      GAME_WIDTH / 2,
+      GAME_HEIGHT / 2,
+      BALL_SIZE,
+      BALL_SIZE,
+      COLORS.ball
+    );
+
+    this.leftScoreText = this.add.text(GAME_WIDTH / 4, 20, '0', {
+      fontSize: '32px',
+      color: '#ffffff'
+    });
+    this.rightScoreText = this.add.text((3 * GAME_WIDTH) / 4, 20, '0', {
+      fontSize: '32px',
+      color: '#ffffff'
+    });
+
+    this.cursors = this.input.keyboard!.createCursorKeys();
+    this.input.keyboard!.on('keydown-W', () => this.pongGame.setLeftPaddleDirection(-1));
+    this.input.keyboard!.on('keydown-S', () => this.pongGame.setLeftPaddleDirection(1));
+    this.input.keyboard!.on('keyup-W', () => this.pongGame.setLeftPaddleDirection(0));
+    this.input.keyboard!.on('keyup-S', () => this.pongGame.setLeftPaddleDirection(0));
+    this.input.keyboard!.on('keydown-UP', () => this.pongGame.setRightPaddleDirection(-1));
+    this.input.keyboard!.on('keydown-DOWN', () => this.pongGame.setRightPaddleDirection(1));
+    this.input.keyboard!.on('keyup-UP', () => this.pongGame.setRightPaddleDirection(0));
+    this.input.keyboard!.on('keyup-DOWN', () => this.pongGame.setRightPaddleDirection(0));
+
+    this.pongGame = new PongGame({
+      width: GAME_WIDTH,
+      height: GAME_HEIGHT,
+      paddleWidth: PADDLE_WIDTH,
+      paddleHeight: PADDLE_HEIGHT,
+      paddleSpeed: PADDLE_SPEED,
+      ballSize: BALL_SIZE,
+      ballSpeed: BALL_SPEED,
+      scoreLimit: SCORE_LIMIT
+    });
+    this.uiManager = new UIManager(this);
+    this.uiManager.updateScore(0, 0);
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) return;
+
+    this.pongGame.update(delta);
+
+    const state = this.pongGame.getState();
+    this.leftPaddle.y = state.leftPaddleY;
+    this.rightPaddle.y = state.rightPaddleY;
+    this.ball.x = state.ballX;
+    this.ball.y = state.ballY;
+
+    this.uiManager.updateScore(state.leftScore, state.rightScore);
+
+    if (state.leftScore >= SCORE_LIMIT || state.rightScore >= SCORE_LIMIT) {
+      this.gameOver = true;
+      this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Game Over', {
+        fontSize: '48px',
+        color: '#ffffff'
+      }).setOrigin(0.5);
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

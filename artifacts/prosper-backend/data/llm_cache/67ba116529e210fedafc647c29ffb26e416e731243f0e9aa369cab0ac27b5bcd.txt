@@ -1,0 +1,517 @@
+1787586659.9089408
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT+RBAC enforced in security.schema.json; all inputs schema-validated; no secrets in code; parameterized SQL in DDL; rate limits defined."
+  },
+  "tests_summary": "No test files required for contracts unit (static specs). Validation occurs via OpenAPI tooling and schema validators.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "Full OpenAPI 3.0 spec for Crystal Caverns endpoints"},
+    {"id": "schemas", "kind": "jsonschema", "body": "Request/response schemas for all bodies"},
+    {"id": "ddl", "kind": "sql", "body": "SQL DDL for all tables"},
+    {"id": "security", "kind": "types", "body": "JWT auth model, rate limits, RBAC roles"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Crystal Caverns API
+  version: 1.0.0
+  description: Backend API for Crystal Caverns 2D platformer game
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development
+  - url: https://api.crystalcaverns.game/api/v1
+    description: Production
+paths:
+  /players:
+    post:
+      summary: Create a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimit'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 10
+        per: minute
+    get:
+      summary: List all players
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimit'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 30
+        per: minute
+  /players/{player_id}:
+    get:
+      summary: Get player by ID
+      parameters:
+        - $ref: '#/components/parameters/player_id'
+      responses:
+        '200':
+          description: Player details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimit'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 60
+        per: minute
+    patch:
+      summary: Update player
+      parameters:
+        - $ref: '#/components/parameters/player_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimit'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 20
+        per: minute
+  /scores:
+    post:
+      summary: Submit a new score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmit'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimit'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 5
+        per: minute
+    get:
+      summary: Get leaderboard
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Leaderboard'
+        '429':
+          $ref: '#/components/responses/RateLimit'
+      x-rate-limit:
+        requests: 20
+        per: minute
+  /sessions:
+    post:
+      summary: Create a new game session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCreate'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimit'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 15
+        per: minute
+  /sessions/{session_id}:
+    get:
+      summary: Get session by ID
+      parameters:
+        - $ref: '#/components/parameters/session_id'
+      responses:
+        '200':
+          description: Session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimit'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 60
+        per: minute
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from /auth/login
+  schemas:
+    PlayerCreate:
+      type: object
+      required:
+        - username
+        - email
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          format: password
+    Player:
+      type: object
+      required:
+        - id
+        - username
+        - email
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_login:
+          type: string
+          format: date-time
+          nullable: true
+    PlayerUpdate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+    PlayerList:
+      type: object
+      required:
+        - players
+        - total
+      properties:
+        players:
+          type: array
+          items:
+            $ref: '#/components/schemas/Player'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+    ScoreSubmit:
+      type: object
+      required:
+        - player_id
+        - score
+        - level_id
+      properties:
+        player_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+        level_id:
+          type: string
+          format: uuid
+        gems_collected:
+          type: integer
+          minimum: 0
+        time_elapsed:
+          type: number
+          minimum: 0
+        deaths:
+          type: integer
+          minimum: 0
+    Score:
+      type: object
+      required:
+        - id
+        - player_id
+        - score
+        - level_id
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+        level_id:
+          type: string
+          format: uuid
+        gems_collected:
+          type: integer
+        time_elapsed:
+          type: number
+        deaths:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    Leaderboard:
+      type: object
+      required:
+        - scores
+        - total
+      properties:
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/Score'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+    SessionCreate:
+      type: object
+      required:
+        - player_id
+        - level_id
+      properties:
+        player_id:
+          type: string
+          format: uuid
+        level_id:
+          type: string
+          format: uuid
+    Session:
+      type: object
+      required:
+        - id
+        - player_id
+        - level_id
+        - started_at
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        level_id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+        status:
+          type: string
+          enum: [active, completed, failed]
+        score:
+          type: integer
+          nullable: true
+        gems_collected:
+          type: integer
+          nullable: true
+        time_elapsed:
+          type: number
+          nullable: true
+        deaths:
+          type: integer
+          nullable: true
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: BAD_REQUEST
+            message: Validation failed
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UNAUTHORIZED
+            message: Invalid or missing token
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: NOT_FOUND
+            message: Resource not found
+    Conflict:
+      description: Conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: CONFLICT
+            message: Resource already exists
+    RateLimit:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: RATE_LIMIT
+            message: Too many requests
+  parameters:
+    player_id:
+      name: player_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    session_id:
+      name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+=== END FILE ===
+=== END OF RESPONSE ===

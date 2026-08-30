@@ -1,0 +1,135 @@
+1788012682.24103
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; design config is static data. Input validation performed in tests."
+  },
+  "tests_summary": "design.test.ts validates that all design config fields are present and have sensible positive/non-empty values.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/design.ts ===
+export interface Palette {
+  background: number;
+  paddle: number;
+  ball: number;
+  score: number;
+  wall: number;
+}
+
+export interface Typography {
+  fontFamily: string;
+  fontSize: string;
+  fontWeight: string;
+  color: string;
+}
+
+export interface HudLayout {
+  scoreY: number;
+  scoreFontSize: string;
+  paddleWidth: number;
+  paddleHeight: number;
+  paddleOffset: number;
+  ballSize: number;
+  wallThickness: number;
+}
+
+export interface AssetPrompts {
+  background: string;
+  paddle: string;
+  ball: string;
+  wall: string;
+  audio: string;
+}
+
+export interface DesignConfig {
+  palette: Palette;
+  typography: Typography;
+  hudLayout: HudLayout;
+  assetPrompts: AssetPrompts;
+}
+
+export const designConfig: DesignConfig = {
+  palette: {
+    background: 0x0f0f23,
+    paddle: 0x00ffcc,
+    ball: 0xff00ff,
+    score: 0xffffff,
+    wall: 0x00ffff,
+  },
+  typography: {
+    fontFamily: '"Press Start 2P", monospace',
+    fontSize: '24px',
+    fontWeight: 'bold',
+    color: '#ffffff',
+  },
+  hudLayout: {
+    scoreY: 30,
+    scoreFontSize: '32px',
+    paddleWidth: 10,
+    paddleHeight: 80,
+    paddleOffset: 20,
+    ballSize: 10,
+    wallThickness: 5,
+  },
+  assetPrompts: {
+    background: 'A dark retro space background with subtle grid lines, neon glow, 16-bit style.',
+    paddle: 'A neon cyan vertical paddle with glowing edges, pixel art style.',
+    ball: 'A magenta glowing ball with a trail effect, pixel art style.',
+    wall: 'A thin neon cyan line for the top and bottom walls.',
+    audio: 'Retro 8-bit beep sounds for paddle hit, wall bounce, and score.',
+  },
+};
+=== END FILE ===
+=== FILE: design_subagent/index.ts ===
+export { designConfig, DesignConfig, Palette, Typography, HudLayout, AssetPrompts } from './design';
+=== END FILE ===
+=== FILE: design_subagent/design.test.ts ===
+import { designConfig } from './index';
+
+function assert(condition: boolean, message: string) {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+export function runDesignTests() {
+  // Palette tests
+  assert(designConfig.palette.background !== undefined, 'background color missing');
+  assert(designConfig.palette.paddle !== undefined, 'paddle color missing');
+  assert(designConfig.palette.ball !== undefined, 'ball color missing');
+  assert(designConfig.palette.score !== undefined, 'score color missing');
+  assert(designConfig.palette.wall !== undefined, 'wall color missing');
+
+  // Typography tests
+  assert(designConfig.typography.fontFamily.length > 0, 'font family empty');
+  assert(designConfig.typography.fontSize.length > 0, 'font size empty');
+  assert(designConfig.typography.fontWeight.length > 0, 'font weight empty');
+  assert(designConfig.typography.color.length > 0, 'color empty');
+
+  // HUD layout tests
+  assert(designConfig.hudLayout.scoreY > 0, 'scoreY must be positive');
+  assert(designConfig.hudLayout.scoreFontSize.length > 0, 'scoreFontSize empty');
+  assert(designConfig.hudLayout.paddleWidth > 0, 'paddleWidth must be positive');
+  assert(designConfig.hudLayout.paddleHeight > 0, 'paddleHeight must be positive');
+  assert(designConfig.hudLayout.paddleOffset > 0, 'paddleOffset must be positive');
+  assert(designConfig.hudLayout.ballSize > 0, 'ballSize must be positive');
+  assert(designConfig.hudLayout.wallThickness > 0, 'wallThickness must be positive');
+
+  // Asset prompts tests
+  assert(designConfig.assetPrompts.background.length > 0, 'background prompt empty');
+  assert(designConfig.assetPrompts.paddle.length > 0, 'paddle prompt empty');
+  assert(designConfig.assetPrompts.ball.length > 0, 'ball prompt empty');
+  assert(designConfig.assetPrompts.wall.length > 0, 'wall prompt empty');
+  assert(designConfig.assetPrompts.audio.length > 0, 'audio prompt empty');
+
+  console.log('All design tests passed.');
+}
+
+runDesignTests();
+=== END FILE ===
+=== END OF RESPONSE ===

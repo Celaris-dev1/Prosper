@@ -1,0 +1,47 @@
+1787587211.0896423
+{"action": "patch", "target": "scripts/player/state_machine.gd"}
+
+=== FILE: scripts/player/state_machine.gd
+extends Node
+
+signal state_changed(old_state: String, new_state: String)
+
+@export var initial_state: Node
+var current_state: PlayerState
+var states: Dictionary = {}
+var player: CharacterBody2D
+
+func _ready() -> void:
+	if initial_state:
+		current_state = initial_state as PlayerState
+		current_state.enter()
+		emit_signal("state_changed", "", current_state.name)
+
+func add_state(name: String, state: PlayerState) -> void:
+	states[name] = state
+
+func transition_to(name: String) -> void:
+	var new_state = states.get(name)
+	if new_state == null:
+		return
+	if current_state:
+		current_state.exit()
+	var old_name = current_state.name if current_state else ""
+	current_state = new_state
+	current_state.enter()
+	emit_signal("state_changed", old_name, current_state.name)
+
+func update(delta: float) -> void:
+	if current_state:
+		current_state.update(delta, player)
+
+func physics_update(delta: float) -> void:
+	if current_state:
+		current_state.physics_update(delta, player)
+
+func handle_input(input_vector: Vector2, jump_pressed: bool, grab_pressed: bool) -> void:
+	if current_state:
+		current_state.handle_input(input_vector, jump_pressed, grab_pressed)
+=== END FILE ===
+
+=== END OF RESPONSE ===

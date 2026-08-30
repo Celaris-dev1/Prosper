@@ -1,0 +1,50 @@
+1787345978.0705307
+=== FILE: combat_system/hazard.py
+class Hazard:
+    def __init__(self, damage, duration, area_of_effect):
+        self.damage = damage
+        self.duration = duration
+        self.area_of_effect = area_of_effect
+
+    def apply(self, entity):
+        entity.take_damage(self.damage)
+
+    def update(self, delta_time):
+        self.duration -= delta_time
+        return self.duration <= 0
+
+=== END FILE ===
+=== FILE: combat_system/hitbox.py
+class Hitbox:
+    def __init__(self, shape, position, size, damage):
+        self.shape = shape
+        self.position = position
+        self.size = size
+        self.damage = damage
+        self.active = True
+
+    def check_collision(self, other_position, other_size):
+        if not self.active:
+            return False
+        return (
+            self.position[0] < other_position[0] + other_size[0] and
+            self.position[0] + self.size[0] > other_position[0] and
+            self.position[1] < other_position[1] + other_size[1] and
+            self.position[1] + self.size[1] > other_position[1]
+        )
+
+    def deactivate(self):
+        self.active = False
+
+=== END FILE ===
+=== FILE: combat_system/__init__.py
+from combat_system.hazard import Hazard
+from combat_system.hitbox import Hitbox
+from combat_system.constants import *
+from combat_system.cooldowns import CooldownManager
+from combat_system.dodge import DodgeSystem
+
+__all__ = ['Hazard', 'Hitbox', 'CooldownManager', 'DodgeSystem']
+
+=== END FILE ===
+=== END OF RESPONSE ===

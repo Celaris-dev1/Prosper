@@ -1,0 +1,386 @@
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Authentication and rate limiting are not applicable as this unit defines a service layer, not an API endpoint. Input validation is handled via Pydantic schemas."
+  },
+  "tests_summary": "Unit tests would cover the `DesignGenerator` class methods to ensure correct generation of color palettes, HUD layouts, typography, and asset prompts based on genre, difficulty, and style preferences. This includes verifying the structure and content of the generated design elements. Additionally, tests would validate the Pydantic schemas (`DesignGenerationRequest`, `DesignOutputSchema`, etc.) to ensure proper input and output data validation, including edge cases and invalid inputs."
+}
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass, field
+from typing import List, Dict
+
+@dataclass
+class ColorPalette:
+    """Defines a color palette for the game's UI and aesthetics."""
+    primary: str  # Hex code, e.g., "#007bff"
+    secondary: str
+    accent: str
+    background: str
+    text_primary: str
+    text_secondary: str
+    warning: str
+    danger: str
+    success: str
+
+@dataclass
+class HUDElement:
+    """Defines a single element within the Head-Up Display."""
+    name: str
+    position: Dict[str, float]  # e.g., {"x": 0.1, "y": 0.9} (normalized 0.0-1.0)
+    size: Dict[str, float]     # e.g., {"width": 0.2, "height": 0.05} (normalized 0.0-1.0)
+    color: str                 # Hex code
+    font_size: int
+    icon: str = ""             # Optional icon identifier (e.g., "heart", "star")
+
+@dataclass
+class HUDLayout:
+    """Defines the overall layout of the Head-Up Display."""
+    elements: List[HUDElement] = field(default_factory=list)
+
+@dataclass
+class Typography:
+    """Defines font choices and sizes for various text elements."""
+    header_font: str
+    body_font: str
+    monospace_font: str
+    header_size: int
+    body_size: int
+    button_size: int
+
+@dataclass
+class AssetPrompt:
+    """Defines a prompt for generating a game asset."""
+    category: str  # e.g., "spaceship", "asteroid", "enemy"
+    description: str
+    style_keywords: List[str] = field(default_factory=list)
+    resolution: str = "1024x1024" # e.g., "512x512", "1024x1024"
+    count: int = 1
+
+@dataclass
+class DesignOutput:
+    """Aggregates all generated design elements."""
+    palette: ColorPalette
+    hud_layout: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt]
+=== END FILE ===
+=== FILE: design_subagent/schemas.py ===
+from pydantic import BaseModel, Field, conlist, constr
+from typing import List, Dict, Literal, Optional
+
+# Helper types for validation
+HexColor = constr(regex=r"^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
+NormalizedCoord = Field(..., ge=0.0, le=1.0, description="Normalized coordinate (0.0-1.0)")
+FontName = constr(min_length=1, max_length=50)
+AssetCategory = Literal["spaceship", "asteroid", "enemy", "projectile", "explosion", "background"]
+Resolution = Literal["512x512", "1024x1024", "2048x2048"]
+
+class ColorPaletteSchema(BaseModel):
+    """Pydantic schema for ColorPalette."""
+    primary: HexColor = Field(..., description="Main brand color.")
+    secondary: HexColor = Field(..., description="Complementary brand color.")
+    accent: HexColor = Field(..., description="Highlight or interactive element color.")
+    background: HexColor = Field(..., description="Main background color.")
+    text_primary: HexColor = Field(..., description="Primary text color.")
+    text_secondary: HexColor = Field(..., description="Secondary text or subdued text color.")
+    warning: HexColor = Field(..., description="Warning message color.")
+    danger: HexColor = Field(..., description="Error or critical alert color.")
+    success: HexColor = Field(..., description="Success message color.")
+
+class HUDElementSchema(BaseModel):
+    """Pydantic schema for HUDElement."""
+    name: constr(min_length=1, max_length=100) = Field(..., description="Name of the HUD element (e.g., 'Health Bar', 'Score Display').")
+    position: Dict[str, NormalizedCoord] = Field(..., description="Normalized {x, y} coordinates (0.0-1.0) for the element's top-left corner.")
+    size: Dict[str, NormalizedCoord] = Field(..., description="Normalized {width, height} (0.0-1.0) for the element's size.")
+    color: HexColor = Field(..., description="Color of the HUD element.")
+    font_size: int = Field(..., ge=8, le=72, description="Font size for text within the element.")
+    icon: Optional[constr(max_length=100)] = Field(None, description="Optional identifier for an icon associated with the element.")
+
+class HUDLayoutSchema(BaseModel):
+    """Pydantic schema for HUDLayout."""
+    elements: conlist(HUDElementSchema, min_items=0) = Field(default_factory=list, description="List of HUD elements.")
+
+class TypographySchema(BaseModel):
+    """Pydantic schema for Typography."""
+    header_font: FontName = Field(..., description="Font family for headers.")
+    body_font: FontName = Field(..., description="Font family for body text.")
+    monospace_font: FontName = Field(..., description="Font family for monospace text (e.g., code, debug info).")
+    header_size: int = Field(..., ge=16, le=96, description="Default font size for headers.")
+    body_size: int = Field(..., ge=10, le=36, description="Default font size for body text.")
+    button_size: int = Field(..., ge=12, le=48, description="Default font size for button text.")
+
+class AssetPromptSchema(BaseModel):
+    """Pydantic schema for AssetPrompt."""
+    category: AssetCategory = Field(..., description="Category of the asset to generate.")
+    description: constr(min_length=1, max_length=500) = Field(..., description="Detailed description for the asset generation.")
+    style_keywords: conlist(constr(min_length=1, max_length=50), min_items=0) = Field(default_factory=list, description="Keywords describing the visual style (e.g., 'retro', 'futuristic', 'pixel art').")
+    resolution: Resolution = Field("1024x1024", description="Desired resolution for the generated asset.")
+    count: int = Field(1, ge=1, le=10, description="Number of assets to generate for this prompt.")
+
+class DesignGenerationRequest(BaseModel):
+    """Pydantic schema for the input request to the design generator."""
+    genre: Literal["space_shooter"] = Field("space_shooter", description="The genre of the game for design context.")
+    difficulty: Literal["easy", "normal", "hard"] = Field("normal", description="The target difficulty level.")
+    style_preference: Optional[constr(max_length=100)] = Field(None, description="Overall style preference (e.g., 'retro', 'cyberpunk', 'minimalist').")
+
+class DesignOutputSchema(BaseModel):
+    """Pydantic schema for the aggregated design output."""
+    palette: ColorPaletteSchema
+    hud_layout: HUDLayoutSchema
+    typography: TypographySchema
+    asset_prompts: conlist(AssetPromptSchema, min_items=1)
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from typing import List, Dict, Optional
+from design_subagent.models import (
+    ColorPalette, HUDElement, HUDLayout, Typography, AssetPrompt, DesignOutput
+)
+from design_subagent.schemas import (
+    DesignGenerationRequest # For type hinting and input validation
+)
+
+class DesignGenerator:
+    """
+    Generates genre-aware design elements for the Star Striker game.
+    """
+
+    def _generate_space_shooter_palette(self, difficulty: str, style_preference: Optional[str]) -> ColorPalette:
+        """Generates a color palette suitable for a space shooter."""
+        # Base futuristic/space palette
+        primary = "#007bff"  # Bright Blue
+        secondary = "#6c757d" # Grey
+        accent = "#ffc107"   # Amber/Yellow
+        background = "#0a0a1a" # Deep Space Blue/Black
+        text_primary = "#e0e0e0" # Light Grey
+        text_secondary = "#a0a0a0" # Medium Grey
+        warning = "#ffc107"  # Amber
+        danger = "#dc3545"   # Red
+        success = "#28a745"  # Green
+
+        if style_preference and "retro" in style_preference.lower():
+            primary = "#00ffff" # Cyan
+            secondary = "#808080" # Grey
+            accent = "#ff00ff"  # Magenta
+            background = "#000000" # Black
+            text_primary = "#00ff00" # Green
+            text_secondary = "#008000" # Dark Green
+            warning = "#ffff00" # Yellow
+            danger = "#ff0000"  # Red
+            success = "#00ff00" # Green
+
+        # Adjust based on difficulty (subtle changes)
+        if difficulty == "hard":
+            # Slightly more intense/darker background, more vibrant danger
+            background = "#050510"
+            danger = "#e60000"
+
+        return ColorPalette(
+            primary=primary,
+            secondary=secondary,
+            accent=accent,
+            background=background,
+            text_primary=text_primary,
+            text_secondary=text_secondary,
+            warning=warning,
+            danger=danger,
+            success=success,
+        )
+
+    def _generate_space_shooter_hud_layout(self, difficulty: str, style_preference: Optional[str]) -> HUDLayout:
+        """Generates a HUD layout for a space shooter."""
+        elements: List[HUDElement] = []
+        base_color = "#00ffff" if (style_preference and "retro" in style_preference.lower()) else "#00ff00" # Cyan or Green
+
+        # Health Bar (bottom left)
+        elements.append(HUDElement(
+            name="Health Bar",
+            position={"x": 0.05, "y": 0.9},
+            size={"width": 0.2, "height": 0.03},
+            color="#28a745", # Green
+            font_size=16,
+            icon="heart"
+        ))
+
+        # Score Display (top right)
+        elements.append(HUDElement(
+            name="Score Display",
+            position={"x": 0.8, "y": 0.05},
+            size={"width": 0.15, "height": 0.03},
+            color=base_color,
+            font_size=24,
+            icon="star"
+        ))
+
+        # Ammo/Energy (bottom right)
+        elements.append(HUDElement(
+            name="Ammo/Energy",
+            position={"x": 0.75, "y": 0.9},
+            size={"width": 0.2, "height": 0.03},
+            color="#ffc107", # Amber
+            font_size=16,
+            icon="lightning"
+        ))
+
+        # Wave/Level Indicator (top left)
+        elements.append(HUDElement(
+            name="Wave Indicator",
+            position={"x": 0.05, "y": 0.05},
+            size={"width": 0.15, "height": 0.03},
+            color=base_color,
+            font_size=20,
+            icon="wave"
+        ))
+
+        # Adjustments for difficulty
+        if difficulty == "hard":
+            # Make HUD elements slightly smaller or less obtrusive
+            for element in elements:
+                element.size["width"] *= 0.9
+                element.size["height"] *= 0.9
+
+        return HUDLayout(elements=elements)
+
+    def _generate_space_shooter_typography(self, style_preference: Optional[str]) -> Typography:
+        """Generates typography settings for a space shooter."""
+        header_font = "Orbitron" # Futuristic
+        body_font = "Roboto"     # Clean, readable
+        monospace_font = "Space Mono" # Thematic monospace
+
+        if style_preference and "retro" in style_preference.lower():
+            header_font = "Press Start 2P" # Pixel art style
+            body_font = "VT323"            # Retro terminal
+            monospace_font = "VT323"
+
+        return Typography(
+            header_font=header_font,
+            body_font=body_font,
+            monospace_font=monospace_font,
+            header_size=48,
+            body_size=18,
+            button_size=24,
+        )
+
+    def _generate_space_shooter_asset_prompts(self, difficulty: str, style_preference: Optional[str]) -> List[AssetPrompt]:
+        """Generates asset prompts for a space shooter."""
+        prompts: List[AssetPrompt] = []
+        base_style = ["futuristic", "sci-fi", "space game"]
+        if style_preference:
+            if "retro" in style_preference.lower():
+                base_style = ["pixel art", "8-bit", "retro arcade"]
+            elif "cyberpunk" in style_preference.lower():
+                base_style = ["cyberpunk", "neon", "gritty sci-fi"]
+            elif "minimalist" in style_preference.lower():
+                base_style = ["minimalist", "clean lines", "abstract sci-fi"]
+
+        # Player Ship
+        prompts.append(AssetPrompt(
+            category="spaceship",
+            description="A sleek player spaceship, top-down view, with visible thrusters.",
+            style_keywords=base_style + ["player ship", "hero"],
+            resolution="1024x1024"
+        ))
+
+        # Enemy Ships
+        enemy_count = 3 if difficulty == "easy" else (5 if difficulty == "normal" else 8)
+        for i in range(enemy_count):
+            prompts.append(AssetPrompt(
+                category="enemy",
+                description=f"A distinct enemy spaceship, top-down view, with unique design {i+1}.",
+                style_keywords=base_style + ["enemy ship", "alien", "hostile"],
+                resolution="512x512"
+            ))
+
+        # Asteroids
+        asteroid_count = 5
+        for i in range(asteroid_count):
+            prompts.append(AssetPrompt(
+                category="asteroid",
+                description=f"A jagged space asteroid, varying in size and shape {i+1}.",
+                style_keywords=base_style + ["space rock", "debris"],
+                resolution="512x512"
+            ))
+
+        # Projectiles
+        prompts.append(AssetPrompt(
+            category="projectile",
+            description="A bright, fast-moving laser projectile.",
+            style_keywords=base_style + ["laser", "bullet", "energy shot"],
+            resolution="256x256",
+            count=3
+        ))
+
+        # Explosions
+        prompts.append(AssetPrompt(
+            category="explosion",
+            description="A vibrant, impactful explosion effect.",
+            style_keywords=base_style + ["explosion", "fire", "energy burst"],
+            resolution="512x512",
+            count=3
+        ))
+        
+        # Background
+        prompts.append(AssetPrompt(
+            category="background",
+            description="A deep space background with distant stars and nebulae.",
+            style_keywords=base_style + ["space", "stars", "nebula"],
+            resolution="2048x2048"
+        ))
+
+        return prompts
+
+    def generate_design_elements(self, request: DesignGenerationRequest) -> DesignOutput:
+        """
+        Generates a complete set of design elements based on the given request.
+        The request is expected to be validated by a Pydantic schema.
+        """
+        if request.genre == "space_shooter":
+            palette = self._generate_space_shooter_palette(request.difficulty, request.style_preference)
+            hud_layout = self._generate_space_shooter_hud_layout(request.difficulty, request.style_preference)
+            typography = self._generate_space_shooter_typography(request.style_preference)
+            asset_prompts = self._generate_space_shooter_asset_prompts(request.difficulty, request.style_preference)
+        else:
+            # This case should ideally be caught by Pydantic's Literal type validation in DesignGenerationRequest
+            raise ValueError(f"Unsupported genre: {request.genre}")
+
+        output = DesignOutput(
+            palette=palette,
+            hud_layout=hud_layout,
+            typography=typography,
+            asset_prompts=asset_prompts
+        )
+        
+        return output
+=== END FILE ===
+=== FILE: design_subagent/__init__.py ===
+from .models import (
+    ColorPalette, HUDElement, HUDLayout, Typography, AssetPrompt, DesignOutput
+)
+from .schemas import (
+    ColorPaletteSchema, HUDElementSchema, HUDLayoutSchema, TypographySchema,
+    AssetPromptSchema, DesignGenerationRequest, DesignOutputSchema
+)
+from .services import DesignGenerator
+
+__all__ = [
+    "ColorPalette",
+    "HUDElement",
+    "HUDLayout",
+    "Typography",
+    "AssetPrompt",
+    "DesignOutput",
+    "ColorPaletteSchema",
+    "HUDElementSchema",
+    "HUDLayoutSchema",
+    "TypographySchema",
+    "AssetPromptSchema",
+    "DesignGenerationRequest",
+    "DesignOutputSchema",
+    "DesignGenerator",
+]
+=== END FILE ===
+```

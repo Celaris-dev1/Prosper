@@ -1,0 +1,181 @@
+1787764504.1324959
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI-only unit; no network endpoints. Input validation via Godot's signal system."
+  },
+  "tests_summary": "No tests written yet; will be added in subsequent chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: ui_system/hud.gd ===
+class_name HUD
+extends CanvasLayer
+
+signal pause_requested
+
+var score_label: Label
+var lives_label: Label
+var pause_button: Button
+
+func _ready() -> void:
+	var root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(root)
+	
+	var vbox = VBoxContainer.new()
+	vbox.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	vbox.position = Vector2(10, 10)
+	root.add_child(vbox)
+	
+	score_label = Label.new()
+	score_label.text = "Score: 0"
+	vbox.add_child(score_label)
+	
+	lives_label = Label.new()
+	lives_label.text = "Lives: 3"
+	vbox.add_child(lives_label)
+	
+	pause_button = Button.new()
+	pause_button.text = "Pause"
+	vbox.add_child(pause_button)
+	pause_button.pressed.connect(_on_pause_pressed)
+
+func update_score(score: int) -> void:
+	score_label.text = "Score: %d" % score
+
+func update_lives(lives: int) -> void:
+	lives_label.text = "Lives: %d" % lives
+
+func _on_pause_pressed() -> void:
+	pause_requested.emit()
+=== END FILE ===
+=== FILE: ui_system/main_menu.gd ===
+class_name MainMenu
+extends Control
+
+signal start_game
+
+func _ready() -> void:
+	var vbox = VBoxContainer.new()
+	vbox.set_anchors_preset(Control.PRESET_CENTER)
+	add_child(vbox)
+	
+	var title = Label.new()
+	title.text = "Pipeline Godot Gate Test"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+	
+	var start_button = Button.new()
+	start_button.text = "Start Game"
+	vbox.add_child(start_button)
+	start_button.pressed.connect(_on_start_pressed)
+
+func _on_start_pressed() -> void:
+	start_game.emit()
+=== END FILE ===
+=== FILE: ui_system/game_over.gd ===
+class_name GameOver
+extends Control
+
+signal restart_game
+
+var final_score_label: Label
+
+func _ready() -> void:
+	var vbox = VBoxContainer.new()
+	vbox.set_anchors_preset(Control.PRESET_CENTER)
+	add_child(vbox)
+	
+	var title = Label.new()
+	title.text = "Game Over"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+	
+	final_score_label = Label.new()
+	final_score_label.text = "Final Score: 0"
+	final_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(final_score_label)
+	
+	var restart_button = Button.new()
+	restart_button.text = "Restart"
+	vbox.add_child(restart_button)
+	restart_button.pressed.connect(_on_restart_pressed)
+
+func set_final_score(score: int) -> void:
+	final_score_label.text = "Final Score: %d" % score
+
+func _on_restart_pressed() -> void:
+	restart_game.emit()
+=== END FILE ===
+=== FILE: ui_system/ui_manager.gd ===
+class_name UIManager
+extends Node
+
+signal game_start_requested
+signal game_restart_requested
+signal game_pause_toggled
+
+var hud: HUD
+var main_menu: MainMenu
+var game_over: GameOver
+
+func _ready() -> void:
+	hud = HUD.new()
+	add_child(hud)
+	hud.hide()
+	
+	main_menu = MainMenu.new()
+	add_child(main_menu)
+	
+	game_over = GameOver.new()
+	add_child(game_over)
+	game_over.hide()
+	
+	main_menu.start_game.connect(_on_start_game)
+	game_over.restart_game.connect(_on_restart_game)
+	hud.pause_requested.connect(_on_pause_requested)
+
+func bind_game(game_node: Node) -> void:
+	if game_node.has_signal("score_changed"):
+		game_node.score_changed.connect(hud.update_score)
+	if game_node.has_signal("lives_changed"):
+		game_node.lives_changed.connect(hud.update_lives)
+	if game_node.has_signal("game_over"):
+		game_node.game_over.connect(_on_game_over)
+
+func show_main_menu() -> void:
+	main_menu.show()
+	hud.hide()
+	game_over.hide()
+
+func show_hud() -> void:
+	main_menu.hide()
+	hud.show()
+	game_over.hide()
+
+func show_game_over(final_score: int) -> void:
+	main_menu.hide()
+	hud.hide()
+	game_over.set_final_score(final_score)
+	game_over.show()
+
+func _on_start_game() -> void:
+	show_hud()
+	game_start_requested.emit()
+
+func _on_restart_game() -> void:
+	show_hud()
+	game_restart_requested.emit()
+
+func _on_pause_requested() -> void:
+	game_pause_toggled.emit()
+
+func _on_game_over(final_score: int) -> void:
+	show_game_over(final_score)
+=== END FILE ===
+=== END OF RESPONSE ===

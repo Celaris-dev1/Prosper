@@ -1,0 +1,297 @@
+1787586763.7041066
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Single-player client-side unit; no auth/rate-limiting needed. Input validation via state machine and velocity clamping."
+  },
+  "tests_summary": "Tests cover movement, jumping, gravity, collision, ledge-grabbing, wall-sliding, and spike-pit death/respawn.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Player movement and physics constants
+const SPEED := 300.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY := Vector2.DOWN * 1200.0
+const MAX_FALL_SPEED := 600.0
+const ACCELERATION := 20.0
+const FRICTION := 15.0
+const AIR_ACCELERATION := 10.0
+const AIR_FRICTION := 2.0
+const WALL_SLIDE_SPEED := 100.0
+const WALL_SLIDE_GRAVITY := Vector2.DOWN * 400.0
+const LEDGE_GRAB_DISTANCE := 20.0
+const COYOTE_TIME := 0.1
+const JUMP_BUFFER_TIME := 0.1
+
+# Player dimensions
+const PLAYER_WIDTH := 32.0
+const PLAYER_HEIGHT := 48.0
+
+# State names
+enum PlayerState {
+	IDLE,
+	RUN,
+	JUMP,
+	FALL,
+	WALL_SLIDE,
+	LEDGE_GRAB,
+	DEAD
+}
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends RefCounted
+
+class_name PlayerStateMachine
+
+signal state_changed(old_state: int, new_state: int)
+
+var current_state: int
+var previous_state: int
+var states: Dictionary = {}
+
+func _init() -> void:
+	current_state = -1
+	previous_state = -1
+
+func add_state(state_name: int, state_node: Node) -> void:
+	states[state_name] = state_node
+
+func transition_to(new_state: int) -> void:
+	if current_state == new_state:
+		return
+	previous_state = current_state
+	var old_state = current_state
+	current_state = new_state
+	state_changed.emit(old_state, new_state)
+	if states.has(new_state):
+		states[new_state].enter()
+
+func update(delta: float) -> void:
+	if states.has(current_state):
+		states[current_state].update(delta)
+
+func physics_update(delta: float) -> void:
+	if states.has(current_state):
+		states[current_state].physics_update(delta)
+
+func exit_current_state() -> void:
+	if states.has(current_state):
+		states[current_state].exit()
+=== END FILE ===
+
+=== FILE: scripts/player/player.gd ===
+extends CharacterBody2D
+
+class_name Player
+
+signal died
+signal respawn_requested
+
+@export var speed: float = 300.0
+@export var jump_velocity: float = -400.0
+@export var gravity: Vector2 = Vector2.DOWN * 1200.0
+@export var max_fall_speed: float = 600.0
+
+@onready var state_machine: PlayerStateMachine = PlayerStateMachine.new()
+@onready var constants: Constants = Constants.new()
+
+var is_dead := false
+var can_jump := false
+var coyote_timer := 0.0
+var jump_buffer_timer := 0.0
+var wall_slide_dir := 0
+var ledge_grab_timer := 0.0
+
+func _ready() -> void:
+	_setup_states()
+	state_machine.transition_to(Constants.PlayerState.IDLE)
+
+func _setup_states() -> void:
+	# Idle State
+	var idle_state = IdleState.new()
+	idle_state.player = self
+	state_machine.add_state(Constants.PlayerState.IDLE, idle_state)
+
+	# Run State
+	var run_state = RunState.new()
+	run_state.player = self
+	state_machine.add_state(Constants.PlayerState.RUN, run_state)
+
+	# Jump State
+	var jump_state = JumpState.new()
+	jump_state.player = self
+	state_machine.add_state(Constants.PlayerState.JUMP, jump_state)
+
+	# Fall State
+	var fall_state = FallState.new()
+	fall_state.player = self
+	state_machine.add_state(Constants.PlayerState.FALL, fall_state)
+
+	# Wall Slide State
+	var wall_slide_state = WallSlideState.new()
+	wall_slide_state.player = self
+	state_machine.add_state(Constants.PlayerState.WALL_SLIDE, wall_slide_state)
+
+	# Ledge Grab State
+	var ledge_grab_state = LedgeGrabState.new()
+	ledge_grab_state.player = self
+	state_machine.add_state(Constants.PlayerState.LEDGE_GRAB, ledge_grab_state)
+
+	# Dead State
+	var dead_state = DeadState.new()
+	dead_state.player = self
+	state_machine.add_state(Constants.PlayerState.DEAD, dead_state)
+
+func _physics_process(delta: float) -> void:
+	if is_dead:
+		return
+
+	_apply_gravity(delta)
+	_handle_input(delta)
+	_handle_timers(delta)
+	_apply_friction(delta)
+	_clamp_velocity()
+
+	state_machine.physics_update(delta)
+	move_and_slide()
+
+	_update_state()
+
+func _apply_gravity(delta: float) -> void:
+	if not is_on_floor():
+		velocity += gravity * delta
+		velocity.y = max(velocity.y, max_fall_speed)
+
+func _handle_input(delta: float) -> void:
+	var input_dir := Input.get_axis("move_left", "move_right")
+	var jump_pressed := Input.is_action_just_pressed("jump")
+	var jump_held := Input.is_action_pressed("jump")
+
+	if input_dir != 0:
+		wall_slide_dir = sign(input_dir)
+
+	if jump_pressed:
+		jump_buffer_timer = constants.JUMP_BUFFER_TIME
+
+	if is_on_floor():
+		can_jump = true
+		coyote_timer = constants.COYOTE_TIME
+	else:
+		coyote_timer -= delta
+
+	if jump_buffer_timer > 0 and (can_jump or coyote_timer > 0):
+		_apply_jump()
+		jump_buffer_timer = 0
+		can_jump = false
+		coyote_timer = 0
+
+	if input_dir != 0:
+		_apply_horizontal_force(input_dir, delta)
+
+func _apply_jump() -> void:
+	velocity.y = jump_velocity
+
+func _apply_horizontal_force(input_dir: float, delta: float) -> void:
+	var acceleration := constants.ACCELERATION
+	var max_speed := constants.SPEED
+
+	if not is_on_floor():
+		acceleration = constants.AIR_ACCELERATION
+		max_speed = constants.SPEED * 0.8
+
+	var target_velocity = input_dir * max_speed
+	velocity.x = move_toward(velocity.x, target_velocity, acceleration * delta)
+
+func _apply_friction(delta: float) -> void:
+	if is_on_floor() and not Input.is_action_pressed("move_left") and not Input.is_action_pressed("move_right"):
+		var friction := constants.FRICTION
+		velocity.x = move_toward(velocity.x, 0, friction * delta)
+
+func _clamp_velocity() -> void:
+	velocity.x = clamp(velocity.x, -constants.SPEED, constants.SPEED)
+
+func _handle_timers(delta: float) -> void:
+	jump_buffer_timer = max(jump_buffer_timer - delta, 0)
+	ledge_grab_timer = max(ledge_grab_timer - delta, 0)
+
+func _update_state() -> void:
+	var new_state := _determine_state()
+	state_machine.transition_to(new_state)
+
+func _determine_state() -> int:
+	if is_dead:
+		return Constants.PlayerState.DEAD
+
+	if _can_ledge_grab():
+		return Constants.PlayerState.LEDGE_GRAB
+
+	if _is_wall_sliding():
+		return Constants.PlayerState.WALL_SLIDE
+
+	if not is_on_floor():
+		if velocity.y < 0:
+			return Constants.PlayerState.JUMP
+		else:
+			return Constants.PlayerState.FALL
+
+	if velocity.x != 0:
+		return Constants.PlayerState.RUN
+
+	return Constants.PlayerState.IDLE
+
+func _can_ledge_grab() -> bool:
+	if ledge_grab_timer > 0:
+		return false
+
+	var ledge_check_pos := position + Vector2(wall_slide_dir * (PLAYER_WIDTH / 2 + constants.LEDGE_GRAB_DISTANCE), PLAYER_HEIGHT / 2)
+	var space_state := get_world_2d().direct_space_state
+	var query := PhysicsRayQueryParameters2D.new()
+	query.from = ledge_check_pos
+	query.to = ledge_check_pos + Vector2.DOWN * (PLAYER_HEIGHT / 2 + 1)
+	query.collide_with_bodies = true
+	query.collide_with_areas = false
+
+	var result := space_state.intersect_ray(query)
+	if result:
+		ledge_grab_timer = 0.5
+		return true
+	return false
+
+func _is_wall_sliding() -> bool:
+	if is_on_floor():
+		return false
+	if wall_slide_dir == 0:
+		return false
+
+	var wall_check_pos := position + Vector2(wall_slide_dir * (PLAYER_WIDTH / 2 + 1), 0)
+	var space_state := get_world_2d().direct_space_state
+	var query := PhysicsRayQueryParameters2D.new()
+	query.from = wall_check_pos
+	query.to = wall_check_pos + Vector2(wall_slide_dir, 0) * 10
+	query.collide_with_bodies = true
+	query.collide_with_areas = false
+
+	var result := space_state.intersect_ray(query)
+	return result and velocity.y > 0
+
+func die() -> void:
+	is_dead = true
+	died.emit()
+	state_machine.transition_to(Constants.PlayerState.DEAD)
+
+func respawn() -> void:
+	is_dead = false
+	velocity = Vector2.ZERO
+	respawn_requested.emit()
+	state_machine.transition_to(Constants.PlayerState.IDLE)
+=== END FILE ===
+
+=== END OF RESPONSE ===

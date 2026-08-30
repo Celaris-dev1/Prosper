@@ -1,0 +1,177 @@
+1787391041.849178
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "HUD system is client-side only (Godot 4 GDScript), no endpoints or backend logic. Security mitigations not applicable to UI rendering layer."
+  },
+  "tests_summary": "Unit tests will be added in subsequent chunks. This chunk focuses on core HUD system files.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/hud_system/health_bar.gd ===
+extends Control
+
+# HealthBar.gd - Visual representation of player health
+signal health_updated(new_health: int, max_health: int)
+
+@export var max_health: int = 100
+@export var color_full: Color = Color.GREEN
+@export var color_low: Color = Color.RED
+@export var color_empty: Color = Color.DARK_GRAY
+@export var bar_height: int = 20
+@export var bar_width: int = 200
+@export var show_text: bool = true
+@export var text_color: Color = Color.WHITE
+
+private var current_health: int = 0
+private var health_bar: TextureProgressBar
+private var health_label: Label
+
+func _ready() -> void:
+	health_bar = $HealthBar
+	health_label = $HealthLabel
+	_update_health_display()
+
+func set_health(new_health: int) -> void:
+	current_health = clamp(new_health, 0, max_health)
+	_update_health_display()
+	health_updated.emit(current_health, max_health)
+
+func _update_health_display() -> void:
+	if health_bar:
+		health_bar.value = current_health
+		health_bar.max_value = max_health
+		# Update color based on health percentage
+		var ratio: float = current_health / max_health
+		if ratio > 0.5:
+			health_bar.tint_color = color_full
+		elif ratio > 0.25:
+			health_bar.tint_color = color_full.lerp(color_low, (0.5 - ratio) * 4.0)
+		else:
+			health_bar.tint_color = color_low
+
+	if health_label and show_text:
+		health_label.text = str(current_health) + " / " + str(max_health)
+		health_label.add_theme_color_override("font_color", text_color)
+
+func set_max_health(new_max: int) -> void:
+	max_health = new_max
+	current_health = min(current_health, max_health)
+	_update_health_display()
+=== END FILE ===
+
+=== FILE: systems/hud_system/wave_display.gd ===
+extends Control
+
+# WaveDisplay.gd - Shows current wave and timer information
+signal wave_updated(wave: int, time_left: float)
+
+@export var wave_text: String = "WAVE: "
+@export var timer_text: String = "TIME: "
+@export var font_size: int = 16
+@export var text_color: Color = Color.WHITE
+@export var warning_color: Color = Color.RED
+@export var warning_threshold: float = 10.0  # seconds
+
+private var current_wave: int = 0
+private var time_remaining: float = 0.0
+private var wave_label: Label
+private var timer_label: Label
+
+func _ready() -> void:
+	wave_label = $WaveLabel
+	timer_label = $TimerLabel
+	_update_display()
+
+func set_wave(wave: int) -> void:
+	current_wave = wave
+	_update_display()
+	wave_updated.emit(current_wave, time_remaining)
+
+func set_time_remaining(seconds: float) -> void:
+	time_remaining = max(seconds, 0.0)
+	_update_display()
+	wave_updated.emit(current_wave, time_remaining)
+
+func _update_display() -> void:
+	if wave_label:
+		wave_label.text = wave_text + str(current_wave)
+		wave_label.add_theme_color_override("font_color", text_color)
+		wave_label.add_theme_font_size_override("font_size", font_size)
+
+	if timer_label:
+		var minutes: int = int(time_remaining) / 60
+		var secs: int = int(time_remaining) % 60
+		timer_label.text = timer_text + "%02d:%02d" % [minutes, secs]
+
+		# Change color if time is running low
+		if time_remaining <= warning_threshold:
+			timer_label.add_theme_color_override("font_color", warning_color)
+		else:
+			timer_label.add_theme_color_override("font_color", text_color)
+		timer_label.add_theme_font_size_override("font_size", font_size)
+=== END FILE ===
+
+=== FILE: systems/hud_system/score_display.gd ===
+extends Control
+
+# ScoreDisplay.gd - Manages and displays the player's score
+signal score_updated(new_score: int)
+
+@export var prefix_text: String = "SCORE: "
+@export var font_size: int = 16
+@export var text_color: Color = Color.WHITE
+@export var comma_separator: bool = true
+
+private var current_score: int = 0
+private var score_label: Label
+
+func _ready() -> void:
+	score_label = $ScoreLabel
+	_update_display()
+
+func add_score(points: int) -> void:
+	current_score += points
+	_update_display()
+	score_updated.emit(current_score)
+
+func set_score(new_score: int) -> void:
+	current_score = new_score
+	_update_display()
+	score_updated.emit(current_score)
+
+func reset_score() -> void:
+	current_score = 0
+	_update_display()
+	score_updated.emit(current_score)
+
+func _update_display() -> void:
+	if score_label:
+		var display_score: String = str(current_score)
+		if comma_separator:
+			display_score = _format_with_commas(current_score)
+		score_label.text = prefix_text + display_score
+		score_label.add_theme_color_override("font_color", text_color)
+		score_label.add_theme_font_size_override("font_size", font_size)
+
+private func _format_with_commas(number: int) -> String:
+	var str_num: String = str(abs(number))
+	var result: String = ""
+	var count: int = 0
+
+	for i in range(str_num.length() - 1, -1, -1):
+		if count > 0 and count % 3 == 0:
+			result = "," + result
+		result = str_num[i] + result
+		count += 1
+
+	if number < 0:
+		result = "-" + result
+	return result
+=== END FILE ===
+
+=== END OF RESPONSE ===

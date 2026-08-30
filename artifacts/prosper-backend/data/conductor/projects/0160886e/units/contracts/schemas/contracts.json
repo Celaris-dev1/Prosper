@@ -1,0 +1,106 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["username", "email", "password"],
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string", "minLength": 8, "maxLength": 64 }
+      }
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["email", "password"],
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string", "minLength": 8, "maxLength": 64 }
+      }
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["token", "player"],
+      "properties": {
+        "token": { "type": "string" },
+        "player": { "$ref": "#/definitions/Player" }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "required": ["id", "username", "email", "createdAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "PlayerUpdate": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "email": { "type": "string", "format": "email" }
+      }
+    },
+    "GameSession": {
+      "type": "object",
+      "required": ["id", "playerId", "startedAt", "status"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["active", "completed", "abandoned"] }
+      }
+    },
+    "GameState": {
+      "type": "object",
+      "required": ["sessionId", "playerId", "score", "lives", "level", "enemiesDestroyed", "updatedAt"],
+      "properties": {
+        "sessionId": { "type": "string", "format": "uuid" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "score": { "type": "integer", "minimum": 0 },
+        "lives": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "level": { "type": "integer", "minimum": 1 },
+        "enemiesDestroyed": { "type": "integer", "minimum": 0 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "GameStateUpdate": {
+      "type": "object",
+      "properties": {
+        "score": { "type": "integer", "minimum": 0 },
+        "lives": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "level": { "type": "integer", "minimum": 1 },
+        "enemiesDestroyed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ScoreSubmission": {
+      "type": "object",
+      "required": ["gameId", "score"],
+      "properties": {
+        "gameId": { "type": "string", "format": "uuid" },
+        "score": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Score": {
+      "type": "object",
+      "required": ["id", "playerId", "gameId", "score", "achievedAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "gameId": { "type": "string", "format": "uuid" },
+        "score": { "type": "integer", "minimum": 0 },
+        "achievedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

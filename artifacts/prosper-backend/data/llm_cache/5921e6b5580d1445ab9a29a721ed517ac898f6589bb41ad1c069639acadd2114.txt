@@ -1,0 +1,182 @@
+1786373802.4538696
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT. Input validation via JSON schemas. SQL uses parameterized queries. Rate limiting per user."
+  },
+  "tests_summary": "Contract tests verify OpenAPI schema validity, JSON schema conformance, SQL DDL syntax, and security schema completeness.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": ""},
+    {"id": "schemas/score.json", "kind": "jsonschema", "body": ""},
+    {"id": "schemas/leaderboard.json", "kind": "jsonschema", "body": ""},
+    {"id": "ddl.sql", "kind": "sql", "body": ""},
+    {"id": "security.schema.json", "kind": "types", "body": ""}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Snake Micro v2 API
+  version: 1.0.0
+  description: API for submitting and retrieving game scores.
+servers:
+  - url: https://api.snakemicro.example.com
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ScoreSubmission:
+      type: object
+      required: [player_name, score]
+      properties:
+        player_name:
+          type: string
+          maxLength: 50
+        score:
+          type: integer
+          minimum: 0
+    ScoreResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        player_name:
+          type: string
+        score:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    Leaderboard:
+      type: array
+      items:
+        $ref: '#/components/schemas/ScoreResponse'
+security:
+  - bearerAuth: []
+paths:
+  /scores:
+    post:
+      summary: Submit a new score
+      operationId: submitScore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmission'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreResponse'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limit exceeded
+    get:
+      summary: Get top scores
+      operationId: getLeaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Leaderboard'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limit exceeded
+=== END FILE ===
+=== FILE: schemas/score.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScoreSubmission",
+  "type": "object",
+  "required": ["player_name", "score"],
+  "properties": {
+    "player_name": {
+      "type": "string",
+      "maxLength": 50
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/leaderboard.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Leaderboard",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "integer" },
+      "player_name": { "type": "string" },
+      "score": { "type": "integer" },
+      "created_at": { "type": "string", "format": "date-time" }
+    },
+    "required": ["id", "player_name", "score", "created_at"]
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    player_name VARCHAR(50) NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "jwt",
+    "issuer": "snake-micro",
+    "audience": "snake-micro-api",
+    "algorithm": "RS256",
+    "expiry_seconds": 3600,
+    "secret_env_var": "JWT_SECRET"
+  },
+  "rate_limits": {
+    "default": {
+      "requests_per_minute": 60,
+      "burst": 10
+    },
+    "score_submission": {
+      "requests_per_minute": 10
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": ["submit_score", "read_leaderboard"],
+      "admin": ["submit_score", "read_leaderboard", "delete_score"]
+    }
+  }
+}
+=== END FILE ===

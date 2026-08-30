@@ -1,0 +1,93 @@
+1787387628.3716242
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints in this unit; asset validation is input-focused. No SQL or auth needed."
+  },
+  "tests_summary": "Unit tests for asset loading, validation, and fallback handling. Covers corrupted files, unsupported formats, and resolution scaling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_assets/__init__.py ===
+from .models import Asset, AssetType, AssetValidationResult
+from .services import AssetLoader, AssetValidator
+from .exceptions import AssetError, CorruptedAssetError, UnsupportedFormatError
+
+__all__ = [
+    "Asset",
+    "AssetType",
+    "AssetValidationResult",
+    "AssetLoader",
+    "AssetValidator",
+    "AssetError",
+    "CorruptedAssetError",
+    "UnsupportedFormatError",
+]
+=== END FILE ===
+
+=== FILE: core_assets/models.py ===
+from enum import Enum, auto
+from dataclasses import dataclass
+from typing import Optional, List, Dict, Any
+
+class AssetType(Enum):
+    """Enumeration of supported asset types."""
+    SPRITE = auto()
+    TEXTURE = auto()
+    ANIMATION = auto()
+
+@dataclass
+class Asset:
+    """Represents a game asset with metadata and validation status."""
+    id: str
+    path: str
+    asset_type: AssetType
+    metadata: Dict[str, Any] = None
+    is_valid: bool = False
+    error: Optional[str] = None
+
+    def __post_init__(self):
+        if self.metadata is None:
+            self.metadata = {}
+
+@dataclass
+class AssetValidationResult:
+    """Result of validating an asset, including errors and warnings."""
+    is_valid: bool
+    errors: List[str] = None
+    warnings: List[str] = None
+    asset: Optional[Asset] = None
+
+    def __post_init__(self):
+        if self.errors is None:
+            self.errors = []
+        if self.warnings is None:
+            self.warnings = []
+=== END FILE ===
+
+=== FILE: core_assets/exceptions.py ===
+class AssetError(Exception):
+    """Base exception for asset-related errors."""
+    pass
+
+class CorruptedAssetError(AssetError):
+    """Raised when an asset file is corrupted or unreadable."""
+    def __init__(self, path: str, message: str = "Asset file is corrupted"):
+        self.path = path
+        self.message = f"{message}: {path}"
+        super().__init__(self.message)
+
+class UnsupportedFormatError(AssetError):
+    """Raised when an asset file format is not supported."""
+    def __init__(self, path: str, format: str, message: str = "Unsupported format"):
+        self.path = path
+        self.format = format
+        self.message = f"{message}: {format} in {path}"
+        super().__init__(self.message)
+=== END FILE ===
+
+=== END OF RESPONSE ===

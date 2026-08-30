@@ -1,0 +1,514 @@
+1786715128.0275133
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for this unit (internal service). Input validation via Pydantic. Rate limiting not applied as per scope; can be added at gateway."
+  },
+  "tests_summary": "No tests emitted in this chunk; tests will be provided in the next chunk covering game creation, movement, collision, scoring, and power-up effects.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/models.py ===
+"""Data models for the core gameplay service."""
+from __future__ import annotations
+
+import enum
+import uuid
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+
+class Direction(str, enum.Enum):
+    UP = "UP"
+    DOWN = "DOWN"
+    LEFT = "LEFT"
+    RIGHT = "RIGHT"
+
+
+class GameStatus(str, enum.Enum):
+    ACTIVE = "ACTIVE"
+    WON = "WON"
+    LOST = "LOST"
+
+
+class GameOverReason(str, enum.Enum):
+    WALL_COLLISION = "WALL_COLLISION"
+    SELF_COLLISION = "SELF_COLLISION"
+    OBSTACLE_COLLISION = "OBSTACLE_COLLISION"
+    TARGET_SCORE_REACHED = "TARGET_SCORE_REACHED"
+    TARGET_LENGTH_REACHED = "TARGET_LENGTH_REACHED"
+
+
+class PowerUpType(str, enum.Enum):
+    SLOW_GROW = "SLOW_GROW"
+    SHIELD = "SHIELD"
+
+
+@dataclass(frozen=True)
+class Position:
+    x: int
+    y: int
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Position):
+            return NotImplemented
+        return self.x == other.x and self.y == other.y
+
+    def __hash__(self) -> int:
+        return hash((self.x, self.y))
+
+    def move(self, direction: Direction) -> "Position":
+        if direction == Direction.UP:
+            return Position(self.x, self.y - 1)
+        if direction == Direction.DOWN:
+            return Position(self.x, self.y + 1)
+        if direction == Direction.LEFT:
+            return Position(self.x - 1, self.y)
+        if direction == Direction.RIGHT:
+            return Position(self.x + 1, self.y)
+        raise ValueError(f"Invalid direction: {direction}")
+
+
+@dataclass
+class Snake:
+    body: List[Position] = field(default_factory=list)
+    direction: Direction = Direction.RIGHT
+    grow_pending: int = 0
+    shield_active: bool = False
+    shield_turns_remaining: int = 0
+
+    @property
+    def head(self) -> Position:
+        return self.body[0]
+
+    def move(self) -> None:
+        """Move the snake one step in its current direction."""
+        new_head = self.head.move(self.direction)
+        self.body.insert(0, new_head)
+        if self.grow_pending > 0:
+            self.grow_pending -= 1
+        else:
+            self.body.pop()
+
+    def set_direction(self, new_direction: Direction) -> bool:
+        """Change direction if not reversing. Returns True if accepted."""
+        opposite = {
+            Direction.UP: Direction.DOWN,
+            Direction.DOWN: Direction.UP,
+            Direction.LEFT: Direction.RIGHT,
+            Direction.RIGHT: Direction.LEFT,
+        }
+        if new_direction == opposite[self.direction]:
+            return False
+        self.direction = new_direction
+        return True
+
+    def grow(self, amount: int = 1) -> None:
+        self.grow_pending += amount
+
+    def activate_shield(self, turns: int) -> None:
+        self.shield_active = True
+        self.shield_turns_remaining = turns
+
+    def tick_shield(self) -> None:
+        if self.shield_active:
+            self.shield_turns_remaining -= 1
+            if self.shield_turns_remaining <= 0:
+                self.shield_active = False
+
+
+@dataclass
+class Food:
+    position: Position
+    value: int = 10
+
+
+@dataclass
+class PowerUp:
+    position: Position
+    type: PowerUpType
+    duration: int = 5  # turns for shield, growth amount for slow grow
+
+
+@dataclass
+class Obstacle:
+    position: Position
+
+
+@dataclass
+class GameConfig:
+    width: int = 20
+    height: int = 20
+    initial_snake_length: int = 3
+    initial_speed: float = 1.0  # moves per second
+    speed_increment: float = 0.1
+    food_value: int = 10
+    target_score: Optional[int] = None
+    target_length: Optional[int] = None
+    power_up_chance: float = 0.1  # probability per turn
+    obstacle_count: int = 5
+    shield_duration: int = 5
+    slow_grow_amount: int = 2
+
+
+@dataclass
+class GameState:
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    config: GameConfig = field(default_factory=GameConfig)
+    snake: Snake = field(default_factory=Snake)
+    food: Optional[Food] = None
+    power_ups: List[PowerUp] = field(default_factory=list)
+    obstacles: List[Obstacle] = field(default_factory=list)
+    score: int = 0
+    status: GameStatus = GameStatus.ACTIVE
+    game_over_reason: Optional[GameOverReason] = None
+    turn_count: int = 0
+    speed: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.speed = self.config.initial_speed
+        if not self.snake.body:
+            # Initialize snake in the middle, moving right
+            start_x = self.config.width // 2
+            start_y = self.config.height // 2
+            self.snake.body = [
+                Position(start_x - i, start_y) for i in range(self.config.initial_snake_length)
+            ]
+            self.snake.direction = Direction.RIGHT
+        if self.food is None:
+            self._spawn_food()
+
+    def _spawn_food(self) -> None:
+        """Place food at a random free cell."""
+        import random
+        occupied = self._occupied_positions()
+        free_cells = [
+            Position(x, y)
+            for x in range(self.config.width)
+            for y in range(self.config.height)
+            if Position(x, y) not in occupied
+        ]
+        if not free_cells:
+            # No free cells -> win condition
+            self.status = GameStatus.WON
+            self.game_over_reason = GameOverReason.TARGET_LENGTH_REACHED
+            return
+        pos = random.choice(free_cells)
+        self.food = Food(position=pos, value=self.config.food_value)
+
+    def _occupied_positions(self) -> set:
+        occupied = set(self.snake.body)
+        if self.food:
+            occupied.add(self.food.position)
+        for pu in self.power_ups:
+            occupied.add(pu.position)
+        for obs in self.obstacles:
+            occupied.add(obs.position)
+        return occupied
+=== END FILE ===
+=== FILE: core_gameplay/services.py ===
+"""Game service: manages game lifecycle and core mechanics."""
+from __future__ import annotations
+
+import random
+from typing import Dict, Optional
+
+from .models import (
+    Direction,
+    Food,
+    GameConfig,
+    GameOverReason,
+    GameState,
+    GameStatus,
+    Obstacle,
+    Position,
+    PowerUp,
+    PowerUpType,
+    Snake,
+)
+
+
+class GameService:
+    """In-memory game manager."""
+
+    def __init__(self) -> None:
+        self._games: Dict[str, GameState] = {}
+
+    def create_game(self, config: Optional[GameConfig] = None) -> GameState:
+        """Create a new game with optional custom config."""
+        cfg = config or GameConfig()
+        game = GameState(config=cfg)
+        self._place_obstacles(game)
+        self._place_initial_power_ups(game)
+        self._games[game.id] = game
+        return game
+
+    def get_game(self, game_id: str) -> Optional[GameState]:
+        return self._games.get(game_id)
+
+    def delete_game(self, game_id: str) -> bool:
+        if game_id in self._games:
+            del self._games[game_id]
+            return True
+        return False
+
+    def move(self, game_id: str, direction: Direction) -> GameState:
+        """Process a move for the given game."""
+        game = self._games.get(game_id)
+        if not game:
+            raise KeyError(f"Game {game_id} not found")
+        if game.status != GameStatus.ACTIVE:
+            return game
+
+        # Attempt direction change
+        if not game.snake.set_direction(direction):
+            # Invalid reverse, ignore
+            return game
+
+        # Move snake
+        game.snake.move()
+        game.turn_count += 1
+
+        # Check collisions
+        self._check_collisions(game)
+
+        if game.status != GameStatus.ACTIVE:
+            return game
+
+        # Eat food
+        if game.food and game.snake.head == game.food.position:
+            game.score += game.food.value
+            game.snake.grow()
+            game._spawn_food()
+
+        # Apply power-ups
+        self._apply_power_ups(game)
+
+        # Spawn new power-up with probability
+        self._maybe_spawn_power_up(game)
+
+        # Increase speed over time
+        game.speed = game.config.initial_speed + game.turn_count * game.config.speed_increment
+
+        # Check win conditions
+        self._check_win_conditions(game)
+
+        return game
+
+    def _check_collisions(self, game: GameState) -> None:
+        head = game.snake.head
+        # Wall collision
+        if not (0 <= head.x < game.config.width and 0 <= head.y < game.config.height):
+            game.status = GameStatus.LOST
+            game.game_over_reason = GameOverReason.WALL_COLLISION
+            return
+
+        # Self collision (ignore if shield active)
+        if not game.snake.shield_active and head in game.snake.body[1:]:
+            game.status = GameStatus.LOST
+            game.game_over_reason = GameOverReason.SELF_COLLISION
+            return
+
+        # Obstacle collision
+        for obs in game.obstacles:
+            if head == obs.position:
+                if game.snake.shield_active:
+                    # Shield absorbs obstacle, remove obstacle
+                    game.obstacles.remove(obs)
+                    game.snake.tick_shield()
+                else:
+                    game.status = GameStatus.LOST
+                    game.game_over_reason = GameOverReason.OBSTACLE_COLLISION
+                return
+
+    def _apply_power_ups(self, game: GameState) -> None:
+        head = game.snake.head
+        for pu in game.power_ups[:]:
+            if head == pu.position:
+                if pu.type == PowerUpType.SHIELD:
+                    game.snake.activate_shield(pu.duration)
+                elif pu.type == PowerUpType.SLOW_GROW:
+                    game.snake.grow(pu.duration)
+                game.power_ups.remove(pu)
+
+        # Tick shield at end of turn
+        game.snake.tick_shield()
+
+    def _maybe_spawn_power_up(self, game: GameState) -> None:
+        if random.random() < game.config.power_up_chance:
+            occupied = game._occupied_positions()
+            free_cells = [
+                Position(x, y)
+                for x in range(game.config.width)
+                for y in range(game.config.height)
+                if Position(x, y) not in occupied
+            ]
+            if not free_cells:
+                return
+            pos = random.choice(free_cells)
+            pu_type = random.choice([PowerUpType.SLOW_GROW, PowerUpType.SHIELD])
+            duration = (
+                game.config.slow_grow_amount
+                if pu_type == PowerUpType.SLOW_GROW
+                else game.config.shield_duration
+            )
+            game.power_ups.append(PowerUp(position=pos, type=pu_type, duration=duration))
+
+    def _place_obstacles(self, game: GameState) -> None:
+        """Place obstacles randomly, avoiding snake start area."""
+        occupied = game._occupied_positions()
+        # Reserve a small area around the snake start
+        start_x = game.config.width // 2
+        start_y = game.config.height // 2
+        reserved = {
+            Position(start_x + dx, start_y + dy)
+            for dx in range(-2, 3)
+            for dy in range(-2, 3)
+            if 0 <= start_x + dx < game.config.width
+            and 0 <= start_y + dy < game.config.height
+        }
+        free_cells = [
+            Position(x, y)
+            for x in range(game.config.width)
+            for y in range(game.config.height)
+            if Position(x, y) not in occupied and Position(x, y) not in reserved
+        ]
+        random.shuffle(free_cells)
+        for _ in range(min(game.config.obstacle_count, len(free_cells))):
+            pos = free_cells.pop()
+            game.obstacles.append(Obstacle(position=pos))
+
+    def _place_initial_power_ups(self, game: GameState) -> None:
+        """Place a couple of power-ups at start."""
+        occupied = game._occupied_positions()
+        free_cells = [
+            Position(x, y)
+            for x in range(game.config.width)
+            for y in range(game.config.height)
+            if Position(x, y) not in occupied
+        ]
+        random.shuffle(free_cells)
+        for _ in range(min(2, len(free_cells))):
+            pos = free_cells.pop()
+            pu_type = random.choice([PowerUpType.SLOW_GROW, PowerUpType.SHIELD])
+            duration = (
+                game.config.slow_grow_amount
+                if pu_type == PowerUpType.SLOW_GROW
+                else game.config.shield_duration
+            )
+            game.power_ups.append(PowerUp(position=pos, type=pu_type, duration=duration))
+
+    def _check_win_conditions(self, game: GameState) -> None:
+        if game.config.target_score and game.score >= game.config.target_score:
+            game.status = GameStatus.WON
+            game.game_over_reason = GameOverReason.TARGET_SCORE_REACHED
+        elif game.config.target_length and len(game.snake.body) >= game.config.target_length:
+            game.status = GameStatus.WON
+            game.game_over_reason = GameOverReason.TARGET_LENGTH_REACHED
+        elif not game.food and game.status == GameStatus.ACTIVE:
+            # No food means board full -> win
+            game.status = GameStatus.WON
+            game.game_over_reason = GameOverReason.TARGET_LENGTH_REACHED
+=== END FILE ===
+=== FILE: core_gameplay/api.py ===
+"""FastAPI endpoints for the core gameplay service."""
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException, status
+from pydantic import BaseModel, Field
+
+from .models import Direction, GameConfig, GameState
+from .services import GameService
+
+app = FastAPI(title="Snake Eater Arcade Deluxe - Core Gameplay", version="1.0.0")
+
+# In-memory service instance
+service = GameService()
+
+
+class GameCreateRequest(BaseModel):
+    config: Optional[GameConfig] = None
+
+
+class MoveRequest(BaseModel):
+    direction: Direction = Field(..., description="Direction to move the snake")
+
+
+class GameResponse(BaseModel):
+    game: GameState
+
+
+@app.post("/games", response_model=GameResponse, status_code=status.HTTP_201_CREATED)
+def create_game(request: GameCreateRequest) -> GameResponse:
+    """Create a new game."""
+    game = service.create_game(request.config)
+    return GameResponse(game=game)
+
+
+@app.get("/games/{game_id}", response_model=GameResponse)
+def get_game(game_id: str) -> GameResponse:
+    """Get the current state of a game."""
+    game = service.get_game(game_id)
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    return GameResponse(game=game)
+
+
+@app.post("/games/{game_id}/move", response_model=GameResponse)
+def move(game_id: str, request: MoveRequest) -> GameResponse:
+    """Move the snake in the given direction."""
+    try:
+        game = service.move(game_id, request.direction)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Game not found")
+    return GameResponse(game=game)
+
+
+@app.delete("/games/{game_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_game(game_id: str) -> None:
+    """Delete a game."""
+    if not service.delete_game(game_id):
+        raise HTTPException(status_code=404, detail="Game not found")
+    return None
+=== END FILE ===
+=== FILE: core_gameplay/__init__.py ===
+"""Core gameplay package: models, services, and API."""
+from .models import (
+    Direction,
+    Food,
+    GameConfig,
+    GameOverReason,
+    GameState,
+    GameStatus,
+    Obstacle,
+    Position,
+    PowerUp,
+    PowerUpType,
+    Snake,
+)
+from .services import GameService
+from .api import app
+
+__all__ = [
+    "Direction",
+    "Food",
+    "GameConfig",
+    "GameOverReason",
+    "GameState",
+    "GameStatus",
+    "Obstacle",
+    "Position",
+    "PowerUp",
+    "PowerUpType",
+    "Snake",
+    "GameService",
+    "app",
+]
+=== END FILE ===
+=== END OF RESPONSE ===

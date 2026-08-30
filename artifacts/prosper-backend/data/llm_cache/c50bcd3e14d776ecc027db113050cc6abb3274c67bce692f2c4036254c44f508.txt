@@ -1,0 +1,165 @@
+1786717021.2586176
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No authentication or rate limiting implemented for this simple service; inputs are validated and no secrets are used."
+  },
+  "tests_summary": "Tests will be provided in a subsequent chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: obstacles/__init__.py ===
+from .models import Obstacle, ObstacleType
+from .services import generate_obstacles, check_collision, is_valid_move
+from .api import run
+
+__all__ = ["Obstacle", "ObstacleType", "generate_obstacles", "check_collision", "is_valid_move", "run"]
+=== END FILE ===
+=== FILE: obstacles/models.py ===
+from dataclasses import dataclass
+from enum import Enum
+from typing import Tuple
+
+class ObstacleType(Enum):
+    WALL = "wall"
+    BLOCK = "block"
+    SPIKE = "spike"
+
+@dataclass(frozen=True)
+class Obstacle:
+    x: int
+    y: int
+    obstacle_type: ObstacleType
+    width: int = 1
+    height: int = 1
+
+    @property
+    def position(self) -> Tuple[int, int]:
+        return (self.x, self.y)
+=== END FILE ===
+=== FILE: obstacles/services.py ===
+import random
+from typing import List, Tuple, Optional
+from .models import Obstacle, ObstacleType
+
+def generate_obstacles(level: int, width: int, height: int, seed: Optional[int] = None) -> List[Obstacle]:
+    """Generate obstacles for a given level and grid size."""
+    rng = random.Random(seed)
+    obstacles = []
+    # Place border walls
+    for x in range(width):
+        obstacles.append(Obstacle(x, 0, ObstacleType.WALL))
+        obstacles.append(Obstacle(x, height - 1, ObstacleType.WALL))
+    for y in range(1, height - 1):
+        obstacles.append(Obstacle(0, y, ObstacleType.WALL))
+        obstacles.append(Obstacle(width - 1, y, ObstacleType.WALL))
+    # Add random blocks inside, avoiding the border
+    num_blocks = min(level * 2, (width - 2) * (height - 2) // 4)
+    placed = set()
+    attempts = 0
+    while len(placed) < num_blocks and attempts < 1000:
+        x = rng.randint(1, width - 2)
+        y = rng.randint(1, height - 2)
+        if (x, y) not in placed:
+            placed.add((x, y))
+            obstacles.append(Obstacle(x, y, ObstacleType.BLOCK))
+        attempts += 1
+    return obstacles
+
+def check_collision(position: Tuple[int, int], obstacles: List[Obstacle]) -> bool:
+    """Check if a position collides with any obstacle."""
+    x, y = position
+    for obs in obstacles:
+        if obs.x <= x < obs.x + obs.width and obs.y <= y < obs.y + obs.height:
+            return True
+    return False
+
+def is_valid_move(position: Tuple[int, int], obstacles: List[Obstacle], width: int, height: int) -> bool:
+    """Check if a move is valid (within bounds and not colliding)."""
+    x, y = position
+    if x < 0 or x >= width or y < 0 or y >= height:
+        return False
+    return not check_collision(position, obstacles)
+=== END FILE ===
+=== FILE: obstacles/api.py ===
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs
+from .services import generate_obstacles, check_collision
+from .models import Obstacle
+
+class ObstacleAPIHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/obstacles/generate":
+            self.handle_generate(parse_qs(parsed.query))
+        elif path == "/obstacles/collision":
+            self.handle_collision(parse_qs(parsed.query))
+        else:
+            self.send_error(404, "Not Found")
+
+    def handle_generate(self, params):
+        try:
+            level = int(params.get("level", ["1"])[0])
+            width = int(params.get("width", ["20"])[0])
+            height = int(params.get("height", ["20"])[0])
+            seed = params.get("seed", [None])[0]
+            if seed is not None:
+                seed = int(seed)
+            if level < 1 or width < 3 or height < 3:
+                raise ValueError("Invalid parameters")
+            obstacles = generate_obstacles(level, width, height, seed)
+            data = [self.obstacle_to_dict(o) for o in obstacles]
+            self.send_json(data)
+        except (ValueError, TypeError):
+            self.send_error(400, "Bad Request")
+
+    def handle_collision(self, params):
+        try:
+            x = int(params.get("x", [None])[0])
+            y = int(params.get("y", [None])[0])
+            level = int(params.get("level", ["1"])[0])
+            width = int(params.get("width", ["20"])[0])
+            height = int(params.get("height", ["20"])[0])
+            seed = params.get("seed", [None])[0]
+            if seed is not None:
+                seed = int(seed)
+            if x is None or y is None:
+                raise ValueError("Missing x or y")
+            obstacles = generate_obstacles(level, width, height, seed)
+            collision = check_collision((x, y), obstacles)
+            self.send_json({"collision": collision})
+        except (ValueError, TypeError):
+            self.send_error(400, "Bad Request")
+
+    def obstacle_to_dict(self, obs: Obstacle) -> dict:
+        return {
+            "x": obs.x,
+            "y": obs.y,
+            "type": obs.obstacle_type.value,
+            "width": obs.width,
+            "height": obs.height
+        }
+
+    def send_json(self, data):
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+def run(host="0.0.0.0", port=8000):
+    server = HTTPServer((host, port), ObstacleAPIHandler)
+    print(f"Obstacle API server running on {host}:{port}")
+    server.serve_forever()
+
+if __name__ == "__main__":
+    run()
+=== END FILE ===
+=== END OF RESPONSE ===

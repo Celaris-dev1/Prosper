@@ -1,0 +1,168 @@
+1786373199.0307627
+[
+  {
+    "id": "auth_server",
+    "name": "Authentication Server",
+    "description": "Handles JWT-based registration, login, token refresh, and logout. Uses bcrypt for password hashing with per-user salt. Includes rate limiting per IP and per account to prevent brute force. Validates input strictly (email format, password length). Edge cases: token expiration, refresh token reuse detection, account lockout after failed attempts. All errors return structured JSON with proper HTTP status codes.",
+    "depends_on": [],
+    "output_files": [
+      "systems/auth_server/index.js",
+      "systems/auth_server/routes.js",
+      "systems/auth_server/middleware.js",
+      "systems/auth_server/validators.js",
+      "tests/auth_server.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "SQLite database with WAL mode for concurrent reads/writes. Provides CRUD helpers for players, inventory, loadouts, match history, and rankings. Handles schema migrations and integrity constraints. Includes transaction support for atomic operations. Edge cases: connection pool exhaustion, concurrent writes, data corruption detection. All queries use parameterized statements to prevent SQL injection.",
+    "depends_on": [],
+    "output_files": [
+      "systems/persistence_layer/db.js",
+      "systems/persistence_layer/schema.sql",
+      "systems/persistence_layer/crud.js",
+      "systems/persistence_layer/migrations.js",
+      "tests/persistence_layer.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "WebSocket server managing rooms and real-time state. Runs a 20Hz tick loop for game simulation. Handles player connection/disconnection, room creation/joining, and broadcasting state updates. Validates incoming messages against schema. Edge cases: network partitioning, slow clients, room capacity limits, duplicate connections. Implements heartbeat to detect dead connections.",
+    "depends_on": [],
+    "output_files": [
+      "systems/world_server/server.js",
+      "systems/world_server/room.js",
+      "systems/world_server/tick.js",
+      "systems/world_server/protocol.js",
+      "tests/world_server.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Client-side input handling for movement, aiming, and actions. Sends input snapshots to the world server at fixed intervals. Interpolates player positions locally for smooth rendering. Handles reconnection and state resync. Edge cases: input lag, dropped packets, invalid input values. Includes dead zone and sensitivity settings.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "systems/player_controller/input.js",
+      "systems/player_controller/network.js",
+      "systems/player_controller/interpolation.js",
+      "systems/player_controller/settings.js",
+      "tests/player_controller.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "enemy_ai",
+    "name": "Enemy AI",
+    "description": "Server-side AI for enemy hordes. Implements state machines (patrol, chase, attack, flee) and pathfinding. Spawns waves based on difficulty scaling. Handles edge cases: enemies stuck in geometry, target loss, aggro reset. Uses spatial partitioning for efficient queries. All behaviors are deterministic and validated to prevent exploits.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "systems/enemy_ai/stateMachine.js",
+      "systems/enemy_ai/pathfinding.js",
+      "systems/enemy_ai/spawner.js",
+      "systems/enemy_ai/behavior.js",
+      "tests/enemy_ai.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 3
+  },
+  {
+    "id": "loadout_system",
+    "name": "Loadout System",
+    "description": "Manages character loadouts including weapons, armor, and abilities. Allows players to equip/unequip items from inventory. Persists loadout configurations per player. Validates item compatibility and level requirements. Edge cases: duplicate equips, invalid item IDs, loadout slots locked. Provides API for client to fetch and update loadouts.",
+    "depends_on": ["persistence_layer"],
+    "output_files": [
+      "systems/loadout_system/api.js",
+      "systems/loadout_system/loadout.js",
+      "systems/loadout_system/items.js",
+      "systems/loadout_system/validation.js",
+      "tests/loadout_system.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "matchmaking_system",
+    "name": "Matchmaking System",
+    "description": "Forms teams of up to 8 players based on skill rating and region. Queues players, matches them into rooms, and coordinates with world_server to create game sessions. Handles timeouts, party invites, and backfill. Edge cases: players leaving queue, unbalanced teams, server capacity. Implements Elo-based rating adjustments after matches.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "systems/matchmaking_system/queue.js",
+      "systems/matchmaking_system/matcher.js",
+      "systems/matchmaking_system/rating.js",
+      "systems/matchmaking_system/party.js",
+      "tests/matchmaking_system.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 3
+  },
+  {
+    "id": "chat_system",
+    "name": "Chat System",
+    "description": "Real-time chat for in-game communication. Supports team chat, global chat, and direct messages. Routes messages through world_server for broadcast. Implements profanity filter and rate limiting. Edge cases: message length limits, spam, offline recipients. Messages are persisted to history for moderation.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "systems/chat_system/chat.js",
+      "systems/chat_system/message.js",
+      "systems/chat_system/filter.js",
+      "systems/chat_system/history.js",
+      "tests/chat_system.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "ranking_system",
+    "name": "Ranking System",
+    "description": "Tracks player rankings across seasons. Computes season scores from match results and displays leaderboards. Handles season transitions, tie-breaking, and rank decay. Edge cases: concurrent updates, data consistency, cheating detection. Provides APIs for fetching rankings and player history.",
+    "depends_on": ["persistence_layer"],
+    "output_files": [
+      "systems/ranking_system/season.js",
+      "systems/ranking_system/leaderboard.js",
+      "systems/ranking_system/score.js",
+      "systems/ranking_system/antiCheat.js",
+      "tests/ranking_system.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 3
+  },
+  {
+    "id": "inventory_economy_system",
+    "name": "Inventory & Economy System",
+    "description": "Manages persistent inventory and in-game economy. Players earn currency from matches and spend it on weapons and upgrades. Handles item transactions, inventory limits, and purchase validation. Edge cases: insufficient funds, duplicate purchases, item refunds. Uses transactional writes to prevent race conditions.",
+    "depends_on": ["persistence_layer", "loadout_system"],
+    "output_files": [
+      "systems/inventory_economy_system/inventory.js",
+      "systems/inventory_economy_system/economy.js",
+      "systems/inventory_economy_system/transactions.js",
+      "systems/inventory_economy_system/shop.js",
+      "tests/inventory_economy_system.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 4
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Weapon firing, projectile physics, hit detection, shield/health. Server-side validation prevents client-side cheating. Handles simultaneous kills, respawn immunity (2s), out-of-bounds projectile cleanup. Rate-limited to prevent spam. All damage values from constants.js — never hardcoded. Integrates with enemy_ai for damage application.",
+    "depends_on": ["player_controller", "world_server"],
+    "output_files": [
+      "systems/combat_system/index.js",
+      "systems/combat_system/constants.js",
+      "systems/combat_system/handlers.js",
+      "systems/combat_system/schema.js",
+      "tests/combat_system.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 4
+  }
+]

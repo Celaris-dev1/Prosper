@@ -1,0 +1,430 @@
+1786375020.2747762
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT via bearerAuth. Input schemas enforce validation. No secrets in code. DDL uses parameterized queries via ORM. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "Contract validation tests ensuring OpenAPI spec matches JSON schemas and DDL, and security schema aligns with RBAC and rate limits.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas/*.json", "kind": "jsonschema", "body": "schemas/Player.json, schemas/PlayerCreate.json, schemas/PlayerUpdate.json, schemas/LoginRequest.json, schemas/LoginResponse.json, schemas/RegisterRequest.json, schemas/RegisterResponse.json, schemas/Loadout.json, schemas/LoadoutCreate.json, schemas/LoadoutUpdate.json, schemas/InventoryItem.json, schemas/ShopItem.json, schemas/PurchaseRequest.json, schemas/PurchaseResponse.json, schemas/Match.json, schemas/MatchCreate.json, schemas/MatchJoinRequest.json, schemas/MatchReportRequest.json, schemas/Error.json"},
+    {"id": "ddl.sql", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security.schema.json", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: contracts/openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Coop Arena Shooter v4 API
+  version: 1.0.0
+  description: API for cooperative online arena shooter.
+servers:
+  - url: https://api.cooparena.example.com/v1
+tags:
+  - name: Auth
+    description: Authentication endpoints
+  - name: Players
+    description: Player profile management
+  - name: Loadouts
+    description: Loadout management
+  - name: Inventory
+    description: Inventory management
+  - name: Shop
+    description: Shop and purchases
+  - name: Matches
+    description: Match management
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and get JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/me:
+    get:
+      tags: [Players]
+      summary: Get current player profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags: [Players]
+      summary: Update current player profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/{playerId}:
+    get:
+      tags: [Players]
+      summary: Get public player profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Public player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /loadouts:
+    get:
+      tags: [Loadouts]
+      summary: List current player's loadouts
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of loadouts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Loadout'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags: [Loadouts]
+      summary: Create a new loadout
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoadoutCreate'
+      responses:
+        '201':
+          description: Loadout created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loadout'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /loadouts/{loadoutId}:
+    get:
+      tags: [Loadouts]
+      summary: Get a loadout by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: loadoutId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Loadout details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loadout'
+        '404':
+          description: Loadout not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags: [Loadouts]
+      summary: Update a loadout
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: loadoutId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoadoutUpdate'
+      responses:
+        '200':
+          description: Updated loadout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loadout'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Loadout not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [Loadouts]
+      summary: Delete a loadout
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: loadoutId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Loadout deleted
+        '404':
+          description: Loadout not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /inventory:
+    get:
+      tags: [Inventory]
+      summary: List current player's inventory
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of inventory items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InventoryItem'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /shop:
+    get:
+      tags: [Shop]
+      summary: List shop items
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of purchasable items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ShopItem'
+        '

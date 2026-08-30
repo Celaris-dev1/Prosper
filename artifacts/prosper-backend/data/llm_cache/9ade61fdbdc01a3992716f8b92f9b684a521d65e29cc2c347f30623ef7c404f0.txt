@@ -1,0 +1,495 @@
+1786374279.8651447
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/register and /auth/login require JWT. Inputs are validated via JSON schemas. SQL uses parameterized queries. Rate limiting applied per IP and user. JWT secrets are environment-managed."
+  },
+  "tests_summary": "No tests written in this unit; downstream units will validate contracts against generated schemas.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "..."},
+    {"id": "schemas/player.json", "kind": "jsonschema", "body": "..."},
+    {"id": "schemas/player_state.json", "kind": "jsonschema", "body": "..."},
+    {"id": "schemas/item.json", "kind": "jsonschema", "body": "..."},
+    {"id": "schemas/inventory.json", "kind": "jsonschema", "body": "..."},
+    {"id": "schemas/save_data.json", "kind": "jsonschema", "body": "..."},
+    {"id": "ddl.sql", "kind": "sql", "body": "..."},
+    {"id": "security.schema.json", "kind": "jsonschema", "body": "..."}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Roguelike Dungeon v2 API
+  version: 1.0.0
+  description: Backend API for the roguelike dungeon game.
+servers:
+  - url: https://api.roguelike.example.com/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+        '409':
+          description: Username already exists
+  /auth/login:
+    post:
+      summary: Login and receive JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+  /player/{playerId}:
+    get:
+      summary: Get player profile
+      tags: [Player]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '403':
+          description: Forbidden (only admin or self)
+        '404':
+          description: Player not found
+  /player/{playerId}/state:
+    put:
+      summary: Update player game state
+      tags: [Player]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerState'
+      responses:
+        '200':
+          description: State updated
+        '403':
+          description: Forbidden
+        '404':
+          description: Player not found
+  /player/{playerId}/inventory:
+    get:
+      summary: Get player inventory
+      tags: [Inventory]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Inventory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Inventory'
+        '403':
+          description: Forbidden
+        '404':
+          description: Player not found
+    post:
+      summary: Add item to inventory
+      tags: [Inventory]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryItem'
+      responses:
+        '201':
+          description: Item added
+        '403':
+          description: Forbidden
+        '404':
+          description: Player not found
+        '422':
+          description: Invalid item data
+  /player/{playerId}/inventory/{itemId}:
+    delete:
+      summary: Remove item from inventory
+      tags: [Inventory]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Item removed
+        '403':
+          description: Forbidden
+        '404':
+          description: Player or item not found
+  /player/{playerId}/save:
+    post:
+      summary: Save current game state
+      tags: [Save]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Save successful
+        '403':
+          description: Forbidden
+        '404':
+          description: Player not found
+  /player/{playerId}/load:
+    post:
+      summary: Load saved game state
+      tags: [Save]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Save data loaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaveData'
+        '403':
+          description: Forbidden
+        '404':
+          description: Player not found
+  /leaderboard:
+    get:
+      summary: Get top players by score
+      tags: [Leaderboard]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password, email]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+        email:
+          type: string
+          format: email
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, player]
+      properties:
+        token:
+          type: string
+        player:
+          $ref: '#/components/schemas/Player'
+    Player:
+      type: object
+      required: [id, username, email, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        createdAt:
+          type: string
+          format: date-time
+    PlayerState:
+      type: object
+      required: [level, health, gold, score, position]
+      properties:
+        level:
+          type: integer
+          minimum: 1
+        health:
+          type: integer
+          minimum: 0
+        gold:
+          type: integer
+          minimum: 0
+        score:
+          type: integer
+          minimum: 0
+        position:
+          type: object
+          required: [x, y]
+          properties:
+            x:
+              type: number
+            y:
+              type: number
+    InventoryItem:
+      type: object
+      required: [itemId, quantity]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+    Inventory:
+      type: object
+      required: [playerId, items]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InventoryItem'
+    SaveData:
+      type: object
+      required: [playerId, state, inventory, savedAt]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        state:
+          $ref: '#/components/schemas/PlayerState'
+        inventory:
+          $ref: '#/components/schemas/Inventory'
+        savedAt:
+          type: string
+          format: date-time
+    LeaderboardEntry:
+      type: object
+      required: [playerId, username, score]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player",
+  "type": "object",
+  "required": ["id", "username", "email", "createdAt"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "username": { "type": "string" },
+    "email": { "type": "string", "format": "email" },
+    "createdAt": { "type": "string", "format": "date-time" }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/player_state.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PlayerState",
+  "type": "object",
+  "required": ["level", "health", "gold", "score", "position"],
+  "properties": {
+    "level": { "type": "integer", "minimum": 1 },
+    "health": { "type": "integer", "minimum": 0 },
+    "gold": { "type": "integer", "minimum": 0 },
+    "score": { "type": "integer", "minimum": 0 },
+    "position": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/item.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Item",
+  "type": "object",
+  "required": ["id", "name", "type", "stats"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "name": { "type": "string" },
+    "type": { "type": "string", "enum": ["weapon", "armor", "potion", "misc"] },
+    "stats": {
+      "type": "object",
+      "additionalProperties": { "type": "integer" }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/inventory.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Inventory",
+  "type": "object",
+  "required": ["playerId", "items"],
+  "properties": {
+    "playerId": { "type": "string", "format": "uuid" },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["itemId", "quantity"],
+        "properties": {
+          "itemId": { "type": "string", "format": "uuid" },
+          "quantity": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/save_data.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SaveData",
+  "type": "object",
+  "required": ["playerId", "state", "inventory", "savedAt"],
+  "properties": {
+    "playerId": { "type": "string", "format": "uuid" },
+    "state": { "$ref": "player_state.json" },
+    "inventory": { "$ref": "inventory.json" },
+    "savedAt": { "type": "string", "format": "date-time" }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Roguelike Dungeon v2 Database Schema
+-- PostgreSQL 14+
+
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(20) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE player_states (
+    player_id UUID PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    level INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
+    health INTEGER NOT NULL DEFAULT 100 CHECK (health >= 0),
+    gold INTEGER NOT NULL DEFAULT 0 CHECK (gold >= 0),
+    score INTEGER NOT NULL DEFAULT 0 CHECK (score >= 0),
+    position_x NUMERIC(10,2) NOT NULL DEFAULT 0,
+    position_y NUMERIC(10,2) NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL

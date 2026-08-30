@@ -1,0 +1,162 @@
+1787487647.3880847
+[
+  {
+    "id": "core_game_loop",
+    "name": "Core Game Loop",
+    "description": "Manages the main game state machine (start, play, pause, game_over). Handles scene transitions between the start screen, gameplay, and game-over screen. Validates game state transitions to prevent invalid states (e.g., pausing during a transition). Includes error handling for missing scenes or invalid signals.",
+    "depends_on": [],
+    "output_files": [
+      "scenes/core_game_loop.tscn",
+      "scripts/core_game_loop.gd",
+      "autoloads/game_state.gd",
+      "scripts/state_machine.gd",
+      "scripts/state_enums.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "paddle_controller",
+    "name": "Paddle Controller",
+    "description": "Handles paddle movement (left/right) via keyboard input. Implements screen boundary clamping to prevent the paddle from moving off-screen. Includes input validation to ensure only valid keys (e.g., left/right arrows) trigger movement. Edge cases: paddle width adjustments (e.g., via power-ups) are handled dynamically.",
+    "depends_on": ["core_game_loop"],
+    "output_files": [
+      "scenes/paddle.tscn",
+      "scripts/paddle.gd",
+      "scripts/paddle_input.gd",
+      "scripts/paddle_physics.gd",
+      "scripts/paddle_config.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "ball_system",
+    "name": "Ball System",
+    "description": "Manages ball physics, including movement, collisions with walls/paddle/bricks, and speed adjustments. Handles multiple balls (for power-ups) and ball loss (game over if all balls are lost). Validates collision responses to prevent tunneling or stuck balls. Edge cases: slow-motion power-up integration, ball speed scaling per level.",
+    "depends_on": ["paddle_controller", "core_game_loop"],
+    "output_files": [
+      "scenes/ball.tscn",
+      "scripts/ball.gd",
+      "scripts/ball_physics.gd",
+      "scripts/ball_spawner.gd",
+      "scripts/ball_config.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "brick_level_builder",
+    "name": "Brick Level Builder",
+    "description": "Generates brick layouts for each level, including hit counts (1-3) and color coding. Levels ramp in density and complexity. Validates brick positions to ensure no overlaps or out-of-bounds placements. Edge cases: handles empty levels (debug) and ensures at least one brick per level. Outputs pre-built level files for deterministic loading.",
+    "depends_on": ["core_game_loop"],
+    "output_files": [
+      "scripts/level_generator.gd",
+      "scripts/brick_config.gd",
+      "scripts/level_data.gd",
+      "data/level_1.json",
+      "data/level_2.json"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "powerup_drops",
+    "name": "Power-Up Drops",
+    "description": "Manages power-up spawning from bricks ( wider paddle, extra ball, slow-motion). Power-ups fall toward the paddle and are collected on collision. Validates power-up types and ensures only one active effect per type (e.g., no stacking slow-motion). Edge cases: power-ups despawn if they reach the bottom, and effects are time-limited.",
+    "depends_on": ["ball_system", "paddle_controller", "brick_level_builder"],
+    "output_files": [
+      "scenes/powerup.tscn",
+      "scripts/powerup.gd",
+      "scripts/powerup_spawner.gd",
+      "scripts/powerup_effects.gd",
+      "scripts/powerup_types.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "paddle_collision",
+    "name": "Paddle Collision",
+    "description": "Handles collision detection between the paddle and ball, including angle reflection based on hit position. Implements power-up activation (e.g., wider paddle) and dynamic paddle resizing. Validates collision normals to prevent glitches (e.g., ball sticking to paddle). Edge cases: handles multi-ball collisions and paddle edge cases (e.g., ball hitting the corner).",
+    "depends_on": ["paddle_controller", "ball_system", "powerup_drops"],
+    "output_files": [
+      "scripts/paddle_collision.gd",
+      "scripts/reflection_physics.gd",
+      "scripts/paddle_hitbox.gd",
+      "scripts/collision_helpers.gd",
+      "scripts/paddle_powerup_handler.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "score_progression",
+    "name": "Score Progression",
+    "description": "Tracks and displays the player's score, level, and lives. Updates score per brick destroyed (scaled by hit count) and manages level transitions. Validates score calculations to prevent overflow or negative values. Edge cases: handles high scores (saved locally) and ensures level progression resets properly on game over.",
+    "depends_on": ["core_game_loop", "brick_level_builder"],
+    "output_files": [
+      "scenes/hud.tscn",
+      "scripts/score_manager.gd",
+      "scripts/level_tracker.gd",
+      "scripts/lives_counter.gd",
+      "scripts/score_display.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "ui_screens",
+    "name": "UI Screens",
+    "description": "Implements the start screen, game-over screen, and pause menu. Handles input for starting/restarting the game. Validates UI transitions to prevent overlapping screens or missing assets. Edge cases: ensures keyboard-only navigation and focuses on default buttons.",
+    "depends_on": ["core_game_loop", "score_progression"],
+    "output_files": [
+      "scenes/start_screen.tscn",
+      "scenes/game_over_screen.tscn",
+      "scenes/pause_menu.tscn",
+      "scripts/ui_controller.gd",
+      "scripts/ui_animations.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 6
+  },
+  {
+    "id": "design_subagent",
+    "name": "Design Subagent",
+    "description": "Generates and validates all scene and asset references for the frontend. Ensures consistency between system designs and Godot scene files. Handles edge cases like missing nodes or incorrect node types. Outputs a design manifest for cross-system validation.",
+    "depends_on": [],
+    "output_files": [
+      "design/design_manifest.json",
+      "design/scene_validator.gd",
+      "design/asset_checker.gd",
+      "design/node_hierarchy.gd",
+      "design/consistency_report.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 0
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass",
+    "description": "Final integration layer that combines all systems into a playable build. Validates all dependencies, scene transitions, and signal connections. Tests edge cases like simultaneous power-ups and ball collisions. Outputs the final executable and a build report.",
+    "depends_on": [
+      "core_game_loop",
+      "paddle_controller",
+      "ball_system",
+      "brick_level_builder",
+      "powerup_drops",
+      "paddle_collision",
+      "score_progression",
+      "ui_screens"
+    ],
+    "output_files": [
+      "build/block_blaster.pck",
+      "build/integration_test.gd",
+      "build/build_report.json",
+      "build/validation_log.txt",
+      "build/dependency_graph.json"
+    ],
+    "platform_layer": "client",
+    "priority": 99
+  }
+]

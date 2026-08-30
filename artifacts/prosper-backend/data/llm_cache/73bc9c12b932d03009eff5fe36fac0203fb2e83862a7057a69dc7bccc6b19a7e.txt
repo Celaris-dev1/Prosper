@@ -1,0 +1,225 @@
+1787346181.9230082
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "UI system has no endpoints or SQL; input validation for scene transitions and asset paths."
+  },
+  "tests_summary": "Tests will cover scene transitions, HUD updates, and UI state consistency checks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/ui_system/ui_controller.gd ===
+extends Node
+
+## UI Controller - Manages all UI scenes and transitions
+## Handles start screen, game over screen, and HUD visibility
+
+signal start_game
+signal restart_game
+signal return_to_start
+signal game_over
+
+@export var start_screen_scene: PackedScene
+@export var game_over_scene: PackedScene
+@export var hud_scene: PackedScene
+
+var current_start_screen: Node = null
+var current_game_over_screen: Node = null
+var current_hud: Node = null
+
+var is_game_active: bool = false
+var is_transitioning: bool = false
+
+func _ready() -> void:
+	_show_start_screen()
+
+func _show_start_screen() -> void:
+	if is_transitioning:
+		return
+	is_transitioning = true
+
+	# Clean up any existing UI
+	_cleanup_ui()
+
+	# Create new start screen
+	current_start_screen = start_screen_scene.instantiate()
+	add_child(current_start_screen)
+
+	# Connect signals
+	var start_screen = current_start_screen as Node
+	if start_screen.has_method("connect_signals"):
+		start_screen.call("connect_signals", self)
+
+	is_game_active = false
+	is_transitioning = false
+
+func _show_game_over_screen(score: int) -> void:
+	if is_transitioning:
+		return
+	is_transitioning = true
+
+	# Clean up HUD but keep start screen if we want to return to it
+	if current_hud:
+		current_hud.queue_free()
+		current_hud = null
+
+	# Create game over screen
+	current_game_over_screen = game_over_scene.instantiate()
+	add_child(current_game_over_screen)
+
+	# Set score and connect signals
+	var game_over = current_game_over_screen as Node
+	if game_over.has_method("set_score"):
+		game_over.call("set_score", score)
+	if game_over.has_method("connect_signals"):
+		game_over.call("connect_signals", self)
+
+	is_game_active = false
+	is_transitioning = false
+	emit_signal("game_over")
+
+func _show_hud() -> void:
+	if is_transitioning or current_hud:
+		return
+	is_transitioning = true
+
+	# Clean up start screen if present
+	if current_start_screen:
+		current_start_screen.queue_free()
+		current_start_screen = null
+
+	# Create HUD
+	current_hud = hud_scene.instantiate()
+	add_child(current_hud)
+
+	# Connect signals if needed
+	var hud = current_hud as Node
+	if hud.has_method("connect_signals"):
+		hud.call("connect_signals", self)
+
+	is_game_active = true
+	is_transitioning = false
+
+func _cleanup_ui() -> void:
+	"Clean up all UI elements"
+	if current_start_screen:
+		current_start_screen.queue_free()
+		current_start_screen = null
+	if current_game_over_screen:
+		current_game_over_screen.queue_free()
+		current_game_over_screen = null
+	if current_hud:
+		current_hud.queue_free()
+		current_hud = null
+
+func _on_start_game() -> void:
+	_show_hud()
+	emit_signal("start_game")
+
+func _on_restart_game() -> void:
+	_cleanup_ui()
+	_show_hud()
+	emit_signal("restart_game")
+
+func _on_return_to_start() -> void:
+	_cleanup_ui()
+	_show_start_screen()
+	emit_signal("return_to_start")
+
+func _on_game_over(score: int) -> void:
+	_show_game_over_screen(score)
+=== END FILE ===
+=== FILE: systems/ui_system/transitions.gd ===
+extends Node
+
+## Handles all scene transitions and animations for the UI system
+## Provides smooth transitions between UI states
+
+signal transition_complete
+
+@export var transition_speed: float = 1.0
+@export var fade_duration: float = 0.5
+
+var is_transitioning: bool = false
+var current_alpha: float = 0.0
+
+func start_fade_in(node: CanvasItem) -> void:
+	if is_transitioning:
+		return
+	is_transitioning = true
+	current_alpha = 0.0
+	node.modulate.a = current_alpha
+	node.visible = true
+
+	var timer = get_tree().create_timer(fade_duration)
+	timer.timeout.connect(_on_fade_in_timeout.bind(node))
+	timer.start()
+
+func start_fade_out(node: CanvasItem) -> void:
+	if is_transitioning:
+		return
+	is_transitioning = true
+	current_alpha = 1.0
+
+	var timer = get_tree().create_timer(fade_duration)
+	timer.timeout.connect(_on_fade_out_timeout.bind(node))
+	timer.start()
+
+func _on_fade_in_timeout(node: CanvasItem) -> void:
+	current_alpha += (1.0 / fade_duration) * get_process_delta_time()
+	if current_alpha >= 1.0:
+		current_alpha = 1.0
+		node.modulate.a = current_alpha
+		is_transitioning = false
+		emit_signal("transition_complete")
+	else:
+		node.modulate.a = current_alpha
+		# Continue the fade in the next frame
+		var timer = get_tree().create_timer(get_process_delta_time())
+		timer.timeout.connect(_on_fade_in_timeout.bind(node))
+		timer.start()
+
+func _on_fade_out_timeout(node: CanvasItem) -> void:
+	current_alpha -= (1.0 / fade_duration) * get_process_delta_time()
+	if current_alpha <= 0.0:
+		current_alpha = 0.0
+		node.modulate.a = current_alpha
+		node.visible = false
+		is_transitioning = false
+		emit_signal("transition_complete")
+	else:
+		node.modulate.a = current_alpha
+		# Continue the fade in the next frame
+		var timer = get_tree().create_timer(get_process_delta_time())
+		timer.timeout.connect(_on_fade_out_timeout.bind(node))
+		timer.start()
+
+func slide_in(node: CanvasItem, from_direction: Vector2) -> void:
+	node.position = get_viewport_rect().size * from_direction
+	node.visible = true
+	var target_pos = get_viewport_rect().size / 2
+	var start_pos = node.position
+	var duration = 0.5
+	var elapsed = 0.0
+
+	var timer = get_tree().create_timer(duration)
+	timer.timeout.connect(_on_slide_timeout.bind(node, start_pos, target_pos, duration, elapsed))
+	timer.start()
+
+func _on_slide_timeout(node: CanvasItem, start_pos: Vector2, target_pos: Vector2, duration: float, elapsed: float) -> void:
+	elapsed += get_process_delta_time()
+	var t = min(elapsed / duration, 1.0)
+	node.position = start_pos.lerp(target_pos, t)
+
+	if t < 1.0:
+		var timer = get_tree().create_timer(get_process_delta_time())
+		timer.timeout.connect(_on_slide_timeout.bind(node, start_pos, target_pos, duration, elapsed))
+		timer.start()
+	else:
+		emit_signal("transition_complete")
+=== END FILE ===
+=== END OF RESPONSE ===

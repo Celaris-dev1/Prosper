@@ -1,0 +1,72 @@
+1786801280.7318568
+{
+  "task": "patch",
+  "unit": "contracts",
+  "files": [
+    {
+      "path": "openapi.yaml",
+      "content": "---\ninfo:\n  title: Star Striker Space Sho API\n  description: API for managing space sho operations\n  version: 1.0.0\npaths:\n  /users:\n    get:\n      summary: Retrieve a list of users\n      responses:\n        '200':\n          description: A list of users\n          content:\n            application/json:\n              schema:\n                $ref: '../schemas/user.json'\n    post:\n      summary: Create a new user\n      security:\n        - bearerAuth: []\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: '../schemas/user.json'\n      responses:\n        '201':\n          description: User created successfully\ncomponents:\n  securitySchemes:\n    bearerAuth:\n      type: http\n      scheme: bearer\n      bearerFormat: JWT\n"
+    }
+  ]
+}
+
+=== FILE: openapi.yaml ===
+---
+info:
+  title: Star Striker Space Sho API
+  description: API for managing space sho operations
+  version: 1.0.0
+paths:
+  /users:
+    get:
+      summary: Retrieve a list of users
+      responses:
+        '200':
+          description: A list of users
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/user.json'
+    post:
+      summary: Create a new user
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/user.json'
+      responses:
+        '201':
+          description: User created successfully
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+=== END FILE ===
+
+=== FILE: test_openapi.py ===
+import unittest
+from pathlib import Path
+import yaml
+
+class TestOpenAPI(unittest.TestCase):
+
+    def test_openapi_yaml(self):
+        openapi_path = Path("openapi.yaml")
+        with openapi_path.open('r') as file:
+            try:
+                yaml.safe_load(file)
+            except yaml.YAMLError as exc:
+                self.fail(f"OpenAPI YAML failed validation: {exc}")
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

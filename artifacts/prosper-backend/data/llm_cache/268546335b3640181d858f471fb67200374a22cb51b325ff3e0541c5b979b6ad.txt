@@ -1,0 +1,369 @@
+1787393888.0183353
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints in this unit (Godot GDScript local validation only). Inputs validated via type checks and assertions."
+  },
+  "tests_summary": "Unit tests will validate design constants, wave balance, and scene references. Not included in this chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/design_constants.gd ===
+extends RefCounted
+## Design Constants for Godot Ep Synth V2
+## Centralized configuration for all design-related values.
+## Used by design_validator.gd, balance_checker.gd, and scene_auditor.gd.
+
+# Player constants
+const PLAYER_BASE_HEALTH: int = 100
+const PLAYER_BASE_SPEED: float = 200.0
+const PLAYER_BASE_DAMAGE: int = 10
+const PLAYER_BASE_FIRE_RATE: float = 0.2  # seconds between shots
+
+# Enemy constants
+const ENEMY_BASE_HEALTH: int = 30
+const ENEMY_BASE_SPEED: float = 100.0
+const ENEMY_BASE_DAMAGE: int = 5
+const ENEMY_SPAWN_INTERVAL: float = 1.5  # seconds between spawns in a wave
+
+# Wave constants
+const WAVE_BASE_ENEMY_COUNT: int = 5
+const WAVE_ENEMY_COUNT_INCREMENT: int = 2  # additional enemies per wave
+const WAVE_DIFFICULTY_MULTIPLIER: float = 1.15  # health/speed/damage multiplier per wave
+const WAVE_TIME_BETWEEN: float = 5.0  # seconds between waves
+
+# Boss constants
+const BOSS_HEALTH: int = 500
+const BOSS_DAMAGE: int = 20
+const BOSS_SPEED: float = 80.0
+const BOSS_SPAWN_TIME: float = 60.0  # seconds into the game when boss spawns
+
+# Pickup constants
+const PICKUP_SPAWN_CHANCE: float = 0.3  # chance per enemy death
+const PICKUP_TYPES: Array = ["health", "damage", "fire_rate", "speed"]
+const PICKUP_VALUE_RANGE: Vector2 = Vector2(5, 15)  # min/max value for pickups
+
+# Scene paths (must match actual scene files)
+const PLAYER_SCENE: String = "res://scenes/player.tscn"
+const ENEMY_SCENE: String = "res://scenes/enemy.tscn"
+const BOSS_SCENE: String = "res://scenes/boss.tscn"
+const BULLET_SCENE: String = "res://scenes/bullet.tscn"
+const PICKUP_SCENE: String = "res://scenes/pickup.tscn"
+const MAIN_SCENE: String = "res://scenes/main.tscn"
+
+# Progression constants
+const MAX_UPGRADE_LEVEL: int = 10
+const UPGRADE_COST_BASE: int = 100
+const UPGRADE_COST_INCREMENT: int = 50  # additional cost per level
+
+# Game balance thresholds
+const MAX_WAVE_DIFFICULTY: float = 5.0  # maximum allowed difficulty multiplier
+const MIN_WAVE_DIFFICULTY: float = 1.0
+const MAX_ENEMY_COUNT: int = 20  # maximum enemies in a single wave
+const MIN_ENEMY_COUNT: int = 1
+
+# Validation flags
+const VALIDATE_SCENE_REFERENCES: bool = true
+const VALIDATE_BALANCE: bool = true
+const VALIDATE_PROGRESSION: bool = true
+=== END FILE ===
+
+=== FILE: scripts/design_validator.gd ===
+extends RefCounted
+## Design Validator for Godot Ep Synth V2
+## Validates all game systems against the design document.
+## Checks mechanics, assets, and progression consistency.
+
+class_name DesignValidator
+
+const DesignConstants := preload("res://scripts/design_constants.gd")
+
+# Validation result structure
+class ValidationResult:
+	var is_valid: bool
+	var errors: Array[String]
+	var warnings: Array[String]
+	var checked_items: Array[String]
+
+	func _init() -> void:
+		is_valid = true
+		errors = []
+		warnings = []
+		checked_items = []
+
+	func add_error(error_msg: String) -> void:
+		is_valid = false
+		errors.append(error_msg)
+
+	func add_warning(warning_msg: String) -> void:
+		warnings.append(warning_msg)
+
+	func add_checked(item: String) -> void:
+		checked_items.append(item)
+
+# Validate all systems
+func validate_all() -> ValidationResult:
+	var result := ValidationResult.new()
+	validate_scenes(result)
+	validate_balance(result)
+	validate_progression(result)
+	return result
+
+# Validate scene references exist
+func validate_scenes(result: ValidationResult) -> void:
+	if not DesignConstants.VALIDATE_SCENE_REFERENCES:
+		return
+
+	var scenes_to_check := [
+		DesignConstants.PLAYER_SCENE,
+		DesignConstants.ENEMY_SCENE,
+		DesignConstants.BOSS_SCENE,
+		DesignConstants.BULLET_SCENE,
+		DesignConstants.PICKUP_SCENE,
+		DesignConstants.MAIN_SCENE
+	]
+
+	for scene_path in scenes_to_check:
+		result.add_checked("Scene reference: " + scene_path)
+		if not ResourceLoader.exists(scene_path):
+			result.add_error("Missing scene: " + scene_path)
+
+# Validate game balance
+func validate_balance(result: ValidationResult) -> void:
+	if not DesignConstants.VALIDATE_BALANCE:
+		return
+
+	# Check wave difficulty bounds
+	var current_difficulty := DesignConstants.WAVE_DIFFICULTY_MULTIPLIER
+	var wave_count := 1
+	while current_difficulty <= DesignConstants.MAX_WAVE_DIFFICULTY:
+		var enemy_count := DesignConstants.WAVE_BASE_ENEMY_COUNT + (
+			DesignConstants.WAVE_ENEMY_COUNT_INCREMENT * (wave_count - 1)
+		)
+		enemy_count = min(enemy_count, DesignConstants.MAX_ENEMY_COUNT)
+
+		if enemy_count < DesignConstants.MIN_ENEMY_COUNT:
+			result.add_error(
+				"Wave %d: Enemy count (%d) below minimum (%d)" % [
+					wave_count, enemy_count, DesignConstants.MIN_ENEMY_COUNT
+				]
+			)
+
+		current_difficulty *= DesignConstants.WAVE_DIFFICULTY_MULTIPLIER
+		wave_count += 1
+
+	result.add_checked("Wave difficulty progression")
+
+	# Check boss spawn time is reasonable
+	if DesignConstants.BOSS_SPAWN_TIME <= 0:
+		result.add_error("Boss spawn time must be positive")
+
+	result.add_checked("Boss spawn timing")
+
+# Validate progression system
+func validate_progression(result: ValidationResult) -> void:
+	if not DesignConstants.VALIDATE_PROGRESSION:
+		return
+
+	# Check upgrade costs don't overflow
+	var current_cost := DesignConstants.UPGRADE_COST_BASE
+	for i in range(DesignConstants.MAX_UPGRADE_LEVEL):
+		if current_cost <= 0:
+			result.add_error(
+				"Upgrade cost at level %d is non-positive" % [i + 1]
+			)
+		current_cost += DesignConstants.UPGRADE_COST_INCREMENT
+
+	result.add_checked("Upgrade cost progression")
+
+	# Check pickup types are valid
+	for pickup_type in DesignConstants.PICKUP_TYPES:
+		if not pickup_type.is_identifier():
+			result.add_warning(
+				"Pickup type '%s' may not be a valid identifier" % [pickup_type]
+			)
+
+	result.add_checked("Pickup type validation")
+=== END FILE ===
+
+=== FILE: scripts/balance_checker.gd ===
+extends RefCounted
+## Balance Checker for Godot Ep Synth V2
+## Analyzes game balance metrics and flags potential issues.
+
+class_name BalanceChecker
+
+const DesignConstants := preload("res://scripts/design_constants.gd")
+
+# Balance analysis result
+class BalanceAnalysis:
+	var is_balanced: bool
+	var issues: Array[String]
+	var metrics: Dictionary
+
+	func _init() -> void:
+		is_balanced = true
+		issues = []
+		metrics = {}
+
+# Check overall game balance
+func check_balance() -> BalanceAnalysis:
+	var analysis := BalanceAnalysis.new()
+	_check_wave_balance(analysis)
+	_check_player_balance(analysis)
+	_check_enemy_balance(analysis)
+	_check_boss_balance(analysis)
+	_check_pickup_balance(analysis)
+	return analysis
+
+# Check wave difficulty progression
+func _check_wave_balance(analysis: BalanceAnalysis) -> void:
+	var wave_metrics := {}
+	var current_multiplier := 1.0
+	var wave_count := 1
+	var total_enemies := 0
+
+	# Simulate first 10 waves
+	for i in range(10):
+		var enemy_count := min(
+			DesignConstants.WAVE_BASE_ENEMY_COUNT + (DesignConstants.WAVE_ENEMY_COUNT_INCREMENT * i),
+			DesignConstants.MAX_ENEMY_COUNT
+		)
+		var enemy_health := int(DesignConstants.ENEMY_BASE_HEALTH * current_multiplier)
+		var enemy_damage := int(DesignConstants.ENEMY_BASE_DAMAGE * current_multiplier)
+		var enemy_speed := DesignConstants.ENEMY_BASE_SPEED * current_multiplier
+
+		total_enemies += enemy_count
+
+		# Calculate wave threat score (arbitrary units)
+		var threat_score := enemy_count * enemy_health * enemy_damage / enemy_speed
+		wave_metrics["wave_%d" % wave_count] = {
+			"enemy_count": enemy_count,
+			"enemy_health": enemy_health,
+			"enemy_damage": enemy_damage,
+			"enemy_speed": enemy_speed,
+			"threat_score": threat_score
+		}
+
+		current_multiplier *= DesignConstants.WAVE_DIFFICULTY_MULTIPLIER
+		wave_count += 1
+
+	analysis.metrics["wave_progression"] = wave_metrics
+
+	# Check for excessive difficulty spikes
+	var previous_threat := 0.0
+	for wave in wave_metrics:
+		var current_threat := wave_metrics[wave]["threat_score"]
+		if previous_threat > 0:
+			var growth_rate := current_threat / previous_threat
+			if growth_rate > 2.0:  # More than 2x increase
+				analysis.issues.append(
+					"Wave %s has excessive difficulty spike (%.1fx growth)" % [
+						wave, growth_rate
+					]
+				)
+				analysis.is_balanced = false
+		previous_threat = current_threat
+
+# Check player stats balance
+func _check_player_balance(analysis: BalanceAnalysis) -> void:
+	var player_metrics := {
+		"health": DesignConstants.PLAYER_BASE_HEALTH,
+		"speed": DesignConstants.PLAYER_BASE_SPEED,
+		"damage": DesignConstants.PLAYER_BASE_DAMAGE,
+		"fire_rate": DesignConstants.PLAYER_BASE_FIRE_RATE,
+		"dps": DesignConstants.PLAYER_BASE_DAMAGE / DesignConstants.PLAYER_BASE_FIRE_RATE
+	}
+
+	analysis.metrics["player_base"] = player_metrics
+
+	# Check if player can survive at least 3 hits from base enemy
+	var enemy_damage := DesignConstants.ENEMY_BASE_DAMAGE
+	var hits_to_kill := ceil(float(DesignConstants.PLAYER_BASE_HEALTH) / enemy_damage)
+	if hits_to_kill < 3:
+		analysis.issues.append(
+			"Player can only survive %d hits from base enemy (recommend at least 3)" % [
+				hits_to_kill
+			]
+		)
+		analysis.is_balanced = false
+
+# Check enemy stats balance
+func _check_enemy_balance(analysis: BalanceAnalysis) -> void:
+	var enemy_metrics := {
+		"health": DesignConstants.ENEMY_BASE_HEALTH,
+		"speed": DesignConstants.ENEMY_BASE_SPEED,
+		"damage": DesignConstants.ENEMY_BASE_DAMAGE
+	}
+
+	analysis.metrics["enemy_base"] = enemy_metrics
+
+	# Check if enemies can reach player (speed comparison)
+	if DesignConstants.ENEMY_BASE_SPEED >= DesignConstants.PLAYER_BASE_SPEED * 0.9:
+		analysis.issues.append(
+			"Base enemy speed (%.0f) is too close to player speed (%.0f)" % [
+				DesignConstants.ENEMY_BASE_SPEED, DesignConstants.PLAYER_BASE_SPEED
+			]
+		)
+		analysis.is_balanced = false
+
+# Check boss balance
+func _check_boss_balance(analysis: BalanceAnalysis) -> void:
+	var boss_metrics := {
+		"health": DesignConstants.BOSS_HEALTH,
+		"damage": DesignConstants.BOSS_DAMAGE,
+		"speed": DesignConstants.BOSS_SPEED,
+		"spawn_time": DesignConstants.BOSS_SPAWN_TIME
+	}
+
+	analysis.metrics["boss"] = boss_metrics
+
+	# Check if boss is significantly stronger than regular enemies
+	var enemy_health := DesignConstants.ENEMY_BASE_HEALTH
+	var enemy_damage := DesignConstants.ENEMY_BASE_DAMAGE
+	var health_ratio := float(DesignConstants.BOSS_HEALTH) / enemy_health
+	var damage_ratio := float(DesignConstants.BOSS_DAMAGE) / enemy_damage
+
+	if health_ratio < 5.0:
+		analysis.issues.append(
+			"Boss health (%d) is only %.1fx regular enemy health (recommend at least 5x)" % [
+				DesignConstants.BOSS_HEALTH, health_ratio
+			]
+		)
+		analysis.is_balanced = false
+
+	if damage_ratio < 2.0:
+		analysis.issues.append(
+			"Boss damage (%d) is only %.1fx regular enemy damage (recommend at least 2x)" % [
+				DesignConstants.BOSS_DAMAGE, damage_ratio
+			]
+		)
+		analysis.is_balanced = false
+
+# Check pickup balance
+func _check_pickup_balance(analysis: BalanceAnalysis) -> void:
+	var pickup_metrics := {
+		"spawn_chance": DesignConstants.PICKUP_SPAWN_CHANCE,
+		"types": DesignConstants.PICKUP_TYPES.size(),
+		"value_range": {
+			"min": DesignConstants.PICKUP_VALUE_RANGE.x,
+			"max": DesignConstants.PICKUP_VALUE_RANGE.y
+		}
+	}
+
+	analysis.metrics["pickups"] = pickup_metrics
+
+	if DesignConstants.PICKUP_SPAWN_CHANCE <= 0.1:
+		analysis.issues.append(
+			"Pickup spawn chance (%.1f%%) is too low (recommend >10%%)" % [
+				DesignConstants.PICKUP_SPAWN_CHANCE * 100
+			]
+		)
+		analysis.is_balanced = false
+=== END FILE ===
+
+=== END OF RESPONSE ===

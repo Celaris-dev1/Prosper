@@ -1,0 +1,1 @@
+DDL for users, game_saves, scores tables

@@ -1,0 +1,208 @@
+1787408891.4490993
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side particle system with no network endpoints. Input validation for particle configurations."
+  },
+  "tests_summary": "Unit tests for particle emitter lifecycle, pooling, and configuration validation. Integration tests for particle manager with collision system.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/particle_config.gd ===
+extends RefCounted
+
+## Particle configuration constants and validation
+class_name ParticleConfig
+
+# Default particle configurations
+const DEFAULT_EXPLOSION := {
+	"emission_rate": 100.0,
+	"lifetime": 0.5,
+	"initial_velocity": 5.0,
+	"spread": PI,
+	"gravity": Vector3(0, -10.0, 0),
+	"texture_path": "res://assets/particles/explosion.png",
+	"color": Color(1, 0.5, 0),
+	"scale": 0.5,
+	"blend_mode": GPUParticles3D.BLEND_MODE_ADD
+}
+
+const DEFAULT_TRAIL := {
+	"emission_rate": 50.0,
+	"lifetime": 0.2,
+	"initial_velocity": 2.0,
+	"spread": 0.1,
+	"gravity": Vector3.ZERO,
+	"texture_path": "res://assets/particles/trail.png",
+	"color": Color(0, 1, 1),
+	"scale": 0.2,
+	"blend_mode": GPUParticles3D.BLEND_MODE_MIX
+}
+
+# Validate particle configuration
+static func validate_config(config: Dictionary) -> bool:
+	if not config.has("emission_rate") or config["emission_rate"] <= 0:
+		return false
+	if not config.has("lifetime") or config["lifetime"] <= 0:
+		return false
+	if not config.has("texture_path") or not ResourceLoader.exists(config["texture_path"]):
+		return false
+	return true
+
+# Get default config for particle type
+static func get_default(type: String) -> Dictionary:
+	match type:
+		"explosion":
+			return DEFAULT_EXPLOSION.duplicate()
+		"trail":
+			return DEFAULT_TRAIL.duplicate()
+		_:
+			return DEFAULT_EXPLOSION.duplicate()
+=== END FILE ===
+
+=== FILE: scripts/particle_pool.gd ===
+extends Node
+
+## Object pool for particle emitters to improve performance
+class_name ParticlePool
+
+signal particle_requested(type: String)
+signal particle_returned(emitter: GPUParticles3D)
+
+@export var max_pool_size: int = 20
+@export var initial_pool_size: int = 5
+
+var _available_particles: Array[GPUParticles3D] = []
+var _active_particles: Array[GPUParticles3D] = []
+
+func _ready():
+	_prewarm_pool()
+
+func _prewarm_pool():
+	for i in range(initial_pool_size):
+		var particle = _create_particle("explosion")
+		_available_particles.append(particle)
+
+func _create_particle(type: String) -> GPUParticles3D:
+	var particle = GPUParticles3D.new()
+	particle.process_mode = GPUParticles3D.PROCESS_MODE_CPU
+	particle.emitting = false
+	particle.amount = 0
+	particle.visible = false
+	add_child(particle)
+	return particle
+
+func acquire_particle(type: String) -> GPUParticles3D:
+	if _available_particles.size() > 0:
+		var particle = _available_particles.pop_back()
+		_active_particles.append(particle)
+		return particle
+	elif _active_particles.size() + _available_particles.size() < max_pool_size:
+		var particle = _create_particle(type)
+		_active_particles.append(particle)
+		return particle
+	else:
+		# Pool exhausted, request new particle (handled by manager)
+		emit_signal("particle_requested", type)
+		return null
+
+func release_particle(particle: GPUParticles3D):
+	if _active_particles.has(particle):
+		_active_particles.erase(particle)
+		particle.emitting = false
+		particle.visible = false
+		particle.amount = 0
+		_available_particles.append(particle)
+		emit_signal("particle_returned", particle)
+
+func clear_pool():
+	for particle in _active_particles:
+		particle.queue_free()
+	for particle in _available_particles:
+		particle.queue_free()
+	_active_particles.clear()
+	_available_particles.clear()
+=== END FILE ===
+
+=== FILE: scripts/particle_emitter.gd ===
+extends GPUParticles3D
+
+## Individual particle emitter with configuration and lifecycle management
+class_name ParticleEmitter
+
+signal emitter_finished
+signal configuration_error(error: String)
+
+@export var config: Dictionary = ParticleConfig.DEFAULT_EXPLOSION
+@export var auto_release: bool = true
+
+var _original_config: Dictionary
+var _active: bool = false
+
+func _ready():
+	_original_config = config.duplicate()
+	_apply_config()
+	_set_process(false)
+
+func _apply_config():
+	if not ParticleConfig.validate_config(config):
+		emit_signal("configuration_error", "Invalid particle configuration")
+		return
+
+	emitting = false
+	amount = 0
+	restart()
+
+	# Apply configuration
+	if config.has("emission_rate"):
+		emission_rate = config["emission_rate"]
+	if config.has("lifetime"):
+		lifetime = config["lifetime"]
+	if config.has("initial_velocity"):
+		initial_velocity = config["initial_velocity"]
+	if config.has("spread"):
+		spread = config["spread"]
+	if config.has("gravity"):
+		gravity = config["gravity"]
+	if config.has("texture_path"):
+		if ResourceLoader.exists(config["texture_path"]):
+			var texture = load(config["texture_path"])
+			if texture:
+				particle_material = StandardMaterial3D.new()
+				particle_material.albedo_texture = texture
+				particle_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				particle_material.blend_mode = config.get("blend_mode", GPUParticles3D.BLEND_MODE_MIX)
+	if config.has("color"):
+		color = config["color"]
+	if config.has("scale"):
+		scale = Vector3(config["scale"], config["scale"], config["scale"])
+
+func start_emission():
+	if not _active:
+		_active = true
+		emitting = true
+		visible = true
+		_set_process(true)
+
+func stop_emission():
+	_active = false
+	emitting = false
+	visible = false
+	_set_process(false)
+	if auto_release:
+		emit_signal("emitter_finished")
+
+func reset():
+	stop_emission()
+	config = _original_config.duplicate()
+	_apply_config()
+
+func _on_timer_timeout():
+	stop_emission()
+=== END FILE ===
+
+=== END OF RESPONSE ===

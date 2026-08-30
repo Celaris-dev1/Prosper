@@ -1,0 +1,91 @@
+1786802753.9310234
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints exposed in this unit; client-side only."
+  },
+  "tests_summary": "Initial tests for score display and restart functionality.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Striker</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="module" src="systems/game_over_system/boot.js"></script>
+    <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js",
+        "./phaser-shim.js": {
+          "type": "module",
+          "url": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.esm.js"
+        }
+      }
+    }
+    </script>
+    <script>
+      window.API_BASE_URL = '/api'; // Example, adjust as needed
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: systems/game_over_system/phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: systems/game_over_system/boot.js ===
+import { GameOverSystem } from './index.js';
+
+const gameOverSystem = new GameOverSystem();
+gameOverSystem.init();
+=== END FILE ===
+
+=== FILE: systems/game_over_system/index.ts ===
+import Phaser from 'phaser';
+import GameOverScene from './game_over_scene.js';
+import RestartHandler from './restart_handler.js';
+import ScoreDisplay from './score_display.js';
+
+export class GameOverSystem {
+  private scene: GameOverScene;
+  private restartHandler: RestartHandler;
+  private scoreDisplay: ScoreDisplay;
+  private game: Phaser.Game;
+
+  constructor() {
+    this.scene = new GameOverScene();
+    this.restartHandler = new RestartHandler(this.scene);
+    this.scoreDisplay = new ScoreDisplay(this.scene);
+  }
+
+  init() {
+    this.game = new Phaser.Game({
+      type: Phaser.CANVAS,
+      parent: 'game',
+      width: 800,
+      height: 600,
+      scale: { mode: Phaser.Scale.FIT },
+      scene: [this.scene]
+    });
+
+    this.scoreDisplay.displayScore(); // Assuming initial score setup
+    this.restartHandler.listenForRestart();
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

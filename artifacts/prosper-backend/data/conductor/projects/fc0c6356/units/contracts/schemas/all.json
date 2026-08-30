@@ -1,0 +1,194 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "LoginRequest": {
+      "type": "object",
+      "required": ["robloxToken"],
+      "properties": {
+        "robloxToken": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "LoginResponse": {
+      "type": "object",
+      "required": ["accessToken", "refreshToken", "player"],
+      "properties": {
+        "accessToken": { "type": "string" },
+        "refreshToken": { "type": "string" },
+        "player": { "$ref": "#/definitions/Player" }
+      },
+      "additionalProperties": false
+    },
+    "RefreshRequest": {
+      "type": "object",
+      "required": ["refreshToken"],
+      "properties": {
+        "refreshToken": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "RefreshResponse": {
+      "type": "object",
+      "required": ["accessToken"],
+      "properties": {
+        "accessToken": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "Player": {
+      "type": "object",
+      "required": ["id", "username", "role", "createdAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "role": { "$ref": "#/definitions/Role" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "settings": { "$ref": "#/definitions/PlayerSettings" }
+      },
+      "additionalProperties": false
+    },
+    "PlayerUpdate": {
+      "type": "object",
+      "properties": {
+        "settings": { "$ref": "#/definitions/PlayerSettings" }
+      },
+      "additionalProperties": false
+    },
+    "PlayerSettings": {
+      "type": "object",
+      "properties": {
+        "soundEnabled": { "type": "boolean" },
+        "graphicsQuality": { "type": "integer", "minimum": 1, "maximum": 10 }
+      },
+      "additionalProperties": false
+    },
+    "PlayerStats": {
+      "type": "object",
+      "required": ["playerId", "wins", "losses", "totalMatches", "totalKills", "totalWavesSurvived"],
+      "properties": {
+        "playerId": { "type": "string", "format": "uuid" },
+        "wins": { "type": "integer", "minimum": 0 },
+        "losses": { "type": "integer", "minimum": 0 },
+        "totalMatches": { "type": "integer", "minimum": 0 },
+        "totalKills": { "type": "integer", "minimum": 0 },
+        "totalWavesSurvived": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "required": ["playerId", "username", "score"],
+      "properties": {
+        "playerId": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "score": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "MatchCreate": {
+      "type": "object",
+      "required": ["islandId", "maxPlayers"],
+      "properties": {
+        "islandId": { "type": "string", "format": "uuid" },
+        "maxPlayers": { "type": "integer", "minimum": 1, "maximum": 8 }
+      },
+      "additionalProperties": false
+    },
+    "Match": {
+      "type": "object",
+      "required": ["id", "islandId", "status", "players", "createdAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "islandId": { "type": "string", "format": "uuid" },
+        "status": { "$ref": "#/definitions/MatchStatus" },
+        "players": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/MatchPlayer" }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    },
+    "MatchPlayer": {
+      "type": "object",
+      "required": ["playerId", "username", "role"],
+      "properties": {
+        "playerId": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "role": { "$ref": "#/definitions/Role" }
+      },
+      "additionalProperties": false
+    },
+    "MatchStatus": {
+      "type": "string",
+      "enum": ["waiting", "active", "ended"]
+    },
+    "TowerPlace": {
+      "type": "object",
+      "required": ["towerType", "position"],
+      "properties": {
+        "towerType": { "$ref": "#/definitions/TowerType" },
+        "position": { "$ref": "#/definitions/Position" }
+      },
+      "additionalProperties": false
+    },
+    "TowerUpgrade": {
+      "type": "object",
+      "required": ["level"],
+      "properties": {
+        "level": { "type": "integer", "minimum": 1, "maximum": 5 }
+      },
+      "additionalProperties": false
+    },
+    "Tower": {
+      "type": "object",
+      "required": ["id", "matchId", "playerId", "towerType", "position", "level"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "matchId": { "type": "string", "format": "uuid" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "towerType": { "$ref": "#/definitions/TowerType" },
+        "position": { "$ref": "#/definitions/Position" },
+        "level": { "type": "integer", "minimum": 1, "maximum": 5 }
+      },
+      "additionalProperties": false
+    },
+    "TowerType": {
+      "type": "string",
+      "enum": ["cannon", "frost", "sniper", "tesla"]
+    },
+    "Position": {
+      "type": "object",
+      "required": ["x", "z"],
+      "properties": {
+        "x": { "type": "number", "format": "float" },
+        "z": { "type": "number", "format": "float" }
+      },
+      "additionalProperties": false
+    },
+    "MatchEnd": {
+      "type": "object",
+      "required": ["winnerTeam", "score"],
+      "properties": {
+        "winnerTeam": { "type": "string", "enum": ["players", "invaders"] },
+        "score": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "Role": {
+      "type": "string",
+      "enum": ["player", "moderator", "admin"]
+    }
+  }
+}

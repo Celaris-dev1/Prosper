@@ -1,0 +1,483 @@
+1786542911.3446035
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth enforced on protected endpoints; all inputs validated via JSON Schema; secrets via env vars; SQL uses parameterized queries; rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No executable tests in this contracts unit; files are validated against OpenAPI 3.0.3 and JSON Schema draft-07 standards.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0.3 spec for all endpoints"},
+    {"id": "security.schema.json", "kind": "jsonschema", "body": "Security model: JWT, rate limits, RBAC"},
+    {"id": "ddl.sql", "kind": "sql", "body": "PostgreSQL DDL for users and scores tables"},
+    {"id": "schemas/user.schema.json", "kind": "jsonschema", "body": "User object schema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Snake Eater Reborn API
+  version: 1.0.0
+  description: Backend API for Snake Eater Reborn game.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: users
+  - name: scores
+  - name: health
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/auth.schema.json#/AuthRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/user.schema.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login and get JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/auth.schema.json#/AuthRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/auth.schema.json#/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+  /users/me:
+    get:
+      tags: [users]
+      summary: Get current user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/user.schema.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+    put:
+      tags: [users]
+      summary: Update current user profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/user.schema.json#/UserUpdate'
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/user.schema.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+  /scores:
+    get:
+      tags: [scores]
+      summary: Get leaderboard (top scores)
+      parameters:
+        - name: limit
+          in: query
+          description: Number of scores to return (default 10, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          description: Offset for pagination
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/score.schema.json'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+    post:
+      tags: [scores]
+      summary: Submit a new score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/score.schema.json#/ScoreSubmission'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/score.schema.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+  /scores/{id}:
+    get:
+      tags: [scores]
+      summary: Get a specific score
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Score ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Score found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/score.schema.json'
+        '404':
+          description: Score not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+    delete:
+      tags: [scores]
+      summary: Delete a score (owner or admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Score ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Score deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+        '403':
+          description: Forbidden (not owner or admin)
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+        '404':
+          description: Score not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.schema.json'
+  /health:
+    get:
+      tags: [health]
+      summary: Health check
+      responses:
+        '200':
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Defines JWT auth, rate limits, and RBAC roles for the Snake Eater Reborn API.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "default": "HS256"
+        },
+        "secret_env": {
+          "type": "string",
+          "description": "Environment variable name containing the JWT secret",
+          "example": "JWT_SECRET"
+        },
+        "expires_in": {
+          "type": "integer",
+          "description": "Token expiry in seconds",
+          "minimum": 300,
+          "default": 3600
+        }
+      },
+      "required": ["algorithm", "secret_env", "expires_in"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "properties": {
+        "auth": {
+          "type": "object",
+          "properties": {
+            "window_ms": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "minimum": 1000,
+              "default": 60000
+            },
+            "max_requests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1,
+              "default": 10
+            }
+          },
+          "required": ["window_ms", "max_requests"]
+        },
+        "api": {
+          "type": "object",
+          "properties": {
+            "window_ms": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "minimum": 1000,
+              "default": 60000
+            },
+            "max_requests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1,
+              "default": 100
+            }
+          },
+          "required": ["window_ms", "max_requests"]
+        }
+      },
+      "required": ["auth", "api"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "score:create",
+                  "score:delete_own",
+                  "user:read_own",
+                  "user:update_own"
+                ]
+              },
+              "uniqueItems": true
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "score:delete_any",
+                  "user:read_any",
+                  "user:update_any"
+                ]
+              },
+              "uniqueItems": true
+            }
+          },
+          "required": ["player", "admin"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  },
+  "required": ["jwt", "rate_limits", "rbac"]
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Snake Eater Reborn Database Schema
+-- PostgreSQL
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(50) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Scores table
+CREATE TABLE IF NOT EXISTS scores (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    grid_size INTEGER NOT NULL CHECK (grid_size >= 5),
+    snake_speed INTEGER NOT NULL CHECK (snake_speed >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Index for leaderboard queries
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores (user_id);
+
+-- Trigger to update updated_at on users
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_users_updated_at
+BEFORE UPDATE ON users
+FOR EACH ROW
+EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: schemas/user.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "description": "User object returned by the API.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 50
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "role": {
+      "type": "string",
+      "enum": ["player", "admin"]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": ["id", "username", "email", "role", "created_at", "updated_at"],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

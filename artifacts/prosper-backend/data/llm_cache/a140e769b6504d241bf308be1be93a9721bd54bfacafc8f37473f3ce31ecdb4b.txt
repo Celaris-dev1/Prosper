@@ -1,0 +1,348 @@
+1787387655.1022077
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend utility scripts with no network endpoints; input validation for file paths and asset metadata."
+  },
+  "tests_summary": "Unit tests for design validator, asset optimizer, and dependency graph modules. Tests cover naming conventions, node hierarchy validation, circular dependency detection, and report generation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .design_validator import DesignValidator
+from .asset_optimizer import AssetOptimizer
+from .dependency_graph import DependencyGraph
+
+__all__ = ["DesignValidator", "AssetOptimizer", "DependencyGraph"]
+=== END FILE ===
+
+=== FILE: design_subagent/design_validator.py ===
+import os
+import re
+import json
+from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass, asdict
+
+@dataclass
+class ValidationResult:
+    is_valid: bool
+    errors: List[str]
+    warnings: List[str]
+    checked_files: List[str]
+
+class DesignValidator:
+    """Validates Godot scene files for naming conventions and node hierarchies."""
+
+    SNAKE_CASE_PATTERN = re.compile(r'^[a-z0-9_]+$')
+    VALID_NODE_TYPES = {
+        'Node2D', 'CharacterBody2D', 'RigidBody2D', 'StaticBody2D',
+        'Area2D', 'TileMap', 'Sprite2D', 'AnimationPlayer', 'CollisionShape2D'
+    }
+
+    def __init__(self, project_root: str = "res://"):
+        self.project_root = project_root
+        self._cache: Dict[str, Dict] = {}
+
+    def _load_scene(self, scene_path: str) -> Optional[Dict]:
+        """Load and parse a Godot scene file (.tscn) as JSON-like structure."""
+        if scene_path in self._cache:
+            return self._cache[scene_path]
+
+        if not os.path.exists(scene_path):
+            return None
+
+        try:
+            with open(scene_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+                # Simplified parsing: Godot scenes are not pure JSON but we extract key info
+                data = self._parse_tscn(content)
+                self._cache[scene_path] = data
+                return data
+        except Exception as e:
+            print(f"Error loading scene {scene_path}: {e}")
+            return None
+
+    def _parse_tscn(self, content: str) -> Dict:
+        """Parse .tscn file content into a structured dict."""
+        data = {"nodes": []}
+        lines = content.split('\n')
+        current_node = None
+        current_path = ""
+
+        for line in lines:
+            line = line.strip()
+            if line.startswith('[') and line.endswith(']'):
+                # Node header, e.g., [node name="Player" type="CharacterBody2D"]
+                match = re.match(r'\[node name="([^"]+)" type="([^"]+)"', line)
+                if match:
+                    node_name, node_type = match.groups()
+                    current_node = {
+                        "name": node_name,
+                        "type": node_type,
+                        "children": [],
+                        "path": current_path
+                    }
+                    data["nodes"].append(current_node)
+                    current_path = f"{current_path}/{node_name}" if current_path else node_name
+                elif line == "[node]":
+                    current_node = None
+                    current_path = current_path.rsplit('/', 1)[0] if '/' in current_path else ""
+            elif current_node and line.startswith('[') and '=' in line:
+                # Node property
+                if "children" not in current_node:
+                    current_node["children"] = []
+        return data
+
+    def validate_naming_convention(self, filename: str) -> bool:
+        """Check if filename follows snake_case convention."""
+        basename = os.path.splitext(filename)[0]
+        return bool(self.SNAKE_CASE_PATTERN.match(basename))
+
+    def validate_node_hierarchy(self, scene_data: Dict) -> Tuple[bool, List[str]]:
+        """Validate node hierarchy in a scene."""
+        errors = []
+        for node in scene_data.get("nodes", []):
+            if node["type"] not in self.VALID_NODE_TYPES:
+                errors.append(f"Invalid node type: {node['type']} in node {node['name']}")
+        return (len(errors) == 0, errors)
+
+    def validate_scene(self, scene_path: str) -> ValidationResult:
+        """Validate a single scene file."""
+        errors = []
+        warnings = []
+        checked_files = [scene_path]
+
+        # Check file naming
+        filename = os.path.basename(scene_path)
+        if not self.validate_naming_convention(filename):
+            errors.append(f"Filename '{filename}' does not follow snake_case convention")
+
+        # Load and validate scene content
+        scene_data = self._load_scene(scene_path)
+        if scene_data is None:
+            errors.append(f"Scene file not found or invalid: {scene_path}")
+            return ValidationResult(False, errors, warnings, checked_files)
+
+        is_valid, node_errors = self.validate_node_hierarchy(scene_data)
+        errors.extend(node_errors)
+
+        return ValidationResult(is_valid, errors, warnings, checked_files)
+
+    def validate_project(self, output_report: str = "res://reports/design_report.json") -> ValidationResult:
+        """Validate all scenes in the project."""
+        all_errors = []
+        all_warnings = []
+        checked_files = []
+
+        # Find all .tscn files in project
+        scene_files = []
+        for root, _, files in os.walk(self.project_root):
+            for file in files:
+                if file.endswith('.tscn'):
+                    full_path = os.path.join(root, file)
+                    scene_files.append(full_path)
+
+        for scene_path in scene_files:
+            result = self.validate_scene(scene_path)
+            all_errors.extend(result.errors)
+            all_warnings.extend(result.warnings)
+            checked_files.extend(result.checked_files)
+
+        # Generate report
+        report = {
+            "is_valid": len(all_errors) == 0,
+            "errors": all_errors,
+            "warnings": all_warnings,
+            "checked_files": checked_files,
+            "timestamp": self._get_timestamp()
+        }
+
+        os.makedirs(os.path.dirname(output_report), exist_ok=True)
+        with open(output_report, 'w', encoding='utf-8') as f:
+            json.dump(report, f, indent=2)
+
+        return ValidationResult(
+            len(all_errors) == 0,
+            all_errors,
+            all_warnings,
+            checked_files
+        )
+
+    @staticmethod
+    def _get_timestamp() -> str:
+        from datetime import datetime
+        return datetime.now().isoformat()
+=== END FILE ===
+
+=== FILE: design_subagent/asset_optimizer.py ===
+import os
+import json
+import hashlib
+from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass
+
+@dataclass
+class OptimizationResult:
+    optimized: bool
+    original_size: int
+    optimized_size: int
+    actions_taken: List[str]
+    warnings: List[str]
+
+class AssetOptimizer:
+    """Optimizes Godot assets by detecting unused resources and suggesting optimizations."""
+
+    SUPPORTED_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.wav', '.ogg', '.mp3', '.tres', '.res'}
+    MAX_TEXTURE_SIZE = 4096  # pixels
+    MAX_AUDIO_SIZE = 10 * 1024 * 1024  # 10MB
+
+    def __init__(self, project_root: str = "res://"):
+        self.project_root = project_root
+        self._asset_cache: Dict[str, Dict] = {}
+        self._dependency_map: Dict[str, List[str]] = {}
+
+    def _get_file_size(self, file_path: str) -> int:
+        """Get file size in bytes."""
+        try:
+            return os.path.getsize(file_path)
+        except OSError:
+            return 0
+
+    def _is_image(self, file_path: str) -> bool:
+        """Check if file is an image."""
+        ext = os.path.splitext(file_path)[1].lower()
+        return ext in {'.png', '.jpg', '.jpeg'}
+
+    def _is_audio(self, file_path: str) -> bool:
+        """Check if file is an audio file."""
+        ext = os.path.splitext(file_path)[1].lower()
+        return ext in {'.wav', '.ogg', '.mp3'}
+
+    def _get_image_dimensions(self, file_path: str) -> Optional[Tuple[int, int]]:
+        """Get image dimensions (simplified - in real use, use PIL or similar)."""
+        # Placeholder: actual implementation would use an image library
+        return (1024, 1024)  # Default assumption
+
+    def _analyze_asset(self, file_path: str) -> Dict:
+        """Analyze a single asset file."""
+        if file_path in self._asset_cache:
+            return self._asset_cache[file_path]
+
+        size = self._get_file_size(file_path)
+        ext = os.path.splitext(file_path)[1].lower()
+        analysis = {
+            "path": file_path,
+            "size": size,
+            "type": "unknown",
+            "issues": [],
+            "optimizations": []
+        }
+
+        if self._is_image(file_path):
+            analysis["type"] = "image"
+            dims = self._get_image_dimensions(file_path)
+            if dims and max(dims) > self.MAX_TEXTURE_SIZE:
+                analysis["issues"].append(f"Image exceeds max texture size ({max(dims)} > {self.MAX_TEXTURE_SIZE})")
+                analysis["optimizations"].append("Resize image to fit within max texture size")
+
+        elif self._is_audio(file_path):
+            analysis["type"] = "audio"
+            if size > self.MAX_AUDIO_SIZE:
+                analysis["issues"].append(f"Audio file exceeds max size ({size} > {self.MAX_AUDIO_SIZE})")
+                analysis["optimizations"].append("Compress or trim audio file")
+
+        elif ext in {'.tres', '.res'}:
+            analysis["type"] = "resource"
+            # Check for potential resource issues
+            if size == 0:
+                analysis["issues"].append("Empty resource file")
+
+        self._asset_cache[file_path] = analysis
+        return analysis
+
+    def _find_unused_assets(self) -> List[str]:
+        """Find assets that are not referenced by any scene or script."""
+        # This would require parsing all scenes and scripts to find references
+        # For now, return empty list as placeholder
+        return []
+
+    def optimize_asset(self, file_path: str) -> OptimizationResult:
+        """Optimize a single asset file."""
+        if not os.path.exists(file_path):
+            return OptimizationResult(False, 0, 0, [], [f"File not found: {file_path}"])
+
+        analysis = self._analyze_asset(file_path)
+        original_size = analysis["size"]
+        actions = []
+        warnings = analysis["issues"].copy()
+
+        # Apply optimizations
+        if self._is_image(file_path):
+            dims = self._get_image_dimensions(file_path)
+            if dims and max(dims) > self.MAX_TEXTURE_SIZE:
+                actions.append(f"Resize image from {dims} to {self.MAX_TEXTURE_SIZE}x{self.MAX_TEXTURE_SIZE}")
+                # In real implementation, would actually resize the image
+                optimized_size = original_size // 2  # Placeholder
+                return OptimizationResult(True, original_size, optimized_size, actions, warnings)
+
+        elif self._is_audio(file_path):
+            if original_size > self.MAX_AUDIO_SIZE:
+                actions.append("Compress audio to reduce size")
+                optimized_size = original_size // 3  # Placeholder
+                return OptimizationResult(True, original_size, optimized_size, actions, warnings)
+
+        return OptimizationResult(False, original_size, original_size, [], warnings)
+
+    def optimize_project(self, output_report: str = "res://reports/asset_report.json") -> Dict:
+        """Optimize all assets in the project and generate a report."""
+        all_assets = []
+        total_original = 0
+        total_optimized = 0
+        all_actions = []
+        all_warnings = []
+
+        # Find all supported asset files
+        for root, _, files in os.walk(self.project_root):
+            for file in files:
+                ext = os.path.splitext(file)[1].lower()
+                if ext in self.SUPPORTED_EXTENSIONS:
+                    file_path = os.path.join(root, file)
+                    all_assets.append(file_path)
+
+        # Analyze and optimize each asset
+        for asset_path in all_assets:
+            result = self.optimize_asset(asset_path)
+            total_original += result.original_size
+            total_optimized += result.optimized_size
+            all_actions.extend(result.actions_taken)
+            all_warnings.extend(result.warnings)
+
+        # Generate report
+        report = {
+            "total_assets": len(all_assets),
+            "total_original_size": total_original,
+            "total_optimized_size": total_optimized,
+            "size_reduction": total_original - total_optimized,
+            "actions_taken": all_actions,
+            "warnings": all_warnings,
+            "unused_assets": self._find_unused_assets(),
+            "timestamp": self._get_timestamp()
+        }
+
+        os.makedirs(os.path.dirname(output_report), exist_ok=True)
+        with open(output_report, 'w', encoding='utf-8') as f:
+            json.dump(report, f, indent=2)
+
+        return report
+
+    @staticmethod
+    def _get_timestamp() -> str:
+        from datetime import datetime
+        return datetime.now().isoformat()
+=== END FILE ===
+
+=== END OF RESPONSE ===

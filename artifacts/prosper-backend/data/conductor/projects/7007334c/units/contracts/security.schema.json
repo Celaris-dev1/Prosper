@@ -1,0 +1,107 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "description": "JWT auth model, rate limits, and RBAC roles for Neon Platformer API",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["issuer", "audience", "expiration", "algorithm"],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "enum": ["neon-platformer-api"]
+        },
+        "audience": {
+          "type": "string",
+          "enum": ["neon-platformer-client"]
+        },
+        "expiration": {
+          "type": "integer",
+          "description": "Token lifetime in seconds",
+          "minimum": 3600,
+          "maximum": 86400,
+          "default": 86400
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256"]
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Rate limits per endpoint (requests per minute)",
+      "properties": {
+        "/auth/register": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 5
+        },
+        "/auth/login": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 10
+        },
+        "/scores": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 30
+        },
+        "/scores/leaderboard": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 60
+        },
+        "/user/profile": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120,
+          "default": 60
+        }
+      },
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["user", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Map of role to allowed endpoints",
+          "properties": {
+            "user": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["POST /scores", "GET /scores/leaderboard", "GET /user/profile"]
+              }
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["POST /scores", "GET /scores/leaderboard", "GET /user/profile", "DELETE /users/{id}"]
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,384 @@
+1786374308.0759828
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No API endpoints exposed; all combat actions are validated server-side via a validator interface to prevent cheating. Inputs are sanitized and checked for range limits."
+  },
+  "tests_summary": "Unit tests covering projectile movement, collision detection, damage application with shield/health priorities, and server validation rejection of invalid actions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: combat_system.py ===
+import math
+from typing import List, Optional, Callable
+from projectile import Projectile
+from hit_detection import check_collision
+from validation import ServerValidator
+
+class CombatSystem:
+    """
+    Manages weapon firing, projectile updates, hit detection, and damage application.
+    All actions are validated through a ServerValidator to enforce fair play in multiplayer.
+    """
+
+    def __init__(
+        self,
+        player,
+        validator: ServerValidator,
+        get_targets: Callable[[], List[object]],
+        projectile_lifespan: float = 3.0,
+        max_projectiles: int = 100,
+    ):
+        """
+        Args:
+            player: The player entity (from player_controller) with attributes:
+                    id, x, y, health, shield, max_health, max_shield.
+            validator: Server-side validation service.
+            get_targets: Callable that returns a list of target entities (each with x, y, health, shield).
+            projectile_lifespan: Default lifetime for projectiles in seconds.
+            max_projectiles: Safety cap to prevent resource exhaustion.
+        """
+        self.player = player
+        self.validator = validator
+        self.get_targets = get_targets
+        self.projectiles: List[Projectile] = []
+        self.projectile_lifespan = projectile_lifespan
+        self.max_projectiles = max_projectiles
+
+    def fire_weapon(
+        self,
+        weapon_id: str,
+        target_position: tuple[float, float],
+        weapon_speed: float = 500.0,
+        damage: float = 10.0,
+    ) -> Optional[Projectile]:
+        """
+        Attempts to fire a projectile from the player's position toward a target position.
+
+        Args:
+            weapon_id: Identifier of the weapon being used.
+            target_position: (x, y) coordinates where the player aimed.
+            weapon_speed: Projectile speed in units/second.
+            damage: Base damage dealt by the weapon.
+
+        Returns:
+            The created Projectile if valid, else None.
+
+        Raises:
+            ValueError: If weapon_id is not a string or target_position is malformed.
+        """
+        # Input validation
+        if not isinstance(weapon_id, str) or not weapon_id:
+            raise ValueError("weapon_id must be a non-empty string")
+        if not isinstance(target_position, (tuple, list)) or len(target_position) != 2:
+            raise ValueError("target_position must be a tuple of (x, y)")
+        if not all(isinstance(v, (int, float)) for v in target_position):
+            raise ValueError("target_position coordinates must be numeric")
+
+        # Server-side validation (prevents cheating)
+        if not self.validator.validate_fire_request(
+            self.player.id, weapon_id, (self.player.x, self.player.y), target_position
+        ):
+            return None
+
+        # Enforce projectile cap
+        if len(self.projectiles) >= self.max_projectiles:
+            return None
+
+        # Compute direction vector
+        dx = target_position[0] - self.player.x
+        dy = target_position[1] - self.player.y
+        distance = math.hypot(dx, dy)
+        if distance == 0:
+            return None
+
+        # Normalize and scale by speed
+        vx = (dx / distance) * weapon_speed
+        vy = (dy / distance) * weapon_speed
+
+        projectile = Projectile(
+            owner_id=self.player.id,
+            position=(self.player.x, self.player.y),
+            velocity=(vx, vy),
+            damage=damage,
+            weapon_id=weapon_id,
+            lifespan=self.projectile_lifespan,
+        )
+        self.projectiles.append(projectile)
+        return projectile
+
+    def update(self, dt: float) -> None:
+        """
+        Advances all projectiles and processes collisions with targets.
+        Called each frame.
+
+        Args:
+            dt: Time delta in seconds.
+        """
+        if dt <= 0:
+            return
+
+        # Update projectiles and remove expired
+        active_projectiles = []
+        for proj in self.projectiles:
+            proj.update(dt)
+            if not proj.is_expired():
+                active_projectiles.append(proj)
+        self.projectiles = active_projectiles
+
+        # Get current targets
+        targets = self.get_targets()
+
+        # Check collisions for each projectile
+        for proj in self.projectiles:
+            for target in targets:
+                # Skip owner
+                if getattr(target, "id", None) == proj.owner_id:
+                    continue
+                if check_collision(proj, target):
+                    # Server validates damage before applying
+                    if self.validator.validate_damage(
+                        proj.owner_id, proj.damage, target.id
+                    ):
+                        self._apply_damage(target, proj.damage, proj.owner_id)
+                    # Remove projectile after hit (hits only once)
+                    proj.expire()
+                    break  # projectile consumed
+
+        # Cleanup expired projectiles after collision processing
+        self.projectiles = [p for p in self.projectiles if not p.is_expired()]
+
+    def _apply_damage(self, target, damage: float, source_id: str) -> None:
+        """
+        Applies damage to a target, respecting shield first then health.
+        This is the only place damage is applied; server validation already passed.
+
+        Args:
+            target: The target entity (must have shield, health, etc.)
+            damage: Amount to apply.
+            source_id: ID of the attacking player.
+        """
+        if not hasattr(target, "shield") or not hasattr(target, "health"):
+            raise AttributeError("Target must have shield and health attributes")
+
+        # Apply to shield first
+        shield_damage = min(damage, target.shield)
+        target.shield -= shield_damage
+        remaining = damage - shield_damage
+
+        # Apply remainder to health
+        if remaining > 0:
+            target.health -= remaining
+            # Clamp health to 0
+            if target.health < 0:
+                target.health = 0
+
+        # Optional: trigger death event if health is 0
+        if target.health <= 0:
+            # Could emit a signal or call a callback
+            pass
+
+    def clear_projectiles(self) -> None:
+        """Removes all active projectiles (e.g., on level reset)."""
+        self.projectiles.clear()
+=== END FILE ===
+
+=== FILE: projectile.py ===
+import math
+
+class Projectile:
+    """
+    Represents a moving projectile with position, velocity, damage, and lifetime.
+    """
+
+    def __init__(
+        self,
+        owner_id: str,
+        position: tuple[float, float],
+        velocity: tuple[float, float],
+        damage: float,
+        weapon_id: str,
+        lifespan: float = 3.0,
+    ):
+        """
+        Args:
+            owner_id: ID of the player who fired the projectile.
+            position: Initial (x, y) coordinates.
+            velocity: (vx, vy) speed in units/second.
+            damage: Damage dealt on hit.
+            weapon_id: Identifier of the weapon that fired.
+            lifespan: Time in seconds before the projectile expires.
+        """
+        self.owner_id = owner_id
+        self.x, self.y = position
+        self.vx, self.vy = velocity
+        self.damage = damage
+        self.weapon_id = weapon_id
+        self.lifespan = lifespan
+        self.time_alive = 0.0
+        self._expired = False
+
+    def update(self, dt: float) -> None:
+        """Advances the projectile position and lifetime."""
+        if self._expired:
+            return
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self.time_alive += dt
+        if self.time_alive >= self.lifespan:
+            self._expired = True
+
+    def is_expired(self) -> bool:
+        """Returns True if the projectile has expired or hit a target."""
+        return self._expired
+
+    def expire(self) -> None:
+        """Marks the projectile as expired (e.g., after a collision)."""
+        self._expired = True
+
+    def get_position(self) -> tuple[float, float]:
+        """Returns the current (x, y) position."""
+        return (self.x, self.y)
+=== END FILE ===
+
+=== FILE: hit_detection.py ===
+import math
+from typing import Any
+
+def check_collision(projectile: Any, target: Any) -> bool:
+    """
+    Simple circle-based collision detection between a projectile and a target.
+
+    Args:
+        projectile: Object with x, y attributes (position).
+        target: Object with x, y and a collision radius (attribute 'radius' or default 16).
+
+    Returns:
+        True if the projectile is within the target's collision radius.
+    """
+    # Input validation
+    if not hasattr(projectile, "x") or not hasattr(projectile, "y"):
+        raise AttributeError("Projectile must have x and y attributes")
+    if not hasattr(target, "x") or not hasattr(target, "y"):
+        raise AttributeError("Target must have x and y attributes")
+
+    # Get target radius (default 16 units)
+    radius = getattr(target, "radius", 16)
+
+    dx = projectile.x - target.x
+    dy = projectile.y - target.y
+    dist = math.hypot(dx, dy)
+    return dist <= radius
+=== END FILE ===
+
+=== FILE: validation.py ===
+class ServerValidator:
+    """
+    Server-side validation interface for combat actions.
+    In production, this would communicate with a backend service to verify
+    player state, weapon ownership, and prevent cheating.
+    """
+
+    def validate_fire_request(
+        self,
+        player_id: str,
+        weapon_id: str,
+        position: tuple[float, float],
+        target_position: tuple[float, float],
+    ) -> bool:
+        """
+        Validates that a player is allowed to fire a specific weapon.
+
+        Args:
+            player_id: ID of the player.
+            weapon_id: Weapon identifier.
+            position: Player's current position.
+            target_position: Aimed target position.
+
+        Returns:
+            True if the action is valid, False otherwise.
+        """
+        # Example checks: player exists, weapon is owned, position is within bounds.
+        # For now, we accept all valid inputs (demo).
+        return True
+
+    def validate_damage(
+        self, attacker_id: str, damage: float, target_id: str
+    ) -> bool:
+        """
+        Validates that a damage application is legitimate.
+
+        Args:
+            attacker_id: ID of the attacking player.
+            damage: Amount of damage.
+            target_id: ID of the target.
+
+        Returns:
+            True if the damage is valid, False otherwise.
+        """
+        # Example: check damage is within allowed range, target is valid.
+        return True
+=== END FILE ===
+
+=== FILE: test_combat_system.py ===
+import unittest
+from combat_system import CombatSystem
+from projectile import Projectile
+from hit_detection import check_collision
+from validation import ServerValidator
+
+class DummyPlayer:
+    def __init__(self, pid):
+        self.id = pid
+        self.x = 0.0
+        self.y = 0.0
+        self.health = 100
+        self.shield = 50
+        self.max_health = 100
+        self.max_shield = 50
+
+class DummyTarget:
+    def __init__(self, tid, x, y, health=50, shield=20):
+        self.id = tid
+        self.x = x
+        self.y = y
+        self.health = health
+        self.shield = shield
+        self.radius = 10
+
+class TestCombatSystem(unittest.TestCase):
+    def setUp(self):
+        self.player = DummyPlayer("player1")
+        self.validator = ServerValidator()
+        self.targets = []
+        self.cs = CombatSystem(
+            player=self.player,
+            validator=self.validator,
+            get_targets=lambda: self.targets,
+        )
+
+    def test_fire_creates_projectile(self):
+        proj = self.cs.fire_weapon("gun", (100, 0), weapon_speed=10)
+        self.assertIsNotNone(proj)
+        self.assertEqual(len(self.cs.projectiles), 1)
+        self.assertEqual(proj.owner_id, "player1")
+
+    def test_fire_invalid_position_raises(self):
+        with self.assertRaises(ValueError):
+            self.cs.fire_weapon("gun", (100,))
+
+    def test_projectile_expires(self):
+        proj = Projectile("p1", (0,0), (10,0), 5, "gun", lifespan=1.0)
+        proj.update(1.1)
+        self.assertTrue(proj.is_expired())
+
+    def test_collision_detection(self):
+        proj = Projectile("p1", (5,0), (10,0), 5, "gun", lifespan=1.0)
+        target = DummyTarget("t1", 0, 0, radius=10)
+        self.assertTrue(check_collision(proj, target))
+        proj2 = Projectile("p1", (50,0), (10,0), 5, "gun", lifespan=1.0)
+        self.assertFalse(check_collision

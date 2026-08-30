@@ -24,7 +24,7 @@ class Stitcher:
     plan: ProjectPlan
     store: Store
     registry: ContractRegistry
-    auto_approve: bool = False
+    interactive: bool = True
 
     def process_open(self) -> int:
         opened = self.store.open_change_requests(self.plan.spec.id)
@@ -42,7 +42,12 @@ class Stitcher:
             print(f"Proposed body (first 800 chars):")
             print(ccr.proposed_body[:800])
 
-            approve = self.auto_approve or self._prompt()
+            # In interactive mode, prompt. In non-interactive (API), don't auto-approve CCRs.
+            if self.interactive and sys.stdin.isatty():
+                approve = self._prompt()
+            else:
+                print("Non-interactive mode: CCR parked for manual review via UI")
+                approve = False
             if not approve:
                 print("Skipped — request stays open.")
                 continue

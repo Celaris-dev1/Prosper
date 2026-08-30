@@ -1,0 +1,273 @@
+1787923251.655965
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Health endpoint is public; all other endpoints require JWT. Input validation via JSON schemas. Rate limiting defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; this unit produces contract definitions only.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "score-schema", "kind": "jsonschema", "body": "schemas/Score.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: PongCheck API
+  version: 1.0.0
+  description: API for PongCheck game score submission and retrieval.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - system
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Health.json'
+  /scores:
+    post:
+      summary: Submit a score
+      operationId: submitScore
+      tags:
+        - scores
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/Score.json'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Score.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    get:
+      summary: Get top scores
+      operationId: getTopScores
+      tags:
+        - scores
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of scores to return
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/ScoreList.json'
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Score:
+      $ref: './schemas/Score.json'
+    ScoreList:
+      $ref: './schemas/ScoreList.json'
+    Error:
+      $ref: './schemas/Error.json'
+    Health:
+      $ref: './schemas/Health.json'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- PongCheck database schema
+-- Table: scores
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    player_name VARCHAR(50) NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Index for efficient top-score queries
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PongCheck Security Schema",
+  "description": "Defines JWT authentication, rate limiting, and RBAC roles for the PongCheck API.",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "description": "JWT authentication model",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["JWT"]
+        },
+        "token_ttl_seconds": {
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 86400,
+          "default": 3600
+        },
+        "secret_env_var": {
+          "type": "string",
+          "description": "Environment variable name holding the JWT secret (never hardcoded).",
+          "default": "PONGCHECK_JWT_SECRET"
+        }
+      },
+      "required": ["type", "token_ttl_seconds", "secret_env_var"]
+    },
+    "rate_limiting": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint and auth state",
+      "properties": {
+        "public": {
+          "type": "object",
+          "properties": {
+            "requests_per_minute": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 100
+            },
+            "scope": {
+              "type": "string",
+              "enum": ["ip"],
+              "default": "ip"
+            }
+          },
+          "required": ["requests_per_minute", "scope"]
+        },
+        "authenticated": {
+          "type": "object",
+          "properties": {
+            "requests_per_minute": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1000
+            },
+            "scope": {
+              "type": "string",
+              "enum": ["user"],
+              "default": "user"
+            }
+          },
+          "required": ["requests_per_minute", "scope"]
+        }
+      },
+      "required": ["public", "authenticated"]
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control roles and permissions",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "uniqueItems": true,
+          "default": ["player", "admin"]
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["score:submit", "score:read"]
+              },
+              "uniqueItems": true,
+              "default": ["score:submit", "score:read"]
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["score:submit", "score:read", "score:delete", "user:manage"]
+              },
+              "uniqueItems": true,
+              "default": ["score:submit", "score:read", "score:delete", "user:manage"]
+            }
+          },
+          "required": ["player", "admin"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  },
+  "required": ["auth", "rate_limiting", "rbac"]
+}
+=== END FILE ===
+=== FILE: schemas/Score.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Score",
+  "description": "A single game score submission.",
+  "type": "object",
+  "properties": {
+    "player_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "pattern": "^[a-zA-Z0-9_ -]+$"
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000
+    }
+  },
+  "required": ["player_name", "score"],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

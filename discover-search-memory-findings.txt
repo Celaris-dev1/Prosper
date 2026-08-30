@@ -1,0 +1,58 @@
+DISCOVER search_memory — TEST FINDINGS
+Tested live: 2026-08-29
+
+WHAT WORKED
+- start_research, get_research_content, and search_memory are all functioning end-to-end.
+- Literal/topical queries return strong, correct results.
+  Example: "how does octopus camouflage work" correctly ranked the octopus
+  pages highest out of the whole corpus (multiple past unrelated crawls included).
+
+WHAT FAILED
+- Conceptual/paraphrased queries return weak, misleading results.
+  Example: "what makes something intelligent or smart" did NOT surface the
+  octopus page, even though it literally contains the phrase "considered the
+  most intelligent of all invertebrates." Instead it returned thesaurus pages
+  for the word "interesting" (unrelated leftover crawl) and random GitHub/
+  OpenCode pages — all at low scores (0.16 down to 0.07).
+
+ROOT CAUSES
+1. No relevance threshold — the tool always returns top-N results regardless
+   of how weak the best match is. A 0.16 score looks the same to the user as
+   a 0.9 score; there's no signal that it's a bad match.
+2. Whole-page embeddings dilute signal — large pages (e.g. the Octopus
+   Wikipedia article at 10,774 words) get embedded as a single vector, so a
+   short relevant fact buried in a long page loses out to smaller, more
+   tightly-themed pages.
+3. No corpus scoping/cleanup — old test/junk crawls (e.g. an accidental
+   "interesting" dictionary crawl) pollute results for unrelated future
+   queries since search_memory searches everything by default.
+
+WHY THIS MATTERS
+Most real users won't query using the literal wording found in source pages —
+they'll paraphrase, ask conceptually, or use their own words. That's exactly
+the query type that failed here. If search_memory becomes user-facing, this
+failure mode will surface constantly and look like "the AI doesn't know the
+answer" even when the answer is in the corpus.
+
+RECOMMENDED FIXES (priority order)
+1. Chunk pages before embedding (highest leverage)
+   - Split scraped pages into paragraph/section-level chunks at scrape time.
+   - Embed each chunk separately, store with a reference to the parent URL.
+   - Return the matching chunk itself, not just a page-level snippet.
+   - This directly fixes the dilution problem seen above.
+
+2. Add a relevance threshold (cheap, ship immediately)
+   - Pick a cutoff from real testing (roughly 0.15–0.20 based on this test).
+   - Below the cutoff, return an explicit "no confident match" state instead
+     of forcing results.
+
+3. Scope or isolate research corpora
+   - Default queries to the active/most relevant researchId when one exists.
+   - Add a way to archive/exclude test or junk crawls from global search.
+
+NEXT STEPS
+- Decide on a threshold value using more test queries across different topics.
+- Prototype chunking on the pipeline (src side, likely near where pages are
+  scraped/stored into vector memory).
+- Clean up or archive junk researches (e.g. res_1788006603077118, the
+  "interesting" dictionary crawl) so they stop polluting future searches.

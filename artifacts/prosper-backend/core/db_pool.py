@@ -30,7 +30,7 @@ POOL_PRE_PING = os.getenv("DB_POOL_PRE_PING", "true").lower() == "true"
 
 
 def get_engine():
-    """Create SQLAlchemy engine with proper pooling.""
+    """Create SQLAlchemy engine with proper pooling."""
     init_db()  # Initialize on first call
     if ENVIRONMENT == "testing":
         # Use NullPool for testing (no connection pooling)

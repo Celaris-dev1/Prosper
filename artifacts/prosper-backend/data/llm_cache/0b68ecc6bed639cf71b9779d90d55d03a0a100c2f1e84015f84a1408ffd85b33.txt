@@ -1,0 +1,445 @@
+1786956138.3447955
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth required on all game/leaderboard endpoints; register/login are public. Input validation via JSON schemas. Secrets are environment-driven. SQL uses parameterized queries in implementation (DDL only here). Rate limiting defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this contracts unit; all deliverables are static contract files (OpenAPI, JSON schemas, SQL DDL, security schema).",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0 spec for all endpoints"},
+    {"id": "security.schema.json", "kind": "jsonschema", "body": "Security configuration schema (JWT, rate limits, RBAC, CSP)"},
+    {"id": "ddl.sql", "kind": "sql", "body": "SQL DDL for users, games, leaderboard view"},
+    {"id": "contracts/types.ts", "kind": "types", "body": "TypeScript interfaces for API models"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Coin Dash Platformer API
+  version: 1.0.0
+  description: API for the Coin Dash Platformer game.
+servers:
+  - url: /api
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Invalid input
+  /auth/login:
+    post:
+      summary: Login and get JWT token
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+  /games:
+    post:
+      summary: Create a new game session
+      tags: [Games]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGameRequest'
+      responses:
+        '201':
+          description: Game created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '401':
+          description: Unauthorized
+  /games/{gameId}:
+    get:
+      summary: Get game state
+      tags: [Games]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Game state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '404':
+          description: Game not found
+    put:
+      summary: Update game state
+      tags: [Games]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateGameRequest'
+      responses:
+        '200':
+          description: Game updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '404':
+          description: Game not found
+  /games/{gameId}/complete:
+    post:
+      summary: Mark game as complete
+      tags: [Games]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Game completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '404':
+          description: Game not found
+  /leaderboard:
+    get:
+      summary: Get top scores
+      tags: [Leaderboard]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+            maximum: 100
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    LoginResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+    User:
+      type: object
+      required: [id, username, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        role:
+          type: string
+          enum: [player, admin]
+    CreateGameRequest:
+      type: object
+      properties:
+        levelId:
+          type: string
+          format: uuid
+    UpdateGameRequest:
+      type: object
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        coinsCollected:
+          type: integer
+          minimum: 0
+        completed:
+          type: boolean
+    Game:
+      type: object
+      required: [id, userId, levelId, score, coinsCollected, completed, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        levelId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+        coinsCollected:
+          type: integer
+        completed:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    LeaderboardEntry:
+      type: object
+      required: [userId, username, score]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "secret": {
+          "type": "string",
+          "description": "JWT signing secret (must be set via environment variable)"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration time, e.g., '1h'",
+          "default": "1h"
+        }
+      },
+      "required": ["secret"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "windowMs": {
+          "type": "integer",
+          "description": "Time window in milliseconds",
+          "default": 60000
+        },
+        "maxRequests": {
+          "type": "integer",
+          "description": "Maximum requests per window per IP",
+          "default": 100
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "directives": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "required": ["jwt"]
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Users table
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(20) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Games table
+CREATE TABLE IF NOT EXISTS games (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    level_id UUID NOT NULL,
+    score INTEGER NOT NULL DEFAULT 0,
+    coins_collected INTEGER NOT NULL DEFAULT 0,
+    completed BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Index for leaderboard queries
+CREATE INDEX IF NOT EXISTS idx_games_score ON games (score DESC);
+
+-- Leaderboard view (top scores per user)
+CREATE OR REPLACE VIEW leaderboard AS
+SELECT u.id AS user_id, u.username, MAX(g.score) AS score
+FROM users u
+JOIN games g ON g.user_id = u.id
+WHERE g.completed = TRUE
+GROUP BY u.id, u.username
+ORDER BY score DESC;
+=== END FILE ===
+=== FILE: contracts/types.ts ===
+// contracts/types.ts
+export interface User {
+  id: string;
+  username: string;
+  role: 'player' | 'admin';
+}
+
+export interface RegisterRequest {
+  username: string;
+  password: string;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface LoginResponse {
+  token: string;
+  user: User;
+}
+
+export interface CreateGameRequest {
+  levelId?: string;
+}
+
+export interface UpdateGameRequest {
+  score?: number;
+  coinsCollected?: number;
+  completed?: boolean;
+}
+
+export interface Game {
+  id: string;
+  userId: string;
+  levelId: string;
+  score: number;
+  coinsCollected: number;
+  completed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LeaderboardEntry {
+  userId: string;
+  username: string;
+  score: number;
+}
+=== END FILE ===
+=== END OF RESPONSE ===

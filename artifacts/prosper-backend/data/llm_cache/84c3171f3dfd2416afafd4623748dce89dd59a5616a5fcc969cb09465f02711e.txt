@@ -1,0 +1,65 @@
+1787486416.995987
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot input handling. Input validation enforced via action names."
+  },
+  "tests_summary": "Unit tests will cover paddle movement, boundary clamping, and input validation. Tests will be in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/paddle_config.gd ===
+extends RefCounted
+
+# Paddle configuration constants
+const PADDLE_WIDTH: float = 150.0
+const PADDLE_HEIGHT: float = 20.0
+const PADDLE_SPEED: float = 600.0
+const SCREEN_MARGIN: float = 20.0
+
+# Input action names
+const ACTION_MOVE_LEFT: String = "paddle_left"
+const ACTION_MOVE_RIGHT: String = "paddle_right"
+=== END FILE ===
+
+=== FILE: scripts/paddle_input.gd ===
+extends RefCounted
+
+class_name PaddleInput
+
+const PaddleConfig := preload("res://scripts/paddle_config.gd")
+
+func get_movement_direction() -> float:
+	var direction: float = 0.0
+	if Input.is_action_pressed(PaddleConfig.ACTION_MOVE_LEFT):
+		direction -= 1.0
+	if Input.is_action_pressed(PaddleConfig.ACTION_MOVE_RIGHT):
+		direction += 1.0
+	return direction
+=== END FILE ===
+
+=== FILE: scripts/paddle_physics.gd ===
+extends RefCounted
+
+class_name PaddlePhysics
+
+const PaddleConfig := preload("res://scripts/paddle_config.gd")
+
+func calculate_new_position(current_position: Vector2, direction: float, delta: float, viewport_width: float) -> Vector2:
+	var speed := PaddleConfig.PADDLE_SPEED
+	var new_x := current_position.x + direction * speed * delta
+	var half_width := PaddleConfig.PADDLE_WIDTH / 2.0
+	var left_bound := half_width + PaddleConfig.SCREEN_MARGIN
+	var right_bound := viewport_width - half_width - PaddleConfig.SCREEN_MARGIN
+	new_x = clamp(new_x, left_bound, right_bound)
+	return Vector2(new_x, current_position.y)
+
+func clamp(value: float, min_val: float, max_val: float) -> float:
+	return max(min_val, min(value, max_val))
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,239 @@
+1786542022.1396875
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for internal service; input validation via Pydantic and FastAPI Query; rate limiting not applied as this is an internal subagent service."
+  },
+  "tests_summary": "Tests will be added in a later chunk covering design spec generation, genre validation, and API endpoint responses.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent package.
+
+Provides genre-aware design specifications (color palette, HUD layout,
+typography, asset prompts) for downstream systems.
+"""
+
+from .models import (
+    AssetPrompts,
+    ColorPalette,
+    DesignSpec,
+    HUDLayout,
+    Typography,
+)
+from .services import (
+    generate_design_spec,
+    get_available_genres,
+)
+from .api import router as design_router
+
+__all__ = [
+    "AssetPrompts",
+    "ColorPalette",
+    "DesignSpec",
+    "HUDLayout",
+    "Typography",
+    "generate_design_spec",
+    "get_available_genres",
+    "design_router",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+"""Data models for design specifications."""
+
+from pydantic import BaseModel, Field
+
+
+class ColorPalette(BaseModel):
+    """Color palette for the game."""
+
+    background: str = Field(..., description="Background color (hex)")
+    foreground: str = Field(..., description="Primary foreground color (hex)")
+    accent: str = Field(..., description="Accent color (hex)")
+    danger: str = Field(..., description="Danger/error color (hex)")
+    success: str = Field(..., description="Success color (hex)")
+    warning: str = Field(..., description="Warning color (hex)")
+
+
+class HUDLayout(BaseModel):
+    """HUD element positions and sizing."""
+
+    score_position: str = Field(..., description="Position of score display (e.g., 'top-left')")
+    level_position: str = Field(..., description="Position of level display")
+    speed_position: str = Field(..., description="Position of speed display")
+    font_size: int = Field(..., ge=8, le=72, description="Base HUD font size in pixels")
+
+
+class Typography(BaseModel):
+    """Typography settings."""
+
+    font_family: str = Field(..., description="Font family name")
+    title_size: int = Field(..., ge=16, le=128, description="Title font size")
+    body_size: int = Field(..., ge=8, le=64, description="Body font size")
+    hud_size: int = Field(..., ge=8, le=64, description="HUD font size")
+
+
+class AssetPrompts(BaseModel):
+    """Prompts for generating visual assets."""
+
+    background_prompt: str = Field(..., description="Prompt for background image")
+    snake_head_prompt: str = Field(..., description="Prompt for snake head sprite")
+    snake_body_prompt: str = Field(..., description="Prompt for snake body segment sprite")
+    food_prompt: str = Field(..., description="Prompt for food pellet sprite")
+    obstacle_prompt: str = Field(..., description="Prompt for obstacle sprite")
+
+
+class DesignSpec(BaseModel):
+    """Complete design specification for a game genre."""
+
+    genre: str = Field(..., description="Game genre identifier")
+    color_palette: ColorPalette
+    hud_layout: HUDLayout
+    typography: Typography
+    asset_prompts: AssetPrompts
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+"""Core services for generating design specifications."""
+
+from typing import Dict, Callable
+
+from .models import (
+    AssetPrompts,
+    ColorPalette,
+    DesignSpec,
+    HUDLayout,
+    Typography,
+)
+
+
+def _snake_spec() -> DesignSpec:
+    """Generate design spec for a snake game."""
+    return DesignSpec(
+        genre="snake",
+        color_palette=ColorPalette(
+            background="#1a1a2e",
+            foreground="#e0e0e0",
+            accent="#0f3460",
+            danger="#e94560",
+            success="#4ecca3",
+            warning="#f5a623",
+        ),
+        hud_layout=HUDLayout(
+            score_position="top-left",
+            level_position="top-center",
+            speed_position="top-right",
+            font_size=24,
+        ),
+        typography=Typography(
+            font_family="'Press Start 2P', monospace",
+            title_size=48,
+            body_size=16,
+            hud_size=20,
+        ),
+        asset_prompts=AssetPrompts(
+            background_prompt="Dark grid background with subtle neon glow, 16-bit retro style",
+            snake_head_prompt="Pixel art snake head, green with red tongue, facing right",
+            snake_body_prompt="Pixel art snake body segment, green with darker outline",
+            food_prompt="Pixel art red apple, glossy, 16-bit style",
+            obstacle_prompt="Pixel art gray stone block, 16-bit style",
+        ),
+    )
+
+
+def _generic_spec() -> DesignSpec:
+    """Generate a generic fallback design spec."""
+    return DesignSpec(
+        genre="generic",
+        color_palette=ColorPalette(
+            background="#2d2d2d",
+            foreground="#ffffff",
+            accent="#3b82f6",
+            danger="#ef4444",
+            success="#22c55e",
+            warning="#f59e0b",
+        ),
+        hud_layout=HUDLayout(
+            score_position="top-left",
+            level_position="top-center",
+            speed_position="top-right",
+            font_size=20,
+        ),
+        typography=Typography(
+            font_family="Arial, sans-serif",
+            title_size=40,
+            body_size=14,
+            hud_size=18,
+        ),
+        asset_prompts=AssetPrompts(
+            background_prompt="Simple flat background with subtle gradient",
+            snake_head_prompt="Simple cartoon snake head, green, facing right",
+            snake_body_prompt="Simple cartoon snake body segment, green",
+            food_prompt="Simple cartoon apple, red",
+            obstacle_prompt="Simple cartoon rock, gray",
+        ),
+    )
+
+
+_GENERATORS: Dict[str, Callable[[], DesignSpec]] = {
+    "snake": _snake_spec,
+    "generic": _generic_spec,
+}
+
+
+def get_available_genres() -> list[str]:
+    """Return list of supported genre identifiers."""
+    return sorted(_GENERATORS.keys())
+
+
+def generate_design_spec(genre: str) -> DesignSpec:
+    """Generate a design spec for the given genre.
+
+    Args:
+        genre: Genre identifier (e.g., 'snake').
+
+    Returns:
+        DesignSpec object.
+
+    Raises:
+        ValueError: If genre is not supported.
+    """
+    normalized = genre.strip().lower()
+    if normalized not in _GENERATORS:
+        raise ValueError(
+            f"Unsupported genre '{genre}'. Available genres: {', '.join(get_available_genres())}"
+        )
+    return _GENERATORS[normalized]()
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+"""FastAPI router for design subagent endpoints."""
+
+from fastapi import APIRouter, HTTPException, Query
+
+from .models import DesignSpec
+from .services import generate_design_spec, get_available_genres
+
+router = APIRouter(prefix="/design", tags=["design"])
+
+
+@router.get("/spec", response_model=DesignSpec)
+def get_design_spec(
+    genre: str = Query(..., description="Game genre identifier"),
+) -> DesignSpec:
+    """Return design specification for a given genre."""
+    try:
+        return generate_design_spec(genre)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/genres", response_model=list[str])
+def list_genres() -> list[str]:
+    """Return list of supported genres."""
+    return get_available_genres()
+=== END FILE ===
+=== END OF RESPONSE ===

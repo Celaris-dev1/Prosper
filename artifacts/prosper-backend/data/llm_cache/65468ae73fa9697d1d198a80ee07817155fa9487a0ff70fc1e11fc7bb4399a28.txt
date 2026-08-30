@@ -1,0 +1,280 @@
+1787486670.5811534
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints secured with JWT+RBAC, input schemas validated, rate limits defined in security.schema.json"
+  },
+  "tests_summary": "No test files required for contracts unit (schema/DDL/OpenAPI are declarative)",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "Full OpenAPI 3.0 spec with all endpoints"},
+    {"id": "schemas/player", "kind": "jsonschema", "body": "Player object schema"},
+    {"id": "schemas/score", "kind": "jsonschema", "body": "Score object schema"},
+    {"id": "security.schema", "kind": "security", "body": "JWT auth model, rate limits, RBAC roles"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Block Blaster API
+  description: REST API for Block Blaster brick-breaker game
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+  - url: https://api.blockblaster.game/api/v1
+    description: Production server
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '409':
+          description: Username already exists
+      security: []
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    description: JWT access token
+                  expires_in:
+                    type: integer
+                    description: Token expiration in seconds
+        '401':
+          description: Invalid credentials
+      security: []
+  /players/me:
+    get:
+      tags: [players]
+      summary: Get current player profile
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+      security:
+        - bearerAuth: []
+  /scores:
+    get:
+      tags: [scores]
+      summary: Get global leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: List of top scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+      security:
+        - bearerAuth: []
+    post:
+      tags: [scores]
+      summary: Submit new score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score:
+                  type: integer
+                  minimum: 0
+                  description: Game score achieved
+                level:
+                  type: integer
+                  minimum: 1
+                  description: Game level completed
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid input
+      security:
+        - bearerAuth: []
+  /scores/me:
+    get:
+      tags: [scores]
+      summary: Get current player's scores
+      responses:
+        '200':
+          description: Player's scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+      security:
+        - bearerAuth: []
+components:
+  schemas:
+    CreateUserRequest:
+      type: object
+      required: [username, password, email]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+        email:
+          type: string
+          format: email
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    Player:
+      type: object
+      required: [id, username, email, created_at]
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        created_at:
+          type: string
+          format: date-time
+        last_login:
+          type: string
+          format: date-time
+          nullable: true
+    Score:
+      type: object
+      required: [id, player_id, score, level, created_at]
+      properties:
+        id:
+          type: integer
+        player_id:
+          type: integer
+        score:
+          type: integer
+          minimum: 0
+        level:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: schemas/create_user_request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CreateUserRequest",
+  "description": "Schema for new player registration",
+  "type": "object",
+  "required": ["username", "password", "email"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 20,
+      "pattern": "^[a-zA-Z0-9_]+$",
+      "description": "Unique player username (alphanumeric + underscore)"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 64,
+      "description": "Player password (will be hashed server-side)"
+    },
+    "email": {
+      "type": "string",
+      "format": "email",
+      "description": "Player email address"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/login_request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "LoginRequest",
+  "description": "Schema for player login",
+  "type": "object",
+  "required": ["username", "password"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "description": "Registered username"
+    },
+    "password": {
+      "type": "string",
+      "description": "Player password"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===

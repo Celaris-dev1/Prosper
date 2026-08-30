@@ -1,0 +1,41 @@
+1786432816.7552943
+[
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player sprite creation, movement, jumping, and animation. Uses Phaser arcade physics with keyboard input (arrows/WASD). Implements coyote time (0.1s) and jump buffering (0.15s) for responsive controls. Clamps player position to level bounds and resets on out-of-bounds fall. Validates input events to prevent multiple simultaneous jumps. Handles edge cases like collision with moving platforms and slope adjustments. No network or server interaction; all logic is client-side.",
+    "depends_on": [],
+    "output_files": [
+      "systems/player_controller/index.js",
+      "systems/player_controller/constants.js",
+      "systems/player_controller/input.js",
+      "systems/player_controller/physics.js",
+      "systems/player_controller/tests/player_controller.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "level_system",
+    "name": "Level System",
+    "description": "Defines the single-screen level layout: platforms, walls, coins, obstacles, and player spawn point. Loads level data from a JSON-like structure embedded in constants.js. Creates static physics bodies for platforms and walls, and places coin/obstacle objects via callbacks. Validates level data for missing or malformed entries, falls back to defaults. Handles edge cases like overlapping platforms (merges bodies) and coins/obstacles placed off-grid (snaps to nearest tile). No external assets; all visuals use generated Phaser graphics.",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "systems/level_system/index.js",
+      "systems/level_system/level_data.js",
+      "systems/level_system/platforms.js",
+      "systems/level_system/obstacle_placement.js",
+      "systems/level_system/tests/level_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "coin_system",
+    "name": "Coin Collection System",
+    "description": "Manages coin objects, collection detection, and score updates. Uses overlap detection between player and coin sprites. On collection, increments score via a shared event emitter, plays a pickup animation, and removes the coin. Handles edge cases: multiple coins collected in one frame (processes each independently), coins stuck in walls (auto-destroy on spawn), and score overflow (clamps to max integer). Validates that coins are only collected once and cannot be re-collected after removal. Score updates are broadcast to HUD via an event bus.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": [
+      "systems/coin_system/index.js",
+      "systems/coin_system/coin.js",
+      "systems

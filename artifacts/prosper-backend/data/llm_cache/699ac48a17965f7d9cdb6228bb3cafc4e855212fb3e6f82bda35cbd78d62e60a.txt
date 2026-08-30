@@ -1,0 +1,119 @@
+1786529353.358641
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game; no endpoints. Inputs are game events, validated by Phaser. No secrets stored."
+  },
+  "tests_summary": "No automated tests in this integration pass; manual verification of import resolution and game boot is described in README.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene';
+import { UIScene } from './scenes/UIScene';
+import { assetManifest } from './assets/assetManifest';
+import { gameConfig } from './config';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: gameConfig.width,
+  height: gameConfig.height,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: gameConfig.debug
+    }
+  },
+  scene: [GameScene, UIScene],
+  callbacks: {
+    preBoot: (game) => {
+      // Attach asset manifest to game registry for scenes to use
+      game.registry.set('assetManifest', assetManifest);
+    }
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/config.ts ===
+export const gameConfig = {
+  width: 800,
+  height: 600,
+  debug: process.env.NODE_ENV === 'development' ? true : false
+};
+
+export const env = {
+  apiEndpoint: process.env.API_ENDPOINT || '',
+  // Add other environment variables as needed
+};
+=== END FILE ===
+=== FILE: README.md ===
+# Fruit Catch v2 - Integration Pass
+
+This unit wires together the core gameplay, UI, asset manifest, and design systems into a single Phaser entry point.
+
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Ensure the following units are present and built:
+   - `core_gameplay` (provides `src/scenes/GameScene.ts`)
+   - `ui_system` (provides `src/scenes/UIScene.ts`)
+   - `asset_manifest` (provides `src/assets/assetManifest.ts`)
+   - `design_subagent` (provides visual assets referenced by the manifest)
+
+3. Build and run:
+   ```bash
+   npm run build
+   npm start
+   ```
+
+## Environment Variables
+
+| Variable       | Description                          | Default |
+|----------------|--------------------------------------|---------|
+| `NODE_ENV`     | Set to `development` for debug mode  | `production` |
+| `API_ENDPOINT` | Optional backend endpoint (unused)   | empty   |
+
+## Deploy Guide
+
+- **Static hosting**: Build outputs to `dist/`. Deploy the contents to any static file server (e.g., Nginx, S3, Netlify).
+- **Development**: Use `npm run dev` for a live-reload server.
+- **Production**: Run `npm run build` and serve `dist/` with HTTPS.
+
+## Verification
+
+1. Run `npm run build` — ensure no TypeScript import errors.
+2. Start the game and confirm the basket moves, fruit falls, and UI updates.
+3. Check browser console for any missing asset or scene errors.
+=== END FILE ===
+=== FILE: package.json ===
+{
+  "name": "fruit-catch-v2",
+  "version": "1.0.0",
+  "description": "A small single-player Phaser arcade game",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "http-server dist -p 8080",
+    "dev": "tsc -w & http-server dist -p 8080"
+  },
+  "dependencies": {
+    "phaser": "^3.60.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "http-server": "^14.1.0"
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,19 +1,26 @@
 """
-Integrator — CC4 Phase 5
-========================
-Multi-service merge + docker-compose generation + Roblox multi-place merge.
+Integrator — CC4 Phase 5 + In-Browser Player
+==============================================
+Multi-service merge + docker-compose generation + Roblox multi-place merge + Godot/Phaser web export.
 
 Extends the existing single-service merge logic to handle:
 1. Multiple services → multi-container docker-compose.yml
 2. Cross-service calls wired via ContractRegistry
 3. Roblox multi-place: each service → one .rbxlx place + rojo.json
+4. Godot web export (HTML5/WASM) for in-browser play
+5. Phaser web build serving for in-browser play
 """
 from __future__ import annotations
 
+import os
+import subprocess
+import tempfile
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Any
 
 from conductor.models import Unit, Service, ContractRegistry, UnitContract
+from conductor.verify_l3 import verify_l3
+from core.godot_generator import generate_godot_project
 
 
 class Integrator:
@@ -40,6 +47,7 @@ class MergedOutput:
     docker_compose: Optional[str] = None
     roblox_places: Optional[Dict[str, str]] = None  # place_name -> .rbxlx content
     rojo_json: Optional[str] = None
+    l3_result: Optional[Any] = None  # L3 verification result
 
 
 def merge_services(
@@ -85,12 +93,273 @@ def merge_services(
     if primary_platform.startswith("roblox"):
         roblox_places, rojo_json = generate_roblox_multiplace(services, contracts, trees)
 
+    # Run L3 integration verification for tier 2+ games
+    l3_result = None
+    if len(services) >= 2:  # Multi-service games only
+        ir = {
+            "tier": 2,  # Default to tier 2 for multi-service
+            "platform": primary_platform,
+            "services": [{"id": svc.id} for svc in services],
+            "genre": getattr(services[0], "genre", "platformer") if hasattr(services[0], "genre") else "platformer"
+        }
+
+        # Convert contracts to dict for L3 verifier
+        contracts_dict = {}
+        for contract_id in contracts.list_ids():
+            contract = contracts.get(contract_id)
+            if contract:
+                contracts_dict[contract_id] = {
+                    "endpoints": contract.endpoints  # Use endpoints instead of body
+                }
+
+        # Run L3 verification
+        l3_result = verify_l3(ir, compose, contracts_dict)
+
     return MergedOutput(
         service_trees=trees,
         docker_compose=compose,
         roblox_places=roblox_places,
         rojo_json=rojo_json,
+        l3_result=l3_result,  # Include L3 verification result
     )
+
+
+# ── Godot Web Export (In-Browser Player) ───────────────────────────────────────
+
+def export_godot_web(project_dir: Path, output_dir: Path) -> Dict[str, str]:
+    """
+    Export a Godot project to HTML5/WASM for in-browser play.
+
+    Runs after native build verification passes, automatically for every Godot project.
+    Returns dict of {relative_path: content} for the web export files.
+
+    Requires:
+    - Godot 4.x with export templates installed
+    - Project has export_presets.cfg with "HTML5" preset
+
+    Called automatically by the conductor pipeline after L3 verification succeeds.
+    """
+    project_dir = Path(project_dir)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Check for export templates
+    godot_version = "4.3.stable"
+    template_dir = Path.home() / ".local" / "share" / "godot" / "export_templates" / godot_version
+    if not template_dir.exists():
+        # Try system location
+        template_dir = Path("/usr/share/godot/export_templates") / godot_version
+
+    if not template_dir.exists():
+        raise RuntimeError(
+            f"Godot export templates not found for version {godot_version}. "
+            f"Install templates to {template_dir} or run Godot editor to download them."
+        )
+
+    # Run headless export
+    export_path = output_dir / "index.html"
+    try:
+        result = subprocess.run(
+            ["godot4", "--headless", "--export-release", "HTML5", str(export_path)],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+            timeout=300,  # 5 minute timeout
+        )
+
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"Godot web export failed (exit {result.returncode}):\n"
+                f"stdout: {result.stdout[-1000:]}\n"
+                f"stderr: {result.stderr[-1000:]}"
+            )
+
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Godot web export timed out (5 minutes)")
+    except FileNotFoundError:
+        raise RuntimeError("godot4 not found in PATH. Install Godot 4.x for web export.")
+
+    # Collect exported files
+    web_files = {}
+    for exported_file in output_dir.rglob("*"):
+        if exported_file.is_file():
+            rel_path = exported_file.relative_to(output_dir)
+            with open(exported_file, "rb") as f:
+                web_files[str(rel_path)] = f.read()
+
+    if not web_files:
+        raise RuntimeError("Godot web export produced no files")
+
+    # Ensure COOP/COEP headers are set by the server (not in files themselves)
+    # Add a .well-known/security.txt or similar marker for the server to detect
+    web_files["_headers"] = (
+        "/index.html\n"
+        "  Cross-Origin-Opener-Policy: same-origin\n"
+        "  Cross-Origin-Embedder-Policy: require-corp\n"
+        "\n"
+        "/*.wasm\n"
+        "  Cross-Origin-Opener-Policy: same-origin\n"
+        "  Cross-Origin-Embedder-Policy: require-corp\n"
+    )
+
+    return web_files
+
+
+def export_phaser_web(project_dir: Path, output_dir: Path) -> Dict[str, str]:
+    """
+    Prepare a Phaser project for web serving (Phaser is already web-native).
+
+    For Phaser, the "export" is just ensuring the build output is properly structured
+    for static serving. This typically means running `npm run build` if not already done.
+    """
+    project_dir = Path(project_dir)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Check for package.json
+    package_json = project_dir / "package.json"
+    if not package_json.exists():
+        raise RuntimeError("No package.json found in Phaser project")
+
+    # Run npm install and build if needed
+    try:
+        # Install dependencies
+        subprocess.run(
+            ["npm", "ci"],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+        # Build for production
+        result = subprocess.run(
+            ["npm", "run", "build"],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"Phaser web build failed (exit {result.returncode}):\n"
+                f"stdout: {result.stdout[-1000:]}\n"
+                f"stderr: {result.stderr[-1000:]}"
+            )
+
+    except FileNotFoundError:
+        raise RuntimeError("npm not found in PATH. Install Node.js for Phaser web build.")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Phaser web build timed out")
+
+    # Copy build output to output_dir
+    # Phaser typically outputs to 'dist' or 'build'
+    build_dir = project_dir / "dist"
+    if not build_dir.exists():
+        build_dir = project_dir / "build"
+
+    if not build_dir.exists():
+        raise RuntimeError("Phaser build output directory not found (expected 'dist' or 'build')")
+
+    import shutil
+    web_files = {}
+    for build_file in build_dir.rglob("*"):
+        if build_file.is_file():
+            rel_path = build_file.relative_to(build_dir)
+            dest = output_dir / rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(build_file, dest)
+            with open(dest, "rb") as f:
+                web_files[str(rel_path)] = f.read()
+
+    # Add security headers marker
+    web_files["_headers"] = (
+        "/index.html\n"
+        "  Cross-Origin-Opener-Policy: same-origin\n"
+        "  Cross-Origin-Embedder-Policy: require-corp\n"
+    )
+
+    return web_files
+
+
+def build_in_browser_player(
+    merged_output: "MergedOutput",
+    project_id: str,
+    workspace_root: Path,
+) -> Dict[str, Dict[str, str]]:
+    """
+    Build in-browser player exports for all services that support it.
+
+    This is the MAIN entry point called by the conductor pipeline after:
+    1. All units reach APPROVED state
+    2. L3 verification passes
+    3. L4 verification passes (for tier 3+)
+
+    Called automatically - no manual trigger required.
+
+    Returns: {service_id: {file_path: content}} for web exports
+    """
+    web_exports = {}
+    primary_platform = "generic"
+
+    # Determine platform from first service
+    for svc_id, tree in merged_output.service_trees.items():
+        for file_path, content in tree.items():
+            if file_path.endswith((".gd", ".tscn", ".tres")):
+                primary_platform = "godot"
+                break
+            elif file_path.endswith((".js", ".ts", ".html")) and "phaser" in content.lower():
+                primary_platform = "phaser"
+                break
+        if primary_platform != "generic":
+            break
+
+    for svc_id, tree in merged_output.service_trees.items():
+        svc_output_dir = workspace_root / "projects" / project_id / "web_exports" / svc_id
+
+        try:
+            if primary_platform == "godot":
+                # Find the project.godot file to determine project root
+                project_dir = None
+                for file_path in tree.keys():
+                    if file_path == "project.godot":
+                        project_dir = svc_output_dir
+                        break
+
+                if project_dir:
+                    # Write project files to temp location for export
+                    project_dir.mkdir(parents=True, exist_ok=True)
+                    for file_path, content in tree.items():
+                        file_full = project_dir / file_path
+                        file_full.parent.mkdir(parents=True, exist_ok=True)
+                        if isinstance(content, bytes):
+                            file_full.write_bytes(content)
+                        else:
+                            file_full.write_text(content, encoding="utf-8")
+
+                    web_exports[svc_id] = export_godot_web(project_dir, svc_output_dir)
+
+            elif primary_platform == "phaser":
+                # Phaser projects are already web-native
+                project_dir = svc_output_dir
+                project_dir.mkdir(parents=True, exist_ok=True)
+                for file_path, content in tree.items():
+                    file_full = project_dir / file_path
+                    file_full.parent.mkdir(parents=True, exist_ok=True)
+                    if isinstance(content, bytes):
+                        file_full.write_bytes(content)
+                    else:
+                        file_full.write_text(content, encoding="utf-8")
+
+                web_exports[svc_id] = export_phaser_web(project_dir, svc_output_dir)
+
+        except Exception as e:
+            # Log error but don't fail the whole build
+            print(f"[integrator] Web export failed for service {svc_id}: {e}")
+            web_exports[svc_id] = {"_error": str(e)}
+
+    return web_exports
 
 
 def merge_service_systems(systems: List[Unit], contracts: ContractRegistry) -> Dict[str, str]:

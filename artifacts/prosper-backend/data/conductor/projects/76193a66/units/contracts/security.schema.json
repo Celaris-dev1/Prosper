@@ -1,0 +1,108 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PongDone Security Schema",
+  "description": "JWT auth model, rate limits, RBAC roles, security headers, and input validation policy for the PongDone API.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["auth", "rateLimits", "rbac", "headers", "inputValidation"],
+  "properties": {
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "issuer", "algorithm", "accessTokenTtlSeconds", "refreshTokenTtlSeconds", "secretEnvVar", "claims"],
+      "properties": {
+        "type": { "const": "jwt" },
+        "issuer": { "const": "pongdone-api" },
+        "algorithm": { "enum": ["HS256"] },
+        "accessTokenTtlSeconds": { "type": "integer", "minimum": 300, "maximum": 3600, "default": 900 },
+        "refreshTokenTtlSeconds": { "type": "integer", "minimum": 86400, "maximum": 2592000, "default": 604800 },
+        "secretEnvVar": { "type": "string", "pattern": "^[A-Z_]+$", "default": "PONGDONE_JWT_SECRET" },
+        "claims": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sub", "role", "iat", "exp"],
+          "properties": {
+            "sub": { "type": "string", "description": "User id (UUID)" },
+            "role": { "enum": ["player", "admin"] },
+            "iat": { "type": "integer", "description": "Issued-at epoch seconds" },
+            "exp": { "type": "integer", "description": "Expiry epoch seconds" }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["login", "refresh", "submitScore", "listScores"],
+      "properties": {
+        "login": { "$ref": "#/definitions/rateLimit" },
+        "refresh": { "$ref": "#/definitions/rateLimit" },
+        "submitScore": { "$ref": "#/definitions/rateLimit" },
+        "listScores": { "$ref": "#/definitions/rateLimit" }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["roles", "rules"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "enum": ["player", "admin"] },
+          "uniqueItems": true
+        },
+        "rules": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["player", "admin"],
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "enum": ["scores:read", "scores:write", "auth:refresh"] },
+              "uniqueItems": true
+            },
+            "admin": {
+              "type": "array",
+              "items": { "enum": ["scores:read", "scores:write", "scores:delete", "users:read", "auth:refresh"] },
+              "uniqueItems": true
+            }
+          }
+        }
+      }
+    },
+    "headers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["csp", "xContentTypeOptions", "xFrameOptions", "referrerPolicy"],
+      "properties": {
+        "csp": {
+          "type": "string",
+          "default": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'"
+        },
+        "xContentTypeOptions": { "const": "nosniff" },
+        "xFrameOptions": { "const": "DENY" },
+        "referrerPolicy": { "const": "no-referrer" }
+      }
+    },
+    "inputValidation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sanitize", "maxBodyBytes"],
+      "properties": {
+        "sanitize": { "const": true },
+        "maxBodyBytes": { "type": "integer", "minimum": 1024, "maximum": 65536, "default": 16384 }
+      }
+    }
+  },
+  "definitions": {
+    "rateLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["windowSeconds", "maxRequests"],
+      "properties": {
+        "windowSeconds": { "type": "integer", "minimum": 1 },
+        "maxRequests": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

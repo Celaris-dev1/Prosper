@@ -1,0 +1,162 @@
+1787764470.1129663
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI-only unit; no network or database interactions. Node references are validated to avoid null dereferences."
+  },
+  "tests_summary": "No automated tests written for this UI unit; it is a frontend unit with signal-driven logic. Manual testing via Godot editor recommended.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: ui_system/hud.gd ===
+class_name HUD
+extends CanvasLayer
+
+@onready var score_label: Label = $ScoreLabel
+@onready var lives_label: Label = $LivesLabel
+
+func _ready() -> void:
+	# Connect to GameManager autoload signals
+	var game_manager = get_node("/root/GameManager")
+	if game_manager:
+		game_manager.score_changed.connect(_on_score_changed)
+		game_manager.lives_changed.connect(_on_lives_changed)
+	else:
+		push_error("GameManager autoload not found")
+
+func _on_score_changed(new_score: int) -> void:
+	score_label.text = "Score: %d" % new_score
+
+func _on_lives_changed(new_lives: int) -> void:
+	lives_label.text = "Lives: %d" % new_lives
+=== END FILE ===
+=== FILE: ui_system/main_menu.gd ===
+class_name MainMenu
+extends Control
+
+signal start_game_requested
+signal quit_game_requested
+
+func _ready() -> void:
+	# Connect button signals if buttons exist
+	var start_button = $StartButton
+	var quit_button = $QuitButton
+	if start_button:
+		start_button.pressed.connect(_on_start_pressed)
+	if quit_button:
+		quit_button.pressed.connect(_on_quit_pressed)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if Input.is_action_just_pressed("ui_accept"):
+		_on_start_pressed()
+	elif Input.is_action_just_pressed("ui_cancel"):
+		_on_quit_pressed()
+
+func _on_start_pressed() -> void:
+	start_game_requested.emit()
+
+func _on_quit_pressed() -> void:
+	quit_game_requested.emit()
+=== END FILE ===
+=== FILE: ui_system/game_over.gd ===
+class_name GameOver
+extends Control
+
+signal restart_requested
+signal quit_requested
+
+@onready var final_score_label: Label = $FinalScoreLabel
+
+func _ready() -> void:
+	var restart_button = $RestartButton
+	var quit_button = $QuitButton
+	if restart_button:
+		restart_button.pressed.connect(_on_restart_pressed)
+	if quit_button:
+		quit_button.pressed.connect(_on_quit_pressed)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if Input.is_action_just_pressed("ui_accept"):
+		_on_restart_pressed()
+	elif Input.is_action_just_pressed("ui_cancel"):
+		_on_quit_pressed()
+
+func set_final_score(score: int) -> void:
+	final_score_label.text = "Final Score: %d" % score
+
+func _on_restart_pressed() -> void:
+	restart_requested.emit()
+
+func _on_quit_pressed() -> void:
+	quit_requested.emit()
+=== END FILE ===
+=== FILE: ui_system/ui_manager.gd ===
+class_name UIManager
+extends Node
+
+@onready var main_menu: MainMenu = $MainMenu
+@onready var hud: HUD = $HUD
+@onready var game_over: GameOver = $GameOver
+
+func _ready() -> void:
+	# Connect to GameManager autoload signals
+	var game_manager = get_node("/root/GameManager")
+	if game_manager:
+		game_manager.game_started.connect(_on_game_started)
+		game_manager.game_over.connect(_on_game_over)
+	else:
+		push_error("GameManager autoload not found")
+
+	# Connect menu signals
+	main_menu.start_game_requested.connect(_on_start_game_requested)
+	main_menu.quit_game_requested.connect(_on_quit_requested)
+	game_over.restart_requested.connect(_on_restart_requested)
+	game_over.quit_requested.connect(_on_quit_requested)
+
+	# Show main menu initially
+	show_main_menu()
+
+func show_main_menu() -> void:
+	main_menu.visible = true
+	hud.visible = false
+	game_over.visible = false
+
+func show_hud() -> void:
+	main_menu.visible = false
+	hud.visible = true
+	game_over.visible = false
+
+func show_game_over(final_score: int) -> void:
+	main_menu.visible = false
+	hud.visible = false
+	game_over.visible = true
+	game_over.set_final_score(final_score)
+
+func _on_start_game_requested() -> void:
+	var game_manager = get_node("/root/GameManager")
+	if game_manager:
+		game_manager.start_game()
+	else:
+		push_error("GameManager not found")
+
+func _on_restart_requested() -> void:
+	var game_manager = get_node("/root/GameManager")
+	if game_manager:
+		game_manager.start_game()  # restart by starting a new game
+	else:
+		push_error("GameManager not found")
+
+func _on_quit_requested() -> void:
+	get_tree().quit()
+
+func _on_game_started() -> void:
+	show_hud()
+
+func _on_game_over(final_score: int) -> void:
+	show_game_over(final_score)
+=== END FILE ===
+=== END OF RESPONSE ===

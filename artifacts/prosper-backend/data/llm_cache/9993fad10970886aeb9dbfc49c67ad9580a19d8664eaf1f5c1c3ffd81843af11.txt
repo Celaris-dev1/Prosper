@@ -1,0 +1,155 @@
+1787765156.8633814
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints are called from this UI unit; API_BASE_URL is configurable via window.API_BASE_URL. Input validation is applied to API responses."
+  },
+  "tests_summary": "No automated tests written in this chunk; will add tests for API helper and scene transitions in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pipeline Phaser Gate Test</title>
+  <script>
+    // Set API base URL before module loads
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.esm.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/main.ts ===
+import * as Phaser from 'phaser';
+import MenuScene from './scenes/MenuScene.js';
+import { API_BASE_URL } from './api.js';
+
+// Log API base for debugging
+console.log(`API_BASE_URL: ${API_BASE_URL}`);
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#1a1a2e',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [MenuScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/api.ts ===
+export const API_BASE_URL: string = window.API_BASE_URL || 'http://localhost:8000';
+
+export interface ScoreEntry {
+  player: string;
+  score: number;
+  timestamp: string;
+}
+
+export async function fetchHighScores(limit: number = 10): Promise<ScoreEntry[]> {
+  const response = await fetch(`${API_BASE_URL}/scores?limit=${limit}`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch scores: ${response.status}`);
+  }
+  const data = await response.json();
+  // Validate basic shape
+  if (!Array.isArray(data)) {
+    throw new Error('Invalid scores response');
+  }
+  return data as ScoreEntry[];
+}
+
+export async function submitScore(player: string, score: number): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/scores`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ player, score })
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to submit score: ${response.status}`);
+  }
+}
+=== END FILE ===
+=== FILE: src/scenes/MenuScene.ts ===
+import * as Phaser from 'phaser';
+
+export default class MenuScene extends Phaser.Scene {
+  constructor() {
+    super('MenuScene');
+  }
+
+  preload(): void {
+    // Load any assets needed for the menu
+    this.load.image('logo', 'assets/logo.png');
+    this.load.audio('click', 'assets/click.wav');
+  }
+
+  create(): void {
+    const { width, height } = this.scale;
+
+    // Background
+    this.add.rectangle(width / 2, height / 2, width, height, 0x1a1a2e);
+
+    // Title
+    this.add.text(width / 2, height * 0.3, 'Pipeline Phaser Gate Test', {
+      fontSize: '48px',
+      color: '#e94560',
+      fontStyle: 'bold'
+    }).setOrigin(0.5);
+
+    // Start button
+    const startButton = this.add.text(width / 2, height * 0.6, 'Start Game', {
+      fontSize: '32px',
+      color: '#0f3460',
+      backgroundColor: '#e94560',
+      padding: { x: 20, y: 10 }
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    startButton.on('pointerdown', () => {
+      this.sound.play('click');
+      this.scene.start('GameScene');
+    });
+
+    // High score button (placeholder)
+    const highScoresButton = this.add.text(width / 2, height * 0.75, 'High Scores', {
+      fontSize: '24px',
+      color: '#e94560',
+      backgroundColor: '#16213e',
+      padding: { x: 15, y: 8 }
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    highScoresButton.on('pointerdown', () => {
+      this.scene.start('HighScoresScene');
+    });
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

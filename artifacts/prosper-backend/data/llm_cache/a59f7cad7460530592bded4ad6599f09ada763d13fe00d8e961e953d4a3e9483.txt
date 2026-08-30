@@ -1,0 +1,105 @@
+1787487634.8594055
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game. Input validation for paddle movement and collision physics."
+  },
+  "tests_summary": "Tests will cover paddle movement bounds, ball deflection angles, edge collisions, and input handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: res://scripts/physics_constants.gd ===
+extends RefCounted
+
+# Physics constants for paddle and ball behavior
+const PADDLE_WIDTH: float = 100.0
+const PADDLE_HEIGHT: float = 20.0
+const PADDLE_SPEED: float = 600.0
+const BALL_RADIUS: float = 10.0
+const BALL_SPEED: float = 400.0
+const SCREEN_WIDTH: float = 800.0
+const SCREEN_HEIGHT: float = 600.0
+const PADDLE_MARGIN: float = 20.0
+const MAX_BOUNCE_ANGLE: float = PI / 3  # 60 degrees max deflection
+=== END FILE ===
+
+=== FILE: res://scripts/paddle.gd ===
+extends CharacterBody2D
+
+class_name Paddle
+
+@export var speed: float = PhysicsConstants.PADDLE_SPEED
+@export var screen_width: float = PhysicsConstants.SCREEN_WIDTH
+@export var paddle_width: float = PhysicsConstants.PADDLE_WIDTH
+@export var margin: float = PhysicsConstants.PADDLE_MARGIN
+
+func _ready():
+    position.x = screen_width / 2
+
+func _physics_process(delta):
+    var input_dir: float = Input.get_axis("ui_left", "ui_right")
+    velocity.x = input_dir * speed
+    _clamp_position()
+    move_and_slide()
+
+func _clamp_position():
+    position.x = clamp(
+        position.x,
+        margin + paddle_width / 2,
+        screen_width - margin - paddle_width / 2
+    )
+
+func get_center_position() -> Vector2:
+    return position + Vector2(paddle_width / 2, 0)
+=== END FILE ===
+
+=== FILE: res://scripts/ball.gd ===
+extends CharacterBody2D
+
+class_name Ball
+
+@export var speed: float = PhysicsConstants.BALL_SPEED
+@export var radius: float = PhysicsConstants.BALL_RADIUS
+@export var max_bounce_angle: float = PhysicsConstants.MAX_BOUNCE_ANGLE
+
+var direction: Vector2 = Vector2.RIGHT
+var is_launched: bool = false
+
+func _ready():
+    position = Vector2(
+        PhysicsConstants.SCREEN_WIDTH / 2,
+        PhysicsConstants.SCREEN_HEIGHT / 2
+    )
+
+func launch(initial_direction: Vector2 = Vector2.RIGHT):
+    direction = initial_direction.normalized()
+    is_launched = true
+
+func _physics_process(delta):
+    if not is_launched:
+        return
+    velocity = direction * speed
+    move_and_slide()
+
+func bounce(off_normal: Vector2):
+    direction = direction.bounce(off_normal)
+    # Ensure angle stays within plausible bounds
+    var angle: float = direction.angle()
+    angle = clamp(angle, -max_bounce_angle, max_bounce_angle)
+    direction = Vector2(cos(angle), sin(angle)).normalized()
+
+func reset():
+    position = Vector2(
+        PhysicsConstants.SCREEN_WIDTH / 2,
+        PhysicsConstants.SCREEN_HEIGHT / 2
+    )
+    direction = Vector2.RIGHT
+    is_launched = false
+    velocity = Vector2.ZERO
+=== END FILE ===
+
+=== END OF RESPONSE ===

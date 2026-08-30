@@ -1,0 +1,160 @@
+1787639580.006308
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side design service; no endpoints, no user input, no secrets. Rate limiting not applicable."
+  },
+  "tests_summary": "Unit tests for DesignSubagent: verify palette, HUD layout, typography, and asset prompt generation return valid, non-empty data.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent.ts ===
+export interface Palette {
+  background: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  text: string;
+  danger: string;
+}
+
+export interface HudLayout {
+  scorePosition: { x: number; y: number };
+  livesPosition: { x: number; y: number };
+  gameOverPosition: { x: number; y: number };
+  fontSize: number;
+  padding: number;
+}
+
+export interface Typography {
+  fontFamily: string;
+  sizes: {
+    small: number;
+    medium: number;
+    large: number;
+    xlarge: number;
+  };
+  weights: {
+    normal: number;
+    bold: number;
+  };
+}
+
+export interface AssetPrompt {
+  name: string;
+  description: string;
+  style: string;
+  palette: string[];
+}
+
+export class DesignSubagent {
+  static getPalette(): Palette {
+    // Minimal, high-contrast palette for a paddle game
+    return {
+      background: '#1a1a2e',
+      primary: '#e94560',
+      secondary: '#0f3460',
+      accent: '#16213e',
+      text: '#ffffff',
+      danger: '#ff6b6b',
+    };
+  }
+
+  static getHudLayout(): HudLayout {
+    return {
+      scorePosition: { x: 20, y: 20 },
+      livesPosition: { x: 20, y: 60 },
+      gameOverPosition: { x: 0, y: 0 }, // centered later
+      fontSize: 24,
+      padding: 10,
+    };
+  }
+
+  static getTypography(): Typography {
+    return {
+      fontFamily: '"Press Start 2P", "Courier New", monospace',
+      sizes: {
+        small: 12,
+        medium: 16,
+        large: 24,
+        xlarge: 32,
+      },
+      weights: {
+        normal: 400,
+        bold: 700,
+      },
+    };
+  }
+
+  static generateAssetPrompts(): AssetPrompt[] {
+    const palette = this.getPalette();
+    return [
+      {
+        name: 'ball',
+        description: 'A small round ball with a glossy finish, suitable for a minimal 2D paddle game.',
+        style: 'flat vector, minimal, high contrast',
+        palette: [palette.primary, palette.text],
+      },
+      {
+        name: 'paddle',
+        description: 'A rectangular paddle with rounded corners, positioned at the bottom of the screen.',
+        style: 'flat vector, minimal, high contrast',
+        palette: [palette.secondary, palette.text],
+      },
+      {
+        name: 'background',
+        description: 'A dark, subtle gradient background with a slight grid pattern to give depth.',
+        style: 'minimal, dark, subtle texture',
+        palette: [palette.background, palette.accent],
+      },
+    ];
+  }
+}
+=== END FILE ===
+=== FILE: design_subagent.test.ts ===
+import { DesignSubagent, Palette, HudLayout, Typography, AssetPrompt } from './design_subagent';
+
+describe('DesignSubagent', () => {
+  it('should return a valid palette', () => {
+    const palette: Palette = DesignSubagent.getPalette();
+    expect(palette.background).toBeDefined();
+    expect(palette.primary).toBeDefined();
+    expect(palette.secondary).toBeDefined();
+    expect(palette.accent).toBeDefined();
+    expect(palette.text).toBeDefined();
+    expect(palette.danger).toBeDefined();
+  });
+
+  it('should return a valid HUD layout', () => {
+    const hud: HudLayout = DesignSubagent.getHudLayout();
+    expect(hud.scorePosition).toBeDefined();
+    expect(hud.livesPosition).toBeDefined();
+    expect(hud.gameOverPosition).toBeDefined();
+    expect(hud.fontSize).toBeGreaterThan(0);
+    expect(hud.padding).toBeGreaterThan(0);
+  });
+
+  it('should return valid typography', () => {
+    const typography: Typography = DesignSubagent.getTypography();
+    expect(typography.fontFamily).toContain('monospace');
+    expect(typography.sizes.medium).toBeGreaterThan(0);
+    expect(typography.weights.bold).toBeGreaterThan(typography.weights.normal);
+  });
+
+  it('should generate asset prompts', () => {
+    const prompts: AssetPrompt[] = DesignSubagent.generateAssetPrompts();
+    expect(prompts.length).toBeGreaterThan(0);
+    for (const prompt of prompts) {
+      expect(prompt.name).toBeDefined();
+      expect(prompt.description).toBeDefined();
+      expect(prompt.style).toBeDefined();
+      expect(prompt.palette.length).toBeGreaterThan(0);
+    }
+  });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

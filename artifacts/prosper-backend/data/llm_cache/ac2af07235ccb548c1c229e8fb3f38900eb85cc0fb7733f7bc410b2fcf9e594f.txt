@@ -1,0 +1,107 @@
+1786704075.7678623
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints are called in this UI unit; API_BASE_URL is configurable. Input validation is handled by Phaser and game logic. No secrets are hardcoded."
+  },
+  "tests_summary": "No tests written in this chunk; foundational files (index.html, shim, config, main) are provided. Tests will be added in later chunks for UI components and scenes.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snake Eater Reborn</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #1a1a2e;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <!-- Set API base URL before module load -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./src/phaser-shim.ts"
+      }
+    }
+  </script>
+
+  <!-- Boot module -->
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/phaser-shim.ts ===
+// Shim to provide a default export for Phaser when using ES modules.
+// Phaser's ESM build only has named exports; this re-exports the global.
+export default (window as any).Phaser;
+=== END FILE ===
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import MenuScene from './scenes/MenuScene';
+import GameScene from './scenes/GameScene';
+import GameOverScene from './scenes/GameOverScene';
+
+/**
+ * Creates the Phaser game configuration.
+ * Scenes are imported here to keep main.ts clean.
+ */
+export function createGameConfig(): Phaser.Types.Core.GameConfig {
+  return {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    backgroundColor: '#1a1a2e',
+    scale: {
+      mode: Phaser.Scale.FIT,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    scene: [MenuScene, GameScene, GameOverScene],
+    physics: {
+      default: 'arcade',
+      arcade: {
+        debug: false,
+      },
+    },
+  };
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { createGameConfig } from './config';
+
+// Wait for the DOM to be ready before starting the game.
+window.addEventListener('load', () => {
+  const config = createGameConfig();
+  // eslint-disable-next-line no-new
+  new Phaser.Game(config);
+});
+=== END FILE ===
+=== END OF RESPONSE ===

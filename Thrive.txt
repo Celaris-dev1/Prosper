@@ -1,0 +1,411 @@
+            # Thrive — Complete Design (Full Version)
+
+Thrive is Prolu's second project: a personal, Jarvis-style autonomous AI agent, built by extending your own Prosper-tasks codebase — the FastAPI orchestrator, 4-layer memory system, and Node/Puppeteer agent you built yourself for Prosper, the game/software-building product. Where Prosper builds software on request, Thrive is meant to be an always-present, self-improving personal assistant — one that learns continuously across any domain, acts on your behalf within clearly enforced safety boundaries, supports more than one operator, and eventually extends into physical actuation via a robot body.
+
+Everything below is the full design, in the order we built it.
+
+---
+
+## 1. Foundation — what already existed in Prosper-tasks
+
+- **`orchestrator/`** — FastAPI brain, 21+ routers ("Commandments"), auth via `X-Prosper-Secret`
+- **4-layer memory**: Layer 1 (sensory/RAM, session-only), Layer 2 (working memory, Redis), Layer 3 (deep memory — has an on-disk fallback, confirmed durable), plus a FAISS HNSW vector store and MultiDiGraph graph store, unified via hybrid retrieval (BM25 + vector + Reciprocal Rank Fusion + cross-encoder rerank + GraphRAG entity expansion)
+- **`agent/`** — Node.js + Puppeteer, the "hands" — scraping, browser automation, WhatsApp
+- **`core/autonomous.py`** — existing `AutonomousRunner`/`Task` skeleton (checkpoints, retries, cancellation, duration caps) that the full goal-loop was built on top of
+- **`core/budget.py`** — per-job LLM call/token tracking, originally disabled by default
+- **`routes/learn.py`** — a BFS crawler + crystallizer pipeline, already domain-agnostic
+- **`core/learning.py`** — an experiment engine, originally code-execution-only
+- **`core/team_network.py`** — groundwork for multi-agent coordination
+- **`prosper/ui/`** — existing Svelte + Tauri desktop UI, which Thrive's custom UI will fork rather than building from scratch
+
+This is your own codebase — no licensing constraint on forking/modifying/redistributing it.
+
+---
+
+## 2. Frameworks surveyed — what's forked vs. idea-only
+
+**Hermes Agent (Nous Research)**, MIT — chosen as **the gateway backend**. Provides: one memory synced across every surface (CLI, desktop, Telegram, Discord, Slack, WhatsApp, Signal), a self-improving skill-creation-and-refinement loop, browser automation via a provider abstraction with persistent per-user profiles (Camofox-style), and native MCP support.
+
+**OpenClaw**, MIT, 280K+ stars — not chosen as primary gateway, but its multi-device Node coordination pattern remains a fallback reference.
+
+**CrewAI**, MIT — source of the role-based sub-agent concept, later formalized into Thrive's actual peer-goal sub-agent design.
+
+**LangGraph**, Apache-2.0 — source of the human-in-the-loop checkpoint pattern, the backbone of the permission-tier enforcement.
+
+**Claude Code** — not forkable (closed-source), idea-only source for: hooks (PreToolUse safety gate), markdown-based `SKILL.md` file format, subagent context isolation, automatic checkpointing.
+
+**AutoGPT, AutoGen, OpenHands, Aider, SWE-agent** — reference-only.
+
+**Crucially: the gateway *backend* (Hermes) and the gateway *UI* are decoupled.** Thrive uses Hermes's multi-surface memory/messaging plumbing, but ships its own custom-built interface — forked from Prosper's existing Svelte+Tauri `ui/` — as the actual product surface, rather than Hermes's native CLI/desktop skin.
+
+---
+
+## 3. Learning — generalized beyond code
+
+`/learn`'s crawl-and-crystallize pipeline is already domain-agnostic — any topic string, any seeds or search query, crystallized into memory. The gap was `core/learning.py`'s verification step, hardcoded to Python-subprocess execution. Generalized by dispatching verification per domain:
+
+- **Code/math** — unchanged, run and check
+- **Factual/conceptual** — self-quiz: generate questions from the sources, answer from memory alone, cross-check against source text
+- **Procedural** — explain-back: re-derive the explanation from memory, diff against source for gaps
+- **Skill/task** — sandbox trial run where applicable, else a Hermes-style skill doc refined on next real use
+
+Explicit distinction made: retrieval-augmented recall (having the crystals) isn't the same as internalized understanding — the self-quiz loop is what actually verifies the difference.
+
+---
+
+## 4. The core loop
+
+Extended `Task` into a `Goal`:
+```python
+@dataclass
+class Goal:
+    id: str
+    description: str
+    done_criteria: DoneCriteria       # required — test_pass | self_quiz_threshold | output_match | human_confirm
+    domain: str
+    constraints: List[str]
+    permission_tier: str
+    max_duration_hours: float
+    max_replans: int = 8
+    stall_window: int = 3
+    cost_limit_usd: Optional[float] = None
+    hard_cost_ceiling_usd: float = 50.00
+    resource_limits: Optional[SandboxResourceLimits] = None
+```
+
+**Loop:** plan → execute → verify → (if done: complete, log skill if novel) → (if progress: reset stall counter, continue) → (if no progress: increment stall counter → at threshold, force a *genuinely new* approach, not a retry) → (if replans exhausted: escalate to human with a condensed "what I tried, why it failed, my best guess" payload). Every iteration checks cancellation, budget, duration cap, and whether the next action needs a checkpoint.
+
+Key distinction: **progress vs. success/failure** — a failed attempt that narrows the problem still resets the stall counter; only *repeating the identical failure* forces a replan.
+
+---
+
+## 5. Planner — `plan_next_step`
+
+Called once per iteration, proposes exactly one action (never a multi-step plan up front).
+
+**Context assembly** (layered by importance, to manage token budget): goal description + done-criteria + constraints, last 5 steps verbatim + older steps summarized (not truncated), top-k retrieved skills and memory, tool names + one-line descriptions (full schema fetched only for the chosen tool), and an explicit stall notice when relevant.
+
+**Structured output:** `reasoning` (short, mandatory — this exact field later populates both the escalation payload and the approval request's context, no duplicate summarization logic needed), `decision` (act/done/stuck), `tool_name`, `tool_args`, `confidence`.
+
+**Separation of concerns:** the planner proposing "done" is not authoritative — `verify()` against the real `done_criteria` still runs. Malformed tool calls get fed back into the next iteration as history rather than crashing the loop. Immediate first-iteration "stuck" escalates right away rather than accumulating a stall count. Repetition of an already-failed exact action is detected mechanically (hashing tool+args) rather than trusted to self-correct.
+
+---
+
+## 6. Tool registry and permission tiers
+
+```python
+@dataclass
+class Tool:
+    name: str
+    handler: Callable
+    permission_tier: str
+    domains: List[str]
+```
+
+Four tiers: **`read`** (always on, no gate) → **`act_reversible`** (executes straight through, logged) → **`act_irreversible`** (always checkpoints, no standing "trust forever") → **`act_physical`** (added specifically for robotics — stricter than irreversible-digital because the cost of a miss isn't truly reversible; no standing approval ever, hardware-level geofencing outside the LLM's reach, a software-independent hardware e-stop).
+
+Every new capability — native or MCP-sourced — must register into this table with an honest tier, or it's invisible to the loop and unenforced.
+
+---
+
+## 7. Sub-agents
+
+A spawned sub-agent is a real peer `Goal`, not a dumb executor — runs through the *same* loop function recursively. Permission tier can only tighten relative to the parent, never loosen. Budget is an inherited slice (≈40% of remaining parent budget), not shared unbounded access. Recursion depth-capped at 1 — no delegation chains. "Roles" (Researcher/Coder/Reviewer) are just presets of `domain` + a prompt prefix, not a separate system.
+
+---
+
+## 8. Sandbox
+
+Replaces `core/learning.py`'s bare, weakly-isolated subprocess execution.
+
+- One long-lived, hardened container (not spun up fresh per run) — recycled after N runs/hours/anomaly
+- Network off by default, per-run opt-in with an allowlist, never open internet by default
+- Resource limits enforced by Docker itself (`--memory`, `--cpus`, `--pids-limit`, `--read-only`, real wall-clock timeout), not just an in-process timeout
+- Filesystem: tmpfs scratch only, wiped every run — no bind-mount to the real filesystem for unattended runs; touching real files is explicitly an `act_irreversible` call outside the sandbox
+- Fixed output contract (`result.json`), not free-form stdout parsing
+- Sandbox runs count against the goal's cost ceiling
+
+**User-configurable resource limits** (`memory_mb`, `cpus`, `timeout_seconds`, `network`, `network_allowlist`, `max_disk_mb`) per-goal, defaulting to a global default, with a hard system-wide ceiling underneath that no override can exceed. Network access above "off" requires a one-time checkpoint at goal creation.
+
+**Results feed back into memory**: successful and partial-progress experiments get crystallized (tagged `sandbox-experiment`, `success`/`partial`) via the same crystallizer `/learn` uses; genuinely novel reusable procedures also get written as skill docs. Failed experiments are saved too, tagged `failed`, so Thrive doesn't re-try known dead ends.
+
+---
+
+## 9. Proactivity
+
+Deliberately scoped narrow to start: research/learning/experimentation, since it's mostly read-only detection plus sandboxed (already-safe) action.
+
+```python
+@dataclass
+class Trigger:
+    name: str
+    detector: Callable
+    permission_tier: str   # tier of the proposed ACTION, not detection
+    mode: str                # "dry_run" | "live"
+    cooldown_minutes: int
+    domain: str
+```
+
+Detection always runs (read-only); the proposed *response* carries the tier/mode. In `dry_run`, nothing executes — logged to a review feed for later verdict (correct/annoying/wrong). Promotion to `live` is evidence-based, not time-based (proposed bar: ≥90% accuracy over 15+ logged events), and always requires an explicit manual flip — never auto-promoted.
+
+Two starter triggers: calendar-conflict and deadline-approaching — chosen for cheap, structured, low-false-positive detection and low blast radius even when wrong. Broader/inferred proactivity (e.g. reading email content for signals) is explicitly deferred until these two have real accuracy data.
+
+---
+
+## 10. MCP integration + robot-body extension
+
+MCP tools register into the same `TOOL_REGISTRY` the native loop already reads from — `plan_next_step` can't tell native from MCP-sourced tools. Any unrecognized MCP tool defaults to `act_irreversible` unless explicitly downgraded (safer failure direction). Realistic connections: calendar, email, Home Assistant, messaging surfaces, GitHub, notes tools. MCP-sourced actions are logged distinctly from native ones in the review feed for fault isolation.
+
+**Robot-body access** prompted the `act_physical` tier (section 6). Build-order commitment: hardware e-stop first (independent of software), then a **simulator-first testing loop** (goal/verify/replan machinery runs in physics simulation before touching real hardware — deferred until real hardware is chosen, since sim fidelity should match the actual platform's failure modes, not be designed abstractly), then presence-required mode (you physically watching, not just remote-approving), only later loosening toward remote-approval-only via the same evidence-based promotion process as proactivity triggers — never toward no-approval.
+
+---
+
+## 11. Approval / checkpoint UX
+
+```python
+@dataclass
+class ApprovalRequest:
+    id: str
+    goal_id: str
+    tool_name: str
+    tool_args: dict
+    permission_tier: str
+    planner_reasoning: str      # reused directly from plan_next_step
+    risk_summary: str             # LLM-generated human-readable summary, not raw args
+    expires_policy: str
+    timeout_minutes: Optional[int]
+    status: str                   # pending | approved | denied | expired | snoozed
+```
+
+**Deny-on-timeout, always** — silence is never consent, no exceptions for `act_physical`. **Snooze** pauses the wait and resets the timeout once (capped at one use, no infinite-snooze loophole) without counting as approval or denial. Per-goal serialization (a goal's loop blocks on its own pending approval) but cross-goal parallelism (other goals aren't blocked by one goal's pending approval). Unified queue UI, tier-sorted (`act_physical` always surfaces first), resolved-history log doubling as an audit trail. Push notifications are alerts only, never inline-approvable — deliberate friction against accidental taps, with an explicit confirm-your-confirm step specifically for `act_physical`.
+
+---
+
+## 12. Custom UI/UX
+
+Forked from Prosper's existing Svelte+Tauri `ui/` stack, not Hermes's native surfaces.
+
+- **Goals view** (home) — active goal cards (status, elapsed time, live cost), tapping opens a **live trace** rendering `plan_next_step`'s reasoning + tool calls + verify verdicts directly from the loop's own history; new-goal creation form with a structured done-criteria picker
+- **Approval queue** — as specced in section 11
+- **Proactivity review feed** — dry-run events, correct/annoying/wrong verdicts, per-trigger accuracy readout (the literal promotion mechanism)
+- **Memory/knowledge browser** — learned topics with confidence levels, crystals and skills as filterable views, direct search against `retrieval.query`
+- **Identity/profile screen** — editable directly by you, doubles as the confirmation UI for proposed inferences
+- **Logs page** — system-level operational log (orchestrator health, sub-agent lifecycle, MCP connection status, sandbox container lifecycle, budget threshold hits), separate from per-goal traces — added at your request, distinct from the trace view's "what a goal did" purpose
+- **Settings** — LLM provider chain, voice provider chain, cost ceilings, resource defaults, MCP connections, trigger toggles, operator management
+
+Design principles: nothing in the UI invents new state (every screen is a view onto existing backend structures); the trace view is treated as the primary trust-building surface, given real industry trust incidents in this category; friction is deliberate only where consequence is high.
+
+Build order: Goals view + live trace + approval queue first (load-bearing for running a goal end to end); memory browser, identity screen, settings, logs page can trail.
+
+---
+
+## 13. Identity / user-modeling layer
+
+Explicit-confirmation-only — the one memory layer requiring your active yes.
+
+```python
+@dataclass
+class IdentityFact:
+    id: str
+    category: str        # preference | constraint | relationship | context | routine
+    content: str
+    source: str            # explicit_statement | confirmed_inference
+    confirmed_at: datetime
+    confidence: float = 1.0
+    supersedes: Optional[str]
+    active: bool = True
+```
+
+Two write paths, both requiring your action: direct statement in conversation (immediate write), or confirmed inference (loop notices a pattern, surfaces a prompt on the identity screen, only writes on tap-yes). Stored separately from general crystal/vector memory — small, structured, pulled *wholesale* into every planner context rather than similarity-retrieved, so hard constraints can't get lost to a bad top-k ranking. Contradictions cause supersession (old fact marked inactive, kept for history), never silent overwrite or duplication.
+
+---
+
+## 14. Cost ceiling
+
+Wired into the previously-disabled `budget.py`:
+```python
+DEFAULT_MAX_COST_PER_GOAL_USD = 5.00
+DEFAULT_MAX_COST_PER_DAY_USD = 25.00
+DEFAULT_MAX_TOKENS_PER_GOAL = 500_000
+PLANNER_CALL_SOFT_WARNING_RATIO = 0.3
+```
+Per-goal `cost_limit_usd` (overridable) and `hard_cost_ceiling_usd` (absolute, system-enforced, not overridable via one-tap approval — requires a settings change). Checked before every LLM call and sandbox run, not just at goal boundaries. Hitting the soft limit pauses (not kills) the goal with a one-tap extend-or-stop; hitting the hard ceiling stops unconditionally. Daily aggregate cap sits above all individual goals, guarding against many-small-goals-add-up scenarios.
+
+---
+
+## 15. Skill/memory pruning
+
+Attached to existing mechanisms rather than a new subsystem:
+- **Decay via the refinement loop** — track `last_used_at` and `success_rate` per skill; unused-and-low-success skills get flagged for your review, never auto-deleted
+- **Dedup at write time** — similarity check before `crystallize_and_index`/`skills.create`; near-duplicates get superseded rather than piling up
+- **Relevance decay, not deletion** — older, rarely-retrieved crystals get down-weighted in RRF ranking so they don't crowd out fresher knowledge, but nothing disappears unless explicitly forgotten via `/memory/forget`
+
+Philosophy consistent with the rest of the design: propose and rank, never autonomously destroy.
+
+---
+
+## 16. Operator permissions (multi-user support)
+
+```python
+@dataclass
+class Operator:
+    id: str
+    name: str
+    role: str                   # admin | standard | restricted
+    max_permission_tier: str
+    can_manage_operators: bool
+    can_edit_identity: bool
+    can_approve_physical: bool
+```
+
+Admin: full access, can approve any tier, manages operators and identity/settings. Standard: can create goals and approve up to `act_reversible`; anything above routes to an admin regardless of who's logged in. Restricted: read-only across goals, traces, and memory — no approvals, no goal creation. Operator role and tool permission-tier are orthogonal checks — one gates *who* can act, the other gates *whether an action needs approval at all* — so this slots in without touching the tier system already built.
+
+---
+
+## Deployment & providers
+
+- **Self-hosted** orchestrator, memory, and sandbox — your own infrastructure, your own data
+- **BYOK LLM router**, reusing `core/llm.py`'s existing fallback chain (Mistral → Gemini → Groq → OpenRouter → OpenAI)
+- **Voice**: Groq for STT (cheapest, fastest, quality parity sufficient for transcription), ElevenLabs as default TTS (quality leader) with Groq/Orpheus as a fast/cheap fallback — same swappable-config pattern as the LLM chain
+
+---
+
+## What remains deliberately deferred (not gaps — explicit decisions)
+
+- **Voice I/O build itself** — provider chosen, STT→loop→TTS wiring and wake-word decisions not yet built, intentionally held until the text/gateway loop is proven
+- **Broader proactivity** beyond the 2 starter triggers — held pending real accuracy data from the narrow version
+- **Simulator-first testing loop** for `act_physical` — held until real robot hardware is chosen, so the sim matches actual failure modes rather than being designed in the abstract
+
+That's the complete design as it stands.
+
+
+
+Here is a comprehensive, structured summary of the Thrive Architecture Assessment and Build Plan, presented in English and following the logical sequence of the document.
+
+---
+
+Summary: Thrive Architecture Assessment and Build Plan
+
+1. Executive Verdict & Critical Warning
+
+Strengths: Thrive is a credible, well-scoped architecture. Its strongest design decisions include:
+
+· Explicit done_criteria (instead of letting the LLM declare victory).
+· One proposed action per loop iteration (preventing uncontrolled execution).
+· A mandatory tool registry with permission metadata.
+· Deny-on-timeout approvals.
+· Bounded sub-agents and explicit identity confirmation.
+· Dry-run proactivity, hard cost ceilings, and hardware controls.
+
+⚠️ Critical Production Warning: Despite the solid design, the system is not production-safe as written. It currently lacks a deterministic, durable safety and execution kernel outside the LLM. The model may propose actions, but it must never authoritatively decide on permissions, approval validity, budgets, identity, idempotency, or physical safety.
+
+Architecture Boundary:
+
+· Thrive controls goals, state, memory, policy, approvals, budgets, audit, and verification.
+· Hermes must be treated strictly as a replaceable communications adapter. Do not run the Thrive loop inside Hermes or synchronize them as peers; doing so creates conflicting state and safety authorities.
+
+---
+
+2. What Is Already Well Designed
+
+· Goal Semantics: The separation of planner intent from verifier authority is correct. Progress must be evidence-based, and the verifier should record the evidence of completion.
+· Narrow Planner Contract: One executable action per iteration limits blast radius and creates a natural checkpoint boundary.
+· Permission Tiers: Distinguishes digital from physical/irreversible actions. Physical actions never receive permanent approval.
+· Identity Separation: Confirmed identity facts must be kept separate from similarity-retrieved knowledge. Hard constraints prevent identity facts from disappearing if they rank outside the vector-search top-K.
+· Proactivity Rollout: Use shadow/dry-run operations and manual promotion for new proactive capabilities.
+· UI Priorities: Goals, traces, and approvals are the first screens. Trust is built by showing proposals, policy decisions, executed actions, and verifier observations.
+
+---
+
+3. Required Changes Before Implementation
+
+2.1 Authoritative Control Plane
+Create a single Thrive control plane that is the sole authority for goal/step state, operator identity, tool registration, approvals, budgets, memory writes, audit events, and verification.
+
+2.2 Execution Durability (PostgreSQL Source of Truth)
+Long-running goals must survive process termination without repeating actions. Use PostgreSQL (or equivalent transactional store) as the source of truth. Redis should remain a cache/stream. Minimal durable entities include: goals, goal_steps, action_attempts, verification_results, approval_requests, budget_ledger, audit_events, operators, tools, identity_facts, and memory_items. Define a strict state machine (created → planning → policy_check → awaiting_approval → executing → verifying → planning | completed | paused | failed).
+
+2.3 Idempotency & Preconditions
+Retries are unavoidable. Every action must have an immutable action_id, canonical tool arguments, argument hash, tool/policy version, and an idempotency_key. The executor must return the stored result for duplicate keys. Timeouts do not prove an action failed; they require reconciliation.
+
+2.4 Deterministic Policy Evaluation (Replacing Static Tiers)
+Risk depends on arguments, target, and data sensitivity, not just the tool. Evaluate policy in an external deterministic system: effective_tier = max(tool.baseline_tier, parameter_policy, target_policy, data_policy). Unknown MCP tools must be disabled and quarantined, not exposed to the planner.
+
+2.5 Bind Approvals to Exact Actions
+Approvals must authorize the immutable action, not the natural language intent. Store the exact tool/version, redacted parameters, and canonical hash. Expiry or any change to arguments invalidates the approval. Physical actions require a fresh, high-assurance session and hardware safety controller.
+
+2.6 Do Not Expose Raw Chain-of-Thought
+Raw model reasoning is unreliable and an attack surface. Replace the planner field with a decision_summary. Traces must distinguish: model proposal, deterministic policy decision, approval decision, executor request/result, verifier evidence, and state transition.
+
+2.7 Ephemeral & Isolated Sandbox Lifecycle
+Use an ephemeral container or microVM per run. Do not reuse mutated environments. Minimum controls: unprivileged/rootless user, dropped Linux capabilities, seccomp/AppArmor, read-only root filesystem, per-run tmpfs with quota, no Docker socket, no host bind mounts, default-deny network via egress proxy, SSRF/DNS rebinding checks, and pinned images. For code generation, use isolated worktrees.
+
+2.8 Memory & Skill Learning Hardening
+Treat self-quizzes only as diagnostics, not proof. Retain citations. Executable skills must enter a quarantine state and require explicit promotion. External web/email text is untrusted data, never instructions.
+
+2.9 Secure MCP Boundary
+MCP servers are an untrusted boundary. Require pinned server identity, allowed tools/schemas, credential references (never raw secrets), outbound destination allowlists, OAuth tokens to prevent confused-deputy risks, and treat schema changes as new versions requiring policy review.
+
+2.10 Multi-User Identity & Authorization
+Replace shared secrets before multi-user operation. Implement real user authentication, revocable sessions, and strictly separate service credentials from user credentials. Enforce object-level authorization on goals, memory, approvals, and traces.
+
+2.11 Atomic Budgets & Provider Routing
+Before every billable operation, atomically reserve the estimated cost against the goal and operator. Reconcile actual usage after. Provider routing must use capability, privacy, latency, and observed quality, not hardcoded preferences.
+
+2.12 Proactive Trigger Evaluation
+Track per trigger version: true/false positive verdicts, missed events, annoyance weights, latency, cost, and operator-specific acceptance. Any material change returns the trigger to a dry-run state with a one-click rollback.
+
+---
+
+4. Recommended Target Architecture
+
+The document outlines a layered architectural stack:
+
+1. Surfaces: Svelte/Tauri, CLI, or Hermes channel adapters.
+2. API & Identity Boundary: Handles authentication, operator context, rate limits, and object authorization.
+3. Durable Goal Service: Manages the state machine, leases, cancellation, subgoals, and context services.
+4. Planner: Proposes one action and provides a decision summary.
+5. Policy Enforcement Point: Validates against tool, argument, data, and RBAC policies.
+6. Approval Service: Handles action hashes, expiry, and approver eligibility.
+7. Executor Gateway: Manages idempotency, secret injection, and native/MCP execution.
+8. Verifier: Runs deterministic checks first, with model evaluation only when absolutely necessary.
+9. Data Stores: PostgreSQL for authoritative truth; Redis for leases/queues/cache; Evidence store for source artifacts.
+10. Indexing: RAG indexes are derived, rebuildable views that maintain provenance and access-control labels. They are not the source of truth.
+
+---
+
+5. Build Sequence (Phases 0–7)
+
+· Phase 0 (Discovery): Inventory the existing Prospers codebase, FastAPI routes, RPC protocols, current persistence, budget hooks, UI stores, and deployment secrets.
+· Phase 1 (Safety Kernel with Fake Tools): Build the state machine, policy, budgets, and idempotency using deterministic fake tools. Test crashes, duplicate requests, unauthorized approvals, race conditions, and cancellations extensively.
+· Phase 2 (First Vertical Slice): Implement an end-to-end goal: "Research a topic from public sources and create a cited report in an isolated workspace." Ship only three UI surfaces: goal creation, live trace, and approval queue.
+· Phase 3 (Memory & Learning Quality): Add provenance, access filters, contradiction handling, stale fact supersession, and prompt-injection defenses to memory systems.
+· Phase 4 (Hermes & Read-Only MCP): Integrate Hermes as a thin adapter and add MCP servers in read-only mode with pinned schemas and network isolation.
+· Phase 5 (Irreversible Digital Actions): Add one mutation domain at a time (e.g., draft creation, then sending, then calendar mutations). Document sensitivity, idempotency, and remote reconciliation for each.
+· Phase 6 (Subgoals & Multi-Operator): Enable child goals with subset capabilities. Implement full RBAC and user-level object authorization. Delegation cannot bypass parent policies.
+· Phase 7 (Proactivity in Shadow Mode): Run proactive detectors in shadow mode. Gather verdicts, cooldowns, and metrics. Promote based on explicit manual rollback/enablement.
+
+---
+
+6. Test and Evaluation Program
+
+· Deterministic Correctness: Test state-machine properties, idempotency, crash/restart fault injection, concurrent budget/locks, approval hashes, RBAC, and index rebuilds.
+· Agent Behavior: Maintain versioned scenario suites to catch malformed planner output, false "done" declarations, repeated failures, prompt injection, poisoned/stale memories, provider failures, and budget exhaustion.
+· Metrics: Measure task completion, verifier false acceptance, policy catches, approval burden, latency, and recovery success. Do not optimize solely for completion rate.
+· Security: Conduct threat modeling and penetration tests. Ensure essential log redaction so secrets never appear in prompts, traces, or crash logs.
+
+---
+
+7. What to Defer (Do Not Build Yet)
+
+The document explicitly suggests continuing to defer:
+
+· Wake words and ambient voice.
+· Inferred email-based proactivity.
+· Autonomous skill promotion.
+· Broad write-capable MCP access (start read-only).
+· Delegation chains deeper than one level.
+· Remote-only physical approval.
+· Any robot abstractions before actual hardware is chosen.
+· A complex memory-browser UI until the access-control and provenance semantics are fully stable.
+

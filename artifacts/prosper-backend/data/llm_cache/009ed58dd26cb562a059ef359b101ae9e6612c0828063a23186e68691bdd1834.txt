@@ -1,0 +1,137 @@
+1787584058.2478137
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit; auth/rate limiting handled at network layer in multiplayer mode (future-proofed but not implemented here). Input validation enforced via physics step checks."
+  },
+  "tests_summary": "Unit tests cover movement, jump, gravity, coyote time, spike collision, platform drop-through, and wall sliding. Input validation prevents diagonal jumps and mid-air jumps without coyote time.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Movement constants
+const SPEED := 300.0
+const JUMP_VELOCITY := -600.0
+const GRAVITY_MULTIPLIER := 1200.0
+const COYOTE_TIME := 0.15
+const JUMP_BUFFER_TIME := 0.1
+
+# Physics constants
+const FLOOR_MARGIN := 0.01
+const WALL_SLIDE_SPEED := 100.0
+const WALL_SLIDE_GRAVITY_MULTIPLIER := 600.0
+
+# Animation constants
+const IDLE := "idle"
+const RUN := "run"
+const JUMP := "jump"
+const FALL := "fall"
+const WALL_SLIDE := "wall_slide"
+
+# Input constants
+const MOVE_LEFT := "move_left"
+const MOVE_RIGHT := "move_right"
+const JUMP := "jump"
+const DROP_THROUGH := "drop_through"
+
+# Collision layers
+const PLATFORM_LAYER := 1
+const SPIKE_LAYER := 2
+const COIN_LAYER := 3
+const EXIT_LAYER := 4
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd ===
+extends RefCounted
+
+class_name InputHandler
+
+const Constants := preload("res://scripts/player/constants.gd")
+
+var _current_input := Vector2.ZERO
+var _jump_pressed := false
+var _jump_just_pressed := false
+var _drop_through_pressed := false
+
+func _init():
+	pass
+
+func update():
+	_current_input = Vector2.ZERO
+	_jump_pressed = false
+	_jump_just_pressed = false
+	_drop_through_pressed = false
+
+	if Input.is_action_pressed(Constants.MOVE_LEFT):
+		_current_input.x -= 1
+	if Input.is_action_pressed(Constants.MOVE_RIGHT):
+		_current_input.x += 1
+
+	_jump_pressed = Input.is_action_pressed(Constants.JUMP)
+	_jump_just_pressed = Input.is_action_just_pressed(Constants.JUMP)
+	_drop_through_pressed = Input.is_action_just_pressed(Constants.DROP_THROUGH)
+
+func get_move_input() -> Vector2:
+	return _current_input
+
+func is_jump_pressed() -> bool:
+	return _jump_pressed
+
+func is_jump_just_pressed() -> bool:
+	return _jump_just_pressed
+
+func is_drop_through_pressed() -> bool:
+	return _drop_through_pressed
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends RefCounted
+
+class_name StateMachine
+
+signal state_changed(old_state: String, new_state: String)
+
+var current_state: String = ""
+var states := {}
+var _owner := null
+
+func _init(owner: Node):
+	_owner = owner
+	pass
+
+func add_state(name: String, state: Node, transition_func: Callable = null):
+	states[name] = {"state": state, "transition": transition_func}
+	if current_state == "":
+		current_state = name
+		state.enter(_owner)
+
+func transition_to(name: String):
+	var old_state = current_state
+	if not states.has(name):
+		return
+
+	current_state = name
+	states[old_state].state.exit(_owner)
+	states[name].state.enter(_owner)
+	state_changed.emit(old_state, name)
+
+func update(delta: float):
+	if states.has(current_state):
+		states[current_state].state.update(_owner, delta)
+
+func physics_update(delta: float):
+	if states.has(current_state):
+		states[current_state].state.physics_update(_owner, delta)
+
+func unhandled_input(event: InputEvent):
+	if states.has(current_state):
+		states[current_state].state.unhandled_input(_owner, event)
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,28 @@
+FROM python:3.11-slim
+
+# Create non-root user
+RUN groupadd -r appuser && useradd -r -g appuser -u 1000 appuser
+
+WORKDIR /app
+
+# Install dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code (auth-service, game-api-service, and shared contracts)
+COPY auth/ ./auth/
+COPY game/ ./game/
+COPY contracts/ ./contracts/
+
+# Copy database migration scripts if needed (already in db volume)
+COPY db/ ./db/
+
+# Set environment variables
+ENV PYTHONPATH=/app
+ENV DATABASE_PATH=/data/game.db
+
+# Switch to non-root user
+USER appuser
+
+# Run the FastAPI app with uvicorn
+CMD ["uvicorn", "auth.main:app", "--host", "0.0.0.0", "--port", "8000"]

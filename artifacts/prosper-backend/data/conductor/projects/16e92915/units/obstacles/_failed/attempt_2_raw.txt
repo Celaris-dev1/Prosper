@@ -1,0 +1,126 @@
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This unit provides an internal backend service for obstacle generation and does not expose any direct API endpoints, hence auth and rate limiting are not applicable. Input validation is performed on service methods."
+  },
+  "tests_summary": "Tests will cover successful obstacle generation, generation of zero obstacles, handling of insufficient space (expecting ObstacleGenerationError), validation of input parameters (level dimensions, count), ensuring obstacles are not placed in forbidden positions, ensuring obstacles are within level bounds, and the correctness of the is_obstacle_at method.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: obstacles/__init__.py ===
+from obstacles.models import Point, Obstacle
+from obstacles.services import ObstacleService
+from obstacles.exceptions import ObstacleError, ObstacleGenerationError
+
+__all__ = [
+    "Point",
+    "Obstacle",
+    "ObstacleService",
+    "ObstacleError",
+    "ObstacleGenerationError",
+]
+=== END FILE ===
+=== FILE: obstacles/models.py ===
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Point:
+    """Represents a 2D coordinate in the game grid."""
+    x: int
+    y: int
+
+@dataclass(frozen=True)
+class Obstacle:
+    """Represents an obstacle in the game, defined by its position."""
+    position: Point
+=== END FILE ===
+=== FILE: obstacles/exceptions.py ===
+class ObstacleError(Exception):
+    """Base exception for obstacle-related errors."""
+    pass
+
+class ObstacleGenerationError(ObstacleError):
+    """Raised when obstacles cannot be generated as requested due to insufficient space or other constraints."""
+    pass
+=== END FILE ===
+=== FILE: obstacles/services.py ===
+import random
+from typing import List, Set
+
+from obstacles.models import Point, Obstacle
+from obstacles.exceptions import ObstacleGenerationError
+
+class ObstacleService:
+    """
+    Service for generating and managing obstacles within a game level.
+    """
+
+    def generate_obstacles(
+        self,
+        level_width: int,
+        level_height: int,
+        count: int,
+        forbidden_positions: List[Point]
+    ) -> List[Obstacle]:
+        """
+        Generates a list of obstacles for a given level, avoiding specified forbidden positions.
+
+        Args:
+            level_width: The width of the game level grid (must be positive).
+            level_height: The height of the game level grid (must be positive).
+            count: The number of obstacles to generate (must be non-negative).
+            forbidden_positions: A list of Point objects where obstacles cannot be placed.
+
+        Returns:
+            A list of Obstacle objects, each with a unique position.
+
+        Raises:
+            ValueError: If level dimensions are not positive or count is negative.
+            ObstacleGenerationError: If it's impossible to generate the requested
+                                     number of obstacles due to insufficient available space.
+        """
+        if not (level_width > 0 and level_height > 0):
+            raise ValueError("Level dimensions (width and height) must be positive.")
+        if count < 0:
+            raise ValueError("Obstacle count cannot be negative.")
+        if count == 0:
+            return []
+
+        all_possible_positions: Set[Point] = set()
+        for x in range(level_width):
+            for y in range(level_height):
+                all_possible_positions.add(Point(x, y))
+
+        forbidden_set = set(forbidden_positions)
+        available_positions = list(all_possible_positions - forbidden_set)
+
+        if len(available_positions) < count:
+            raise ObstacleGenerationError(
+                f"Cannot generate {count} obstacles. Only {len(available_positions)} "
+                "unique positions are available after excluding forbidden areas "
+                f"in a {level_width}x{level_height} grid."
+            )
+
+        selected_positions = random.sample(available_positions, count)
+        return [Obstacle(position=p) for p in selected_positions]
+
+    def is_obstacle_at(self, obstacles: List[Obstacle], position: Point) -> bool:
+        """
+        Checks if there is an obstacle at the given position within a list of obstacles.
+
+        Args:
+            obstacles: A list of Obstacle objects to check against.
+            position: The Point object representing the position to check.
+
+        Returns:
+            True if an obstacle exists at the given position, False otherwise.
+        """
+        obstacle_positions = {o.position for o in obstacles}
+        return position in obstacle_positions
+=== END FILE ===
+```

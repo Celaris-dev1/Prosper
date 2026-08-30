@@ -1,0 +1,336 @@
+1786375764.3669076
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "API key auth via env var, Pydantic validation, slowapi rate limiting. No DB used."
+  },
+  "tests_summary": "Unit tests for simulator, analyzer, and API endpoints covering basic combat, dominant strategy detection, TTK outlier detection, and validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: balance_validator/__init__.py ===
+"""
+Balance Validator - Monte Carlo combat simulation and analysis service.
+"""
+
+__version__ = "0.1.0"
+=== END FILE ===
+
+=== FILE: balance_validator/models.py ===
+from pydantic import BaseModel, Field, ConfigDict, field_validator
+from typing import List, Optional, Dict, Any
+from enum import Enum
+
+class WeaponType(str, Enum):
+    LASER = "laser"
+    PLASMA = "plasma"
+    KINETIC = "kinetic"
+    MISSILE = "missile"
+
+class WeaponConfig(BaseModel):
+    id: str = Field(..., min_length=1, max_length=50)
+    weapon_type: WeaponType
+    damage: float = Field(..., gt=0)
+    fire_rate: float = Field(..., gt=0)  # shots per second
+    projectile_speed: float = Field(..., gt=0)  # m/s (used for hit chance)
+    accuracy: float = Field(..., ge=0, le=1)  # base hit probability per shot
+    range: float = Field(..., gt=0)  # effective range in meters
+    critical_chance: float = Field(0.0, ge=0, le=1)
+    critical_multiplier: float = Field(1.0, ge=1)
+
+    @field_validator('critical_multiplier')
+    @classmethod
+    def critical_multiplier_must_be_ge_1(cls, v):
+        if v < 1:
+            raise ValueError('critical_multiplier must be >= 1')
+        return v
+
+class ShipConfig(BaseModel):
+    id: str = Field(..., min_length=1, max_length=50)
+    shield: float = Field(..., ge=0)
+    hull: float = Field(..., gt=0)
+    armor: float = Field(..., ge=0)  # reduces damage
+    speed: float = Field(..., gt=0)  # m/s
+    agility: float = Field(..., ge=0, le=1)  # affects dodge chance
+    weapons: List[WeaponConfig] = Field(..., min_length=1)
+
+class SimulationConfig(BaseModel):
+    ship_a: ShipConfig
+    ship_b: ShipConfig
+    num_simulations: int = Field(100, ge=1, le=100000)
+    max_time: float = Field(60.0, gt=0)  # seconds
+    time_step: float = Field(0.1, gt=0, le=1.0)
+    seed: Optional[int] = None
+
+class SimulationResult(BaseModel):
+    winner: str  # ship id
+    time_to_kill: float  # seconds
+    damage_dealt_a: float
+    damage_dealt_b: float
+    damage_taken_a: float
+    damage_taken_b: float
+    critical_hits_a: int
+    critical_hits_b: int
+
+class AnalysisConfig(BaseModel):
+    ship_configs: List[ShipConfig] = Field(..., min_length=2)
+    num_simulations_per_pair: int = Field(100, ge=1, le=10000)
+    max_time: float = Field(60.0, gt=0)
+    time_step: float = Field(0.1, gt=0, le=1.0)
+    seed: Optional[int] = None
+    dominance_threshold: float = Field(0.6, ge=0.5, le=1.0)
+
+class DominanceReport(BaseModel):
+    dominant_ship_id: str
+    win_rate: float
+    average_ttk: float
+    ttk_stddev: float
+    sample_size: int
+
+class TTKOutlier(BaseModel):
+    ship_a_id: str
+    ship_b_id: str
+    ttk: float
+    z_score: float
+    result: SimulationResult
+
+class PacingReport(BaseModel):
+    ship_id: str
+    ttk_progression: List[float]  # TTK for each upgrade tier
+    pacing_score: float  # 0-1, 1 = perfect pacing
+
+class AnalysisReport(BaseModel):
+    dominance: List[DominanceReport]
+    ttk_outliers: List[TTKOutlier]
+    pacing: List[PacingReport]
+    summary: Dict[str, Any]
+=== END FILE ===
+
+=== FILE: balance_validator/simulator.py ===
+import random
+import math
+from typing import List, Tuple, Dict
+from .models import ShipConfig, WeaponConfig, SimulationConfig, SimulationResult
+
+class CombatSimulator:
+    """
+    Server-authoritative Monte Carlo combat simulator.
+    Simulates a duel between two ships with discrete time steps.
+    """
+
+    def __init__(self, config: SimulationConfig):
+        self.config = config
+        self.rng = random.Random(config.seed)
+
+    def _roll_hit(self, weapon: WeaponConfig, target_ship: ShipConfig, distance: float) -> bool:
+        """Determine if a shot hits based on weapon accuracy, distance, and target agility."""
+        # Base accuracy modified by distance (falloff beyond weapon range)
+        if distance > weapon.range:
+            return False
+        # Simple model: accuracy decreases with distance, increased by target agility dodge
+        distance_factor = max(0.0, 1.0 - (distance / weapon.range) * 0.5)
+        hit_chance = weapon.accuracy * distance_factor * (1.0 - target_ship.agility)
+        return self.rng.random() < hit_chance
+
+    def _apply_damage(self, weapon: WeaponConfig, target_ship: ShipConfig, is_critical: bool) -> float:
+        """Compute damage after armor reduction and critical multiplier."""
+        raw_damage = weapon.damage
+        if is_critical:
+            raw_damage *= weapon.critical_multiplier
+        # Armor reduces damage by a flat amount (min 0)
+        reduced = max(0.0, raw_damage - target_ship.armor)
+        return reduced
+
+    def _simulate_duel(self) -> SimulationResult:
+        ship_a = self.config.ship_a
+        ship_b = self.config.ship_b
+        # Initialize health pools
+        shield_a = ship_a.shield
+        hull_a = ship_a.hull
+        shield_b = ship_b.shield
+        hull_b = ship_b.hull
+
+        # Track stats
+        damage_dealt_a = 0.0
+        damage_dealt_b = 0.0
+        damage_taken_a = 0.0
+        damage_taken_b = 0.0
+        crit_a = 0
+        crit_b = 0
+
+        # Assume ships start at a distance and close in; simple constant distance for now
+        distance = 1000.0  # meters
+
+        # Cooldown tracking for each weapon
+        cooldown_a: Dict[str, float] = {w.id: 0.0 for w in ship_a.weapons}
+        cooldown_b: Dict[str, float] = {w.id: 0.0 for w in ship_b.weapons}
+
+        t = 0.0
+        while t < self.config.max_time:
+            # Ship A fires
+            for weapon in ship_a.weapons:
+                if cooldown_a[weapon.id] <= 0:
+                    # Fire
+                    cooldown_a[weapon.id] = 1.0 / weapon.fire_rate
+                    if self._roll_hit(weapon, ship_b, distance):
+                        is_crit = self.rng.random() < weapon.critical_chance
+                        if is_crit:
+                            crit_a += 1
+                        dmg = self._apply_damage(weapon, ship_b, is_crit)
+                        # Apply to shield first, then hull
+                        if shield_b > 0:
+                            shield_damage = min(dmg, shield_b)
+                            shield_b -= shield_damage
+                            damage_dealt_a += shield_damage
+                            damage_taken_b += shield_damage
+                            remaining = dmg - shield_damage
+                            if remaining > 0:
+                                hull_b -= remaining
+                                damage_dealt_a += remaining
+                                damage_taken_b += remaining
+                        else:
+                            hull_b -= dmg
+                            damage_dealt_a += dmg
+                            damage_taken_b += dmg
+                else:
+                    cooldown_a[weapon.id] -= self.config.time_step
+
+            # Ship B fires
+            for weapon in ship_b.weapons:
+                if cooldown_b[weapon.id] <= 0:
+                    cooldown_b[weapon.id] = 1.0 / weapon.fire_rate
+                    if self._roll_hit(weapon, ship_a, distance):
+                        is_crit = self.rng.random() < weapon.critical_chance
+                        if is_crit:
+                            crit_b += 1
+                        dmg = self._apply_damage(weapon, ship_a, is_crit)
+                        if shield_a > 0:
+                            shield_damage = min(dmg, shield_a)
+                            shield_a -= shield_damage
+                            damage_dealt_b += shield_damage
+                            damage_taken_a += shield_damage
+                            remaining = dmg - shield_damage
+                            if remaining > 0:
+                                hull_a -= remaining
+                                damage_dealt_b += remaining
+                                damage_taken_a += remaining
+                        else:
+                            hull_a -= dmg
+                            damage_dealt_b += dmg
+                            damage_taken_a += dmg
+                else:
+                    cooldown_b[weapon.id] -= self.config.time_step
+
+            # Check for destruction
+            if hull_a <= 0 or hull_b <= 0:
+                break
+
+            t += self.config.time_step
+
+        # Determine winner
+        if hull_a <= 0 and hull_b <= 0:
+            winner = "draw"
+        elif hull_a <= 0:
+            winner = ship_b.id
+        elif hull_b <= 0:
+            winner = ship_a.id
+        else:
+            winner = "timeout"  # no one died
+
+        return SimulationResult(
+            winner=winner,
+            time_to_kill=t if winner not in ("draw", "timeout") else float('inf'),
+            damage_dealt_a=damage_dealt_a,
+            damage_dealt_b=damage_dealt_b,
+            damage_taken_a=damage_taken_a,
+            damage_taken_b=damage_taken_b,
+            critical_hits_a=crit_a,
+            critical_hits_b=crit_b
+        )
+
+    def run(self) -> List[SimulationResult]:
+        """Run multiple simulations and return results."""
+        results = []
+        for _ in range(self.config.num_simulations):
+            results.append(self._simulate_duel())
+        return results
+=== END FILE ===
+
+=== FILE: balance_validator/analyzer.py ===
+import statistics
+import math
+from typing import List, Dict, Tuple
+from .models import SimulationResult, AnalysisConfig, DominanceReport, TTKOutlier, PacingReport, AnalysisReport
+from .simulator import CombatSimulator
+
+class BalanceAnalyzer:
+    """
+    Analyzes combat simulation results to detect balance issues.
+    """
+
+    def __init__(self, config: AnalysisConfig):
+        self.config = config
+
+    def _run_pair(self, ship_a, ship_b) -> List[SimulationResult]:
+        sim_config = SimulationConfig(
+            ship_a=ship_a,
+            ship_b=ship_b,
+            num_simulations=self.config.num_simulations_per_pair,
+            max_time=self.config.max_time,
+            time_step=self.config.time_step,
+            seed=self.config.seed
+        )
+        simulator = CombatSimulator(sim_config)
+        return simulator.run()
+
+    def _compute_win_rate(self, results: List[SimulationResult], ship_id: str) -> float:
+        wins = sum(1 for r in results if r.winner == ship_id)
+        return wins / len(results) if results else 0.0
+
+    def _compute_ttk_stats(self, results: List[SimulationResult]) -> Tuple[float, float]:
+        ttks = [r.time_to_kill for r in results if r.time_to_kill != float('inf')]
+        if not ttks:
+            return (float('inf'), 0.0)
+        mean = statistics.mean(ttks)
+        std = statistics.stdev(ttks) if len(ttks) > 1 else 0.0
+        return (mean, std)
+
+    def _detect_dominance(self, ship_configs: List) -> List[DominanceReport]:
+        reports = []
+        # Round-robin all pairs
+        for i, ship_a in enumerate(ship_configs):
+            for j, ship_b in enumerate(ship_configs):
+                if i == j:
+                    continue
+                results = self._run_pair(ship_a, ship_b)
+                win_rate_a = self._compute_win_rate(results, ship_a.id)
+                mean_ttk, std_ttk = self._compute_ttk_stats(results)
+                # Dominant if win rate > threshold and sample size sufficient
+                if win_rate_a >= self.config.dominance_threshold:
+                    reports.append(DominanceReport(
+                        dominant_ship_id=ship_a.id,
+                        win_rate=win_rate_a,
+                        average_ttk=mean_ttk,
+                        ttk_stddev=std_ttk,
+                        sample_size=len(results)
+                    ))
+        # Deduplicate by keeping only the highest win rate per ship
+        best_by_ship: Dict[str, DominanceReport] = {}
+        for report in reports:
+            if report.dominant_ship_id not in best_by_ship or report.win_rate > best_by_ship[report.dominant_ship_id].win_rate:
+                best_by_ship[report.dominant_ship_id] = report
+        return list(best_by_ship.values())
+
+    def _detect_ttk_outliers(self, ship_configs: List) -> List[TTKOutlier]:
+        outliers = []
+        all_ttks: List[float] = []
+        results_by_pair: List[Tuple[str, str, List[SimulationResult]]] = []
+        # Collect all TTKs and pair results
+        for i, ship_a in enumerate(ship_configs):
+            for j, ship_b in enumerate(ship_configs):
+                if i == j:
+                    continue

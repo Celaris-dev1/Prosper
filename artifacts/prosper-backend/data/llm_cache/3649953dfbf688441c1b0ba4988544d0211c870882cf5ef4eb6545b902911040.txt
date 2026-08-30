@@ -1,0 +1,63 @@
+1787598220.5603461
+=== FILE: tests/ui_system.test.gd ===
+# tests/ui_system.test.gd
+# Unit tests for the UI System, specifically the HUDController.
+
+extends Node
+
+# Import the necessary scripts
+const HUDController = preload("res://scripts/ui/hud_controller.gd")
+const UIConstants = preload("res://scripts/ui/ui_constants.gd")
+
+var hud_instance: HUDController
+
+func before_test() -> void:
+	# Create a new HUDController instance for each test
+	hud_instance = HUDController.new()
+	# Add it to the scene tree to ensure _ready() is called and @onready nodes are available
+	add_child(hud_instance)
+	# Manually set up mock nodes for testing, as @onready only works with actual scene nodes
+	# For a CanvasLayer, its children are not directly accessible via %Name unless it's part of a .tscn
+	# For testing, we'll simulate the nodes it expects.
+	# In a real test, you might load the .tscn directly.
+	# For now, we'll mock the nodes it expects.
+
+	# Mock HealthContainer
+	var health_container_mock = HBoxContainer.new()
+	health_container_mock.name = "HealthContainer"
+	hud_instance.add_child(health_container_mock)
+	hud_instance.health_container = health_container_mock
+
+	for i in range(UIConstants.MAX_HEALTH):
+		var heart = TextureRect.new()
+		heart.name = "Heart%d" % (i + 1)
+		health_container_mock.add_child(heart)
+
+	# Mock ScoreLabel
+	var score_label_mock = Label.new()
+	score_label_mock.name = "ScoreLabel"
+	hud_instance.add_child(score_label_mock)
+	hud_instance.score_label = score_label_mock
+
+	# Mock TimerLabel
+	var timer_label_mock = Label.new()
+	timer_label_mock.name = "TimerLabel"
+	hud_instance.add_child(timer_label_mock)
+	hud_instance.timer_label = timer_label_mock
+
+	# Ensure _ready() is called after all mocks are set up
+	hud_instance._ready()
+
+func test_initial_hud_state() -> void:
+	assert(hud_instance.current_health == UIConstants.MAX_HEALTH)
+	assert(hud_instance.current_score == 0)
+	assert(hud_instance.current_time_left == 180)
+
+	# Check initial display values
+	assert(hud_instance.score_label.text == "SCORE: 000000")
+	assert(hud_instance.timer_label.text == "TIME: 03:00")
+	for i in range(UIConstants.MAX_HEALTH):
+		var heart = hud_instance.health_container.get_node("Heart%d" % (i + 1))
+		assert(heart != null)
+=== END FILE ===
+=== END OF RESPONSE ===

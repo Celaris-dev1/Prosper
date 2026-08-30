@@ -1,0 +1,150 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Security model for the Medium Test Platformer API: JWT authentication, rate limiting, and RBAC roles.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration",
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256"],
+          "default": "HS256"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration time (e.g., '1h', '7d')",
+          "default": "1h"
+        },
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name holding the JWT secret",
+          "default": "JWT_SECRET"
+        }
+      },
+      "required": ["algorithm", "expiresIn", "secretEnvVar"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint group",
+      "properties": {
+        "auth": {
+          "type": "object",
+          "description": "Rate limit for auth endpoints (register/login)",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "default": 10
+            }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "scores": {
+          "type": "object",
+          "description": "Rate limit for score submission",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "default": 30
+            }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "general": {
+          "type": "object",
+          "description": "Default rate limit for all other endpoints",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "default": 100
+            }
+          },
+          "required": ["windowMs", "max"]
+        }
+      },
+      "required": ["auth", "scores", "general"]
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "default": ["player", "admin"]
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of roles to allowed actions",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_own_profile"]
+              },
+              "default": ["submit_score", "view_own_profile"]
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_own_profile", "view_all_scores", "manage_users"]
+              },
+              "default": ["submit_score", "view_own_profile", "view_all_scores", "manage_users"]
+            }
+          },
+          "required": ["player", "admin"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy for the client",
+      "properties": {
+        "defaultSrc": {
+          "type": "string",
+          "default": "'self'"
+        },
+        "scriptSrc": {
+          "type": "string",
+          "default": "'self'"
+        },
+        "styleSrc": {
+          "type": "string",
+          "default": "'self' 'unsafe-inline'"
+        },
+        "imgSrc": {
+          "type": "string",
+          "default": "'self' data:"
+        }
+      },
+      "required": ["defaultSrc", "scriptSrc", "styleSrc", "imgSrc"]
+    }
+  },
+  "required": ["jwt", "rateLimiting", "rbac", "csp"]
+}

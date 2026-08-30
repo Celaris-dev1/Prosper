@@ -1,0 +1,146 @@
+1787487420.401267
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for offline Godot game. Input validation via Godot's built-in systems."
+  },
+  "tests_summary": "Unit tests will cover state transitions, signal emissions, and edge cases in game loop management.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/game_constants.gd ===
+extends RefCounted
+
+# Game constants for Block Breaker
+class_name GameConstants
+
+# Game states
+enum GameState { START, PLAY, PAUSE, GAME_OVER, LEVEL_COMPLETE }
+
+# Initial lives
+const INITIAL_LIVES: int = 3
+
+# Paddle settings
+const PADDLE_WIDTH: float = 100.0
+const PADDLE_HEIGHT: float = 20.0
+const PADDLE_SPEED: float = 600.0
+
+# Ball settings
+const BALL_RADIUS: float = 10.0
+const BALL_INITIAL_SPEED: float = 300.0
+const BALL_MAX_SPEED: float = 600.0
+
+# Brick settings
+const BRICK_WIDTH: float = 80.0
+const BRICK_HEIGHT: float = 30.0
+const BRICK_ROWS: int = 4
+const BRICK_COLS: int = 10
+const BRICK_SPACING: float = 5.0
+
+# Game area
+const GAME_WIDTH: float = 800.0
+const GAME_HEIGHT: float = 600.0
+
+# Score
+const POINTS_PER_BRICK: int = 100
+
+# Input actions
+const ACTION_START: String = "start_game"
+const ACTION_PAUSE: String = "pause_game"
+const ACTION_MOVE_LEFT: String = "move_left"
+const ACTION_MOVE_RIGHT: String = "move_right"
+=== END FILE ===
+
+=== FILE: scripts/game_signals.gd ===
+extends RefCounted
+
+class_name GameSignals
+
+# Game state signals
+signal state_changed(new_state: int, old_state: int)
+signal game_started
+signal game_paused
+signal game_resumed
+signal game_over
+signal level_complete(level: int)
+
+# Score signals
+signal score_changed(new_score: int)
+signal lives_changed(new_lives: int)
+
+# Ball signals
+signal ball_lost
+signal ball_launched
+
+# Level signals
+signal level_started(level: int)
+=== END FILE ===
+
+=== FILE: scripts/game_states.gd ===
+extends RefCounted
+
+class_name GameStates
+
+# Game state management
+enum State {
+	START,
+	PLAY,
+	PAUSE,
+	GAME_OVER,
+	LEVEL_COMPLETE
+}
+
+var current_state: State = State.START
+var previous_state: State = State.START
+
+func transition_to(new_state: State) -> bool:
+	match new_state:
+		State.START:
+			if current_state != State.GAME_OVER and current_state != State.START:
+				return false
+		State.PLAY:
+			if current_state != State.START and current_state != State.PAUSE and current_state != State.LEVEL_COMPLETE:
+				return false
+		State.PAUSE:
+			if current_state != State.PLAY:
+				return false
+		State.GAME_OVER:
+			if current_state == State.START or current_state == State.GAME_OVER:
+				return false
+		State.LEVEL_COMPLETE:
+			if current_state != State.PLAY:
+				return false
+
+	previous_state = current_state
+	current_state = new_state
+	return true
+
+func can_transition_to(new_state: State) -> bool:
+	match new_state:
+		State.START:
+			return current_state == State.GAME_OVER or current_state == State.START
+		State.PLAY:
+			return current_state == State.START or current_state == State.PAUSE or current_state == State.LEVEL_COMPLETE
+		State.PAUSE:
+			return current_state == State.PLAY
+		State.GAME_OVER:
+			return current_state != State.START and current_state != State.GAME_OVER
+		State.LEVEL_COMPLETE:
+			return current_state == State.PLAY
+	return false
+
+func is_state(state: State) -> bool:
+	return current_state == state
+
+func get_current_state() -> State:
+	return current_state
+
+func get_previous_state() -> State:
+	return previous_state
+=== END FILE ===
+
+=== END OF RESPONSE ===

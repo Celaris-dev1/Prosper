@@ -1,0 +1,93 @@
+1787056510.6281354
+[
+  {
+    "id": "player_controller",
+    "name": "Player Controller System",
+    "description": "Manages player ship movement (left/right via keyboard arrows), input validation for edge cases (e.g., boundary checking). Handles initial spawn, life tracking (3 lives), and basic collision detection for player invincibility frames. Error handling for keyboard input malfunctions, edge case: player ship constrained within canvas bounds. Security: sanitized input to prevent exploit manipulation.",
+    "depends_on": [],
+    "output_files": [
+      "systems/player_controller/index.js",
+      "systems/player_controller/input_handler.js",
+      "systems/player_controller/boundary_checker.js",
+      "systems/player_controller/life_manager.js",
+      "tests/player_controller.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Implements laser shooting mechanics, enemy wave descent logic, hit detection, and scoring. Error handling for projectile overlap, edge cases: simultaneous hits, out-of-bounds cleanup. Security: client-side cheat prevention through validated scoring. Integrates with HUD for score updates (score_hud scene).",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "systems/combat_system/index.js",
+      "systems/combat_system/projectile.js",
+      "systems/combat_system/enemy_wave.js",
+      "systems/combat_system/hit_detection.js",
+      "tests/combat_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "hud_system",
+    "name": "Heads-Up Display System",
+    "description": "Displays score, lives, and shield bar. Updates in real-time based on combat_system and player_controller states. Error handling for display overflow, edge case: zero lives trigger game_over scene. Security: sanitized score updates to prevent DOM manipulation exploits.",
+    "depends_on": ["player_controller", "combat_system"],
+    "output_files": [
+      "systems/hud_system/index.js",
+      "systems/hud_system/score_display.js",
+      "systems/hud_system/life_display.js",
+      "systems/hud_system/shield_bar.js",
+      "tests/hud_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "enemy_ai_system",
+    "name": "Enemy AI System",
+    "description": "Controls enemy movement patterns, escalation logic for wave difficulty. Error handling for pathfinding issues, edge case: enemy spawn overlap prevention. Security: pattern randomization to prevent predictability exploits.",
+    "depends_on": ["combat_system"],
+    "output_files": [
+      "systems/enemy_ai_system/index.js",
+      "systems/enemy_ai_system/movement_patterns.js",
+      "systems/enemy_ai_system/wave_escalation.js",
+      "systems/enemy_ai_system/spawn_manager.js",
+      "tests/enemy_ai_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "powerup_system",
+    "name": "Power-up System",
+    "description": "Generates, dispenses, and applies shield power-ups. Error handling for power-up spawn rate issues, edge case: multiple power-up collection in quick succession. Security: validated power-up effects to prevent overpowered states.",
+    "depends_on": ["player_controller", "combat_system"],
+    "output_files": [
+      "systems/powerup_system/index.js",
+      "systems/powerup_system/generator.js",
+      "systems/powerup_system/collector.js",
+      "systems/powerup_system/shield_applier.js",
+      "tests/powerup_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "game_state_manager",
+    "name": "Game State Manager System",
+    "description": "Manages game states (play, game_over, restart). Handles transition logic, edge case: immediate restart after game over. Error handling for state transition errors. Security: validates state transitions to prevent unauthorized states.",
+    "depends_on": ["hud_system", "combat_system", "player_controller"],
+    "output_files": [
+      "systems/game_state_manager/index.js",
+      "systems/game_state_manager/state_transitions.js",
+      "systems/game_state_manager/restart_logic.js",
+      "systems/game_state_manager/error_handler.js",
+      "tests/game_state_manager.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 6
+  }
+]

@@ -1,0 +1,318 @@
+1787855887.5042796
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side only; no endpoints. Input validation via Phaser keyboard and distance checks."
+  },
+  "tests_summary": "No tests in this chunk; will add unit tests for enemy AI in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/enemies/Enemy.ts ===
+import Phaser from 'phaser';
+
+export class Enemy extends Phaser.GameObjects.Rectangle {
+  patrolStartX: number;
+  patrolEndX: number;
+  patrolSpeed: number;
+  aggroRadius: number;
+  attackRange: number;
+  attackCooldown: number;
+  lastAttackTime: number;
+  state: 'patrol' | 'chase' | 'attack';
+  target: Phaser.GameObjects.Rectangle | null;
+  direction: 1 | -1;
+  attackDamage: number;
+
+  constructor(scene: Phaser.Scene, x: number, y: number, width: number, height: number, color: number) {
+    super(scene, x, y, width, height, color);
+    scene.add.existing(this);
+    this.state = 'patrol';
+    this.direction = 1;
+    this.patrolStartX = x - 100;
+    this.patrolEndX = x + 100;
+    this.patrolSpeed = 50;
+    this.aggroRadius = 200;
+    this.attackRange = 30;
+    this.attackCooldown = 1000;
+    this.lastAttackTime = 0;
+    this.attackDamage = 10;
+    this.target = null;
+  }
+
+  setPatrolRange(startX: number, endX: number) {
+    this.patrolStartX = startX;
+    this.patrolEndX = endX;
+  }
+
+  setTarget(target: Phaser.GameObjects.Rectangle) {
+    this.target = target;
+  }
+
+  update(time: number, delta: number) {
+    if (!this.active) return;
+
+    if (this.target && this.target.active) {
+      const dist = Phaser.Math.Distance.Between(this.x, this.y, this.target.x, this.target.y);
+      if (dist <= this.aggroRadius) {
+        this.state = 'chase';
+        if (dist <= this.attackRange) {
+          this.state = 'attack';
+        }
+      } else {
+        this.state = 'patrol';
+      }
+    } else {
+      this.state = 'patrol';
+    }
+
+    switch (this.state) {
+      case 'patrol':
+        this.patrol(delta);
+        break;
+      case 'chase':
+        this.chase(delta);
+        break;
+      case 'attack':
+        this.attack(time);
+        break;
+    }
+  }
+
+  private patrol(delta: number) {
+    this.x += this.direction * this.patrolSpeed * (delta / 1000);
+    if (this.x <= this.patrolStartX) {
+      this.x = this.patrolStartX;
+      this.direction = 1;
+    } else if (this.x >= this.patrolEndX) {
+      this.x = this.patrolEndX;
+      this.direction = -1;
+    }
+  }
+
+  private chase(delta: number) {
+    if (!this.target) return;
+    const speed = this.patrolSpeed * 2;
+    const dx = this.target.x - this.x;
+    const dy = this.target.y - this.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist > 0) {
+      this.x += (dx / dist) * speed * (delta / 1000);
+      this.y += (dy / dist) * speed * (delta / 1000);
+    }
+  }
+
+  private attack(time: number) {
+    if (time - this.lastAttackTime >= this.attackCooldown) {
+      this.lastAttackTime = time;
+      if (this.target && this.target.active) {
+        (this.target as any).takeDamage?.(this.attackDamage);
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: src/enemies/Boss.ts ===
+import Phaser from 'phaser';
+import { Enemy } from './Enemy.js';
+
+export class Boss extends Enemy {
+  phase: number;
+  maxHealth: number;
+  health: number;
+  phaseThresholds: number[];
+  phaseSpeedMultiplier: number[];
+  phaseAttackDamage: number[];
+  phaseAttackCooldown: number[];
+
+  constructor(scene: Phaser.Scene, x: number, y: number, width: number, height: number, color: number) {
+    super(scene, x, y, width, height, color);
+    this.phase = 1;
+    this.maxHealth = 100;
+    this.health = this.maxHealth;
+    this.phaseThresholds = [0.7, 0.4];
+    this.phaseSpeedMultiplier = [1, 1.5, 2];
+    this.phaseAttackDamage = [10, 15, 20];
+    this.phaseAttackCooldown = [1000, 800, 600];
+    this.aggroRadius = 300;
+    this.attackRange = 50;
+    this.patrolSpeed = 30;
+    this.attackDamage = this.phaseAttackDamage[0];
+    this.attackCooldown = this.phaseAttackCooldown[0];
+  }
+
+  takeDamage(amount: number) {
+    this.health -= amount;
+    if (this.health <= 0) {
+      this.destroy();
+      return;
+    }
+    const healthRatio = this.health / this.maxHealth;
+    for (let i = 0; i < this.phaseThresholds.length; i++) {
+      if (healthRatio <= this.phaseThresholds[i] && this.phase <= i) {
+        this.phase = i + 2;
+        this.applyPhaseStats();
+        break;
+      }
+    }
+  }
+
+  private applyPhaseStats() {
+    const idx = this.phase - 1;
+    this.patrolSpeed = 30 * this.phaseSpeedMultiplier[idx];
+    this.attackDamage = this.phaseAttackDamage[idx];
+    this.attackCooldown = this.phaseAttackCooldown[idx];
+    this.setFillStyle(0xff0000);
+  }
+
+  update(time: number, delta: number) {
+    super.update(time, delta);
+    if (this.phase >= 2) {
+      // Additional boss behavior per phase (e.g., spawn minions)
+    }
+  }
+}
+=== END FILE ===
+=== FILE: src/enemies/EnemyPool.ts ===
+import Phaser from 'phaser';
+import { Enemy } from './Enemy.js';
+import { Boss } from './Boss.js';
+
+export class EnemyPool {
+  private scene: Phaser.Scene;
+  private enemies: Enemy[] = [];
+  private pool: Enemy[] = [];
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+  }
+
+  spawnEnemy(x: number, y: number, type: 'normal' | 'boss' = 'normal'): Enemy {
+    let enemy: Enemy;
+    if (this.pool.length > 0) {
+      enemy = this.pool.pop()!;
+      enemy.setPosition(x, y);
+      enemy.setActive(true);
+      enemy.setVisible(true);
+    } else {
+      if (type === 'boss') {
+        enemy = new Boss(this.scene, x, y, 40, 40, 0xff0000);
+      } else {
+        enemy = new Enemy(this.scene, x, y, 20, 20, 0x00ff00);
+      }
+    }
+    this.enemies.push(enemy);
+    return enemy;
+  }
+
+  despawnEnemy(enemy: Enemy) {
+    enemy.setActive(false);
+    enemy.setVisible(false);
+    this.enemies = this.enemies.filter(e => e !== enemy);
+    this.pool.push(enemy);
+  }
+
+  getEnemies(): Enemy[] {
+    return this.enemies;
+  }
+
+  update(time: number, delta: number) {
+    for (const enemy of this.enemies) {
+      enemy.update(time, delta);
+    }
+  }
+
+  clear() {
+    for (const enemy of this.enemies) {
+      enemy.destroy();
+    }
+    this.enemies = [];
+    this.pool = [];
+  }
+}
+=== END FILE ===
+=== FILE: src/GameScene.ts ===
+import Phaser from 'phaser';
+import { EnemyPool } from './enemies/EnemyPool.js';
+import { Enemy } from './enemies/Enemy.js';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private enemyPool!: EnemyPool;
+  private ground!: Phaser.GameObjects.Rectangle;
+  private score: number = 0;
+  private gameOver: boolean = false;
+  private playerSpeed: number = 200;
+  private playerHealth: number = 100;
+  private scoreText!: Phaser.GameObjects.Text;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No external assets; rectangles are used.
+  }
+
+  create() {
+    // Ground
+    this.ground = this.add.rectangle(400, 500, 800, 20, 0x654321);
+    this.physics.add.existing(this.ground, true);
+
+    // Player
+    this.player = this.add.rectangle(100, 450, 32, 32, 0x66ccff);
+    this.physics.add.existing(this.player);
+    (this.player.body as Phaser.Physics.Arcade.Body).setCollideWorldBounds(true);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Enemy pool
+    this.enemyPool = new EnemyPool(this);
+
+    // Spawn enemies
+    this.enemyPool.spawnEnemy(300, 450, 'normal');
+    this.enemyPool.spawnEnemy(600, 450, 'normal');
+    this.enemyPool.spawnEnemy(700, 450, 'boss');
+
+    // Set player as target for all enemies
+    this.enemyPool.getEnemies().forEach(enemy => enemy.setTarget(this.player));
+
+    // Score text
+    this.scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '32px', color: '#fff' });
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) return;
+
+    // Player movement
+    let velocityX = 0;
+    if (this.cursors.left.isDown) velocityX = -this.playerSpeed;
+    else if (this.cursors.right.isDown) velocityX = this.playerSpeed;
+    (this.player.body as Phaser.Physics.Arcade.Body).setVelocityX(velocityX);
+
+    // Update enemies
+    this.enemyPool.update(time, delta);
+
+    // Check if player fell off
+    if (this.player.y > 600) {
+      this.gameOver = true;
+      this.scene.restart();
+    }
+  }
+
+  takeDamage(amount: number) {
+    this.playerHealth -= amount;
+    if (this.playerHealth <= 0) {
+      this.gameOver = true;
+      this.scene.restart();
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,78 @@
+1786984800.3511672
+{
+  "status": "patch-provided",
+  "files": [
+    {
+      "path": "openapi.yaml",
+      "content": "---\ninfo:\n  title: Prosper API\n  description: API for Prosper Platform\n  version: 1.0.0\npaths:\n  /users:\n    get:\n      summary: Retrieve a list of users\n      responses:\n        '200':\n          description: A list of users\n          content:\n            application/json:\n              schema:\n                $ref: './schemas/user.json'\n    post:\n      summary: Create a new user\n      security:\n        - bearerAuth: []\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              $ref: './schemas/user.json'\ncomponents:\n  securitySchemes:\n    bearerAuth:\n      type: http\n      scheme: bearer\n      bearerFormat: JWT\n"
+    }
+  ]
+}
+
+=== FILE: openapi.yaml ===
+---
+info:
+  title: Prosper API
+  description: API for Prosper Platform
+  version: 1.0.0
+paths:
+  /users:
+    get:
+      summary: Retrieve a list of users
+      responses:
+        '200':
+          description: A list of users
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/user.json'
+    post:
+      summary: Create a new user
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/user.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+=== END FILE ===
+
+=== FILE: test_openapi.py ===
+import unittest
+from unittest.mock import Mock
+import yaml
+from pathlib import Path
+from contracts import openapi  # Assuming the openapi.yaml is loaded into a Python module 'contracts.openapi'
+
+class TestOpenAPI(unittest.TestCase):
+
+    def test_load_openapi(self):
+        # Simple test to ensure the YAML can be loaded without errors
+        with open('openapi.yaml', 'r') as file:
+            try:
+                yaml.safe_load(file)
+            except yaml.YAMLError as e:
+                self.fail(f"Failed to load openapi.yaml: {e}")
+
+    def test_security_scheme(self):
+        # Mock test for security scheme presence
+        with open('openapi.yaml', 'r') as file:
+            data = yaml.safe_load(file)
+            self.assertIn('components', data)
+            self.assertIn('securitySchemes', data['components'])
+            self.assertIn('bearerAuth', data['components']['securitySchemes'])
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

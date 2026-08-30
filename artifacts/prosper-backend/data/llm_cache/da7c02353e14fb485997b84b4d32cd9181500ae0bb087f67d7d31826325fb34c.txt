@@ -1,0 +1,93 @@
+1787588157.1343718
+[
+  {
+    "id": "core_engine",
+    "name": "Core Engine Setup",
+    "description": "Initializes Phaser game instance, configures global settings, and manages scene transitions. Handles missing canvas element, invalid scale modes, and unsupported browsers. Validates game config before boot. Scene keys: 'boot', 'preload', 'main_menu'.",
+    "depends_on": [],
+    "output_files": ["src/engine/config.js", "src/engine/game.js", "src/engine/scenes/boot.js", "src/engine/scenes/preload.js", "src/engine/scenes/main_menu.js"],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles hovercar input (WASD/arrow keys), drift mechanics, and boost activation. Validates input events to prevent stuck keys. Clamps speed to max values. Manages drift angle and boost meter accumulation. Scene keys: 'race'.",
+    "depends_on": ["core_engine"],
+    "output_files": ["src/player/controller.js", "src/player/physics.js", "src/player/input.js", "src/player/boost.js", "tests/player.test.js"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "track_system",
+    "name": "Track System",
+    "description": "Loads and renders the three synthwave tracks with collision layers, checkpoints, and lap logic. Validates track JSON structure. Handles missing or corrupt track assets. Scene keys: 'race'.",
+    "depends_on": ["core_engine"],
+    "output_files": ["src/tracks/loader.js", "src/tracks/render.js", "src/tracks/checkpoints.js", "src/tracks/lap_manager.js", "tests/tracks.test.js"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "obstacle_system",
+    "name": "Obstacle System",
+    "description": "Spawns and manages traffic obstacles with collision detection. Randomizes obstacle patterns. Handles obstacle pooling to prevent memory leaks. Validates obstacle spawn points. Scene keys: 'race'.",
+    "depends_on": ["track_system"],
+    "output_files": ["src/obstacles/spawner.js", "src/obstacles/collision.js", "src/obstacles/pool.js", "src/obstacles/config.js", "tests/obstacles.test.js"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Handles collision with obstacles, slowdown effects, and invincibility frames after hits. Validates collision pairs. Prevents softlocks from overlapping obstacles. Scene keys: 'race'.",
+    "depends_on": ["player_controller", "obstacle_system"],
+    "output_files": ["src/combat/index.js", "src/combat/damage.js", "src/combat/iframes.js", "src/combat/constants.js", "tests/combat.test.js"],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "timer_system",
+    "name": "Timer System",
+    "description": "Manages lap countdown timers, lap transitions, and race completion logic. Validates timer inputs to prevent negative values. Handles pause/resume states. Scene keys: 'race'.",
+    "depends_on": ["core_engine"],
+    "output_files": ["src/timer/manager.js", "src/timer/lap.js", "src/timer/pause.js", "src/timer/events.js", "tests/timer.test.js"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "ui_system",
+    "name": "UI System",
+    "description": "Renders HUD (boost meter, timer, lap counter), pause menu, and leaderboard. Validates UI state transitions. Handles missing or corrupt saved leaderboard data. Scene keys: 'race', 'pause', 'leaderboard'.",
+    "depends_on": ["core_engine", "timer_system"],
+    "output_files": ["src/ui/hud.js", "src/ui/pause.js", "src/ui/leaderboard.js", "src/ui/render.js", "tests/ui.test.js"],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "save_system",
+    "name": "Save System",
+    "description": "Manages localStorage for leaderboard times. Validates saved data structure. Handles quota exceeded errors. Prevents XSS via input sanitization. Scene keys: 'leaderboard'.",
+    "depends_on": ["ui_system"],
+    "output_files": ["src/save/manager.js", "src/save/validator.js", "src/save/storage.js", "src/save/fallback.js", "tests/save.test.js"],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "design_subagent",
+    "name": "Design Subagent",
+    "description": "Dynamic system for runtime adjustments to game balance, track layouts, and visual themes. Validates design changes before application. Handles rollback for invalid configurations. Scene keys: all.",
+    "depends_on": [],
+    "output_files": ["src/design/agent.js", "src/design/balancer.js", "src/design/themes.js", "src/design/validator.js", "tests/design.test.js"],
+    "platform_layer": "shared",
+    "priority": 0
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass",
+    "description": "Final system to integrate all subsystems, validate cross-system interactions, and ensure production readiness. Checks for circular dependencies, missing assets, and invalid states. Scene keys: all.",
+    "depends_on": ["core_engine", "player_controller", "track_system", "obstacle_system", "combat_system", "timer_system", "ui_system", "save_system", "design_subagent"],
+    "output_files": ["src/integration/index.js", "src/integration/validator.js", "src/integration/loader.js", "src/integration/error_handler.js", "tests/integration.test.js"],
+    "platform_layer": "shared",
+    "priority": 99
+  }
+]

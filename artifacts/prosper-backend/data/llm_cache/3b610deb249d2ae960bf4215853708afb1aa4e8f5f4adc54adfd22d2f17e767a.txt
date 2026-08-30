@@ -1,0 +1,275 @@
+1787764668.329056
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot game; no network endpoints. Input validated via Input.get_axis and clamped positions."
+  },
+  "tests_summary": "Integration tests will be emitted in the next chunk covering game state transitions, collision handling, and UI updates.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: main.gd ===
+extends Node2D
+
+var game: Node2D
+var ui: CanvasLayer
+var game_manager: GameManager
+
+func _ready():
+	# Create the game manager
+	game_manager = GameManager.new()
+	add_child(game_manager)
+	
+	# Create the main game node
+	game = Game.new()
+	game.game_manager = game_manager
+	add_child(game)
+	
+	# Create the UI layer
+	ui = UISystem.new()
+	ui.game_manager = game_manager
+	add_child(ui)
+	
+	# Connect UI signals
+	game_manager.score_changed.connect(ui._on_score_changed)
+	game_manager.lives_changed.connect(ui._on_lives_changed)
+	game_manager.game_over.connect(ui._on_game_over)
+	game_manager.win.connect(ui._on_win)
+=== END FILE ===
+=== FILE: scripts/core_gameplay.gd ===
+class_name Ball
+extends Area2D
+
+signal out_of_bounds
+
+var speed: float = 400.0
+var direction: Vector2 = Vector2(1, -1).normalized()
+var screen_size: Vector2
+
+func _ready():
+	screen_size = get_viewport_rect().size
+	body_entered.connect(_on_body_entered)
+	area_entered.connect(_on_area_entered)
+	
+	# Collision shape
+	var shape = CircleShape2D.new()
+	shape.radius = 8.0
+	var collision = CollisionShape2D.new()
+	collision.shape = shape
+	add_child(collision)
+
+func _physics_process(delta):
+	position += direction * speed * delta
+	# Bounce off left/right walls
+	if position.x < 0 or position.x > screen_size.x:
+		direction.x = -direction.x
+	# Bounce off top
+	if position.y < 0:
+		direction.y = -direction.y
+	# Out of bounds bottom
+	if position.y > screen_size.y:
+		out_of_bounds.emit()
+		queue_free()
+
+func _on_body_entered(body):
+	if body is Paddle:
+		# Reflect based on hit position relative to paddle center
+		var hit_offset = (position.x - body.position.x) / (body.get_width() / 2.0)
+		direction = Vector2(hit_offset, -1).normalized()
+
+func _on_area_entered(area):
+	if area is Brick:
+		area.hit()
+		direction.y = -direction.y
+
+
+class_name Brick
+extends Area2D
+
+signal destroyed
+
+var color: Color = Color.RED
+var health: int = 1
+
+func _ready():
+	# Collision shape
+	var shape = RectangleShape2D.new()
+	shape.size = Vector2(60, 20)
+	var collision = CollisionShape2D.new()
+	collision.shape = shape
+	add_child(collision)
+	# Visual
+	var rect = ColorRect.new()
+	rect.color = color
+	rect.size = Vector2(60, 20)
+	rect.position = Vector2(-30, -10)
+	add_child(rect)
+
+func hit():
+	health -= 1
+	if health <= 0:
+		destroyed.emit()
+		queue_free()
+
+
+class_name Paddle
+extends CharacterBody2D
+
+var speed: float = 500.0
+var screen_size: Vector2
+
+func _ready():
+	screen_size = get_viewport_rect().size
+	# Collision shape
+	var shape = RectangleShape2D.new()
+	shape.size = Vector2(100, 20)
+	var collision = CollisionShape2D.new()
+	collision.shape = shape
+	add_child(collision)
+	# Visual
+	var rect = ColorRect.new()
+	rect.color = Color.WHITE
+	rect.size = Vector2(100, 20)
+	rect.position = Vector2(-50, -10)
+	add_child(rect)
+
+func _physics_process(delta):
+	var input = Input.get_axis("move_left", "move_right")
+	velocity.x = input * speed
+	move_and_slide()
+	# Clamp within screen
+	position.x = clamp(position.x, get_width() / 2.0, screen_size.x - get_width() / 2.0)
+
+func get_width() -> float:
+	return 100.0
+
+
+class_name Game
+extends Node2D
+
+var ball: Ball
+var paddle: Paddle
+var bricks: Array[Brick] = []
+var game_manager: GameManager
+
+func _ready():
+	# Create paddle
+	paddle = Paddle.new()
+	paddle.position = Vector2(get_viewport_rect().size.x / 2.0, get_viewport_rect().size.y - 50)
+	add_child(paddle)
+	
+	# Create ball
+	_spawn_ball()
+	
+	# Create bricks
+	_create_bricks()
+
+func _create_bricks():
+	var rows = 5
+	var cols = 8
+	var brick_width = 60
+	var brick_height = 20
+	var spacing = 5
+	var start_x = (get_viewport_rect().size.x - (cols * (brick_width + spacing))) / 2.0
+	var start_y = 50
+	for row in range(rows):
+		for col in range(cols):
+			var brick = Brick.new()
+			brick.position = Vector2(start_x + col * (brick_width + spacing) + brick_width / 2.0,
+									start_y + row * (brick_height + spacing) + brick_height / 2.0)
+			add_child(brick)
+			bricks.append(brick)
+			game_manager.register_brick()
+			brick.destroyed.connect(_on_brick_destroyed)
+
+func _spawn_ball():
+	ball = Ball.new()
+	ball.position = paddle.position + Vector2(0, -20)
+	add_child(ball)
+	ball.out_of_bounds.connect(_on_ball_out_of_bounds)
+
+func _on_brick_destroyed():
+	game_manager.brick_destroyed()
+
+func _on_ball_out_of_bounds():
+	game_manager.lose_life()
+	if game_manager.lives > 0:
+		_spawn_ball()
+=== END FILE ===
+=== FILE: scripts/game_manager.gd ===
+class_name GameManager
+extends Node
+
+signal score_changed(new_score: int)
+signal lives_changed(new_lives: int)
+signal game_over
+signal win
+
+var score: int = 0
+var lives: int = 3
+var bricks_remaining: int = 0
+
+func add_score(points: int):
+	score += points
+	score_changed.emit(score)
+
+func lose_life():
+	lives -= 1
+	lives_changed.emit(lives)
+	if lives <= 0:
+		game_over.emit()
+
+func register_brick():
+	bricks_remaining += 1
+
+func brick_destroyed():
+	bricks_remaining -= 1
+	add_score(10)
+	if bricks_remaining <= 0:
+		win.emit()
+=== END FILE ===
+=== FILE: scripts/ui_system.gd ===
+class_name UISystem
+extends CanvasLayer
+
+var score_label: Label
+var lives_label: Label
+var message_label: Label
+
+func _ready():
+	var root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(root)
+	
+	score_label = Label.new()
+	score_label.text = "Score: 0"
+	score_label.position = Vector2(10, 10)
+	root.add_child(score_label)
+	
+	lives_label = Label.new()
+	lives_label.text = "Lives: 3"
+	lives_label.position = Vector2(10, 40)
+	root.add_child(lives_label)
+	
+	message_label = Label.new()
+	message_label.text = ""
+	message_label.position = Vector2(10, 70)
+	root.add_child(message_label)
+
+func _on_score_changed(new_score: int):
+	score_label.text = "Score: " + str(new_score)
+
+func _on_lives_changed(new_lives: int):
+	lives_label.text = "Lives: " + str(new_lives)
+
+func _on_game_over():
+	message_label.text = "Game Over"
+
+func _on_win():
+	message_label.text = "You Win!"
+=== END FILE ===
+=== END OF RESPONSE ===

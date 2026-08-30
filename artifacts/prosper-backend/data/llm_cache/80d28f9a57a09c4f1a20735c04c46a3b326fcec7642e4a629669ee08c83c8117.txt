@@ -1,0 +1,270 @@
+1786707107.3934112
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; internal service only. Input validation via manifest checks."
+  },
+  "tests_summary": "Tests will cover asset manifest validation, preloader failure/retry logic, and boot scene ready flag transitions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: boot_scene/__init__.py ===
+"""Boot Scene System - public API."""
+from .asset_manifest import ASSET_MANIFEST, validate_manifest
+from .preloader import Preloader
+from .scene import BootScene
+
+__all__ = ["ASSET_MANIFEST", "validate_manifest", "Preloader", "BootScene"]
+=== END FILE ===
+=== FILE: boot_scene/asset_manifest.py ===
+"""Asset manifest definitions and validation for the boot scene."""
+
+from typing import Dict, List
+
+# Required assets for the game. Keys are logical names, values are file paths.
+ASSET_MANIFEST: Dict[str, str] = {
+    "snake_head": "assets/snake_head.png",
+    "snake_body": "assets/snake_body.png",
+    "food_pellet": "assets/food_pellet.png",
+    "desert_bg": "assets/desert_bg.png",
+    "ui_button": "assets/ui_button.png",
+}
+
+# Optional assets that can be loaded but are not critical.
+OPTIONAL_ASSETS: List[str] = ["ui_button_hover", "ui_button_pressed"]
+
+
+def validate_manifest(manifest: Dict[str, str]) -> bool:
+    """
+    Validate that the manifest contains all required keys and non-empty paths.
+
+    Args:
+        manifest: Dictionary mapping asset names to file paths.
+
+    Returns:
+        True if the manifest is valid, False otherwise.
+    """
+    if not isinstance(manifest, dict):
+        return False
+
+    required_keys = set(ASSET_MANIFEST.keys())
+    manifest_keys = set(manifest.keys())
+
+    # All required keys must be present.
+    if not required_keys.issubset(manifest_keys):
+        return False
+
+    # All paths must be non-empty strings.
+    for key, path in manifest.items():
+        if not isinstance(path, str) or not path.strip():
+            return False
+
+    return True
+=== END FILE ===
+=== FILE: boot_scene/preloader.py ===
+"""Preloader for boot scene assets with failure handling and retry logic."""
+
+import logging
+from typing import Dict, List, Optional
+
+from .asset_manifest import ASSET_MANIFEST, validate_manifest
+
+logger = logging.getLogger(__name__)
+
+
+class Preloader:
+    """
+    Simulates loading of graphical assets.
+
+    In a real Phaser implementation this would use Phaser's loader.
+    Here we simulate success/failure based on a configurable failure set.
+    """
+
+    def __init__(
+        self,
+        manifest: Optional[Dict[str, str]] = None,
+        fail_on: Optional[List[str]] = None,
+        max_retries: int = 3,
+    ) -> None:
+        """
+        Initialize the preloader.
+
+        Args:
+            manifest: Asset manifest. Defaults to ASSET_MANIFEST.
+            fail_on: List of asset names that should fail on first load attempt.
+            max_retries: Maximum number of retry attempts per asset.
+        """
+        self.manifest = manifest if manifest is not None else ASSET_MANIFEST
+        if not validate_manifest(self.manifest):
+            raise ValueError("Invalid asset manifest provided.")
+
+        self.fail_on = set(fail_on or [])
+        self.max_retries = max_retries
+        self.loaded: Dict[str, bool] = {}
+        self.attempts: Dict[str, int] = {}
+        self.failed: List[str] = []
+
+    def load_asset(self, name: str) -> bool:
+        """
+        Simulate loading a single asset.
+
+        Args:
+            name: Logical asset name.
+
+        Returns:
+            True if the asset loaded successfully, False otherwise.
+        """
+        if name not in self.manifest:
+            logger.error("Asset '%s' not in manifest.", name)
+            return False
+
+        # Simulate network/disk failure for assets in fail_on set.
+        if name in self.fail_on:
+            logger.warning("Simulated failure for asset '%s'.", name)
+            return False
+
+        # In a real implementation, this would load the file.
+        logger.info("Loaded asset '%s' from %s", name, self.manifest[name])
+        return True
+
+    def load_all(self) -> Dict[str, bool]:
+        """
+        Attempt to load all assets in the manifest.
+
+        Returns:
+            Dictionary mapping asset names to load success status.
+        """
+        self.loaded = {}
+        self.attempts = {}
+        self.failed = []
+
+        for name in self.manifest:
+            success = self.load_asset(name)
+            self.loaded[name] = success
+            self.attempts[name] = 1
+            if not success:
+                self.failed.append(name)
+
+        return self.loaded
+
+    def retry_failed(self) -> bool:
+        """
+        Retry loading assets that previously failed.
+
+        Returns:
+            True if all previously failed assets now load successfully.
+        """
+        if not self.failed:
+            return True
+
+        still_failed = []
+        for name in self.failed:
+            if self.attempts.get(name, 0) >= self.max_retries:
+                logger.error("Asset '%s' exceeded max retries.", name)
+                still_failed.append(name)
+                continue
+
+            self.attempts[name] = self.attempts.get(name, 0) + 1
+            success = self.load_asset(name)
+            self.loaded[name] = success
+            if not success:
+                still_failed.append(name)
+
+        self.failed = still_failed
+        return not self.failed
+
+    def get_failed_assets(self) -> List[str]:
+        """Return the list of assets that have not loaded successfully."""
+        return self.failed
+=== END FILE ===
+=== FILE: boot_scene/scene.py ===
+"""Boot scene implementation that orchestrates asset loading and transition."""
+
+import logging
+from typing import Optional
+
+from .asset_manifest import ASSET_MANIFEST, validate_manifest
+from .preloader import Preloader
+
+logger = logging.getLogger(__name__)
+
+
+class BootScene:
+    """
+    Boot scene that preloads assets and validates readiness.
+
+    Guards against duplicate starts via a ready flag.
+    """
+
+    def __init__(
+        self,
+        preloader: Optional[Preloader] = None,
+        manifest: Optional[dict] = None,
+    ) -> None:
+        """
+        Initialize the boot scene.
+
+        Args:
+            preloader: Preloader instance. If None, a default one is created.
+            manifest: Asset manifest. Defaults to ASSET_MANIFEST.
+        """
+        self.manifest = manifest if manifest is not None else ASSET_MANIFEST
+        if not validate_manifest(self.manifest):
+            raise ValueError("Invalid asset manifest.")
+
+        self.preloader = preloader if preloader is not None else Preloader(self.manifest)
+        self.ready = False
+        self._started = False
+
+    def start(self) -> bool:
+        """
+        Start the boot scene: load assets and set ready flag.
+
+        Returns:
+            True if the scene is ready to transition, False otherwise.
+        """
+        if self._started:
+            logger.warning("Boot scene already started; ignoring duplicate call.")
+            return self.ready
+
+        self._started = True
+        logger.info("Boot scene starting asset preload.")
+
+        load_results = self.preloader.load_all()
+        if all(load_results.values()):
+            self.ready = True
+            logger.info("All assets loaded successfully.")
+            return True
+
+        # Attempt retries for failed assets.
+        logger.warning("Some assets failed to load. Attempting retries.")
+        if self.preloader.retry_failed():
+            self.ready = True
+            logger.info("All assets loaded after retries.")
+            return True
+
+        self.ready = False
+        logger.error("Boot scene failed to load all assets: %s", self.preloader.get_failed_assets())
+        return False
+
+    def transition_to_main_menu(self) -> str:
+        """
+        Transition to the main menu scene.
+
+        Returns:
+            The name of the next scene if ready, otherwise 'boot'.
+        """
+        if not self.ready:
+            logger.warning("Cannot transition: boot scene not ready.")
+            return "boot"
+        logger.info("Transitioning to main_menu.")
+        return "main_menu"
+
+    def is_ready(self) -> bool:
+        """Return whether the boot scene has completed loading."""
+        return self.ready
+=== END FILE ===

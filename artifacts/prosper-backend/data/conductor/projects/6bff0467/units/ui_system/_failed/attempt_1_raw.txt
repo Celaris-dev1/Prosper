@@ -1,0 +1,212 @@
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This unit is a client-side frontend UI system. It does not directly handle authentication, validate user inputs against a backend, or interact with databases. API endpoint interaction (if any) would be handled by a separate API client module, not directly in the UI components themselves. No hardcoded secrets are present. The `API_BASE_URL` is a configuration setting, not a secret."
+  },
+  "tests_summary": "No dedicated test files are included in this chunk. The provided files form a runnable Phaser application, allowing for manual verification of the UI system's basic structure and display capabilities.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Striker - UI System</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+        canvas { display: block; margin: 0 auto; }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+    </script>
+
+    <!-- Set API_BASE_URL before the main module loads -->
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || '/api'; // Default to /api if not set
+    </script>
+</head>
+<body>
+    <!-- The game canvas will be injected here by Phaser -->
+    <script type="module" src="./main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * phaser-shim.ts
+ *
+ * This shim allows `import Phaser from 'phaser'` to work with the UMD build
+ * of Phaser loaded via a CDN script tag in `index.html`.
+ * The UMD build exposes Phaser globally as `window.Phaser`.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { UIScene } from './scenes/UIScene';
+
+/**
+ * Minimal GameScene for demonstration purposes within the UI unit.
+ * In a full project, this would be provided by the `core_gameplay` unit.
+ * It simply sets up a background and some placeholder text.
+ */
+class GameScene extends Phaser.Scene {
+    constructor() {
+        super('GameScene');
+    }
+
+    preload() {
+        // Load any assets specific to the game scene here
+        // For now, we'll just use a solid background.
+    }
+
+    create() {
+        // Set a dark background
+        this.cameras.main.setBackgroundColor('#1a0033');
+
+        // Add some placeholder text to indicate this is the game area
+        this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2, 'Game Area (Core Gameplay)', {
+            fontFamily: 'Arial',
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(0.5);
+
+        console.log('GameScene created');
+    }
+
+    update() {
+        // Game logic updates would go here
+    }
+}
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    parent: 'game-container', // ID of the DOM element to add the canvas to (Phaser will create it if not found)
+    backgroundColor: '#000000',
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    scene: [GameScene, UIScene], // Order matters: GameScene first, then UIScene on top
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false,
+            gravity: { y: 0 }
+        }
+    }
+};
+
+// Initialize the Phaser game
+new Phaser.Game(config);
+
+console.log('Phaser game initialized.');
+console.log('API Base URL:', window.API_BASE_URL);
+=== END FILE ===
+=== FILE: scenes/UIScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * UIScene
+ *
+ * This scene is responsible for displaying all user interface elements
+ * such as score, lives, and potentially game-over screens.
+ * It runs concurrently with the main game scene.
+ */
+export class UIScene extends Phaser.Scene {
+    private scoreText!: Phaser.GameObjects.Text;
+    private livesText!: Phaser.GameObjects.Text;
+
+    constructor() {
+        super('UIScene');
+    }
+
+    preload() {
+        // No specific assets to preload for this basic UI
+    }
+
+    create() {
+        // Display Score
+        this.scoreText = this.add.text(16, 16, 'Score: 0', {
+            fontFamily: 'Arial',
+            fontSize: '24px',
+            color: '#ffffff'
+        });
+
+        // Display Lives
+        this.livesText = this.add.text(this.cameras.main.width - 16, 16, 'Lives: 3', {
+            fontFamily: 'Arial',
+            fontSize: '24px',
+            color: '#ffffff'
+        }).setOrigin(1, 0); // Align to top-right
+
+        console.log('UIScene created');
+
+        // Example of how to update UI (for demonstration, not actual game logic)
+        // In a real scenario, this would be triggered by game events.
+        this.time.addEvent({
+            delay: 2000, // Update every 2 seconds
+            callback: this.updateMockUI,
+            callbackScope: this,
+            loop: true
+        });
+    }
+
+    private mockScore: number = 0;
+    private mockLives: number = 3;
+
+    private updateMockUI() {
+        this.mockScore += 100;
+        this.mockLives = Math.max(0, this.mockLives - (this.mockScore % 500 === 0 ? 1 : 0));
+
+        this.scoreText.setText(`Score: ${this.mockScore}`);
+        this.livesText.setText(`Lives: ${this.mockLives}`);
+
+        if (this.mockLives <= 0) {
+            this.showGameOver();
+            this.time.removeAllEvents(); // Stop further updates
+        }
+    }
+
+    private gameOverText!: Phaser.GameObjects.Text;
+
+    private showGameOver() {
+        if (this.gameOverText) return; // Already shown
+
+        this.gameOverText = this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2, 'GAME OVER', {
+            fontFamily: 'Arial',
+            fontSize: '64px',
+            color: '#ff0000',
+            stroke: '#000000',
+            strokeThickness: 8
+        }).setOrigin(0.5);
+
+        // Bring to top
+        this.children.bringToTop(this.gameOverText);
+
+        console.log('Game Over displayed.');
+    }
+
+    update() {
+        // UI elements typically don't need per-frame updates unless they are animated
+    }
+}
+=== END FILE ===
+```

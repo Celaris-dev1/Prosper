@@ -1,0 +1,55 @@
+1786373258.5147457
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Register/login endpoints are public; all other endpoints require JWT. Rate limiting applied to all endpoints. Secret key is read from environment; a dev fallback is included but must be overridden in production."
+  },
+  "tests_summary": "Unit tests cover user registration, login, token refresh, logout with token blacklisting, rate limiting, input validation, and unauthorized access.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: auth_server.py ===
+import os
+import re
+import time
+import uuid
+import sqlite3
+from functools import wraps
+from flask import Flask, request, jsonify, g
+import bcrypt
+import jwt
+
+app = Flask(__name__)
+
+# Config
+SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-secret-key')
+if SECRET_KEY == 'dev-secret-key':
+    print("WARNING: Using default SECRET_KEY. Set SECRET_KEY env variable.")
+ACCESS_TOKEN_EXP = 15 * 60  # 15 minutes
+REFRESH_TOKEN_EXP = 7 * 24 * 3600  # 7 days
+DB_PATH = os.environ.get('DB_PATH', 'auth.db')
+
+# Rate limiting config
+RATE_LIMIT_WINDOW = 60  # seconds
+RATE_LIMIT_MAX = 10  # max requests per window per IP
+
+# In-memory rate limit store (IP -> list of timestamps)
+rate_limit_store = {}
+
+# Initialize database
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute('''CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )''')
+    c.execute('''CREATE TABLE IF NOT EXISTS token_blacklist (
+        jti TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL

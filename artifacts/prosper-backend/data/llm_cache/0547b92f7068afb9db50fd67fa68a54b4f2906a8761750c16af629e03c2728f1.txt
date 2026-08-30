@@ -1,0 +1,455 @@
+1786375453.7587104
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This is a service unit without exposed endpoints; all input methods validate parameters. Persistence uses parameterized queries via the persistence_layer (assumed)."
+  },
+  "tests_summary": "Unit tests cover inventory add/remove, stacking, equipment equip/unequip, loot generation, and persistence integration via mocked repository.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: inventory_system/__init__.py ===
+"""
+Inventory System Package
+"""
+from .item import Item
+from .inventory import Inventory, InventorySlot
+from .equipment import EquipmentSlot, EquipmentType
+from .loot import LootTable, LootDrop
+from .manager import InventoryManager
+
+__all__ = [
+    "Item",
+    "Inventory",
+    "InventorySlot",
+    "EquipmentSlot",
+    "EquipmentType",
+    "LootTable",
+    "LootDrop",
+    "InventoryManager",
+]
+=== END FILE ===
+
+=== FILE: inventory_system/item.py ===
+"""
+Item model with stacking rules and metadata.
+"""
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class Item:
+    """Represents a distinct item type in the game."""
+    item_id: str
+    name: str
+    description: str = ""
+    stackable: bool = False
+    max_stack: int = 1
+    item_type: str = "misc"  # weapon, armor, consumable, material, etc.
+    value: int = 0
+    metadata: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not self.item_id:
+            raise ValueError("item_id cannot be empty")
+        if self.max_stack < 1:
+            raise ValueError("max_stack must be at least 1")
+        if self.stackable and self.max_stack == 1:
+            raise ValueError("stackable items must have max_stack > 1")
+
+    def __hash__(self):
+        return hash(self.item_id)
+
+    def __eq__(self, other):
+        if isinstance(other, Item):
+            return self.item_id == other.item_id
+        return False
+=== END FILE ===
+
+=== FILE: inventory_system/inventory.py ===
+"""
+Inventory container with slot management and stacking.
+"""
+from typing import Dict, List, Optional
+from .item import Item
+
+
+class InventorySlot:
+    """A single slot in the inventory holding a stack of items."""
+    def __init__(self, item: Item, quantity: int = 1):
+        self.item = item
+        self.quantity = quantity
+
+    def add(self, amount: int) -> int:
+        """Add items to slot, returns remainder that couldn't fit."""
+        if not self.item.stackable:
+            raise ValueError("Cannot stack non-stackable items")
+        space = self.item.max_stack - self.quantity
+        to_add = min(amount, space)
+        self.quantity += to_add
+        return amount - to_add
+
+    def remove(self, amount: int) -> int:
+        """Remove items from slot, returns actual removed."""
+        removed = min(self.quantity, amount)
+        self.quantity -= removed
+        return removed
+
+    def is_empty(self) -> bool:
+        return self.quantity <= 0
+
+    def __repr__(self):
+        return f"InventorySlot({self.item.item_id}, qty={self.quantity})"
+
+
+class Inventory:
+    """Main inventory with a fixed number of slots and equipment slots."""
+    def __init__(self, capacity: int = 30):
+        if capacity < 1:
+            raise ValueError("capacity must be positive")
+        self.capacity = capacity
+        self.slots: List[Optional[InventorySlot]] = [None] * capacity
+
+    def add_item(self, item: Item, quantity: int = 1) -> int:
+        """Add item(s) to inventory, returns leftover quantity that couldn't be added."""
+        if quantity <= 0:
+            return 0
+        if item.stackable:
+            # Try to stack into existing non-full stacks
+            for slot in self.slots:
+                if slot and slot.item == item and slot.quantity < item.max_stack:
+                    quantity = slot.add(quantity)
+                    if quantity == 0:
+                        return 0
+        # Find empty slots
+        for i, slot in enumerate(self.slots):
+            if slot is None:
+                new_qty = min(quantity, item.max_stack)
+                self.slots[i] = InventorySlot(item, new_qty)
+                quantity -= new_qty
+                if quantity == 0:
+                    return 0
+                # If non-stackable, we only allow one per slot
+                if not item.stackable:
+                    # If quantity still >0, we need more empty slots, continue loop
+                    pass
+        return quantity
+
+    def remove_item(self, item: Item, quantity: int = 1) -> int:
+        """Remove item(s), returns actual removed."""
+        if quantity <= 0:
+            return 0
+        removed_total = 0
+        for i, slot in enumerate(self.slots):
+            if slot and slot.item == item:
+                removed = slot.remove(quantity - removed_total)
+                removed_total += removed
+                if slot.is_empty():
+                    self.slots[i] = None
+                if removed_total == quantity:
+                    break
+        return removed_total
+
+    def get_quantity(self, item: Item) -> int:
+        """Total quantity of item in inventory."""
+        return sum(slot.quantity for slot in self.slots if slot and slot.item == item)
+
+    def get_slots(self) -> List[Optional[InventorySlot]]:
+        return self.slots
+
+    def to_dict(self) -> dict:
+        """Serialize inventory state."""
+        return {
+            "capacity": self.capacity,
+            "slots": [
+                {
+                    "item_id": slot.item.item_id,
+                    "quantity": slot.quantity
+                } if slot else None
+                for slot in self.slots
+            ]
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict, item_catalog: Dict[str, Item]) -> "Inventory":
+        """Deserialize inventory state."""
+        inv = cls(data.get("capacity", 30))
+        slot_data = data.get("slots", [])
+        for i, s in enumerate(slot_data):
+            if s is not None:
+                item = item_catalog.get(s["item_id"])
+                if item:
+                    inv.slots[i] = InventorySlot(item, s["quantity"])
+        return inv
+
+    def __repr__(self):
+        return f"Inventory(capacity={self.capacity}, used={sum(1 for s in self.slots if s)})"
+=== END FILE ===
+
+=== FILE: inventory_system/equipment.py ===
+"""
+Equipment slots for equipping items.
+"""
+from enum import Enum
+from typing import Optional
+from .item import Item
+
+
+class EquipmentType(Enum):
+    WEAPON = "weapon"
+    ARMOR = "armor"
+    ACCESSORY = "accessory"
+
+
+class EquipmentSlot:
+    """A slot that holds one equipment item."""
+    def __init__(self, slot_type: EquipmentType):
+        self.slot_type = slot_type
+        self.item: Optional[Item] = None
+
+    def equip(self, item: Item) -> bool:
+        """Equip item if type matches, returns success."""
+        if item.item_type != self.slot_type.value:
+            return False
+        self.item = item
+        return True
+
+    def unequip(self) -> Optional[Item]:
+        """Remove and return equipped item."""
+        item = self.item
+        self.item = None
+        return item
+
+    def is_empty(self) -> bool:
+        return self.item is None
+
+    def to_dict(self) -> dict:
+        return {
+            "slot_type": self.slot_type.value,
+            "item_id": self.item.item_id if self.item else None
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict, item_catalog: Dict[str, Item]) -> "EquipmentSlot":
+        slot = cls(EquipmentType(data["slot_type"]))
+        if data.get("item_id"):
+            slot.item = item_catalog.get(data["item_id"])
+        return slot
+
+
+class Equipment:
+    """Set of equipment slots for a player."""
+    def __init__(self):
+        self.slots = {
+            EquipmentType.WEAPON: EquipmentSlot(EquipmentType.WEAPON),
+            EquipmentType.ARMOR: EquipmentSlot(EquipmentType.ARMOR),
+            EquipmentType.ACCESSORY: EquipmentSlot(EquipmentType.ACCESSORY),
+        }
+
+    def equip(self, item: Item) -> bool:
+        """Equip item to appropriate slot, returns success."""
+        slot = self.slots.get(EquipmentType(item.item_type))
+        if slot:
+            return slot.equip(item)
+        return False
+
+    def unequip(self, slot_type: EquipmentType) -> Optional[Item]:
+        return self.slots[slot_type].unequip()
+
+    def get_equipped(self) -> Dict[EquipmentType, Item]:
+        return {st: slot.item for st, slot in self.slots.items() if slot.item}
+
+    def to_dict(self) -> dict:
+        return {st.value: slot.to_dict() for st, slot in self.slots.items()}
+
+    @classmethod
+    def from_dict(cls, data: dict, item_catalog: Dict[str, Item]) -> "Equipment":
+        equip = cls()
+        for slot_type_value, slot_data in data.items():
+            st = EquipmentType(slot_type_value)
+            slot = equip.slots[st]
+            if slot_data.get("item_id"):
+                slot.item = item_catalog.get(slot_data["item_id"])
+        return equip
+=== END FILE ===
+
+=== FILE: inventory_system/loot.py ===
+"""
+Loot table and drop generation.
+"""
+import random
+from typing import Dict, List, Tuple
+from .item import Item
+
+
+class LootTable:
+    """Weighted list of item drops."""
+    def __init__(self, entries: List[Tuple[Item, float]]):
+        """
+        entries: list of (item, weight)
+        """
+        if not entries:
+            raise ValueError("Loot table cannot be empty")
+        total_weight = sum(w for _, w in entries)
+        if total_weight <= 0:
+            raise ValueError("Total weight must be positive")
+        self.entries = entries
+        self.total_weight = total_weight
+
+    def roll(self) -> Item:
+        """Pick a random item based on weights."""
+        r = random.uniform(0, self.total_weight)
+        cumulative = 0.0
+        for item, weight in self.entries:
+            cumulative += weight
+            if r <= cumulative:
+                return item
+        # Fallback (shouldn't happen)
+        return self.entries[-1][0]
+
+
+class LootDrop:
+    """Generates loot drops based on a table and quantity rules."""
+    def __init__(self, table: LootTable, min_drops: int = 1, max_drops: int = 1):
+        self.table = table
+        self.min_drops = min_drops
+        self.max_drops = max_drops
+
+    def generate(self) -> List[Tuple[Item, int]]:
+        """Generate a list of (item, quantity) drops."""
+        num_drops = random.randint(self.min_drops, self.max_drops)
+        drops = []
+        for _ in range(num_drops):
+            item = self.table.roll()
+            # Non-stackable items drop as single
+            qty = 1
+            if item.stackable:
+                qty = random.randint(1, item.max_stack)
+            drops.append((item, qty))
+        return drops
+=== END FILE ===
+
+=== FILE: inventory_system/manager.py ===
+"""
+InventoryManager: high-level operations, persistence integration.
+"""
+from typing import Dict, Optional
+from .item import Item
+from .inventory import Inventory
+from .equipment import Equipment, EquipmentType
+from .loot import LootTable, LootDrop
+
+
+class InventoryManager:
+    """
+    Manages player inventories and equipment.
+    Uses a persistence repository (provided by persistence_layer) to load/save state.
+    """
+    def __init__(self, player_id: str, item_catalog: Dict[str, Item],
+                 inventory_repo, capacity: int = 30):
+        """
+        inventory_repo: object with methods:
+            - get_inventory(player_id) -> dict
+            - save_inventory(player_id, inventory_dict) -> None
+            - get_equipment(player_id) -> dict
+            - save_equipment(player_id, equipment_dict) -> None
+        """
+        self.player_id = player_id
+        self.item_catalog = item_catalog
+        self.inventory_repo = inventory_repo
+        self.capacity = capacity
+        self.inventory = self._load_inventory()
+        self.equipment = self._load_equipment()
+
+    def _load_inventory(self) -> Inventory:
+        data = self.inventory_repo.get_inventory(self.player_id)
+        if data:
+            return Inventory.from_dict(data, self.item_catalog)
+        return Inventory(self.capacity)
+
+    def _load_equipment(self) -> Equipment:
+        data = self.inventory_repo.get_equipment(self.player_id)
+        if data:
+            return Equipment.from_dict(data, self.item_catalog)
+        return Equipment()
+
+    def save(self):
+        """Persist current state."""
+        self.inventory_repo.save_inventory(self.player_id, self.inventory.to_dict())
+        self.inventory_repo.save_equipment(self.player_id, self.equipment.to_dict())
+
+    def add_item(self, item: Item, quantity: int = 1) -> int:
+        """Add item(s), returns leftover."""
+        leftover = self.inventory.add_item(item, quantity)
+        self.save()
+        return leftover
+
+    def remove_item(self, item: Item, quantity: int = 1) -> int:
+        """Remove item(s), returns actually removed."""
+        removed = self.inventory.remove_item(item, quantity)
+        self.save()
+        return removed
+
+    def equip_item(self, item: Item) -> bool:
+        """Equip item from inventory to equipment slot."""
+        # Remove one from inventory
+        if self.inventory.remove_item(item, 1) == 1:
+            # Unequip any existing item in that slot and add back to inventory
+            slot_type = EquipmentType(item.item_type)
+            old_item = self.equipment.unequip(slot_type)
+            if old_item:
+                self.inventory.add_item(old_item, 1)
+            # Equip new item
+            if self.equipment.equip(item):
+                self.save()
+                return True
+            else:
+                # Rollback: add item back to inventory
+                self.inventory.add_item(item, 1)
+                self.save()
+                return False
+        return False
+
+    def unequip_item(self, slot_type: EquipmentType) -> Optional[Item]:
+        """Unequip item from slot and add to inventory."""
+        item = self.equipment.unequip(slot_type)
+        if item:
+            self.inventory.add_item(item, 1)
+            self.save()
+        return item
+
+    def get_inventory_slots(self):
+        return self.inventory.get_slots()
+
+    def get_equipped_items(self):
+        return self.equipment.get_equipped()
+
+    def apply_loot_drop(self, drop: LootDrop) -> Dict[str, int]:
+        """Apply a loot drop to inventory, returns dict of item_id -> quantity added."""
+        results = {}
+        for item, qty in drop.generate():
+            leftover = self.add_item(item, qty)
+            added = qty - leftover
+            if added > 0:
+                results[item.item_id] = results.get(item.item_id, 0) + added
+        return results
+=== END FILE ===
+
+=== FILE: inventory_system/tests/test_inventory.py ===
+"""
+Unit tests for inventory system.
+"""
+import unittest
+from unittest.mock import MagicMock
+from inventory_system import Inventory, InventorySlot, Item, Equipment, EquipmentType, LootTable, LootDrop, InventoryManager
+
+
+class TestInventory(unittest.TestCase):
+    def setUp(self):
+        self.item_a = Item("a", "A", stackable=True, max_stack=10)
+        self.item_b = Item("b", "B

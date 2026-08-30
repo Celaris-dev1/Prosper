@@ -1,0 +1,188 @@
+1786787480.4748821
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Authentication and rate limiting are handled at the API gateway or web framework layer, as this unit provides a backend service. Input validation is performed within the service layer."
+  },
+  "tests_summary": "No tests are included in this chunk due to the file limit. Future chunks will include unit tests for `score_persistence/repository.py` to verify file read/write operations and for `score_persistence/service.py` to ensure correct score management, validation, and retrieval of high scores.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: score_persistence/models.py ===
+from dataclasses import dataclass
+
+@dataclass
+class Score:
+    """
+    Represents a single player score entry.
+    """
+    player_name: str
+    score: int
+
+    def to_dict(self) -> dict:
+        """Converts the Score object to a dictionary."""
+        return {"player_name": self.player_name, "score": self.score}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Score":
+        """Creates a Score object from a dictionary."""
+        if not isinstance(data, dict):
+            raise TypeError("Input data must be a dictionary.")
+        if "player_name" not in data or "score" not in data:
+            raise ValueError("Missing 'player_name' or 'score' in data.")
+        return cls(player_name=data["player_name"], score=data["score"])
+=== END FILE ===
+=== FILE: score_persistence/repository.py ===
+import json
+import os
+from typing import List, Dict, Any
+
+# Define the file path for storing scores.
+# In a real application, this might be configurable via environment variables
+# or a dedicated configuration system.
+_SCORE_FILE_PATH = os.environ.get("SCORE_FILE_PATH", "scores.json")
+
+class ScoreRepositoryError(Exception):
+    """Custom exception for repository-related errors."""
+    pass
+
+def _load_scores_from_file() -> List[Dict[str, Any]]:
+    """
+    Loads all scores from the JSON file.
+    Returns an empty list if the file does not exist or is empty/invalid.
+    """
+    if not os.path.exists(_SCORE_FILE_PATH):
+        return []
+    try:
+        with open(_SCORE_FILE_PATH, 'r', encoding='utf-8') as f:
+            content = f.read().strip()
+            if not content:
+                return []
+            scores = json.loads(content)
+            if not isinstance(scores, list):
+                raise ScoreRepositoryError("Score file content is not a list.")
+            return scores
+    except json.JSONDecodeError as e:
+        raise ScoreRepositoryError(f"Error decoding scores from file: {e}") from e
+    except IOError as e:
+        raise ScoreRepositoryError(f"Error reading scores file: {e}") from e
+
+def _save_scores_to_file(scores: List[Dict[str, Any]]) -> None:
+    """
+    Saves the given list of scores to the JSON file, overwriting existing content.
+    """
+    try:
+        with open(_SCORE_FILE_PATH, 'w', encoding='utf-8') as f:
+            json.dump(scores, f, indent=2, ensure_ascii=False)
+    except IOError as e:
+        raise ScoreRepositoryError(f"Error writing scores to file: {e}") from e
+
+def add_score_entry(score_data: Dict[str, Any]) -> None:
+    """
+    Adds a new score entry to the file.
+    Loads existing scores, appends the new one, and saves the updated list.
+    """
+    if not isinstance(score_data, dict):
+        raise TypeError("score_data must be a dictionary.")
+
+    scores = _load_scores_from_file()
+    scores.append(score_data)
+    _save_scores_to_file(scores)
+
+def get_all_score_entries() -> List[Dict[str, Any]]:
+    """
+    Retrieves all score entries from the file.
+    """
+    return _load_scores_from_file()
+
+def clear_all_score_entries() -> None:
+    """
+    Clears all score entries by writing an empty list to the file.
+    Useful for testing or resetting.
+    """
+    _save_scores_to_file([])
+=== END FILE ===
+=== FILE: score_persistence/service.py ===
+from typing import List
+from score_persistence.models import Score
+from score_persistence import repository
+
+class ScoreServiceError(Exception):
+    """Custom exception for service-related errors."""
+    pass
+
+class ScoreService:
+    """
+    Manages game scores, including recording new scores and retrieving high scores.
+    """
+
+    def record_score(self, player_name: str, score_value: int) -> Score:
+        """
+        Records a new score for a player.
+        Performs input validation before persisting the score.
+
+        Args:
+            player_name: The name of the player.
+            score_value: The score achieved by the player.
+
+        Returns:
+            The created Score object.
+
+        Raises:
+            ScoreServiceError: If input validation fails or persistence encounters an issue.
+        """
+        if not isinstance(player_name, str) or not player_name.strip():
+            raise ScoreServiceError("Player name cannot be empty.")
+        if not isinstance(score_value, int) or score_value < 0:
+            raise ScoreServiceError("Score must be a non-negative integer.")
+
+        score = Score(player_name=player_name.strip(), score=score_value)
+        try:
+            repository.add_score_entry(score.to_dict())
+        except repository.ScoreRepositoryError as e:
+            raise ScoreServiceError(f"Failed to record score due to persistence error: {e}") from e
+        return score
+
+    def get_high_scores(self, limit: int = 10) -> List[Score]:
+        """
+        Retrieves a list of high scores, sorted in descending order.
+
+        Args:
+            limit: The maximum number of high scores to return. Defaults to 10.
+
+        Returns:
+            A list of Score objects, representing the top scores.
+
+        Raises:
+            ScoreServiceError: If retrieval encounters an issue.
+        """
+        if not isinstance(limit, int) or limit <= 0:
+            raise ScoreServiceError("Limit must be a positive integer.")
+
+        try:
+            score_dicts = repository.get_all_score_entries()
+        except repository.ScoreRepositoryError as e:
+            raise ScoreServiceError(f"Failed to retrieve scores due to persistence error: {e}") from e
+
+        scores = [Score.from_dict(d) for d in score_dicts]
+        scores.sort(key=lambda s: s.score, reverse=True)
+        return scores[:limit]
+=== END FILE ===
+=== FILE: score_persistence/__init__.py ===
+from score_persistence.models import Score
+from score_persistence.service import ScoreService, ScoreServiceError
+
+# Re-export public API for easier import
+__all__ = [
+    "Score",
+    "ScoreService",
+    "ScoreServiceError",
+]
+=== END FILE ===
+```
+=== END OF RESPONSE ===

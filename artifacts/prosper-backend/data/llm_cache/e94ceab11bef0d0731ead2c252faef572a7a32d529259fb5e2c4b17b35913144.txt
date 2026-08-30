@@ -1,0 +1,204 @@
+1786545796.4993057
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; game logic is a library. Input validation for direction and grid bounds is performed."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in a subsequent chunk covering movement, growth, collision, and speed increase.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/constants.py ===
+"""Constants for the core gameplay system."""
+
+# Grid dimensions
+GRID_WIDTH = 20
+GRID_HEIGHT = 20
+
+# Snake initial settings
+INITIAL_SNAKE_LENGTH = 3
+INITIAL_SNAKE_POSITION = (GRID_WIDTH // 2, GRID_HEIGHT // 2)
+
+# Speed settings (moves per second)
+INITIAL_SPEED = 5.0
+SPEED_INCREMENT = 0.5
+MAX_SPEED = 20.0
+
+# Safety limits
+MAX_SNAKE_LENGTH = 100  # Arbitrary upper bound to prevent overflow
+=== END FILE ===
+=== FILE: core_gameplay/snake.py ===
+"""Snake entity and related exceptions."""
+
+from typing import List, Tuple
+
+from .constants import INITIAL_SNAKE_LENGTH, INITIAL_SNAKE_POSITION, MAX_SNAKE_LENGTH
+
+
+class SnakeLengthOverflowError(Exception):
+    """Raised when the snake exceeds the maximum allowed length."""
+
+
+class Snake:
+    """Represents the snake in the game.
+
+    The snake's body is a list of (x, y) coordinates, with the head at index 0.
+    Movement is performed by inserting a new head and optionally removing the tail.
+    """
+
+    def __init__(
+        self,
+        start_pos: Tuple[int, int] = INITIAL_SNAKE_POSITION,
+        initial_length: int = INITIAL_SNAKE_LENGTH,
+    ) -> None:
+        if initial_length < 1:
+            raise ValueError("initial_length must be at least 1")
+        if initial_length > MAX_SNAKE_LENGTH:
+            raise SnakeLengthOverflowError(
+                f"Initial length {initial_length} exceeds maximum {MAX_SNAKE_LENGTH}"
+            )
+
+        self.body: List[Tuple[int, int]] = []
+        self.direction: Tuple[int, int] = (1, 0)  # Start moving right
+        self.grow_pending = 0
+
+        # Build body extending left from the start position
+        for i in range(initial_length):
+            self.body.append((start_pos[0] - i, start_pos[1]))
+
+    def get_head(self) -> Tuple[int, int]:
+        """Return the head position."""
+        return self.body[0]
+
+    def set_direction(self, new_direction: Tuple[int, int]) -> None:
+        """Change the movement direction, preventing reversal into the body."""
+        if new_direction not in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            raise ValueError(f"Invalid direction: {new_direction}")
+        # Prevent 180-degree reversal
+        if (new_direction[0] * -1, new_direction[1] * -1) != self.direction:
+            self.direction = new_direction
+
+    def move(self) -> None:
+        """Advance the snake one step in the current direction."""
+        head = self.get_head()
+        new_head = (head[0] + self.direction[0], head[1] + self.direction[1])
+        self.body.insert(0, new_head)
+
+        if self.grow_pending > 0:
+            self.grow_pending -= 1
+        else:
+            self.body.pop()
+
+        if len(self.body) > MAX_SNAKE_LENGTH:
+            raise SnakeLengthOverflowError(
+                f"Snake length {len(self.body)} exceeds maximum {MAX_SNAKE_LENGTH}"
+            )
+
+    def grow(self) -> None:
+        """Schedule growth on the next move."""
+        self.grow_pending += 1
+
+    def check_self_collision(self) -> bool:
+        """Return True if the head overlaps any other body segment."""
+        head = self.get_head()
+        return head in self.body[1:]
+
+    def length(self) -> int:
+        """Return the current number of body segments."""
+        return len(self.body)
+=== END FILE ===
+=== FILE: core_gameplay/food.py ===
+"""Food entity and spawning logic."""
+
+import random
+from typing import List, Optional, Tuple
+
+from .constants import GRID_WIDTH, GRID_HEIGHT
+
+
+class Food:
+    """A food pellet at a specific grid position."""
+
+    def __init__(self, position: Tuple[int, int]) -> None:
+        self.position = position
+
+    def get_position(self) -> Tuple[int, int]:
+        return self.position
+
+
+def spawn_food(snake_body: List[Tuple[int, int]]) -> Optional[Food]:
+    """Spawn food at a random free cell.
+
+    Args:
+        snake_body: List of (x, y) coordinates occupied by the snake.
+
+    Returns:
+        A Food instance, or None if no free cells remain.
+    """
+    occupied = set(snake_body)
+    free_cells = [
+        (x, y)
+        for x in range(GRID_WIDTH)
+        for y in range(GRID_HEIGHT)
+        if (x, y) not in occupied
+    ]
+    if not free_cells:
+        return None
+    position = random.choice(free_cells)
+    return Food(position)
+=== END FILE ===
+=== FILE: core_gameplay/events.py ===
+"""Event system for the core gameplay."""
+
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List
+
+
+@dataclass
+class GameEvent:
+    """Base class for all game events."""
+
+
+@dataclass
+class FoodEatenEvent(GameEvent):
+    """Emitted when the snake eats food."""
+
+    score: int
+    snake_length: int
+
+
+@dataclass
+class GameOverEvent(GameEvent):
+    """Emitted when the game ends."""
+
+    reason: str
+    score: int
+
+
+@dataclass
+class SpeedChangedEvent(GameEvent):
+    """Emitted when the movement speed changes."""
+
+    new_speed: float
+
+
+class EventEmitter:
+    """Simple synchronous event emitter."""
+
+    def __init__(self) -> None:
+        self._listeners: Dict[type, List[Callable[[GameEvent], None]]] = {}
+
+    def on(self, event_type: type, callback: Callable[[GameEvent], None]) -> None:
+        """Register a callback for a specific event type."""
+        self._listeners.setdefault(event_type, []).append(callback)
+
+    def emit(self, event: GameEvent) -> None:
+        """Emit an event to all registered listeners."""
+        for callback in self._listeners.get(type(event), []):
+            callback(event)
+=== END FILE ===
+=== END OF RESPONSE ===

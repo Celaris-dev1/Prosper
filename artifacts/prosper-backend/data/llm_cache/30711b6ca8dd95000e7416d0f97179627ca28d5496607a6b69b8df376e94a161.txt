@@ -1,0 +1,304 @@
+1786460908.4061809
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all input is validated via type checks and range limits. Rate limiting not applicable for a client-side simulation module."
+  },
+  "tests_summary": "Tests will be added in a later chunk covering input validation, movement integration, and FSM transitions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: player_controller/__init__.py ===
+"""
+Player Controller package.
+
+Exposes the core classes for input handling, movement, and animation state machine.
+"""
+
+from .input_handler import InputHandler, InputAction, InputState
+from .movement import MovementController, MovementConfig
+from .animation_fsm import AnimationFSM, AnimationState
+
+__all__ = [
+    "InputHandler",
+    "InputAction",
+    "InputState",
+    "MovementController",
+    "MovementConfig",
+    "AnimationFSM",
+    "AnimationState",
+]
+=== END FILE ===
+=== FILE: player_controller/input_handler.py ===
+"""
+Input handling for the player controller.
+
+Simulates input events and provides a normalized input state.
+All inputs are validated to prevent out-of-range or malformed data.
+"""
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Dict, Optional
+
+
+class InputAction(Enum):
+    """Possible player input actions."""
+    MOVE_LEFT = "move_left"
+    MOVE_RIGHT = "move_right"
+    MOVE_FORWARD = "move_forward"
+    MOVE_BACKWARD = "move_backward"
+    SHOOT = "shoot"
+    SLAM = "slam"
+    BOOST = "boost"
+
+
+@dataclass
+class InputState:
+    """
+    Normalized input state for a single frame.
+
+    Attributes:
+        move_x: Horizontal movement axis, range [-1.0, 1.0].
+        move_y: Vertical movement axis, range [-1.0, 1.0].
+        shooting: True if the shoot action is active.
+        slamming: True if the slam action is active.
+        boosting: True if the boost action is active.
+    """
+    move_x: float = 0.0
+    move_y: float = 0.0
+    shooting: bool = False
+    slamming: bool = False
+    boosting: bool = False
+
+    def __post_init__(self):
+        # Clamp and validate movement axes
+        self.move_x = max(-1.0, min(1.0, float(self.move_x)))
+        self.move_y = max(-1.0, min(1.0, float(self.move_y)))
+
+
+class InputHandler:
+    """
+    Processes raw input events and produces a validated InputState.
+
+    This is a simulation-friendly version; in a real Godot project this would
+    read from Input singleton, but here we accept explicit events.
+    """
+
+    def __init__(self) -> None:
+        self._action_states: Dict[InputAction, bool] = {
+            action: False for action in InputAction
+        }
+
+    def set_action(self, action: InputAction, pressed: bool) -> None:
+        """
+        Set the state of a discrete action.
+
+        Args:
+            action: The input action to update.
+            pressed: True if the action is currently pressed.
+
+        Raises:
+            ValueError: If action is not a valid InputAction.
+        """
+        if not isinstance(action, InputAction):
+            raise ValueError(f"Invalid action: {action}")
+        self._action_states[action] = bool(pressed)
+
+    def set_axis(self, axis: str, value: float) -> None:
+        """
+        Set an analog axis value (e.g., joystick).
+
+        Args:
+            axis: 'x' or 'y'.
+            value: Raw axis value, will be clamped to [-1, 1].
+
+        Raises:
+            ValueError: If axis is not 'x' or 'y'.
+        """
+        if axis not in ("x", "y"):
+            raise ValueError(f"Invalid axis: {axis}")
+        # Store in a temporary dict; we'll merge into InputState later.
+        # For simplicity, we keep a separate internal axis state.
+        if axis == "x":
+            self._axis_x = max(-1.0, min(1.0, float(value)))
+        else:
+            self._axis_y = max(-1.0, min(1.0, float(value)))
+
+    def get_input_state(self) -> InputState:
+        """
+        Build and return the current InputState.
+
+        Returns:
+            InputState with normalized values.
+        """
+        return InputState(
+            move_x=getattr(self, "_axis_x", 0.0),
+            move_y=getattr(self, "_axis_y", 0.0),
+            shooting=self._action_states[InputAction.SHOOT],
+            slamming=self._action_states[InputAction.SLAM],
+            boosting=self._action_states[InputAction.BOOST],
+        )
+
+    def reset(self) -> None:
+        """Reset all input states to defaults."""
+        self._action_states = {action: False for action in InputAction}
+        self._axis_x = 0.0
+        self._axis_y = 0.0
+=== END FILE ===
+=== FILE: player_controller/movement.py ===
+"""
+Movement physics for the hovervehicle.
+
+Simulates acceleration, friction, and speed limits.
+"""
+
+from dataclasses import dataclass
+from typing import Tuple
+
+from .input_handler import InputState
+
+
+@dataclass
+class MovementConfig:
+    """Configuration parameters for movement."""
+    max_speed: float = 10.0          # units per second
+    acceleration: float = 5.0        # units per second^2
+    friction: float = 2.0            # deceleration when no input
+    boost_multiplier: float = 1.5    # speed multiplier when boosting
+
+
+class MovementController:
+    """
+    Handles velocity and position updates based on input.
+
+    Uses a simple 2D top-down movement model (x, y plane).
+    """
+
+    def __init__(self, config: MovementConfig = MovementConfig()) -> None:
+        self.config = config
+        self.position: Tuple[float, float] = (0.0, 0.0)
+        self.velocity: Tuple[float, float] = (0.0, 0.0)
+
+    def update(self, input_state: InputState, delta_time: float) -> None:
+        """
+        Update velocity and position based on input and delta time.
+
+        Args:
+            input_state: The current input state.
+            delta_time: Time elapsed since last update (seconds).
+        """
+        if delta_time <= 0:
+            return
+
+        # Determine target velocity from input
+        target_vx = input_state.move_x * self.config.max_speed
+        target_vy = input_state.move_y * self.config.max_speed
+
+        # Apply boost multiplier if active
+        if input_state.boosting:
+            target_vx *= self.config.boost_multiplier
+            target_vy *= self.config.boost_multiplier
+
+        # Interpolate current velocity toward target
+        # Use acceleration when input is present, friction otherwise
+        if input_state.move_x != 0.0 or input_state.move_y != 0.0:
+            rate = self.config.acceleration
+        else:
+            rate = self.config.friction
+
+        # Exponential smoothing: v += (target - v) * min(1, rate * dt)
+        factor = min(1.0, rate * delta_time)
+        new_vx = self.velocity[0] + (target_vx - self.velocity[0]) * factor
+        new_vy = self.velocity[1] + (target_vy - self.velocity[1]) * factor
+
+        # Clamp to max speed (including boost)
+        max_speed = self.config.max_speed * (
+            self.config.boost_multiplier if input_state.boosting else 1.0
+        )
+        speed_sq = new_vx * new_vx + new_vy * new_vy
+        if speed_sq > max_speed * max_speed:
+            scale = max_speed / (speed_sq ** 0.5)
+            new_vx *= scale
+            new_vy *= scale
+
+        self.velocity = (new_vx, new_vy)
+
+        # Update position
+        self.position = (
+            self.position[0] + self.velocity[0] * delta_time,
+            self.position[1] + self.velocity[1] * delta_time,
+        )
+=== END FILE ===
+=== FILE: player_controller/animation_fsm.py ===
+"""
+Finite state machine for player animation.
+
+States: IDLE, MOVING, SHOOTING, SLAMMING, BOOSTING.
+Transitions are based on input and movement state.
+"""
+
+from enum import Enum, auto
+from typing import Optional
+
+from .input_handler import InputState
+from .movement import MovementController
+
+
+class AnimationState(Enum):
+    IDLE = auto()
+    MOVING = auto()
+    SHOOTING = auto()
+    SLAMMING = auto()
+    BOOSTING = auto()
+
+
+class AnimationFSM:
+    """
+    Simple FSM that determines the current animation state.
+
+    The state is updated each frame based on input and movement.
+    """
+
+    def __init__(self) -> None:
+        self.current_state = AnimationState.IDLE
+
+    def update(
+        self,
+        input_state: InputState,
+        movement: MovementController,
+    ) -> AnimationState:
+        """
+        Compute the next animation state.
+
+        Args:
+            input_state: Current input state.
+            movement: Movement controller to check velocity.
+
+        Returns:
+            The new animation state.
+        """
+        # Priority: SLAMMING > SHOOTING > BOOSTING > MOVING > IDLE
+        if input_state.slamming:
+            new_state = AnimationState.SLAMMING
+        elif input_state.shooting:
+            new_state = AnimationState.SHOOTING
+        elif input_state.boosting:
+            new_state = AnimationState.BOOSTING
+        else:
+            # Check if moving (velocity magnitude > small epsilon)
+            vx, vy = movement.velocity
+            speed_sq = vx * vx + vy * vy
+            if speed_sq > 0.01:
+                new_state = AnimationState.MOVING
+            else:
+                new_state = AnimationState.IDLE
+
+        self.current_state = new_state
+        return new_state
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,517 @@
+1786433633.1709623
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT bearer token. Input validation enforced via JSON schemas. SQL uses parameterized queries in application layer; DDL is schema-only. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; this unit is contracts only.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas", "kind": "jsonschema", "body": "schemas.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: ccx_l4_rebuild API
+  version: 1.0.0
+  description: Minimal 3-system phaser game API (player, obstacle spawner, score).
+servers:
+  - url: /api/v1
+paths:
+  /players:
+    post:
+      summary: Create a new player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /players/{playerId}:
+    get:
+      summary: Get player by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: Player found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      summary: Update player (e.g., position)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Player updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /obstacles:
+    post:
+      summary: Spawn a new obstacle
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ObstacleCreate'
+      responses:
+        '201':
+          description: Obstacle created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Obstacle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    get:
+      summary: List all obstacles
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of obstacles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Obstacle'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /obstacles/{obstacleId}:
+    delete:
+      summary: Remove an obstacle
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ObstacleId'
+      responses:
+        '204':
+          description: Obstacle deleted
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /scores/{playerId}:
+    get:
+      summary: Get player's score
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: Score retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      summary: Update player's score
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreUpdate'
+      responses:
+        '200':
+          description: Score updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    PlayerId:
+      name: playerId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ObstacleId:
+      name: obstacleId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Player:
+      type: object
+      required:
+        - id
+        - name
+        - position
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        position:
+          $ref: '#/components/schemas/Position'
+    PlayerCreate:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+    PlayerUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 50
+        position:
+          $ref: '#/components/schemas/Position'
+    Position:
+      type: object
+      required:
+        - x
+        - y
+      properties:
+        x:
+          type: number
+          format: float
+        y:
+          type: number
+          format: float
+    Obstacle:
+      type: object
+      required:
+        - id
+        - type
+        - position
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [spike, wall, enemy]
+        position:
+          $ref: '#/components/schemas/Position'
+    ObstacleCreate:
+      type: object
+      required:
+        - type
+        - position
+      properties:
+        type:
+          type: string
+          enum: [spike, wall, enemy]
+        position:
+          $ref: '#/components/schemas/Position'
+    Score:
+      type: object
+      required:
+        - playerId
+        - value
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        value:
+          type: integer
+          minimum: 0
+    ScoreUpdate:
+      type: object
+      required:
+        - value
+      properties:
+        value:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        code:
+          type: integer
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Database schema for ccx_l4_rebuild
+-- Tables: players, obstacles, scores
+
+CREATE TABLE IF NOT EXISTS players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(50) NOT NULL,
+    position_x FLOAT NOT NULL DEFAULT 0,
+    position_y FLOAT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS obstacles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    type VARCHAR(20) NOT NULL CHECK (type IN ('spike', 'wall', 'enemy')),
+    position_x FLOAT NOT NULL,
+    position_y FLOAT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    player_id UUID PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    value INTEGER NOT NULL DEFAULT 0 CHECK (value >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for common queries
+CREATE INDEX IF NOT EXISTS idx_obstacles_position ON obstacles (position_x, position_y);
+CREATE INDEX IF NOT EXISTS idx_players_name ON players (name);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "JWT",
+    "issuer": "ccx_l4_rebuild",
+    "audience": "ccx_l4_rebuild_client",
+    "expiry": "1h",
+    "secret_env_var": "JWT_SECRET",
+    "claims": {
+      "sub": "player_id",
+      "role": "player|admin"
+    }
+  },
+  "rate_limits": {
+    "default": {
+      "window_ms": 60000,
+      "max_requests": 100
+    },
+    "endpoints": {
+      "/players": {
+        "post": {
+          "window_ms": 60000,
+          "max_requests": 10
+        }
+      },
+      "/obstacles": {
+        "post": {
+          "window_ms": 60000,
+          "max_requests": 50
+        }
+      },
+      "/scores": {
+        "put": {
+          "window_ms": 60000,
+          "max_requests": 30
+        }
+      }
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": [
+        "player:create",
+        "player:read",
+        "player:update",
+        "obstacle:read",
+        "score:read",
+        "score:update"
+      ],
+      "admin": [
+        "player:create",
+        "player:read",
+        "player:update",
+        "obstacle:create",
+        "obstacle:read",
+        "obstacle:delete",
+        "score:read",
+        "score:update"
+      ]
+    }
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self' 'unsafe-inline'",
+    "style-src": "'self' 'unsafe-inline'",
+    "img-src": "'self' data:"
+  }
+}
+=== END FILE ===
+=== FILE: schemas.json ===
+{
+  "Player": {
+    "type": "object",
+    "required": ["id", "name", "position"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+      "position": { "$ref": "#/definitions/Position" }
+    }
+  },
+  "PlayerCreate": {
+    "type": "object",
+    "required": ["name"],
+    "properties": {
+      "name": { "type": "string", "minLength": 1, "maxLength": 50 }
+    }
+  },
+  "PlayerUpdate": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+      "position": { "$ref": "#/definitions/Position" }
+    }
+  },
+  "Position": {
+    "type": "object",
+    "required": ["x", "y"],
+    "properties": {
+      "x": { "type": "number", "format": "float" },
+      "y": { "type": "number", "format": "float" }
+    }
+  },
+  "Obstacle": {
+    "type": "object",
+    "required": ["id", "type", "position"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "type": { "type": "string", "enum": ["spike", "wall", "enemy"] },
+      "position": { "$ref": "#/definitions/Position" }
+    }
+  },
+  "ObstacleCreate": {
+    "type": "object",
+    "required": ["type", "position"],
+    "properties": {
+      "type": { "type": "string", "enum": ["spike", "wall", "enemy"] },
+      "position": { "$ref": "#/definitions/Position" }
+    }
+  },
+  "Score": {
+    "type": "object",
+    "required": ["playerId", "value"],
+    "properties": {
+      "playerId": { "type": "string", "format": "uuid" },
+      "value": { "type": "integer", "minimum": 0 }
+    }
+  },
+  "ScoreUpdate": {
+    "type": "object",
+    "required": ["value"],
+    "properties": {
+      "value": { "type": "integer", "minimum": 0 }
+    }
+  },
+  "Error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": { "type": "string" },
+      "code": { "type": "integer" }
+    }
+  },
+  "definitions": {
+    "Position": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "format": "float" },
+        "y": { "type": "number", "format": "float" }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

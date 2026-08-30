@@ -1,0 +1,634 @@
+1786612202.895618
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for internal design service; inputs validated via Pydantic; rate limiting not applied as service is internal and low-risk."
+  },
+  "tests_summary": "Tests will be added in a later chunk covering palette generation, HUD layout, typography, asset prompts, and API endpoint responses.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""
+Design Subagent package.
+
+Provides genre-aware design specifications (color palette, HUD layout,
+typography, asset prompts) for the Snake Eater Reborn game.
+"""
+
+from .models import (
+    Genre,
+    ColorPalette,
+    HUDLayout,
+    Typography,
+    AssetPrompts,
+    DesignSpec,
+    DesignRequest,
+)
+from .services import (
+    get_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompts,
+    get_design_spec,
+)
+from .api import app
+
+__all__ = [
+    "Genre",
+    "ColorPalette",
+    "HUDLayout",
+    "Typography",
+    "AssetPrompts",
+    "DesignSpec",
+    "DesignRequest",
+    "get_palette",
+    "get_hud_layout",
+    "get_typography",
+    "get_asset_prompts",
+    "get_design_spec",
+    "app",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+"""Data models for design specifications."""
+
+from enum import Enum
+from typing import Dict, List, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class Genre(str, Enum):
+    """Supported game genres for design generation."""
+
+    ARCADE = "arcade"
+    PUZZLE = "puzzle"
+    RPG = "rpg"
+    SHOOTER = "shooter"
+    PLATFORMER = "platformer"
+    HORROR = "horror"
+    SPORTS = "sports"
+    RACING = "racing"
+    STRATEGY = "strategy"
+    CUSTOM = "custom"
+
+
+class ColorPalette(BaseModel):
+    """Color palette for a genre."""
+
+    primary: str = Field(..., description="Primary color (hex)")
+    secondary: str = Field(..., description="Secondary color (hex)")
+    accent: str = Field(..., description="Accent color (hex)")
+    background: str = Field(..., description="Background color (hex)")
+    text: str = Field(..., description="Text color (hex)")
+    danger: str = Field(..., description="Danger/error color (hex)")
+
+    @field_validator("primary", "secondary", "accent", "background", "text", "danger")
+    @classmethod
+    def validate_hex(cls, v: str) -> str:
+        """Ensure hex color format."""
+        if not v.startswith("#") or len(v) != 7:
+            raise ValueError("Color must be a 7-character hex string like #RRGGBB")
+        try:
+            int(v[1:], 16)
+        except ValueError:
+            raise ValueError("Invalid hex color")
+        return v
+
+
+class HUDLayout(BaseModel):
+    """HUD layout configuration."""
+
+    score_position: str = Field(..., description="Position of score display (e.g., 'top-left')")
+    lives_position: str = Field(..., description="Position of lives display")
+    level_position: str = Field(..., description="Position of level display")
+    font_size: int = Field(..., ge=8, le=72, description="Base font size for HUD")
+    padding: int = Field(..., ge=0, description="Padding around HUD elements")
+    opacity: float = Field(..., ge=0.0, le=1.0, description="HUD background opacity")
+
+
+class Typography(BaseModel):
+    """Typography settings."""
+
+    font_family: str = Field(..., description="Primary font family")
+    heading_size: int = Field(..., ge=12, le=120, description="Heading font size")
+    body_size: int = Field(..., ge=8, le=72, description="Body font size")
+    weight: str = Field(..., description="Font weight (e.g., 'bold', 'normal')")
+    letter_spacing: float = Field(..., ge=0.0, description="Letter spacing in px")
+
+
+class AssetPrompts(BaseModel):
+    """Prompts for generating game assets."""
+
+    snake_head: str = Field(..., description="Prompt for snake head asset")
+    snake_body: str = Field(..., description="Prompt for snake body segment")
+    food: str = Field(..., description="Prompt for food asset")
+    background: str = Field(..., description="Prompt for background")
+    ui_icons: str = Field(..., description="Prompt for UI icons")
+
+
+class DesignSpec(BaseModel):
+    """Complete design specification for a genre."""
+
+    genre: Genre
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    asset_prompts: AssetPrompts
+
+
+class DesignRequest(BaseModel):
+    """Request model for design generation."""
+
+    genre: Genre = Field(..., description="Game genre")
+    custom_palette: Optional[ColorPalette] = Field(
+        None, description="Optional custom palette to override genre default"
+    )
+    custom_hud: Optional[HUDLayout] = Field(
+        None, description="Optional custom HUD layout to override genre default"
+    )
+    custom_typography: Optional[Typography] = Field(
+        None, description="Optional custom typography to override genre default"
+    )
+    custom_asset_prompts: Optional[AssetPrompts] = Field(
+        None, description="Optional custom asset prompts to override genre default"
+    )
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+"""Business logic for generating design specifications."""
+
+from typing import Dict
+
+from .models import (
+    Genre,
+    ColorPalette,
+    HUDLayout,
+    Typography,
+    AssetPrompts,
+    DesignSpec,
+    DesignRequest,
+)
+
+# Default design data per genre.
+# In a real system this could come from a database or config files.
+_DESIGN_DATA: Dict[Genre, Dict] = {
+    Genre.ARCADE: {
+        "palette": ColorPalette(
+            primary="#FF6B35",
+            secondary="#FFD166",
+            accent="#06D6A0",
+            background="#1A1A2E",
+            text="#FFFFFF",
+            danger="#EF476F",
+        ),
+        "hud": HUDLayout(
+            score_position="top-left",
+            lives_position="top-right",
+            level_position="top-center",
+            font_size=24,
+            padding=10,
+            opacity=0.8,
+        ),
+        "typography": Typography(
+            font_family="'Press Start 2P', cursive",
+            heading_size=32,
+            body_size=16,
+            weight="bold",
+            letter_spacing=1.5,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Pixel art snake head, bright orange, cartoon style, 32x32",
+            snake_body="Pixel art snake body segment, orange with darker stripes, 32x32",
+            food="Pixel art apple, red with green leaf, 16x16",
+            background="Dark blue grid background, neon accents, 800x600",
+            ui_icons="Pixel art icons for score, lives, and level, white on transparent",
+        ),
+    },
+    Genre.PUZZLE: {
+        "palette": ColorPalette(
+            primary="#4A90E2",
+            secondary="#50E3C2",
+            accent="#F5A623",
+            background="#F8F8F8",
+            text="#333333",
+            danger="#D0021B",
+        ),
+        "hud": HUDLayout(
+            score_position="top-right",
+            lives_position="top-left",
+            level_position="bottom-center",
+            font_size=20,
+            padding=8,
+            opacity=0.9,
+        ),
+        "typography": Typography(
+            font_family="'Roboto', sans-serif",
+            heading_size=28,
+            body_size=14,
+            weight="normal",
+            letter_spacing=0.5,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Minimalist snake head, blue, flat design, 32x32",
+            snake_body="Minimalist snake body segment, blue gradient, 32x32",
+            food="Simple gem shape, yellow, 16x16",
+            background="Light gray background with subtle grid, 800x600",
+            ui_icons="Flat icons for score, lives, and level, dark gray",
+        ),
+    },
+    Genre.RPG: {
+        "palette": ColorPalette(
+            primary="#7B2D8E",
+            secondary="#B565A7",
+            accent="#F9A03F",
+            background="#2C1A3D",
+            text="#F0E6FF",
+            danger="#C0392B",
+        ),
+        "hud": HUDLayout(
+            score_position="bottom-left",
+            lives_position="bottom-right",
+            level_position="top-left",
+            font_size=22,
+            padding=12,
+            opacity=0.85,
+        ),
+        "typography": Typography(
+            font_family="'Cinzel', serif",
+            heading_size=36,
+            body_size=18,
+            weight="bold",
+            letter_spacing=1.0,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Fantasy snake head with ornate scales, purple and gold, 32x32",
+            snake_body="Fantasy snake body segment, purple with gold trim, 32x32",
+            food="Magical glowing orb, orange, 16x16",
+            background="Dark mystical forest background, 800x600",
+            ui_icons="Ornate icons with gold borders, purple background",
+        ),
+    },
+    Genre.SHOOTER: {
+        "palette": ColorPalette(
+            primary="#E74C3C",
+            secondary="#2C3E50",
+            accent="#F1C40F",
+            background="#111111",
+            text="#ECF0F1",
+            danger="#E74C3C",
+        ),
+        "hud": HUDLayout(
+            score_position="top-center",
+            lives_position="top-left",
+            level_position="top-right",
+            font_size=26,
+            padding=10,
+            opacity=0.7,
+        ),
+        "typography": Typography(
+            font_family="'Orbitron', sans-serif",
+            heading_size=34,
+            body_size=16,
+            weight="bold",
+            letter_spacing=2.0,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Sci-fi snake head with metallic armor, red and black, 32x32",
+            snake_body="Sci-fi snake body segment, metallic red, 32x32",
+            food="Energy cell, yellow, 16x16",
+            background="Dark space background with stars, 800x600",
+            ui_icons="Futuristic icons with neon glow, red and yellow",
+        ),
+    },
+    Genre.PLATFORMER: {
+        "palette": ColorPalette(
+            primary="#2ECC71",
+            secondary="#27AE60",
+            accent="#F39C12",
+            background="#E8F8F5",
+            text="#2C3E50",
+            danger="#E74C3C",
+        ),
+        "hud": HUDLayout(
+            score_position="top-left",
+            lives_position="top-right",
+            level_position="bottom-left",
+            font_size=18,
+            padding=6,
+            opacity=0.9,
+        ),
+        "typography": Typography(
+            font_family="'Comic Sans MS', cursive",
+            heading_size=30,
+            body_size=14,
+            weight="normal",
+            letter_spacing=0.3,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Cartoon snake head, green, friendly, 32x32",
+            snake_body="Cartoon snake body segment, green with lighter belly, 32x32",
+            food="Cherry, red, 16x16",
+            background="Bright sky and grass background, 800x600",
+            ui_icons="Cartoon icons with thick outlines, green and yellow",
+        ),
+    },
+    Genre.HORROR: {
+        "palette": ColorPalette(
+            primary="#8B0000",
+            secondary="#2F4F4F",
+            accent="#FF4500",
+            background="#0D0D0D",
+            text="#C0C0C0",
+            danger="#FF0000",
+        ),
+        "hud": HUDLayout(
+            score_position="bottom-right",
+            lives_position="bottom-left",
+            level_position="top-right",
+            font_size=20,
+            padding=8,
+            opacity=0.6,
+        ),
+        "typography": Typography(
+            font_family="'Creepster', cursive",
+            heading_size=40,
+            body_size=16,
+            weight="bold",
+            letter_spacing=1.2,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Dark snake head with glowing red eyes, horror style, 32x32",
+            snake_body="Dark snake body segment with scales, black and red, 32x32",
+            food="Blood-red apple, 16x16",
+            background="Dark foggy graveyard background, 800x600",
+            ui_icons="Gothic icons with blood red accents, black background",
+        ),
+    },
+    Genre.SPORTS: {
+        "palette": ColorPalette(
+            primary="#1F618D",
+            secondary="#E67E22",
+            accent="#F1C40F",
+            background="#FDFEFE",
+            text="#2C3E50",
+            danger="#C0392B",
+        ),
+        "hud": HUDLayout(
+            score_position="top-center",
+            lives_position="top-left",
+            level_position="top-right",
+            font_size=24,
+            padding=10,
+            opacity=0.85,
+        ),
+        "typography": Typography(
+            font_family="'Bebas Neue', sans-serif",
+            heading_size=32,
+            body_size=16,
+            weight="bold",
+            letter_spacing=1.0,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Sporty snake head with a headband, blue and orange, 32x32",
+            snake_body="Sporty snake body segment, blue with orange stripes, 32x32",
+            food="Football, brown, 16x16",
+            background="Stadium background with green field, 800x600",
+            ui_icons="Sporty icons with bold lines, blue and orange",
+        ),
+    },
+    Genre.RACING: {
+        "palette": ColorPalette(
+            primary="#E74C3C",
+            secondary="#3498DB",
+            accent="#F1C40F",
+            background="#1C1C1C",
+            text="#FFFFFF",
+            danger="#E74C3C",
+        ),
+        "hud": HUDLayout(
+            score_position="top-left",
+            lives_position="top-right",
+            level_position="bottom-center",
+            font_size=22,
+            padding=8,
+            opacity=0.75,
+        ),
+        "typography": Typography(
+            font_family="'Racing Sans One', sans-serif",
+            heading_size=36,
+            body_size=16,
+            weight="bold",
+            letter_spacing=1.5,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Racing snake head with helmet, red and blue, 32x32",
+            snake_body="Racing snake body segment, red with blue stripes, 32x32",
+            food="Checkered flag, black and white, 16x16",
+            background="Race track background with asphalt, 800x600",
+            ui_icons="Racing icons with speed lines, red and blue",
+        ),
+    },
+    Genre.STRATEGY: {
+        "palette": ColorPalette(
+            primary="#34495E",
+            secondary="#7F8C8D",
+            accent="#E67E22",
+            background="#ECF0F1",
+            text="#2C3E50",
+            danger="#C0392B",
+        ),
+        "hud": HUDLayout(
+            score_position="top-right",
+            lives_position="top-left",
+            level_position="bottom-right",
+            font_size=18,
+            padding=6,
+            opacity=0.9,
+        ),
+        "typography": Typography(
+            font_family="'Merriweather', serif",
+            heading_size=28,
+            body_size=14,
+            weight="normal",
+            letter_spacing=0.4,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Strategic snake head with a crown, gray and gold, 32x32",
+            snake_body="Strategic snake body segment, gray with gold trim, 32x32",
+            food="Gold coin, 16x16",
+            background="Map-like background with grid, 800x600",
+            ui_icons="Classic icons with gold borders, gray background",
+        ),
+    },
+    Genre.CUSTOM: {
+        "palette": ColorPalette(
+            primary="#000000",
+            secondary="#FFFFFF",
+            accent="#FF0000",
+            background="#808080",
+            text="#000000",
+            danger="#FF0000",
+        ),
+        "hud": HUDLayout(
+            score_position="top-left",
+            lives_position="top-right",
+            level_position="top-center",
+            font_size=20,
+            padding=8,
+            opacity=0.8,
+        ),
+        "typography": Typography(
+            font_family="Arial, sans-serif",
+            heading_size=24,
+            body_size=12,
+            weight="normal",
+            letter_spacing=0.0,
+        ),
+        "asset_prompts": AssetPrompts(
+            snake_head="Generic snake head, 32x32",
+            snake_body="Generic snake body segment, 32x32",
+            food="Generic food, 16x16",
+            background="Generic background, 800x600",
+            ui_icons="Generic UI icons",
+        ),
+    },
+}
+
+
+def _get_default_design(genre: Genre) -> DesignSpec:
+    """Return the default DesignSpec for a genre."""
+    data = _DESIGN_DATA[genre]
+    return DesignSpec(
+        genre=genre,
+        palette=data["palette"],
+        hud=data["hud"],
+        typography=data["typography"],
+        asset_prompts=data["asset_prompts"],
+    )
+
+
+def get_palette(genre: Genre) -> ColorPalette:
+    """Get the color palette for a genre."""
+    return _get_default_design(genre).palette
+
+
+def get_hud_layout(genre: Genre) -> HUDLayout:
+    """Get the HUD layout for a genre."""
+    return _get_default_design(genre).hud
+
+
+def get_typography(genre: Genre) -> Typography:
+    """Get the typography for a genre."""
+    return _get_default_design(genre).typography
+
+
+def get_asset_prompts(genre: Genre) -> AssetPrompts:
+    """Get the asset prompts for a genre."""
+    return _get_default_design(genre).asset_prompts
+
+
+def get_design_spec(request: DesignRequest) -> DesignSpec:
+    """
+    Generate a DesignSpec for a genre, applying any custom overrides.
+
+    Args:
+        request: DesignRequest with genre and optional custom components.
+
+    Returns:
+        DesignSpec with genre defaults overridden by custom values.
+    """
+    base = _get_default_design(request.genre)
+    return DesignSpec(
+        genre=request.genre,
+        palette=request.custom_palette or base.palette,
+        hud=request.custom_hud or base.hud,
+        typography=request.custom_typography or base.typography,
+        asset_prompts=request.custom_asset_prompts or base.asset_prompts,
+    )
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+"""FastAPI application for the Design Subagent service."""
+
+from fastapi import FastAPI, HTTPException, status
+from fastapi.responses import JSONResponse
+
+from .models import (
+    Genre,
+    ColorPalette,
+    HUDLayout,
+    Typography,
+    AssetPrompts,
+    DesignSpec,
+    DesignRequest,
+)
+from .services import (
+    get_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompts,
+    get_design_spec,
+)
+
+app = FastAPI(
+    title="Design Subagent API",
+    description="Provides genre-aware design specifications for Snake Eater Reborn.",
+    version="1.0.0",
+)
+
+
+@app.get("/health", tags=["health"])
+async def health_check() -> dict:
+    """Health check endpoint."""
+    return {"status": "ok"}
+
+
+@app.get("/design/palette/{genre}", response_model=ColorPalette, tags=["design"])
+async def palette(genre: Genre) -> ColorPalette:
+    """Get the color palette for a genre."""
+    try:
+        return get_palette(genre)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Genre '{genre}' not found")
+
+
+@app.get("/design/hud/{genre}", response_model=HUDLayout, tags=["design"])
+async def hud(genre: Genre) -> HUDLayout:
+    """Get the HUD layout for a genre."""
+    try:
+        return get_hud_layout(genre)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Genre '{genre}' not found")
+
+
+@app.get("/design/typography/{genre}", response_model=Typography, tags=["design"])
+async def typography(genre: Genre) -> Typography:
+    """Get the typography for a genre."""
+    try:
+        return get_typography(genre)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Genre '{genre}' not found")
+
+
+@app.get("/design/asset-prompts/{genre}", response_model=AssetPrompts, tags=["design"])
+async def asset_prompts(genre: Genre) -> AssetPrompts:
+    """Get the asset prompts for a genre."""
+    try:
+        return get_asset_prompts(genre)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Genre '{genre}' not found")
+
+
+@app.post("/design/spec", response_model=DesignSpec, tags=["design"])
+async def design_spec(request: DesignRequest) -> DesignSpec:
+    """
+    Generate a complete design specification for a genre,
+    optionally overriding components with custom values.
+    """
+    return get_design_spec(request)
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,684 @@
+1786383272.7674165
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/register and /auth/login require JWT. Inputs validated via JSON schemas. SQL uses parameterized queries in implementation (not shown here). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this unit; contracts are static specs.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "error-schema", "kind": "jsonschema", "body": "schemas/Error.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: MMO v6 API
+  version: 1.0.0
+  description: Shared world server API for player movement, chat, combat, factions, economy, and matchmaking.
+servers:
+  - url: /api/v1
+tags:
+  - name: Auth
+  - name: Players
+  - name: World
+  - name: Factions
+  - name: Economy
+  - name: Matchmaking
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/RegisterResponse.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and obtain JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/LoginResponse.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/RefreshTokenRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/RefreshTokenResponse.json'
+        '401':
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /players/me:
+    get:
+      tags: [Players]
+      summary: Get current player profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Player.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+    put:
+      tags: [Players]
+      summary: Update current player profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/PlayerUpdateRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Player.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /world/state:
+    get:
+      tags: [World]
+      summary: Get current world state
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/WorldState.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /world/move:
+    post:
+      tags: [World]
+      summary: Move player in world
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/MoveRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/MoveResponse.json'
+        '400':
+          description: Invalid move
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /world/chat:
+    post:
+      tags: [World]
+      summary: Send chat message
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/ChatRequest.json'
+      responses:
+        '201':
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/ChatResponse.json'
+        '400':
+          description: Invalid message
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /world/combat:
+    post:
+      tags: [World]
+      summary: Initiate combat action
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/CombatRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/CombatResponse.json'
+        '400':
+          description: Invalid combat action
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /factions:
+    get:
+      tags: [Factions]
+      summary: List all factions
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/FactionListResponse.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+    post:
+      tags: [Factions]
+      summary: Create a new faction
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/FactionCreateRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Faction.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /factions/{factionId}/join:
+    post:
+      tags: [Factions]
+      summary: Join a faction
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/FactionJoinRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Faction.json'
+        '404':
+          description: Faction not found
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /factions/{factionId}/leave:
+    post:
+      tags: [Factions]
+      summary: Leave a faction
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Faction.json'
+        '404':
+          description: Faction not found
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /economy/items:
+    get:
+      tags: [Economy]
+      summary: List available items
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/Item.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /economy/buy:
+    post:
+      tags: [Economy]
+      summary: Buy an item
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/BuyItemRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Inventory.json'
+        '400':
+          description: Insufficient funds or invalid item
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /economy/sell:
+    post:
+      tags: [Economy]
+      summary: Sell an item
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/SellItemRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Inventory.json'
+        '400':
+          description: Item not in inventory
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /inventory:
+    get:
+      tags: [Economy]
+      summary: Get player inventory
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Inventory.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /matchmaking/join:
+    post:
+      tags: [Matchmaking]
+      summary: Join matchmaking queue
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/MatchmakingJoinRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/MatchmakingStatusResponse.json'
+        '409':
+          description: Already in queue
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /matchmaking/leave:
+    post:
+      tags: [Matchmaking]
+      summary: Leave matchmaking queue
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/MatchmakingStatusResponse.json'
+        '404':
+          description: Not in queue
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /matchmaking/status:
+    get:
+      tags: [Matchmaking]
+      summary: Get matchmaking status
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/MatchmakingStatusResponse.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+security:
+  - bearerAuth: []
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- MMO v6 Database Schema
+-- PostgreSQL
+
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE players (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    display_name VARCHAR(50) NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    experience INTEGER NOT NULL DEFAULT 0,
+    health INTEGER NOT NULL DEFAULT 100,
+    mana INTEGER NOT NULL DEFAULT 50,
+    gold INTEGER NOT NULL DEFAULT 0,
+    faction_id INTEGER REFERENCES factions(id),
+    x REAL NOT NULL DEFAULT 0,
+    y REAL NOT NULL DEFAULT 0,
+    z REAL NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE factions (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(50) UNIQUE NOT NULL,
+    description TEXT,
+    leader_player_id INTEGER REFERENCES players(id),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE faction_members (
+    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    faction_id INTEGER NOT NULL REFERENCES factions(id) ON DELETE CASCADE,
+    joined_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    PRIMARY KEY (player_id, faction_id)
+);
+
+CREATE TABLE items (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    type VARCHAR(20) NOT NULL, -- weapon, armor, consumable, etc.
+    price INTEGER NOT NULL DEFAULT 0,
+    stats JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE inventory (
+    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (player_id, item_id)
+);
+
+CREATE TABLE world_state (
+    id INTEGER PRIMARY KEY DEFAULT 1,
+    world_name VARCHAR(100) NOT NULL DEFAULT 'Main World',
+    max_players INTEGER NOT NULL DEFAULT 100,
+    current_players INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE chat_messages (
+    id SERIAL PRIMARY KEY,
+    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    message TEXT NOT NULL,
+    channel VARCHAR(20) NOT NULL DEFAULT 'world',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE combat_logs (
+    id SERIAL PRIMARY KEY,
+    attacker_player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    defender_player_id INTEGER REFERENCES players(id) ON DELETE CASCADE,
+    action VARCHAR(50) NOT NULL,
+    damage INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE matchmaking_queue (
+    player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    queued_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    status VARCHAR(20) NOT NULL DEFAULT 'waiting' -- waiting, matched
+);
+
+-- Indexes for performance
+CREATE INDEX idx_players_user_id ON players(user_id);
+CREATE INDEX idx_players_faction_id ON players(faction_id);
+CREATE INDEX idx_faction_members_faction_id ON faction_members(faction_id);
+CREATE INDEX idx_inventory_player_id ON inventory(player_id);
+CREATE INDEX idx_chat_messages_created_at ON chat_messages(created_at);
+CREATE INDEX idx_combat_logs_created_at ON combat_logs(created_at);
+CREATE INDEX idx_matchmaking_queue_status ON matchmaking_queue(status);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MMO v6 Security Schema",
+  "description": "Defines JWT auth model, rate limits, and RBAC roles.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "issuer": { "type": "string", "const": "mmo-v6-auth" },
+        "audience": { "type": "string", "const": "mmo-v6-api" },
+        "expiresIn": { "type": "string", "pattern": "^\\d+[smhd]$", "description": "Token lifetime, e.g. 15m, 1h" },
+        "refreshExpiresIn": { "type": "string", "pattern": "^\\d+[smhd]$", "description": "Refresh token lifetime" },
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"] }
+      },
+      "required": ["issuer", "audience", "expiresIn", "refreshExpiresIn", "algorithm"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits (requests per minute per user/IP).",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "windowMs": { "type": "integer", "minimum": 1000 },
+          "max": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["windowMs", "max"]
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions.",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "moderator", "player"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Map of role to allowed actions.",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"]
+}
+=== END FILE ===
+=== FILE: schemas/Error.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Error",
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "integer",
+      "description": "HTTP status code"
+    },
+    "message": {
+      "type": "string",
+      "description": "Human-readable error message"
+    },
+    "details": {
+      "type": "object",
+      "description": "Additional error details"
+    }
+  },
+  "required": ["code", "message"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

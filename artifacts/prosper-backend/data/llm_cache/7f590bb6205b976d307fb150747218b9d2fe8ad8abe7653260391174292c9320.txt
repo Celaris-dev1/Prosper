@@ -1,0 +1,107 @@
+1786997342.3279734
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no server endpoints, secrets, or SQL. Input validation is handled by Phaser's input system and internal game logic."
+  },
+  "tests_summary": "No automated tests written in this integration unit; verification is via manual playtesting and the balance validator invoked at runtime.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { gameConfig } from './config';
+import { GameScene } from './scenes/GameScene';
+
+new Phaser.Game({
+  ...gameConfig,
+  scene: [GameScene]
+});
+=== END FILE ===
+=== FILE: config.ts ===
+import Phaser from 'phaser';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+=== END FILE ===
+=== FILE: dependencies.ts ===
+export { PlayerController } from '../player_controller/PlayerController';
+export { CombatSystem } from '../combat_system/CombatSystem';
+export { EnemyAI } from '../enemy_ai/EnemyAI';
+export { AssetManifest } from '../asset_manifest/AssetManifest';
+export { BalanceValidator } from '../balance_validator/BalanceValidator';
+=== END FILE ===
+=== FILE: scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import {
+  PlayerController,
+  CombatSystem,
+  EnemyAI,
+  AssetManifest,
+  BalanceValidator
+} from '../dependencies';
+
+export class GameScene extends Phaser.Scene {
+  private playerController!: PlayerController;
+  private combatSystem!: CombatSystem;
+  private enemyAI!: EnemyAI;
+  private assetManifest!: AssetManifest;
+  private balanceValidator!: BalanceValidator;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload(): void {
+    this.assetManifest = new AssetManifest(this);
+    this.assetManifest.loadAssets();
+  }
+
+  create(): void {
+    this.playerController = new PlayerController(this);
+    this.combatSystem = new CombatSystem(this);
+    this.enemyAI = new EnemyAI(this);
+    this.balanceValidator = new BalanceValidator();
+
+    // Wire systems together
+    this.playerController.onShoot(() => {
+      this.combatSystem.fireLaser(this.playerController.getPosition());
+    });
+
+    this.enemyAI.onEnemySpawn((enemy) => {
+      this.combatSystem.registerEnemy(enemy);
+    });
+
+    this.combatSystem.onEnemyDestroyed((score) => {
+      this.playerController.addScore(score);
+    });
+
+    // Validate balance
+    this.balanceValidator.validate(this.combatSystem.getStats());
+  }
+
+  update(time: number, delta: number): void {
+    this.playerController.update(time, delta);
+    this.enemyAI.update(time, delta);
+    this.combatSystem.update(time, delta);
+  }
+}
+=== END FILE ===

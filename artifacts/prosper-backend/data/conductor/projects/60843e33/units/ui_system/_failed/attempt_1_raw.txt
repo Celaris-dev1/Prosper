@@ -1,0 +1,268 @@
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This unit is a client-side Phaser game. Security considerations for backend interactions (if any) would be handled by other units. Input validation is limited to game controls (arrow keys) and handled by the Phaser framework. No direct API endpoints are exposed or consumed by this unit beyond reading `window.API_BASE_URL`."
+  },
+  "tests_summary": "No explicit test files were requested for this unit. The implementation focuses on fixing the 'dead stub' gate failure by providing a complete and runnable `GameScene` with `preload`, `create`, and `update` methods, including basic game logic, collision detection, score, lives, and win/lose conditions. The `index.html` and `src/main.ts` files are configured to correctly load and run this scene in a browser environment without a bundler, ensuring all module imports resolve as required.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Small Test Breakout v2</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #333; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        canvas { display: block; }
+    </style>
+    <!-- 1) Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <!-- 3) Declare <script type="importmap"> -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.ts"
+            }
+        }
+    </script>
+</head>
+<body>
+    <!-- 4) Set window.API_BASE_URL BEFORE the module boot file loads -->
+    <script>
+        // Example API_BASE_URL. Adjust as needed for your backend.
+        // If your backend is on the same origin, you might use window.location.origin + '/api'.
+        // For local development with a separate backend, use 'http://localhost:8000/api'.
+        window.API_BASE_URL = window.location.origin + '/api';
+    </script>
+    <!-- 2) Load the game boot file as <script type="module"> -->
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// phaser-shim.ts
+// This shim allows 'import Phaser from 'phaser'' to work with Phaser's global object
+// when using <script type="importmap"> and Phaser's UMD build from CDN.
+// Phaser's UMD build exposes Phaser as a global variable.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene';
+
+// Declare global window.API_BASE_URL for TypeScript
+declare global {
+    interface Window {
+        API_BASE_URL: string;
+    }
+}
+
+// Read API_BASE_URL as required, though not used in this specific unit's logic
+const API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+console.log('API Base URL:', API_BASE_URL); // Log for demonstration/debugging
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 0 }, // No gravity for a breakout game
+            debug: false // Set to true to see physics bodies and velocities
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the screen
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game canvas
+        // parent: 'game-container' // Optional: if you have a specific div for the game
+    },
+    scene: [GameScene], // Explicitly list all scenes in the game
+    backgroundColor: '#333333' // Dark background for the game
+};
+
+// Initialize the Phaser game
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+
+// Game constants
+const PADDLE_SPEED = 300; // Pixels per second
+const BALL_SPEED = 200;   // Pixels per second
+const BRICK_ROWS = 5;
+const BRICKS_PER_ROW = 10;
+const BRICK_WIDTH = 64;
+const BRICK_HEIGHT = 32;
+const BRICK_GAP = 2; // Gap between bricks
+
+export class GameScene extends Phaser.Scene {
+    private paddle!: Phaser.Physics.Arcade.Image;
+    private ball!: Phaser.Physics.Arcade.Image;
+    private bricks!: Phaser.Physics.Arcade.StaticGroup;
+    private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+    private score: number = 0;
+    private lives: number = 3;
+    private scoreText!: Phaser.GameObjects.Text;
+    private livesText!: Phaser.GameObjects.Text;
+    private gameOver: boolean = false;
+
+    constructor() {
+        super({ key: 'GameScene' });
+    }
+
+    preload() {
+        // Load assets. These files are assumed to be in the 'assets/' directory at the unit root.
+        this.load.image('paddle', 'assets/paddle.png');
+        this.load.image('ball', 'assets/ball.png');
+        this.load.image('brick', 'assets/brick.png');
+    }
+
+    create() {
+        // Set world bounds collision, allowing the ball to go out the bottom
+        this.physics.world.setBoundsCollision(true, true, true, false); // Left, right, top, bottom (false means no collision at bottom)
+
+        // Paddle setup
+        this.paddle = this.physics.add.image(this.game.canvas.width / 2, this.game.canvas.height - 50, 'paddle');
+        this.paddle.setImmovable(true); // Paddle won't move when hit
+        this.paddle.setCollideWorldBounds(true); // Paddle stays within game bounds
+
+        // Ball setup
+        this.ball = this.physics.add.image(this.game.canvas.width / 2, this.game.canvas.height - 100, 'ball');
+        this.ball.setBounce(1); // Ball has full bounce
+        this.ball.setCollideWorldBounds(true); // Ball bounces off world walls
+        this.ball.setVelocity(BALL_SPEED, -BALL_SPEED); // Initial velocity (up and right)
+
+        // Bricks setup
+        this.bricks = this.physics.add.staticGroup();
+        this.createBricks();
+
+        // Set up collisions between ball and other objects
+        this.physics.add.collider(this.ball, this.paddle, this.hitPaddle, undefined, this);
+        this.physics.add.collider(this.ball, this.bricks, this.hitBrick, undefined, this);
+
+        // Input setup (arrow keys for paddle movement)
+        this.cursors = this.input.keyboard!.createCursorKeys();
+
+        // UI elements
+        this.scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '32px', color: '#fff' });
+        this.livesText = this.add.text(this.game.canvas.width - 16, 16, 'Lives: 3', { fontSize: '32px', color: '#fff' }).setOrigin(1, 0);
+
+        this.gameOver = false;
+    }
+
+    update() {
+        if (this.gameOver) {
+            return; // Stop game logic if game is over
+        }
+
+        // Paddle movement based on arrow keys
+        if (this.cursors.left.isDown) {
+            this.paddle.setVelocityX(-PADDLE_SPEED);
+        } else if (this.cursors.right.isDown) {
+            this.paddle.setVelocityX(PADDLE_SPEED);
+        } else {
+            this.paddle.setVelocityX(0); // Stop paddle if no key is pressed
+        }
+
+        // Check if ball is out of bounds (below the paddle)
+        if (this.ball.y > this.game.canvas.height) {
+            this.loseLife();
+        }
+
+        // Win condition: all bricks destroyed
+        if (this.bricks.countActive(true) === 0) {
+            this.winGame();
+        }
+    }
+
+    private createBricks() {
+        // Calculate starting position for bricks to center them
+        const totalBricksWidth = BRICKS_PER_ROW * BRICK_WIDTH + (BRICKS_PER_ROW - 1) * BRICK_GAP;
+        const startX = (this.game.canvas.width - totalBricksWidth) / 2 + BRICK_WIDTH / 2; // Add half brick width for centering
+        const startY = 50 + BRICK_HEIGHT / 2; // Add half brick height for centering
+
+        for (let r = 0; r < BRICK_ROWS; r++) {
+            for (let c = 0; c < BRICKS_PER_ROW; c++) {
+                const x = startX + c * (BRICK_WIDTH + BRICK_GAP);
+                const y = startY + r * (BRICK_HEIGHT + BRICK_GAP);
+                this.bricks.create(x, y, 'brick');
+            }
+        }
+    }
+
+    private hitPaddle(ball: Phaser.Physics.Arcade.Image, paddle: Phaser.Physics.Arcade.Image) {
+        // Adjust ball's X velocity based on where it hit the paddle
+        let diff = 0;
+        if (ball.x < paddle.x) {
+            // Ball hit the left side of the paddle
+            diff = paddle.x - ball.x;
+            ball.setVelocityX(-10 * diff);
+        } else if (ball.x > paddle.x) {
+            // Ball hit the right side of the paddle
+            diff = ball.x - paddle.x;
+            ball.setVelocityX(10 * diff);
+        } else {
+            // Ball hit the center of the paddle, add a slight random X velocity
+            ball.setVelocityX(2 + Math.random() * 8);
+        }
+    }
+
+    private hitBrick(ball: Phaser.Physics.Arcade.Image, brick: Phaser.Physics.Arcade.Image) {
+        brick.disableBody(true, true); // Remove brick from display and physics
+        this.score += 10; // Increment score
+        this.scoreText.setText(`Score: ${this.score}`); // Update score display
+    }
+
+    private loseLife() {
+        this.lives--; // Decrement lives
+        this.livesText.setText(`Lives: ${this.lives}`); // Update lives display
+
+        if (this.lives === 0) {
+            this.endGame(false); // Game Over
+        } else {
+            // Reset ball and paddle for the next life
+            this.ball.setPosition(this.game.canvas.width / 2, this.game.canvas.height - 100);
+            this.ball.setVelocity(BALL_SPEED, -BALL_SPEED); // Restart ball movement
+            this.paddle.setPosition(this.game.canvas.width / 2, this.game.canvas.height - 50);
+        }
+    }
+
+    private winGame() {
+        this.endGame(true);
+    }
+
+    private endGame(won: boolean) {
+        this.gameOver = true;
+        this.physics.pause(); // Pause all physics
+        this.ball.setVelocity(0); // Stop ball
+        this.paddle.setVelocity(0); // Stop paddle
+
+        // Display win/lose message
+        let message = won ? 'YOU WIN!' : 'GAME OVER!';
+        let color = won ? '#0f0' : '#f00';
+
+        this.add.text(this.game.canvas.width / 2, this.game.canvas.height / 2, message, {
+            fontSize: '64px',
+            color: color,
+            backgroundColor: '#000',
+            padding: { x: 20, y: 10 }
+        }).setOrigin(0.5); // Center the text
+
+        // Optionally, restart the scene after a delay
+        this.time.delayedCall(3000, () => {
+            this.scene.restart();
+        }, [], this);
+    }
+}
+=== END FILE ===
+```
+=== END OF RESPONSE ===

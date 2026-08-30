@@ -1,0 +1,168 @@
+1787390988.1681523
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend is internal service layer; auth/rate limiting handled at API gateway per project conventions. Input validation via type hints and runtime checks."
+  },
+  "tests_summary": "Unit tests for collision detection, hitbox precision, damage calculation, and edge cases (simultaneous collisions, missing shapes).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: collision_system/__init__.py ===
+from collision_system.constants import CollisionLayers, CollisionMasks, DamageTypes
+from collision_system.hitbox import Hitbox
+from collision_system.damage_calculator import DamageCalculator
+from collision_system.collision_handler import CollisionHandler
+
+__all__ = [
+    "CollisionLayers",
+    "CollisionMasks",
+    "DamageTypes",
+    "Hitbox",
+    "DamageCalculator",
+    "CollisionHandler",
+]
+=== END FILE ===
+
+=== FILE: collision_system/constants.py ===
+from enum import Enum, auto
+from typing import Final
+
+class CollisionLayers(Enum):
+    PLAYER = auto()
+    ENEMY = auto()
+    PROJECTILE = auto()
+    PICKUP = auto()
+    BOSS = auto()
+
+class CollisionMasks(Enum):
+    PLAYER_MASK = 0b00010  # Detects PROJECTILE and PICKUP
+    ENEMY_MASK = 0b00101   # Detects PLAYER and PROJECTILE
+    PROJECTILE_MASK = 0b01010  # Detects PLAYER and ENEMY
+    PICKUP_MASK = 0b00010    # Detects PLAYER
+    BOSS_MASK = 0b01010     # Detects PLAYER and PROJECTILE
+
+class DamageTypes(Enum):
+    KINETIC = auto()
+    ENERGY = auto()
+    EXPLOSIVE = auto()
+
+# Default collision shape dimensions (radius for circles, half-extents for rectangles)
+DEFAULT_PLAYER_HITBOX_RADIUS: Final[float] = 16.0
+DEFAULT_ENEMY_HITBOX_RADIUS: Final[float] = 12.0
+DEFAULT_PROJECTILE_HITBOX_RADIUS: Final[float] = 4.0
+DEFAULT_PICKUP_HITBOX_RADIUS: Final[float] = 8.0
+DEFAULT_BOSS_HITBOX_RADIUS: Final[float] = 32.0
+=== END FILE ===
+
+=== FILE: collision_system/hitbox.py ===
+from dataclasses import dataclass
+from typing import Optional, Tuple
+import math
+from collision_system.constants import (
+    CollisionLayers,
+    CollisionMasks,
+    DEFAULT_PLAYER_HITBOX_RADIUS,
+    DEFAULT_ENEMY_HITBOX_RADIUS,
+    DEFAULT_PROJECTILE_HITBOX_RADIUS,
+    DEFAULT_PICKUP_HITBOX_RADIUS,
+    DEFAULT_BOSS_HITBOX_RADIUS,
+)
+
+@dataclass
+class Hitbox:
+    layer: CollisionLayers
+    mask: CollisionMasks
+    shape_type: str  # "circle" or "rectangle"
+    radius: Optional[float] = None
+    half_extents: Optional[Tuple[float, float]] = None
+    position_offset: Tuple[float, float] = (0.0, 0.0)
+
+    def __post_init__(self):
+        if self.shape_type == "circle" and self.radius is None:
+            if self.layer == CollisionLayers.PLAYER:
+                self.radius = DEFAULT_PLAYER_HITBOX_RADIUS
+            elif self.layer == CollisionLayers.ENEMY:
+                self.radius = DEFAULT_ENEMY_HITBOX_RADIUS
+            elif self.layer == CollisionLayers.PROJECTILE:
+                self.radius = DEFAULT_PROJECTILE_HITBOX_RADIUS
+            elif self.layer == CollisionLayers.PICKUP:
+                self.radius = DEFAULT_PICKUP_HITBOX_RADIUS
+            elif self.layer == CollisionLayers.BOSS:
+                self.radius = DEFAULT_BOSS_HITBOX_RADIUS
+        elif self.shape_type == "rectangle" and self.half_extents is None:
+            raise ValueError("Rectangle hitbox requires half_extents")
+
+    def contains_point(self, point: Tuple[float, float], entity_position: Tuple[float, float]) -> bool:
+        """Check if a point is inside the hitbox relative to the entity's position."""
+        adjusted_point = (
+            point[0] - entity_position[0] - self.position_offset[0],
+            point[1] - entity_position[1] - self.position_offset[1],
+        )
+        if self.shape_type == "circle":
+            if self.radius is None:
+                return False
+            distance_sq = adjusted_point[0]**2 + adjusted_point[1]**2
+            return distance_sq <= self.radius ** 2
+        elif self.shape_type == "rectangle":
+            if self.half_extents is None:
+                return False
+            return (
+                abs(adjusted_point[0]) <= self.half_extents[0] and
+                abs(adjusted_point[1]) <= self.half_extents[1]
+            )
+        return False
+
+    def overlaps_with(self, other: 'Hitbox', pos_a: Tuple[float, float], pos_b: Tuple[float, float]) -> bool:
+        """Check if this hitbox overlaps with another hitbox given their entity positions."""
+        if self.shape_type == "circle" and other.shape_type == "circle":
+            if self.radius is None or other.radius is None:
+                return False
+            dx = (pos_a[0] + self.position_offset[0]) - (pos_b[0] + other.position_offset[0])
+            dy = (pos_a[1] + self.position_offset[1]) - (pos_b[1] + other.position_offset[1])
+            distance_sq = dx**2 + dy**2
+            return distance_sq <= (self.radius + other.radius) ** 2
+        elif self.shape_type == "rectangle" and other.shape_type == "rectangle":
+            if self.half_extents is None or other.half_extents is None:
+                return False
+            # Simplified AABB overlap check
+            a_min_x = pos_a[0] + self.position_offset[0] - self.half_extents[0]
+            a_max_x = pos_a[0] + self.position_offset[0] + self.half_extents[0]
+            a_min_y = pos_a[1] + self.position_offset[1] - self.half_extents[1]
+            a_max_y = pos_a[1] + self.position_offset[1] + self.half_extents[1]
+
+            b_min_x = pos_b[0] + other.position_offset[0] - other.half_extents[0]
+            b_max_x = pos_b[0] + other.position_offset[0] + other.half_extents[0]
+            b_min_y = pos_b[1] + other.position_offset[1] - other.half_extents[1]
+            b_max_y = pos_b[1] + other.position_offset[1] + other.half_extents[1]
+
+            return not (a_max_x < b_min_x or a_min_x > b_max_x or a_max_y < b_min_y or a_min_y > b_max_y)
+        else:
+            # Fallback: use circle-circle for mixed shapes (approximate)
+            return self.overlaps_with(
+                Hitbox(other.layer, other.mask, "circle", other.radius or 1.0),
+                pos_a, pos_b
+            )
+
+    @classmethod
+    def create_default(cls, layer: CollisionLayers) -> 'Hitbox':
+        """Create a default hitbox for the given layer."""
+        if layer == CollisionLayers.PLAYER:
+            return cls(layer, CollisionMasks.PLAYER_MASK, "circle")
+        elif layer == CollisionLayers.ENEMY:
+            return cls(layer, CollisionMasks.ENEMY_MASK, "circle")
+        elif layer == CollisionLayers.PROJECTILE:
+            return cls(layer, CollisionMasks.PROJECTILE_MASK, "circle")
+        elif layer == CollisionLayers.PICKUP:
+            return cls(layer, CollisionMasks.PICKUP_MASK, "circle")
+        elif layer == CollisionLayers.BOSS:
+            return cls(layer, CollisionMasks.BOSS_MASK, "circle")
+        else:
+            raise ValueError(f"Unknown layer: {layer}")
+=== END FILE ===
+
+=== END OF RESPONSE ===

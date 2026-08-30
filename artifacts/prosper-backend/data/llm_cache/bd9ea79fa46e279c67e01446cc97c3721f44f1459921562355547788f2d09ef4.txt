@@ -1,0 +1,171 @@
+1786528251.6586564
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Frontend unit, security considerations primarily relate to XSS and secure communication with backend (not in scope for this chunk). No direct API calls or user input processing in this initial setup."
+  },
+  "tests_summary": "No automated tests are written in this chunk. Manual verification of game boot and scene transitions in the browser is expected.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Catch v2</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+    <!-- Set API_BASE_URL before the game module loads -->
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+        console.log('API_BASE_URL set to:', window.API_BASE_URL);
+    </script>
+
+    <!-- Load the game boot file as a module -->
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// This shim provides a default export for Phaser's UMD build,
+// allowing `import Phaser from 'phaser'` to work with the import map.
+
+declare global {
+    interface Window {
+        Phaser: typeof import('phaser');
+    }
+}
+
+/**
+ * Exports the global Phaser object as a default export.
+ * This allows `import Phaser from 'phaser'` to work with Phaser's UMD build
+ * when using browser-native ES modules and an import map.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { BootScene } from './scenes/BootScene';
+
+/**
+ * Configuration for the Phaser game instance.
+ */
+const gameConfig: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO, // Automatically detect WebGL or Canvas
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the parent container
+        autoCenter: Phaser.Scale.CENTER_BOTH // Center the game canvas horizontally and vertically
+    },
+    backgroundColor: '#4488AA', // A default background color
+    scene: [BootScene], // List of scenes in the game, starting with BootScene
+    physics: {
+        default: 'arcade', // Use Arcade Physics
+        arcade: {
+            gravity: { y: 0 }, // No global gravity initially
+            debug: false // Set to true to see physics bodies
+        }
+    }
+};
+
+/**
+ * The main entry point for the Phaser game.
+ * Creates a new Phaser game instance with the defined configuration.
+ */
+const game = new Phaser.Game(gameConfig);
+
+// Expose the game instance globally for debugging purposes (optional)
+declare global {
+    interface Window {
+        game: Phaser.Game;
+    }
+}
+window.game = game;
+
+console.log('Phaser Game initialized.');
+=== END FILE ===
+=== FILE: src/scenes/BootScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * The BootScene is responsible for initial setup,
+ * such as loading essential assets (like a loading bar background)
+ * and transitioning to the next scene (e.g., a PreloadScene or MenuScene).
+ */
+export class BootScene extends Phaser.Scene {
+
+    constructor() {
+        super('BootScene');
+    }
+
+    /**
+     * Preload method is called first. Use it to load assets.
+     * For this initial boot scene, we might not load much,
+     * or just a loading bar background if we had one.
+     */
+    preload(): void {
+        console.log('BootScene: Preloading assets...');
+        // Example: Load a simple image if needed for a loading screen
+        // this.load.image('loading_bg', 'assets/images/loading_bg.png');
+    }
+
+    /**
+     * Create method is called once preload is complete.
+     * Here, we typically set up initial game objects or transition to the next scene.
+     */
+    create(): void {
+        console.log('BootScene: Create method called. Game is ready to transition.');
+
+        // In a real game, you might transition to a PreloadScene here
+        // to load all game assets, or directly to a MenuScene.
+        // For now, we'll just log and indicate readiness.
+        this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2, 'Loading...', {
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(0.5);
+
+        // Simulate a short delay before transitioning (e.g., to show a splash screen)
+        this.time.delayedCall(1000, () => {
+            console.log('BootScene: Transitioning to the next scene (e.g., MenuScene).');
+            // Placeholder for future scene transition.
+            // For now, we'll just log. The next chunk will likely introduce MenuScene.
+            // this.scene.start('MenuScene');
+        }, [], this);
+    }
+}
+=== END FILE ===
+```
+=== END OF RESPONSE ===

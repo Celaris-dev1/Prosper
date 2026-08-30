@@ -868,6 +868,15 @@ app.post('/browse', async (req, res) => {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     if (wait_for) await page.waitForSelector(wait_for, { timeout: 10000 }).catch(() => {});
 
+    // JS-hydrated docs (Docusaurus/React/etc.): the DOM shell is in place at
+    // domcontentloaded, but innerText is still ~empty. Wait for 2 consecutive
+    // content samples >= 200 chars (or up to 8s) before extracting.
+    for (let i = 0; i < 8; i++) {
+      const snapshot = await page.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' ').trim().length).catch(() => 0);
+      if (snapshot >= 200) break;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+
     const result = await page.evaluate(() => {
       ['script','style'].forEach(t => document.querySelectorAll(t).forEach(e => e.remove()));
       return {

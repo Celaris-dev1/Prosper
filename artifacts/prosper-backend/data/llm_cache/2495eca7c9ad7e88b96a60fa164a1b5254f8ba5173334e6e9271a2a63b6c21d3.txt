@@ -1,0 +1,131 @@
+1786209140.9424584
+{
+  "rationale": "The Verification Gate Test v2 platformer is decomposed into six buildable units following a security-first dependency graph. The contracts unit establishes the single source of truth for all API contracts, schemas, and security models. The auth-service provides the security foundation (JWT, RBAC, rate limiting, CORS, sanitisation) that all other services consume. The game-api-service handles game state, scoring, and leaderboard persistence. The game-frontend delivers the Phaser client experience. Infra orchestrates the stack via Docker Compose, and tests validate the entire system. Each unit is sized to fit within a single Prosper run and consumes only existing contracts.",
+  "security_model": "JWT-based stateless authentication with refresh tokens. RBAC roles: player (play game, submit scores, view own state) and admin (manage users, view all data). Key threats: XSS mitigated by input sanitisation and CSP headers; SQLi mitigated by parameterised queries via ORM; CSRF mitigated by JWT-in-header auth and strict CORS; IDOR mitigated by ownership checks on game state and score endpoints; auth-bypass mitigated by JWT validation middleware on all protected routes.",
+  "units": [
+    {
+      "id": "contracts",
+      "title": "API Contracts & Security Schema",
+      "kind": "contracts",
+      "summary": "Defines the OpenAPI spec for all endpoints, JSON schemas for all request/response bodies, SQL DDL for all tables, and security.schema.json describing the auth model, RBAC roles, and rate limits. This is the source of truth consumed by every other unit.",
+      "deliverables": [
+        "openapi.yaml",
+        "schemas/auth.json",
+        "schemas/game.json",
+        "schemas/leaderboard.json",
+        "ddl/schema.sql",
+        "security.schema.json"
+      ],
+      "depends_on": [],
+      "contracts_in": [],
+      "contracts_out": [
+        "openapi.yaml",
+        "schemas/auth.json",
+        "schemas/game.json",
+        "schemas/leaderboard.json",
+        "ddl/schema.sql",
+        "security.schema.json"
+      ],
+      "estimated_endpoints": 0,
+      "estimated_files": 6,
+      "notes": "Threats: auth-bypass, SQLi, XSS mitigated by defining strict validation schemas, parameterised query contracts, and JWT/RBAC security schema as the single source of truth."
+    },
+    {
+      "id": "auth-service",
+      "title": "Authentication & Security Service",
+      "kind": "service",
+      "summary": "Implements JWT/session authentication, RBAC middleware, rate limiting, CORS configuration, and input sanitisation middleware. Consumes security.schema.json from contracts.",
+      "deliverables": [
+        "app/main.py",
+        "app/auth.py",
+        "app/middleware.py",
+        "app/rbac.py",
+        "app/rate_limit.py",
+        "app/cors.py",
+        "app/sanitise.py"
+      ],
+      "depends_on": ["contracts"],
+      "contracts_in": ["security.schema.json", "schemas/auth.json"],
+      "contracts_out": [],
+      "estimated_endpoints": 4,
+      "estimated_files": 7,
+      "notes": "Threats: auth-bypass, CSRF, XSS, brute-force mitigated by JWT validation middleware, CORS strict config, input sanitisation, and rate limiting on auth endpoints."
+    },
+    {
+      "id": "game-api-service",
+      "title": "Game State & Score API Service",
+      "kind": "service",
+      "summary": "Provides endpoints for game state persistence, score submission, and leaderboard retrieval. Consumes security.schema.json and game schemas from contracts, and uses auth-service middleware for protected routes.",
+      "deliverables": [
+        "app/main.py",
+        "app/game_state.py",
+        "app/scores.py",
+        "app/leaderboard.py",
+        "app/db.py"
+      ],
+      "depends_on": ["contracts", "auth-service"],
+      "contracts_in": ["security.schema.json", "schemas/game.json", "schemas/leaderboard.json", "ddl/schema.sql"],
+      "contracts_out": [],
+      "estimated_endpoints": 6,
+      "estimated_files": 5,
+      "notes": "Threats: SQLi, IDOR, auth-bypass mitigated by parameterised queries, ownership checks, and JWT middleware from auth-service."
+    },
+    {
+      "id": "game-frontend",
+      "title": "Phaser Game Frontend",
+      "kind": "frontend",
+      "summary": "Builds the Phaser-based 2D platformer client with main menu, gameplay, and game-over screens. Integrates with the game API for score submission and leaderboard display.",
+      "deliverables": [
+        "index.html",
+        "src/main.js",
+        "src/scenes/MainMenu.js",
+        "src/scenes/Game.js",
+        "src/scenes/GameOver.js",
+        "src/api.js",
+        "assets/"
+      ],
+      "depends_on": ["contracts", "auth-service", "game-api-service"],
+      "contracts_in": ["openapi.yaml", "schemas/game.json", "schemas/leaderboard.json"],
+      "contracts_out": [],
+      "estimated_endpoints": 0,
+      "estimated_files": 7,
+      "notes": "Threats: XSS, CSRF mitigated by sanitising user input, using JWT in headers, and following CSP from auth-service."
+    },
+    {
+      "id": "infra",
+      "title": "Docker Compose Orchestration",
+      "kind": "infra",
+      "summary": "Creates Docker Compose configuration to run the FastAPI backend, SQLite database, and serve the Phaser frontend. Ensures secure environment configuration.",
+      "deliverables": [
+        "docker-compose.yml",
+        "backend/Dockerfile",
+        "frontend/Dockerfile",
+        ".env.example"
+      ],
+      "depends_on": ["contracts", "auth-service", "game-api-service", "game-frontend"],
+      "contracts_in": ["security.schema.json"],
+      "contracts_out": [],
+      "estimated_endpoints": 0,
+      "estimated_files": 4,
+      "notes": "Threats: misconfiguration, secret leakage mitigated by using environment variables, non-root containers, and minimal exposed ports."
+    },
+    {
+      "id": "tests",
+      "title": "Integration & Security Tests",
+      "kind": "tests",
+      "summary": "Covers API contract validation, auth flows, rate limiting, and game API endpoints. Ensures the system meets security requirements.",
+      "deliverables": [
+        "tests/test_auth.py",
+        "tests/test_game_api.py",
+        "tests/test_rate_limit.py",
+        "tests/test_contracts.py"
+      ],
+      "depends_on": ["contracts", "auth-service", "game-api-service", "infra"],
+      "contracts_in": ["openapi.yaml", "security.schema.json"],
+      "contracts_out": [],
+      "estimated_endpoints": 0,
+      "estimated_files": 4,
+      "notes": "Threats: auth-bypass, SQLi, IDOR mitigated by automated tests validating JWT, RBAC, parameterised queries, and ownership checks."
+    }
+  ]
+}

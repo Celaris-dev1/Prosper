@@ -1,0 +1,121 @@
+1788070200.1355588
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit; no endpoints. Input validation on score increments prevents negative/overflow."
+  },
+  "tests_summary": "Tests will be written in a later chunk covering score increment validation, event emission, and display sync.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/score/constants.ts ===
+export const INITIAL_SCORE = 0;
+export const MAX_SCORE = 10;
+export const SCORE_INCREMENT = 1;
+=== END FILE ===
+=== FILE: systems/score/events.ts ===
+export const SCORE_LEFT_UPDATED = 'score-left-updated';
+export const SCORE_RIGHT_UPDATED = 'score-right-updated';
+export const SCORE_RESET = 'score-reset';
+export const BALL_RESET_REQUESTED = 'ball-reset-requested';
+=== END FILE ===
+=== FILE: systems/score/index.ts ===
+import Phaser from 'phaser';
+import { INITIAL_SCORE, MAX_SCORE, SCORE_INCREMENT } from './constants';
+import { SCORE_LEFT_UPDATED, SCORE_RIGHT_UPDATED, SCORE_RESET, BALL_RESET_REQUESTED } from './events';
+
+export class ScoreSystem {
+  private leftScore: number;
+  private rightScore: number;
+  private maxScore: number;
+  private eventEmitter: Phaser.Events.EventEmitter;
+
+  constructor(maxScore: number = MAX_SCORE) {
+    this.leftScore = INITIAL_SCORE;
+    this.rightScore = INITIAL_SCORE;
+    this.maxScore = maxScore;
+    this.eventEmitter = new Phaser.Events.EventEmitter();
+  }
+
+  getLeftScore(): number {
+    return this.leftScore;
+  }
+
+  getRightScore(): number {
+    return this.rightScore;
+  }
+
+  getScores(): { left: number; right: number } {
+    return { left: this.leftScore, right: this.rightScore };
+  }
+
+  incrementLeft(): void {
+    if (this.leftScore < this.maxScore) {
+      this.leftScore += SCORE_INCREMENT;
+      this.eventEmitter.emit(SCORE_LEFT_UPDATED, this.leftScore);
+      this.eventEmitter.emit(BALL_RESET_REQUESTED);
+    }
+  }
+
+  incrementRight(): void {
+    if (this.rightScore < this.maxScore) {
+      this.rightScore += SCORE_INCREMENT;
+      this.eventEmitter.emit(SCORE_RIGHT_UPDATED, this.rightScore);
+      this.eventEmitter.emit(BALL_RESET_REQUESTED);
+    }
+  }
+
+  reset(): void {
+    this.leftScore = INITIAL_SCORE;
+    this.rightScore = INITIAL_SCORE;
+    this.eventEmitter.emit(SCORE_RESET);
+  }
+
+  on(event: string, listener: (...args: any[]) => void): void {
+    this.eventEmitter.on(event, listener);
+  }
+
+  off(event: string, listener: (...args: any[]) => void): void {
+    this.eventEmitter.off(event, listener);
+  }
+}
+=== END FILE ===
+=== FILE: systems/score/display.ts ===
+import Phaser from 'phaser';
+import { SCORE_LEFT_UPDATED, SCORE_RIGHT_UPDATED, SCORE_RESET } from './events';
+import { ScoreSystem } from './index';
+
+export class ScoreDisplay {
+  private scene: Phaser.Scene;
+  private text: Phaser.GameObjects.Text;
+  private scoreSystem: ScoreSystem;
+
+  constructor(scene: Phaser.Scene, scoreSystem: ScoreSystem, x: number, y: number) {
+    this.scene = scene;
+    this.scoreSystem = scoreSystem;
+    this.text = this.scene.add.text(x, y, '', { fontSize: '32px', color: '#ffffff' });
+    this.text.setOrigin(0.5);
+    this.updateText();
+    this.scoreSystem.on(SCORE_LEFT_UPDATED, this.updateText, this);
+    this.scoreSystem.on(SCORE_RIGHT_UPDATED, this.updateText, this);
+    this.scoreSystem.on(SCORE_RESET, this.updateText, this);
+  }
+
+  private updateText(): void {
+    const { left, right } = this.scoreSystem.getScores();
+    this.text.setText(`${left} - ${right}`);
+  }
+
+  destroy(): void {
+    this.scoreSystem.off(SCORE_LEFT_UPDATED, this.updateText, this);
+    this.scoreSystem.off(SCORE_RIGHT_UPDATED, this.updateText, this);
+    this.scoreSystem.off(SCORE_RESET, this.updateText, this);
+    this.text.destroy();
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

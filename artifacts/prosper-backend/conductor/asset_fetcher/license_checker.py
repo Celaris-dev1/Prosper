@@ -45,7 +45,7 @@ def check_license(url: str, expected_license: str) -> LicenseCheckResult:
         is_acceptable = is_license_acceptable(actual_license, expected_license)
 
         # Build attribution string
-        attribution = build_attribution_string(html, actual_license)
+        attribution = build_attribution_string(html, actual_license, url)
 
         return LicenseCheckResult(
             is_acceptable=is_acceptable,
@@ -63,27 +63,39 @@ def check_license(url: str, expected_license: str) -> LicenseCheckResult:
 
 
 def extract_license_from_html(html: str) -> str:
-    """Extract license information from HTML"""
+    """Extract license information from HTML.
+
+    OpenGameArt marks on-page -> <div class="license-icon"> and
+    <div class="license-name">. We read both (last wins) and fall back to a
+    meta tag or DOM text scan for other providers.
+    """
     soup = BeautifulSoup(html, 'html.parser')
 
-    # Look for common license indicators
     license_text = "Unknown"
 
-    # Check meta tags
-    meta_license = soup.find('meta', attrs={'name': re.compile('license', re.I)})
-    if meta_license and meta_license.get('content'):
-        license_text = meta_license['content'].strip()
+    # Primary: OGA structured license fields
+    for div in soup.select('div.license-name, div.license-icon'):
+        text = div.get_text(strip=True)
+        if text and text not in ("", "License(s):") and 'http' not in text:
+            license_text = text
 
-    # Check for license links
-    license_links = soup.find_all('a', href=True)
-    for link in license_links:
-        href = link['href'].lower()
-        if any(license in href for license in ['cc0', 'cc-by', 'gpl', 'mit', 'apache']):
-            license_text = link.text.strip()
-            break
-
-    # Check page text for license mentions
     if license_text == "Unknown":
+        # Check meta tags
+        meta_license = soup.find('meta', attrs={'name': re.compile('license', re.I)})
+        if meta_license and meta_license.get('content'):
+            license_text = meta_license['content'].strip()
+
+    if license_text == "Unknown":
+        # Check license links
+        license_links = soup.find_all('a', href=True)
+        for link in license_links:
+            href = link['href'].lower()
+            if any(license in href for license in ['cc0', 'cc-by', 'gpl', 'mit', 'apache']):
+                license_text = link.text.strip()
+                break
+
+    if license_text == "Unknown":
+        # Check page text for license mentions
         text = soup.get_text()
         if "CC0" in text or "Creative Commons Zero" in text:
             license_text = "CC0"
@@ -98,36 +110,40 @@ def extract_license_from_html(html: str) -> str:
 
 
 def is_license_acceptable(actual_license: str, expected_license: str) -> bool:
-    """Check if license is acceptable"""
+    """Check if license is acceptable.
+
+    GPL/viral licenses are hard-rejected. Unknown licenses are rejected.
+    Otherwise the actual license must match the expected one (the caller
+    drills through CC0 first, then CC-BY, so a mismatch means the page's
+    license differs from what we asked for and we must not accept it).
+    """
     # Normalize license strings
-    actual = actual_license.upper()
-    expected = expected_license.upper()
+    actual = (actual_license or "").upper()
+    expected = (expected_license or "").upper()
 
     # CC0 is always acceptable
     if actual == "CC0":
         return True
 
     # CC-BY variants are acceptable
-    if actual in ["CC-BY 3.0", "CC-BY 4.0"]:
+    if "CC-BY" in actual:
         return True
 
-    # GPL is not acceptable (too restrictive)
-    if actual == "GPL":
+    # GPL and LGPL are not acceptable (too restrictive for game assets)
+    if "GPL" in actual or "LGPL" in actual:
         return False
 
     # Unknown licenses are not acceptable
-    if actual == "UNKNOWN":
+    if actual in ("UNKNOWN", "", "NONE"):
         return False
 
-    # Check for mismatch between expected and actual
-    # This is important for OpenGameArt where search filters can be unreliable
-    if expected != "CC0" and actual != expected:
-        return False
-
-    return True
+    # A listed-but-unexpected license is not acceptable: the caller drills
+    # CC0 → CC-BY, so any other actual license means the page doesn't carry
+    # the license we were asked to verify.
+    return False
 
 
-def build_attribution_string(html: str, license: str) -> str:
+def build_attribution_string(html: str, license: str, source_url: str = "") -> str:
     """Build attribution string for CC-BY assets"""
     if license == "CC0":
         return ""
@@ -147,4 +163,4 @@ def build_attribution_string(html: str, license: str) -> str:
         asset_title = title_tag.text.strip()
 
     # Format: "Artist Name, Asset Title, License, URL"
-    return f"{artist_name}, \"{asset_title}\", {license}, {url}"
+    return f"{artist_name}, \"{asset_title}\", {license}, {source_url}"

@@ -121,19 +121,20 @@ app.get('/health', (req, res) => {
     for resp in svc.responsibilities[:3]:  # At least 3 endpoints
         endpoint_count += 1
         endpoint_name = resp.lower().replace(" ", "_")
-        code += f"""
+        resp_compact = resp.replace(" ", "").replace("-", "")
+        code += """
 // {resp} endpoint
-app.post('/{endpoint_name}', authenticate, async (req, res) => {
-  try {
-    const payload = schemas.validate{resp.replace(" ", "").replace("-", "")}(req.body);
-    const result = await handlers.handle{resp.replace(" ", "").replace("-", "")}(payload);
+app.post('/{endpoint_name}', authenticate, async (req, res) => {{
+  try {{
+    const payload = schemas.validate{resp_compact}(req.body);
+    const result = await handlers.handle{resp_compact}(payload);
     res.json(result);
-  }} catch (error) {
-    res.status(400).json({ error: error.message }});
+  }} catch (error) {{
+    res.status(400).json({{ error: error.message }});
   }}
 }});
 
-"""
+""".format(resp=resp, endpoint_name=endpoint_name, resp_compact=resp_compact)
 
     # Add WebSocket if this is a game/realtime service
     svc_lower = svc.name.lower()
@@ -164,15 +165,15 @@ wss.on('connection', (ws, req) => {
 
     # Server startup
     port = svc.port or 3000
-    code += f"""
+    code += """
 // Start server
 const PORT = process.env.PORT || {port};
-server.listen(PORT, () => {
-  console.log('{svc.name} service running on port', PORT);
+server.listen(PORT, () => {{
+  console.log('{svc_name} service running on port', PORT);
 }});
 
-module.exports = { app, server, wss }};
-"""
+module.exports = {{ app, server, wss }};
+""".format(port=port, svc_name=svc.name)
 
     return code
 
@@ -201,7 +202,7 @@ def _generate_constants_js(svc: ServerService, spec: GDDBuildSpec, manifest: Opt
         if manifest.ship_classes:
             lines.append("  // Ship classes")
             for name, ship in manifest.ship_classes.items():
-                lines.append(f"  {name}: {")
+                lines.append("  " + name + ": {")
                 lines.append(f"    hull: {ship.hull},")
                 lines.append(f"    shields: {ship.shields},")
                 lines.append(f"    armor: {ship.armor},")
@@ -221,7 +222,7 @@ def _generate_constants_js(svc: ServerService, spec: GDDBuildSpec, manifest: Opt
         if manifest.damage_modifiers:
             lines.append("  // Damage modifiers")
             for damage_type, mods in manifest.damage_modifiers.items():
-                lines.append(f"  {damage_type}Modifiers: {")
+                lines.append("  " + damage_type + "Modifiers: {")
                 lines.append(f"    Shield: {mods.Shield},")
                 lines.append(f"    Armor: {mods.Armor},")
                 lines.append(f"    Hull: {mods.Hull},")
@@ -313,23 +314,22 @@ function sendTo(playerId, event, data) {
     # Generate handler functions based on responsibilities
     for resp in svc.responsibilities[:5]:
         handler_name = resp.replace(" ", "").replace("-", "")
-        code += f"""
+        code += """
 // Handler for {resp}
-async function handle{handler_name}(payload) {
+async function handle{handler_name}(payload) {{
   // TODO: Implement {resp} logic
   // Access constants via: const constants = require('./constants');
   console.log('Handling {resp}:', payload);
 
   // Example: validate input
-  if (!payload) {
+  if (!payload) {{
     throw new Error('Invalid payload for {resp}');
   }}
 
   // TODO: Add actual business logic
-  return { success: true, message: '{resp} handled', payload }};
+  return {{ success: true, message: '{resp} handled', payload }};
 }}
-
-"""
+""".format(resp=resp, handler_name=handler_name)
 
     # Add WebSocket message handler
     code += """
@@ -376,9 +376,9 @@ module.exports = {
     # Generate schemas based on responsibilities
     for i, resp in enumerate(svc.responsibilities[:5]):
         schema_name = resp.replace(" ", "").replace("-", "")
-        code += f"""
+        code += """
   // Schema for {resp}
-  {schema_name}Schema: Joi.object({
+  {schema_name}Schema: Joi.object({{
     id: Joi.string().uuid().required(),
     name: Joi.string().required(),
     timestamp: Joi.number().integer().min(0).required(),
@@ -386,15 +386,15 @@ module.exports = {
     data: Joi.object().required(),
   }}),
 
-  validate{schema_name}: (payload) => {
-    const { value, error } = {schema_name}Schema.validate(payload, { abortEarly: false }});
-    if (error) {
+  validate{schema_name}: (payload) => {{
+    const {{ value, error }} = {schema_name}Schema.validate(payload, {{ abortEarly: false }});
+    if (error) {{
       throw new Error(error.details.map(d => d.message).join(', '));
     }}
     return value;
   }},
 
-"""
+""".format(resp=resp, schema_name=schema_name)
 
     code += """
   // Base response schema
@@ -463,24 +463,25 @@ describe('""" + svc.name + """ Service', () => {
     # Generate test cases for each responsibility
     for resp in svc.responsibilities[:3]:
         endpoint_name = resp.lower().replace(" ", "_")
-        code += f"""
+        resp_under = resp.replace(" ", "_")
+        code += """
 
-  describe('{resp} endpoint', () => {
-    it('should handle POST /{endpoint_name}', async () => {
+  describe('{resp} endpoint', () => {{
+    it('should handle POST /{endpoint_name}', async () => {{
       const port = testServer.address().port;
-      const payload = { test: true, name: '{resp.replace(" ", "_")}' }};
+      const payload = {{ test: true, name: '{resp_under}' }};
 
-      const response = await new Promise((resolve) => {
-        const req = http.request({
+      const response = await new Promise((resolve) => {{
+        const req = http.request({{
           hostname: 'localhost',
           port: port,
           path: '/{endpoint_name}',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' }},
-        }}, (res) => {
+          headers: {{ 'Content-Type': 'application/json' }},
+        }}, (res) => {{
           let data = '';
           res.on('data', (chunk) => data += chunk);
-          res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(data) }}));
+          res.on('end', () => resolve({{ status: res.statusCode, data: JSON.parse(data) }}));
         }});
         req.write(JSON.stringify(payload));
         req.end();
@@ -491,7 +492,7 @@ describe('""" + svc.name + """ Service', () => {
     }});
   }});
 
-"""
+""".format(resp=resp, endpoint_name=endpoint_name, resp_under=resp_under)
 
     code += """\n});
 """
@@ -557,7 +558,7 @@ def _generate_docker_compose(services: List[ServerService], spec: GDDBuildSpec) 
             f"    ports:",
             f"      - '{port}:{port}'",
             f"    environment:",
-            f"      - PROSPER_SECRET_KEY=${PROSPER_SECRET_KEY}}",
+            f"      - PROSPER_SECRET_KEY=${{PROSPER_SECRET_KEY}}",
             f"      - NODE_ENV=production",
         ]
 

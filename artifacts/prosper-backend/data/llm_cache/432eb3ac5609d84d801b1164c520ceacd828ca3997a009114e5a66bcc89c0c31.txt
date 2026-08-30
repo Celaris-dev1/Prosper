@@ -1,0 +1,136 @@
+1787486671.1628296
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game logic. Input validation via Godot's built-in systems."
+  },
+  "tests_summary": "No test files in this chunk (Godot unit tests will be added in later chunks). Current files establish core state machine and enums.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: autoloads/game_state.gd ===
+extends Node
+## GameState autoload - Global game state singleton
+## Access via `GameState` anywhere in the project
+
+## Current game state (read via GameState.state)
+var state: StateMachine.State = StateMachine.State.START
+
+## Reference to the core game loop node (set during initialization)
+var core_game_loop: Node = null
+
+## Initialize the game state machine
+func _ready() -> void:
+	# Initialize state machine
+	StateMachine.initialize()
+	# Set initial state
+	state = StateMachine.State.START
+
+## Transition to a new state with validation
+func transition_to(new_state: StateMachine.State) -> bool:
+	var result: bool = StateMachine.transition(state, new_state)
+	if result:
+		state = new_state
+	return result
+
+## Check if current state allows a specific action
+func can_perform_action(action: StateMachine.Action) -> bool:
+	return StateMachine.can_perform_action(state, action)
+
+## Reset game state to initial
+func reset() -> void:
+	state = StateMachine.State.START
+=== END FILE ===
+
+=== FILE: scripts/state_enums.gd ===
+class_name StateEnums
+extends RefCounted
+
+## Game states enumeration
+enum State {
+	START,      ## Initial state - waiting at start screen
+	PLAY,       ## Active gameplay
+	PAUSE,      ## Game paused
+	GAME_OVER,  ## Game over state
+	TRANSITION  ## Between states (prevents invalid transitions)
+}
+
+## Possible actions that can be performed in each state
+enum Action {
+	START_GAME,
+	PAUSE_GAME,
+	RESUME_GAME,
+	END_GAME,
+	RESTART_GAME
+}
+
+## Valid state transitions map
+## Format: {from_state: {action: to_state}}
+const TRANSITIONS: Dictionary = {
+	State.START: {
+		Action.START_GAME: State.PLAY
+	},
+	State.PLAY: {
+		Action.PAUSE_GAME: State.PAUSE,
+		Action.END_GAME: State.GAME_OVER
+	},
+	State.PAUSE: {
+		Action.RESUME_GAME: State.PLAY,
+		Action.END_GAME: State.GAME_OVER
+	},
+	State.GAME_OVER: {
+		Action.RESTART_GAME: State.START
+	}
+}
+=== END FILE ===
+
+=== FILE: scripts/state_machine.gd ===
+class_name StateMachine
+extends RefCounted
+
+## Current state of the game
+static var current_state: StateEnums.State = StateEnums.State.START
+
+## Initialize the state machine
+static func initialize() -> void:
+	current_state = StateEnums.State.START
+
+## Attempt to transition to a new state
+## Returns true if transition is valid, false otherwise
+static func transition(from_state: StateEnums.State, to_state: StateEnums.State) -> bool:
+	# Check if this is a direct valid transition
+	if StateEnums.TRANSITIONS.has(from_state):
+		for action in StateEnums.TRANSITIONS[from_state]:
+			if StateEnums.TRANSITIONS[from_state][action] == to_state:
+				return true
+
+	# Check for any action that leads to the target state
+	for state in StateEnums.TRANSITIONS:
+		for action in StateEnums.TRANSITIONS[state]:
+			if StateEnums.TRANSITIONS[state][action] == to_state:
+				# Only allow if coming from current state
+				if state == from_state:
+					return true
+	return false
+
+## Check if an action can be performed in the current state
+static func can_perform_action(state: StateEnums.State, action: StateEnums.Action) -> bool:
+	if not StateEnums.TRANSITIONS.has(state):
+		return false
+	return StateEnums.TRANSITIONS[state].has(action)
+
+## Get the next state for a given action in current state
+## Returns null if action is not valid in current state
+static func get_next_state(state: StateEnums.State, action: StateEnums.Action) -> StateEnums.State:
+	if not StateEnums.TRANSITIONS.has(state):
+		return null
+	if not StateEnums.TRANSITIONS[state].has(action):
+		return null
+	return StateEnums.TRANSITIONS[state][action]
+=== END FILE ===
+
+=== END OF RESPONSE ===

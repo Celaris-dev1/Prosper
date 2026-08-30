@@ -1,0 +1,298 @@
+1786434485.156065
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; input validation on genre parameter; no secrets used."
+  },
+  "tests_summary": "No tests written yet; will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""
+Design Subagent service.
+
+Provides genre-aware design specifications (color palette, HUD layout,
+typography, asset prompts) for the game. Consumed by downstream systems.
+"""
+
+from .palettes import get_palette, SUPPORTED_GENRES as PALETTE_GENRES
+from .hud import get_hud_layout, SUPPORTED_GENRES as HUD_GENRES
+from .typography import get_typography, SUPPORTED_GENRES as TYPO_GENRES
+
+__all__ = [
+    "DesignSubagent",
+    "get_palette",
+    "get_hud_layout",
+    "get_typography",
+    "SUPPORTED_GENRES",
+]
+
+# Union of all supported genres across modules
+SUPPORTED_GENRES = sorted(set(PALETTE_GENRES) | set(HUD_GENRES) | set(TYPO_GENRES))
+
+
+class DesignSubagent:
+    """
+    Main entry point for generating a complete design spec for a given genre.
+    """
+
+    def __init__(self, genre: str):
+        """
+        Initialize with a genre.
+
+        Args:
+            genre: The game genre (e.g., 'fantasy', 'sci-fi', 'horror').
+
+        Raises:
+            ValueError: If genre is not supported.
+        """
+        self.genre = self._validate_genre(genre)
+
+    @staticmethod
+    def _validate_genre(genre: str) -> str:
+        """Validate that the genre is supported."""
+        if not isinstance(genre, str) or not genre.strip():
+            raise ValueError("Genre must be a non-empty string.")
+        normalized = genre.strip().lower()
+        if normalized not in SUPPORTED_GENRES:
+            raise ValueError(
+                f"Unsupported genre '{genre}'. Supported genres: {SUPPORTED_GENRES}"
+            )
+        return normalized
+
+    def generate_design_spec(self) -> dict:
+        """
+        Generate a complete design specification for the genre.
+
+        Returns:
+            dict with keys: 'palette', 'hud', 'typography', 'asset_prompts'.
+        """
+        return {
+            "palette": get_palette(self.genre),
+            "hud": get_hud_layout(self.genre),
+            "typography": get_typography(self.genre),
+            "asset_prompts": self._generate_asset_prompts(),
+        }
+
+    def _generate_asset_prompts(self) -> dict:
+        """
+        Generate asset prompts based on genre.
+
+        This is a placeholder; full asset prompt generation will be added
+        in a later chunk.
+        """
+        return {
+            "background": f"Background art for {self.genre} genre",
+            "character": f"Character sprite for {self.genre} genre",
+            "tileset": f"Tileset for {self.genre} genre",
+        }
+=== END FILE ===
+=== FILE: design_subagent/palettes.py ===
+"""
+Genre-aware color palettes.
+"""
+
+SUPPORTED_GENRES = ["fantasy", "sci-fi", "horror", "cyberpunk", "medieval"]
+
+# Each palette contains primary, secondary, accent, background, and text colors.
+# Colors are hex strings.
+PALETTES = {
+    "fantasy": {
+        "primary": "#4A90E2",
+        "secondary": "#50E3C2",
+        "accent": "#F5A623",
+        "background": "#1C1C2E",
+        "text": "#FFFFFF",
+    },
+    "sci-fi": {
+        "primary": "#00E5FF",
+        "secondary": "#76FF03",
+        "accent": "#FF4081",
+        "background": "#0D0D1A",
+        "text": "#E0E0E0",
+    },
+    "horror": {
+        "primary": "#8B0000",
+        "secondary": "#2F4F4F",
+        "accent": "#FFD700",
+        "background": "#0A0A0A",
+        "text": "#CCCCCC",
+    },
+    "cyberpunk": {
+        "primary": "#FF00FF",
+        "secondary": "#00FFFF",
+        "accent": "#FFFF00",
+        "background": "#120A1E",
+        "text": "#F0F0F0",
+    },
+    "medieval": {
+        "primary": "#8B4513",
+        "secondary": "#D2B48C",
+        "accent": "#FFD700",
+        "background": "#2F1B0E",
+        "text": "#F5DEB3",
+    },
+}
+
+
+def get_palette(genre: str) -> dict:
+    """
+    Return the color palette for a given genre.
+
+    Args:
+        genre: The genre name (case-insensitive).
+
+    Returns:
+        dict with color keys.
+
+    Raises:
+        ValueError: If genre is not supported.
+    """
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+    normalized = genre.strip().lower()
+    if normalized not in SUPPORTED_GENRES:
+        raise ValueError(
+            f"Unsupported genre '{genre}'. Supported genres: {SUPPORTED_GENRES}"
+        )
+    return PALETTES[normalized]
+=== END FILE ===
+=== FILE: design_subagent/hud.py ===
+"""
+HUD layout definitions per genre.
+"""
+
+SUPPORTED_GENRES = ["fantasy", "sci-fi", "horror", "cyberpunk", "medieval"]
+
+# HUD layout templates: positions are relative (0.0 to 1.0) of screen dimensions.
+HUD_LAYOUTS = {
+    "fantasy": {
+        "health_bar": {"x": 0.02, "y": 0.02, "width": 0.2, "height": 0.03},
+        "score": {"x": 0.5, "y": 0.02, "align": "center"},
+        "inventory": {"x": 0.02, "y": 0.9, "width": 0.3, "height": 0.08},
+        "minimap": {"x": 0.8, "y": 0.02, "width": 0.18, "height": 0.18},
+    },
+    "sci-fi": {
+        "health_bar": {"x": 0.02, "y": 0.02, "width": 0.15, "height": 0.02},
+        "score": {"x": 0.5, "y": 0.02, "align": "center"},
+        "inventory": {"x": 0.02, "y": 0.92, "width": 0.25, "height": 0.06},
+        "minimap": {"x": 0.85, "y": 0.02, "width": 0.13, "height": 0.13},
+    },
+    "horror": {
+        "health_bar": {"x": 0.02, "y": 0.02, "width": 0.25, "height": 0.04},
+        "score": {"x": 0.5, "y": 0.02, "align": "center"},
+        "inventory": {"x": 0.02, "y": 0.88, "width": 0.35, "height": 0.1},
+        "minimap": {"x": 0.75, "y": 0.02, "width": 0.23, "height": 0.23},
+    },
+    "cyberpunk": {
+        "health_bar": {"x": 0.02, "y": 0.02, "width": 0.18, "height": 0.03},
+        "score": {"x": 0.5, "y": 0.02, "align": "center"},
+        "inventory": {"x": 0.02, "y": 0.9, "width": 0.28, "height": 0.08},
+        "minimap": {"x": 0.82, "y": 0.02, "width": 0.16, "height": 0.16},
+    },
+    "medieval": {
+        "health_bar": {"x": 0.02, "y": 0.02, "width": 0.22, "height": 0.035},
+        "score": {"x": 0.5, "y": 0.02, "align": "center"},
+        "inventory": {"x": 0.02, "y": 0.9, "width": 0.32, "height": 0.09},
+        "minimap": {"x": 0.78, "y": 0.02, "width": 0.2, "height": 0.2},
+    },
+}
+
+
+def get_hud_layout(genre: str) -> dict:
+    """
+    Return the HUD layout for a given genre.
+
+    Args:
+        genre: The genre name (case-insensitive).
+
+    Returns:
+        dict with HUD element positions.
+
+    Raises:
+        ValueError: If genre is not supported.
+    """
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+    normalized = genre.strip().lower()
+    if normalized not in SUPPORTED_GENRES:
+        raise ValueError(
+            f"Unsupported genre '{genre}'. Supported genres: {SUPPORTED_GENRES}"
+        )
+    return HUD_LAYOUTS[normalized]
+=== END FILE ===
+=== FILE: design_subagent/typography.py ===
+"""
+Typography definitions per genre.
+"""
+
+SUPPORTED_GENRES = ["fantasy", "sci-fi", "horror", "cyberpunk", "medieval"]
+
+# Typography: font family, base size, heading size, weight, letter spacing.
+TYPOGRAPHY = {
+    "fantasy": {
+        "font_family": "Georgia, serif",
+        "base_size": 16,
+        "heading_size": 24,
+        "weight": "normal",
+        "letter_spacing": 0.5,
+    },
+    "sci-fi": {
+        "font_family": "Courier New, monospace",
+        "base_size": 14,
+        "heading_size": 20,
+        "weight": "bold",
+        "letter_spacing": 1.0,
+    },
+    "horror": {
+        "font_family": "Impact, sans-serif",
+        "base_size": 18,
+        "heading_size": 28,
+        "weight": "bold",
+        "letter_spacing": 0.2,
+    },
+    "cyberpunk": {
+        "font_family": "Arial, sans-serif",
+        "base_size": 15,
+        "heading_size": 22,
+        "weight": "bold",
+        "letter_spacing": 0.8,
+    },
+    "medieval": {
+        "font_family": "Times New Roman, serif",
+        "base_size": 17,
+        "heading_size": 26,
+        "weight": "normal",
+        "letter_spacing": 0.3,
+    },
+}
+
+
+def get_typography(genre: str) -> dict:
+    """
+    Return typography settings for a given genre.
+
+    Args:
+        genre: The genre name (case-insensitive).
+
+    Returns:
+        dict with typography keys.
+
+    Raises:
+        ValueError: If genre is not supported.
+    """
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+    normalized = genre.strip().lower()
+    if normalized not in SUPPORTED_GENRES:
+        raise ValueError(
+            f"Unsupported genre '{genre}'. Supported genres: {SUPPORTED_GENRES}"
+        )
+    return TYPOGRAPHY[normalized]
+=== END FILE ===
+=== END OF RESPONSE ===

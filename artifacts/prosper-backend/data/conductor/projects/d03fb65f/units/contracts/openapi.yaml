@@ -1,0 +1,60 @@
+openapi: 3.0.0
+info:
+  title: Coin Rush Blitz API
+  description: API for Coin Rush Blitz game
+  version: 1.0.0
+servers:
+  - url: https://api.coinrushblitz.com
+paths:
+  /players:
+    get:
+      summary: List all players
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Players list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+  /players/{playerId}:
+    get:
+      summary: Get player by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Player details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        coins:
+          type: integer
+      required:
+        - id
+        - name
+        - coins
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

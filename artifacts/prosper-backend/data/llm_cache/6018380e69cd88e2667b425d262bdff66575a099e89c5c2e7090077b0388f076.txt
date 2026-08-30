@@ -1,0 +1,130 @@
+1788072193.8900158
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game with no backend endpoints. Input is limited to keyboard keys; no user-supplied data is processed. No secrets or SQL involved."
+  },
+  "tests_summary": "No automated tests written in this integration unit; the unit focuses on wiring the entry point, config, and scene. Manual verification is performed by running the game and checking paddle movement, ball physics, and scoring.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: README.md ===
+# PongShip
+
+A single-scene Phaser 3 Pong game. The ball bounces off the top, bottom, left, and right walls. The left paddle is controlled with **W/S**, the right paddle with **Up/Down**. Score text appears at the top when the ball passes a paddle.
+
+## Setup
+
+1. **Install dependencies**  
+   ```bash
+   npm install
+   ```
+
+2. **Run the development server**  
+   ```bash
+   npm run dev
+   ```
+   This starts Vite and serves the game at `http://localhost:5173`.
+
+3. **Build for production**  
+   ```bash
+   npm run build
+   ```
+   The output is placed in the `dist/` directory.
+
+## Environment Variables
+
+No environment variables are required. The game runs entirely client-side.
+
+## Deploy Guide
+
+1. Build the project:
+   ```bash
+   npm run build
+   ```
+2. Deploy the contents of the `dist/` folder to any static hosting service (e.g., Netlify, Vercel, GitHub Pages, or an S3 bucket).
+3. Ensure the server is configured to serve `index.html` as the entry point and to handle client-side routing (if any). Since this is a single-page game, no special routing is needed.
+
+## Project Structure
+
+```
+├── index.html
+├── src/
+│   ├── config.ts
+│   ├── main.ts
+│   └── scenes/
+│       └── PongScene.ts
+```
+
+## Controls
+
+- **Left paddle**: `W` (up), `S` (down)
+- **Right paddle**: `ArrowUp` (up), `ArrowDown` (down)
+
+## Gameplay
+
+- The ball starts moving in a random direction.
+- It bounces off the top and bottom walls.
+- If the ball passes the left or right edge, the opposing player scores and the ball resets to the center.
+- The score is displayed at the top of the screen.
+=== END FILE ===
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PongShip</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import { PongScene } from './scenes/PongScene';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  parent: 'game-container',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: false,
+    },
+  },
+  scene: [PongScene],
+};
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { gameConfig } from './config';
+
+new Phaser.Game(gameConfig);
+=== END FILE ===
+=== END OF RESPONSE ===

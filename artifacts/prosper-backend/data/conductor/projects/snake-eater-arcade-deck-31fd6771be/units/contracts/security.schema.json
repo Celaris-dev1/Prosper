@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Security schema for Snake Eater Arcade Deck API",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "issuer": { "type": "string" },
+        "audience": { "type": "string" },
+        "accessTokenTtl": { "type": "integer", "minimum": 60, "description": "Access token lifetime in seconds" },
+        "refreshTokenTtl": { "type": "integer", "minimum": 3600, "description": "Refresh token lifetime in seconds" },
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"] }
+      },
+      "required": ["issuer", "audience", "accessTokenTtl", "refreshTokenTtl", "algorithm"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "windowMs": { "type": "integer", "minimum": 1000 },
+          "max": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["windowMs", "max"]
+      }
+    },
+    "roles": {
+      "type": "object",
+      "properties": {
+        "player": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Permissions for player role"
+        },
+        "admin": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Permissions for admin role"
+        }
+      },
+      "required": ["player", "admin"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "defaultSrc": { "type": "array", "items": { "type": "string" } },
+        "scriptSrc": { "type": "array", "items": { "type": "string" } },
+        "styleSrc": { "type": "array", "items": { "type": "string" } },
+        "imgSrc": { "type": "array", "items": { "type": "string" } },
+        "connectSrc": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["defaultSrc", "scriptSrc", "styleSrc", "imgSrc", "connectSrc"]
+    }
+  },
+  "required": ["jwt", "rateLimits", "roles", "csp"]
+}

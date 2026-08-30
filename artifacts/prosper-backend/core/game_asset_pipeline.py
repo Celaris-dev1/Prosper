@@ -48,8 +48,8 @@ PEXELS_API_KEY          = os.getenv("PEXELS_API_KEY", "")
 ELEVENLABS_API_KEY      = os.getenv("ELEVENLABS_API_KEY", "")
 LUMA_API_KEY            = os.getenv("LUMA_API_KEY", "")
 STABILITY_API_KEY       = os.getenv("STABILITY_API_KEY", "")   # Stability AI image/audio
+STABLE_AUDIO_API_KEY    = os.getenv("STABLE_AUDIO_API_KEY", "") # Stable Audio music/SFX
 REPLICATE_API_TOKEN     = os.getenv("REPLICATE_API_TOKEN", "") # Replicate model hosting
-STABILITY_API_KEY       = os.getenv("STABILITY_API_KEY", "")   # Stability AI image/audio
 MESHY_API_KEY           = os.getenv("MESHY_API_KEY", "")        # Meshy AI quality 3D fallback
 ASSET_OUTPUT_DIR    = Path(os.getenv("PROSPER_DATA_DIR", "data")) / "game_assets"
 
@@ -517,6 +517,29 @@ class GameAssetPipeline:
             except Exception:
                 pass  # router failure is never fatal — fall through to generation
 
+        # Replicate (Hunyuan3D-2): text→GLB. Auto-activates with funded token.
+        if REPLICATE_API_TOKEN:
+            try:
+                from core.replicate_client import generate as rep_gen
+                out_path = ASSET_OUTPUT_DIR / self.job.id / "models" / f"{name}.glb"
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                mesh = await rep_gen(
+                    "3d",
+                    {"prompt": f"{prompt}, low poly, game asset, clean topology",
+                     "guidance_scale": 5.5, "octree_resolution": 256},
+                    output_suffix=".glb",
+                    timeout_s=600,
+                    dest_subdir="3d",
+                )
+                out_path.write_bytes(mesh.read_bytes())
+                return AssetResult(
+                    asset_type="model", name=name,
+                    local_path=str(out_path),
+                    metadata={"prompt": prompt, "source": "replicate_hunyuan3d"},
+                )
+            except Exception:
+                pass  # free-tier throttle — fall through to Sloyd/Meshy/prompt
+
         # Fast path: Sloyd.ai (procedural, game-ready, ~5s)
         if _HTTPX and SLOYD_API_KEY:
             result = await self._gen_3d_sloyd(name, prompt)
@@ -612,14 +635,39 @@ class GameAssetPipeline:
         """
         Generate AI background music for this game.
         Priority:
-          1. Stable Audio (Stability AI) — real AI-composed music tailored to genre
-          2. Freesound API             — royalty-free library track
-          3. Prompt file              — manual fallback
+          1. Replicate (meta/musicgen) — AI-composed music (funded token required)
+          2. Stable Audio (Stability AI) — real AI-composed music tailored to genre
+          3. Freesound API             — royalty-free library track
+          4. Prompt file              — manual fallback
         """
         from core.stable_audio_client import get_music_prompt
         music_prompt = get_music_prompt(self.genre, self.title)
+        import re as _re
 
-        # ── Tier 1: Stable Audio (AI-generated, genre-tuned) ──────────────────
+        # ── Tier 1: Replicate (meta/musicgen) — auto-activates with funded key ─
+        if REPLICATE_API_TOKEN:
+            try:
+                from core.replicate_client import generate
+                music_out = ASSET_OUTPUT_DIR / self.job.id / "audio" / "background_music.wav"
+                music_out.parent.mkdir(parents=True, exist_ok=True)
+                clip = await generate(
+                    "music",
+                    {"prompt": music_prompt, "duration": 30, "output_format": "wav"},
+                    output_suffix=".wav",
+                    timeout_s=600,
+                    dest_subdir="music",
+                )
+                music_out.write_bytes(clip.read_bytes())
+                return AssetResult(
+                    asset_type="audio", name="background_music",
+                    local_path=str(music_out),
+                    metadata={"source": "replicate_musicgen", "prompt": music_prompt,
+                              "duration": 30, "format": "wav"},
+                )
+            except Exception:
+                pass  # free-tier throttle or network — fall through
+
+        # ── Tier 2: Stable Audio (AI-generated, genre-tuned) ──────────────────
         if STABLE_AUDIO_API_KEY:
             try:
                 from core.stable_audio_client import generate_audio
@@ -713,14 +761,15 @@ class GameAssetPipeline:
         prompt_path.parent.mkdir(parents=True, exist_ok=True)
         prompt_path.write_text(
             f"AI Music prompt for '{self.title}' ({self.genre} game):\n{music_prompt}\n\n"
-            "Set STABLE_AUDIO_API_KEY (platform.stability.ai) for automatic AI music generation.\n"
+            "Set REPLICATE_API_TOKEN (funded tier) for Replicate MusicGen (best).\n"
+            "Set STABLE_AUDIO_API_KEY (platform.stability.ai) for Stability AI music.\n"
             "Set FREESOUND_API_KEY (freesound.org) for library-based music."
         )
         return AssetResult(
             asset_type="audio", name="background_music",
             local_path=str(prompt_path),
             metadata={"prompt": music_prompt, "status": "prompt_only",
-                      "note": "Set STABLE_AUDIO_API_KEY for AI music generation"},
+                      "note": "Set a REAL audio key for automatic music generation"},
         )
 
 
@@ -735,7 +784,9 @@ class GameAssetPipeline:
         Priority:
           1. ElevenLabs Sound Effects API — highest quality, instant
           2. Stable Audio (Stability AI)  — AI-generated SFX fallback
-          3. Prompt file                  — manual fallback
+          3. Replicate (Kokoro voice)     — real key auto-activates
+          4. Freesound API                — real CC0/CC-BY sample
+          5. Prompt file                  — manual fallback
         """
         out_dir = ASSET_OUTPUT_DIR / self.job.id / "audio" / "sfx"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -794,12 +845,75 @@ class GameAssetPipeline:
             except Exception:
                 pass
 
-        # ── Tier 3: Prompt file ───────────────────────────────────────────────
+        # ── Tier 3: Replicate (Kokoro voice) — real key auto-activates ───────
+        if REPLICATE_API_TOKEN:
+            try:
+                from core.replicate_client import generate
+                clip = await generate(
+                    "voice",
+                    {"text": sfx_prompt[:100], "voice": "af_bella", "speed": 1.0},
+                    output_suffix=".wav",
+                    timeout_s=240,
+                    dest_subdir="sfx",
+                )
+                out_path = out_dir / f"{sfx_name}.wav"
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_bytes(clip.read_bytes())
+                return AssetResult(
+                    asset_type="sfx", name=sfx_name,
+                    local_path=str(out_path),
+                    metadata={"source": "replicate_kokoro", "prompt": sfx_prompt},
+                )
+            except Exception:
+                pass  # free-tier throttle or network — fall through
+
+        # ── Tier 4: Freesound (real CC0/CC-BY sample) — activate with key ────
+        if _HTTPX and FREESOUND_API_KEY:
+            try:
+                async with httpx.AsyncClient(timeout=20.0) as client:
+                    q = _re.sub(r"[^a-z0-9 ]+", " ", sfx_prompt.lower()).strip()
+                    r = await client.get(
+                        "https://freesound.org/apiv2/search/text/",
+                        params={
+                            "query": q or sfx_name.replace("_", " "),
+                            "token": FREESOUND_API_KEY,
+                            "fields": "id,name,previews,license",
+                            "filter": 'license:"Creative Commons 0" OR license:"Attribution"',
+                            "page_size": 3,
+                            "sort": "score",
+                        },
+                    )
+                    r.raise_for_status()
+                    sounds = r.json().get("results", [])
+                    if sounds:
+                        url = sounds[0].get("previews", {}).get("preview-hq-mp3", "")
+                        if url:
+                            audio = await client.get(url, timeout=30.0)
+                            out_path.mkdir(parents=True, exist_ok=True)
+                            out_path = out_dir / f"{sfx_name}.mp3"
+                            out_path.write_bytes(audio.content)
+                            return AssetResult(
+                                asset_type="sfx", name=sfx_name,
+                                local_path=str(out_path), url=url,
+                                metadata={
+                                    "source": "freesound",
+                                    "query": q,
+                                    "sound_id": sounds[0].get("id"),
+                                    "name": sounds[0].get("name"),
+                                    "license": sounds[0].get("license"),
+                                },
+                            )
+            except Exception:
+                pass
+
+        # ── Tier 5: Prompt file ───────────────────────────────────────────────
         prompt_path = out_dir / f"{sfx_name}.prompt.txt"
         prompt_path.write_text(
             f"SFX prompt: {sfx_prompt}\n"
             "Set ELEVENLABS_API_KEY for ElevenLabs Sound Effects (best quality).\n"
-            "Set STABLE_AUDIO_API_KEY for Stability AI SFX generation."
+            "Set STABLE_AUDIO_API_KEY for Stability AI SFX generation.\n"
+            "Set FREESOUND_API_KEY for real CC0/CC-BY SFX samples.\n"
+            "Set REPLICATE_API_TOKEN (with funded tier) for Replicate voice/SFX."
         )
         return AssetResult(
             asset_type="sfx", name=sfx_name,

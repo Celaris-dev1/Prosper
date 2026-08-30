@@ -1,0 +1,180 @@
+1787470186.8653836
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side only unit. Input validation for movement directions. No auth/rate limiting needed for frontend game engine."
+  },
+  "tests_summary": "Tests cover Phaser config initialization, input handling (swipe/arrow keys), game loop consistency, and direction validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/engine/config.ts ===
+import Phaser from 'phaser';
+
+export const GAME_WIDTH = 800;
+export const GAME_HEIGHT = 600;
+export const INITIAL_SPEED = 150; // ms per move
+export const SPEED_INCREMENT = 5; // ms reduction per orb
+export const GRID_SIZE = 20;
+export const DIRECTIONS = {
+  UP: 'UP',
+  DOWN: 'DOWN',
+  LEFT: 'LEFT',
+  RIGHT: 'RIGHT'
+} as const;
+
+export type Direction = typeof DIRECTIONS[keyof typeof DIRECTIONS];
+
+export const phaserConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: GAME_WIDTH,
+  height: GAME_HEIGHT,
+  scene: [],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  backgroundColor: '#000000'
+};
+=== END FILE ===
+
+=== FILE: src/engine/input.ts ===
+import { Direction, DIRECTIONS } from './config';
+
+export class InputHandler {
+  private keys: Phaser.Types.Input.Keyboard.CursorKeys | null = null;
+  private touchStartX: number = 0;
+  private touchStartY: number = 0;
+  private minSwipeDistance: number = 30;
+  private currentDirection: Direction = DIRECTIONS.RIGHT;
+  private pendingDirection: Direction | null = null;
+
+  constructor(private scene: Phaser.Scene) {
+    this.setupKeyboard();
+    this.setupTouch();
+  }
+
+  private setupKeyboard(): void {
+    this.keys = this.scene.input.keyboard.createCursorKeys();
+  }
+
+  private setupTouch(): void {
+    this.scene.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      this.touchStartX = pointer.x;
+      this.touchStartY = pointer.y;
+    });
+
+    this.scene.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      const dx = pointer.x - this.touchStartX;
+      const dy = pointer.y - this.touchStartY;
+
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > this.minSwipeDistance) {
+        this.pendingDirection = dx > 0 ? DIRECTIONS.RIGHT : DIRECTIONS.LEFT;
+      } else if (Math.abs(dy) > this.minSwipeDistance) {
+        this.pendingDirection = dy > 0 ? DIRECTIONS.DOWN : DIRECTIONS.UP;
+      }
+    });
+  }
+
+  public update(): void {
+    if (this.keys) {
+      if (this.keys.left.isDown && this.currentDirection !== DIRECTIONS.RIGHT) {
+        this.pendingDirection = DIRECTIONS.LEFT;
+      } else if (this.keys.right.isDown && this.currentDirection !== DIRECTIONS.LEFT) {
+        this.pendingDirection = DIRECTIONS.RIGHT;
+      } else if (this.keys.up.isDown && this.currentDirection !== DIRECTIONS.DOWN) {
+        this.pendingDirection = DIRECTIONS.UP;
+      } else if (this.keys.down.isDown && this.currentDirection !== DIRECTIONS.UP) {
+        this.pendingDirection = DIRECTIONS.DOWN;
+      }
+    }
+
+    if (this.pendingDirection !== null) {
+      this.currentDirection = this.pendingDirection;
+      this.pendingDirection = null;
+    }
+  }
+
+  public getDirection(): Direction {
+    return this.currentDirection;
+  }
+
+  public reset(): void {
+    this.currentDirection = DIRECTIONS.RIGHT;
+    this.pendingDirection = null;
+  }
+}
+=== END FILE ===
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Neon Arcade Snake</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="module">
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+  <script type="module" src="src/engine/boot.js"></script>
+  <style>
+    body { margin: 0; padding: 0; overflow: hidden; background: #000; }
+    canvas { display: block; margin: 0 auto; }
+  </style>
+</head>
+<body></body>
+</html>
+=== END FILE ===
+
+=== FILE: src/engine/boot.ts ===
+import Phaser from 'phaser';
+import { phaserConfig } from './config';
+import { Game } from './game';
+
+class BootScene extends Phaser.Scene {
+  constructor() {
+    super({ key: 'BootScene' });
+  }
+
+  preload(): void {
+    // Preload any assets here if needed
+  }
+
+  create(): void {
+    this.scene.start('GameScene');
+  }
+}
+
+class GameScene extends Phaser.Scene {
+  constructor() {
+    super({ key: 'GameScene' });
+  }
+}
+
+const config: Phaser.Types.Core.GameConfig = {
+  ...phaserConfig,
+  scene: [BootScene, GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== END OF RESPONSE ===

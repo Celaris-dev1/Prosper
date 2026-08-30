@@ -1,0 +1,183 @@
+1788008469.1689084
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no endpoints. Inputs are keyboard events validated by Phaser. No secrets or SQL."
+  },
+  "tests_summary": "No automated tests written; integration verified via TypeScript compilation and import resolution.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import PongScene from './scenes/PongScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  scene: [PongScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: false
+    }
+  }
+};
+
+export default config;
+=== END FILE ===
+=== FILE: src/integration.ts ===
+import Phaser from 'phaser';
+import config from './config';
+
+export function startGame(): Phaser.Game {
+  return new Phaser.Game(config);
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import { startGame } from './integration';
+
+startGame();
+=== END FILE ===
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+
+const WIDTH = 800;
+const HEIGHT = 600;
+const PADDLE_WIDTH = 20;
+const PADDLE_HEIGHT = 100;
+const BALL_RADIUS = 10;
+const PADDLE_SPEED = 300;
+const BALL_SPEED = 300;
+
+export default class PongScene extends Phaser.Scene {
+  private leftPaddle!: Phaser.GameObjects.Rectangle;
+  private rightPaddle!: Phaser.GameObjects.Rectangle;
+  private ball!: Phaser.GameObjects.Arc;
+  private leftScoreText!: Phaser.GameObjects.Text;
+  private rightScoreText!: Phaser.GameObjects.Text;
+  private leftScore = 0;
+  private rightScore = 0;
+  private keyW!: Phaser.Input.Keyboard.Key;
+  private keyS!: Phaser.Input.Keyboard.Key;
+  private keyUp!: Phaser.Input.Keyboard.Key;
+  private keyDown!: Phaser.Input.Keyboard.Key;
+
+  constructor() {
+    super('PongScene');
+  }
+
+  create(): void {
+    // Paddles
+    this.leftPaddle = this.add.rectangle(30, HEIGHT / 2, PADDLE_WIDTH, PADDLE_HEIGHT, 0xffffff);
+    this.rightPaddle = this.add.rectangle(WIDTH - 30, HEIGHT / 2, PADDLE_WIDTH, PADDLE_HEIGHT, 0xffffff);
+
+    // Ball
+    this.ball = this.add.circle(WIDTH / 2, HEIGHT / 2, BALL_RADIUS, 0xffffff);
+
+    // Enable physics
+    this.physics.add.existing(this.leftPaddle);
+    this.physics.add.existing(this.rightPaddle);
+    this.physics.add.existing(this.ball);
+
+    // Paddle physics settings
+    const leftBody = this.leftPaddle.body as Phaser.Physics.Arcade.Body;
+    const rightBody = this.rightPaddle.body as Phaser.Physics.Arcade.Body;
+    leftBody.setImmovable(true);
+    rightBody.setImmovable(true);
+    leftBody.setCollideWorldBounds(true);
+    rightBody.setCollideWorldBounds(true);
+
+    // Ball physics settings
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    ballBody.setBounce(1, 1);
+    ballBody.setCollideWorldBounds(false);
+    ballBody.setVelocity(BALL_SPEED, BALL_SPEED);
+
+    // Collisions
+    this.physics.add.collider(this.ball, this.leftPaddle);
+    this.physics.add.collider(this.ball, this.rightPaddle);
+
+    // Input
+    this.keyW = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+    this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+    this.keyUp = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.UP);
+    this.keyDown = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.DOWN);
+
+    // Score text
+    this.leftScoreText = this.add.text(WIDTH / 4, 20, '0', {
+      fontSize: '32px',
+      color: '#ffffff',
+      fontFamily: 'Arial'
+    }).setOrigin(0.5, 0.5);
+
+    this.rightScoreText = this.add.text((3 * WIDTH) / 4, 20, '0', {
+      fontSize: '32px',
+      color: '#ffffff',
+      fontFamily: 'Arial'
+    }).setOrigin(0.5, 0.5);
+  }
+
+  update(): void {
+    // Move left paddle
+    if (this.keyW.isDown) {
+      this.leftPaddle.y -= PADDLE_SPEED * this.game.loop.delta / 1000;
+    }
+    if (this.keyS.isDown) {
+      this.leftPaddle.y += PADDLE_SPEED * this.game.loop.delta / 1000;
+    }
+
+    // Move right paddle
+    if (this.keyUp.isDown) {
+      this.rightPaddle.y -= PADDLE_SPEED * this.game.loop.delta / 1000;
+    }
+    if (this.keyDown.isDown) {
+      this.rightPaddle.y += PADDLE_SPEED * this.game.loop.delta / 1000;
+    }
+
+    // Clamp paddles to screen
+    this.leftPaddle.y = Phaser.Math.Clamp(this.leftPaddle.y, PADDLE_HEIGHT / 2, HEIGHT - PADDLE_HEIGHT / 2);
+    this.rightPaddle.y = Phaser.Math.Clamp(this.rightPaddle.y, PADDLE_HEIGHT / 2, HEIGHT - PADDLE_HEIGHT / 2);
+
+    // Ball top/bottom wall bounce
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    if (this.ball.y <= BALL_RADIUS) {
+      this.ball.y = BALL_RADIUS;
+      ballBody.setVelocityY(Math.abs(ballBody.velocity.y));
+    } else if (this.ball.y >= HEIGHT - BALL_RADIUS) {
+      this.ball.y = HEIGHT - BALL_RADIUS;
+      ballBody.setVelocityY(-Math.abs(ballBody.velocity.y));
+    }
+
+    // Ball left/right scoring
+    if (this.ball.x < 0) {
+      this.rightScore++;
+      this.rightScoreText.setText(this.rightScore.toString());
+      this.resetBall();
+    } else if (this.ball.x > WIDTH) {
+      this.leftScore++;
+      this.leftScoreText.setText(this.leftScore.toString());
+      this.resetBall();
+    }
+  }
+
+  private resetBall(): void {
+    this.ball.setPosition(WIDTH / 2, HEIGHT / 2);
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    const angle = Phaser.Math.FloatBetween(-Math.PI / 4, Math.PI / 4);
+    const direction = Math.random() < 0.5 ? -1 : 1;
+    ballBody.setVelocity(
+      direction * BALL_SPEED * Math.cos(angle),
+      BALL_SPEED * Math.sin(angle)
+    );
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

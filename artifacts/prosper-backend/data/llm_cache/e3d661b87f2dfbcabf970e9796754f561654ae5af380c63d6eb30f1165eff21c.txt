@@ -1,0 +1,109 @@
+1786544529.2564728
+[
+  {
+    "id": "config_system",
+    "name": "Core Configuration System",
+    "description": "Centralized constants for grid dimensions, tile size, movement speeds, colors, and game rules. Exposes validation functions to ensure all values are within acceptable ranges, preventing corrupt state. Handles edge cases like zero or negative grid sizes, unsupported color formats. All other systems import from here to avoid magic numbers.",
+    "depends_on": [],
+    "output_files": [
+      "systems/config/index.js",
+      "systems/config/constants.js",
+      "systems/config/validate.js",
+      "systems/config/utils.js",
+      "tests/config.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "input_system",
+    "name": "Input Handling System",
+    "description": "Manages arrow key input for snake direction changes. Maintains a queue of up to 3 direction inputs to prevent rapid key presses from causing illegal reversals. Ignores duplicate or opposite directions. Validates key codes against a whitelist. Clears queue on scene change. Improves responsiveness and prevents input lag.",
+    "depends_on": ["config_system"],
+    "output_files": [
+      "systems/input/index.js",
+      "systems/input/keyboard.js",
+      "systems/input/queue.js",
+      "systems/input/constants.js",
+      "tests/input.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "audio_system",
+    "name": "Audio Effects System",
+    "description": "Loads and plays retro-style sound effects for eating, game over, and UI clicks. Uses a singleton audio manager to avoid duplicate instances. Handles missing or corrupted audio files by silently falling back to no sound. Respects a global mute toggle. Prevents overlapping sounds by limiting simultaneous playback.",
+    "depends_on": ["config_system"],
+    "output_files": [
+      "systems/audio/index.js",
+      "systems/audio/soundManager.js",
+      "systems/audio/constants.js",
+      "systems/audio/effects.js",
+      "tests/audio.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "highscore_system",
+    "name": "High Score Persistence System",
+    "description": "Saves and retrieves the highest score using localStorage with a configurable key. Handles storage unavailability (e.g., private mode) by gracefully degrading to in-memory storage. Validates score values to prevent NaN or negative entries. Provides methods to compare and update the high score, and to reset it for testing.",
+    "depends_on": ["config_system"],
+    "output_files": [
+      "systems/highscore/index.js",
+      "systems/highscore/storage.js",
+      "systems/highscore/constants.js",
+      "systems/highscore/utils.js",
+      "tests/highscore.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "menu_scene_system",
+    "name": "Menu Scene System",
+    "description": "Implements the menu scene (key: 'menu') with a retro-styled title, start button, and high score display. Uses pointer input to start the game. Handles button hover/press states via Phaser tweens. Listens for keyboard Enter as an alternative. Validates that the scene is only created once and cleans up event listeners on shutdown.",
+    "depends_on": ["config_system", "audio_system", "highscore_system"],
+    "output_files": [
+      "systems/menu/index.js",
+      "systems/menu/scene.js",
+      "systems/menu/buttons.js",
+      "systems/menu/style.js",
+      "tests/menu.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "gameplay_scene_system",
+    "name": "Gameplay Scene System",
+    "description": "Core gameplay loop for the 'gameplay' scene. Manages snake movement, growth, food spawning, collision detection (walls/self), score increment, and speed increase. Uses a fixed timestep for deterministic updates. Handles edge cases like snake filling the grid, food spawning on the snake, and rapid direction changes. On game over, passes the final score to the gameover scene and triggers audio.",
+    "depends_on": ["config_system", "input_system", "audio_system", "highscore_system"],
+    "output_files": [
+      "systems/gameplay/index.js",
+      "systems/gameplay/scene.js",
+      "systems/gameplay/snake.js",
+      "systems/gameplay/food.js",
+      "systems/gameplay/collisions.js",
+      "tests/gameplay.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 6
+  },
+  {
+    "id": "gameover_scene_system",
+    "name": "Game Over Scene System",
+    "description": "Displays the final score, new high score indicator, and a restart button in the 'gameover' scene. Reads score from scene data and validates it. Updates high score via highscore_system. Handles restart via button click or Enter key. Provides a fade-in animation. Cleans up all listeners on scene shutdown to prevent memory leaks.",
+    "depends_on": ["config_system", "highscore_system", "input_system", "audio_system"],
+    "output_files": [
+      "systems/gameover/index.js",
+      "systems/gameover/scene.js",
+      "systems/gameover/display.js",
+      "systems/gameover/restart.js",
+      "tests/gameover.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 7
+  }
+]

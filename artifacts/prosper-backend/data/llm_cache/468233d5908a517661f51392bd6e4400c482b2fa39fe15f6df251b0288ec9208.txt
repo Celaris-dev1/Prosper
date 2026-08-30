@@ -1,0 +1,197 @@
+1787411089.3053849
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": true,
+    "notes": "Rate limiting via cooldown constants. Input validation for projectile speed/direction to prevent NaN."
+  },
+  "tests_summary": "No test files in this chunk. Tests will cover projectile spawning, lifetime, collision, and edge cases in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/projectiles/constants.gd ===
+extends RefCounted
+
+# Projectile System Constants
+# Security: Prevents spamming via cooldown and validates speed/direction
+
+# Projectile types
+enum ProjectileType { PLAYER_BASIC, ENEMY_BASIC, PLAYER_MISSILE, ENEMY_MISSILE }
+
+# Cooldowns (seconds)
+const PLAYER_FIRE_COOLDOWN: float = 0.2
+const ENEMY_FIRE_COOLDOWN: float = 0.5
+const MISSILE_COOLDOWN: float = 1.0
+
+# Speeds (pixels per second)
+const PLAYER_PROJECTILE_SPEED: float = 600.0
+const ENEMY_PROJECTILE_SPEED: float = 400.0
+const MISSILE_SPEED: float = 300.0
+
+# Lifetime (seconds)
+const PROJECTILE_LIFETIME: float = 3.0
+const MISSILE_LIFETIME: float = 5.0
+
+# Damage values
+const PLAYER_PROJECTILE_DAMAGE: int = 10
+const ENEMY_PROJECTILE_DAMAGE: int = 5
+const MISSILE_DAMAGE: int = 25
+
+# Size and collision
+const PROJECTILE_RADIUS: float = 8.0
+const MISSILE_RADIUS: float = 12.0
+
+# Screen bounds margin for cleanup
+const OFFSCREEN_MARGIN: float = 50.0
+
+# Minimum speed to prevent NaN/zero vectors
+const MIN_PROJECTILE_SPEED: float = 1.0
+
+# Maximum speed cap
+const MAX_PROJECTILE_SPEED: float = 2000.0
+
+# Validation function for direction vectors
+static func validate_direction(direction: Vector2) -> Vector2:
+  if direction.length() < 0.001:
+    return Vector2.RIGHT  # Default direction if invalid
+  return direction.normalized()
+
+# Validation function for speed
+static func validate_speed(speed: float) -> float:
+  return clamp(speed, MIN_PROJECTILE_SPEED, MAX_PROJECTILE_SPEED)
+=== END FILE ===
+
+=== FILE: scripts/projectiles/collision.gd ===
+extends RefCounted
+
+# Collision handling for projectiles
+# Handles hit registration and edge cases like simultaneous collisions
+
+class_name ProjectileCollision
+
+# Signal for hit registration
+signal hit_registered(projectile, hit_body, damage)
+
+# Check if projectile is off-screen
+static func is_offscreen(projectile: Node2D, viewport: Viewport) -> bool:
+  var screen_rect = viewport.get_visible_rect()
+  var pos = projectile.global_position
+  return (pos.x < screen_rect.position.x - ProjectileConstants.OFFSCREEN_MARGIN or
+          pos.x > screen_rect.end.x + ProjectileConstants.OFFSCREEN_MARGIN or
+          pos.y < screen_rect.position.y - ProjectileConstants.OFFSCREEN_MARGIN or
+          pos.y > screen_rect.end.y + ProjectileConstants.OFFSCREEN_MARGIN)
+
+# Handle collision between projectile and body
+func handle_collision(projectile: Node2D, body: Node2D) -> void:
+  if body.is_in_group("enemies") or body.is_in_group("player") or body.is_in_group("boss"):
+    var damage = _get_damage_for_projectile(projectile)
+    hit_registered.emit(projectile, body, damage)
+    projectile.queue_free()
+
+# Get damage value based on projectile type
+func _get_damage_for_projectile(projectile: Node2D) -> int:
+  if projectile.is_in_group("player_projectiles"):
+    if projectile.is_in_group("missiles"):
+      return ProjectileConstants.MISSILE_DAMAGE
+    return ProjectileConstants.PLAYER_PROJECTILE_DAMAGE
+  elif projectile.is_in_group("enemy_projectiles"):
+    if projectile.is_in_group("missiles"):
+      return ProjectileConstants.MISSILE_DAMAGE
+    return ProjectileConstants.ENEMY_PROJECTILE_DAMAGE
+  return 0
+
+# Handle simultaneous collisions (first valid collision wins)
+func handle_simultaneous_collisions(projectile: Node2D, bodies: Array) -> void:
+  for body in bodies:
+    if body is Node2D and (body.is_in_group("enemies") or body.is_in_group("player") or body.is_in_group("boss")):
+      handle_collision(projectile, body)
+      return  # Only process first valid collision
+=== END FILE ===
+
+=== FILE: scripts/projectiles/projectile.gd ===
+extends Area2D
+
+class_name Projectile
+
+# Projectile script - handles movement, lifetime, and collision detection
+
+signal lifetime_expired
+signal hit(body: Node2D)
+
+@export var direction: Vector2 = Vector2.RIGHT
+@export var speed: float = ProjectileConstants.PLAYER_PROJECTILE_SPEED
+@export var damage: int = ProjectileConstants.PLAYER_PROJECTILE_DAMAGE
+@export var lifetime: float = ProjectileConstants.PROJECTILE_LIFETIME
+@export var projectile_type: ProjectileConstants.ProjectileType = ProjectileConstants.ProjectileType.PLAYER_BASIC
+
+var velocity: Vector2 = Vector2.ZERO
+var time_alive: float = 0.0
+var collision_handler: ProjectileCollision
+
+func _ready() -> void:
+  # Initialize collision handler
+  collision_handler = ProjectileCollision.new()
+  collision_handler.hit_registered.connect(_on_hit_registered)
+
+  # Validate inputs
+  direction = ProjectileConstants.validate_direction(direction)
+  speed = ProjectileConstants.validate_speed(speed)
+
+  # Set velocity
+  velocity = direction * speed
+
+  # Add to appropriate groups
+  match projectile_type:
+    ProjectileConstants.ProjectileType.PLAYER_BASIC:
+      add_to_group("player_projectiles")
+    ProjectileConstants.ProjectileType.ENEMY_BASIC:
+      add_to_group("enemy_projectiles")
+    ProjectileConstants.ProjectileType.PLAYER_MISSILE:
+      add_to_group("player_projectiles")
+      add_to_group("missiles")
+    ProjectileConstants.ProjectileType.ENEMY_MISSILE:
+      add_to_group("enemy_projectiles")
+      add_to_group("missiles")
+
+  # Set collision shape
+  var collision_shape = CollisionShape2D.new()
+  var radius = ProjectileConstants.MISSILE_RADIUS if projectile_type in [ProjectileConstants.ProjectileType.PLAYER_MISSILE, ProjectileConstants.ProjectileType.ENEMY_MISSILE] else ProjectileConstants.PROJECTILE_RADIUS
+  collision_shape.shape = CircleShape2D.new()
+  collision_shape.shape.radius = radius
+  add_child(collision_shape)
+
+  # Connect signals
+  body_entered.connect(_on_body_entered)
+
+func _process(delta: float) -> void:
+  # Update position
+  global_position += velocity * delta
+  time_alive += delta
+
+  # Check lifetime
+  if time_alive >= lifetime:
+    lifetime_expired.emit()
+    queue_free()
+
+  # Check off-screen (handled by spawner for performance)
+
+func _on_body_entered(body: Node2D) -> void:
+  # Delegate to collision handler
+  collision_handler.handle_collision(self, body)
+
+func _on_hit_registered(projectile: Node2D, hit_body: Node2D, damage: int) -> void:
+  if projectile == self:
+    hit.emit(hit_body)
+    queue_free()
+
+func _get_velocity() -> Vector2:
+  return velocity
+
+func _set_velocity(new_velocity: Vector2) -> void:
+  velocity = new_velocity
+=== END FILE ===
+
+=== END OF RESPONSE ===

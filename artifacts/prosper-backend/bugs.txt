@@ -1,0 +1,639 @@
+# Prosper Conductor — Bug Log
+
+Each entry: root cause → where fixed → how verified. Logged whenever a build bug
+is encountered while running live builds. Apologies for the terse format — this
+is a working log, not prose.
+
+## Live-build verification ledger (v10 run, 2026-08-13)
+
+- BUG-001 fix CONFIRMED working: `core_gameplay` APPROVED via self-heal (was
+  hard-parked on stale L1 FAIL for v5–v9).
+- BUG-004 observed in-the-wild: browser gate DID run once (real verdict
+  recorded — `not-playable`), but over the stale/raced tree (BUG-013). The gate
+  frame exists; the verdict was honest about the (half-built) tree.
+- NEW: truncation storms (BUG-011) + breaker open + full Google fallback degrade
+  the build; ui_system stuck in retry grind.
+- BUG-009 FIXED: verify-play.cjs fully rewritten as a real play-agent (sends
+  input, adaptive wait, motion detection, distinct exit codes). Validated live:
+  PLAYABLE fixture → exit 0; FROZEN (boot-stub) fixture → exit 3. Old NO-BOOT
+  (exit 2) on the frozen fixture was a broken test path, not the harness.
+- NEW (BUG-014): Fireworks breaker is OPEN for the life of the v10 build → all
+  work silently en-route to Google; dataloss of primary path. (genuine fix needs
+  BUG-011 salvage-as-success + breaker recovery-window check)
+- NEW (BUG-015): `ui_system` (frontend, Phaser, zero backend surface) HARD-quarantined
+  on `no_raw_sql_interpolation` + `inputs_validated` — backend-only checks that
+  cannot apply to a pure client unit. Same L1_PASS as core_gameplay (which
+  soft-failed on auth/rate-limit and auto-approved). Blocked integration_pass
+  forever. FIXED in queue.py (reclassify SQL check as soft for units with no
+  backend surface; see BUG-015 entry).
+
+---
+
+## BUG-001 — Patch-success record thrown away → stale L1 FAIL hard-parks a healed unit
+
+**Status:** FIXED (verification_wiring.py, v2026-08-13 — in v10+)
+**Symptoms seen in live builds (v6–v9):** `core_gameplay` prints
+`✅ Patch attempt 1 succeeded` (L1 passed after the self-heal patch), yet the
+gate immediately logs `verification does NOT meet tier 1` +
+`park reason: hard`, leaving the unit in `AWAITING_REVIEW` and blocking the whole
+DAG (integration_pass, ui_system stuck `pending`).
+
+**Root cause:** In `conductor/verification_wiring.py`, `_handle_l1_failure()` /
+`_handle_l2_failure()` returned `True` on patch success *after saving the healed
+PASS record internally*, but the caller's local `record` variable was never
+reassigned. The caller then built the returned record from its **stale pre-patch
+`record`** (which still held **L1 = FAIL**), added L2, and returned THAT to the
+gate. Disk evidence (data/conductor/verification/0de0c9bc/core_gameplay/):
+- `35a73ad7...json` @ 09:02:57 — L1 PASS, L2 ADVISORY_FAIL (the healed state)
+- `195ecf2b...json` @ 09:03:05 — L1 FAIL (stale), L2 ADVISORY_FAIL (what the
+  gate actually evaluated) → hard park.
+
+The unit *did* heal itself; the pipeline dropped the healed result.
+
+**Fix (in verification_wiring.py):**
+- `_handle_l1_failure` / `_handle_l2_failure` now return the final
+  `VerificationRecord` (PASS on self-heal, FAIL on budget exhaustion) instead
+  of a bare bool.
+- Callers (`run_verification_pipeline_with_record` and the legacy
+  `run_verification_pipeline`) now adopt the returned record:
+  `record = _handled` when it's a `VerificationRecord`, continuing to L2 when
+  the adopted L1 is PASS, and returning the FAIL record early when the budget is
+  exhausted. So the gate sees the post-heal state, not the stale pre-patch FAIL.
+
+**Verified:** `venv/bin/python -m py_compile conductor/verification_wiring.py`
+→ OK. All return paths audited (L1 handler 665/679, L2 handler 747/756, caller
+863/907/918). The fix rides along in server **v10** (PID 6715, log
+prosper-live-8000-v10.log).
+
+**Seed incident for "where did we stop":** this is the 6th pipeline bug found
+across sessions (after empty-content transient, breaker wedge, verification
+record-surfacing on exhaustion, download_zip 404, `_mod_symbols`).
+
+---
+
+## BUG-002 — Verification record verbose-path mismatch (namespaced vs legacy)
+
+**Status:** OBSERVED — not a bug in fix; a stale-cache source to be careful about.
+Legacy `data/verification/<unit>/<hash>.json` records (from prior sessions,
+Aug 12 09:00–11:00) coexist with the current namespaced
+`data/conductor/verification/<project>/<unit>/<unit>/<hash>.json` (Aug 12
+14:00+). The active `run_verification_pipeline_with_record` uses the namespaced
+path (workspace namespacing at verification_wiring.py:816). The legacy dir is
+dead weight — no current code writes there — but it still exists on disk. If a
+feature ever re-enables the legacy path, stale FAIL records could masquerade as
+current evidence. Cleanup candidate, low priority.
+
+---
+
+## BUG-003 — core_gameplay unit shape mismatch for Phaser builds (Python backend in a JS game)
+
+**Status:** OPEN — likely the next-priority pipeline fix.
+Across v5–v9, `core_gameplay` repeatedly failed `api_contract` because the
+decompose+LLM emitted a **Python-flavored service** (`api.py`, `models.py`,
+`services.py` with `Direction/Food/GameState/Point/Snake`) for a **phaser+js**
+game. L1 `api_contract` fails because `api.py` imports `GameResponse`/`GameConfig`/
+`MoveRequest`/`GameManager` that `models.py`/`services.py` don't define.
+
+This is NOT the gate bug (BUG-001 fixed the park-on-self-heal path). This is
+the *model generating the wrong shape* — the same root that keeps producing
+Python tests for a JS client. Watch whether the v10 fix (BUG-001) lets the
+self-heal actually win, or whether the shape mismatch still forces repeated
+`api_contract` failures. If it persists across a clean run, the fix belongs in
+the **build prompt / decomposer platform-layer targeting**, not the patch loop.
+
+---
+
+## BUG-004 — Browser-playability gate silently skips (open, root-caused)
+
+**Status:** OPEN — the standing "does it actually play" verdict never fires.
+`_verify_browser_playable` (conductor/service.py:473) returns `None` and logs
+nothing when the merged tree has no root `index.html`. `_ensure_browser_entrypoint`
+(385-426) swallows synthesis failures (no `gamescene.js` in the Phaser tree).
+Result: across all runs v5–v10, zero `browser.play` events were recorded, and
+the post-merge call just prints the fallback. A Phaser build that ships
+`client/src/index.js` but no root `index.html` gets no browser verdict at all.
+
+Not yet fixed. Needs index.html synthesis that is robust to a tree lacking
+gamescene.js, or an explicit graceful browser verdict ("not-playeromable /
+no-entrypoint") instead of silence.
+
+---
+
+## BUG-005 — Legacy `data/verification` stale FAIL cache could masquerade as evidence (see BUG-002)
+
+**Status:** folded into BUG-002.
+
+---
+
+## BUG-006 — Secret echoed into server logs by leftover debug print
+
+**Status:** FIXED (main.py, v2026-08-13 — rides in next server restart)
+**Symptoms:** v10 log line `DEBUG: Secret header: 'prospernwo', Expected: 'prospernwo'`
+printed the X-Prosper-Secret value in plaintext into `prosper-live-8000-v10.log`.
+**Root cause:** `main.py:364` had a leftover `print(f"...{secret}...")` marked
+`# DEBUG` inside the auth middleware, echoing the full secret.
+**Fix:** removed the print. Auth still compares via `hmac.compare_digest`.
+**Verified:** rm of the print; compile (main.py is the uvicorn entry, no separate
+compile needed this time). Secret never written to chat; value only ever observed
+in the pre-existing log line. Consider scrubbing the old logs in the repo and
+rotating PROSPER_SECRET_KEY since it leaked to disk.
+
+---
+
+## BUG-007 — (pending) asset_manifest download errors are non-fatal; note only
+
+**Status:** OBSERVED (v10) — not code bug; a resilience signal.
+`❌ Failed to download asset: No such file or directory` for parallax pack
+sprites in `asset_manifest`. The unit still finished (`4 sourced, 1 fallback`)
+and auto-approved soft. Kenney slug/content mismatch → the router logged the
+download failure but did not halt. This is the known asset-router behavior; the
+unit recovered via fallback. Low priority unless users see missing assets in
+the final zip.
+
+---
+
+## BUG-008 — Mid-build re-POST of the same title races the running build
+
+**Status:** OBSERVED (v10) — tooling/timing hazard, not a gate bug.
+Same title → same project_id `0de0c9bc`; a second `POST /api/conductor/start`
+~2min after the first restarted `asset_manifest`/`ui_system` mid-assembly (their
+`updated_at` jumped to the second POST's time while other units kept the first
+POST's time). No corruption to the already-approved core_gameplay, but the plan
+is replaced under the running build → the final "one run" verdict is muddied.
+For clean runs: **POST exactly once**, wait for terminal state, do NOT re-fire
+the same title until the first run completes (or use a distinct title to force a
+fresh project).
+
+---
+
+## BUG-009 — Play-agent is NOT equipped to "play like a normal person"
+
+**Status:** FIXED (scripts/verify-play.cjs fully rewritten, 2026-08-13 — rides in
+v11). Validated live: PLAYABLE fixture (BootScene→Enter→PlayScene, arrow-driven
+box, score ops) → **exit 0**; FROZEN fixture (BootScene-only spinner, no
+transition despite real input) → **exit 3**. The earlier NO-BOOT (exit 2) on the
+frozen fixture was a broken fixture path (frozen/index.html had lost its Phaser
+`<script>` ref), NOT a harness bug — proven by re-running against a fixed fixture
++ inline diagnostic with identical launch args showing canvas:true.
+
+**What the rewritten agent now does (full capability):**
+- Sends REAL human-like input every ~2s for up to maxWaitMs: Enter/Space/arrow
+  keys (taps AND holds ≥180ms) + a canvas-center mouse click.
+- Adaptive boot probe (up to 3s, retried) — accepts canvas, Phaser, or game
+  handle; no more fixed 6s blind sleep.
+- Motion detection via screenshot-region byte diff (proves the rendered world
+  changes, even without a window.game handle).
+- Scans active Phaser scenes + best-effort score/lives/paused via the game
+  instance.
+- New exit codes: 0=PLAYABLE, 2=NO-BOOT (no canvas at all), 3=FROZEN (boot-stub
+  only, no gameplay scene reached under input), 4=SCENE-MISMATCH (declared
+  scenes not reached), 5=HARNESS-FAIL.
+- Verdict logic tightened: a boot-stub that animates (loading spinner) is now
+  correctly FROZEN (exit 3), NOT playable.
+
+**Still not done (future work):** OCR/vision readout on the canvas (see
+BUG-010 — needs `analyze-canvas` deps), and wiring the rich pause/menu flows from
+`agent/game_session.js`. For "actually plays like a person", input+transition+
+motion is the core bar and it now holds.
+
+The original (pre-fix) capability breakdown below is kept for the record.
+
+**Pre-fix observation (2026-08-13):** there were **two unrelated browser agents**;
+only one is wired to the build.
+**(a) `scripts/verify-play.cjs` — actually called by `_verify_browser_playable`
+(service.py:514-527).** Pre-fix it was a PASSIVE watcher (HISTORICAL, since
+rewritten — see status above):
+- Loaded the page, waited a fixed 6s, checked whether a non-boot scene is active.
+- **Sent zero input** — no keys, no clicks, no Start press. It could never prove
+  a Snake game actually moves/plays.
+- Required `window.Phaser` AND `window.game` globals; a module-scoped Phaser
+  bundle (common with a bundler) false-NO-BOOTs.
+- No adaptive/retry wait — a slow boot false-fails.
+
+**(b) `agent/game_session.js` — the rich "plays" agent** (`executeAction` with
+keypress/keydown/click/sequence, `scene_reached`, `api_dep_called`, FPS,
+screenshots, region clicks). This one CAN drive a game like a person, but:
+- It is only exposed as HTTP routes on the legacy Node agent (`agent/index.js`),
+  which is a **whatsapp-web.js + puppeteer-extra-stealth scraper**, not a
+  focused player. The build gate never calls it.
+- `express` and `puppeteer(-extra)` are NOT installed → `agent/index.js` cannot
+  even require it; the routes are dead code.
+- It uses the Puppeteer API while `verify-play.cjs` uses Playwright — two
+  browser stacks, no shared instance.
+
+Smoke-tested deps (so they are NOT the blocker): Node v24.11.1, Playwright +
+Chromium 1228 headless, WebGL 2.0 confirmed working.
+
+**Gap summary (what a person does vs what the gate used to assert):**
+| Capability | needed | pre-fix verify-play.cjs | now (v11) |
+| input (keys/clicks) | yes | NO | ✅ every ~2s (taps + holds + click) |
+| wait for game transition | adaptive | fixed 6s | ✅ adaptive probes + 3s boot retry |
+| scene_reached / DAG walk | yes | partial (scene contract) | ✅ scenes + non-boot check |
+| motion/vision on canvas | yes | NO | ✅ pixel-diff motion detection |
+| restart / menu flow | yes | NO | ❌ (future: game_session.js wiring) |
+
+---
+
+## BUG-010 — `agent/index.js` (legacy Node agent) cannot boot: missing deps
+
+**Status:** OPEN.
+`agent/index.js` requires `express`, `puppeteer-extra`, `puppeteer-extra-plugin-stealth`,
+`puppeteer-extra-plugin-anonymize-ua`, `whatsapp-web.js`, `cors`, `qrcode-terminal` —
+none installed under `node_modules/` (checked: express/puppeteer absent). So the
+rich `play-session` / `analyze-canvas` artwork paths are dead unless the deps get
+installed. It also mixes WhatsApp-bot responsibilities into a game-verification
+path — architectural smell. Sub-note of BUG-009.
+
+---
+
+## BUG-011 — Truncated chunk responses trip the Fireworks breaker → whole build demoes to Google fallback
+
+**Status:** OPEN (root-caused, v10 build — ui_system chunk 2, 09:21-09:22).
+**Symptoms in v10 log:** ui_system chunk2 repeatedly
+`generation missing END OF RESPONSE terminator (response may be cut off)` across
+attempts 1-3; the salvager eventually accepted 4 files. Immediately after, every
+Fireworks call logs `failed: Circuit breaker open` and the pipeline silently
+switches to `provider=google model=gemini-2.5-flash` for all subsequent work.
+**Root cause:** deepseek-v4 (reasoning model) emits long generations that
+frequently get truncated at the `=== END FILE ===` terminator. Each truncated
+(malformed) response is treated as a *failure* by `core/llm.py:_try_call`, which
+feeds the circuit breaker. Under sustained truncation the breaker opens and,
+with traffic continuing, my prior wedge-fix (no `record_failure` on an already
+open breaker) now correctly prevents *re-wedging* — but the breaker still stays
+OPEN for its full recovery window, forcing the entire build onto Google. That is
+degradation even when Google works, and a hard halt when Google's key is absent
+(memory: `GOOGLE_API_KEY=` empty in .env, so fallback == 429s).
+**Known good outcome:** the salvager accepted the unit (4 files), and Google
+returned 200s — so nothing crashed, but primary-path reliability is broken.
+**Fix direction (not yet applied):**
+1. **Truncation should NOT count as a breaker-worthy failure** when the response
+   contains salvagable files. The chunk parser already has a "salvage 4 files"
+   success path — that must be a SUCCESS into the breaker, not a failure.
+2. Distinguish `missing END OF RESPONSE` (recoverable/truncated) from genuine
+   provider errors (5xx/429/auth) for breaker accounting.
+3. Consider returning the salvage result to `_try_call` so success is recorded
+   and the breaker stays closed on truncated-but-usable output.
+**Also observed:** `[LLM] fireworks:... failed: ` (bare) — the empty-content
+transient path. After the fix, this should retry without breaker penalty.
+
+---
+
+## BUG-012 — Google fallback key source is ambiguous (GOOGLE_API_KEY empty in .env yet Google returns 200)
+
+**Status:** OBSERVED — not a crash; a mystery to resolve.
+`.env` has `GOOGLE_API_KEY=` (empty). Yet `build_attempt_list` includes google
+only if a key resolves, and the v10 build IS hitting Google with 200s. So the
+key must come from `GEMINI_API_KEY` or the process env. If the true source is
+lost, fallback silently dies when Fireworks dips — the very scenario the memory
+flag "Google fallback key is missing" warns about. Resolution: confirm which env
+source the running server sees; if none, fix the config so fallback is real.
+
+---
+
+## BUG-013 — Post-merge/browser gate can run over a not-yet-approved tree (race with re-fire)
+
+**Status:** OPEN — **serious**. Observed in the v10 double-POST (BUG-008).
+The `browser.play` gate + `HARD FAIL: boots but does not actually play` fired at
+09:21:42 **while ui_system was still being patched** (its chunk-2 retries continued
+at 09:22:07, and its DB state is still `awaiting_review`). The post-merge ran
+over a tree that had not reached full approval, judged it not-playable, and
+marked post-merge FAILED.
+**Root cause hypothesis:** with the mid-build re-POST racing (BUG-008), TWO async
+`queue.drive()` loops ran against the same project. The second POST's drive hit a
+unit-parity point and returned → ran `_run_post_merge_verification` immediately,
+while the first POST's task kept building ui_system in the background. Post-merge
+must only run once ALL units are APPROVED and no build task is in flight — it
+needs an explicit gate/await, not "drive returned → merge now."
+**Also exposed:** the browser verdict `not-playable` with `boot=main_menu
+keys=main_menu,settings,settings_leaderboard,...` reads scenes from the STALE
+13-service plan (v8), not the current 6-unit v10 plan — the scenes.json on disk
+is stale (same seed project). The browser gate judged a partly-stale contract.
+**Fix direction:** make the post-merge wait for `all(unit.state == APPROVED)`
+with no in-flight tasks before running; and clear/regenerate scenes.json per
+plan revision so the contract matches the current build, not the prior one.
+
+## BUG-015 — Frontend/client unit hard-quarantined on backend-only security checks
+
+**Status:** FIXED (conductor/queue.py — rides in v11).
+**Symptoms:** `ui_system` (Phaser frontend, `kind: frontend`, no Python or SQL
+files) HARD-quarantined at 08:22 with `unit.quarantined reason="security
+checklist failures"` on `failed_checks=[auth_on_all_endpoints, inputs_validated,
+no_raw_sql_interpolation, rate_limiting_applied]` — while `core_gameplay` (also
+Phaser) got `unit.security_soft_fail` on `[auth_on_all_endpoints,
+rate_limiting_applied]` and auto-approved. Both are L1_PASS. Because ui_system
+included `no_raw_sql_interpolation` (a member of queue.py's `hard` list), the
+unsupervised build hard-quarantined it → AWAITING_REVIEW → `integration_pass`
+(pending) waits forever → build stalls with 4/6 units approved.
+**Root cause:** `conductor/queue.py:259` treats
+`no_raw_sql_interpolation` as a HARD-eligible check for EVERY unit kind. But the
+check is backend-only: an HTML canvas game with a TypeScript UI and zero server
+surface has no SQL to interpolate. The security scanner flags the concept even
+when it cannot apply (notes even said "This unit is a frontend UI system...
+not applicable to this initial frontend setup"). The gate correctly said L1_PASS
+→ approve; only queue.py's kind-blind hard list overrode it.
+**Fix (in queue.py `_build_one`):** before classifying, inspect the unit's
+produced files: if the unit produced NO `.py`/`.sql` files (pure client tree),
+drop `no_raw_sql_interpolation` from the failed set before the hard/soft decision
+(the other three stay advisory → soft warn → auto-approved, like core_gameplay).
+`no_hardcoded_secrets` remains hard unconditionally.
+**Verified:** `venv/bin/python -m py_compile conductor/queue.py` → OK. Needs a
+live confirm on v11 (a client-only unit flagged with SQL-interpolation now
+auto-approves instead of quarantining the DAG).
+**Scope note:** same principle applies to `inputs_validated`/`auth_on_all_endpoints`/
+`rate_limiting_applied` — they are only meaningful when the unit owns API/DB
+backing. The scanner + notes already explain the N/A; queue.py just needs to
+honor the absence of backend surface for hard classification.
+
+## BUG-011 status update  (counted via retry.py) — FIXED (core/retry.py, core/llm.py; rides in next restart)
+
+Diagnosis deepened: `core/retry.py:182-192` matched ANY error string containing
+"temporarily"/"unavailable"/"empty" as a RETRYABLE error AND called
+`circuit_breaker.record_failure()`. But those are exactly the transient blips
+`_try_call` raises as self-healing ("empty content"/"malformed"). So FIVE empty
+bodies = breaker OPEN for 30s = build silently forced onto Google. Fix applied:
+- `core/retry.py` now defines `LLMTransientError(RuntimeError, is_llm_transient=True)`.
+- `core/llm.py:_try_call` raises `LLMTransientError` for empty-body / malformed
+  choices / malformed message instead of a generic RuntimeError.
+- `retry_with_backoff` retries `LLMTransientError` WITHOUT `record_failure()` —
+  transient blips no longer advance the circuit breaker; only real provider /
+  network / rate-limit errors do.
+- Verified: py_compile both files.
+
+## BUG-013 status update — FIXED (conductor/service.py; rides in next restart)
+
+`_run_post_merge_verification` now opens by checking every `plan.units` state
+against the store: if ANY unit is not `approved`, it logs
+`post-merge SKIPPED: N unit(s) not approved yet` and returns — it will never
+judge playability over a half-built/half-approved tree, which is what caused the
+false HARD-FAIL + `browser.play not-playable` at 08:21/08:22 (that tree had
+ui_system still awaiting_review). The gate still runs L3/L4 + browser AFTER all
+units are approved (the `_should_continue` hard gate intact).
+
+## BUG-016 — Scene transition to an UNREGISTERED scene (Phaser) is a playability hot-spot
+
+**Status:** OBSERVED (v10/v11 merged `main.js` for 0de0c9bc: only `MenuScene`
+registered, yet `startText.on('pointerdown', () => this.scene.start('Game'))`).
+A real player clicking Start gets a dead transition. NOT the pipeline's job to
+hand-edit the game; the browser play-agent (FROZEN / scene-mismatch exit 4) and
+L1 scene_flow contract are the intended catches. Note for entrypoint synthesis:
+`_ensure_phaser_entrypoint` does NOT register missing scenes — consider scanning
+`scene.start("X")` calls vs registered `scene:` list and (optionally) surfacing
+as evidence rather than silent unregistered-scene.
+
+## Live-build ledger update (fresh v11 build, project b61a1a38, 2026-08-13 09:40+)
+
+- Found TWO projects in the DB: old `0de0c9bc` (same-title POSTs, stale, ui_system
+  quarantined) vs NEW `b61a1a38` ("Snake Eater Reborn v11" title → distinct md5).
+  The clean decomposition for b61a1a38: contracts, design_subagent, snake_core,
+  core_gameplay, ui_system, asset_manifest, input_system, food_system,
+  scene_manager, integration_pass — a fine-grained unit graph.
+- Confirmed BUG-015 soft-approve path working live: `snake_core` had
+  `unit.security_soft_fail` ([auth_on_all_endpoints, rate_limiting_applied]) and
+  APPROVED (notes: "Pure logic module with no I/O or endpoints... validation in
+  movement.step"). So the pipeline now differentiates applicable vs N/A security
+  checks for pure client/logic units.
+- Log also shows the OLD-code truncation storm still live (contracts chunk2
+  "missing END OF RESPONSE", retried, recovered) — the BUG-011 fix (retry.py
+  transient-vs-hard) will prevent the breaker from punishing those, confirmed by
+  unit test (2 empty-content blips → retry → breaker stayed closed, failures=0).
+- Watch for ui_system on b61a1a38 (the unit where BUG-015 hard-quarantine used
+  to stall): with the fix it should soft-approve rather than quarantine.
+
+## BUG-017 — Groq 429 rate-limit starves vision evidence (v12, b61a1a38 bridge) — FIXED by Gemini primary
+
+**Observed:** the b61a1a38 browser.play (event 3439, 08:56:39, v12) shows
+`[vision] http 429` x6 — every vision attempt hit Groq's rate limit, so
+`visionLog` was empty and the harness had NO text evidence. Even the qwen
+reasoning-leak case (event 3433, 08:56:01) returned
+`vision={"text":"\n thinking\nThe user wants me...","start":false,"over":false,"score":false}`
+— the classifier tripped on the thinking preamble.
+
+**Root cause:** single-provider vision (Groq). Groq 429-limits under heavy test
+load, and qwen/qwen3.6-27b is a reasoning model that fills its tiny max_tokens
+with thinking, starving the answer.
+
+**Fix (pipeline, not game):** made vision MULTI-PROVIDER in
+`scripts/verify-play.cjs`:
+  1. PRIMARY = Google Gemini `gemini-3.6-flash` (`GEMINI_API_KEY` from .env3,
+     appended 2026-08-13). Native generateContent endpoint, calls
+     `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=…`,
+     maxOutputTokens 256 (headroom for the thinking model), classifier takes the
+     LAST known-code match so thinking-leak cannot win.
+  2. FALLBACK = Groq qwen/qwen3.6-27b (`API_KEY_VISION`), only if Gemini
+     returns nothing.
+  Vision failure still degrades to blind liveness (never a false verdict).
+- **Verified 2026-08-13:** Gemini primary probe on the real play-agent
+  screenshot -> `START_BUTTON` (correct). `gemini-2.0-flash` / `gemini-2.5-flash`
+  are 404 ("no longer available / to new users") on this key, so we pin
+  `gemini-3.6-flash`. Also `gemini-3.6-flash` needs maxOutputTokens >= ~128 for
+  thoughts or it returns MAX_TOKENS empty; 256 is safe.
+- **Why it's the right default:** a normal player clicking START and seeing
+  "Start game 42" IS playability evidence. 6 Groq 429s monopolized the probe
+  budget before; now one Gemini call answers and Groq is only the fallback.
+- **Next action:** the b61a1a38 bridge already ran with the OLD harness. Re-fire
+  once on v12 so the Gemini-primary harness exercises a real build end-to-end.
+
+## Live-build ledger (fresh v13 rebuild, project 03ae9d0c, 2026-08-13 10:13+)
+
+- v13 server restarted (pid 19869, port 8000), re-fired "Snake Eater Reborn v12"
+  (retitled → NEW project id 03ae9d0c, clean state, 14 systems).
+- design_subagent soft-failed security ([auth_on_all_endpoints, rate_limiting_applied])
+  but APPROVED at gate — BUG-015 soft-approve path working live (pure client design
+  module, no I/O endpoints). No quarantine stall.
+- contracts + core_config building, 12 units pending. Watching for the browser gate
+  where the NEW Gemini-primary vision runs (first build exercised by the fix). Monitor
+  b91mcflcy armed on v13 log.
+- NOTE: BUG-013 all-approved post-merge gate is live here — integration_pass sits in
+  the dependency graph; scene_manager must clear 'awaiting_review' before post-merge
+  (fresh titles yield fresh units, so expecting a clean local approve this time).
+
+════════════════════════════════════════════════════════════
+## SPECIAL SECTION — KNOWLEDGE PIPELINE AUDIT (/learn, /search, memory feed into codegen)
+════════════════════════════════════════════════════════════
+Status: OPEN (assessment only, NOT fixed — documented 2026-08-13)
+
+WHAT WAS AUDITED: whether what /learn and /search store is actually consulted
+during CODE GENERATION, and whether skills from successful builds are fed back.
+
+FINDINGS (code-verified, not hearsay):
+1) /search (routes/search.py) — web-search → credibility+recency scoring → LLM
+   synthesizes a "Knowledge Crystal". BUT it does NOT persist it: it returns the
+   crystal to the caller and stores only sensory float; its own response says
+   'next_action: Call /archive to permanently store this'. So unless something
+   calls /archive, /search learns NOTHING durable.
+
+2) /learn (routes/learn.py) — genuinely persists: crawls seeds → dedup vs
+   disk-canonical state → crystallize_and_index() into 4-layer memory tagged
+   `topic:<name>` (FAISS data/memory/prosper_index.faiss + prosper_metadata.json,
+   graph, working). Read-back check confirms writes. This IS a write-only pipe
+   into the collector. V23 flags (adaptive crawl, cross-topic, staleness) are
+   mostly stubs/simple heuristics.
+
+3) READ-BACK GAP — the only real consumer of learned memory is the STANDALONE
+   /code command (routes/code.py:92-105): MemoryRetriever.retrieve → filter
+   crystals by tag == `topic:<language>` → inject top 4 as "Learned-Knowledge
+   Context". The CONDUCTOR game furnace (conductor/builder.py build_prompt +
+   conductor/service.py) — the thing that generates the actual games — injects
+   sibling-API-surface, contracts, platform blocks, scene-DAG contract, but
+   NEVER queries semantic/graph/working memory. The only memory-consulting
+   generator is legacy Roblox mmo_backend_generator (core/mmo_backend_generator.py:458),
+   which the Phaser furnace does not use.
+
+4) NOTHING RELEVANT IS LEARNED ANYWAY — inspected data/memory/prosper_metadata.json:
+   exactly 2 crystals, tags are plain lists (no `topic:<...>` namespace from
+   /learn), graph has only old entity nodes (Player/Sword/Enemy/Gold). So even
+   if the conductor queried memory, /code's tag filter (topic:phaser etc) would
+   match nothing → 0 injection. /learn has effectively never run for
+   build-relevant topics; /search crystals were never /archive'd.
+
+5) NO SKILL-CAPTURE FROM SUCCESSFUL BUILDS — there is NO mechanism that
+   crystallizes a post-merge L3/L4/PASS build (or browser.play PASS) into
+   memory and re-injects it. Verification events (build.completed, browser.play)
+   are written to DB events only; they never become learned knowledge.
+
+BOTTOM LINE: learn/search exist as a pipeline but it's WRITE-ONLY. The main
+code generator (conductor) is off that pipe. The 'gets better with experience'
+loop the /learn design claims does not exist for the game furnace.
+
+PROPOSED FIX (pipeline, ~15 lines per side — NOT yet implemented):
+  A) On browser.play PLAyABLE / build.completed 0-failed → crystallize a summary
+     (genre+platform+scenes+services+what made it playable) tagged
+     topic:<genre> / topic:<platform> / topic:build-success.
+  B) conductor/builder.py build_prompt → consult memory via the same
+     _retrieve_memory_context pattern as /code, keyed on unit.platform+genre,
+     filtering topic: tags, with never-block-on-failure guard.
+  C) Make /search optionally persist (auto-archive or store the crystal) so
+     search results survive.
+
+## Live-build ledger UPDATE (v13, 03ae9d0c, 2026-08-13 10:20+)
+- 5 approved: design_subagent, contracts, core_config, asset_manifest, core_gameplay
+  (core_gameplay soft-failed auth/rate_limiting but APPROVED via BUG-015 N/A path).
+- building: input_handler. pending: collision_system, food_system, snake_logic,
+  score_difficulty, timer_levels, ui_manager, ui_system, integration_pass.
+- integration_pass is last; it gates post-merge (BUG-013). Browser gate after that
+  = first Gemini-vision exercise of a full build.
+
+════════════════════════════════════════════════════════════
+## SPECIAL SECTION — 4-TIER MEMORY AUDIT (is it actually working?)
+════════════════════════════════════════════════════════════
+Status: OPEN (audited 2026-08-13 — mostly BROKEN / empty, see findings)
+
+THE 4 TIERS (as wired in main.py):
+  L1 SensoryMemory   (memory/layer1.py)  — in-memory ring buffer. Alive, non-persistent.
+  L2 WorkingMemory   (memory/layer2.py)  — Upstash Redis REST (UPSTASH_* EMPTY in .env →
+                                    falls back to in-memory dict each process). 
+  L3 DeepMemory (semantic/graph) — SemanticMemory (memory/semantic.py) + GraphMemory
+                                    (memory/graph.py → data/graph_memory.db MISSING) +
+                                    LocalGraphStore (data/memory/prosper_graph.json).
+  L4 DeepMemory (vector crystals) — intended LocalVectorStore (memory/vector_store.py)
+                                    backed by prosper_index.faiss + prosper_metadata.json.
+
+FINDINGS (data + code verified 2026-08-13):
+1) THE RETRIEVER IS MIS-WIRED. MemoryRetriever.retrieve() (memory/retrieval.py:57-58)
+   calls semantic.search_vectors() and semantic.search_bm25(), but main.py wires
+   app.state.semantic = SemanticMemory(), which has NEITHER method (only .search()
+   = naive keyword overlap against an in-memory _store loaded from a 0-byte
+   data/semantic_memory.db — which does not even exist). Those methods live on
+   LocalVectorStore (memory/vector_store.py) — the wrong class. So /code's
+   use_memory=True would hit AttributeError (caught by the never-block guard → 0
+   injected) OR return empty. THE READ PATH IS EFFECTIVELY DEAD even when crystals exist.
+
+2) THE VECTOR STORE IS ALMOST EMPTY AND ALL-TEST. data/memory/prosper_metadata.json
+   holds EXACTLY 2 chunks, both literal: "Test memory for embedding" and
+   "Another test for embedding" — no tags, no titles, no game/phaser/godot content.
+   data/memory/prosper_index.faiss is only 4395 bytes.
+   Crystallizer writes to LocalVectorStore, but /learn has produced only the 2 test
+   crystals (verified in learning_state.db: produced_crystals=3 — c040fdf0972d,
+   8bc59bce5f72, 149241663f13; the 3rd 'python' from 2026-07-12 predates the faiss).
+
+3) /learn HAS NOT RUN IN WEEKS and never for build topics. learning_state.db topic_meta:
+   11 topics, last_run 2026-07-21T17:56 (godot_export_contradiction). Mostly
+   test_embeddings* / python / godot_export*. seen_urls=12 (python docs, godot docs,
+   rust book). NO phaser/arcade/conductor/build-success topic ever.
+
+4) GRAPH TIER IS A STUB-WITH-OLD-DATA. data/graph_memory.db (GraphMemory SQLite) is
+   MISSING. The LocalGraphStore file data/memory/prosper_graph.json has only 4
+   nodes [Player, Sword, Enemy, Gold] + 4 edges (an old game-errand test).
+   GraphRAG expansion in the retriever therefore has essentially nothing to walk.
+
+5) WORKING TIER FALLS BACK TO IN-MEMORY EVERY PROCESS. UPSTASH_REDIS_REST_URL and
+   UPSTASH_REDIS_REST_TOKEN are EMPTY in .env → WorkingMemory() logs "Redis
+   unavailable, using fallback cache" and everything dies on process restart.
+   (The conductor log shows these warnings constantly during builds.)
+
+6) NONE OF IT REACHES THE GAME FURNACE. Even if the tiers had data, conductor/builder.py
+   build_prompt NEVER queries memory (verified last session) — only the standalone /code
+   and legacy mmo_backend_generator do.
+
+BOTTOM LINE: 4-tier memory is architecture-present but DATA-EMPTY and READ-DEAD.
+L1 sensory alive per-process; L2 ephemeral fallback; L3/L4 have 2 test-string crystals
+with a mis-wired retriever; graph holds a 5-month-old 4-node stub; /learn has not run
+for 23+ days and never for build-relevant topics; and the code generator that builds
+the actual games never consults any of it.
+
+NEXT: to make it actually work —
+  A) Put a LocalVectorStore-compatible .search_vectors/.search_bm25 on SemanticMemory
+     (or wire app.state.semantic = LocalVectorStore) so retrieve() stops AttributeErroring.
+  B) Re-run /learn for build-relevant topics (phaser scene patterns, godot export,
+     build-success) so the empty faiss gets real crystals.
+  C) Wire conductor/builder.py build_prompt to inject retrieved crystals (same pattern
+     as /code _retrieve_memory_context), keyed on platform+genre.
+  D) Consider capture-to-memory on browser.play PASS (skill-from-success loop).
+
+## Live-build ledger UPDATE (v13, 03ae9d0c, 2026-08-13 ~10:25)
+- 6 approved now: +input_handler (soft-fail auth/rate_limiting → APPROVED, BUG-015 ×3).
+- building: snake_logic, ui_system. pending: collision_system, food_system,
+  score_difficulty, timer_levels, ui_manager, integration_pass.
+- Soft-fail→approve N/A path behaving reliably this run (3/3 client units).
+
+## FIX SESSION — SEMANTIC MEMORY + /LEARN + BUILD RESUME (2026-08-13 ~10:40)
+### BUG-018 (FOUND) — SemanticMemory alias wired to raw LocalVectorStore
+- main.py:154 was `from memory.vector_store import LocalVectorStore as SemanticMemory`.
+  LocalVectorStore has NO `.search()`/.add()/`read_back_check` → /learn read-back
+  ALWAYS failed: `'LocalVectorStore' object has no attribute 'search'`.
+- FIX: edited to `from memory.semantic import SemanticMemory` (the LocalVectorStore
+  adapter with search/add/flush/read_back_check). Restart needed to take effect.
+
+### BUG-019 (FOUND) — .env hallucination threshold tuned for cosine, run in bow mode
+- .env had PROSPER_FACT_GROUNDING_THRESHOLD=0.75 but PROSPER_HALLUCINATION_MODE
+  unset → guard ran in "bow" mode where 0.75 = 75% LITERAL token overlap.
+  LLM-paraphrased Phaser facts → 5/5 ungrounded → crystals silently rejected.
+- FIX: added `PROSPER_HALLUCINATION_MODE=embedding` (+comment) so the 0.75 cosine
+  threshold now actually applies (0.8 in .env).
+
+### Agent crawl returning shell-only for JS-hydrated docs
+- /learn crawled docs.phaser.io but agent_meta.total_words=1 → puppeteer reads
+  document.body.innerText after domcontentloaded before hydration → near-empty.
+- FIX (in progress): agent /crawl + /browse should wait for hydration
+  (#__docusaurus for Docusaurus; or a short settle delay) before extracting.
+
+### v13 build STUCK — collision_system building since 09:30, 5 pending stale
+- asyncio.create_task drive in service.py is EPHEMERAL: restart lost the 09:30
+  in-flight units; 67+ min no generation output. Need to resume via continue_build.
+
+## FIX SESSION 2 — BUILD RESUME + CRAWLER HYDRATION FIX (2026-08-13 ~10:44)
+-------------------------------------------------------------
+### v13 build RESUMED via POST /api/conductor/continue (03ae9d0c)
+- Stale `collision_system` (building 09:30) reset building→pending via direct
+  sqlite UPDATE, then POST /api/conductor/continue re-drove the queue.
+- ✓ collision_system APPROVED (tier1, 09:43) · food_system APPROVED (tier1, 09:46)
+- `score_difficulty` building → queue draining (integration_pass, timer_levels,
+  ui_manager remaining). NOTE: state.db updated_at is ~1h behind server log clock
+  (09:46 vs wall 10:46) — don't read those as wall time.
+- food_system flagged "Unresolved cross-unit imports" (MAX_FOODS, MAX_SPAWN_RETRIES
+  from core_config; is_free_cell from collision_system) at L1 but still passed
+  tier-1 gate. Watch for runtime ImportError in browser gate.
+
+### CRAWLER HYDRATION FIX — /learn grounding source now works
+- ROOT CAUSE: isSPA() (agent/scraper.js:149) only detected #root,#app,#__next,
+  [data-reactroot],[data-v-app]. Docusaurus docs.phaser.io mounts under
+  `#__docusaurus` → isSPA false → extracted at domcontentloaded → ~1 word.
+- FIX (agent/scraper.js): added `#__docusaurus` to isSPA root selector.
+  crawler.js already waits forNetworkIdle+spaWaitExtra when isSPA is true.
+- FIX (agent/index.js /browse): added 2-consecutive-≥200-char content fill-poll
+  (up to 8s) before extracting, so even the direct /browse endpoint handles
+  JS-hydrated pages.
+- VERIFIED: agent restarted (pid 26078, port 3001). /browse on
+  https://docs.phaser.io/phaser/getting-started/what-is-phaser now returns
+  **700 words** of real guide text (title "What is Phaser? | Phaser Help")
+  vs ~1 word shell before. /learn phaser can now actually ground crystals.

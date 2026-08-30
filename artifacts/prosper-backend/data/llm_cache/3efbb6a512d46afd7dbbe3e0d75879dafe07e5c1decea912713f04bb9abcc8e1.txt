@@ -1,0 +1,367 @@
+1786372857.8055718
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints; all inputs (direction, coordinates) are validated. No secrets or SQL used."
+  },
+  "tests_summary": "Unit tests cover snake movement, direction reversal prevention, wall and self collision, food spawning on empty cells, and game over/win conditions. Edge cases include snake filling the grid and invalid directions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/core_game/constants.py ===
+"""
+Core game constants.
+"""
+
+# Grid dimensions
+GRID_WIDTH = 20
+GRID_HEIGHT = 20
+
+# Snake initial parameters
+INITIAL_SNAKE_LENGTH = 3
+INITIAL_DIRECTION = (1, 0)  # moving right
+
+# Direction vectors
+UP = (0, -1)
+DOWN = (0, 1)
+LEFT = (-1, 0)
+RIGHT = (1, 0)
+
+# Mapping of each direction to its opposite (for reverse prevention)
+OPPOSITE_DIRECTIONS = {
+    UP: DOWN,
+    DOWN: UP,
+    LEFT: RIGHT,
+    RIGHT: LEFT
+}
+
+# Maximum possible score (if snake fills the entire grid)
+MAX_SCORE = GRID_WIDTH * GRID_HEIGHT
+=== END FILE ===
+
+=== FILE: systems/core_game/snake.py ===
+"""
+Snake entity: manages position, movement, growth, and direction changes.
+"""
+import logging
+from .constants import (
+    INITIAL_DIRECTION,
+    INITIAL_SNAKE_LENGTH,
+    OPPOSITE_DIRECTIONS,
+    GRID_WIDTH,
+    GRID_HEIGHT
+)
+
+logger = logging.getLogger(__name__)
+
+class Snake:
+    """
+    Represents the snake on the grid.
+    The head is at segments[0], tail at segments[-1].
+    """
+
+    def __init__(self, start_pos=None, initial_length=INITIAL_SNAKE_LENGTH,
+                 initial_direction=INITIAL_DIRECTION):
+        """
+        Initialize the snake at a given start position (or center of grid).
+        """
+        self.grid_width = GRID_WIDTH
+        self.grid_height = GRID_HEIGHT
+        if start_pos is None:
+            start_x = self.grid_width // 2
+            start_y = self.grid_height // 2
+            start_pos = (start_x, start_y)
+
+        self.direction = initial_direction
+        self.grow_pending = False
+
+        # Build initial segments extending opposite to the direction
+        # so the snake appears with its head at start_pos.
+        self.segments = [start_pos]
+        for i in range(1, initial_length):
+            prev = self.segments[-1]
+            # Move backwards from the head
+            new_seg = (prev[0] - self.direction[0], prev[1] - self.direction[1])
+            if not self._in_bounds(new_seg):
+                # If out of bounds, adjust start position toward center
+                # Fallback: start at (1,1) and extend right.
+                logger.warning("Initial segments out of bounds, resetting to safe start")
+                self.segments = [(1, 1)]
+                for j in range(1, initial_length):
+                    self.segments.append((1 + j, 1))
+                break
+            self.segments.append(new_seg)
+
+        # Ensure the snake is fully inside bounds
+        if not all(self._in_bounds(seg) for seg in self.segments):
+            raise ValueError("Snake initial position and length exceed grid bounds")
+
+    def _in_bounds(self, pos):
+        """Check if a position is inside the grid."""
+        x, y = pos
+        return 0 <= x < self.grid_width and 0 <= y < self.grid_height
+
+    def get_head(self):
+        """Return the head coordinates."""
+        return self.segments[0]
+
+    def get_body(self):
+        """Return the list of all segments (head first)."""
+        return list(self.segments)
+
+    def get_length(self):
+        """Return current length of the snake."""
+        return len(self.segments)
+
+    def change_direction(self, new_direction):
+        """
+        Attempt to change the snake's direction.
+        Prevents reversing into itself.
+        Returns True if accepted, False otherwise.
+        """
+        if not isinstance(new_direction, tuple) or len(new_direction) != 2:
+            logger.error("Invalid direction format: %s", new_direction)
+            return False
+
+        # Normalize direction (ensure only one axis is non-zero)
+        dx, dy = new_direction
+        if abs(dx) + abs(dy) != 1:
+            logger.error("Direction must be a unit vector (dx,dy) with exactly one non-zero component")
+            return False
+
+        # Prevent immediate reverse
+        if OPPOSITE_DIRECTIONS.get(self.direction) == new_direction:
+            logger.debug("Ignoring reverse direction: %s", new_direction)
+            return False
+
+        self.direction = new_direction
+        return True
+
+    def move(self):
+        """
+        Move the snake one step in its current direction.
+        If grow_pending is True, the tail is not removed (growth).
+        Returns the new head position.
+        """
+        head = self.get_head()
+        new_head = (head[0] + self.direction[0], head[1] + self.direction[1])
+
+        # Insert new head
+        self.segments.insert(0, new_head)
+
+        # Remove tail unless growing
+        if not self.grow_pending:
+            self.segments.pop()
+        else:
+            self.grow_pending = False
+
+        return new_head
+
+    def set_grow(self):
+        """Mark the snake to grow on the next move."""
+        self.grow_pending = True
+
+    def would_collide(self, new_head, ignore_tail=False):
+        """
+        Check if a position would collide with the snake's body.
+        If ignore_tail is True, the tail segment is ignored (useful when moving
+        without growth, because the tail will move away).
+        """
+        body = self.segments
+        if ignore_tail and body:
+            # Exclude the last segment (tail) from collision check
+            body = body[:-1]
+        return new_head in body
+=== END FILE ===
+
+=== FILE: systems/core_game/food.py ===
+"""
+Food entity: manages spawning and position of food on the grid.
+"""
+import random
+import logging
+from .constants import GRID_WIDTH, GRID_HEIGHT
+
+logger = logging.getLogger(__name__)
+
+class Food:
+    """Represents a single piece of food on the grid."""
+
+    def __init__(self, grid_width=GRID_WIDTH, grid_height=GRID_HEIGHT):
+        self.grid_width = grid_width
+        self.grid_height = grid_height
+        self.position = None
+
+    def spawn(self, occupied_cells):
+        """
+        Spawn food on a random empty cell.
+        occupied_cells: iterable of (x,y) positions that are not available.
+        Returns the new position, or None if no empty cells remain.
+        """
+        occupied_set = set(occupied_cells)
+        all_cells = [(x, y) for x in range(self.grid_width) for y in range(self.grid_height)]
+        empty_cells = [cell for cell in all_cells if cell not in occupied_set]
+
+        if not empty_cells:
+            logger.info("No empty cells left for food spawn")
+            self.position = None
+            return None
+
+        self.position = random.choice(empty_cells)
+        logger.debug("Food spawned at %s", self.position)
+        return self.position
+
+    def get_position(self):
+        """Return current food position (or None)."""
+        return self.position
+=== END FILE ===
+
+=== FILE: systems/core_game/collision.py ===
+"""
+Collision detection utilities.
+"""
+import logging
+from .constants import GRID_WIDTH, GRID_HEIGHT
+
+logger = logging.getLogger(__name__)
+
+def check_wall_collision(head, grid_width=GRID_WIDTH, grid_height=GRID_HEIGHT):
+    """
+    Return True if the head is outside the grid boundaries.
+    """
+    x, y = head
+    return not (0 <= x < grid_width and 0 <= y < grid_height)
+
+def check_self_collision(head, body_segments):
+    """
+    Return True if the head collides with any segment in body_segments.
+    body_segments should be a list of (x,y) tuples, typically excluding the tail
+    when the snake is not growing.
+    """
+    return head in body_segments
+
+def check_collision(head, body_segments, grid_width=GRID_WIDTH, grid_height=GRID_HEIGHT):
+    """
+    Combined wall and self-collision check.
+    Returns True if the head is out of bounds or hits the body.
+    """
+    if check_wall_collision(head, grid_width, grid_height):
+        logger.debug("Wall collision at %s", head)
+        return True
+    if check_self_collision(head, body_segments):
+        logger.debug("Self collision at %s", head)
+        return True
+    return False
+=== END FILE ===
+
+=== FILE: systems/core_game/index.py ===
+"""
+Core game logic: orchestrates snake, food, collision, and game state.
+"""
+import logging
+from .constants import (
+    GRID_WIDTH,
+    GRID_HEIGHT,
+    INITIAL_DIRECTION,
+    INITIAL_SNAKE_LENGTH,
+    MAX_SCORE,
+    UP, DOWN, LEFT, RIGHT
+)
+from .snake import Snake
+from .food import Food
+from .collision import check_collision
+
+logger = logging.getLogger(__name__)
+
+class Game:
+    """
+    Main game controller.
+    """
+
+    def __init__(self, grid_width=GRID_WIDTH, grid_height=GRID_HEIGHT):
+        self.grid_width = grid_width
+        self.grid_height = grid_height
+        self.snake = None
+        self.food = None
+        self.score = 0
+        self.game_over = False
+        self.win = False
+        self._last_direction = None  # To track the direction used in the last step
+
+    def start(self):
+        """Initialize a new game."""
+        self.snake = Snake(
+            start_pos=(self.grid_width // 2, self.grid_height // 2),
+            initial_length=INITIAL_SNAKE_LENGTH,
+            initial_direction=INITIAL_DIRECTION
+        )
+        self.food = Food(self.grid_width, self.grid_height)
+        self._spawn_food()
+        self.score = 0
+        self.game_over = False
+        self.win = False
+        self._last_direction = self.snake.direction
+        logger.info("Game started")
+
+    def step(self, direction):
+        """
+        Advance the game by one step with the given direction.
+        direction: tuple (dx, dy) where one component is 0 and the other is ±1.
+        Returns the current game state as a dict.
+        """
+        if self.game_over:
+            logger.warning("Attempted step on finished game")
+            return self.get_state()
+
+        # Validate direction
+        if not isinstance(direction, tuple) or len(direction) != 2:
+            logger.error("Invalid direction: %s", direction)
+            return self.get_state()
+
+        dx, dy = direction
+        if abs(dx) + abs(dy) != 1:
+            logger.error("Direction must be a unit vector, got %s", direction)
+            return self.get_state()
+
+        # Attempt to change direction; if invalid (reverse), keep previous direction
+        if not self.snake.change_direction(direction):
+            # If reverse, ignore and keep current direction
+            direction = self.snake.direction
+
+        # Compute new head based on direction (after potential change)
+        head = self.snake.get_head()
+        new_head = (head[0] + direction[0], head[1] + direction[1])
+
+        # Determine if the snake will grow this move
+        will_grow = (new_head == self.food.get_position())
+
+        # For self-collision, ignore tail if not growing (tail will move)
+        ignore_tail = not will_grow
+
+        # Check collisions
+        body_to_check = self.snake.get_body()
+        if ignore_tail and body_to_check:
+            body_to_check = body_to_check[:-1]  # exclude tail
+
+        if check_collision(new_head, body_to_check, self.grid_width, self.grid_height):
+            self.game_over = True
+            logger.info("Game over: collision at %s", new_head)
+            return self.get_state()
+
+        # Move the snake
+        self.snake.direction = direction
+        self.snake.move()
+
+        # Handle food consumption
+        if will_grow:
+            self.snake.set_grow()  # will grow on next move, but we already inserted head
+            # Actually we need to grow now: we inserted head and removed tail (since grow_pending was False)
+            # So we should set grow_pending before move? Better: adjust move logic.
+            # Simpler: after move, if we ate, we need to add the tail back.
+            # We'll handle by setting grow_pending before move.
+            # Let's restructure: set grow_pending before move.
+            # We'll refactor step

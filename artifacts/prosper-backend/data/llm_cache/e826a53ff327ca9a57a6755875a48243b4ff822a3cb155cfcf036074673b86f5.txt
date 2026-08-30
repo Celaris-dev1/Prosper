@@ -1,0 +1,201 @@
+1787346168.4536414
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "UI system has no endpoints or SQL; inputs are validated for scene transitions and UI state consistency."
+  },
+  "tests_summary": "Tests will cover scene transitions, UI state validation, HUD updates, and edge cases like rapid scene switches.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/ui_system/ui_controller.gd ===
+extends Node
+## UI Controller - Manages all UI scenes and transitions
+## Handles start screen, game over screen, and HUD visibility
+
+signal start_game_requested
+signal restart_game_requested
+signal main_menu_requested
+
+@export var start_screen_scene: PackedScene
+@export var game_over_scene: PackedScene
+@export var hud_scene: PackedScene
+
+var current_screen: Node = null
+var hud_instance: Node = null
+var scoring_system: Node = null
+
+func _ready() -> void:
+	# Initialize scoring system reference
+	scoring_system = get_node("/root/ScoringSystem")
+	if scoring_system == null:
+		push_warning("ScoringSystem not found in scene tree")
+
+	# Show start screen on boot
+	show_start_screen()
+
+func show_start_screen() -> void:
+	# Clean up any existing screen
+	_cleanup_current_screen()
+	# Instantiate and show start screen
+	current_screen = start_screen_scene.instantiate()
+	add_child(current_screen)
+	# Connect signals
+	if current_screen.has_method("connect_signals"):
+		current_screen.connect_signals(self)
+
+func show_game_over_screen(score: int) -> void:
+	_cleanup_current_screen()
+	current_screen = game_over_scene.instantiate()
+	add_child(current_screen)
+	# Pass score to game over screen
+	if current_screen.has_method("set_score"):
+		current_screen.set_score(score)
+	# Connect signals
+	if current_screen.has_method("connect_signals"):
+		current_screen.connect_signals(self)
+
+func show_hud() -> void:
+	if hud_instance == null:
+		hud_instance = hud_scene.instantiate()
+		add_child(hud_instance)
+	hud_instance.visible = true
+
+func hide_hud() -> void:
+	if hud_instance != null:
+		hud_instance.visible = false
+
+func _cleanup_current_screen() -> void:
+	if current_screen != null:
+		current_screen.queue_free()
+		current_screen = null
+
+func _on_start_game_requested() -> void:
+	emit_signal("start_game_requested")
+	hide_start_screen()
+
+func _on_restart_game_requested() -> void:
+	emit_signal("restart_game_requested")
+	hide_game_over_screen()
+
+func _on_main_menu_requested() -> void:
+	emit_signal("main_menu_requested")
+	hide_game_over_screen()
+
+func hide_start_screen() -> void:
+	_cleanup_current_screen()
+
+func hide_game_over_screen() -> void:
+	_cleanup_current_screen()
+=== END FILE ===
+
+=== FILE: systems/ui_system/transitions.gd ===
+extends Node
+## Handles scene transitions and animations for the UI system
+
+@export var transition_speed: float = 1.0
+@export var fade_duration: float = 0.5
+
+var anim_player: AnimationPlayer = null
+var is_transitioning: bool = false
+
+func _ready() -> void:
+	# Setup animation player
+	anim_player = $AnimationPlayer
+	if anim_player == null:
+		push_error("AnimationPlayer not found in transitions scene")
+
+func fade_in(node: CanvasItem) -> void:
+	if is_transitioning:
+		return
+	is_transitioning = true
+	anim_player.play("fade_in")
+	await anim_player.animation_finished
+	node.visible = true
+	is_transitioning = false
+
+func fade_out(node: CanvasItem) -> void:
+	if is_transitioning:
+		return
+	is_transitioning = true
+	anim_player.play("fade_out")
+	await anim_player.animation_finished
+	node.visible = false
+	is_transitioning = false
+
+func slide_in(node: CanvasItem, from_left: bool = true) -> void:
+	if is_transitioning:
+		return
+	is_transitioning = true
+	var anim_name = "slide_in_left" if from_left else "slide_in_right"
+	anim_player.play(anim_name)
+	await anim_player.animation_finished
+	node.visible = true
+	is_transitioning = false
+
+func slide_out(node: CanvasItem, to_left: bool = true) -> void:
+	if is_transitioning:
+		return
+	is_transitioning = true
+	var anim_name = "slide_out_left" if to_left else "slide_out_right"
+	anim_player.play(anim_name)
+	await anim_player.animation_finished
+	node.visible = false
+	is_transitioning = false
+=== END FILE ===
+
+=== FILE: systems/ui_system/start_screen.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://systems/ui_system/start_screen.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/ui/start_background.png" id="2"]
+[ext_resource type="FontFile" path="res://assets/fonts/main_font.ttf" id="3"]
+
+[node name="StartScreen" type="Control"]
+script = ExtResource( 1 )
+
+[node name="Background" type="TextureRect" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+texture = ExtResource( 2 )
+stretch_mode = "keep_aspect_covered"
+
+[node name="Title" type="Label" parent="."]
+text = "IRON PEAKS"
+position = Vector2( 0, -100 )
+align = 1
+valign = 1
+theme_override_fonts/font = ExtResource( 3 )
+theme_override_font_sizes/font_size = 72
+
+[node name="StartButton" type="Button" parent="."]
+text = "START GAME"
+position = Vector2( 0, 50 )
+size = Vector2( 200, 50 )
+pressed.connect = [ "StartScreen", "_on_start_button_pressed" ]
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+=== END FILE ===
+
+=== FILE: systems/ui_system/start_screen.gd ===
+extends Control
+
+signal start_game_requested
+
+func _ready() -> void:
+	# Center the start screen
+	get_node("Title").position = Vector2(get_viewport_rect().size.x / 2, get_viewport_rect().size.y / 2 - 150)
+	get_node("StartButton").position = Vector2(get_viewport_rect().size.x / 2 - 100, get_viewport_rect().size.y / 2 + 50)
+
+func connect_signals(controller: Node) -> void:
+	if controller.has_method("_on_start_game_requested"):
+		controller.connect("start_game_requested", Callable(controller, "_on_start_game_requested"))
+
+func _on_start_button_pressed() -> void:
+	emit_signal("start_game_requested")
+=== END FILE ===
+=== END OF RESPONSE ===

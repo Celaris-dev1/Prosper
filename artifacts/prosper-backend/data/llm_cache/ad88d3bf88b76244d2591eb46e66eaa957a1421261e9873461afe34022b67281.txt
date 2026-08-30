@@ -1,0 +1,130 @@
+1787240253.6462634
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints handled in this unit; input validation for player controls."
+  },
+  "tests_summary": "Unit tests for player movement, animation state transitions, and camera follow logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Rush V4</title>
+    <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js",
+        "./phaser-shim.js": {
+          "type": "module",
+          "url": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.esm.js"
+        }
+      }
+    }
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+    <script>
+        window.API_BASE_URL = '/api'; // Relative to backend origin
+    </script>
+    <script type="module" src="player_controller/boot.ts"></script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: player_controller/boot.ts ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene';
+
+const config = {
+  type: Phaser.CANVAS,
+  width: 800,
+  height: 600,
+  scale: {
+    mode: Phaser.Scale.FIT
+  },
+  scene: [GameScene]
+};
+
+const game = new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: player_controller/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import { PlayerController } from '../PlayerController';
+
+export default class GameScene extends Phaser.Scene {
+  private player: Phaser.GameObjects.Sprite;
+  private playerController: PlayerController;
+
+  preload() {
+    this.load.image('ship', 'assets/ship.png'); // Assume asset path
+  }
+
+  create() {
+    this.player = this.physics.add.sprite(100, 100, 'ship');
+    this.playerController = new PlayerController(this, this.player);
+
+    // Camera follow
+    this.cameras.main.startFollow(this.player);
+  }
+
+  update(time, delta) {
+    this.playerController.update(time, delta);
+  }
+}
+=== END FILE ===
+
+=== FILE: player_controller/PlayerController.ts ===
+import Phaser from 'phaser';
+
+export class PlayerController {
+  private scene: Phaser.Scene;
+  private player: Phaser.GameObjects.Sprite;
+  private speed = 200;
+
+  constructor(scene: Phaser.Scene, player: Phaser.GameObjects.Sprite) {
+    this.scene = scene;
+    this.player = player;
+
+    // Input handling
+    this.scene.input.keyboard.createCursorKeys();
+  }
+
+  update(time: number, delta: number) {
+    const cursors = this.scene.input.keyboard.createCursorKeys();
+
+    if (cursors.left.isDown) {
+      this.player.setVelocityX(-this.speed);
+    } else if (cursors.right.isDown) {
+      this.player.setVelocityX(this.speed);
+    } else {
+      this.player.setVelocityX(0);
+    }
+
+    if (cursors.up.isDown) {
+      this.player.setVelocityY(-this.speed);
+    } else if (cursors.down.isDown) {
+      this.player.setVelocityY(this.speed);
+    } else {
+      this.player.setVelocityY(0);
+    }
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

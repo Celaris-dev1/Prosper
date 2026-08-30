@@ -1,0 +1,116 @@
+1787585320.9915085
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot collectible system. Input validation via Area2D collision checks."
+  },
+  "tests_summary": "No test files in this chunk. Tests will be added in subsequent chunks for coin collection, respawn, and edge cases.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/objects/coin.tscn ===
+[gd_scene load_steps=4 format=3 uid="uid://coin_scene"]
+
+[ext_resource type="Script" path="res://scripts/objects/coin.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/sprites/coin.png" id="2"]
+[ext_resource type="Animation" path="res://assets/animations/coin_sparkle.tres" id="3"]
+
+[node name="Coin" type="Area2D"]
+script = ExtResource(1)
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource(2)
+position = Vector2(0, 0)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = CircleShape2D(0,0, 16, 0)
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+animations = [ExtResource(3)]
+
+[connection signal="body_entered" from="." to="." method="_on_body_entered"]
+=== END FILE ===
+
+=== FILE: scripts/objects/coin.gd ===
+extends Area2D
+
+signal coin_collected
+
+@export var score_value: int = 10
+@onready var sprite: Sprite2D = $Sprite2D
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+
+var _is_collected: bool = false
+
+func _ready() -> void:
+	_monitorable = true
+	_monitoring = true
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+func _on_body_entered(body: Node2D) -> void:
+	if _is_collected:
+		return
+	if body is CharacterBody2D and body.has_method("is_player"):
+		_is_collected = true
+		animation_player.play("sparkle")
+		emit_signal("coin_collected", score_value)
+		_set_physics_process(false)
+		collision_shape.set_deferred("disabled", true)
+		sprite.modulate.a = 0.0
+
+func reset() -> void:
+	_is_collected = false
+	collision_shape.disabled = false
+	sprite.modulate.a = 1.0
+	_set_physics_process(true)
+=== END FILE ===
+
+=== FILE: scripts/objects/collectible_manager.gd ===
+extends Node
+
+signal score_updated(total_score: int)
+signal coins_reset
+
+@export var coin_scene: PackedScene
+@export var initial_coin_count: int = 0
+
+var _total_score: int = 0
+var _collected_coins: int = 0
+var _coins: Array[Area2D] = []
+
+func _ready() -> void:
+	coin_scene = preload("res://scenes/objects/coin.tscn")
+	_spawn_initial_coins()
+	_get_tree().root.connect("player_died", _on_player_died.bind(self))
+
+func _spawn_initial_coins() -> void:
+	for i in range(initial_coin_count):
+		var coin: Area2D = coin_scene.instantiate()
+		coin.position = Vector2(i * 100 + 50, 100)
+		coin.connect("coin_collected", _on_coin_collected.bind(self))
+		_coins.append(coin)
+		_get_tree().root.add_child(coin)
+
+func _on_coin_collected(value: int) -> void:
+	_total_score += value
+	_collected_coins += 1
+	emit_signal("score_updated", _total_score)
+
+func _on_player_died() -> void:
+	_reset_coins()
+
+func _reset_coins() -> void:
+	_total_score = 0
+	_collected_coins = 0
+	for coin in _coins:
+		coin.reset()
+	emit_signal("coins_reset")
+	emit_signal("score_updated", _total_score)
+=== END FILE ===
+
+=== END OF RESPONSE ===

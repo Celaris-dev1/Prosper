@@ -1,0 +1,227 @@
+1786385463.46835
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "API key auth via header, simple in-memory rate limiting, Pydantic validation, no SQL used."
+  },
+  "tests_summary": "No tests written yet; will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: matchmaking/__init__.py ===
+from .app import app
+
+__all__ = ["app"]
+=== END FILE ===
+=== FILE: matchmaking/models.py ===
+from enum import Enum
+from typing import Optional
+from pydantic import BaseModel, Field
+
+
+class MatchStatus(str, Enum):
+    PENDING = "pending"
+    MATCHED = "matched"
+    CANCELLED = "cancelled"
+
+
+class PlayerJoinRequest(BaseModel):
+    player_id: str = Field(..., min_length=1, max_length=64)
+    preferred_world_id: Optional[str] = Field(None, max_length=64)
+    region: Optional[str] = Field(None, max_length=32)
+
+
+class PlayerJoinResponse(BaseModel):
+    request_id: str
+    status: MatchStatus
+    world_id: Optional[str] = None
+    message: str
+
+
+class MatchStatusResponse(BaseModel):
+    request_id: str
+    status: MatchStatus
+    world_id: Optional[str] = None
+    position_in_queue: Optional[int] = None
+=== END FILE ===
+=== FILE: matchmaking/matchmaker.py ===
+import time
+import uuid
+from typing import Dict, List, Optional
+
+from .models import MatchStatus, MatchStatusResponse, PlayerJoinRequest, PlayerJoinResponse
+
+
+class Matchmaker:
+    def __init__(self, worlds: List[dict], max_queue_size: int = 1000):
+        self.worlds = worlds  # list of dicts with id, capacity, region
+        self.requests: Dict[str, dict] = {}  # request_id -> request data
+        self.queue: List[str] = []  # pending request IDs in FIFO order
+        self.max_queue_size = max_queue_size
+
+    def request_join(self, req: PlayerJoinRequest) -> PlayerJoinResponse:
+        if len(self.queue) >= self.max_queue_size:
+            return PlayerJoinResponse(
+                request_id="",
+                status=MatchStatus.CANCELLED,
+                message="Queue is full",
+            )
+
+        request_id = uuid.uuid4().hex
+        world_id = self._find_world(req)
+
+        if world_id:
+            status = MatchStatus.MATCHED
+            message = "Matched to world"
+        else:
+            status = MatchStatus.PENDING
+            message = "Queued for matchmaking"
+            self.queue.append(request_id)
+
+        self.requests[request_id] = {
+            "player_id": req.player_id,
+            "status": status,
+            "world_id": world_id,
+            "created_at": time.time(),
+            "preferred_world_id": req.preferred_world_id,
+            "region": req.region,
+        }
+
+        return PlayerJoinResponse(
+            request_id=request_id,
+            status=status,
+            world_id=world_id,
+            message=message,
+        )
+
+    def get_status(self, request_id: str) -> Optional[MatchStatusResponse]:
+        if request_id not in self.requests:
+            return None
+
+        req = self.requests[request_id]
+        position = None
+        if req["status"] == MatchStatus.PENDING:
+            position = self.queue.index(request_id) + 1
+
+        return MatchStatusResponse(
+            request_id=request_id,
+            status=req["status"],
+            world_id=req["world_id"],
+            position_in_queue=position,
+        )
+
+    def cancel_request(self, request_id: str) -> bool:
+        if request_id not in self.requests:
+            return False
+
+        req = self.requests[request_id]
+        if req["status"] == MatchStatus.PENDING:
+            self.queue.remove(request_id)
+
+        req["status"] = MatchStatus.CANCELLED
+        return True
+
+    def _find_world(self, req: PlayerJoinRequest) -> Optional[str]:
+        for world in self.worlds:
+            if world["capacity"] <= 0:
+                continue
+            if req.preferred_world_id and world["id"] != req.preferred_world_id:
+                continue
+            if req.region and world.get("region") != req.region:
+                continue
+            world["capacity"] -= 1
+            return world["id"]
+        return None
+=== END FILE ===
+=== FILE: matchmaking/app.py ===
+import os
+import time
+from typing import Dict, List
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+
+from .matchmaker import Matchmaker
+from .models import MatchStatusResponse, PlayerJoinRequest, PlayerJoinResponse
+
+app = FastAPI(title="Matchmaking Service", version="1.0.0")
+
+# Configuration
+API_KEY = os.getenv("MATCHMAKING_API_KEY", "dev-key-change-me")  # Override in production
+WORLDS = [
+    {"id": "world-1", "capacity": 10, "region": "us-east"},
+    {"id": "world-2", "capacity": 10, "region": "eu-west"},
+    {"id": "world-3", "capacity": 10, "region": "ap-south"},
+]
+
+matchmaker = Matchmaker(worlds=WORLDS)
+
+# Simple in-memory rate limiting
+RATE_LIMIT_WINDOW = 60  # seconds
+RATE_LIMIT_MAX = 10  # requests per window
+rate_limit_store: Dict[str, List[float]] = {}
+
+
+def check_rate_limit(client_ip: str):
+    now = time.time()
+    timestamps = rate_limit_store.get(client_ip, [])
+    timestamps = [t for t in timestamps if now - t < RATE_LIMIT_WINDOW]
+    if len(timestamps) >= RATE_LIMIT_MAX:
+        raise HTTPException(status_code=429, detail="Rate limit exceeded")
+    timestamps.append(now)
+    rate_limit_store[client_ip] = timestamps
+
+
+def verify_api_key(x_api_key: str = Header(...)):
+    if x_api_key != API_KEY:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    client_ip = request.client.host
+    check_rate_limit(client_ip)
+    response = await call_next(request)
+    return response
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.post(
+    "/matchmaking/join",
+    response_model=PlayerJoinResponse,
+    dependencies=[Depends(verify_api_key)],
+)
+async def join_world(req: PlayerJoinRequest):
+    return matchmaker.request_join(req)
+
+
+@app.get(
+    "/matchmaking/status/{request_id}",
+    response_model=MatchStatusResponse,
+    dependencies=[Depends(verify_api_key)],
+)
+async def get_status(request_id: str):
+    status = matchmaker.get_status(request_id)
+    if not status:
+        raise HTTPException(status_code=404, detail="Request not found")
+    return status
+
+
+@app.delete(
+    "/matchmaking/cancel/{request_id}",
+    dependencies=[Depends(verify_api_key)],
+)
+async def cancel_request(request_id: str):
+    success = matchmaker.cancel_request(request_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Request not found")
+    return {"status": "cancelled"}
+=== END FILE ===
+=== END OF RESPONSE ===

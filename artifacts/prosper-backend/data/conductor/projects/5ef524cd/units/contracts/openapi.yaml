@@ -1,0 +1,532 @@
+openapi: 3.0.3
+info:
+  title: Space MMO API
+  version: 1.0.0
+  description: API for the Space MMO game.
+servers:
+  - url: https://api.spacemmo.example.com/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/User.json'
+        '400':
+          description: Invalid input
+  /auth/login:
+    post:
+      summary: Login and get JWT token
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/LoginResponse.json'
+        '401':
+          description: Invalid credentials
+  /players/me:
+    get:
+      summary: Get current player profile
+      tags: [Players]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/User.json'
+        '401':
+          description: Unauthorized
+    put:
+      summary: Update current player profile
+      tags: [Players]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/UpdateUserRequest.json'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/User.json'
+        '400':
+          description: Invalid input
+  /players/{id}:
+    get:
+      summary: Get player by ID
+      tags: [Players]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/User.json'
+        '404':
+          description: Not found
+  /ships:
+    get:
+      summary: List player's ships
+      tags: [Ships]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/Ship.json'
+    post:
+      summary: Create a new ship
+      tags: [Ships]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/CreateShipRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Ship.json'
+        '400':
+          description: Invalid input
+  /ships/{id}:
+    get:
+      summary: Get ship by ID
+      tags: [Ships]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Ship.json'
+        '404':
+          description: Not found
+    put:
+      summary: Update ship
+      tags: [Ships]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/UpdateShipRequest.json'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Ship.json'
+        '400':
+          description: Invalid input
+    delete:
+      summary: Delete ship
+      tags: [Ships]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Deleted
+        '404':
+          description: Not found
+  /trades:
+    get:
+      summary: List trade offers
+      tags: [Trades]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, accepted, completed, cancelled]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/Trade.json'
+    post:
+      summary: Create a trade offer
+      tags: [Trades]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/CreateTradeRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Trade.json'
+        '400':
+          description: Invalid input
+  /trades/{id}:
+    get:
+      summary: Get trade by ID
+      tags: [Trades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Trade.json'
+        '404':
+          description: Not found
+  /trades/{id}/accept:
+    post:
+      summary: Accept a trade offer
+      tags: [Trades]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Trade.json'
+        '400':
+          description: Invalid operation
+  /combat/attack:
+    post:
+      summary: Initiate combat attack
+      tags: [Combat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/AttackRequest.json'
+      responses:
+        '200':
+          description: Combat result
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/CombatReport.json'
+        '400':
+          description: Invalid input
+  /combat/reports:
+    get:
+      summary: Get combat reports for current player
+      tags: [Combat]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/CombatReport.json'
+  /chat/channels:
+    get:
+      summary: List chat channels
+      tags: [Chat]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/ChatChannel.json'
+    post:
+      summary: Create a chat channel
+      tags: [Chat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/CreateChatChannelRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/ChatChannel.json'
+        '400':
+          description: Invalid input
+  /chat/channels/{id}/messages:
+    get:
+      summary: Get messages in a channel
+      tags: [Chat]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: before
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            maximum: 100
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/ChatMessage.json'
+    post:
+      summary: Send a message to a channel
+      tags: [Chat]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/SendMessageRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/ChatMessage.json'
+        '400':
+          description: Invalid input
+  /factions:
+    get:
+      summary: List factions
+      tags: [Factions]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/Faction.json'
+    post:
+      summary: Create a faction
+      tags: [Factions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/CreateFactionRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Faction.json'
+        '400':
+          description: Invalid input
+  /factions/{id}:
+    get:
+      summary: Get faction by ID
+      tags: [Factions]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Faction.json'
+        '404':
+          description: Not found
+    put:
+      summary: Update faction (admin only)
+      tags: [Factions]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/UpdateFactionRequest.json'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Faction.json'
+        '403':
+          description: Forbidden
+  /factions/{id}/join:
+    post:
+      summary: Join a faction
+      tags: [Factions]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Joined
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Faction.json'
+        '400':
+          description: Invalid operation
+  /factions/{id}/leave:
+    post:
+      summary: Leave a faction
+      tags: [Factions]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Left
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Faction.json'
+        '400':
+          description: Invalid operation
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/Error.json'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/Error.json'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/Error.json'
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/Error.json'

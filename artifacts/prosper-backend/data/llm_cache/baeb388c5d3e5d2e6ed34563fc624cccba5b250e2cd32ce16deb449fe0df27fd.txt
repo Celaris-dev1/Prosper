@@ -1,0 +1,84 @@
+1787390962.6500065
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend is internal service layer; auth/rate limiting handled at API gateway layer per project conventions. Inputs validated at service boundaries."
+  },
+  "tests_summary": "Unit tests for enemy spawning logic, AI behavior patterns, and wave scaling. Integration tests for enemy-projectile interactions via projectile_system contract.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: enemy_system/__init__.py ===
+from enemy_system.constants import EnemyType, MovementPattern, WaveConfig
+from enemy_system.models import Enemy, EnemySpawnRequest
+from enemy_system.services import EnemySpawner, EnemyAIController
+
+__all__ = [
+    "EnemyType",
+    "MovementPattern",
+    "WaveConfig",
+    "Enemy",
+    "EnemySpawnRequest",
+    "EnemySpawner",
+    "EnemyAIController",
+]
+=== END FILE ===
+
+=== FILE: enemy_system/constants.py ===
+from enum import Enum, auto
+from typing import NamedTuple
+
+class EnemyType(Enum):
+    BASIC = auto()
+    CHASER = auto()
+    FLEEING = auto()
+    PATTERN = auto()
+    BOSS = auto()
+
+class MovementPattern(Enum):
+    STRAIGHT = auto()
+    ZIGZAG = auto()
+    CIRCULAR = auto()
+    SPIRAL = auto()
+    STATIC = auto()
+
+class WaveConfig(NamedTuple):
+    enemy_type: EnemyType
+    count: int
+    health_multiplier: float = 1.0
+    speed_multiplier: float = 1.0
+    spawn_interval: float = 1.0  # seconds
+    delay_before_start: float = 0.0  # seconds
+=== END FILE ===
+
+=== FILE: enemy_system/models.py ===
+from dataclasses import dataclass
+from typing import Optional
+from enemy_system.constants import EnemyType, MovementPattern
+
+@dataclass
+class Enemy:
+    enemy_id: str
+    enemy_type: EnemyType
+    x: float
+    y: float
+    health: int
+    speed: float
+    movement_pattern: MovementPattern
+    is_active: bool = True
+
+@dataclass
+class EnemySpawnRequest:
+    enemy_type: EnemyType
+    x: float
+    y: float
+    health: Optional[int] = None
+    speed: Optional[float] = None
+    movement_pattern: Optional[MovementPattern] = None
+=== END FILE ===
+
+=== END OF RESPONSE ===

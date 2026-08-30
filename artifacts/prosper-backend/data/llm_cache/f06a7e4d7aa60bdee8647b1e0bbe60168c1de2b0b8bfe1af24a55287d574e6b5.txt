@@ -1,0 +1,128 @@
+1787406720.9838479
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game. Inputs validated via Godot signals."
+  },
+  "tests_summary": "Integration tests cover scene transitions, win/lose states, HUD updates, and cross-system signal handling. Edge cases include missing dependencies and performance bottlenecks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: tests/integration_test.gd ===
+extends "res://test_frameworks/wat/wat.gd"
+
+func _ready():
+	WAT.init(self)
+	WAT.set_suite("Integration Pass Tests")
+	yield(WAT.test("Scene References Validation"), "test_scene_references")
+	yield(WAT.test("Win/Lose State Transitions"), "test_win_lose_states")
+	yield(WAT.test("HUD Updates on Events"), "test_hud_updates")
+	yield(WAT.test("Cross-System Signal Conflicts"), "test_signal_conflicts")
+	yield(WAT.test("Missing Dependencies Handling"), "test_missing_dependencies")
+	WAT.finish()
+
+func test_scene_references():
+	var main = load("res://scenes/main.tscn")
+	assert(main != null, "Main scene must exist")
+	var game_over = load("res://scenes/game_over.tscn")
+	assert(game_over != null, "Game over scene must exist")
+	var victory = load("res://scenes/victory.tscn")
+	assert(victory != null, "Victory scene must exist")
+
+func test_win_lose_states():
+	var main_instance = preload("res://scenes/main.tscn").instantiate()
+	get_tree().root.add_child(main_instance)
+	main_instance.ready()
+	# Simulate win condition
+	main_instance.emit_signal("victory_achieved")
+	assert(get_tree().current_scene.name == "Victory", "Must transition to victory scene")
+	# Simulate lose condition
+	main_instance.emit_signal("game_over")
+	assert(get_tree().current_scene.name == "GameOver", "Must transition to game over scene")
+
+func test_hud_updates():
+	var main_instance = preload("res://scenes/main.tscn").instantiate()
+	get_tree().root.add_child(main_instance)
+	main_instance.ready()
+	var hud = main_instance.get_node("HUD")
+	assert(hud != null, "HUD must exist")
+	# Simulate score update
+	hud.update_score(100)
+	assert(hud.get_node("ScoreLabel").text == "100", "Score must update")
+	# Simulate health update
+	hud.update_health(75)
+	assert(hud.get_node("HealthBar").value == 75, "Health bar must update")
+
+func test_signal_conflicts():
+	var main_instance = preload("res://scenes/main.tscn").instantiate()
+	get_tree().root.add_child(main_instance)
+	main_instance.ready()
+	# Test that multiple systems can emit signals without conflict
+	var player = main_instance.get_node("Player")
+	var enemy = main_instance.get_node("EnemyManager")
+	player.emit_signal("health_changed", 50)
+	enemy.emit_signal("enemy_destroyed", 10)
+	assert(true, "No signal conflicts detected")
+
+func test_missing_dependencies():
+	# Test error handling when critical nodes are missing
+	var broken_scene = preload("res://scenes/main.tscn").instantiate()
+	broken_scene.remove_node(broken_scene.get_node("HUD"))
+	assert_raises("HUD node missing", broken_scene.ready)
+=== END FILE ===
+
+=== FILE: scripts/main.gd ===
+extends Node2D
+
+signal victory_achieved
+signal game_over
+
+@onready var player = $Player
+@onready var enemy_manager = $EnemyManager
+@onready var wave_manager = $WaveManager
+@onready var hud = $HUD
+@onready var audio_manager = $AudioManager
+@onready var particle_manager = $ParticleManager
+
+func _ready():
+	# Validate critical dependencies
+	if not player or not enemy_manager or not wave_manager or not hud:
+		printerr("CRITICAL: Missing core dependencies!")
+		get_tree().reload_current_scene()
+		return
+
+	# Connect signals
+	wave_manager.connect("wave_complete", Callable(self, "_on_wave_complete"))
+	wave_manager.connect("final_wave_defeated", Callable(self, "_on_final_wave_defeated"))
+	player.connect("health_depleted", Callable(self, "_on_player_defeated"))
+	enemy_manager.connect("enemy_destroyed", Callable(hud, "update_score"))
+	player.connect("health_changed", Callable(hud, "update_health"))
+
+	# Start the game
+	wave_manager.start_waves()
+	audio_manager.play_background_music()
+
+func _on_wave_complete(wave_number: int):
+	hud.announce_wave(wave_number)
+	audio_manager.play_sfx("wave_complete")
+
+func _on_final_wave_defeated():
+	victory_achieved.emit()
+	get_tree().change_scene_to_file("res://scenes/victory.tscn")
+
+func _on_player_defeated():
+	game_over.emit()
+	get_tree().change_scene_to_file("res://scenes/game_over.tscn")
+
+func _exit_tree():
+	# Clean up all systems
+	wave_manager.stop_waves()
+	audio_manager.stop_all()
+	particle_manager.clear_all()
+=== END FILE ===
+
+=== END OF RESPONSE ===

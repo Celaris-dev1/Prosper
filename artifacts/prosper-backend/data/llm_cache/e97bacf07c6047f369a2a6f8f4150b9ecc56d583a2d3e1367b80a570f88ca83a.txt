@@ -1,0 +1,198 @@
+1786698216.7485604
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI manager; no backend endpoints. Inputs escaped via Text class to prevent HTML injection."
+  },
+  "tests_summary": "Tests will be written in the next chunk covering scene switching, event handling, text escaping, and edge cases.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: ui_manager/__init__.py ===
+from .index import UIManager, Scene, Text
+from .menu_scene import MenuScene
+from .game_hud import GameHud
+
+__all__ = ['UIManager', 'Scene', 'Text', 'MenuScene', 'GameHud']
+=== END FILE ===
+=== FILE: ui_manager/index.py ===
+class Text:
+    def __init__(self, text):
+        self.text = self.escape(text)
+    @staticmethod
+    def escape(text):
+        return str(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;').replace("'", '&#39;')
+    def __str__(self):
+        return self.text
+
+class Scene:
+    def __init__(self, ui_manager):
+        self.ui_manager = ui_manager
+        self.listeners = []
+        self.sprite = None  # may be missing
+    def on_enter(self):
+        pass
+    def on_exit(self):
+        self.cleanup()
+    def handle_event(self, event):
+        pass
+    def render(self):
+        return ""
+    def resize(self, width, height):
+        pass
+    def cleanup(self):
+        for listener in self.listeners:
+            self.ui_manager.remove_event_listener(listener)
+        self.listeners.clear()
+    def add_event_listener(self, event_type, callback):
+        listener = (event_type, callback)
+        self.listeners.append(listener)
+        self.ui_manager.add_event_listener(event_type, callback)
+
+class UIManager:
+    def __init__(self):
+        self.current_scene = None
+        self.event_listeners = {}
+        self.width = 800
+        self.height = 600
+        self._switching = False
+        self.game_scene = None  # set externally
+        self._quit_callback = None
+    def set_game_scene(self, scene):
+        self.game_scene = scene
+    def set_quit_callback(self, callback):
+        self._quit_callback = callback
+    def quit(self):
+        if self._quit_callback:
+            self._quit_callback()
+    def switch_scene(self, scene):
+        if self._switching:
+            return
+        self._switching = True
+        try:
+            if self.current_scene:
+                self.current_scene.on_exit()
+            self.current_scene = scene
+            if scene:
+                scene.on_enter()
+        finally:
+            self._switching = False
+    def add_event_listener(self, event_type, callback):
+        if event_type not in self.event_listeners:
+            self.event_listeners[event_type] = []
+        self.event_listeners[event_type].append(callback)
+    def remove_event_listener(self, listener):
+        event_type, callback = listener
+        if event_type in self.event_listeners:
+            self.event_listeners[event_type] = [cb for cb in self.event_listeners[event_type] if cb != callback]
+    def handle_event(self, event):
+        if self.current_scene:
+            self.current_scene.handle_event(event)
+        event_type = event.get('type')
+        if event_type in self.event_listeners:
+            for cb in self.event_listeners[event_type]:
+                cb(event)
+    def render(self):
+        if self.current_scene:
+            return self.current_scene.render()
+        return ""
+    def resize(self, width, height):
+        self.width = width
+        self.height = height
+        if self.current_scene:
+            self.current_scene.resize(width, height)
+    def cleanup(self):
+        if self.current_scene:
+            self.current_scene.on_exit()
+        self.event_listeners.clear()
+=== END FILE ===
+=== FILE: ui_manager/menu_scene.py ===
+from .index import Scene, Text
+
+class MenuScene(Scene):
+    def __init__(self, ui_manager):
+        super().__init__(ui_manager)
+        self.title = Text("Snake Eater Reborn")
+        self.buttons = [
+            {"label": "Start", "action": "start"},
+            {"label": "Options", "action": "options"},
+            {"label": "Quit", "action": "quit"}
+        ]
+        self.selected_index = 0
+        self.add_event_listener("keydown", self.handle_keydown)
+        self.add_event_listener("click", self.handle_click)
+    def handle_keydown(self, event):
+        key = event.get("key")
+        if key == "ArrowUp":
+            self.selected_index = (self.selected_index - 1) % len(self.buttons)
+        elif key == "ArrowDown":
+            self.selected_index = (self.selected_index + 1) % len(self.buttons)
+        elif key == "Enter":
+            self.activate_button(self.selected_index)
+    def handle_click(self, event):
+        x = event.get("x")
+        y = event.get("y")
+        if x is None or y is None:
+            return
+        # Simple hit test: each button is at a fixed position
+        for i, button in enumerate(self.buttons):
+            # Assume button rect: x=100, y=100+i*50, width=200, height=30
+            if 100 <= x <= 300 and (100 + i*50) <= y <= (130 + i*50):
+                self.activate_button(i)
+                break
+    def activate_button(self, index):
+        action = self.buttons[index]["action"]
+        if action == "start":
+            if self.ui_manager.game_scene:
+                self.ui_manager.switch_scene(self.ui_manager.game_scene)
+        elif action == "options":
+            # Not implemented
+            pass
+        elif action == "quit":
+            self.ui_manager.quit()
+    def render(self):
+        lines = []
+        lines.append(str(self.title))
+        lines.append("")
+        for i, button in enumerate(self.buttons):
+            prefix = "> " if i == self.selected_index else "  "
+            lines.append(prefix + button["label"])
+        return "\n".join(lines)
+    def resize(self, width, height):
+        # Adjust layout if needed
+        pass
+=== END FILE ===
+=== FILE: ui_manager/game_hud.py ===
+from .index import Scene, Text
+
+class GameHud(Scene):
+    def __init__(self, ui_manager):
+        super().__init__(ui_manager)
+        self.score = 0
+        self.level = 1
+        self.timer = 0
+        self.score_text = Text("Score: 0")
+        self.level_text = Text("Level: 1")
+        self.timer_text = Text("Time: 0")
+        self.add_event_listener("score_update", self.update_score)
+        self.add_event_listener("level_update", self.update_level)
+        self.add_event_listener("timer_update", self.update_timer)
+    def update_score(self, event):
+        self.score = event.get("score", 0)
+        self.score_text = Text(f"Score: {self.score}")
+    def update_level(self, event):
+        self.level = event.get("level", 1)
+        self.level_text = Text(f"Level: {self.level}")
+    def update_timer(self, event):
+        self.timer = event.get("time", 0)
+        self.timer_text = Text(f"Time: {self.timer}")
+    def render(self):
+        return f"{self.score_text}\n{self.level_text}\n{self.timer_text}"
+    def resize(self, width, height):
+        pass
+=== END FILE ===
+=== END OF RESPONSE ===

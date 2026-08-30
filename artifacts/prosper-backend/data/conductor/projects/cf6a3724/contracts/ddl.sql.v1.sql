@@ -1,0 +1,1 @@
+Database tables for players, scores, sessions

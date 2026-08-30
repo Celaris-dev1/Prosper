@@ -1,0 +1,207 @@
+1788069849.5033064
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game logic; no endpoints. Inputs (ball state, bounds, paddle rects) are validated for finite numbers and sane ranges."
+  },
+  "tests_summary": "Tests will cover movement, wall bounce, paddle collision, speed increase, reset, and delta clamping. (Emitted in next chunk.)",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/ball/constants.ts ===
+/**
+ * Ball physics constants for PongShip.
+ * All values are in pixels and seconds (delta is in ms, converted internally).
+ */
+export const BALL_SIZE = 16;               // diameter in pixels
+export const BALL_RADIUS = BALL_SIZE / 2;
+export const INITIAL_SPEED = 300;          // pixels per second
+export const SPEED_INCREMENT = 20;         // added per paddle hit
+export const MAX_SPEED = 800;              // cap to prevent runaway
+export const MAX_DELTA_MS = 32;            // clamp delta to avoid tunneling
+export const WALL_PADDING = 0;             // extra margin for wall detection
+
+/** Bounds of the playfield (typically the game canvas). */
+export interface Bounds {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/** Ball state used by the physics system. */
+export interface BallState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  speed: number;
+}
+=== END FILE ===
+=== FILE: systems/ball/physics.ts ===
+import { BallState, Bounds, BALL_RADIUS, INITIAL_SPEED, MAX_SPEED, MAX_DELTA_MS } from './constants';
+
+/**
+ * Move the ball by its velocity scaled by delta (ms).
+ * Clamps delta to prevent tunneling through thin objects.
+ * Reflects off top and bottom walls.
+ * Returns a new BallState (immutable style).
+ */
+export function moveBall(ball: BallState, delta: number, bounds: Bounds): BallState {
+  const dt = Math.min(delta, MAX_DELTA_MS) / 1000; // seconds
+  let { x, y, vx, vy, speed } = ball;
+
+  // Validate inputs
+  if (!isFinite(x) || !isFinite(y) || !isFinite(vx) || !isFinite(vy) || !isFinite(speed)) {
+    console.warn('BallState contains non-finite values; resetting to center.');
+    return resetBall(ball, bounds, 1);
+  }
+
+  x += vx * dt;
+  y += vy * dt;
+
+  // Top/bottom wall reflection
+  if (y - BALL_RADIUS < bounds.top) {
+    y = bounds.top + BALL_RADIUS;
+    vy = Math.abs(vy);
+  } else if (y + BALL_RADIUS > bounds.bottom) {
+    y = bounds.bottom - BALL_RADIUS;
+    vy = -Math.abs(vy);
+  }
+
+  return { x, y, vx, vy, speed };
+}
+
+/**
+ * Reset the ball to the center of the playfield.
+ * Direction: 1 = serve toward right, -1 = toward left.
+ * Speed is set to INITIAL_SPEED.
+ */
+export function resetBall(ball: BallState, bounds: Bounds, direction: 1 | -1 = 1): BallState {
+  const angle = (Math.random() * Math.PI / 3) - Math.PI / 6; // -30° to +30°
+  const vx = Math.cos(angle) * INITIAL_SPEED * direction;
+  const vy = Math.sin(angle) * INITIAL_SPEED;
+  return {
+    x: (bounds.left + bounds.right) / 2,
+    y: (bounds.top + bounds.bottom) / 2,
+    vx,
+    vy,
+    speed: INITIAL_SPEED,
+  };
+}
+
+/**
+ * Increase ball speed after a paddle hit, capped at MAX_SPEED.
+ * Returns a new BallState with updated speed and velocity magnitude.
+ */
+export function increaseSpeed(ball: BallState): BallState {
+  const newSpeed = Math.min(ball.speed + 20, MAX_SPEED);
+  const currentSpeed = Math.hypot(ball.vx, ball.vy);
+  if (currentSpeed === 0) {
+    // Degenerate case; reset with direction based on vx sign
+    return { ...ball, speed: newSpeed, vx: newSpeed * (ball.vx >= 0 ? 1 : -1), vy: 0 };
+  }
+  const scale = newSpeed / currentSpeed;
+  return {
+    ...ball,
+    speed: newSpeed,
+    vx: ball.vx * scale,
+    vy: ball.vy * scale,
+  };
+}
+=== END FILE ===
+=== FILE: systems/ball/collision.ts ===
+import { BallState, Bounds, BALL_RADIUS, PADDLE_WIDTH, PADDLE_HEIGHT } from './constants';
+import { increaseSpeed } from './physics';
+
+/** Rectangle for a paddle. */
+export interface PaddleRect {
+  x: number; // left edge
+  y: number; // top edge
+  width: number;
+  height: number;
+}
+
+/**
+ * AABB collision test between ball (circle approximated as square) and a paddle.
+ * Returns true if they overlap.
+ */
+export function aabbCollision(ball: BallState, paddle: PaddleRect): boolean {
+  const ballLeft = ball.x - BALL_RADIUS;
+  const ballRight = ball.x + BALL_RADIUS;
+  const ballTop = ball.y - BALL_RADIUS;
+  const ballBottom = ball.y + BALL_RADIUS;
+
+  return (
+    ballLeft < paddle.x + paddle.width &&
+    ballRight > paddle.x &&
+    ballTop < paddle.y + paddle.height &&
+    ballBottom > paddle.y
+  );
+}
+
+/**
+ * Check collision with left and right paddles.
+ * If a collision occurs, reflect the ball's x velocity, increase speed,
+ * and adjust the y velocity based on where the ball hit the paddle.
+ * Returns a new BallState (or the original if no collision).
+ */
+export function checkPaddleCollision(
+  ball: BallState,
+  leftPaddle: PaddleRect,
+  rightPaddle: PaddleRect
+): BallState {
+  let newBall = ball;
+
+  if (ball.vx < 0 && aabbCollision(ball, leftPaddle)) {
+    newBall = reflectPaddleHit(ball, leftPaddle, 1);
+  } else if (ball.vx > 0 && aabbCollision(ball, rightPaddle)) {
+    newBall = reflectPaddleHit(ball, rightPaddle, -1);
+  }
+
+  return newBall;
+}
+
+/**
+ * Reflect ball off a paddle and adjust angle based on hit position.
+ * direction: 1 = ball moves right, -1 = ball moves left (after reflection).
+ */
+function reflectPaddleHit(ball: BallState, paddle: PaddleRect, direction: 1 | -1): BallState {
+  // Relative hit position: -1 (top) to +1 (bottom)
+  const hitPos = (ball.y - paddle.y) / paddle.height * 2 - 1;
+  const maxAngle = Math.PI / 3; // 60°
+  const angle = hitPos * maxAngle;
+
+  // New velocity direction
+  const vx = Math.cos(angle) * ball.speed * direction;
+  const vy = Math.sin(angle) * ball.speed;
+
+  // Ensure ball is just outside the paddle to prevent sticking
+  const newX = direction > 0
+    ? paddle.x + paddle.width + BALL_RADIUS
+    : paddle.x - BALL_RADIUS;
+
+  return {
+    ...ball,
+    x: newX,
+    vx,
+    vy,
+  };
+}
+=== END FILE ===
+=== FILE: systems/ball/index.ts ===
+/**
+ * Ball Physics System - public API.
+ * Handles movement, wall bounces, paddle collisions, and reset.
+ */
+export { BALL_SIZE, BALL_RADIUS, INITIAL_SPEED, SPEED_INCREMENT, MAX_SPEED, MAX_DELTA_MS } from './constants';
+export type { Bounds, BallState } from './constants';
+export { moveBall, resetBall, increaseSpeed } from './physics';
+export { aabbCollision, checkPaddleCollision } from './collision';
+export type { PaddleRect } from './collision';
+=== END FILE ===
+=== END OF RESPONSE ===

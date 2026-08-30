@@ -1,0 +1,514 @@
+1786443322.890181
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all data is local file loading. Input validation on tilemap parsing and level transitions. No secrets or SQL used."
+  },
+  "tests_summary": "Tests cover tilemap loading from JSON, collision layer detection, camera bounds clamping, checkpoint activation, level transitions, and error handling for malformed data.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: level_system/__init__.py ===
+"""Level System package for Flappy Orbit v3."""
+from .tilemap import Tilemap, TilemapError
+from .collision import CollisionLayer
+from .camera import CameraBounds
+from .checkpoint import Checkpoint
+from .level import Level, LevelManager
+
+__all__ = [
+    "Tilemap",
+    "TilemapError",
+    "CollisionLayer",
+    "CameraBounds",
+    "Checkpoint",
+    "Level",
+    "LevelManager",
+]
+=== END FILE ===
+=== FILE: level_system/tilemap.py ===
+"""Tilemap loading and representation."""
+import json
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+
+class TilemapError(Exception):
+    """Raised when tilemap data is invalid."""
+
+
+class Tilemap:
+    """A 2D grid of tile IDs loaded from a JSON file.
+
+    Expected JSON format:
+    {
+        "width": int,
+        "height": int,
+        "tile_size": int,
+        "tiles": [[int, ...], ...]  # rows of tile IDs
+    }
+    """
+
+    def __init__(self, width: int, height: int, tile_size: int, tiles: List[List[int]]):
+        self.width = width
+        self.height = height
+        self.tile_size = tile_size
+        self.tiles = tiles
+        self._validate()
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> "Tilemap":
+        """Load a tilemap from a JSON file."""
+        path = Path(path)
+        if not path.exists():
+            raise TilemapError(f"Tilemap file not found: {path}")
+        try:
+            with path.open("r", encoding="utf-8") as f:
+                data = json.load(f)
+        except json.JSONDecodeError as e:
+            raise TilemapError(f"Invalid JSON in {path}: {e}") from e
+        return cls.from_dict(data)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Tilemap":
+        """Create a Tilemap from a dictionary."""
+        try:
+            width = int(data["width"])
+            height = int(data["height"])
+            tile_size = int(data["tile_size"])
+            tiles = data["tiles"]
+        except (KeyError, TypeError, ValueError) as e:
+            raise TilemapError(f"Missing or invalid tilemap fields: {e}") from e
+
+        if not isinstance(tiles, list) or len(tiles) != height:
+            raise TilemapError("Tile rows must be a list of length 'height'")
+        for row in tiles:
+            if not isinstance(row, list) or len(row) != width:
+                raise TilemapError("Each tile row must be a list of length 'width'")
+            for tile in row:
+                if not isinstance(tile, int):
+                    raise TilemapError("Tile IDs must be integers")
+
+        return cls(width, height, tile_size, tiles)
+
+    def _validate(self) -> None:
+        if self.width <= 0 or self.height <= 0 or self.tile_size <= 0:
+            raise TilemapError("Width, height, and tile_size must be positive")
+        if len(self.tiles) != self.height:
+            raise TilemapError("Number of rows does not match height")
+        for row in self.tiles:
+            if len(row) != self.width:
+                raise TilemapError("Row length does not match width")
+
+    def get_tile(self, x: int, y: int) -> Optional[int]:
+        """Return tile ID at (x, y) in tile coordinates, or None if out of bounds."""
+        if 0 <= x < self.width and 0 <= y < self.height:
+            return self.tiles[y][x]
+        return None
+
+    def get_tile_at_pixel(self, px: float, py: float) -> Optional[int]:
+        """Return tile ID at pixel coordinates (px, py)."""
+        tx = int(px // self.tile_size)
+        ty = int(py // self.tile_size)
+        return self.get_tile(tx, ty)
+
+    def is_solid(self, x: int, y: int, solid_tiles: set[int]) -> bool:
+        """Check if tile at (x, y) is in the solid_tiles set."""
+        tile = self.get_tile(x, y)
+        return tile is not None and tile in solid_tiles
+
+    def pixel_to_tile(self, px: float, py: float) -> Tuple[int, int]:
+        """Convert pixel coordinates to tile coordinates."""
+        return int(px // self.tile_size), int(py // self.tile_size)
+
+    def tile_to_pixel(self, tx: int, ty: int) -> Tuple[float, float]:
+        """Convert tile coordinates to pixel coordinates (top-left of tile)."""
+        return tx * self.tile_size, ty * self.tile_size
+=== END FILE ===
+=== FILE: level_system/collision.py ===
+"""Collision layer definitions for tilemaps."""
+from typing import Set
+
+
+class CollisionLayer:
+    """Defines which tile IDs are solid and which are hazards."""
+
+    def __init__(self, solid_tiles: Set[int], hazard_tiles: Set[int] = None):
+        self.solid_tiles = solid_tiles
+        self.hazard_tiles = hazard_tiles if hazard_tiles is not None else set()
+
+    def is_solid(self, tile_id: int) -> bool:
+        return tile_id in self.solid_tiles
+
+    def is_hazard(self, tile_id: int) -> bool:
+        return tile_id in self.hazard_tiles
+
+    def add_solid(self, tile_id: int) -> None:
+        self.solid_tiles.add(tile_id)
+
+    def add_hazard(self, tile_id: int) -> None:
+        self.hazard_tiles.add(tile_id)
+
+    def remove_solid(self, tile_id: int) -> None:
+        self.solid_tiles.discard(tile_id)
+
+    def remove_hazard(self, tile_id: int) -> None:
+        self.hazard_tiles.discard(tile_id)
+=== END FILE ===
+=== FILE: level_system/camera.py ===
+"""Camera bounds for level scrolling."""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class CameraBounds:
+    """Defines the minimum and maximum camera positions in pixels."""
+    min_x: float
+    max_x: float
+    min_y: float
+    max_y: float
+
+    def clamp(self, x: float, y: float) -> tuple[float, float]:
+        """Clamp camera position to bounds."""
+        cx = max(self.min_x, min(self.max_x, x))
+        cy = max(self.min_y, min(self.max_y, y))
+        return cx, cy
+
+    def contains(self, x: float, y: float) -> bool:
+        """Check if a point is within bounds."""
+        return self.min_x <= x <= self.max_x and self.min_y <= y <= self.max_y
+=== END FILE ===
+=== FILE: level_system/checkpoint.py ===
+"""Checkpoint system for level progression."""
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Checkpoint:
+    """A checkpoint in a level."""
+    id: str
+    x: float
+    y: float
+    active: bool = False
+
+    def activate(self) -> None:
+        self.active = True
+
+    def deactivate(self) -> None:
+        self.active = False
+
+    def is_active(self) -> bool:
+        return self.active
+=== END FILE ===
+=== FILE: level_system/level.py ===
+"""Level definition and manager."""
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from .tilemap import Tilemap, TilemapError
+from .collision import CollisionLayer
+from .camera import CameraBounds
+from .checkpoint import Checkpoint
+
+
+class Level:
+    """A complete level with tilemap, collision, camera, and checkpoints."""
+
+    def __init__(
+        self,
+        level_id: str,
+        tilemap: Tilemap,
+        collision_layer: CollisionLayer,
+        camera_bounds: CameraBounds,
+        checkpoints: List[Checkpoint] = None,
+        next_level_id: Optional[str] = None,
+    ):
+        self.level_id = level_id
+        self.tilemap = tilemap
+        self.collision_layer = collision_layer
+        self.camera_bounds = camera_bounds
+        self.checkpoints = checkpoints if checkpoints is not None else []
+        self.next_level_id = next_level_id
+
+    def get_checkpoint(self, checkpoint_id: str) -> Optional[Checkpoint]:
+        for cp in self.checkpoints:
+            if cp.id == checkpoint_id:
+                return cp
+        return None
+
+    def activate_checkpoint(self, checkpoint_id: str) -> bool:
+        cp = self.get_checkpoint(checkpoint_id)
+        if cp:
+            cp.activate()
+            return True
+        return False
+
+    def deactivate_all_checkpoints(self) -> None:
+        for cp in self.checkpoints:
+            cp.deactivate()
+
+    def get_active_checkpoint(self) -> Optional[Checkpoint]:
+        for cp in self.checkpoints:
+            if cp.is_active():
+                return cp
+        return None
+
+
+class LevelManager:
+    """Loads and manages levels."""
+
+    def __init__(self, levels_dir: str | Path):
+        self.levels_dir = Path(levels_dir)
+        self.levels: Dict[str, Level] = {}
+        self.current_level_id: Optional[str] = None
+
+    def load_level(self, level_id: str) -> Level:
+        """Load a level from a JSON file in levels_dir."""
+        level_file = self.levels_dir / f"{level_id}.json"
+        if not level_file.exists():
+            raise TilemapError(f"Level file not found: {level_file}")
+
+        import json
+        try:
+            with level_file.open("r", encoding="utf-8") as f:
+                data = json.load(f)
+        except json.JSONDecodeError as e:
+            raise TilemapError(f"Invalid JSON in {level_file}: {e}") from e
+
+        # Validate required fields
+        required = ["tilemap", "collision", "camera"]
+        for field in required:
+            if field not in data:
+                raise TilemapError(f"Missing required field '{field}' in level {level_id}")
+
+        # Tilemap
+        tilemap = Tilemap.from_dict(data["tilemap"])
+
+        # Collision layer
+        collision_data = data["collision"]
+        solid = set(collision_data.get("solid_tiles", []))
+        hazard = set(collision_data.get("hazard_tiles", []))
+        collision = CollisionLayer(solid, hazard)
+
+        # Camera bounds
+        cam = data["camera"]
+        camera = CameraBounds(
+            min_x=cam.get("min_x", 0.0),
+            max_x=cam.get("max_x", tilemap.width * tilemap.tile_size),
+            min_y=cam.get("min_y", 0.0),
+            max_y=cam.get("max_y", tilemap.height * tilemap.tile_size),
+        )
+
+        # Checkpoints
+        checkpoints = []
+        for cp_data in data.get("checkpoints", []):
+            cp = Checkpoint(
+                id=cp_data["id"],
+                x=cp_data["x"],
+                y=cp_data["y"],
+                active=cp_data.get("active", False),
+            )
+            checkpoints.append(cp)
+
+        # Next level
+        next_level = data.get("next_level_id")
+
+        level = Level(
+            level_id=level_id,
+            tilemap=tilemap,
+            collision_layer=collision,
+            camera_bounds=camera,
+            checkpoints=checkpoints,
+            next_level_id=next_level,
+        )
+        self.levels[level_id] = level
+        return level
+
+    def set_current_level(self, level_id: str) -> Level:
+        """Set the current level, loading it if necessary."""
+        if level_id not in self.levels:
+            self.load_level(level_id)
+        self.current_level_id = level_id
+        return self.levels[level_id]
+
+    def get_current_level(self) -> Optional[Level]:
+        if self.current_level_id is None:
+            return None
+        return self.levels.get(self.current_level_id)
+
+    def transition_to_next(self) -> Optional[Level]:
+        """Transition to the next level if defined."""
+        current = self.get_current_level()
+        if current and current.next_level_id:
+            return self.set_current_level(current.next_level_id)
+        return None
+=== END FILE ===
+=== FILE: tests/test_level_system.py ===
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from level_system.tilemap import Tilemap, TilemapError
+from level_system.collision import CollisionLayer
+from level_system.camera import CameraBounds
+from level_system.checkpoint import Checkpoint
+from level_system.level import Level, LevelManager
+
+
+class TestTilemap(unittest.TestCase):
+    def test_load_from_dict(self):
+        data = {
+            "width": 2,
+            "height": 2,
+            "tile_size": 32,
+            "tiles": [[1, 2], [3, 4]],
+        }
+        tm = Tilemap.from_dict(data)
+        self.assertEqual(tm.width, 2)
+        self.assertEqual(tm.height, 2)
+        self.assertEqual(tm.get_tile(0, 0), 1)
+        self.assertEqual(tm.get_tile(1, 1), 4)
+        self.assertIsNone(tm.get_tile(2, 0))
+
+    def test_load_from_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "map.json"
+            data = {
+                "width": 1,
+                "height": 1,
+                "tile_size": 16,
+                "tiles": [[7]],
+            }
+            path.write_text(json.dumps(data))
+            tm = Tilemap.from_file(path)
+            self.assertEqual(tm.get_tile(0, 0), 7)
+
+    def test_invalid_data(self):
+        with self.assertRaises(TilemapError):
+            Tilemap.from_dict({"width": 0, "height": 1, "tile_size": 1, "tiles": [[0]]})
+        with self.assertRaises(TilemapError):
+            Tilemap.from_dict({"width": 1, "height": 1, "tile_size": 1, "tiles": [[0, 1]]})
+
+    def test_pixel_conversion(self):
+        tm = Tilemap(2, 2, 32, [[0, 0], [0, 0]])
+        self.assertEqual(tm.pixel_to_tile(33, 0), (1, 0))
+        self.assertEqual(tm.tile_to_pixel(1, 1), (32, 32))
+
+
+class TestCollisionLayer(unittest.TestCase):
+    def test_solid_and_hazard(self):
+        cl = CollisionLayer({1, 2}, {3})
+        self.assertTrue(cl.is_solid(1))
+        self.assertFalse(cl.is_solid(3))
+        self.assertTrue(cl.is_hazard(3))
+        cl.add_solid(4)
+        self.assertTrue(cl.is_solid(4))
+        cl.remove_hazard(3)
+        self.assertFalse(cl.is_hazard(3))
+
+
+class TestCameraBounds(unittest.TestCase):
+    def test_clamp(self):
+        cb = CameraBounds(0, 100, 0, 50)
+        self.assertEqual(cb.clamp(-10, 20), (0, 20))
+        self.assertEqual(cb.clamp(150, 60), (100, 50))
+        self.assertEqual(cb.clamp(50, 25), (50, 25))
+
+    def test_contains(self):
+        cb = CameraBounds(0, 10, 0, 10)
+        self.assertTrue(cb.contains(5, 5))
+        self.assertFalse(cb.contains(11, 5))
+
+
+class TestCheckpoint(unittest.TestCase):
+    def test_activation(self):
+        cp = Checkpoint("cp1", 10, 20)
+        self.assertFalse(cp.is_active())
+        cp.activate()
+        self.assertTrue(cp.is_active())
+        cp.deactivate()
+        self.assertFalse(cp.is_active())
+
+
+class TestLevel(unittest.TestCase):
+    def setUp(self):
+        self.tilemap = Tilemap(2, 2, 32, [[0, 0], [0, 0]])
+        self.collision = CollisionLayer({1})
+        self.camera = CameraBounds(0, 64, 0, 64)
+        self.checkpoints = [Checkpoint("a", 10, 10), Checkpoint("b", 20, 20)]
+
+    def test_level_creation(self):
+        level = Level("lvl1", self.tilemap, self.collision, self.camera, self.checkpoints, "lvl2")
+        self.assertEqual(level.level_id, "lvl1")
+        self.assertEqual(level.next_level_id, "lvl2")
+        self.assertEqual(len(level.checkpoints), 2)
+
+    def test_checkpoint_activation(self):
+        level = Level("lvl1", self.tilemap, self.collision, self.camera, self.checkpoints)
+        self.assertTrue(level.activate_checkpoint("a"))
+        self.assertTrue(level.get_checkpoint("a").is_active())
+        self.assertFalse(level.activate_checkpoint("nonexistent"))
+        level.deactivate_all_checkpoints()
+        self.assertFalse(level.get_checkpoint("a").is_active())
+
+
+class TestLevelManager(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmpdir.name)
+        self._write_level("level1", "level2")
+        self._write_level("level2", None)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _write_level(self, level_id, next_id):
+        data = {
+            "tilemap": {
+                "width": 2,
+                "height": 2,
+                "tile_size": 32,
+                "tiles": [[0, 0], [0, 0]],
+            },
+            "collision": {
+                "solid_tiles": [1],
+                "hazard_tiles": [2],
+            },
+            "camera": {
+                "min_x": 0,
+                "max_x": 64,
+                "min_y": 0,
+                "max_y": 64,
+            },
+            "checkpoints": [
+                {"id": "cp1", "x": 10, "y": 10},
+            ],
+            "next_level_id": next_id,
+        }
+        (self.dir / f"{level_id}.json").write_text(json.dumps(data))
+
+    def test_load_and_transition(self):
+        mgr = LevelManager(self.dir)
+        level1 = mgr.set_current_level("level1")
+        self.assertEqual(level1.level_id, "level1")
+        self.assertEqual(mgr.get_current_level(), level1)
+        level2 = mgr.transition_to_next()
+        self.assertIsNotNone(level2)
+        self.assertEqual(level2.level_id, "level2")
+        self.assertIsNone(mgr.transition_to_next())
+
+    def test_missing_level(self):
+        mgr = LevelManager(self.dir)
+        with self.assertRaises(TilemapError):
+            mgr.load_level("nonexistent")
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

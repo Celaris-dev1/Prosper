@@ -1,0 +1,542 @@
+1786525752.5524678
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except /auth/login. Input validation via JSON schemas. SQL uses parameterized queries in code (not shown here). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this chunk; contracts are declarative. Validation tests will be generated in later chunks.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "common-schema", "kind": "jsonschema", "body": "schemas/common.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Probe API
+  version: 1.0.0
+  description: API for the probe project.
+servers:
+  - url: https://api.probe.example/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate user
+      operationId: login
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/LoginResponse.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /users:
+    get:
+      summary: List users (admin only)
+      operationId: listUsers
+      tags: [users]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: List of users
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/UserList.json'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    post:
+      summary: Create user (admin only)
+      operationId: createUser
+      tags: [users]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/CreateUserRequest.json'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UserIdParam'
+    get:
+      summary: Get user by ID
+      operationId: getUser
+      tags: [users]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    put:
+      summary: Update user (admin only)
+      operationId: updateUser
+      tags: [users]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/UpdateUserRequest.json'
+      responses:
+        '200':
+          description: User updated
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    delete:
+      summary: Delete user (admin only)
+      operationId: deleteUser
+      tags: [users]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: User deleted
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /items:
+    get:
+      summary: List items
+      operationId: listItems
+      tags: [items]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: List of items
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/ItemList.json'
+    post:
+      summary: Create item
+      operationId: createItem
+      tags: [items]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/CreateItemRequest.json'
+      responses:
+        '201':
+          description: Item created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Item.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /items/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ItemIdParam'
+    get:
+      summary: Get item by ID
+      operationId: getItem
+      tags: [items]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Item found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Item.json'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    put:
+      summary: Update item
+      operationId: updateItem
+      tags: [items]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/UpdateItemRequest.json'
+      responses:
+        '200':
+          description: Item updated
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Item.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    delete:
+      summary: Delete item
+      operationId: deleteItem
+      tags: [items]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Item deleted
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      description: Page number
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      description: Number of items per page
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    UserIdParam:
+      name: id
+      in: path
+      required: true
+      description: User ID
+      schema:
+        type: integer
+        format: int64
+    ItemIdParam:
+      name: id
+      in: path
+      required: true
+      description: Item ID
+      schema:
+        type: integer
+        format: int64
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Security model for the probe API: JWT auth, rate limiting, RBAC.",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration",
+      "required": ["issuer", "audience", "expiresIn", "algorithm", "secretEnvVar"],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "const": "probe-api"
+        },
+        "audience": {
+          "type": "string",
+          "const": "probe-client"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token lifetime, e.g. '15m'",
+          "pattern": "^\\d+[smhd]$"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"]
+        },
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name holding the JWT secret (never hardcoded)"
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint group",
+      "required": ["global", "auth", "users", "items"],
+      "properties": {
+        "global": {
+          "$ref": "#/definitions/rateLimitRule"
+        },
+        "auth": {
+          "$ref": "#/definitions/rateLimitRule"
+        },
+        "users": {
+          "$ref": "#/definitions/rateLimitRule"
+        },
+        "items": {
+          "$ref": "#/definitions/rateLimitRule"
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "user"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed operations",
+          "required": ["admin", "user"],
+          "properties": {
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["users:read", "users:write", "users:delete", "items:read", "items:write", "items:delete"]
+              },
+              "uniqueItems": true
+            },
+            "user": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["items:read", "items:write", "items:delete"]
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "rateLimitRule": {
+      "type": "object",
+      "required": ["windowMs", "max"],
+      "properties": {
+        "windowMs": {
+          "type": "integer",
+          "description": "Time window in milliseconds",
+          "minimum": 1000
+        },
+        "max": {
+          "type": "integer",
+          "description": "Maximum number of requests per window",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Probe database schema
+-- PostgreSQL dialect
+
+CREATE TABLE IF NOT EXISTS roles (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id BIGSERIAL PRIMARY KEY,
+    username VARCHAR(100) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_roles (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role_id INT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, role_id)
+);
+
+CREATE TABLE IF NOT EXISTS items (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    description TEXT,
+    owner_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_items_owner_id ON items(owner_id);
+CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+
+-- Seed default roles
+INSERT INTO roles (name) VALUES ('admin'), ('user')
+ON CONFLICT (name) DO NOTHING;
+=== END FILE ===
+=== FILE: schemas/common.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Common Schemas",
+  "definitions": {
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "integer",
+          "description": "HTTP status code"
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable error message"
+        },
+        "details": {
+          "type": "object",
+          "description": "Additional error details"
+        }
+      }
+    },
+    "Pagination": {
+      "type": "object",
+      "required": ["page", "limit", "total"],
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

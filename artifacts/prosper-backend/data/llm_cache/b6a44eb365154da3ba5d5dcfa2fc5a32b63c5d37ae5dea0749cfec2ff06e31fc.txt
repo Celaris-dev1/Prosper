@@ -1,0 +1,180 @@
+1787468890.8823645
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game logic. Input validation performed on wave data."
+  },
+  "tests_summary": "Unit tests will cover wave spawning, timer pauses, invalid wave skipping, and difficulty scaling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/managers/wave_constants.gd ===
+extends RefCounted
+
+## Wave Manager Constants
+## Centralized configuration for wave system
+
+# Wave timing constants (seconds)
+const WAVE_START_DELAY: float = 2.0
+const WAVE_COMPLETE_DELAY: float = 3.0
+const MIN_WAVE_DURATION: float = 5.0
+const MAX_WAVE_DURATION: float = 30.0
+
+# Enemy spawn constants
+const MIN_ENEMIES_PER_WAVE: int = 1
+const MAX_ENEMIES_PER_WAVE: int = 20
+const MIN_SPAWN_DELAY: float = 0.5
+const MAX_SPAWN_DELAY: float = 3.0
+
+# Difficulty scaling
+const BASE_DIFFICULTY: float = 1.0
+const DIFFICULTY_INCREMENT: float = 0.15
+const MAX_DIFFICULTY: float = 5.0
+
+# Boss fight constants
+const BOSS_SPAWN_WAVE: int = 5
+const BOSS_SPAWN_INTERVAL: int = 5
+const BOSS_FIGHT_DURATION: float = 60.0
+
+# Error thresholds
+const MAX_INVALID_WAVES_SKIPPED: int = 3
+const MAX_SPAWN_RETRIES: int = 5
+=== END FILE ===
+
+=== FILE: scripts/managers/wave_data.gd ===
+extends RefCounted
+class_name WaveData
+
+## Wave Data Container
+## Holds all configuration for a single wave
+
+@export var wave_number: int
+@export var enemy_types: Array[String] = []
+@export var enemy_counts: Array[int] = []
+@export var spawn_delay: float = 1.0
+@export var wave_duration: float = 10.0
+@export var difficulty_multiplier: float = 1.0
+
+# Validation flags
+var is_valid: bool = false
+var validation_errors: Array[String] = []
+
+func validate() -> bool:
+    is_valid = true
+    validation_errors.clear()
+
+    if wave_number < 1:
+        validation_errors.append("Wave number must be >= 1")
+        is_valid = false
+
+    if enemy_types.size() == 0:
+        validation_errors.append("At least one enemy type required")
+        is_valid = false
+
+    if enemy_types.size() != enemy_counts.size():
+        validation_errors.append("Enemy types and counts arrays must match in size")
+        is_valid = false
+
+    for count in enemy_counts:
+        if count < WaveConstants.MIN_ENEMIES_PER_WAVE:
+            validation_errors.append("Enemy count must be >= %d" % WaveConstants.MIN_ENEMIES_PER_WAVE)
+            is_valid = false
+
+    if spawn_delay < WaveConstants.MIN_SPAWN_DELAY:
+        validation_errors.append("Spawn delay must be >= %.1f" % WaveConstants.MIN_SPAWN_DELAY)
+        is_valid = false
+
+    if wave_duration < WaveConstants.MIN_WAVE_DURATION:
+        validation_errors.append("Wave duration must be >= %.1f" % WaveConstants.MIN_WAVE_DURATION)
+        is_valid = false
+
+    if difficulty_multiplier <= 0:
+        validation_errors.append("Difficulty multiplier must be > 0")
+        is_valid = false
+
+    return is_valid
+
+func get_total_enemies() -> int:
+    var total: int = 0
+    for count in enemy_counts:
+        total += count
+    return total
+=== END FILE ===
+
+=== FILE: scripts/managers/wave_timer.gd ===
+extends Node
+class_name WaveTimer
+
+## Wave Timer Component
+## Handles all timing logic for wave system
+
+signal wave_started(wave_number: int)
+signal wave_completed(wave_number: int)
+signal wave_time_updated(remaining: float, wave_number: int)
+signal timer_paused
+signal timer_resumed
+
+@onready var wave_manager: WaveManager = get_parent() as WaveManager
+
+var current_wave: int = 0
+var wave_duration: float = 0.0
+var time_remaining: float = 0.0
+var is_active: bool = false
+var is_paused: bool = false
+var start_time: float = 0.0
+
+func _ready():
+    pass
+
+func start_wave(wave_number: int, duration: float):
+    current_wave = wave_number
+    wave_duration = duration
+    time_remaining = duration
+    is_active = true
+    is_paused = false
+    start_time = Time.get_ticks_msec() / 1000.0
+    wave_started.emit(wave_number)
+
+func pause_timer():
+    if is_active and not is_paused:
+        is_paused = true
+        timer_paused.emit()
+
+func resume_timer():
+    if is_active and is_paused:
+        is_paused = false
+        start_time = Time.get_ticks_msec() / 1000.0 - (wave_duration - time_remaining)
+        timer_resumed.emit()
+
+func complete_wave():
+    is_active = false
+    wave_completed.emit(current_wave)
+
+func _process(delta: float):
+    if not is_active or is_paused:
+        return
+
+    var current_time: float = Time.get_ticks_msec() / 1000.0
+    time_remaining = wave_duration - (current_time - start_time)
+
+    if time_remaining <= 0:
+        time_remaining = 0
+        complete_wave()
+        return
+
+    wave_time_updated.emit(time_remaining, current_wave)
+
+func get_time_remaining() -> float:
+    return time_remaining
+
+func get_progress() -> float:
+    if wave_duration <= 0:
+        return 0.0
+    return 1.0 - (time_remaining / wave_duration)
+=== END FILE ===
+
+=== END OF RESPONSE ===

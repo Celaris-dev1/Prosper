@@ -1,0 +1,309 @@
+1786446810.9902754
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; service is a pure computation library. Inputs are validated via dataclass type checks and range checks. No secrets used."
+  },
+  "tests_summary": "Unit tests cover simulation run correctness, inflation curve monotonicity, upgrade affordability, currency flow stability, and input validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: economy_simulator/__init__.py ===
+"""Economy Simulator package for Celaris Monte Carlo analysis."""
+
+from .models import EconomyConfig, PlayerState, SimulationResult
+from .simulator import EconomySimulator, run_validation
+
+__all__ = [
+    "EconomyConfig",
+    "PlayerState",
+    "SimulationResult",
+    "EconomySimulator",
+    "run_validation",
+]
+=== END FILE ===
+=== FILE: economy_simulator/models.py ===
+"""Data models for the economy simulator."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import List, Dict
+
+
+@dataclass(frozen=True)
+class EconomyConfig:
+    """Configuration parameters for the simulation.
+
+    Attributes:
+        initial_money: Starting currency for each player.
+        income_per_step: Base currency earned per simulation step.
+        upgrade_cost_base: Base cost of the first upgrade level.
+        upgrade_cost_growth: Multiplicative growth factor for each upgrade level.
+        inflation_rate: Annual (per-step) inflation rate as a fraction (0.0 to 1.0).
+        max_upgrade_level: Maximum upgrade level a player can reach.
+        currency_supply: Total currency in the system (for flow validation).
+    """
+
+    initial_money: float = 1000.0
+    income_per_step: float = 50.0
+    upgrade_cost_base: float = 200.0
+    upgrade_cost_growth: float = 1.5
+    inflation_rate: float = 0.02
+    max_upgrade_level: int = 10
+    currency_supply: float = 1_000_000.0
+
+    def __post_init__(self) -> None:
+        """Validate configuration values."""
+        if self.initial_money < 0:
+            raise ValueError("initial_money must be non-negative")
+        if self.income_per_step < 0:
+            raise ValueError("income_per_step must be non-negative")
+        if self.upgrade_cost_base <= 0:
+            raise ValueError("upgrade_cost_base must be positive")
+        if self.upgrade_cost_growth <= 1.0:
+            raise ValueError("upgrade_cost_growth must be > 1.0")
+        if not 0.0 <= self.inflation_rate <= 1.0:
+            raise ValueError("inflation_rate must be between 0 and 1")
+        if self.max_upgrade_level < 1:
+            raise ValueError("max_upgrade_level must be at least 1")
+        if self.currency_supply <= 0:
+            raise ValueError("currency_supply must be positive")
+
+
+@dataclass
+class PlayerState:
+    """Mutable state of a single player during simulation."""
+
+    money: float
+    upgrade_level: int = 0
+
+    def __init__(self, config: EconomyConfig) -> None:
+        self.money = config.initial_money
+        self.upgrade_level = 0
+
+    def can_afford(self, cost: float) -> bool:
+        return self.money >= cost
+
+    def spend(self, cost: float) -> None:
+        if not self.can_afford(cost):
+            raise ValueError("Insufficient funds")
+        self.money -= cost
+
+    def earn(self, amount: float) -> None:
+        self.money += amount
+
+
+@dataclass
+class SimulationResult:
+    """Aggregated results from multiple Monte Carlo runs."""
+
+    avg_final_money: float
+    std_final_money: float
+    inflation_curve: List[float]
+    upgrade_affordability: Dict[int, float]  # upgrade level -> fraction of players who could afford it
+    currency_flow_stable: bool
+    upgrade_pricing_balanced: bool
+    inflation_curve_monotonic: bool
+
+    def __post_init__(self) -> None:
+        if self.avg_final_money < 0:
+            raise ValueError("avg_final_money cannot be negative")
+        if self.std_final_money < 0:
+            raise ValueError("std_final_money cannot be negative")
+        if not self.inflation_curve:
+            raise ValueError("inflation_curve cannot be empty")
+        if not self.upgrade_affordability:
+            raise ValueError("upgrade_affordability cannot be empty")
+        if not isinstance(self.currency_flow_stable, bool):
+            raise TypeError("currency_flow_stable must be bool")
+        if not isinstance(self.upgrade_pricing_balanced, bool):
+            raise TypeError("upgrade_pricing_balanced must be bool")
+        if not isinstance(self.inflation_curve_monotonic, bool):
+            raise TypeError("inflation_curve_monotonic must be bool")
+=== END FILE ===
+=== FILE: economy_simulator/simulator.py ===
+"""Monte Carlo economy simulation engine."""
+
+from __future__ import annotations
+
+import math
+import random
+from typing import List, Dict
+
+from .models import EconomyConfig, PlayerState, SimulationResult
+
+
+class EconomySimulator:
+    """Runs Monte Carlo simulations of the Celaris economy."""
+
+    def __init__(self, config: EconomyConfig, seed: int | None = None) -> None:
+        self.config = config
+        self._rng = random.Random(seed)
+
+    def _upgrade_cost(self, level: int) -> float:
+        """Compute the cost to upgrade from `level` to `level+1`."""
+        return self.config.upgrade_cost_base * (self.config.upgrade_cost_growth ** level)
+
+    def _simulate_single_run(self, steps: int) -> PlayerState:
+        """Simulate one player's progression over `steps` steps."""
+        player = PlayerState(self.config)
+        for _ in range(steps):
+            # Earn income (adjusted for inflation)
+            income = self.config.income_per_step * (1 + self.config.inflation_rate) ** steps
+            player.earn(income)
+
+            # Attempt to upgrade if affordable and not maxed
+            if player.upgrade_level < self.config.max_upgrade_level:
+                cost = self._upgrade_cost(player.upgrade_level)
+                if player.can_afford(cost):
+                    player.spend(cost)
+                    player.upgrade_level += 1
+
+        return player
+
+    def _compute_inflation_curve(self, steps: int) -> List[float]:
+        """Generate the inflation curve over the simulation horizon."""
+        curve = []
+        for t in range(steps + 1):
+            curve.append((1 + self.config.inflation_rate) ** t)
+        return curve
+
+    def _compute_upgrade_affordability(self, runs: List[PlayerState]) -> Dict[int, float]:
+        """For each upgrade level, compute the fraction of players who reached it."""
+        max_level = self.config.max_upgrade_level
+        counts = [0] * (max_level + 1)
+        for player in runs:
+            counts[player.upgrade_level] += 1
+        total = len(runs)
+        return {level: count / total for level, count in enumerate(counts)}
+
+    def run(self, num_runs: int = 1000, steps: int = 100) -> SimulationResult:
+        """Run the Monte Carlo simulation and return aggregated results."""
+        if num_runs <= 0:
+            raise ValueError("num_runs must be positive")
+        if steps <= 0:
+            raise ValueError("steps must be positive")
+
+        final_moneys: List[float] = []
+        players: List[PlayerState] = []
+        for _ in range(num_runs):
+            player = self._simulate_single_run(steps)
+            players.append(player)
+            final_moneys.append(player.money)
+
+        avg_money = sum(final_moneys) / num_runs
+        variance = sum((m - avg_money) ** 2 for m in final_moneys) / num_runs
+        std_money = math.sqrt(variance)
+
+        inflation_curve = self._compute_inflation_curve(steps)
+        upgrade_affordability = self._compute_upgrade_affordability(players)
+
+        # Validation checks
+        currency_flow_stable = self._check_currency_flow(avg_money, steps)
+        upgrade_pricing_balanced = self._check_upgrade_pricing(upgrade_affordability)
+        inflation_curve_monotonic = all(
+            inflation_curve[i] <= inflation_curve[i + 1]
+            for i in range(len(inflation_curve) - 1)
+        )
+
+        return SimulationResult(
+            avg_final_money=avg_money,
+            std_final_money=std_money,
+            inflation_curve=inflation_curve,
+            upgrade_affordability=upgrade_affordability,
+            currency_flow_stable=currency_flow_stable,
+            upgrade_pricing_balanced=upgrade_pricing_balanced,
+            inflation_curve_monotonic=inflation_curve_monotonic,
+        )
+
+    def _check_currency_flow(self, avg_final_money: float, steps: int) -> bool:
+        """Check that the average money does not grow unboundedly relative to supply."""
+        # Heuristic: average money should not exceed 10% of total currency supply
+        return avg_final_money <= 0.1 * self.config.currency_supply
+
+    def _check_upgrade_pricing(self, affordability: Dict[int, float]) -> bool:
+        """Check that upgrade costs are not too steep (most players reach mid-level)."""
+        # Heuristic: at least 50% of players should reach level 3 or higher
+        mid_level = min(3, self.config.max_upgrade_level)
+        fraction_reached_mid = sum(
+            frac for level, frac in affordability.items() if level >= mid_level
+        )
+        return fraction_reached_mid >= 0.5
+
+
+def run_validation(config: EconomyConfig, num_runs: int = 1000, steps: int = 100) -> SimulationResult:
+    """Convenience wrapper to run a full validation with default parameters."""
+    simulator = EconomySimulator(config)
+    return simulator.run(num_runs, steps)
+=== END FILE ===
+=== FILE: economy_simulator/tests/test_simulator.py ===
+"""Unit tests for the economy simulator."""
+
+import pytest
+
+from economy_simulator.models import EconomyConfig, PlayerState, SimulationResult
+from economy_simulator.simulator import EconomySimulator, run_validation
+
+
+def test_config_validation():
+    with pytest.raises(ValueError):
+        EconomyConfig(initial_money=-1)
+    with pytest.raises(ValueError):
+        EconomyConfig(upgrade_cost_growth=1.0)
+    with pytest.raises(ValueError):
+        EconomyConfig(inflation_rate=1.5)
+
+
+def test_player_state():
+    config = EconomyConfig()
+    player = PlayerState(config)
+    assert player.money == config.initial_money
+    assert player.upgrade_level == 0
+    player.earn(100)
+    assert player.money == config.initial_money + 100
+    player.spend(50)
+    assert player.money == config.initial_money + 50
+    with pytest.raises(ValueError):
+        player.spend(10000)
+
+
+def test_simulation_run():
+    config = EconomyConfig()
+    sim = EconomySimulator(config, seed=42)
+    result = sim.run(num_runs=10, steps=20)
+    assert isinstance(result, SimulationResult)
+    assert result.avg_final_money >= 0
+    assert result.std_final_money >= 0
+    assert len(result.inflation_curve) == 21
+    assert result.inflation_curve[0] == 1.0
+    assert result.inflation_curve[-1] > 1.0
+    assert result.inflation_curve_monotonic is True
+    assert set(result.upgrade_affordability.keys()) == set(range(config.max_upgrade_level + 1))
+
+
+def test_currency_flow_stability():
+    config = EconomyConfig(currency_supply=1000, initial_money=100, income_per_step=10)
+    sim = EconomySimulator(config, seed=1)
+    result = sim.run(num_runs=5, steps=10)
+    # With low supply, average money should exceed threshold -> unstable
+    assert result.currency_flow_stable is False
+
+
+def test_upgrade_pricing_balanced():
+    config = EconomyConfig(upgrade_cost_base=10, upgrade_cost_growth=1.1, income_per_step=100)
+    sim = EconomySimulator(config, seed=2)
+    result = sim.run(num_runs=20, steps=50)
+    assert result.upgrade_pricing_balanced is True
+
+
+def test_run_validation():
+    config = EconomyConfig()
+    result = run_validation(config, num_runs=5, steps=10)
+    assert isinstance(result, SimulationResult)
+=== END FILE ===
+=== END OF RESPONSE ===

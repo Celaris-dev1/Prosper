@@ -1,0 +1,120 @@
+1786438106.6904454
+[
+  {
+    "id": "shared_contracts",
+    "name": "Shared Contracts",
+    "description": "Defines all shared data structures, message envelopes, validation schemas, and constants used by both client and server. Ensures type safety across the network boundary. Handles schema versioning and backward compatibility. Validates all incoming messages to prevent malformed data from crashing services. Includes error types and standardized error responses.",
+    "depends_on": [],
+    "output_files": [
+      "systems/shared_contracts/index.js",
+      "systems/shared_contracts/types.js",
+      "systems/shared_contracts/schemas/message.js",
+      "systems/shared_contracts/schemas/player.js",
+      "systems/shared_contracts/schemas/combat.js",
+      "systems/shared_contracts/schemas/chat.js",
+      "systems/shared_contracts/constants.js",
+      "systems/shared_contracts/validators.js",
+      "systems/shared_contracts/errors.js",
+      "systems/shared_contracts/version.js",
+      "systems/shared_contracts/test/contracts.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "config_system",
+    "name": "Configuration System",
+    "description": "Centralized configuration loader for all services and client. Reads environment variables, JSON config files, and runtime overrides. Validates required keys and fails fast on missing/invalid values. Supports hot-reload in development. Handles secrets securely with encryption at rest. Logs configuration changes for auditability.",
+    "depends_on": [],
+    "output_files": [
+      "systems/config_system/index.js",
+      "systems/config_system/loader.js",
+      "systems/config_system/env.js",
+      "systems/config_system/defaults.js",
+      "systems/config_system/schema.js",
+      "systems/config_system/secret.js",
+      "systems/config_system/watch.js",
+      "systems/config_system/validate.js",
+      "systems/config_system/merge.js",
+      "systems/config_system/test/config.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "logging_system",
+    "name": "Logging System",
+    "description": "Structured logging with levels (debug, info, warn, error), context propagation, and output to console/file/remote. Supports correlation IDs for distributed tracing. Handles log rotation and size limits. Masks sensitive data (passwords, tokens) automatically. Provides crash-safe logging even during failures.",
+    "depends_on": [],
+    "output_files": [
+      "systems/logging_system/index.js",
+      "systems/logging_system/logger.js",
+      "systems/logging_system/formats.js",
+      "systems/logging_system/transports.js",
+      "systems/logging_system/context.js",
+      "systems/logging_system/mask.js",
+      "systems/logging_system/rotate.js",
+      "systems/logging_system/levels.js",
+      "systems/logging_system/test/logging.test.js",
+      "systems/logging_system/README.md"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "error_handling",
+    "name": "Error Handling Framework",
+    "description": "Unified error handling for all systems. Defines error hierarchy, error codes, and middleware for Express and WebSocket. Catches uncaught exceptions and unhandled rejections. Provides graceful degradation and fallback strategies. Ensures error responses are consistent and non-sensitive. Tracks error rates and triggers alerts.",
+    "depends_on": [],
+    "output_files": [
+      "systems/error_handling/index.js",
+      "systems/error_handling/base.js",
+      "systems/error_handling/http.js",
+      "systems/error_handling/ws.js",
+      "systems/error_handling/handler.js",
+      "systems/error_handling/codes.js",
+      "systems/error_handling/fallback.js",
+      "systems/error_handling/logger.js",
+      "systems/error_handling/test/error.test.js",
+      "systems/error_handling/README.md"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "auth_server",
+    "name": "Auth Server",
+    "description": "JWT-based authentication service with register, login, and refresh endpoints. Uses bcrypt for password hashing with salt rounds. Implements rate limiting to prevent brute-force and abuse. Validates all inputs and returns sanitized errors. Handles token expiration, revocation, and refresh token rotation. Uses secure cookie settings and CSRF protection. No cross-dependencies with persistence_layer or world_server (uses its own in-memory store or external DB).",
+    "depends_on": [],
+    "output_files": [
+      "systems/auth_server/index.js",
+      "systems/auth_server/app.js",
+      "systems/auth_server/routes/auth.js",
+      "systems/auth_server/routes/refresh.js",
+      "systems/auth_server/controllers/authController.js",
+      "systems/auth_server/middleware/rateLimit.js",
+      "systems/auth_server/middleware/validate.js",
+      "systems/auth_server/utils/password.js",
+      "systems/auth_server/utils/jwt.js",
+      "systems/auth_server/config.js",
+      "systems/auth_server/test/auth.test.js",
+      "systems/auth_server/test/integration.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "SQLite-based data persistence with WAL mode enabled for concurrency. Provides CRUD helpers for users, players, items, quests, and leaderboards. Handles transactions, rollbacks, and migration scripts. Implements connection pooling and prepared statements to prevent SQL injection. Gracefully handles constraint violations and duplicate keys. Provides backup and restore utilities.",
+    "depends_on": [],
+    "output_files": [
+      "systems/persistence_layer/index.js",
+      "systems/persistence_layer/db.js",
+      "systems/persistence_layer/schema.sql",
+      "systems/persistence_layer/models/user.js",
+      "systems/persistence_layer/models/player.js",
+      "systems/persistence_layer/models/item.js",
+      "systems/persistence_layer/models/quest.js",
+      "systems/persistence_layer/crud.js",
+      "systems/persistence_layer/transactions.js",

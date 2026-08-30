@@ -1,0 +1,122 @@
+1787468551.9635754
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot input handling. Input vectors are validated for NaN/Infinity."
+  },
+  "tests_summary": "No test files in this chunk (1/2). Tests will be included in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/player_constants.gd ===
+extends RefCounted
+
+# Player movement and physics constants
+const ACCELERATION: float = 300.0
+const DECELERATION: float = 200.0
+const MAX_SPEED: float = 200.0
+const ROTATION_SPEED: float = 5.0
+const SHOOT_COOLDOWN: float = 0.2
+
+# Screen boundaries (will be set by player_controller.gd based on viewport)
+var screen_rect: Rect2 = Rect2(0, 0, 0, 0)
+
+# Input action names
+const ACTION_MOVE_UP: String = "move_up"
+const ACTION_MOVE_DOWN: String = "move_down"
+const ACTION_MOVE_LEFT: String = "move_left"
+const ACTION_MOVE_RIGHT: String = "move_right"
+const ACTION_SHOOT: String = "shoot"
+=== END FILE ===
+
+=== FILE: scripts/player/player_input_handler.gd ===
+extends RefCounted
+class_name PlayerInputHandler
+
+const Constants = preload("res://scripts/player/player_constants.gd")
+
+@onready var input_vector: Vector2 = Vector2.ZERO
+@onready var is_shooting: bool = false
+
+func _init() -> void:
+	input_vector = Vector2.ZERO
+
+func update_input() -> void:
+	var new_input: Vector2 = Vector2.ZERO
+
+	# Keyboard input
+	if Input.is_action_pressed(Constants.ACTION_MOVE_UP):
+		new_input.y -= 1.0
+	if Input.is_action_pressed(Constants.ACTION_MOVE_DOWN):
+		new_input.y += 1.0
+	if Input.is_action_pressed(Constants.ACTION_MOVE_LEFT):
+		new_input.x -= 1.0
+	if Input.is_action_pressed(Constants.ACTION_MOVE_RIGHT):
+		new_input.x += 1.0
+
+	# Normalize diagonal movement
+	if new_input.length() > 0:
+		new_input = new_input.normalized()
+
+	# Validate input vector (handle NaN/Infinity)
+	if new_input.x != new_input.x or new_input.y != new_input.y or \
+	   is_inf(new_input.x) or is_inf(new_input.y):
+		new_input = Vector2.ZERO
+
+	input_vector = new_input
+	is_shooting = Input.is_action_just_pressed(Constants.ACTION_SHOOT)
+
+func get_input_vector() -> Vector2:
+	return input_vector
+
+func get_is_shooting() -> bool:
+	return is_shooting
+=== END FILE ===
+
+=== FILE: scripts/player/player_movement.gd ===
+extends RefCounted
+class_name PlayerMovement
+
+const Constants = preload("res://scripts/player/player_constants.gd")
+
+@export var velocity: Vector2 = Vector2.ZERO
+@export var position: Vector2 = Vector2.ZERO
+
+func _init() -> void:
+	velocity = Vector2.ZERO
+	position = Vector2.ZERO
+
+func update_movement(input_vector: Vector2, delta: float, screen_rect: Rect2) -> void:
+	if delta <= 0:
+		return
+
+	# Apply acceleration
+	if input_vector.length() > 0:
+		velocity += input_vector * Constants.ACCELERATION * delta
+	# Apply deceleration
+	else:
+		velocity = velocity.move_toward(Vector2.ZERO, Constants.DECELERATION * delta)
+
+	# Clamp velocity to max speed
+	if velocity.length() > Constants.MAX_SPEED:
+		velocity = velocity.normalized() * Constants.MAX_SPEED
+
+	# Update position
+	position += velocity * delta
+
+	# Clamp position to screen boundaries
+	position.x = clamp(position.x, screen_rect.position.x + 16, screen_rect.end.x - 16)
+	position.y = clamp(position.y, screen_rect.position.y + 16, screen_rect.end.y - 16)
+
+func get_velocity() -> Vector2:
+	return velocity
+
+func get_position() -> Vector2:
+	return position
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,523 @@
+1786444891.590156
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Auth endpoints are public by design; all other endpoints require JWT. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; contracts only.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0 spec for Celaris API"},
+    {"id": "security.schema.json", "kind": "types", "body": "JWT auth model, rate limits, RBAC roles"},
+    {"id": "ddl.sql", "kind": "sql", "body": "DDL for users, ships, weapons, combat_logs"},
+    {"id": "schemas/ship.json", "kind": "jsonschema", "body": "Ship schema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Celaris API
+  version: 1.0.0
+  description: API for Celaris space MMO
+servers:
+  - url: https://api.celaris.io/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /ships:
+    get:
+      summary: List ships
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: class
+          schema:
+            type: string
+            enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+          description: Filter by ship class
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 20
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: List of ships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Ship'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Create a new ship
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipCreateRequest'
+      responses:
+        '201':
+          description: Ship created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /ships/{shipId}:
+    get:
+      summary: Get ship by ID
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: shipId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ship details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '404':
+          description: Ship not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: Update ship
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: shipId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipUpdateRequest'
+      responses:
+        '200':
+          description: Ship updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ship'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Ship not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Delete ship
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: shipId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Ship deleted
+        '404':
+          description: Ship not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /combat/engage:
+    post:
+      summary: Engage in combat
+      tags: [Combat]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CombatRequest'
+      responses:
+        '200':
+          description: Combat result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombatResult'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          enum: [player, admin, moderator]
+    Ship:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+        ownerId:
+          type: string
+          format: uuid
+        hull:
+          type: integer
+        armor:
+          type: integer
+        shield:
+          type: integer
+        weapons:
+          type: array
+          items:
+            $ref: '#/components/schemas/Weapon'
+    Weapon:
+      type: object
+      properties:
+        name:
+          type: string
+        damageType:
+          type: string
+          enum: [Kinetic, Energy, Explosive]
+        damage:
+          type: integer
+    ShipCreateRequest:
+      type: object
+      required: [name, class]
+      properties:
+        name:
+          type: string
+        class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+    ShipUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        class:
+          type: string
+          enum: [Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship]
+    CombatRequest:
+      type: object
+      required: [attackerShipId, defenderShipId]
+      properties:
+        attackerShipId:
+          type: string
+          format: uuid
+        defenderShipId:
+          type: string
+          format: uuid
+    CombatResult:
+      type: object
+      properties:
+        winner:
+          type: string
+          enum: [attacker, defender]
+        attackerShip:
+          $ref: '#/components/schemas/Ship'
+        defenderShip:
+          $ref: '#/components/schemas/Ship'
+        log:
+          type: array
+          items:
+            type: string
+    Error:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "JWT",
+    "issuer": "celaris-auth",
+    "audience": "celaris-api",
+    "expiry": "15m",
+    "refreshExpiry": "7d",
+    "secretEnv": "JWT_SECRET"
+  },
+  "rateLimits": {
+    "default": {
+      "windowMs": 60000,
+      "max": 100
+    },
+    "auth": {
+      "windowMs": 60000,
+      "max": 10
+    },
+    "combat": {
+      "windowMs": 60000,
+      "max": 20
+    }
+  },
+  "rbac": {
+    "roles": ["player", "moderator", "admin"],
+    "permissions": {
+      "player": ["ship:read", "ship:write", "combat:engage"],
+      "moderator": ["ship:read", "ship:write", "combat:engage", "user:read"],
+      "admin": ["*"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(20) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE ships (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(50) NOT NULL,
+    class VARCHAR(20) NOT NULL CHECK (class IN ('Frigate', 'Destroyer', 'Cruiser', 'Battleship', 'Carrier', 'Mother Ship')),
+    hull INTEGER NOT NULL,
+    armor INTEGER NOT NULL,
+    shield INTEGER NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE weapons (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ship_id UUID NOT NULL REFERENCES ships(id) ON DELETE CASCADE,
+    name VARCHAR(50) NOT NULL,
+    damage_type VARCHAR(20) NOT NULL CHECK (damage_type IN ('Kinetic', 'Energy', 'Explosive')),
+    damage INTEGER NOT NULL
+);
+
+CREATE TABLE combat_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    attacker_ship_id UUID NOT NULL REFERENCES ships(id),
+    defender_ship_id UUID NOT NULL REFERENCES ships(id),
+    winner VARCHAR(10) NOT NULL CHECK (winner IN ('attacker', 'defender')),
+    log JSONB NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+=== END FILE ===
+=== FILE: schemas/ship.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Ship",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string"
+    },
+    "class": {
+      "type": "string",
+      "enum": ["Frigate", "Destroyer", "Cruiser", "Battleship", "Carrier", "Mother Ship"]
+    },
+    "ownerId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "hull": {
+      "type": "integer"
+    },
+    "armor": {
+      "type": "integer"
+    },
+    "shield": {
+      "type": "integer"
+    },
+    "weapons": {
+      "type": "array",
+      "items": {
+        "$ref": "weapon.json"
+      }
+    }
+  },
+  "required": ["id", "name", "class", "ownerId", "hull", "armor", "shield"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,61 @@
+1787585249.8070717
+{"unit": "collectible_system", "status": "patched", "changes": ["scripts/objects/coin.gd"]}
+=== FILE: scripts/objects/coin.gd ===
+extends Area2D
+
+signal collected
+
+@export var value: int = 1
+@export var speed: float = 300.0
+@export var target_position: Vector2 = Vector2.ZERO
+@export var is_collecting: bool = false
+
+func _ready():
+	$AnimationPlayer.play("spin")
+
+func _process(delta):
+	if is_collecting:
+		var direction = (target_position - global_position).normalized()
+		global_position += direction * speed * delta
+		if global_position.distance_to(target_position) < 10.0:
+			queue_free()
+			collected.emit()
+
+func collect(target: Node2D):
+	is_collecting = true
+	target_position = target.global_position
+	$AnimationPlayer.play("collect")
+	yield($AnimationPlayer, "animation_finished")
+	$CollisionShape2D.set_deferred("disabled", true)
+
+=== END FILE ===
+=== FILE: scripts/objects/coin.gd ===
+extends Area2D
+
+signal collected
+
+@export var value: int = 1
+@export var speed: float = 300.0
+@export var target_position: Vector2 = Vector2.ZERO
+@export var is_collecting: bool = false
+
+func _ready():
+	$AnimationPlayer.play("spin")
+
+func _process(delta):
+	if is_collecting:
+		var direction = (target_position - global_position).normalized()
+		global_position += direction * speed * delta
+		if global_position.distance_to(target_position) < 10.0:
+			queue_free()
+			collected.emit()
+
+func collect(target: Node2D):
+	is_collecting = true
+	target_position = target.global_position
+	$AnimationPlayer.play("collect")
+	await $AnimationPlayer.animation_finished
+	$CollisionShape2D.set_deferred("disabled", true)
+
+=== END FILE ===
+=== END OF RESPONSE ===

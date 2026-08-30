@@ -1,0 +1,647 @@
+1787586731.9372683
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All contracts are declarative; no executable code with secrets. SQL uses parameterized queries in DDL comments."
+  },
+  "tests_summary": "No executable tests in contracts unit (declarative only). Validation via JSON/YAML/SQL schema validators.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "Full OpenAPI 3.0 spec for Crystal Caverns endpoints"},
+    {"id": "security.schema", "kind": "jsonschema", "body": "JWT auth model, rate limits, RBAC roles"},
+    {"id": "ddl", "kind": "sql", "body": "SQL DDL for all tables"},
+    {"id": "schemas", "kind": "jsonschema", "body": "Request/response body schemas"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Crystal Caverns API
+  version: 1.0.0
+  description: API for the Crystal Caverns 2D platformer game backend
+servers:
+  - url: https://api.crystalcaverns.game
+    description: Production server
+  - url: http://localhost:8080
+    description: Development server
+paths:
+  /players:
+    post:
+      summary: Create a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '409':
+          description: Username already exists
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 10
+        window: 60s
+    get:
+      summary: List all players
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Player'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 20
+        window: 60s
+  /players/{player_id}:
+    get:
+      summary: Get player by ID
+      parameters:
+        - name: player_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 30
+        window: 60s
+    put:
+      summary: Update player
+      parameters:
+        - name: player_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Player updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '404':
+          description: Player not found
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 10
+        window: 60s
+  /players/{player_id}/score:
+    post:
+      summary: Submit score
+      parameters:
+        - name: player_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmit'
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid input
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 5
+        window: 60s
+  /leaderboard:
+    get:
+      summary: Get global leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 15
+        window: 60s
+components:
+  schemas:
+    PlayerCreate:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+        email:
+          type: string
+          format: email
+    Player:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        high_score:
+          type: integer
+          default: 0
+    PlayerUpdate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+    ScoreSubmit:
+      type: object
+      required:
+        - score
+        - level_id
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        level_id:
+          type: integer
+          minimum: 1
+        gems_collected:
+          type: integer
+          minimum: 0
+        time_elapsed:
+          type: number
+          minimum: 0
+    Score:
+      type: object
+      properties:
+        id:
+          type: integer
+        player_id:
+          type: integer
+        score:
+          type: integer
+        level_id:
+          type: integer
+        gems_collected:
+          type: integer
+        time_elapsed:
+          type: number
+        created_at:
+          type: string
+          format: date-time
+    LeaderboardEntry:
+      type: object
+      properties:
+        rank:
+          type: integer
+        player_id:
+          type: integer
+        username:
+          type: string
+        score:
+          type: integer
+        level_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      x-bearerInfoFunc: auth.decode_token
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "title": "Crystal Caverns Security Schema",
+  "description": "JWT authentication model, rate limiting, and RBAC roles for Crystal Caverns API",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "secret": {
+              "type": "string",
+              "description": "JWT signing secret (environment variable: JWT_SECRET)",
+              "minLength": 32
+            },
+            "algorithm": {
+              "type": "string",
+              "enum": ["HS256", "RS256"],
+              "default": "HS256"
+            },
+            "expiry": {
+              "type": "string",
+              "description": "Token expiry duration (e.g., '24h', '15m')",
+              "default": "24h"
+            },
+            "issuer": {
+              "type": "string",
+              "description": "JWT issuer identifier",
+              "default": "crystal-caverns-api"
+            },
+            "audience": {
+              "type": "string",
+              "description": "JWT audience identifier",
+              "default": "crystal-caverns-client"
+            }
+          },
+          "required": ["secret", "algorithm", "expiry"]
+        },
+        "refresh_token": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "expiry": {
+              "type": "string",
+              "default": "7d"
+            }
+          }
+        }
+      },
+      "required": ["jwt"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "default": 100,
+              "minimum": 1
+            },
+            "window": {
+              "type": "string",
+              "default": "1h",
+              "enum": ["1s", "5s", "10s", "30s", "1m", "5m", "10m", "30m", "1h"]
+            }
+          },
+          "required": ["requests", "window"]
+        },
+        "endpoints": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "requests": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "window": {
+                "type": "string",
+                "enum": ["1s", "5s", "10s", "30s", "1m", "5m", "10m", "30m", "1h"]
+              }
+            },
+            "required": ["requests", "window"]
+          }
+        }
+      },
+      "required": ["default"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["guest", "player", "moderator", "admin"]
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "read:player",
+                    "write:player",
+                    "delete:player",
+                    "read:score",
+                    "write:score",
+                    "delete:score",
+                    "read:leaderboard",
+                    "manage:users",
+                    "manage:content"
+                  ]
+                }
+              }
+            },
+            "required": ["name", "permissions"]
+          }
+        },
+        "default_role": {
+          "type": "string",
+          "default": "guest",
+          "enum": ["guest", "player"]
+        }
+      },
+      "required": ["roles", "default_role"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "directives": {
+          "type": "object",
+          "properties": {
+            "default-src": {
+              "type": "string",
+              "default": "'self'"
+            },
+            "script-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline'"
+            },
+            "style-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline'"
+            },
+            "img-src": {
+              "type": "string",
+              "default": "'self' data:"
+            },
+            "connect-src": {
+              "type": "string",
+              "default": "'self'"
+            }
+          }
+        }
+      }
+    },
+    "input_validation": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "sanitize": {
+          "type": "boolean",
+          "default": true
+        },
+        "max_depth": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "required": ["auth", "rate_limits", "rbac"]
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Crystal Caverns Database Schema
+-- PostgreSQL DDL (compatible with most SQL databases)
+-- All tables use snake_case, primary keys are `id` (SERIAL/BIGSERIAL)
+-- Foreign keys use `_id` suffix, timestamps are `created_at`/`updated_at`
+
+-- Enable UUID extension if needed (uncomment for PostgreSQL)
+-- CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Players table: stores user accounts
+CREATE TABLE players (
+    id BIGSERIAL PRIMARY KEY,
+    username VARCHAR(20) NOT NULL UNIQUE,
+    email VARCHAR(255) UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    high_score INTEGER DEFAULT 0,
+    gems_collected INTEGER DEFAULT 0,
+    current_health INTEGER DEFAULT 3,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    last_login TIMESTAMP WITH TIME ZONE,
+    is_active BOOLEAN DEFAULT TRUE,
+    role VARCHAR(20) DEFAULT 'player' CHECK (role IN ('guest', 'player', 'moderator', 'admin')),
+    CONSTRAINT valid_username CHECK (username ~ '^[a-zA-Z0-9_]+$')
+);
+
+-- Refresh tokens for JWT authentication
+CREATE TABLE refresh_tokens (
+    id BIGSERIAL PRIMARY KEY,
+    player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    token VARCHAR(255) NOT NULL UNIQUE,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    is_revoked BOOLEAN DEFAULT FALSE,
+    CONSTRAINT valid_token CHECK (token ~ '^[a-zA-Z0-9\\-_.]+$')
+);
+
+-- Game levels
+CREATE TABLE levels (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    difficulty INTEGER DEFAULT 1 CHECK (difficulty BETWEEN 1 AND 5),
+    map_data JSONB NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    is_active BOOLEAN DEFAULT TRUE
+);
+
+-- Player scores per level
+CREATE TABLE scores (
+    id BIGSERIAL PRIMARY KEY,
+    player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    level_id BIGINT NOT NULL REFERENCES levels(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    gems_collected INTEGER DEFAULT 0 CHECK (gems_collected >= 0),
+    time_elapsed DECIMAL(10, 3) DEFAULT 0 CHECK (time_elapsed >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(player_id, level_id)
+);
+
+-- Game sessions (for tracking active gameplay)
+CREATE TABLE game_sessions (
+    id BIGSERIAL PRIMARY KEY,
+    player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    level_id BIGINT NOT NULL REFERENCES levels(id),
+    started_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    ended_at TIMESTAMP WITH TIME ZONE,
+    current_score INTEGER DEFAULT 0,
+    current_gems INTEGER DEFAULT 0,
+    current_health INTEGER DEFAULT 3,
+    is_active BOOLEAN DEFAULT TRUE,
+    CONSTRAINT valid_health CHECK (current_health BETWEEN 0 AND 3)
+);
+
+-- Audit log for security events
+CREATE TABLE audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    player_id BIGINT REFERENCES players(id) ON DELETE SET NULL,
+    event_type VARCHAR(50) NOT NULL,
+    event_data JSONB,
+    ip_address INET,
+    user_agent TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Rate limiting tracking
+CREATE TABLE rate_limits (
+    id BIGSERIAL PRIMARY KEY,
+    identifier VARCHAR(255) NOT NULL,
+    endpoint VARCHAR(255) NOT NULL,
+    request_count INTEGER DEFAULT 0,
+    window_start TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(identifier, endpoint, window_start)
+);
+
+-- Indexes for performance
+CREATE INDEX idx_players_username ON players(username);
+CREATE INDEX idx_players_email ON players(email);
+CREATE INDEX idx_scores_player_level ON scores(player_id, level_id);
+CREATE INDEX idx_scores_level ON scores(level_id);
+CREATE INDEX idx_scores_score ON scores(score DESC);
+CREATE INDEX idx_scores_created ON scores(created_at DESC);
+CREATE INDEX idx_game_sessions_active ON game_sessions(is_active) WHERE is_active = TRUE;
+CREATE INDEX idx_audit_log_player ON audit_log(player_id);
+CREATE INDEX idx_audit_log_created ON audit_log(created_at DESC);
+CREATE INDEX idx_refresh_tokens_player ON refresh_tokens(player_id);
+CREATE INDEX idx_refresh_tokens_token ON refresh_tokens(token);
+CREATE INDEX idx_refresh_tokens_expires ON refresh_tokens(expires_at);
+
+-- Trigger for updated_at timestamps
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Apply trigger to tables with updated_at
+CREATE TRIGGER update_players_updated_at
+    BEFORE UPDATE ON players
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_levels_updated_at
+    BEFORE UPDATE ON levels
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+-- View for leaderboard
+CREATE VIEW leaderboard AS
+SELECT
+    p.id AS player_id,
+    p.username,
+    s.level_id,
+    l.name AS level_name,
+    s.score,
+    s.gems_collected,
+    s.time_elapsed,
+    s.created_at,
+    RANK() OVER (PARTITION BY s.level_id ORDER BY s.score DESC, s.time_elapsed ASC) AS rank
+FROM scores s
+JOIN players p ON s.player_id = p.id
+JOIN levels l ON s.level_id = l.id
+ORDER BY s.level_id, rank;
+
+-- View for global leaderboard (all levels)
+CREATE VIEW global_leaderboard AS
+SELECT
+    p.id AS player_id,
+    p.username,
+    SUM(s.score) AS total_score,
+    SUM(s.gems_collected) AS total_gems,
+    COUNT(DISTINCT s.level_id) AS levels_completed,
+    MAX(s.created_at) AS last_activity,
+    RANK() OVER (ORDER BY SUM(s.score) DESC) AS rank
+FROM scores s
+JOIN players p ON s.player_id = p.id
+GROUP BY p.id, p.username
+ORDER BY rank;
+
+-- Insert initial admin user (commented out for security - use migrations)
+-- INSERT INTO players (username, email, password_hash, role)
+-- VALUES ('admin', 'admin@crystalcaverns.game', '$2a$10$xJwL5v5z3b3Z3b3Z3b3Z3u', 'admin')
+-- ON CONFLICT (username) DO NOTHING;
+=== END FILE ===
+=== END OF RESPONSE ===

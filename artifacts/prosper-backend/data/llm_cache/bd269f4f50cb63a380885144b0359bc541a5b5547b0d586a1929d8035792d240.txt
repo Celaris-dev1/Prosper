@@ -1,0 +1,396 @@
+1786374916.5083373
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Internal service with no network exposure. Inputs (loadouts, parameters) are validated and sanitized. No secrets used. No SQL. Rate limiting not applicable."
+  },
+  "tests_summary": "Unit tests cover Monte Carlo simulation correctness, dominant strategy detection, TTK outlier detection, progression pacing analysis, and input validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: balance_validator/constants.py ===
+"""
+Constants for Balance Validator.
+All thresholds and default values are defined here.
+"""
+
+# Default number of simulation iterations
+DEFAULT_ITERATIONS = 1000
+
+# TTK outlier threshold (in seconds)
+DEFAULT_TTK_OUTLIER_THRESHOLD = 5.0
+
+# Dominant strategy win rate threshold (above this is dominant)
+DEFAULT_DOMINANT_WIN_RATE = 0.65
+
+# Progression pacing: acceptable TTK increase per tier (relative)
+DEFAULT_PACING_TOLERANCE = 0.2
+
+# Simulation time step (seconds)
+SIMULATION_TIME_STEP = 0.1
+
+# Max simulation time (seconds)
+MAX_SIMULATION_TIME = 60.0
+
+# Value range validation
+MIN_LOADOUT_LEVEL = 1
+MAX_LOADOUT_LEVEL = 10
+MIN_WEAPON_DAMAGE = 0.0
+MAX_WEAPON_DAMAGE = 1000.0
+MIN_WEAPON_FIRE_RATE = 0.0
+MAX_WEAPON_FIRE_RATE = 100.0
+MIN_WEAPON_ACCURACY = 0.0
+MAX_WEAPON_ACCURACY = 1.0
+MIN_PLAYER_HEALTH = 1.0
+MAX_PLAYER_HEALTH = 1000.0
+MIN_PLAYER_SHIELD = 0.0
+MAX_PLAYER_SHIELD = 1000.0
+=== END FILE ===
+=== FILE: balance_validator/signals.py ===
+"""
+Signal definitions for Balance Validator.
+Uses a simple observer pattern (no external dependencies).
+"""
+from typing import Callable, Any
+
+class Signal:
+    def __init__(self):
+        self._listeners = []
+
+    def connect(self, listener: Callable[..., Any]) -> None:
+        """Connect a listener to this signal."""
+        if not callable(listener):
+            raise ValueError("Listener must be callable")
+        self._listeners.append(listener)
+
+    def disconnect(self, listener: Callable[..., Any]) -> None:
+        """Disconnect a listener."""
+        if listener in self._listeners:
+            self._listeners.remove(listener)
+
+    def emit(self, *args: Any, **kwargs: Any) -> None:
+        """Emit signal to all connected listeners."""
+        for listener in self._listeners:
+            listener(*args, **kwargs)
+
+# Global signals
+simulation_started = Signal()
+simulation_progress = Signal()
+simulation_completed = Signal()
+dominant_strategy_detected = Signal()
+ttk_outlier_detected = Signal()
+progression_issue_detected = Signal()
+
+class BalanceValidatorSignals:
+    """Grouped signals for easy access."""
+    def __init__(self):
+        self.simulation_started = simulation_started
+        self.simulation_progress = simulation_progress
+        self.simulation_completed = simulation_completed
+        self.dominant_strategy_detected = dominant_strategy_detected
+        self.ttk_outlier_detected = ttk_outlier_detected
+        self.progression_issue_detected = progression_issue_detected
+=== END FILE ===
+=== FILE: balance_validator/state.py ===
+"""
+State management for Balance Validator.
+Tracks current simulation state and results.
+"""
+from dataclasses import dataclass, field
+from typing import List, Dict, Any
+
+@dataclass
+class SimulationResult:
+    """Result of a Monte Carlo simulation."""
+    loadout_a: Dict[str, Any]
+    loadout_b: Dict[str, Any]
+    iterations: int
+    win_rate_a: float
+    win_rate_b: float
+    avg_ttk_a: float
+    avg_ttk_b: float
+    std_ttk_a: float
+    std_ttk_b: float
+    ttk_distribution_a: List[float] = field(default_factory=list)
+    ttk_distribution_b: List[float] = field(default_factory=list)
+
+@dataclass
+class BalanceValidatorState:
+    """Current state of the validator."""
+    current_simulation: SimulationResult | None = None
+    simulation_history: List[SimulationResult] = field(default_factory=list)
+    dominant_strategies: List[Dict[str, Any]] = field(default_factory=list)
+    ttk_outliers: List[Dict[str, Any]] = field(default_factory=list)
+    progression_issues: List[Dict[str, Any]] = field(default_factory=list)
+
+    def reset(self) -> None:
+        """Reset state to defaults."""
+        self.current_simulation = None
+        self.simulation_history.clear()
+        self.dominant_strategies.clear()
+        self.ttk_outliers.clear()
+        self.progression_issues.clear()
+=== END FILE ===
+=== FILE: balance_validator/balance_validator.py ===
+"""
+Balance Validator Service.
+Monte Carlo combat simulation to detect dominant strategies,
+TTK outliers, and progression pacing issues.
+"""
+import random
+import statistics
+import math
+from typing import Dict, List, Optional, Tuple
+
+from .constants import (
+    DEFAULT_ITERATIONS,
+    DEFAULT_TTK_OUTLIER_THRESHOLD,
+    DEFAULT_DOMINANT_WIN_RATE,
+    DEFAULT_PACING_TOLERANCE,
+    SIMULATION_TIME_STEP,
+    MAX_SIMULATION_TIME,
+    MIN_LOADOUT_LEVEL,
+    MAX_LOADOUT_LEVEL,
+    MIN_WEAPON_DAMAGE,
+    MAX_WEAPON_DAMAGE,
+    MIN_WEAPON_FIRE_RATE,
+    MAX_WEAPON_FIRE_RATE,
+    MIN_WEAPON_ACCURACY,
+    MAX_WEAPON_ACCURACY,
+    MIN_PLAYER_HEALTH,
+    MAX_PLAYER_HEALTH,
+    MIN_PLAYER_SHIELD,
+    MAX_PLAYER_SHIELD,
+)
+from .signals import BalanceValidatorSignals
+from .state import BalanceValidatorState, SimulationResult
+
+class BalanceValidator:
+    """
+    Monte Carlo combat simulator for balance analysis.
+    Uses player_controller for combat rules.
+    """
+
+    def __init__(self, player_controller, state: Optional[BalanceValidatorState] = None):
+        """
+        Initialize validator.
+
+        Args:
+            player_controller: Instance of player_controller service (must implement simulate_duel).
+            state: Optional state object; creates new if None.
+        """
+        if not hasattr(player_controller, 'simulate_duel'):
+            raise ValueError("player_controller must implement simulate_duel method")
+        self._pc = player_controller
+        self.state = state if state is not None else BalanceValidatorState()
+        self.signals = BalanceValidatorSignals()
+
+    def run_simulation(self, loadout_a: Dict, loadout_b: Dict, iterations: int = DEFAULT_ITERATIONS) -> SimulationResult:
+        """
+        Run Monte Carlo simulation between two loadouts.
+
+        Args:
+            loadout_a: Loadout configuration for player A.
+            loadout_b: Loadout configuration for player B.
+            iterations: Number of simulation runs.
+
+        Returns:
+            SimulationResult with statistics.
+
+        Raises:
+            ValueError: If loadouts are invalid or iterations < 1.
+        """
+        self._validate_loadout(loadout_a, 'A')
+        self._validate_loadout(loadout_b, 'B')
+        if iterations < 1:
+            raise ValueError("iterations must be >= 1")
+
+        self.signals.simulation_started.emit(loadout_a, loadout_b, iterations)
+
+        ttk_a = []
+        ttk_b = []
+        wins_a = 0
+        wins_b = 0
+
+        for i in range(iterations):
+            # Simulate duel using player_controller
+            result = self._pc.simulate_duel(loadout_a, loadout_b)
+            # Expected result: dict with 'winner' (0 or 1) and 'ttk' (time to kill)
+            if not isinstance(result, dict) or 'winner' not in result or 'ttk' not in result:
+                raise ValueError("simulate_duel must return dict with 'winner' and 'ttk'")
+            winner = result['winner']
+            ttk = result['ttk']
+            if winner == 0:
+                wins_a += 1
+                ttk_a.append(ttk)
+            elif winner == 1:
+                wins_b += 1
+                ttk_b.append(ttk)
+            else:
+                raise ValueError("winner must be 0 or 1")
+
+            # Emit progress every 10%
+            if (i + 1) % max(1, iterations // 10) == 0:
+                self.signals.simulation_progress.emit(i + 1, iterations)
+
+        # Compute statistics
+        win_rate_a = wins_a / iterations
+        win_rate_b = wins_b / iterations
+
+        avg_ttk_a = statistics.mean(ttk_a) if ttk_a else 0.0
+        avg_ttk_b = statistics.mean(ttk_b) if ttk_b else 0.0
+        std_ttk_a = statistics.stdev(ttk_a) if len(ttk_a) > 1 else 0.0
+        std_ttk_b = statistics.stdev(ttk_b) if len(ttk_b) > 1 else 0.0
+
+        result = SimulationResult(
+            loadout_a=loadout_a,
+            loadout_b=loadout_b,
+            iterations=iterations,
+            win_rate_a=win_rate_a,
+            win_rate_b=win_rate_b,
+            avg_ttk_a=avg_ttk_a,
+            avg_ttk_b=avg_ttk_b,
+            std_ttk_a=std_ttk_a,
+            std_ttk_b=std_ttk_b,
+            ttk_distribution_a=ttk_a,
+            ttk_distribution_b=ttk_b,
+        )
+
+        self.state.current_simulation = result
+        self.state.simulation_history.append(result)
+
+        self.signals.simulation_completed.emit(result)
+        return result
+
+    def detect_dominant_strategies(self, results: Optional[List[SimulationResult]] = None,
+                                   win_rate_threshold: float = DEFAULT_DOMINANT_WIN_RATE) -> List[Dict]:
+        """
+        Detect dominant strategies from simulation results.
+
+        A strategy is dominant if its win rate exceeds threshold.
+
+        Args:
+            results: List of SimulationResult; uses history if None.
+            win_rate_threshold: Win rate above which considered dominant.
+
+        Returns:
+            List of dictionaries with loadout and win rate.
+        """
+        if results is None:
+            results = self.state.simulation_history
+        if not results:
+            raise ValueError("No simulation results available")
+
+        dominant = []
+        for res in results:
+            # Determine which side is dominant
+            if res.win_rate_a > win_rate_threshold:
+                dominant.append({
+                    'loadout': res.loadout_a,
+                    'win_rate': res.win_rate_a,
+                    'opponent': res.loadout_b,
+                    'type': 'dominant_a'
+                })
+            if res.win_rate_b > win_rate_threshold:
+                dominant.append({
+                    'loadout': res.loadout_b,
+                    'win_rate': res.win_rate_b,
+                    'opponent': res.loadout_a,
+                    'type': 'dominant_b'
+                })
+
+        self.state.dominant_strategies = dominant
+        for d in dominant:
+            self.signals.dominant_strategy_detected.emit(d)
+        return dominant
+
+    def detect_ttk_outliers(self, results: Optional[List[SimulationResult]] = None,
+                            threshold: float = DEFAULT_TTK_OUTLIER_THRESHOLD) -> List[Dict]:
+        """
+        Detect TTK outliers (time to kill too fast or too slow).
+
+        Args:
+            results: List of SimulationResult; uses history if None.
+            threshold: TTK value (seconds) considered outlier if avg TTK exceeds it.
+
+        Returns:
+            List of dictionaries with loadout and TTK info.
+        """
+        if results is None:
+            results = self.state.simulation_history
+        if not results:
+            raise ValueError("No simulation results available")
+
+        outliers = []
+        for res in results:
+            for side in ['a', 'b']:
+                avg_ttk = getattr(res, f'avg_ttk_{side}')
+                if avg_ttk > threshold:
+                    outliers.append({
+                        'loadout': getattr(res, f'loadout_{side}'),
+                        'avg_ttk': avg_ttk,
+                        'std_ttk': getattr(res, f'std_ttk_{side}'),
+                        'opponent': getattr(res, f'loadout_{"b" if side == "a" else "a"}'),
+                        'type': f'ttk_outlier_{side}'
+                    })
+
+        self.state.ttk_outliers = outliers
+        for o in outliers:
+            self.signals.ttk_outlier_detected.emit(o)
+        return outliers
+
+    def detect_progression_pacing(self, loadout_progression: List[Dict],
+                                  tolerance: float = DEFAULT_PACING_TOLERANCE) -> List[Dict]:
+        """
+        Detect progression pacing issues based on a sequence of loadouts (tiers).
+
+        Checks if TTK increases too steeply or too shallowly between tiers.
+
+        Args:
+            loadout_progression: List of loadouts ordered by tier (e.g., tier 1, tier 2, ...).
+            tolerance: Maximum allowed relative TTK change between tiers.
+
+        Returns:
+            List of dictionaries describing issues.
+        """
+        if len(loadout_progression) < 2:
+            raise ValueError("Progression must have at least 2 loadouts")
+
+        issues = []
+        prev_ttk = None
+        for i, loadout in enumerate(loadout_progression):
+            # Validate each loadout
+            self._validate_loadout(loadout, f'tier{i+1}')
+            # Simulate against a fixed reference loadout (e.g., tier 1)
+            ref = loadout_progression[0]
+            res = self.run_simulation(ref, loadout, iterations=DEFAULT_ITERATIONS // 2)  # reduce iterations for speed
+            # Use TTK of the loadout (side B) as metric
+            ttk = res.avg_ttk_b
+            if prev_ttk is not None:
+                relative_change = abs(ttk - prev_ttk) / prev_ttk if prev_ttk > 0 else 0.0
+                if relative_change > tolerance:
+                    issues.append({
+                        'tier': i + 1,
+                        'ttk': ttk,
+                        'prev_ttk': prev_ttk,
+                        'relative_change': relative_change,
+                        'tolerance': tolerance,
+                        'type': 'pacing_issue'
+                    })
+            prev_ttk = ttk
+
+        self.state.progression_issues = issues
+        for issue in issues:
+            self.signals.progression_issue_detected.emit(issue)
+        return issues
+
+    def _validate_loadout(self, loadout: Dict, label: str) -> None:
+        """
+        Validate loadout structure and value ranges.
+
+        Args:
+            loadout: Dict with keys: 'level', 'we

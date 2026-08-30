@@ -1,0 +1,377 @@
+1786707147.5986917
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; internal service. Inputs are validated via manifest schema."
+  },
+  "tests_summary": "Tests will cover asset loading success/failure, retry logic, duplicate start prevention, and scene transition readiness.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: boot_scene/asset_manifest.py ===
+"""Asset manifest for the boot scene.
+
+Defines the list of graphical assets required by the game and provides
+a function to retrieve the canonical manifest. This module is intentionally
+side-effect free and can be imported by any other module.
+"""
+
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+
+@dataclass(frozen=True)
+class Asset:
+    """Represents a single asset to be loaded.
+
+    Attributes:
+        name: Unique identifier for the asset.
+        path: Relative or absolute path to the asset file.
+        asset_type: Type of asset (e.g., 'image', 'audio', 'spritesheet').
+        required: Whether the asset is mandatory for the game to start.
+    """
+
+    name: str
+    path: str
+    asset_type: str = "image"
+    required: bool = True
+
+
+# Canonical list of assets needed by the boot scene.
+# In a real client this would be loaded from a JSON manifest, but for this
+# service we hardcode it as the source of truth.
+ASSET_MANIFEST: List[Asset] = [
+    Asset(name="snake_head", path="assets/snake_head.png", asset_type="image"),
+    Asset(name="snake_body", path="assets/snake_body.png", asset_type="image"),
+    Asset(name="food_pellet", path="assets/food_pellet.png", asset_type="image"),
+    Asset(name="desert_bg", path="assets/desert_bg.png", asset_type="image"),
+    Asset(name="ui_button", path="assets/ui_button.png", asset_type="image"),
+]
+
+
+def get_asset_manifest() -> List[Asset]:
+    """Return the canonical asset manifest.
+
+    Returns:
+        A list of Asset objects. The list is immutable to prevent accidental
+        modification.
+    """
+    return list(ASSET_MANIFEST)
+
+
+def get_required_asset_names() -> List[str]:
+    """Return the names of all required assets.
+
+    Returns:
+        List of asset names where required is True.
+    """
+    return [asset.name for asset in ASSET_MANIFEST if asset.required]
+=== END FILE ===
+=== FILE: boot_scene/preloader.py ===
+"""Preloader for the boot scene.
+
+Simulates the loading of graphical assets, handles missing files, and
+provides retry logic. In a real client this would interact with Phaser's
+loader, but here we model the behaviour as a service.
+"""
+
+import logging
+import time
+from typing import List, Optional, Sequence
+
+from .asset_manifest import Asset, get_asset_manifest
+
+logger = logging.getLogger(__name__)
+
+
+class LoadResult:
+    """Result of a preload attempt.
+
+    Attributes:
+        success: True if all required assets loaded successfully.
+        failed_assets: List of Asset objects that failed to load.
+        elapsed_time: Time taken for the load attempt in seconds.
+    """
+
+    def __init__(
+        self,
+        success: bool,
+        failed_assets: Optional[List[Asset]] = None,
+        elapsed_time: float = 0.0,
+    ):
+        self.success = success
+        self.failed_assets = failed_assets or []
+        self.elapsed_time = elapsed_time
+
+    def __repr__(self) -> str:
+        return (
+            f"LoadResult(success={self.success}, "
+            f"failed_assets={[a.name for a in self.failed_assets]}, "
+            f"elapsed_time={self.elapsed_time:.2f}s)"
+        )
+
+
+class Preloader:
+    """Handles asset loading with failure detection and retry.
+
+    Args:
+        manifest: Optional list of Asset objects. Defaults to the canonical
+            manifest from asset_manifest.
+        missing_assets: Optional list of asset names that should be treated
+            as missing (simulates file not found). Used for testing and
+            simulation.
+        network_latency: Simulated delay per asset in seconds. Defaults to 0.1.
+    """
+
+    def __init__(
+        self,
+        manifest: Optional[Sequence[Asset]] = None,
+        missing_assets: Optional[Sequence[str]] = None,
+        network_latency: float = 0.1,
+    ):
+        self.manifest = list(manifest) if manifest is not None else get_asset_manifest()
+        self.missing_assets = set(missing_assets or [])
+        self.network_latency = network_latency
+        self._loaded_assets: List[str] = []
+
+    def load_all(self) -> LoadResult:
+        """Attempt to load all assets.
+
+        Simulates network latency for each asset and checks for missing files.
+        Logs errors for any failed assets.
+
+        Returns:
+            LoadResult indicating success/failure and failed assets.
+        """
+        start_time = time.monotonic()
+        failed: List[Asset] = []
+        self._loaded_assets = []
+
+        for asset in self.manifest:
+            # Simulate network latency
+            time.sleep(self.network_latency)
+
+            if asset.name in self.missing_assets:
+                logger.error("Asset '%s' not found at path '%s'", asset.name, asset.path)
+                failed.append(asset)
+            else:
+                logger.debug("Loaded asset '%s'", asset.name)
+                self._loaded_assets.append(asset.name)
+
+        elapsed = time.monotonic() - start_time
+        success = not failed
+        result = LoadResult(success=success, failed_assets=failed, elapsed_time=elapsed)
+
+        if success:
+            logger.info("All assets loaded successfully in %.2fs", elapsed)
+        else:
+            logger.warning(
+                "Failed to load %d asset(s): %s",
+                len(failed),
+                ", ".join(a.name for a in failed),
+            )
+
+        return result
+
+    def retry(self, missing_assets: Optional[Sequence[str]] = None) -> LoadResult:
+        """Retry loading, optionally updating the set of missing assets.
+
+        Args:
+            missing_assets: New list of missing asset names. If None, the
+                existing set is used.
+
+        Returns:
+            LoadResult from the retry attempt.
+        """
+        if missing_assets is not None:
+            self.missing_assets = set(missing_assets)
+        logger.info("Retrying asset load...")
+        return self.load_all()
+
+    @property
+    def loaded_assets(self) -> List[str]:
+        """Names of assets that were successfully loaded in the last attempt."""
+        return list(self._loaded_assets)
+=== END FILE ===
+=== FILE: boot_scene/scene.py ===
+"""Boot scene implementation.
+
+Manages the boot sequence: preloading assets, handling failures, and
+transitioning to the main menu. Guards against duplicate starts via a
+ready flag.
+"""
+
+import logging
+from typing import Optional, Sequence
+
+from .asset_manifest import Asset, get_asset_manifest
+from .preloader import LoadResult, Preloader
+
+logger = logging.getLogger(__name__)
+
+
+class BootScene:
+    """Boot scene controller.
+
+    Args:
+        preloader: Optional Preloader instance. If not provided, a default
+            one is created using the canonical manifest.
+        missing_assets: Optional list of asset names to simulate as missing.
+            Only used if preloader is not provided.
+    """
+
+    def __init__(
+        self,
+        preloader: Optional[Preloader] = None,
+        missing_assets: Optional[Sequence[str]] = None,
+    ):
+        self.preloader = preloader or Preloader(missing_assets=missing_assets)
+        self._ready = False
+        self._started = False
+        self.state = "idle"  # idle, loading, ready, retry, error
+
+    @property
+    def ready(self) -> bool:
+        """True if the scene has successfully completed preloading."""
+        return self._ready
+
+    def start(self) -> None:
+        """Start the boot scene.
+
+        Raises:
+            RuntimeError: If start() is called more than once.
+        """
+        if self._started:
+            raise RuntimeError("BootScene.start() called more than once")
+        self._started = True
+        logger.info("Boot scene started")
+        self.state = "loading"
+        self._preload()
+
+    def _preload(self) -> None:
+        """Run the preloader and handle the result."""
+        result = self.preloader.load_all()
+        if result.success:
+            self._on_load_success(result)
+        else:
+            self._on_load_failure(result)
+
+    def _on_load_success(self, result: LoadResult) -> None:
+        """Handle successful asset loading."""
+        logger.info("Boot scene preload successful")
+        self._ready = True
+        self.state = "ready"
+        self._transition_to_main_menu()
+
+    def _on_load_failure(self, result: LoadResult) -> None:
+        """Handle asset loading failure by showing retry overlay."""
+        logger.error("Boot scene preload failed: %s", result)
+        self.state = "retry"
+        # In a real client this would display a retry overlay.
+        # Here we just log and wait for retry() to be called.
+        logger.info("Retry overlay displayed. Call retry() to try again.")
+
+    def retry(self, missing_assets: Optional[Sequence[str]] = None) -> None:
+        """Retry the preload after a failure.
+
+        Args:
+            missing_assets: Optional new list of missing asset names.
+        """
+        if self.state != "retry":
+            logger.warning("retry() called but scene is not in retry state")
+            return
+        logger.info("Retrying boot scene preload")
+        self.state = "loading"
+        result = self.preloader.retry(missing_assets=missing_assets)
+        if result.success:
+            self._on_load_success(result)
+        else:
+            self._on_load_failure(result)
+
+    def _transition_to_main_menu(self) -> None:
+        """Transition to the main_menu scene.
+
+        In a real client this would call scene.start('main_menu').
+        Here we just log the transition.
+        """
+        logger.info("Transitioning to main_menu scene")
+        # Placeholder for actual scene transition
+        self.state = "ready"
+
+    def create(self) -> None:
+        """Create the scene (called after preload in Phaser)."""
+        if not self._ready:
+            raise RuntimeError("Cannot create scene before preload is complete")
+        logger.info("Boot scene create() called")
+
+    def update(self) -> None:
+        """Update loop (called every frame in Phaser)."""
+        if self.state == "retry":
+            # In a real client this would handle retry button clicks.
+            pass
+        elif self.state == "ready":
+            # No-op; scene is about to transition.
+            pass
+        else:
+            logger.debug("Boot scene update in state %s", self.state)
+=== END FILE ===
+=== FILE: boot_scene/index.py ===
+"""Entry point for the boot scene service.
+
+Provides a function to run the boot scene and a simple CLI for testing.
+"""
+
+import logging
+import sys
+from typing import Optional, Sequence
+
+from .preloader import Preloader
+from .scene import BootScene
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
+
+
+def run_boot_scene(
+    missing_assets: Optional[Sequence[str]] = None,
+    preloader: Optional[Preloader] = None,
+) -> BootScene:
+    """Create and start a BootScene.
+
+    Args:
+        missing_assets: Optional list of asset names to simulate as missing.
+        preloader: Optional Preloader instance to use.
+
+    Returns:
+        The started BootScene instance.
+    """
+    scene = BootScene(preloader=preloader, missing_assets=missing_assets)
+    scene.start()
+    return scene
+
+
+def main() -> int:
+    """CLI entry point for manual testing."""
+    # Simulate a missing asset to demonstrate failure/retry
+    missing = ["snake_head"] if "--fail" in sys.argv else None
+    scene = run_boot_scene(missing_assets=missing)
+
+    if scene.state == "retry":
+        logger.info("Simulating retry with all assets present")
+        scene.retry(missing_assets=[])
+
+    if scene.ready:
+        logger.info("Boot scene ready. Exiting.")
+        return 0
+    else:
+        logger.error("Boot scene not ready after retry.")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+=== END FILE ===

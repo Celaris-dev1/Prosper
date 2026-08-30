@@ -1,0 +1,538 @@
+1786457454.2306523
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; internal game logic. Inputs are validated in all public methods."
+  },
+  "tests_summary": "No tests written in this chunk; will be added in subsequent chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: enemy_ai/enemy.py ===
+"""
+Enemy class for Nebula Drift.
+Represents a single enemy ship with state, health, and movement.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum, auto
+from typing import Optional, Tuple
+
+
+class EnemyState(Enum):
+    """Possible states for an enemy."""
+    PATROL = auto()
+    AGGRO = auto()
+    ATTACK = auto()
+    DEAD = auto()
+
+
+@dataclass
+class Enemy:
+    """
+    Base enemy entity.
+
+    Attributes:
+        enemy_id: Unique identifier.
+        position: (x, y) coordinates.
+        velocity: (vx, vy) movement vector.
+        health: Current health.
+        max_health: Maximum health.
+        state: Current AI state.
+        aggro_radius: Distance at which enemy becomes aggressive.
+        attack_range: Distance at which enemy can attack.
+        damage: Damage dealt per attack.
+        speed: Movement speed.
+        type: Enemy type (e.g., "fighter", "boss").
+    """
+    enemy_id: int
+    position: Tuple[float, float] = (0.0, 0.0)
+    velocity: Tuple[float, float] = (0.0, 0.0)
+    health: float = 100.0
+    max_health: float = 100.0
+    state: EnemyState = EnemyState.PATROL
+    aggro_radius: float = 200.0
+    attack_range: float = 50.0
+    damage: float = 10.0
+    speed: float = 50.0
+    type: str = "fighter"
+
+    def __post_init__(self) -> None:
+        """Validate inputs and set initial state."""
+        if self.health <= 0:
+            raise ValueError("health must be positive")
+        if self.max_health <= 0:
+            raise ValueError("max_health must be positive")
+        if self.health > self.max_health:
+            self.health = self.max_health
+        if self.aggro_radius < 0:
+            raise ValueError("aggro_radius cannot be negative")
+        if self.attack_range < 0:
+            raise ValueError("attack_range cannot be negative")
+        if self.damage < 0:
+            raise ValueError("damage cannot be negative")
+        if self.speed < 0:
+            raise ValueError("speed cannot be negative")
+
+    def update(self, dt: float) -> None:
+        """
+        Update enemy position based on velocity.
+
+        Args:
+            dt: Delta time in seconds.
+        """
+        if dt < 0:
+            raise ValueError("dt must be non-negative")
+        if self.state == EnemyState.DEAD:
+            return
+        x, y = self.position
+        vx, vy = self.velocity
+        self.position = (x + vx * dt, y + vy * dt)
+
+    def take_damage(self, amount: float) -> None:
+        """
+        Apply damage to enemy.
+
+        Args:
+            amount: Damage amount (non-negative).
+        """
+        if amount < 0:
+            raise ValueError("damage amount cannot be negative")
+        if self.state == EnemyState.DEAD:
+            return
+        self.health -= amount
+        if self.health <= 0:
+            self.health = 0
+            self.state = EnemyState.DEAD
+
+    def is_dead(self) -> bool:
+        """Return True if enemy is dead."""
+        return self.state == EnemyState.DEAD
+
+    def distance_to(self, other_position: Tuple[float, float]) -> float:
+        """
+        Euclidean distance to another point.
+
+        Args:
+            other_position: (x, y) tuple.
+
+        Returns:
+            Distance.
+        """
+        x1, y1 = self.position
+        x2, y2 = other_position
+        return ((x1 - x2) ** 2 + (y1 - y2) ** 2) ** 0.5
+
+    def in_aggro_range(self, player_position: Tuple[float, float]) -> bool:
+        """Check if player is within aggro radius."""
+        return self.distance_to(player_position) <= self.aggro_radius
+
+    def in_attack_range(self, player_position: Tuple[float, float]) -> bool:
+        """Check if player is within attack range."""
+        return self.distance_to(player_position) <= self.attack_range
+
+    def reset(self, position: Tuple[float, float], health: float) -> None:
+        """
+        Reset enemy for reuse from pool.
+
+        Args:
+            position: New position.
+            health: New health (must be positive).
+        """
+        if health <= 0:
+            raise ValueError("health must be positive")
+        self.position = position
+        self.velocity = (0.0, 0.0)
+        self.health = health
+        self.max_health = health
+        self.state = EnemyState.PATROL
+        # Keep other attributes as set by pool configuration.
+=== END FILE ===
+=== FILE: enemy_ai/enemy_pool.py ===
+"""
+Enemy pool for efficient reuse of enemy objects.
+"""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Tuple
+
+from .enemy import Enemy, EnemyState
+
+
+class EnemyPool:
+    """
+    Manages a pool of Enemy instances to avoid frequent allocation.
+
+    Attributes:
+        _pool: Dictionary mapping enemy_id to Enemy.
+        _next_id: Next available enemy ID.
+        _active: Set of active enemy IDs.
+    """
+
+    def __init__(self, initial_size: int = 10) -> None:
+        """
+        Initialize pool with a number of pre-created enemies.
+
+        Args:
+            initial_size: Number of enemies to pre-create.
+        """
+        if initial_size < 0:
+            raise ValueError("initial_size cannot be negative")
+        self._pool: Dict[int, Enemy] = {}
+        self._next_id = 0
+        self._active: set[int] = set()
+        for _ in range(initial_size):
+            enemy = Enemy(enemy_id=self._next_id)
+            self._pool[enemy.enemy_id] = enemy
+            self._next_id += 1
+
+    def spawn(
+        self,
+        position: Tuple[float, float],
+        health: float = 100.0,
+        aggro_radius: float = 200.0,
+        attack_range: float = 50.0,
+        damage: float = 10.0,
+        speed: float = 50.0,
+        enemy_type: str = "fighter",
+    ) -> Enemy:
+        """
+        Spawn an enemy from the pool (or create new if none available).
+
+        Args:
+            position: Spawn position.
+            health: Initial health.
+            aggro_radius: Aggro radius.
+            attack_range: Attack range.
+            damage: Damage per attack.
+            speed: Movement speed.
+            enemy_type: Type of enemy.
+
+        Returns:
+            The spawned Enemy instance.
+        """
+        # Find an inactive enemy or create a new one.
+        enemy = None
+        for e in self._pool.values():
+            if e.enemy_id not in self._active:
+                enemy = e
+                break
+        if enemy is None:
+            enemy = Enemy(enemy_id=self._next_id)
+            self._pool[enemy.enemy_id] = enemy
+            self._next_id += 1
+
+        # Configure enemy.
+        enemy.reset(position, health)
+        enemy.aggro_radius = aggro_radius
+        enemy.attack_range = attack_range
+        enemy.damage = damage
+        enemy.speed = speed
+        enemy.type = enemy_type
+        enemy.state = EnemyState.PATROL
+
+        self._active.add(enemy.enemy_id)
+        return enemy
+
+    def despawn(self, enemy: Enemy) -> None:
+        """
+        Return an enemy to the pool (mark inactive).
+
+        Args:
+            enemy: Enemy to despawn.
+        """
+        if enemy.enemy_id not in self._active:
+            raise ValueError("Enemy is not active")
+        self._active.remove(enemy.enemy_id)
+        enemy.state = EnemyState.DEAD  # Ensure it's not updated.
+
+    def get_active_enemies(self) -> List[Enemy]:
+        """Return list of active enemies."""
+        return [self._pool[eid] for eid in self._active]
+
+    def update_all(self, dt: float) -> None:
+        """
+        Update all active enemies.
+
+        Args:
+            dt: Delta time.
+        """
+        for enemy in self.get_active_enemies():
+            enemy.update(dt)
+
+    def clear(self) -> None:
+        """Despawn all active enemies."""
+        for eid in list(self._active):
+            self.despawn(self._pool[eid])
+=== END FILE ===
+=== FILE: enemy_ai/difficulty.py ===
+"""
+Difficulty scaling for enemy stats.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, Tuple
+
+
+@dataclass
+class DifficultyConfig:
+    """Configuration for a difficulty level."""
+    level: int
+    health_multiplier: float = 1.0
+    damage_multiplier: float = 1.0
+    speed_multiplier: float = 1.0
+    aggro_radius_multiplier: float = 1.0
+    attack_range_multiplier: float = 1.0
+
+
+class DifficultyManager:
+    """
+    Manages difficulty scaling for enemy attributes.
+
+    Attributes:
+        _configs: Dictionary mapping level to DifficultyConfig.
+        _current_level: Current difficulty level.
+    """
+
+    def __init__(self, base_configs: Dict[int, DifficultyConfig] = None) -> None:
+        """
+        Initialize with optional base configs.
+
+        Args:
+            base_configs: Mapping of level to config. If None, defaults are used.
+        """
+        self._configs = base_configs or self._default_configs()
+        self._current_level = 1
+
+    def _default_configs(self) -> Dict[int, DifficultyConfig]:
+        """Create default configs for levels 1-5."""
+        return {
+            1: DifficultyConfig(level=1),
+            2: DifficultyConfig(level=2, health_multiplier=1.2, damage_multiplier=1.1, speed_multiplier=1.05),
+            3: DifficultyConfig(level=3, health_multiplier=1.5, damage_multiplier=1.25, speed_multiplier=1.1),
+            4: DifficultyConfig(level=4, health_multiplier=1.8, damage_multiplier=1.4, speed_multiplier=1.15),
+            5: DifficultyConfig(level=5, health_multiplier=2.2, damage_multiplier=1.6, speed_multiplier=1.2),
+        }
+
+    def set_level(self, level: int) -> None:
+        """
+        Set current difficulty level.
+
+        Args:
+            level: Difficulty level (>=1).
+        """
+        if level < 1:
+            raise ValueError("level must be >= 1")
+        self._current_level = level
+
+    def get_scaled_stats(self, base_stats: Dict[str, float]) -> Dict[str, float]:
+        """
+        Apply difficulty multipliers to base stats.
+
+        Args:
+            base_stats: Dictionary with keys like 'health', 'damage', 'speed',
+                        'aggro_radius', 'attack_range'.
+
+        Returns:
+            Scaled stats dictionary.
+        """
+        config = self._configs.get(self._current_level, self._configs[1])
+        scaled = {}
+        if 'health' in base_stats:
+            scaled['health'] = base_stats['health'] * config.health_multiplier
+        if 'damage' in base_stats:
+            scaled['damage'] = base_stats['damage'] * config.damage_multiplier
+        if 'speed' in base_stats:
+            scaled['speed'] = base_stats['speed'] * config.speed_multiplier
+        if 'aggro_radius' in base_stats:
+            scaled['aggro_radius'] = base_stats['aggro_radius'] * config.aggro_radius_multiplier
+        if 'attack_range' in base_stats:
+            scaled['attack_range'] = base_stats['attack_range'] * config.attack_range_multiplier
+        return scaled
+=== END FILE ===
+=== FILE: enemy_ai/ai_controller.py ===
+"""
+AI controller for enemy behaviors: patrol, aggro, attack, and pathfinding.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import List, Optional, Tuple
+
+from .enemy import Enemy, EnemyState
+from .enemy_pool import EnemyPool
+from .difficulty import DifficultyManager
+
+
+class AIController:
+    """
+    Manages AI for all enemies in the game.
+
+    Attributes:
+        enemy_pool: Pool of enemies.
+        difficulty: Difficulty manager.
+        player_controller: Reference to player controller (dependency).
+        combat_system: Reference to combat system (dependency).
+    """
+
+    def __init__(
+        self,
+        enemy_pool: EnemyPool,
+        difficulty: DifficultyManager,
+        player_controller,
+        combat_system,
+    ) -> None:
+        """
+        Initialize controller.
+
+        Args:
+            enemy_pool: EnemyPool instance.
+            difficulty: DifficultyManager instance.
+            player_controller: Player controller object (must have get_position()).
+            combat_system: Combat system object (must have fire_enemy_attack()).
+        """
+        self.enemy_pool = enemy_pool
+        self.difficulty = difficulty
+        self.player_controller = player_controller
+        self.combat_system = combat_system
+
+    def update(self, dt: float) -> None:
+        """
+        Update all active enemies.
+
+        Args:
+            dt: Delta time.
+        """
+        player_pos = self.player_controller.get_position()
+        for enemy in self.enemy_pool.get_active_enemies():
+            self._update_enemy(enemy, player_pos, dt)
+
+    def _update_enemy(self, enemy: Enemy, player_pos: Tuple[float, float], dt: float) -> None:
+        """
+        Update a single enemy based on its state.
+
+        Args:
+            enemy: Enemy to update.
+            player_pos: Player position.
+            dt: Delta time.
+        """
+        if enemy.state == EnemyState.DEAD:
+            return
+
+        # Check aggro transition.
+        if enemy.state == EnemyState.PATROL:
+            if enemy.in_aggro_range(player_pos):
+                enemy.state = EnemyState.AGGRO
+            else:
+                self._patrol(enemy, dt)
+        elif enemy.state == EnemyState.AGGRO:
+            if enemy.in_attack_range(player_pos):
+                enemy.state = EnemyState.ATTACK
+            else:
+                self._chase(enemy, player_pos, dt)
+        elif enemy.state == EnemyState.ATTACK:
+            if not enemy.in_attack_range(player_pos):
+                enemy.state = EnemyState.AGGRO
+            else:
+                self._attack(enemy, player_pos, dt)
+
+    def _patrol(self, enemy: Enemy, dt: float) -> None:
+        """
+        Simple patrol: move in a sine wave pattern.
+
+        Args:
+            enemy: Enemy to move.
+            dt: Delta time.
+        """
+        # Use time-based sine wave for patrol direction.
+        # For simplicity, we just move in a fixed direction and bounce.
+        # In a real game, this would use waypoints.
+        x, y = enemy.position
+        vx, vy = enemy.velocity
+        # If velocity is zero, set a default patrol direction.
+        if vx == 0 and vy == 0:
+            vx = enemy.speed
+            vy = 0.0
+        # Move.
+        enemy.velocity = (vx, vy)
+        enemy.update(dt)
+
+    def _chase(self, enemy: Enemy, player_pos: Tuple[float, float], dt: float) -> None:
+        """
+        Move toward player.
+
+        Args:
+            enemy: Enemy to move.
+            player_pos: Player position.
+            dt: Delta time.
+        """
+        dx = player_pos[0] - enemy.position[0]
+        dy = player_pos[1] - enemy.position[1]
+        dist = math.hypot(dx, dy)
+        if dist == 0:
+            return
+        # Normalize direction and scale by speed.
+        vx = (dx / dist) * enemy.speed
+        vy = (dy / dist) * enemy.speed
+        enemy.velocity = (vx, vy)
+        enemy.update(dt)
+
+    def _attack(self, enemy: Enemy, player_pos: Tuple[float, float], dt: float) -> None:
+        """
+        Perform attack using combat system.
+
+        Args:
+            enemy: Enemy attacking.
+            player_pos: Player position (unused but kept for interface).
+            dt: Delta time.
+        """
+        # Call combat system to fire enemy attack.
+        self.combat_system.fire_enemy_attack(enemy)
+
+    def spawn_enemy(
+        self,
+        position: Tuple[float, float],
+        base_stats: Optional[dict] = None,
+        enemy_type: str = "fighter",
+    ) -> Enemy:
+        """
+        Spawn an enemy with difficulty-scaled stats.
+
+        Args:
+            position: Spawn position.
+            base_stats: Base stats dict (health, damage, speed, etc.).
+            enemy_type: Type of enemy.
+
+        Returns:
+            Spawned Enemy.
+        """
+        if base_stats is None:
+            base_stats = {
+                "health": 100.0,
+                "damage": 10.0,
+                "speed": 50.0,
+                "aggro_radius": 200.0,
+                "attack_range": 50.0,
+            }
+        scaled = self.difficulty.get_scaled_stats(base_stats)
+        return self.enemy_pool.spawn(
+            position=position,
+            health=scaled.get("health", 100.0),
+            aggro_radius=scaled.get("aggro_radius", 200.0),
+            attack_range=scaled.get("attack_range", 50.0),
+            damage=scaled.get("damage", 10.0),
+            speed=scaled.get("speed", 50.0),
+            enemy_type=enemy_type,
+        )
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,314 @@
+1788006989.9502256
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Pure client-side design constants; no endpoints, no secrets, no SQL. getAssetPrompt validates by id lookup. auth/rate-limiting are N/A for a static TS module."
+  },
+  "tests_summary": "No test files emitted in this chunk (4-file limit used for the core design modules). A later chunk will add design_subagent.test.ts covering palette hex conversion, HUD layout math (leftPaddleX/rightPaddleX/centerX/centerY), typography style builders, and asset prompt lookup.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/design/palette.ts ===
+/**
+ * design_subagent — palette.ts
+ * Genre-aware color palette for the PongFinal project.
+ * Retro-arcade / synthwave aesthetic: near-black background with neon accents.
+ */
+
+export interface Palette {
+  /** Main background color (Phaser numeric format). */
+  background: number;
+  /** Darker variant for vignettes / depth. */
+  backgroundDark: number;
+  /** Ball color. */
+  ball: number;
+  /** Left paddle (player 1) color. */
+  leftPaddle: number;
+  /** Right paddle (player 2) color. */
+  rightPaddle: number;
+  /** Score text color. */
+  scoreText: number;
+  /** Center divider line color. */
+  centerLine: number;
+  /** Accent color for highlights / UI flourishes. */
+  accent: number;
+  /** Subtle grid / scanline color. */
+  grid: number;
+}
+
+export const PALETTE: Palette = {
+  background: 0x0b0b14,
+  backgroundDark: 0x05050a,
+  ball: 0xffffff,
+  leftPaddle: 0x00e5ff,
+  rightPaddle: 0xff2d78,
+  scoreText: 0xffffff,
+  centerLine: 0x1a1a2e,
+  accent: 0xffd700,
+  grid: 0x10101c,
+};
+
+/** Hex-string variants for CSS / HTML / debug overlays. */
+export const PALETTE_HEX: Record<keyof Palette, string> = {
+  background: '#0b0b14',
+  backgroundDark: '#05050a',
+  ball: '#ffffff',
+  leftPaddle: '#00e5ff',
+  rightPaddle: '#ff2d78',
+  scoreText: '#ffffff',
+  centerLine: '#1a1a2e',
+  accent: '#ffd700',
+  grid: '#10101c',
+};
+
+/** Convert a 0xRRGGBB number to a #rrggbb string. */
+export function toHex(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`;
+}
+=== END FILE ===
+=== FILE: src/design/typography.ts ===
+/**
+ * design_subagent — typography.ts
+ * Typography configuration for the PongFinal HUD and menus.
+ */
+
+import Phaser from 'phaser';
+
+export interface TypographyConfig {
+  /** CSS font-family stack. 'Press Start 2P' if loaded, else monospace fallback. */
+  fontFamily: string;
+  /** Score text size. */
+  scoreFontSize: string;
+  /** Score text color. */
+  scoreColor: string;
+  /** Title / game-over text size. */
+  titleFontSize: string;
+  /** Title text color. */
+  titleColor: string;
+  /** Letter spacing in pixels (applied via Phaser text style). */
+  letterSpacing: number;
+  /** Small helper text size (e.g. "W/S — Up/Down" hints). */
+  hintFontSize: string;
+  /** Hint text color. */
+  hintColor: string;
+}
+
+export const TYPOGRAPHY: TypographyConfig = {
+  fontFamily: '"Press Start 2P", "Courier New", monospace',
+  scoreFontSize: '32px',
+  scoreColor: '#ffffff',
+  titleFontSize: '48px',
+  titleColor: '#00e5ff',
+  letterSpacing: 2,
+  hintFontSize: '14px',
+  hintColor: '#8888aa',
+};
+
+/** Phaser-compatible text style for score text. */
+export function scoreTextStyle(): Phaser.Types.GameObjects.Text.TextStyle {
+  return {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.scoreFontSize,
+    color: TYPOGRAPHY.scoreColor,
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+  };
+}
+
+/** Phaser-compatible text style for titles / game-over screens. */
+export function titleTextStyle(): Phaser.Types.GameObjects.Text.TextStyle {
+  return {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.titleFontSize,
+    color: TYPOGRAPHY.titleColor,
+    letterSpacing: TYPOGRAPHY.letterSpacing,
+  };
+}
+
+/** Phaser-compatible text style for control hints. */
+export function hintTextStyle(): Phaser.Types.GameObjects.Text.TextStyle {
+  return {
+    fontFamily: TYPOGRAPHY.fontFamily,
+    fontSize: TYPOGRAPHY.hintFontSize,
+    color: TYPOGRAPHY.hintColor,
+    letterSpacing: 1,
+  };
+}
+=== END FILE ===
+=== FILE: src/design/hud.ts ===
+/**
+ * design_subagent — hud.ts
+ * HUD layout configuration for the PongFinal scene.
+ * All positions are relative to a 960x540 logical viewport (Phaser default).
+ */
+
+export interface HudLayout {
+  /** Logical viewport width. */
+  width: number;
+  /** Logical viewport height. */
+  height: number;
+  /** Y position of the score text. */
+  scoreY: number;
+  /** Horizontal gap between the two score numbers. */
+  scoreGap: number;
+  /** Distance of each paddle from its wall. */
+  paddleOffsetX: number;
+  /** Paddle width in pixels. */
+  paddleWidth: number;
+  /** Paddle height in pixels. */
+  paddleHeight: number;
+  /** Ball radius in pixels. */
+  ballRadius: number;
+  /** Center divider line width. */
+  centerLineWidth: number;
+  /** Center divider dash pattern [on, off]. */
+  centerLineDash: [number, number];
+  /** Paddle speed in pixels/second. */
+  paddleSpeed: number;
+  /** Initial ball speed in pixels/second. */
+  ballSpeed: number;
+  /** Ball speed increase per paddle hit. */
+  ballSpeedIncrement: number;
+  /** Maximum ball speed. */
+  maxBallSpeed: number;
+  /** Score needed to win. */
+  winningScore: number;
+}
+
+export const HUD_LAYOUT: HudLayout = {
+  width: 960,
+  height: 540,
+  scoreY: 40,
+  scoreGap: 80,
+  paddleOffsetX: 30,
+  paddleWidth: 12,
+  paddleHeight: 90,
+  ballRadius: 8,
+  centerLineWidth: 4,
+  centerLineDash: [12, 12],
+  paddleSpeed: 320,
+  ballSpeed: 240,
+  ballSpeedIncrement: 12,
+  maxBallSpeed: 520,
+  winningScore: 7,
+};
+
+/** Left paddle X position. */
+export function leftPaddleX(): number {
+  return HUD_LAYOUT.paddleOffsetX;
+}
+
+/** Right paddle X position. */
+export function rightPaddleX(): number {
+  return HUD_LAYOUT.width - HUD_LAYOUT.paddleOffsetX - HUD_LAYOUT.paddleWidth;
+}
+
+/** Center X of the playfield. */
+export function centerX(): number {
+  return HUD_LAYOUT.width / 2;
+}
+
+/** Center Y of the playfield. */
+export function centerY(): number {
+  return HUD_LAYOUT.height / 2;
+}
+=== END FILE ===
+=== FILE: src/design/assets.ts ===
+/**
+ * design_subagent — assets.ts
+ * Asset prompts and manifest for the PongFinal project.
+ * The scene can load these assets if present; it falls back to
+ * primitive rectangles when they are missing.
+ */
+
+export interface AssetPrompt {
+  id: string;
+  type: 'image' | 'audio';
+  description: string;
+  prompt: string;
+  suggestedFile: string;
+}
+
+export const ASSET_PROMPTS: AssetPrompt[] = [
+  {
+    id: 'ball',
+    type: 'image',
+    description: 'Ball sprite',
+    prompt:
+      'A single glowing white ball with a soft cyan neon halo, centered on a transparent background, retro arcade / synthwave style, crisp edges, 32x32 pixels.',
+    suggestedFile: 'assets/ball.png',
+  },
+  {
+    id: 'paddle-left',
+    type: 'image',
+    description: 'Left paddle sprite',
+    prompt:
+      'A vertical neon cyan paddle with a subtle glow, rounded ends, transparent background, retro arcade style, 16x96 pixels.',
+    suggestedFile: 'assets/paddle-left.png',
+  },
+  {
+    id: 'paddle-right',
+    type: 'image',
+    description: 'Right paddle sprite',
+    prompt:
+      'A vertical neon magenta/pink paddle with a subtle glow, rounded ends, transparent background, retro arcade style, 16x96 pixels.',
+    suggestedFile: 'assets/paddle-right.png',
+  },
+  {
+    id: 'background',
+    type: 'image',
+    description: 'Background texture',
+    prompt:
+      'A dark near-black background with a faint neon grid and subtle scanlines, synthwave aesthetic, no text, 960x540 pixels.',
+    suggestedFile: 'assets/background.png',
+  },
+  {
+    id: 'sfx-bounce',
+    type: 'audio',
+    description: 'Paddle/wall bounce sound',
+    prompt:
+      'A short, crisp retro arcade blip, square-wave synth, ~80ms, no reverb, suitable for a ball bounce.',
+    suggestedFile: 'assets/sfx-bounce.wav',
+  },
+  {
+    id: 'sfx-score',
+    type: 'audio',
+    description: 'Score sound',
+    prompt:
+      'A short triumphant two-note arcade chime, square-wave synth, ~300ms, retro 8-bit style.',
+    suggestedFile: 'assets/sfx-score.wav',
+  },
+];
+
+export interface AssetManifestEntry {
+  key: string;
+  file: string;
+}
+
+export interface AssetManifest {
+  images: AssetManifestEntry[];
+  audio: AssetManifestEntry[];
+}
+
+export const ASSET_MANIFEST: AssetManifest = {
+  images: [
+    { key: 'ball', file: 'assets/ball.png' },
+    { key: 'paddle-left', file: 'assets/paddle-left.png' },
+    { key: 'paddle-right', file: 'assets/paddle-right.png' },
+    { key: 'background', file: 'assets/background.png' },
+  ],
+  audio: [
+    { key: 'sfx-bounce', file: 'assets/sfx-bounce.wav' },
+    { key: 'sfx-score', file: 'assets/sfx-score.wav' },
+  ],
+};
+
+/** Look up a prompt by id. Returns undefined when the id is unknown. */
+export function getAssetPrompt(id: string): AssetPrompt | undefined {
+  return ASSET_PROMPTS.find((p) => p.id === id);
+}
+=== END FILE ===
+=== END OF RESPONSE ===

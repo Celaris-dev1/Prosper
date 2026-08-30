@@ -1,0 +1,359 @@
+1788068545.5977547
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Pure client-side design constants/service — no endpoints, no secrets, no SQL. Inputs (palette name, asset id) are validated against known keys with safe fallbacks."
+  },
+  "tests_summary": "No test files emitted in this chunk (4-file limit). Next chunk will add unit tests covering palette fallback, textStyle generation, HUD layout math, and asset prompt lookup.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/design/palette.ts ===
+/**
+ * Genre-aware color palette for PongShip.
+ *
+ * All colors are expressed as Phaser-compatible 0xRRGGBB integers so they can
+ * be passed directly to `this.add.rectangle(...)`, `this.add.text(...)`, etc.
+ * This module is intentionally Phaser-agnostic so any downstream system
+ * (scene, HUD, asset pipeline) can consume it.
+ */
+
+export type PaletteName = 'synthwave' | 'retro' | 'monochrome';
+
+export interface Palette {
+  /** Deep background fill color. */
+  background: number;
+  /** Slightly lighter background used for panels / vignettes. */
+  backgroundAlt: number;
+  /** Primary accent — left paddle, score text, highlights. */
+  primary: number;
+  /** Secondary accent — right paddle, opposing highlights. */
+  secondary: number;
+  /** Ball / moving object color. */
+  ball: number;
+  /** Score text color. */
+  score: number;
+  /** Static wall / boundary line color. */
+  wall: number;
+  /** Gold accent for titles and win states. */
+  accent: number;
+  /** Generic readable text color. */
+  text: number;
+}
+
+export const PALETTES: Record<PaletteName, Palette> = {
+  synthwave: {
+    background: 0x0b0b1a,
+    backgroundAlt: 0x141430,
+    primary: 0x00f0ff,
+    secondary: 0xff2d95,
+    ball: 0xffffff,
+    score: 0x00f0ff,
+    wall: 0x3a3a6a,
+    accent: 0xffd700,
+    text: 0xffffff,
+  },
+  retro: {
+    background: 0x101018,
+    backgroundAlt: 0x1a1a24,
+    primary: 0x33ff66,
+    secondary: 0xff6633,
+    ball: 0xffffff,
+    score: 0x33ff66,
+    wall: 0x444455,
+    accent: 0xffcc00,
+    text: 0xeeeeee,
+  },
+  monochrome: {
+    background: 0x000000,
+    backgroundAlt: 0x111111,
+    primary: 0xffffff,
+    secondary: 0xaaaaaa,
+    ball: 0xffffff,
+    score: 0xffffff,
+    wall: 0x333333,
+    accent: 0xffffff,
+    text: 0xffffff,
+  },
+};
+
+/** Default palette used by the Pong scene unless overridden. */
+export const DEFAULT_PALETTE: Palette = PALETTES.synthwave;
+
+/** Resolve a palette by name, falling back to the default for unknown names. */
+export function getPalette(name?: PaletteName): Palette {
+  return (name && PALETTES[name]) || DEFAULT_PALETTE;
+}
+
+/** Convert a 0xRRGGBB integer to a CSS hex string (useful for canvas / CSS). */
+export function toCssHex(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`;
+}
+=== END FILE ===
+=== FILE: src/design/typography.ts ===
+/**
+ * Typography configuration for PongShip HUD and menus.
+ *
+ * Fonts are web-safe stacks; the pixel font "Press Start 2P" is preferred for
+ * the retro arcade feel and falls back to monospace when unavailable.
+ * This module is Phaser-agnostic: `textStyle` returns a plain object that can
+ * be spread into any rendering layer.
+ */
+
+export interface FontSpec {
+  /** Primary font family (may be a quoted CSS family name). */
+  family: string;
+  /** Fallback family used when the primary is unavailable. */
+  fallback: string;
+  /** Font size in pixels. */
+  size: number;
+  /** Font weight (100–900). */
+  weight: number;
+  /** Letter spacing in pixels. */
+  letterSpacing: number;
+}
+
+export interface Typography {
+  /** Big score numbers at the top of the play field. */
+  score: FontSpec;
+  /** Scene / game title. */
+  title: FontSpec;
+  /** Subtitle / instructions line. */
+  subtitle: FontSpec;
+  /** Small HUD labels (e.g. "PLAYER 1", "PLAYER 2"). */
+  hud: FontSpec;
+  /** Center messages ("PAUSED", "GAME OVER"). */
+  message: FontSpec;
+}
+
+export const TYPOGRAPHY: Typography = {
+  score: {
+    family: '"Press Start 2P"',
+    fallback: 'monospace',
+    size: 48,
+    weight: 400,
+    letterSpacing: 4,
+  },
+  title: {
+    family: '"Press Start 2P"',
+    fallback: 'monospace',
+    size: 64,
+    weight: 400,
+    letterSpacing: 6,
+  },
+  subtitle: {
+    family: '"Press Start 2P"',
+    fallback: 'monospace',
+    size: 16,
+    weight: 400,
+    letterSpacing: 2,
+  },
+  hud: {
+    family: '"Press Start 2P"',
+    fallback: 'monospace',
+    size: 14,
+    weight: 400,
+    letterSpacing: 2,
+  },
+  message: {
+    family: '"Press Start 2P"',
+    fallback: 'monospace',
+    size: 28,
+    weight: 400,
+    letterSpacing: 4,
+  },
+};
+
+/** Plain-object text style compatible with Phaser's TextStyle shape. */
+export interface TextStyleLike {
+  fontFamily: string;
+  fontSize: string;
+  fontStyle: string;
+  color: string;
+  letterSpacing: number;
+}
+
+/**
+ * Build a text-style object for a given font spec and 0xRRGGBB color.
+ * The returned object can be spread into Phaser's `TextStyle` or any
+ * CSS-based renderer.
+ */
+export function textStyle(spec: FontSpec, color: number): TextStyleLike {
+  return {
+    fontFamily: `${spec.family}, ${spec.fallback}`,
+    fontSize: `${spec.size}px`,
+    fontStyle: spec.weight >= 700 ? 'bold' : 'normal',
+    color: `#${color.toString(16).padStart(6, '0')}`,
+    letterSpacing: spec.letterSpacing,
+  };
+}
+=== END FILE ===
+=== FILE: src/design/hud.ts ===
+/**
+ * HUD and play-field layout constants for PongShip.
+ *
+ * All measurements are in pixels and assume an 800×600 game canvas.
+ * Consumed by the Pong scene and any HUD overlay systems.
+ */
+
+export interface HudLayout {
+  /** Game canvas width in pixels. */
+  width: number;
+  /** Game canvas height in pixels. */
+  height: number;
+  /** Paddle rectangle width. */
+  paddleWidth: number;
+  /** Paddle rectangle height. */
+  paddleHeight: number;
+  /** Distance from the left/right wall to the paddle's inner edge. */
+  paddleMargin: number;
+  /** Ball radius in pixels. */
+  ballRadius: number;
+  /** Y position of the score text baseline. */
+  scoreY: number;
+  /** X position of the left player's score. */
+  leftScoreX: number;
+  /** X position of the right player's score. */
+  rightScoreX: number;
+  /** Padding between the ball and the top/bottom walls before bouncing. */
+  wallPadding: number;
+  /** Center divider line thickness. */
+  centerLineWidth: number;
+  /** Center divider dash pattern [on, off] in pixels. */
+  centerLineDash: [number, number];
+  /** Paddle speed in pixels per second. */
+  paddleSpeed: number;
+  /** Initial ball speed in pixels per second. */
+  ballSpeed: number;
+  /** Ball speed multiplier applied after each paddle hit. */
+  ballSpeedMultiplier: number;
+  /** Maximum ball speed in pixels per second. */
+  maxBallSpeed: number;
+}
+
+export const HUD_LAYOUT: HudLayout = {
+  width: 800,
+  height: 600,
+  paddleWidth: 16,
+  paddleHeight: 96,
+  paddleMargin: 24,
+  ballRadius: 8,
+  scoreY: 48,
+  leftScoreX: 200,
+  rightScoreX: 600,
+  wallPadding: 0,
+  centerLineWidth: 2,
+  centerLineDash: [8, 8],
+  paddleSpeed: 420,
+  ballSpeed: 260,
+  ballSpeedMultiplier: 1.08,
+  maxBallSpeed: 720,
+};
+
+/** X position of the left paddle's center. */
+export const LEFT_PADDLE_X: number =
+  HUD_LAYOUT.paddleMargin + HUD_LAYOUT.paddleWidth / 2;
+
+/** X position of the right paddle's center. */
+export const RIGHT_PADDLE_X: number =
+  HUD_LAYOUT.width - HUD_LAYOUT.paddleMargin - HUD_LAYOUT.paddleWidth / 2;
+
+/** Vertical center of the play field. */
+export const CENTER_Y: number = HUD_LAYOUT.height / 2;
+=== END FILE ===
+=== FILE: src/design/assetPrompts.ts ===
+/**
+ * Asset generation prompts for PongShip.
+ *
+ * These prompts are intended for text-to-image / text-to-audio generators and
+ * are consumed by the asset pipeline. Each prompt references a palette name
+ * defined in ./palette so generated assets match the active theme.
+ */
+
+export type AssetKind = 'image' | 'audio';
+
+export interface AssetPrompt {
+  /** Stable identifier used by the asset pipeline. */
+  id: string;
+  /** Asset category. */
+  kind: AssetKind;
+  /** Positive prompt for the generator. */
+  prompt: string;
+  /** Negative prompt to steer the generator away from unwanted results. */
+  negativePrompt?: string;
+  /** Palette name from ./palette that the asset should match. */
+  suggestedPalette: string;
+  /** Suggested output dimensions for images (width × height). */
+  suggestedSize?: { width: number; height: number };
+}
+
+export const ASSET_PROMPTS: AssetPrompt[] = [
+  {
+    id: 'paddle-left',
+    kind: 'image',
+    prompt:
+      'Retro arcade neon paddle, vertical rounded rectangle, glowing cyan edge, dark navy background, synthwave style, crisp vector look, centered, no text',
+    negativePrompt: 'text, watermark, photo, realistic, blurry',
+    suggestedPalette: 'synthwave',
+    suggestedSize: { width: 64, height: 256 },
+  },
+  {
+    id: 'paddle-right',
+    kind: 'image',
+    prompt:
+      'Retro arcade neon paddle, vertical rounded rectangle, glowing magenta edge, dark navy background, synthwave style, crisp vector look, centered, no text',
+    negativePrompt: 'text, watermark, photo, realistic, blurry',
+    suggestedPalette: 'synthwave',
+    suggestedSize: { width: 64, height: 256 },
+  },
+  {
+    id: 'ball',
+    kind: 'image',
+    prompt:
+      'Glowing white neon ball, small perfect circle with soft bloom, dark navy background, synthwave style, crisp vector look, centered, no text',
+    negativePrompt: 'text, watermark, photo, realistic, blurry',
+    suggestedPalette: 'synthwave',
+    suggestedSize: { width: 64, height: 64 },
+  },
+  {
+    id: 'background',
+    kind: 'image',
+    prompt:
+      'Dark synthwave grid background, deep navy purple, subtle horizontal scanlines, faint perspective grid at bottom, minimal, no text, no objects',
+    negativePrompt: 'text, characters, sun, mountains, busy, cluttered',
+    suggestedPalette: 'synthwave',
+    suggestedSize: { width: 800, height: 600 },
+  },
+  {
+    id: 'sfx-paddle-hit',
+    kind: 'audio',
+    prompt:
+      'Short retro arcade blip, square wave, 440 Hz, 80 ms, crisp attack, no reverb, 8-bit style',
+    suggestedPalette: 'synthwave',
+  },
+  {
+    id: 'sfx-wall-bounce',
+    kind: 'audio',
+    prompt:
+      'Short retro arcade tick, triangle wave, 220 Hz, 60 ms, soft attack, no reverb, 8-bit style',
+    suggestedPalette: 'synthwave',
+  },
+  {
+    id: 'sfx-score',
+    kind: 'audio',
+    prompt:
+      'Retro arcade score jingle, ascending arpeggio C-E-G-C, square wave, 300 ms, cheerful, 8-bit style',
+    suggestedPalette: 'synthwave',
+  },
+];
+
+/** Look up an asset prompt by id, returning undefined for unknown ids. */
+export function getAssetPrompt(id: string): AssetPrompt | undefined {
+  return ASSET_PROMPTS.find((p) => p.id === id);
+}
+=== END FILE ===
+=== END OF RESPONSE ===

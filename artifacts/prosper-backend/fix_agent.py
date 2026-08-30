@@ -68,23 +68,23 @@ def fix_js(content):
         # 5. Fix puppeteer calls: page.goto, page.waitForSelector, page.type, waitForDownload
         # Change: await page.goto('url', { waitUntil: 'networkidle2' };
         # To:     await page.goto('url', { waitUntil: 'networkidle2' });
-        if "await page.goto(" in line and line.strip().endswith('{ waitUntil: \\'networkidle2\\' };"):
-            line = line.replace('{ waitUntil: \\'networkidle2\\' };"', '{ waitUntil: \\'networkidle2\\' }");')
+        if "await page.goto(" in line and line.strip().endswith("{ waitUntil: 'networkidle2' };"):
+            line = line.replace("{ waitUntil: 'networkidle2' };", "{ waitUntil: 'networkidle2' });")
             out.append(line)
             i += 1
             continue
-        if "await page.waitForSelector(" in line and line.strip().endswith('{ timeout: 120000 };"):
-            line = line.replace('{ timeout: 120000 };"', '{ timeout: 120000 }");')
+        if "await page.waitForSelector(" in line and line.strip().endswith("{ timeout: 120000 };"):
+            line = line.replace("{ timeout: 120000 };", "{ timeout: 120000 });")
             out.append(line)
             i += 1
             continue
-        if 'await page.type(' in line and line.strip().endswith('{ delay: 50 };"):
-            line = line.replace('{ delay: 50 };"', '{ delay: 50 }");')
+        if 'await page.type(' in line and line.strip().endswith("{ delay: 50 };"):
+            line = line.replace("{ delay: 50 };", "{ delay: 50 });")
             out.append(line)
             i += 1
             continue
-        if 'const file = await waitForDownload(' in line and line.strip().endswith('{ timeoutMs: 60000 };"):
-            line = line.replace('{ timeoutMs: 60000 };"', '{ timeoutMs: 60000 }");')
+        if 'const file = await waitForDownload(' in line and line.strip().endswith("{ timeoutMs: 60000 };"):
+            line = line.replace("{ timeoutMs: 60000 };", "{ timeoutMs: 60000 });")
             out.append(line)
             i += 1
             continue

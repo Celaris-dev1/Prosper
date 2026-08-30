@@ -1,0 +1,135 @@
+1787411347.2916863
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Scoring system is client-side only; no network endpoints or secrets. Inputs (score values) are validated for overflow/negatives."
+  },
+  "tests_summary": "Unit tests will cover: score accumulation, combo multiplier logic, point calculation for enemy types, high score persistence, and edge cases (simultaneous kills, negative scores).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/score/constants.gd ===
+extends RefCounted
+
+# Scoring constants - isolated to scoring_system only
+# (Do NOT include movement/player constants here to avoid cross-unit parse errors)
+
+# Score values
+const ENEMY_BASE_SCORE: int = 100
+const ENEMY_ELITE_SCORE: int = 250
+const BOSS_SCORE: int = 5000
+const PICKUP_SCORE: int = 50
+const COMBO_MULTIPLIER_BASE: float = 1.0
+const COMBO_MULTIPLIER_MAX: float = 4.0
+const COMBO_MULTIPLIER_INCREMENT: float = 0.1
+const COMBO_TIMEOUT_SECONDS: float = 3.0
+
+# Score validation
+const MAX_SCORE: int = 999999999
+const MIN_SCORE: int = 0
+
+# High scores
+const HIGH_SCORE_SLOTS: int = 10
+const HIGH_SCORE_SAVE_PATH: String = "user://high_scores.json"
+=== END FILE ===
+
+=== FILE: scripts/score/point_calculator.gd ===
+extends RefCounted
+
+class_name PointCalculator
+
+# Calculates point values for game events
+# Depends on constants.gd
+
+const Constants = preload("res://scripts/score/constants.gd")
+
+func calculate_enemy_kill(is_elite: bool, combo_multiplier: float = 1.0) -> int:
+	var base_score: int = Constants.ENEMY_ELITE_SCORE if is_elite else Constants.ENEMY_BASE_SCORE
+	var score: float = float(base_score) * combo_multiplier
+	return _clamp_and_round(score)
+
+func calculate_boss_kill(combo_multiplier: float = 1.0) -> int:
+	var score: float = float(Constants.BOSS_SCORE) * combo_multiplier
+	return _clamp_and_round(score)
+
+func calculate_pickup(pickup_type: String, combo_multiplier: float = 1.0) -> int:
+	var base_score: int = Constants.PICKUP_SCORE
+	match pickup_type:
+		"health":
+			base_score = int(base_score * 0.5)
+		"shield":
+			base_score = int(base_score * 1.5)
+		"powerup":
+			base_score = int(base_score * 2.0)
+		_:
+			pass
+	var score: float = float(base_score) * combo_multiplier
+	return _clamp_and_round(score)
+
+func _clamp_and_round(score: float) -> int:
+	var clamped: float = clamp(score, float(Constants.MIN_SCORE), float(Constants.MAX_SCORE))
+	return roundi(clamped)
+=== END FILE ===
+
+=== FILE: scripts/score/combo_tracker.gd ===
+extends RefCounted
+
+class_name ComboTracker
+
+signal combo_changed(new_combo: int, multiplier: float)
+signal combo_ended
+
+const Constants = preload("res://scripts/score/constants.gd")
+
+var current_combo: int = 0
+var current_multiplier: float = Constants.COMBO_MULTIPLIER_BASE
+var combo_timer: float = 0.0
+var is_active: bool = false
+
+func start_combo() -> void:
+	if not is_active:
+		current_combo = 1
+		current_multiplier = Constants.COMBO_MULTIPLIER_BASE
+		combo_timer = Constants.COMBO_TIMEOUT_SECONDS
+		is_active = true
+		_combo_changed()
+
+func increment_combo() -> void:
+	if not is_active:
+		start_combo()
+		return
+
+	current_combo += 1
+	current_multiplier = min(
+		Constants.COMBO_MULTIPLIER_BASE + (current_combo - 1) * Constants.COMBO_MULTIPLIER_INCREMENT,
+		Constants.COMBO_MULTIPLIER_MAX
+	)
+	combo_timer = Constants.COMBO_TIMEOUT_SECONDS
+	_combo_changed()
+
+func update(delta: float) -> void:
+	if not is_active:
+		return
+
+	combo_timer -= delta
+	if combo_timer <= 0.0:
+		_reset_combo()
+
+func _reset_combo() -> void:
+	current_combo = 0
+	current_multiplier = Constants.COMBO_MULTIPLIER_BASE
+	is_active = false
+	combo_ended.emit()
+
+func _combo_changed() -> void:
+	combo_changed.emit(current_combo, current_multiplier)
+
+func get_multiplier() -> float:
+	return current_multiplier if is_active else Constants.COMBO_MULTIPLIER_BASE
+=== END FILE ===
+
+=== END OF RESPONSE ===

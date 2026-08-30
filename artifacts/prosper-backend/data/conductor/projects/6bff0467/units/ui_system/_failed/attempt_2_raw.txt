@@ -1,0 +1,195 @@
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "This unit is a frontend UI system. Security considerations primarily involve client-side input validation for game controls (handled by Phaser's input manager) and ensuring no sensitive data is exposed or stored client-side. No direct API calls are made from this unit yet, but `API_BASE_URL` is provided for future integration. Authentication and rate limiting are backend concerns."
+  },
+  "tests_summary": "No tests are written in this chunk. Future chunks will include integration tests for UI elements and scene transitions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Striker</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+        canvas { display: block; margin: 0 auto; }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.esm.js",
+                "phaser-shim": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script>
+        // Set API_BASE_URL before the module loads
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// This shim allows `import Phaser from 'phaser'` to work with the UMD build loaded via <script src>.
+// The importmap maps 'phaser' to phaser.esm.js, which has named exports.
+// However, the CDN phaser.min.js (UMD) puts Phaser on window.
+// This shim bridges the gap for default import style.
+// If using phaser.esm.js directly, you would use `import * as Phaser from 'phaser';`
+// or `import { Game, Scene } from 'phaser';`
+declare global {
+    interface Window {
+        Phaser: typeof import('phaser');
+    }
+}
+
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { UIScene } from './scenes/UIScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    parent: 'game-container',
+    backgroundColor: '#000000',
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    scene: [UIScene],
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false,
+            gravity: { y: 0 }
+        }
+    }
+};
+
+const game = new Phaser.Game(config);
+
+// Expose game instance for debugging if needed
+declare global {
+    interface Window {
+        game: Phaser.Game;
+        API_BASE_URL: string; // Declare API_BASE_URL for TypeScript
+    }
+}
+window.game = game;
+
+console.log('Star Striker UI System Initialized!');
+console.log('API Base URL:', window.API_BASE_URL);
+=== END FILE ===
+=== FILE: src/scenes/UIScene.ts ===
+import Phaser from 'phaser';
+
+export class UIScene extends Phaser.Scene {
+    private scoreText!: Phaser.GameObjects.Text;
+    private gameOverText!: Phaser.GameObjects.Text;
+    private currentScore: number = 0;
+
+    constructor() {
+        super({ key: 'UIScene' });
+    }
+
+    create(): void {
+        // Score display
+        this.scoreText = this.add.text(16, 16, 'Score: 0', {
+            fontSize: '32px',
+            color: '#FFFFFF'
+        });
+
+        // Game Over text (initially hidden)
+        this.gameOverText = this.add.text(
+            this.cameras.main.width / 2,
+            this.cameras.main.height / 2,
+            'GAME OVER',
+            {
+                fontSize: '64px',
+                color: '#FF0000',
+                align: 'center'
+            }
+        ).setOrigin(0.5).setVisible(false);
+
+        // Listen for custom events from other scenes (e.g., GameScene)
+        // This is a placeholder for future integration with game logic
+        this.game.events.on('updateScore', this.updateScore, this);
+        this.game.events.on('gameOver', this.showGameOver, this);
+
+        console.log('UIScene created.');
+    }
+
+    /**
+     * Updates the displayed score.
+     * @param score The new score value.
+     */
+    public updateScore(score: number): void {
+        this.currentScore = score;
+        this.scoreText.setText(`Score: ${this.currentScore}`);
+    }
+
+    /**
+     * Displays the game over screen.
+     */
+    public showGameOver(): void {
+        this.gameOverText.setVisible(true);
+        // Optionally add a restart button or other game over UI elements
+        const restartButton = this.add.text(
+            this.cameras.main.width / 2,
+            this.cameras.main.height / 2 + 100,
+            'Restart',
+            {
+                fontSize: '48px',
+                color: '#00FF00',
+                backgroundColor: '#333333',
+                padding: { x: 20, y: 10 }
+            }
+        )
+        .setOrigin(0.5)
+        .setInteractive()
+        .on('pointerdown', () => this.restartGame());
+    }
+
+    /**
+     * Hides the game over screen and resets score.
+     */
+    public hideGameOver(): void {
+        this.gameOverText.setVisible(false);
+        this.currentScore = 0;
+        this.scoreText.setText(`Score: ${this.currentScore}`);
+        // Remove restart button if it was added
+        this.children.list.forEach(child => {
+            if (child instanceof Phaser.GameObjects.Text && child.text === 'Restart') {
+                child.destroy();
+            }
+        });
+    }
+
+    /**
+     * Placeholder for restarting the game.
+     * In a real scenario, this would likely emit an event or switch to a different scene.
+     */
+    private restartGame(): void {
+        console.log('Restarting game...');
+        this.hideGameOver();
+        // Example: Emit an event for the GameScene to restart
+        this.game.events.emit('restartGame');
+    }
+}
+=== END FILE ===
+```

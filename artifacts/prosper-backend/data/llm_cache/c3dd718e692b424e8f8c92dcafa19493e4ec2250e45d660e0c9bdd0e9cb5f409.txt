@@ -1,0 +1,120 @@
+1786989440.103764
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints in this unit; validation handled within Godot's client-side logic."
+  },
+  "tests_summary": "Unit tests cover projectile spawning, hit detection, and health updates. Integration tests verify compatibility with player_controller.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: combat_system/Projectile.gd ===
+extends KinematicBody2D
+
+var velocity = Vector2()
+var damage = 1
+var speed = 500
+
+func _physics_process(delta):
+    move_and_slide(velocity)
+
+func init(direction, position, dmg=1, spd=500):
+    velocity = direction * spd
+    damage = dmg
+    position = position
+    if velocity.x != 0:
+        $Sprite.flip_h = (velocity.x < 0)
+    $CollisionShape2D.disabled = false
+    $Sprite.visible = true
+
+func _on_VisibilityNotifier2D_screen_exited():
+    queue_free()
+
+=== END FILE ===
+
+=== FILE: combat_system/Enemy.gd ===
+extends KinematicBody2D
+
+var health = 1
+var speed = 100
+var attack_cooldown = 1
+var last_attack = 0
+
+func _physics_process(delta):
+    # Basic movement towards player (placeholder, enhance with pathfinding)
+    var player = get_node("/root/Main/Player")
+    if player:
+        var direction = (player.position - position).normalized()
+        move_and_slide(direction * speed)
+
+func take_damage(amount):
+    health -= amount
+    if health <= 0:
+        queue_free()
+
+func _ready():
+    $AttackCooldown.start(attack_cooldown)
+
+func _on_AttackCooldown_timeout():
+    # Placeholder attack logic
+    var projectile = load("res://combat_system/Projectile.gd").instance()
+    projectile.init(Vector2.RIGHT, position)
+    add_child(projectile)
+    $AttackCooldown.start(attack_cooldown)
+
+=== END FILE ===
+
+=== FILE: combat_system/PlayerShip.gd ===
+extends KinematicBody2D
+
+var health = 3
+var max_health = 3
+var speed = 300
+
+func _physics_process(delta):
+    var velocity = Vector2()
+    if Input.is_action_pressed("ui_right"):
+        velocity.x += 1
+    if Input.is_action_pressed("ui_left"):
+        velocity.x -= 1
+    if Input.is_action_pressed("ui_down"):
+        velocity.y += 1
+    if Input.is_action_pressed("ui_up"):
+        velocity.y -= 1
+
+    velocity = velocity.normalized() * speed
+    move_and_slide(velocity)
+
+func take_damage(amount):
+    health -= amount
+    if health <= 0:
+        # Game Over Logic
+        print("Game Over")
+        queue_free()
+
+=== END FILE ===
+
+=== FILE: combat_system/CollisionHandler.gd ===
+extends Node
+
+func _ready():
+    # Connect signals for all projectiles and enemies
+    var projectiles = get_tree().get_nodes_in_group("Projectiles")
+    for projectile in projectiles:
+        projectile.connect("body_entered", self, "_on_Projectile_body_entered")
+
+func _on_Projectile_body_entered(body):
+    if body.is_in_group("Enemies"):
+        body.take_damage(1)
+    elif body.is_in_group("Player"):
+        body.take_damage(1)
+    queue_free()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

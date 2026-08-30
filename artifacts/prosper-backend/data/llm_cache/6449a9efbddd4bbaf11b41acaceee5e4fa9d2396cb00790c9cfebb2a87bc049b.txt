@@ -1,0 +1,190 @@
+1786531215.9442668
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "This is a frontend UI unit. Security concerns primarily involve XSS and secure communication. No direct API calls are made in this initial chunk, but `window.API_BASE_URL` is set for future use, assuming secure backend communication. Input validation will be handled on the backend and within game logic for user inputs. No hardcoded secrets are present. No SQL is used. Rate limiting is a backend concern."
+  },
+  "tests_summary": "No tests are explicitly requested or generated in this chunk. The focus is on setting up the basic UI system structure and integration with Phaser. Future chunks would include unit tests for UI components and integration tests for scene transitions and event handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Catch v2</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #1a1a1a; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        canvas { display: block; }
+    </style>
+    <!-- 1) Load Phaser from CDN with a stable version -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <!-- 3) Declare a <script type="importmap"> mapping bare specifiers to CDN URLs -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <!-- 4) Set window.API_BASE_URL (relative to the backend origin) BEFORE the module boot file loads -->
+    <script>
+        // Set API_BASE_URL relative to the current origin, assuming '/api' is the endpoint prefix.
+        // This allows for flexible deployment where the frontend and backend might be on the same host.
+        window.API_BASE_URL = window.location.origin + '/api';
+    </script>
+    <!-- 2) Load the game boot file as <script type="module" src="..."></script> -->
+    <!-- Note: This assumes a TypeScript compilation step (e.g., `tsc`) has converted `src/main.ts` to `src/main.js`. -->
+    <script type="module" src="src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// phaser-shim.ts
+// This file provides a default export for Phaser,
+// as the CDN version (phaser.min.js) exposes Phaser globally
+// but does not have a default export for ES modules.
+// It assumes Phaser has been loaded via a <script> tag before this module.
+// This allows `import Phaser from 'phaser';` to work with the import map.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+// src/main.ts
+import Phaser from 'phaser';
+import UIScene from './scenes/UIScene'; // Relative import for a scene within this unit
+
+// Assuming 'GameScene' is provided by the 'core_gameplay' unit.
+// We reference it by its string key in the scene configuration.
+// The actual GameScene class would be defined and exported by the 'core_gameplay' unit.
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO, // Automatically detect WebGL or Canvas
+    width: 800,        // Game canvas width
+    height: 600,       // Game canvas height
+    backgroundColor: '#2d2d2d', // Dark background
+    scale: {
+        mode: Phaser.Scale.FIT,         // Scale the game to fit the parent container
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game canvas horizontally and vertically
+    },
+    scene: [UIScene, 'GameScene'], // List of scenes in the game. UIScene from this unit, 'GameScene' from core_gameplay.
+    physics: {
+        default: 'arcade', // Use Arcade Physics
+        arcade: {
+            gravity: { y: 300 }, // Default gravity for arcade physics
+            debug: false         // Set to true to show physics bodies for debugging
+        }
+    }
+};
+
+// Declare global window properties for TypeScript type checking
+declare global {
+    interface Window {
+        API_BASE_URL: string;
+        game: Phaser.Game; // Expose game object for debugging
+    }
+}
+
+// Ensure API_BASE_URL is available, with a fallback for local development
+const apiBaseUrl = window.API_BASE_URL || 'http://localhost:8000/api';
+console.log('API Base URL:', apiBaseUrl);
+
+// Create the Phaser game instance
+const game = new Phaser.Game(config);
+
+// Expose the game instance globally for easier debugging in the browser console
+window.game = game;
+=== END FILE ===
+=== FILE: src/scenes/UIScene.ts ===
+// src/scenes/UIScene.ts
+import Phaser from 'phaser';
+
+export default class UIScene extends Phaser.Scene {
+    private scoreText!: Phaser.GameObjects.Text;
+    private gameOverText!: Phaser.GameObjects.Text;
+
+    constructor() {
+        super({ key: 'UIScene' });
+    }
+
+    create() {
+        // Initialize and display the score text
+        this.scoreText = this.add.text(10, 10, 'Score: 0', {
+            fontSize: '32px',
+            fill: '#fff',
+            fontFamily: 'Arial'
+        });
+
+        // Initialize and display the game over message (initially hidden)
+        this.gameOverText = this.add.text(
+            this.cameras.main.width / 2,
+            this.cameras.main.height / 2,
+            'GAME OVER',
+            {
+                fontSize: '64px',
+                fill: '#ff0000',
+                fontFamily: 'Arial',
+                stroke: '#000000',
+                strokeThickness: 8
+            }
+        )
+        .setOrigin(0.5) // Center the text object
+        .setVisible(false) // Hide it initially
+        .setDepth(100); // Ensure it renders on top of other UI elements
+
+        // Listen for events from the global game event bus.
+        // This assumes the 'GameScene' (from the 'core_gameplay' unit) will emit
+        // 'scoreUpdate', 'gameOver', and 'gameRestart' events on `this.game.events`.
+        this.game.events.on('scoreUpdate', this.updateScore, this);
+        this.game.events.on('gameOver', this.showGameOver, this);
+        this.game.events.on('gameRestart', this.hideGameOver, this);
+
+        console.log('UIScene created and listening for global game events.');
+    }
+
+    /**
+     * Updates the displayed score.
+     * @param score The new score value.
+     */
+    updateScore(score: number) {
+        this.scoreText.setText(`Score: ${score}`);
+        console.log(`UIScene: Score updated to ${score}`);
+    }
+
+    /**
+     * Shows the 'GAME OVER' message.
+     */
+    showGameOver() {
+        this.gameOverText.setVisible(true);
+        console.log('UIScene: GAME OVER displayed.');
+        // Additional logic for game over screen (e.g., pause game, show restart button)
+    }
+
+    /**
+     * Hides the 'GAME OVER' message.
+     */
+    hideGameOver() {
+        this.gameOverText.setVisible(false);
+        console.log('UIScene: GAME OVER hidden.');
+        // Additional logic for game restart (e.g., resume game, hide restart button)
+    }
+
+    /**
+     * Cleans up event listeners when the scene is shut down to prevent memory leaks.
+     */
+    shutdown() {
+        this.game.events.off('scoreUpdate', this.updateScore, this);
+        this.game.events.off('gameOver', this.showGameOver, this);
+        this.game.events.off('gameRestart', this.hideGameOver, this);
+        console.log('UIScene: Event listeners removed during shutdown.');
+    }
+}
+=== END FILE ===

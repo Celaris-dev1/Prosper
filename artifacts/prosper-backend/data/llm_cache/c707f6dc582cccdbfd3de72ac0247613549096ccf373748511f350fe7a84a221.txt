@@ -1,0 +1,120 @@
+1787057148.6458273
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints handled in this unit; input validation for player movement."
+  },
+  "tests_summary": "Unit tests for player movement and input handling (TBD in later chunk)",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Always Regen Space Shooter V2</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js",
+                "./phaser-shim.js": "phaser"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+    <script>
+        window.API_BASE_URL = '/api'; // Example, adjust as needed
+        import('./game.ts').catch(console.error);
+    </script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: game.ts ===
+import Phaser from 'phaser';
+import PlayerController from './player-controller.ts';
+
+const config = {
+    type: Phaser.CANVAS,
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT
+    },
+    scene: [GameScene]
+};
+
+class GameScene extends Phaser.Scene {
+    private playerController: PlayerController;
+
+    constructor() {
+        super('GameScene');
+        this.playerController = new PlayerController(this);
+    }
+
+    create() {
+        this.playerController.create();
+    }
+
+    update(time, delta) {
+        this.playerController.update(time, delta);
+    }
+}
+
+const game = new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: player-controller.ts ===
+import Phaser from 'phaser';
+
+export class PlayerController {
+    private scene: Phaser.Scene;
+    private player: Phaser.GameObjects.Sprite;
+    private cursors: Phaser.Input.Keyboard.CursorKeys;
+
+    constructor(scene: Phaser.Scene) {
+        this.scene = scene;
+    }
+
+    create() {
+        this.player = this.scene.physics.add.sprite(400, 500, 'player'); // Assume 'player' asset is loaded
+        this.cursors = this.scene.input.keyboard.createCursorKeys();
+        this.scene.camera.startFollow(this.player);
+    }
+
+    update(time: number, delta: number) {
+        if (this.cursors.left.isDown) {
+            this.player.setVelocityX(-200);
+        } else if (this.cursors.right.isDown) {
+            this.player.setVelocityX(200);
+        } else {
+            this.player.setVelocityX(0);
+        }
+
+        if (this.cursors.space.isDown) {
+            this.fireLaser();
+        }
+    }
+
+    private fireLaser() {
+        // TO DO: Implement laser firing logic in next chunk
+        console.log('Fire laser!');
+    }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

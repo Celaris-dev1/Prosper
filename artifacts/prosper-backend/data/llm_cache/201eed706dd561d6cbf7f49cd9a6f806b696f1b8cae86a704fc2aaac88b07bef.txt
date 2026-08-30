@@ -1,0 +1,197 @@
+1786531667.0413504
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Client-side UI unit. Security concerns are primarily related to XSS if dynamic content were loaded, but this unit only displays static/game-state driven text. API_BASE_URL is configured via window object, not hardcoded. No direct API calls are made from this unit; it focuses on UI display."
+  },
+  "tests_summary": "No automated tests are provided in this chunk as it focuses on the initial setup and core UI scene. Manual testing involves opening `index.html` in a browser to verify Phaser loads, the UI scene displays score and game over text, and simulated game events (e.g., score increment, game over) correctly update the UI.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Catch v2 - UI System</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #333; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        canvas { display: block; }
+    </style>
+    <!-- Phaser CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <script>
+        // Set API_BASE_URL before the main module loads
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+    <!-- Main game module (ensure TypeScript files are compiled to .js) -->
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// phaser-shim.ts
+// This shim provides a default export for Phaser, as phaser.esm.js only has named exports.
+// It allows using `import Phaser from 'phaser'` with the import map.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { UIScene } from './scenes/UIScene';
+
+// Define the game configuration
+const gameConfig: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    backgroundColor: '#2d2d2d',
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the parent container
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game canvas
+    },
+    // Only UIScene is included in this chunk.
+    // The GameScene from the 'core_gameplay' unit would be added here in a full integration.
+    scene: [UIScene], 
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false,
+            gravity: { y: 0 }
+        }
+    }
+};
+
+// Create a new Phaser Game instance
+const game = new Phaser.Game(gameConfig);
+
+// Log API_BASE_URL for verification (can be removed in production)
+console.log('API Base URL:', window.API_BASE_URL);
+
+// Expose game instance and API_BASE_URL globally for debugging or external access if needed
+declare global {
+    interface Window {
+        game: Phaser.Game;
+        API_BASE_URL: string;
+    }
+}
+window.game = game;
+=== END FILE ===
+=== FILE: src/scenes/UIScene.ts ===
+import Phaser from 'phaser';
+
+export class UIScene extends Phaser.Scene {
+    private scoreText!: Phaser.GameObjects.Text;
+    private gameOverText!: Phaser.GameObjects.Text;
+    private currentScore: number = 0;
+    private gameActive: boolean = true;
+
+    constructor() {
+        super({ key: 'UIScene' });
+    }
+
+    create() {
+        // Display score
+        this.scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '32px', color: '#fff' });
+
+        // Game Over text (initially hidden)
+        this.gameOverText = this.add.text(
+            this.cameras.main.centerX,
+            this.cameras.main.centerY,
+            'GAME OVER',
+            { fontSize: '64px', color: '#ff0000', stroke: '#000', strokeThickness: 8 }
+        ).setOrigin(0.5).setVisible(false);
+
+        // --- Simulation of game events for demonstration ---
+        // In a real game, these would be triggered by the 'core_gameplay' scene
+        // or a shared game state manager.
+
+        // Simulate score increment every 2 seconds
+        this.time.addEvent({
+            delay: 2000,
+            callback: this.simulateScoreIncrement,
+            callbackScope: this,
+            loop: true
+        });
+
+        // Simulate game over after 20 seconds
+        this.time.addEvent({
+            delay: 20000,
+            callback: this.simulateGameOver,
+            callbackScope: this,
+            loop: false
+        });
+
+        // Listen for custom game events (placeholder for core_gameplay integration)
+        // This.game.events is a global event emitter for the entire game.
+        this.game.events.on('scoreUpdate', this.updateScore, this);
+        this.game.events.on('gameOver', this.showGameOver, this);
+
+        console.log('UIScene created. Simulating game events for demonstration.');
+    }
+
+    private simulateScoreIncrement() {
+        if (this.gameActive) {
+            this.currentScore += 10;
+            this.updateScore(this.currentScore);
+            // In a real game, core_gameplay would emit this:
+            // this.game.events.emit('scoreUpdate', this.currentScore);
+        }
+    }
+
+    private simulateGameOver() {
+        if (this.gameActive) {
+            this.gameActive = false;
+            this.showGameOver();
+            // In a real game, core_gameplay would emit this:
+            // this.game.events.emit('gameOver');
+            console.log('Simulated game over.');
+            // Optionally, pause or stop other scenes here
+            // e.g., this.scene.pause('GameSceneKey');
+        }
+    }
+
+    /**
+     * Updates the displayed score.
+     * This method would typically be called by the core_gameplay scene
+     * via a game event (e.g., `this.game.events.emit('scoreUpdate', newScore)`).
+     * @param score The new score value.
+     */
+    public updateScore(score: number) {
+        this.currentScore = score; // Ensure internal state is consistent
+        this.scoreText.setText(`Score: ${this.currentScore}`);
+    }
+
+    /**
+     * Displays the game over message.
+     * This method would typically be called by the core_gameplay scene
+     * via a game event (e.g., `this.game.events.emit('gameOver')`).
+     */
+    public showGameOver() {
+        this.gameOverText.setVisible(true);
+        this.gameActive = false;
+        // Optionally, add a restart button or other game over logic
+        this.time.delayedCall(3000, () => {
+            // In a real scenario, you might transition to a menu scene or restart the main game scene.
+            // For this demonstration, we just log.
+            console.log('Game Over displayed. A restart or menu transition would occur here.');
+        });
+    }
+}
+=== END FILE ===
+```

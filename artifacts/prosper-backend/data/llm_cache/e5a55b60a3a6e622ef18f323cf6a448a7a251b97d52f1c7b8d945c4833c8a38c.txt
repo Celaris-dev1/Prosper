@@ -1,0 +1,459 @@
+1786716276.7359464
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth required on all /api/* except /api/auth/login and /api/health. Input validation via JSON schemas. SQL uses parameterized queries (not shown here, but enforced by implementation). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No executable tests in this contracts unit; schemas and OpenAPI spec are validated by consumers. The DDL and security schema are declarative and tested via integration in later units.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "user-schema", "kind": "jsonschema", "body": "schemas/User.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Snake Eater Arcade Deluxe R2 API
+  version: 1.0.0
+  description: API for the Snake Eater Arcade Deluxe R2 game, including authentication, game state persistence, and high-score leaderboard.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+    description: Authentication endpoints
+  - name: games
+    description: Game state management
+  - name: highscores
+    description: High-score leaderboard
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/User.json'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login and receive JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token:
+                    type: string
+                    description: JWT token
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: Get current user info
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /games:
+    post:
+      tags: [games]
+      summary: Save a game state
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/GameState.json'
+      responses:
+        '201':
+          description: Game state saved
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/GameState.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    get:
+      tags: [games]
+      summary: List user's game states
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of game states
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/GameState.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /games/{id}:
+    get:
+      tags: [games]
+      summary: Get a specific game state
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Game state
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/GameState.json'
+        '404':
+          description: Game state not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /highscores:
+    post:
+      tags: [highscores]
+      summary: Submit a high score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/HighScore.json'
+      responses:
+        '201':
+          description: High score submitted
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/HighScore.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    get:
+      tags: [highscores]
+      summary: Get leaderboard
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/LeaderboardEntry.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      $ref: './schemas/Error.json'
+    User:
+      $ref: './schemas/User.json'
+    GameState:
+      $ref: './schemas/GameState.json'
+    HighScore:
+      $ref: './schemas/HighScore.json'
+    LeaderboardEntry:
+      $ref: './schemas/LeaderboardEntry.json'
+security:
+  - bearerAuth: []
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Snake Eater Arcade Deluxe R2 Database Schema
+-- PostgreSQL 14+
+
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE games (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    state JSONB NOT NULL,
+    score INTEGER NOT NULL DEFAULT 0,
+    level INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE high_scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    achieved_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX idx_games_user_id ON games(user_id);
+CREATE INDEX idx_high_scores_score ON high_scores(score DESC);
+CREATE INDEX idx_high_scores_user_id ON high_scores(user_id);
+
+-- Trigger to update updated_at on users and games
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_users_updated_at
+    BEFORE UPDATE ON users
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_games_updated_at
+    BEFORE UPDATE ON games
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "JWT authentication, rate limiting, and RBAC roles for the Snake Eater Arcade Deluxe R2 API.",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["secret", "expiresIn", "algorithm"],
+      "properties": {
+        "secret": {
+          "type": "string",
+          "description": "JWT signing secret. Must be set via environment variable JWT_SECRET in production.",
+          "minLength": 32
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration duration (e.g., '15m', '1h').",
+          "default": "1h"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "HS384", "HS512"],
+          "default": "HS256"
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Rate limiting configuration per endpoint or global.",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "games": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "highscores": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["windowMs", "max"]
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions.",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "default": ["player", "admin"]
+        },
+        "permissions": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z_]+$": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["games:create", "games:read", "games:update", "highscores:create", "highscores:read"]
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["*"]
+            }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/User.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "description": "User object for registration and profile responses.",
+  "type": "object",
+  "required": ["username", "password"],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "description": "User ID (assigned by server, not required on registration)."
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 50,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128,
+      "description": "Plaintext password, only used during registration. Never returned in responses."
+    },
+    "role": {
+      "type": "string",
+      "enum": ["player", "admin"],
+      "default": "player"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,829 @@
+1787389143.9060109
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints protected by JWT+RBAC; inputs validated via JSON schemas; secrets referenced via env vars; parameterized queries only; rate limits defined in security.schema.json"
+  },
+  "tests_summary": "Not applicable for contracts unit (no executable code). Schemas and specs are self-validating via OpenAPI tooling.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "Full OpenAPI 3.0 spec for game backend endpoints"},
+    {"id": "schemas/player.json", "kind": "jsonschema", "body": "Player object schema"},
+    {"id": "schemas/session.json", "kind": "jsonschema", "body": "Session/auth schemas"},
+    {"id": "security.schema.json", "kind": "security", "body": "JWT auth model, rate limits, RBAC roles"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Validate Godot Ep Synthesis API
+  description: Backend API for the 2D top-down arena Godot 4 game. Handles player auth, session management, wave/ enemy data, pickups, and leaderboard.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development
+  - url: https://api.validate-godot-ep-synthesis.com/api/v1
+    description: Production
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate player and receive JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: JWT token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+        '429':
+          description: Rate limited
+      security: []
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Invalid refresh token
+        '429':
+          description: Rate limited
+      security: []
+  /players:
+    get:
+      tags: [Players]
+      summary: Get current player profile
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+    post:
+      tags: [Players]
+      summary: Create new player (registration)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '409':
+          description: Username taken
+        '429':
+          description: Rate limited
+      security: []
+  /players/{player_id}:
+    get:
+      tags: [Players]
+      summary: Get player by ID (admin only)
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden (non-admin)
+        '404':
+          description: Player not found
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+    patch:
+      tags: [Players]
+      summary: Update player profile
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Player updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden (non-owner)
+        '404':
+          description: Player not found
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+  /sessions:
+    post:
+      tags: [Sessions]
+      summary: Start a new game session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCreate'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+    get:
+      tags: [Sessions]
+      summary: List player's sessions
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: List of sessions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionList'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+  /sessions/{session_id}:
+    get:
+      tags: [Sessions]
+      summary: Get session details
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Session data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden (non-owner)
+        '404':
+          description: Session not found
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+  /sessions/{session_id}/waves:
+    get:
+      tags: [Waves]
+      summary: Get waves for a session
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: List of waves
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaveList'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden (non-owner)
+        '404':
+          description: Session not found
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+  /sessions/{session_id}/waves/{wave_id}:
+    get:
+      tags: [Waves]
+      summary: Get wave details
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/WaveId'
+      responses:
+        '200':
+          description: Wave data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wave'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden (non-owner)
+        '404':
+          description: Wave not found
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+  /leaderboard:
+    get:
+      tags: [Leaderboard]
+      summary: Get global leaderboard
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Leaderboard'
+        '429':
+          description: Rate limited
+      security: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    PlayerId:
+      name: player_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    WaveId:
+      name: wave_id
+      in: path
+      required: true
+      schema:
+        type: integer
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+    Offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        default: 0
+        minimum: 0
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    LoginResponse:
+      type: object
+      required: [access_token, refresh_token, expires_in]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+        token_type:
+          type: string
+          default: Bearer
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+    RefreshResponse:
+      type: object
+      required: [access_token, expires_in]
+      properties:
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+        token_type:
+          type: string
+          default: Bearer
+    Player:
+      type: object
+      required: [id, username, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+        high_score:
+          type: integer
+          default: 0
+        total_kills:
+          type: integer
+          default: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    PlayerCreate:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    PlayerUpdate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    Session:
+      type: object
+      required: [id, player_id, started_at, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        player_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          default: 0
+        current_wave:
+          type: integer
+          default: 0
+        status:
+          type: string
+          enum: [active, completed, failed]
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+    SessionCreate:
+      type: object
+      properties:
+        difficulty:
+          type: string
+          enum: [easy, normal, hard]
+          default: normal
+    SessionList:
+      type: object
+      required: [sessions, total]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Session'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+    Wave:
+      type: object
+      required: [id, session_id, wave_number, enemies, started_at]
+      properties:
+        id:
+          type: integer
+        session_id:
+          type: string
+          format: uuid
+        wave_number:
+          type: integer
+        enemies:
+          type: array
+          items:
+            $ref: '#/components/schemas/Enemy'
+        completed:
+          type: boolean
+          default: false
+        started_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+    WaveList:
+      type: object
+      required: [waves, total]
+      properties:
+        waves:
+          type: array
+          items:
+            $ref: '#/components/schemas/Wave'
+        total:
+          type: integer
+    Enemy:
+      type: object
+      required: [id, type, health, max_health]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [grunt, shooter, tank, boss]
+        health:
+          type: integer
+        max_health:
+          type: integer
+        position_x:
+          type: number
+        position_y:
+          type: number
+    Leaderboard:
+      type: object
+      required: [entries, total]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+    LeaderboardEntry:
+      type: object
+      required: [rank, player_id, username, score]
+      properties:
+        rank:
+          type: integer
+        player_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "schemas/player.json",
+  "title": "Player",
+  "description": "Schema for a player in the game",
+  "type": "object",
+  "required": ["id", "username", "created_at"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier for the player"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32,
+      "pattern": "^[a-zA-Z0-9_]+$",
+      "description": "Player's username"
+    },
+    "high_score": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Player's highest score achieved"
+    },
+    "total_kills": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Total enemies killed by the player"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the player was created"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the player was last updated"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/session.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "schemas/session.json",
+  "title": "Session",
+  "description": "Schema for a game session",
+  "type": "object",
+  "required": ["id", "player_id", "started_at", "status"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier for the session"
+    },
+    "player_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "ID of the player who owns this session"
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Current score in the session"
+    },
+    "current_wave": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Current wave number the player is on"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "completed", "failed"],
+      "description": "Current status of the session"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the session started"
+    },
+    "ended_at": {
+      "type": ["string", "null"],
+      "format": "date-time",
+      "description": "When the session ended"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "security.schema.json",
+  "title": "Security Schema",
+  "description": "Defines JWT authentication model, rate limits, and RBAC roles for the game API",
+  "type": "object",
+  "required": ["jwt", "rate_limits", "roles"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["secret_env_var", "access_token_expiry", "refresh_token_expiry", "algorithm"],
+      "properties": {
+        "secret_env_var": {
+          "type": "string",
+          "description": "Environment variable containing the JWT secret",
+          "default": "JWT_SECRET"
+        },
+        "access_token_expiry": {
+          "type": "string",
+          "description": "Duration until access token expires",
+          "default": "15m"
+        },
+        "refresh_token_expiry": {
+          "type": "string",
+          "description": "Duration until refresh token expires",
+          "default": "7d"
+        },
+        "algorithm": {
+          "type": "string",
+          "description": "JWT signing algorithm",
+          "default": "HS256"
+        },
+        "issuer": {
+          "type": "string",
+          "description": "JWT issuer claim",
+          "default": "validate-godot-ep-synthesis"
+        }
+      },
+      "additionalProperties": false
+    },
+    "rate_limits": {
+      "type": "object",
+      "required": ["default", "auth_endpoints", "anonymous_endpoints"],
+      "properties": {
+        "default": {
+          "type": "object",
+          "required": ["requests", "window"],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "description": "Number of requests allowed in the window",
+              "default": 100
+            },
+            "window": {
+              "type": "string",
+              "description": "Time window for rate limiting",
+              "default": "1m"
+            }
+          },
+          "additionalProperties": false
+        },
+        "auth_endpoints": {
+          "type": "object",
+          "required": ["requests", "window"],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "default": 5
+            },
+            "window": {
+              "type": "string",
+              "default": "1m"
+            }
+          },
+          "additionalProperties": false
+        },
+        "anonymous_endpoints": {
+          "type": "object",
+          "required": ["requests", "window"],
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "default": 20
+            },
+            "window": {
+              "type": "string",
+              "default": "1m"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "roles": {
+      "type": "object",
+      "required": ["player", "admin"],
+      "properties": {
+        "player": {
+          "type": "object",
+          "required": ["description", "permissions"],
+          "properties": {
+            "description": {
+              "type": "string",
+              "default": "Regular game player"
+            },
+            "permissions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "session:create",
+                "session:read:own",
+                "player:read:own",
+                "player:update:own",
+                "leaderboard:read"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "admin": {
+          "type": "object",
+          "required": ["description", "permissions"],
+          "properties": {
+            "description": {
+              "type": "string",
+              "default": "Administrator with full access"
+            },
+            "permissions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "player:read:all",
+                "player:update:all",
+                "session:read:all",
+                "wave:read:all",
+                "leaderboard:read",
+                "admin:all"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy directives",
+      "default": {
+        "default-src": ["'self'"],
+        "script-src": ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"],
+        "style-src": ["'self'", "'unsafe-inline'"],
+        "img-src": ["'self'", "data:"],
+        "connect-src": ["'self'", "wss://api.validate-godot-ep-synthesis.com"],
+        "frame-ancestors": ["'none'"]
+      }
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

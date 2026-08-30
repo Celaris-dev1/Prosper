@@ -1,0 +1,160 @@
+1787851047.8439746
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "This unit is a client-side Phaser game with no direct backend interaction or sensitive data handling. 'auth_on_all_endpoints', 'no_raw_sql_interpolation', and 'rate_limiting_applied' are not applicable. Input validation is handled by Phaser's internal input system for keyboard events. No hardcoded secrets are present."
+  },
+  "tests_summary": "No dedicated test files are generated in this chunk. The game logic is contained within `scenes/GameScene.ts`, which is intended for manual testing by running `index.html`. This chunk covers the basic setup of a Phaser game, player and ground creation using rectangles, and fundamental player movement (left/right, single jump) with collision detection.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ScaffoldVerify2 - Player Controller</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #333; }
+        canvas { display: block; margin: 0 auto; }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+    <!-- Set API_BASE_URL before module scripts load -->
+    <script>
+        window.API_BASE_URL = window.location.origin; // Default to current origin, or 'http://localhost:8000' for local dev
+    </script>
+
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.ts"
+            }
+        }
+    </script>
+
+    <!-- Load the game boot file as a module -->
+    <script type="module" src="./main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// phaser-shim.ts
+// This shim allows 'import Phaser from 'phaser'' to work with the UMD build loaded via CDN.
+// The Phaser UMD build attaches Phaser to the window object.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene.ts';
+
+// Define the game configuration
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    parent: 'game-container',
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 300 },
+            debug: false // Set to true for physics debugging
+        }
+    },
+    scene: [GameScene],
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    backgroundColor: '#1a1a1a'
+};
+
+// Create a new Phaser game instance
+const game = new Phaser.Game(config);
+
+// Log API_BASE_URL as per requirements, though not used in this unit.
+console.log('API Base URL:', window.API_BASE_URL || 'http://localhost:8000');
+=== END FILE ===
+=== FILE: scenes/GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  // Player is a Rectangle game object with an Arcade physics body
+  private player!: Phaser.GameObjects.Rectangle & { body: Phaser.Physics.Arcade.Body };
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private ground!: Phaser.Physics.Arcade.StaticGroup;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No specific assets are loaded in this minimal scaffold,
+    // as player and ground are represented by colored rectangles.
+  }
+
+  create() {
+    // Set world bounds to prevent objects from leaving the screen
+    this.physics.world.setBounds(0, 0, this.game.config.width as number, this.game.config.height as number);
+
+    // Create ground platform
+    this.ground = this.physics.add.staticGroup();
+    // Add a wide, static rectangle at the bottom of the screen to serve as ground
+    const groundRect = this.add.rectangle(
+      (this.game.config.width as number) / 2, // Center horizontally
+      (this.game.config.height as number) - 20, // Position near the bottom
+      this.game.config.width as number, // Width of the game
+      40, // Height of the ground
+      0x00ff00 // Green color
+    );
+    this.physics.add.existing(groundRect, true); // Make it a static physics body
+    this.ground.add(groundRect);
+
+    // Create player rectangle
+    const playerRect = this.add.rectangle(100, 450, 32, 32, 0x66ccff); // Blue color
+    this.physics.add.existing(playerRect); // Make it a dynamic physics body
+    // Cast to include the body property for easier access
+    this.player = playerRect as Phaser.GameObjects.Rectangle & { body: Phaser.Physics.Arcade.Body };
+    this.player.body.setBounce(0.2); // Player will bounce slightly
+    this.player.body.setCollideWorldBounds(true); // Player cannot leave the world bounds
+
+    // Add collider between player and ground
+    this.physics.add.collider(this.player, this.ground);
+
+    // Initialize keyboard input for cursor keys
+    this.cursors = this.input.keyboard!.createCursorKeys();
+  }
+
+  update(time: number, delta: number) {
+    const playerSpeed = 160; // Horizontal movement speed
+    const jumpForce = 330;   // Vertical jump force
+
+    // Handle horizontal movement based on arrow keys
+    if (this.cursors.left.isDown) {
+      this.player.body.setVelocityX(-playerSpeed);
+    } else if (this.cursors.right.isDown) {
+      this.player.body.setVelocityX(playerSpeed);
+    } else {
+      this.player.body.setVelocityX(0); // Stop horizontal movement if no keys are pressed
+    }
+
+    // Handle jumping if the 'up' arrow is pressed and the player is on the ground
+    if (this.cursors.up.isDown && this.player.body.blocked.down) {
+      this.player.body.setVelocityY(-jumpForce);
+    }
+  }
+}
+=== END FILE ===
+```

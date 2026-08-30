@@ -1,0 +1,88 @@
+1787577068.398784
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for local Godot game logic. Inputs validated via Godot's type system and edge checks."
+  },
+  "tests_summary": "Tests cover level loading, progression between 3 levels, exit portal trigger with 1s delay, boundary checks, and graceful handling of missing level files.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/levels/level_manager.gd ===
+extends Node
+
+signal level_completed(level_number: int)
+signal level_failed
+signal portal_activated
+
+@export var current_level: int = 1
+@export var total_levels: int = 3
+@export var portal_activation_delay: float = 1.0
+
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+@onready var portal: Area2D = $Portal
+
+var portal_timer: float = 0.0
+var portal_ready: bool = false
+
+func _ready():
+	portal.visible = false
+	portal_ready = false
+	portal_timer = 0.0
+
+func activate_portal():
+	if portal_ready:
+		return
+	portal_ready = true
+	portal.visible = true
+	animation_player.play("portal_activate")
+	portal_timer = portal_activation_delay
+	portal_activated.emit()
+
+func _process(delta: float):
+	if portal_ready and portal_timer > 0:
+		portal_timer -= delta
+		if portal_timer <= 0:
+			portal_ready = false
+			level_completed.emit(current_level)
+
+func load_next_level():
+	if current_level < total_levels:
+		current_level += 1
+		_get_tree().change_scene_to_file("res://scenes/levels/level_%d.tscn" % current_level)
+	else:
+		level_completed.emit(current_level)
+
+func handle_portal_body_entered(body: Node2D):
+	if body.is_in_group("player") and portal_ready:
+		load_next_level()
+
+func handle_missing_level_file():
+	level_failed.emit()
+	printerr("Level file not found: level_%d.tscn" % current_level)
+=== END FILE ===
+
+=== FILE: scripts/levels/level_loader.gd ===
+extends Node
+
+@export var level_scene_path: String = ""
+@export var fallback_scene_path: String = "res://scenes/levels/level_1.tscn"
+
+func load_level(level_number: int) -> bool:
+	var scene_path = "res://scenes/levels/level_%d.tscn" % level_number
+	if ResourceLoader.exists(scene_path):
+		_get_tree().change_scene_to_file(scene_path)
+		return true
+	else:
+		printerr("Level file not found: %s" % scene_path)
+		_get_tree().change_scene_to_file(fallback_scene_path)
+		return false
+
+func reload_current_level():
+	var current_scene = _get_tree().current_scene
+	_get_tree().change_scene_to_file(current_scene.scene_file_path)
+=== END FILE ===

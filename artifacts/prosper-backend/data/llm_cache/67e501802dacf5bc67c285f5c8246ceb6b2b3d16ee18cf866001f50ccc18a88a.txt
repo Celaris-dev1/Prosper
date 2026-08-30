@@ -1,0 +1,170 @@
+1786442001.413314
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; asset validation checks file existence and path traversal is mitigated by using os.path.join with a root."
+  },
+  "tests_summary": "No test files emitted in this chunk; asset validation logic is unit-testable and will be covered in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/design/spec.py ===
+"""Game design specification for Flappy Orbit."""
+
+from typing import Dict, Any
+
+def get_spec() -> Dict[str, Any]:
+    """Return the complete game design specification."""
+    return {
+        "title": "Flappy Orbit",
+        "genre": "Single-player arcade",
+        "description": "The player taps to make a satellite flap through incoming asteroids, avoiding collision to score points with a restart option on game over. Simple physics and increasing difficulty.",
+        "controls": {
+            "tap": "Flap (apply upward impulse)",
+            "restart": "Tap or press R after game over"
+        },
+        "mechanics": {
+            "gravity": "Constant downward acceleration",
+            "flap": "Instantaneous upward velocity impulse",
+            "rotation": "Satellite tilts based on vertical velocity",
+            "obstacles": "Asteroids spawn from the right, move left",
+            "collision": "Game over on contact with asteroid or screen bounds",
+            "scoring": "1 point per asteroid passed"
+        },
+        "game_over": {
+            "condition": "Collision with asteroid or screen top/bottom",
+            "restart": "Tap or press R to restart"
+        },
+        "difficulty": {
+            "progression": "Speed and spawn rate increase over time",
+            "max_speed_multiplier": 2.5,
+            "spawn_interval_decrease": 0.05
+        },
+        "visual_style": "Pixel art, space theme, neon accents",
+        "audio_style": "Retro synth, simple sound effects"
+    }
+=== END FILE ===
+=== FILE: systems/design/assets.py ===
+"""Asset manifest and validation for Flappy Orbit."""
+
+from typing import List, Dict, Any
+import os
+
+# Required asset files with their expected paths relative to the game root.
+REQUIRED_ASSETS: List[Dict[str, str]] = [
+    {"type": "sprite", "path": "assets/sprites/satellite.png", "description": "Player satellite"},
+    {"type": "sprite", "path": "assets/sprites/asteroid.png", "description": "Obstacle asteroid"},
+    {"type": "sprite", "path": "assets/sprites/background.png", "description": "Space background"},
+    {"type": "sound", "path": "assets/sounds/flap.wav", "description": "Flap sound effect"},
+    {"type": "sound", "path": "assets/sounds/score.wav", "description": "Score sound effect"},
+    {"type": "sound", "path": "assets/sounds/gameover.wav", "description": "Game over sound effect"},
+]
+
+def get_asset_manifest() -> List[Dict[str, str]]:
+    """Return the list of required assets."""
+    return REQUIRED_ASSETS
+
+def validate_assets(asset_root: str) -> List[str]:
+    """Check that all required asset files exist under asset_root.
+
+    Returns a list of missing file paths (empty if all present).
+    """
+    missing = []
+    for asset in REQUIRED_ASSETS:
+        full_path = os.path.join(asset_root, asset["path"])
+        if not os.path.isfile(full_path):
+            missing.append(asset["path"])
+    return missing
+=== END FILE ===
+=== FILE: systems/design/tuning.py ===
+"""Tuning constants for Flappy Orbit gameplay."""
+
+from typing import Dict, Any
+
+# Physics constants
+GRAVITY = 1200.0  # pixels per second squared
+FLAP_IMPULSE = -350.0  # pixels per second (upward)
+MAX_FALL_SPEED = 600.0  # pixels per second
+ROTATION_SPEED = 5.0  # radians per second
+
+# Screen and world
+SCREEN_WIDTH = 480
+SCREEN_HEIGHT = 720
+WORLD_LEFT = 0
+WORLD_RIGHT = SCREEN_WIDTH
+WORLD_TOP = 0
+WORLD_BOTTOM = SCREEN_HEIGHT
+
+# Obstacle settings
+ASTEROID_WIDTH = 60
+ASTEROID_HEIGHT = 60
+ASTEROID_SPAWN_INTERVAL = 1.5  # seconds
+ASTEROID_SPEED = 200.0  # pixels per second
+ASTEROID_GAP = 200  # vertical gap between top and bottom asteroids (if used)
+
+# Scoring
+POINTS_PER_ASTEROID = 1
+
+# Difficulty scaling
+DIFFICULTY_RAMP_TIME = 30.0  # seconds to reach max difficulty
+MAX_SPEED_MULTIPLIER = 2.5
+SPAWN_INTERVAL_MIN = 0.6  # seconds
+
+def get_tuning() -> Dict[str, Any]:
+    """Return all tuning constants as a dictionary."""
+    return {
+        "gravity": GRAVITY,
+        "flap_impulse": FLAP_IMPULSE,
+        "max_fall_speed": MAX_FALL_SPEED,
+        "rotation_speed": ROTATION_SPEED,
+        "screen_width": SCREEN_WIDTH,
+        "screen_height": SCREEN_HEIGHT,
+        "world_left": WORLD_LEFT,
+        "world_right": WORLD_RIGHT,
+        "world_top": WORLD_TOP,
+        "world_bottom": WORLD_BOTTOM,
+        "asteroid_width": ASTEROID_WIDTH,
+        "asteroid_height": ASTEROID_HEIGHT,
+        "asteroid_spawn_interval": ASTEROID_SPAWN_INTERVAL,
+        "asteroid_speed": ASTEROID_SPEED,
+        "asteroid_gap": ASTEROID_GAP,
+        "points_per_asteroid": POINTS_PER_ASTEROID,
+        "difficulty_ramp_time": DIFFICULTY_RAMP_TIME,
+        "max_speed_multiplier": MAX_SPEED_MULTIPLIER,
+        "spawn_interval_min": SPAWN_INTERVAL_MIN,
+    }
+=== END FILE ===
+=== FILE: systems/design/levels.py ===
+"""Level definitions for Flappy Orbit."""
+
+from typing import List, Dict, Any
+
+# Levels are defined as difficulty modifiers applied over time.
+# Each level specifies a duration and a speed multiplier.
+LEVELS: List[Dict[str, Any]] = [
+    {"name": "Orbit 1", "duration": 30, "speed_multiplier": 1.0, "spawn_interval_multiplier": 1.0},
+    {"name": "Orbit 2", "duration": 30, "speed_multiplier": 1.3, "spawn_interval_multiplier": 0.9},
+    {"name": "Orbit 3", "duration": 30, "speed_multiplier": 1.6, "spawn_interval_multiplier": 0.8},
+    {"name": "Orbit 4", "duration": 30, "speed_multiplier": 2.0, "spawn_interval_multiplier": 0.7},
+    {"name": "Orbit 5", "duration": 30, "speed_multiplier": 2.5, "spawn_interval_multiplier": 0.6},
+]
+
+def get_levels() -> List[Dict[str, Any]]:
+    """Return the list of level definitions."""
+    return LEVELS
+
+def get_level_for_time(elapsed: float) -> Dict[str, Any]:
+    """Return the active level based on elapsed time (seconds)."""
+    cumulative = 0.0
+    for level in LEVELS:
+        cumulative += level["duration"]
+        if elapsed < cumulative:
+            return level
+    # After all levels, return the last one (max difficulty)
+    return LEVELS[-1]
+=== END FILE ===
+=== END OF RESPONSE ===

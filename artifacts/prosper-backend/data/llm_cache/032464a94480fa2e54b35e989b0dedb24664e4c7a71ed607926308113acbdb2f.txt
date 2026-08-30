@@ -1,0 +1,155 @@
+1786374713.3650599
+```json
+[
+  {
+    "id": "auth_server",
+    "name": "Authentication Server",
+    "description": "JWT-based authentication with register, login, and refresh endpoints. Passwords hashed with bcrypt. Rate limiting on all auth endpoints to prevent brute force. Handles invalid credentials, expired tokens, and malformed requests. Uses SQLite via persistence_layer for user storage, but no direct dependency on it (uses its own interface). Security: constant-time comparison, token revocation on logout, secure cookie or header handling.",
+    "depends_on": [],
+    "output_files": [
+      "auth_server/auth_server.gd",
+      "auth_server/constants.gd",
+      "auth_server/signals.gd",
+      "auth_server/state.gd",
+      "tests/auth_server_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "SQLite database wrapper with WAL mode enabled for concurrent access. Provides CRUD helpers for users, inventory, match history, and rankings. Handles schema creation, migrations, and transaction rollback. Error handling for constraint violations, connection failures, and type mismatches. Input validation on all write operations to prevent SQL injection. No cross-dependencies with other backend systems.",
+    "depends_on": [],
+    "output_files": [
+      "persistence_layer/persistence_layer.gd",
+      "persistence_layer/constants.gd",
+      "persistence_layer/signals.gd",
+      "persistence_layer/state.gd",
+      "tests/persistence_layer_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "WebSocket server managing rooms and a 20Hz tick loop. Handles player connection, disconnection, room creation/joining, and broadcast of game state. Validates message payloads, enforces room capacity (8 players), and handles network timeouts. Error handling for malformed JSON, unauthorized access, and room full. Uses auth_server tokens for session validation but does not depend on it (receives validated identity via message).",
+    "depends_on": [],
+    "output_files": [
+      "world_server/world_server.gd",
+      "world_server/constants.gd",
+      "world_server/signals.gd",
+      "world_server/state.gd",
+      "tests/world_server_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles local player input, movement, and camera. Sends input state to world_server at fixed rate. Interpolates remote players' positions. Handles connection loss, latency compensation, and input buffering. Validates movement bounds, speed limits, and collision. Edge cases: player disconnect mid-match, respawn, and input spam prevention.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "player_controller/player_controller.gd",
+      "player_controller/constants.gd",
+      "player_controller/signals.gd",
+      "player_controller/state.gd",
+      "tests/player_controller_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "enemy_ai",
+    "name": "Enemy AI",
+    "description": "Server-side AI for horde enemies. Uses BFS pathfinding around obstacles, state machine for patrol/chase/attack. Handles spawn waves, enemy health, and death. Validates AI actions against server state to prevent cheating. Edge cases: enemy stuck, target out of range, simultaneous aggro from multiple players. Rate-limited decision making to avoid CPU spikes.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "enemy_ai/enemy_ai.gd",
+      "enemy_ai/constants.gd",
+      "enemy_ai/signals.gd",
+      "enemy_ai/state.gd",
+      "tests/enemy_ai_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "matchmaking_system",
+    "name": "Matchmaking System",
+    "description": "Forms teams based on player skill (ELO) and region. Uses auth_server for player identity and world_server to create rooms. Handles queue timeouts, party invites, and team balancing. Validates player eligibility (not banned, correct version). Error handling for queue full, duplicate joins, and network failures. Persists match results via persistence_layer for ranking.",
+    "depends_on": ["auth_server", "world_server"],
+    "output_files": [
+      "matchmaking_system/matchmaking_system.gd",
+      "matchmaking_system/constants.gd",
+      "matchmaking_system/signals.gd",
+      "matchmaking_system/state.gd",
+      "tests/matchmaking_system_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "chat_system",
+    "name": "Chat System",
+    "description": "In-game chat with text filtering, rate limiting, and profanity detection. Supports team and global channels. Uses world_server for message routing and auth_server for identity. Handles message length limits, spam, and offline messages. Edge cases: empty messages, Unicode normalization, and channel abuse. Logs chat for moderation.",
+    "depends_on": ["world_server", "auth_server"],
+    "output_files": [
+      "chat_system/chat_system.gd",
+      "chat_system/constants.gd",
+      "chat_system/signals.gd",
+      "chat_system/state.gd",
+      "tests/chat_system_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 2
+  },
+  {
+    "id": "inventory_economy_system",
+    "name": "Inventory & Economy System",
+    "description": "Persistent player inventory and in-game currency. Handles buying weapons, upgrades, and cosmetics. Uses persistence_layer for storage and player_controller for loadout application. Validates purchases against currency balance and item availability. Edge cases: duplicate purchases, insufficient funds, item refunds, and database consistency. All prices from constants, never hardcoded.",
+    "depends_on": ["persistence_layer", "player_controller"],
+    "output_files": [
+      "inventory_economy_system/inventory_economy_system.gd",
+      "inventory_economy_system/constants.gd",
+      "inventory_economy_system/signals.gd",
+      "inventory_economy_system/state.gd",
+      "tests/inventory_economy_system_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Weapon firing, projectile physics, hit detection, shields, and health. Server-side validation prevents client-side cheating. Handles simultaneous kills, respawn immunity (2s), and out-of-bounds projectile cleanup. Rate-limited to prevent spam. All damage values from constants. Edge cases: friendly fire, latency compensation, and dead player inputs.",
+    "depends_on": ["player_controller", "enemy_ai", "world_server"],
+    "output_files": [
+      "combat_system/combat_system.gd",
+      "combat_system/constants.gd",
+      "combat_system/signals.gd",
+      "combat_system/state.gd",
+      "tests/combat_system_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "ranking_system",
+    "name": "Ranking System",
+    "description": "Season-based ranking with ELO calculation. Updates player ratings after each match using persistence_layer. Handles placement matches, decay, and leaderboards. Validates match results from world_server, prevents rating farming. Edge cases: ties, disconnects, and season rollover. All ranking formulas in constants.",
+    "depends_on": ["persistence_layer", "matchmaking_system"],
+    "output_files": [
+      "ranking_system/ranking_system.gd",
+      "ranking_system/constants.gd",
+      "ranking_system/signals.gd",
+      "ranking_system/state.gd",
+      "tests/ranking_system_test.gd"
+    ],
+    "platform_layer": "backend",
+    "priority": 3
+  }
+]
+```

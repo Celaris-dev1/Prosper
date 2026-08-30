@@ -1,0 +1,389 @@
+1786460586.4441187
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except /auth/register and /auth/login. Inputs validated via JSON schemas. SQL uses parameterized queries. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; this unit defines contracts only.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0 spec for all endpoints"},
+    {"id": "ddl.sql", "kind": "sql", "body": "DDL for users, game_states, actions, leaderboard tables"},
+    {"id": "security.schema.json", "kind": "types", "body": "JWT auth model, rate limits, RBAC roles"},
+    {"id": "schemas/Error.json", "kind": "jsonschema", "body": "Error response schema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Sky Colony Defense API
+  version: 1.0.0
+  description: API for Sky Colony Defense game.
+servers:
+  - url: https://api.skycolonydefense.com/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login and obtain JWT
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /game/state:
+    get:
+      summary: Get current game state for the authenticated player
+      tags: [Game]
+      responses:
+        '200':
+          description: Current game state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameState'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /game/action:
+    post:
+      summary: Perform a game action (build, upgrade, etc.)
+      tags: [Game]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+      responses:
+        '200':
+          description: Action accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          description: Invalid action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /leaderboard:
+    get:
+      summary: Get top players
+      tags: [Leaderboard]
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+          description: JWT token
+        user:
+          $ref: '#/components/schemas/User'
+    User:
+      type: object
+      required: [id, username, role]
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        role:
+          type: string
+          enum: [player, admin]
+    GameState:
+      type: object
+      required: [player, islands, wave, resources]
+      properties:
+        player:
+          $ref: '#/components/schemas/User'
+        islands:
+          type: array
+          items:
+            $ref: '#/components/schemas/Island'
+        wave:
+          type: integer
+          minimum: 0
+        resources:
+          type: object
+          properties:
+            gold:
+              type: number
+            crystals:
+              type: number
+    Island:
+      type: object
+      required: [id, position, turrets]
+      properties:
+        id:
+          type: integer
+        position:
+          type: object
+          properties:
+            x:
+              type: number
+            y:
+              type: number
+            z:
+              type: number
+        turrets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Turret'
+    Turret:
+      type: object
+      required: [id, type, level]
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum: [cannon, frost, tesla]
+        level:
+          type: integer
+          minimum: 1
+          maximum: 5
+    ActionRequest:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [build_turret, upgrade_turret, sell_turret]
+        payload:
+          type: object
+          additionalProperties: true
+    ActionResponse:
+      type: object
+      required: [success, message, gameState]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        gameState:
+          $ref: '#/components/schemas/GameState'
+    LeaderboardEntry:
+      type: object
+      required: [username, score]
+      properties:
+        username:
+          type: string
+        score:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Sky Colony Defense Database Schema
+-- Tables: users, game_states, actions, leaderboard
+
+CREATE TABLE IF NOT EXISTS users (
+    id BIGSERIAL PRIMARY KEY,
+    username VARCHAR(20) UNIQUE NOT NULL CHECK (username ~ '^[a-zA-Z0-9_]+$'),
+    password_hash TEXT NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS game_states (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    state JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS actions (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action_type VARCHAR(20) NOT NULL,
+    payload JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS leaderboard (
+    user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_actions_user_created ON actions(user_id, created_at DESC);
+CREATE INDEX idx_leaderboard_score ON leaderboard(score DESC);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "jwt": {
+    "algorithm": "HS256",
+    "secret_env": "JWT_SECRET",
+    "expires_in": "1h",
+    "claims": {
+      "sub": "user_id",
+      "username": "username",
+      "role": "role"
+    }
+  },
+  "rate_limits": {
+    "default": {
+      "window_ms": 60000,
+      "max_requests": 60
+    },
+    "auth": {
+      "window_ms": 60000,
+      "max_requests": 10
+    },
+    "game_action": {
+      "window_ms": 1000,
+      "max_requests": 5
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": ["read:game_state", "write:game_action", "read:leaderboard"],
+      "admin": ["read:game_state", "write:game_action", "read:leaderboard", "admin:all"]
+    }
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self'",
+    "img-src": "'self' data:"
+  }
+}
+=== END FILE ===
+=== FILE: schemas/Error.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Error",
+  "type": "object",
+  "required": ["code", "message"],
+  "properties": {
+    "code": {
+      "type": "integer",
+      "description": "HTTP status code"
+    },
+    "message": {
+      "type": "string",
+      "description": "Human-readable error message"
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,358 @@
+1786384390.2514093
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Library service, no endpoints. Inputs are validated for genre and seed. No secrets or SQL used."
+  },
+  "tests_summary": "Tests will cover palette generation (valid/invalid genres, seed determinism), HUD layout retrieval, and typography selection. To be added in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""
+Design Subagent - Genre-aware visual design helper for mmo_v9.
+Provides color palettes, HUD layouts, typography, and asset prompts.
+"""
+
+from .palette import get_palette, list_genres as palette_genres
+from .hud import get_hud_layout, list_genres as hud_genres
+from .typography import get_typography, list_genres as typography_genres
+
+__all__ = [
+    "get_palette",
+    "get_hud_layout",
+    "get_typography",
+    "palette_genres",
+    "hud_genres",
+    "typography_genres",
+]
+
+__version__ = "0.1.0"
+=== END FILE ===
+=== FILE: design_subagent/palette.py ===
+"""
+Genre-aware color palette generation.
+"""
+
+import hashlib
+import random
+from typing import Dict, List, Optional
+
+# Predefined palettes for common genres.
+# Each palette contains: primary, secondary, accent, background, text, and a list of extra colors.
+PALETTES: Dict[str, Dict[str, str]] = {
+    "fantasy": {
+        "primary": "#8B4513",      # saddle brown
+        "secondary": "#DAA520",    # goldenrod
+        "accent": "#2E8B57",       # sea green
+        "background": "#F5F5DC",   # beige
+        "text": "#2F2F2F",
+        "extra": ["#6B8E23", "#CD853F", "#8FBC8F"],
+    },
+    "sci-fi": {
+        "primary": "#00CED1",      # dark turquoise
+        "secondary": "#4682B4",    # steel blue
+        "accent": "#FF4500",       # orange red
+        "background": "#0A0A0A",
+        "text": "#E0E0E0",
+        "extra": ["#7FFFD4", "#1E90FF", "#FFD700"],
+    },
+    "horror": {
+        "primary": "#800000",      # maroon
+        "secondary": "#4B0082",    # indigo
+        "accent": "#FF0000",       # red
+        "background": "#1A1A1A",
+        "text": "#CCCCCC",
+        "extra": ["#2F4F4F", "#8B0000", "#556B2F"],
+    },
+    "cyberpunk": {
+        "primary": "#FF00FF",      # magenta
+        "secondary": "#00FFFF",    # cyan
+        "accent": "#FFFF00",       # yellow
+        "background": "#0D0D0D",
+        "text": "#F0F0F0",
+        "extra": ["#FF1493", "#00FF7F", "#FF8C00"],
+    },
+    "steampunk": {
+        "primary": "#8B7355",      # dark tan
+        "secondary": "#B8860B",    # dark goldenrod
+        "accent": "#CD5C5C",       # indian red
+        "background": "#F5DEB3",   # wheat
+        "text": "#3B3B3B",
+        "extra": ["#A0522D", "#D2691E", "#BC8F8F"],
+    },
+    "postapocalyptic": {
+        "primary": "#6B6B6B",      # gray
+        "secondary": "#8B7D6B",    # dark grayish brown
+        "accent": "#B22222",       # firebrick
+        "background": "#2F2F2F",
+        "text": "#D3D3D3",
+        "extra": ["#556B2F", "#8B4513", "#A9A9A9"],
+    },
+}
+
+# Fallback palette for unknown genres.
+DEFAULT_PALETTE = {
+    "primary": "#333333",
+    "secondary": "#666666",
+    "accent": "#999999",
+    "background": "#FFFFFF",
+    "text": "#000000",
+    "extra": ["#CCCCCC", "#EEEEEE", "#DDDDDD"],
+}
+
+VALID_GENRES = set(PALETTES.keys())
+
+
+def list_genres() -> List[str]:
+    """Return the list of supported genres."""
+    return sorted(VALID_GENRES)
+
+
+def _validate_genre(genre: str) -> None:
+    """Raise ValueError if genre is not a non-empty string."""
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+    # We allow unknown genres; they get the default palette.
+    # But we still validate the type.
+
+
+def get_palette(genre: str, seed: Optional[int] = None) -> Dict[str, str]:
+    """
+    Return a color palette for the given genre.
+
+    If seed is provided, the palette is deterministically derived from the
+    seed using a hash-based approach, ensuring reproducibility.
+    If genre is unknown, a default palette is returned (with seed applied if given).
+
+    Args:
+        genre: The genre name (e.g., 'fantasy', 'sci-fi').
+        seed: Optional integer seed for deterministic generation.
+
+    Returns:
+        A dictionary with keys: primary, secondary, accent, background, text, extra (list).
+    """
+    _validate_genre(genre)
+    genre_key = genre.strip().lower()
+
+    base = PALETTES.get(genre_key, DEFAULT_PALETTE)
+
+    if seed is None:
+        return base.copy()
+
+    # Deterministic generation from seed.
+    # We'll perturb the base palette using a hash of (genre, seed).
+    hash_input = f"{genre_key}:{seed}".encode("utf-8")
+    digest = hashlib.sha256(hash_input).hexdigest()
+    rng = random.Random(int(digest[:8], 16))
+
+    # Create a new palette by shifting each color slightly.
+    def shift_color(hex_color: str) -> str:
+        """Shift a hex color by a small random amount."""
+        r = int(hex_color[1:3], 16)
+        g = int(hex_color[3:5], 16)
+        b = int(hex_color[5:7], 16)
+        # Shift by -20 to +20
+        r = max(0, min(255, r + rng.randint(-20, 20)))
+        g = max(0, min(255, g + rng.randint(-20, 20)))
+        b = max(0, min(255, b + rng.randint(-20, 20)))
+        return f"#{r:02X}{g:02X}{b:02X}"
+
+    new_palette = {
+        "primary": shift_color(base["primary"]),
+        "secondary": shift_color(base["secondary"]),
+        "accent": shift_color(base["accent"]),
+        "background": shift_color(base["background"]),
+        "text": shift_color(base["text"]),
+        "extra": [shift_color(c) for c in base["extra"]],
+    }
+    return new_palette
+=== END FILE ===
+=== FILE: design_subagent/hud.py ===
+"""
+Genre-aware HUD layout suggestions.
+"""
+
+from typing import Dict, List
+
+# Predefined HUD layouts for genres.
+# Each layout defines positions (as fractions of screen width/height) for common UI elements.
+HUD_LAYOUTS: Dict[str, Dict[str, Dict[str, float]]] = {
+    "fantasy": {
+        "health_bar": {"x": 0.02, "y": 0.02, "w": 0.25, "h": 0.03},
+        "mana_bar": {"x": 0.02, "y": 0.06, "w": 0.25, "h": 0.03},
+        "minimap": {"x": 0.85, "y": 0.02, "w": 0.13, "h": 0.15},
+        "chat": {"x": 0.02, "y": 0.75, "w": 0.35, "h": 0.20},
+        "inventory": {"x": 0.75, "y": 0.70, "w": 0.20, "h": 0.25},
+        "quest_log": {"x": 0.55, "y": 0.02, "w": 0.20, "h": 0.20},
+    },
+    "sci-fi": {
+        "health_bar": {"x": 0.02, "y": 0.02, "w": 0.20, "h": 0.02},
+        "shield_bar": {"x": 0.02, "y": 0.05, "w": 0.20, "h": 0.02},
+        "minimap": {"x": 0.85, "y": 0.02, "w": 0.12, "h": 0.12},
+        "chat": {"x": 0.02, "y": 0.80, "w": 0.30, "h": 0.15},
+        "inventory": {"x": 0.80, "y": 0.75, "w": 0.15, "h": 0.20},
+        "quest_log": {"x": 0.60, "y": 0.02, "w": 0.15, "h": 0.15},
+    },
+    "horror": {
+        "health_bar": {"x": 0.02, "y": 0.02, "w": 0.30, "h": 0.02},
+        "stamina_bar": {"x": 0.02, "y": 0.05, "w": 0.30, "h": 0.02},
+        "minimap": {"x": 0.85, "y": 0.02, "w": 0.10, "h": 0.10},
+        "chat": {"x": 0.02, "y": 0.85, "w": 0.40, "h": 0.10},
+        "inventory": {"x": 0.80, "y": 0.80, "w": 0.15, "h": 0.15},
+        "quest_log": {"x": 0.60, "y": 0.02, "w": 0.15, "h": 0.15},
+    },
+    "cyberpunk": {
+        "health_bar": {"x": 0.02, "y": 0.02, "w": 0.18, "h": 0.02},
+        "energy_bar": {"x": 0.02, "y": 0.05, "w": 0.18, "h": 0.02},
+        "minimap": {"x": 0.85, "y": 0.02, "w": 0.12, "h": 0.12},
+        "chat": {"x": 0.02, "y": 0.80, "w": 0.30, "h": 0.15},
+        "inventory": {"x": 0.80, "y": 0.75, "w": 0.15, "h": 0.20},
+        "quest_log": {"x": 0.60, "y": 0.02, "w": 0.15, "h": 0.15},
+    },
+    "steampunk": {
+        "health_bar": {"x": 0.02, "y": 0.02, "w": 0.25, "h": 0.03},
+        "steam_bar": {"x": 0.02, "y": 0.06, "w": 0.25, "h": 0.03},
+        "minimap": {"x": 0.85, "y": 0.02, "w": 0.13, "h": 0.15},
+        "chat": {"x": 0.02, "y": 0.75, "w": 0.35, "h": 0.20},
+        "inventory": {"x": 0.75, "y": 0.70, "w": 0.20, "h": 0.25},
+        "quest_log": {"x": 0.55, "y": 0.02, "w": 0.20, "h": 0.20},
+    },
+    "postapocalyptic": {
+        "health_bar": {"x": 0.02, "y": 0.02, "w": 0.22, "h": 0.02},
+        "radiation_bar": {"x": 0.02, "y": 0.05, "w": 0.22, "h": 0.02},
+        "minimap": {"x": 0.85, "y": 0.02, "w": 0.12, "h": 0.12},
+        "chat": {"x": 0.02, "y": 0.80, "w": 0.30, "h": 0.15},
+        "inventory": {"x": 0.80, "y": 0.75, "w": 0.15, "h": 0.20},
+        "quest_log": {"x": 0.60, "y": 0.02, "w": 0.15, "h": 0.15},
+    },
+}
+
+DEFAULT_HUD_LAYOUT = {
+    "health_bar": {"x": 0.02, "y": 0.02, "w": 0.20, "h": 0.02},
+    "stamina_bar": {"x": 0.02, "y": 0.05, "w": 0.20, "h": 0.02},
+    "minimap": {"x": 0.85, "y": 0.02, "w": 0.12, "h": 0.12},
+    "chat": {"x": 0.02, "y": 0.80, "w": 0.30, "h": 0.15},
+    "inventory": {"x": 0.80, "y": 0.75, "w": 0.15, "h": 0.20},
+    "quest_log": {"x": 0.60, "y": 0.02, "w": 0.15, "h": 0.15},
+}
+
+VALID_GENRES = set(HUD_LAYOUTS.keys())
+
+
+def list_genres() -> List[str]:
+    """Return the list of supported genres."""
+    return sorted(VALID_GENRES)
+
+
+def _validate_genre(genre: str) -> None:
+    """Raise ValueError if genre is not a non-empty string."""
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+
+
+def get_hud_layout(genre: str) -> Dict[str, Dict[str, float]]:
+    """
+    Return a HUD layout suggestion for the given genre.
+
+    The layout is a dictionary mapping UI element names to dictionaries with
+    x, y, w, h (fractions of screen dimensions).
+
+    Args:
+        genre: The genre name.
+
+    Returns:
+        A dictionary of UI element positions.
+    """
+    _validate_genre(genre)
+    genre_key = genre.strip().lower()
+    return HUD_LAYOUTS.get(genre_key, DEFAULT_HUD_LAYOUT).copy()
+=== END FILE ===
+=== FILE: design_subagent/typography.py ===
+"""
+Genre-aware typography recommendations.
+"""
+
+from typing import Dict, List
+
+# Predefined typography styles per genre.
+# Each style includes font family, base size, heading size, and weight.
+TYPOGRAPHY: Dict[str, Dict[str, str]] = {
+    "fantasy": {
+        "font_family": "Georgia, serif",
+        "base_size": "16px",
+        "heading_size": "28px",
+        "weight": "normal",
+    },
+    "sci-fi": {
+        "font_family": "Roboto, sans-serif",
+        "base_size": "14px",
+        "heading_size": "24px",
+        "weight": "light",
+    },
+    "horror": {
+        "font_family": "Courier New, monospace",
+        "base_size": "18px",
+        "heading_size": "30px",
+        "weight": "bold",
+    },
+    "cyberpunk": {
+        "font_family": "Orbitron, sans-serif",
+        "base_size": "14px",
+        "heading_size": "26px",
+        "weight": "medium",
+    },
+    "steampunk": {
+        "font_family": "Times New Roman, serif",
+        "base_size": "16px",
+        "heading_size": "28px",
+        "weight": "normal",
+    },
+    "postapocalyptic": {
+        "font_family": "Impact, sans-serif",
+        "base_size": "18px",
+        "heading_size": "32px",
+        "weight": "bold",
+    },
+}
+
+DEFAULT_TYPOGRAPHY = {
+    "font_family": "Arial, sans-serif",
+    "base_size": "16px",
+    "heading_size": "24px",
+    "weight": "normal",
+}
+
+VALID_GENRES = set(TYPOGRAPHY.keys())
+
+
+def list_genres() -> List[str]:
+    """Return the list of supported genres."""
+    return sorted(VALID_GENRES)
+
+
+def _validate_genre(genre: str) -> None:
+    """Raise ValueError if genre is not a non-empty string."""
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string.")
+
+
+def get_typography(genre: str) -> Dict[str, str]:
+    """
+    Return typography recommendations for the given genre.
+
+    Args:
+        genre: The genre name.
+
+    Returns:
+        A dictionary with font_family, base_size, heading_size, weight.
+    """
+    _validate_genre(genre)
+    genre_key = genre.strip().lower()
+    return TYPOGRAPHY.get(genre_key, DEFAULT_TYPOGRAPHY).copy()
+=== END FILE ===
+=== END OF RESPONSE ===

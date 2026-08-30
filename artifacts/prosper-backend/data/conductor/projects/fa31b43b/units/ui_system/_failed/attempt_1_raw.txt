@@ -1,0 +1,134 @@
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Frontend unit, security considerations primarily apply to user input validation and API interaction in later stages. No direct backend interaction or user input handling in these initial setup files."
+  },
+  "tests_summary": "No specific tests are written for these initial setup files. The primary 'test' is that the Phaser game successfully initializes and displays 'Hello Phaser! UI System Initialized.' in the browser, confirming the `index.html`, `phaser-shim.ts`, `config.ts`, and `main.ts` are correctly configured for a browser-native module runtime.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Eater Arcade Deluxe R2</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+        canvas { display: block; margin: 0 auto; }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+
+    <!-- Set API_BASE_URL before the main module loads -->
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+</head>
+<body>
+    <!-- The game canvas will be injected here by Phaser -->
+    <script type="module" src="./main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// phaser-shim.ts
+// This file provides a default export for Phaser, allowing 'import Phaser from "phaser"'
+// when Phaser is loaded globally via a CDN script tag.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: config.ts ===
+// config.ts
+export const GameConfig = {
+    WIDTH: 800,
+    HEIGHT: 600,
+    TITLE: 'Snake Eater Arcade Deluxe R2',
+    SCENES: {
+        EMPTY: 'EmptyScene', // Temporary scene for initial setup
+        BOOT: 'BootScene',
+        MENU: 'MenuScene',
+        GAME: 'GameScene',
+        GAME_OVER: 'GameOverScene',
+        HIGH_SCORES: 'HighScoresScene',
+    },
+    // Add other game-specific configurations here
+    // e.g., FONT_FAMILY, COLORS, TILE_SIZE, etc.
+};
+=== END FILE ===
+=== FILE: main.ts ===
+// main.ts
+import Phaser from 'phaser';
+import { GameConfig } from './config.js'; // Note: .js extension for browser modules
+
+// Temporary scene to ensure the game can run immediately.
+// This will be replaced by dedicated scene files in subsequent chunks.
+class EmptyScene extends Phaser.Scene {
+    constructor() {
+        super(GameConfig.SCENES.EMPTY);
+    }
+
+    preload() {
+        // Load any assets needed for this temporary scene, if any.
+        // For now, just a console log.
+        console.log(`[${GameConfig.SCENES.EMPTY}] Preloading...`);
+    }
+
+    create() {
+        // Display a simple text to confirm the game is running.
+        this.add.text(
+            GameConfig.WIDTH / 2,
+            GameConfig.HEIGHT / 2,
+            'Hello Phaser! UI System Initialized.',
+            { fontSize: '32px', color: '#ffffff' }
+        ).setOrigin(0.5);
+
+        console.log(`[${GameConfig.SCENES.EMPTY}] Created.`);
+    }
+
+    update() {
+        // Game logic for this scene, if any.
+    }
+}
+
+const phaserConfig: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: GameConfig.WIDTH,
+    height: GameConfig.HEIGHT,
+    backgroundColor: '#333333',
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    scene: [EmptyScene], // Start with the temporary scene
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false,
+            gravity: { y: 0 }
+        }
+    },
+    title: GameConfig.TITLE,
+    version: '1.0.0',
+};
+
+// Initialize the Phaser game
+new Phaser.Game(phaserConfig);
+
+console.log('Phaser game initialized.');
+=== END FILE ===
+```

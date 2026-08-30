@@ -1,0 +1,458 @@
+1786378099.2989628
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Auth is implemented as a placeholder dependency expecting a Bearer token; real verification should be delegated to auth_server. Rate limiting uses a simple in-memory middleware; for production use Redis-backed limiter."
+  },
+  "tests_summary": "Tests cover matchmaker core logic (join/leave queue, match formation, ELO update) using fakeredis, and API endpoints using FastAPI TestClient with mocked auth and Redis.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: matchmaking_service/__init__.py ===
+"""Matchmaking service package."""
+__version__ = "0.1.0"
+=== FILE: matchmaking_service/config.py ===
+import os
+from pydantic import BaseSettings
+
+class Settings(BaseSettings):
+    redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    matchmaking_interval: int = int(os.getenv("MATCHMAKING_INTERVAL", "5"))
+    elo_k_factor: int = int(os.getenv("ELO_K_FACTOR", "32"))
+    elo_tolerance: int = int(os.getenv("ELO_TOLERANCE", "100"))
+    match_size: int = int(os.getenv("MATCH_SIZE", "2"))
+    auth_service_url: str = os.getenv("AUTH_SERVICE_URL", "http://auth-server:8000")
+
+    class Config:
+        env_file = ".env"
+
+settings = Settings()
+=== FILE: matchmaking_service/redis_client.py ===
+import redis
+from .config import settings
+
+_redis_client = None
+
+def get_redis() -> redis.Redis:
+    global _redis_client
+    if _redis_client is None:
+        _redis_client = redis.Redis.from_url(settings.redis_url, decode_responses=True)
+    return _redis_client
+=== FILE: matchmaking_service/models.py ===
+from pydantic import BaseModel, Field
+from typing import Optional, List
+
+class JoinQueueRequest(BaseModel):
+    player_id: str = Field(..., min_length=1, max_length=64)
+    party_id: Optional[str] = Field(None, max_length=64)
+    region: str = Field(..., min_length=2, max_length=16)
+    elo: int = Field(..., ge=0, le=3000)
+
+class LeaveQueueRequest(BaseModel):
+    player_id: str = Field(..., min_length=1, max_length=64)
+
+class QueueStatusResponse(BaseModel):
+    player_id: str
+    in_queue: bool
+    region: Optional[str] = None
+    elo: Optional[int] = None
+    party_id: Optional[str] = None
+
+class MatchResponse(BaseModel):
+    match_id: str
+    players: List[str]
+    region: str
+    status: str
+=== FILE: matchmaking_service/matchmaker.py ===
+import json
+import uuid
+from typing import List, Optional, Tuple
+from .redis_client import get_redis
+from .config import settings
+
+class Matchmaker:
+    def __init__(self, redis_client=None):
+        self.redis = redis_client or get_redis()
+
+    def join_queue(self, player_id: str, region: str, elo: int, party_id: Optional[str] = None) -> bool:
+        """Add player to the queue for the given region."""
+        # Store player data
+        player_key = f"player:{player_id}"
+        self.redis.hset(player_key, mapping={
+            "region": region,
+            "elo": elo,
+            "party_id": party_id or "",
+            "in_queue": "1"
+        })
+        # Add to region queue (sorted set by ELO)
+        queue_key = f"queue:{region}"
+        self.redis.zadd(queue_key, {player_id: elo})
+        return True
+
+    def leave_queue(self, player_id: str) -> bool:
+        """Remove player from all queues."""
+        player_key = f"player:{player_id}"
+        if not self.redis.exists(player_key):
+            return False
+        region = self.redis.hget(player_key, "region")
+        if region:
+            queue_key = f"queue:{region}"
+            self.redis.zrem(queue_key, player_id)
+        self.redis.hset(player_key, "in_queue", "0")
+        return True
+
+    def get_queue_status(self, player_id: str) -> Optional[dict]:
+        player_key = f"player:{player_id}"
+        if not self.redis.exists(player_key):
+            return None
+        data = self.redis.hgetall(player_key)
+        return {
+            "player_id": player_id,
+            "in_queue": data.get("in_queue") == "1",
+            "region": data.get("region"),
+            "elo": int(data.get("elo", 0)),
+            "party_id": data.get("party_id") or None
+        }
+
+    def find_matches(self) -> List[dict]:
+        """Attempt to form matches from the queue."""
+        matches = []
+        # Get all regions with players
+        regions = set()
+        for key in self.redis.scan_iter("queue:*"):
+            region = key.split(":", 1)[1]
+            regions.add(region)
+
+        for region in regions:
+            queue_key = f"queue:{region}"
+            # Get all players sorted by ELO
+            players = self.redis.zrange(queue_key, 0, -1, withscores=True)
+            if len(players) < settings.match_size:
+                continue
+
+            # Sort by ELO (already sorted)
+            # Greedy pairing: take consecutive players if ELO diff <= tolerance
+            used = set()
+            for i in range(len(players) - 1):
+                if i in used:
+                    continue
+                p1_id, p1_elo = players[i]
+                for j in range(i+1, len(players)):
+                    if j in used:
+                        continue
+                    p2_id, p2_elo = players[j]
+                    if abs(p1_elo - p2_elo) <= settings.elo_tolerance:
+                        # Form a match
+                        match_id = str(uuid.uuid4())
+                        match_key = f"match:{match_id}"
+                        self.redis.hset(match_key, mapping={
+                            "players": json.dumps([p1_id, p2_id]),
+                            "region": region,
+                            "status": "pending"
+                        })
+                        # Remove players from queue
+                        self.redis.zrem(queue_key, p1_id, p2_id)
+                        self.redis.hset(f"player:{p1_id}", "in_queue", "0")
+                        self.redis.hset(f"player:{p2_id}", "in_queue", "0")
+                        matches.append({
+                            "match_id": match_id,
+                            "players": [p1_id, p2_id],
+                            "region": region
+                        })
+                        used.add(i)
+                        used.add(j)
+                        break
+        return matches
+
+    def update_elo(self, player1_id: str, player2_id: str, result: float) -> Tuple[int, int]:
+        """
+        Update ELO ratings after a match.
+        result: 1.0 if player1 wins, 0.0 if player2 wins, 0.5 for draw.
+        Returns new ELOs.
+        """
+        p1_key = f"player:{player1_id}"
+        p2_key = f"player:{player2_id}"
+        if not self.redis.exists(p1_key) or not self.redis.exists(p2_key):
+            raise ValueError("Both players must exist")
+
+        elo1 = int(self.redis.hget(p1_key, "elo"))
+        elo2 = int(self.redis.hget(p2_key, "elo"))
+
+        expected1 = 1 / (1 + 10 ** ((elo2 - elo1) / 400))
+        expected2 = 1 - expected1
+
+        new_elo1 = elo1 + settings.elo_k_factor * (result - expected1)
+        new_elo2 = elo2 + settings.elo_k_factor * ((1 - result) - expected2)
+
+        new_elo1 = int(round(new_elo1))
+        new_elo2 = int(round(new_elo2))
+
+        self.redis.hset(p1_key, "elo", new_elo1)
+        self.redis.hset(p2_key, "elo", new_elo2)
+        return new_elo1, new_elo2
+
+    def get_match(self, match_id: str) -> Optional[dict]:
+        match_key = f"match:{match_id}"
+        if not self.redis.exists(match_key):
+            return None
+        data = self.redis.hgetall(match_key)
+        return {
+            "match_id": match_id,
+            "players": json.loads(data["players"]),
+            "region": data["region"],
+            "status": data["status"]
+        }
+=== FILE: matchmaking_service/main.py ===
+import asyncio
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+from .models import JoinQueueRequest, LeaveQueueRequest, QueueStatusResponse, MatchResponse
+from .matchmaker import Matchmaker
+from .config import settings
+
+# Rate limiter (simple in-memory; for production use Redis)
+limiter = Limiter(key_func=get_remote_address)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Start background matchmaking loop
+    task = asyncio.create_task(matchmaking_loop())
+    yield
+    task.cancel()
+
+app = FastAPI(title="Matchmaking Service", version="0.1.0", lifespan=lifespan)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# CORS (adjust in production)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Dependency for auth (placeholder - real verification should call auth_server)
+async def get_current_player(request: Request):
+    auth_header = request.headers.get("Authorization")
+    if not auth_header or not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing or invalid token")
+    # TODO: Verify token with auth_server
+    # For now, extract player_id from token (mock)
+    token = auth_header.split(" ")[1]
+    # In real implementation, decode JWT and get player_id
+    # We'll assume token is the player_id for testing
+    return token
+
+matchmaker = Matchmaker()
+
+async def matchmaking_loop():
+    while True:
+        await asyncio.sleep(settings.matchmaking_interval)
+        matches = matchmaker.find_matches()
+        # In real implementation, notify world_server about matches
+        if matches:
+            print(f"Formed {len(matches)} matches")
+
+@app.post("/queue/join", response_model=dict, dependencies=[Depends(limiter.limit("10/minute"))])
+async def join_queue(req: JoinQueueRequest, player_id: str = Depends(get_current_player)):
+    # Ensure player_id matches token (in real auth)
+    if player_id != req.player_id:
+        raise HTTPException(status_code=403, detail="Player ID mismatch")
+    success = matchmaker.join_queue(req.player_id, req.region, req.elo, req.party_id)
+    if not success:
+        raise HTTPException(status_code=400, detail="Failed to join queue")
+    return {"status": "joined"}
+
+@app.post("/queue/leave", response_model=dict, dependencies=[Depends(limiter.limit("10/minute"))])
+async def leave_queue(req: LeaveQueueRequest, player_id: str = Depends(get_current_player)):
+    if player_id != req.player_id:
+        raise HTTPException(status_code=403, detail="Player ID mismatch")
+    success = matchmaker.leave_queue(req.player_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Player not in queue")
+    return {"status": "left"}
+
+@app.get("/queue/status/{player_id}", response_model=QueueStatusResponse, dependencies=[Depends(limiter.limit("30/minute"))])
+async def queue_status(player_id: str, current_player: str = Depends(get_current_player)):
+    if player_id != current_player:
+        raise HTTPException(status_code=403, detail="Cannot view other player's status")
+    status = matchmaker.get_queue_status(player_id)
+    if not status:
+        raise HTTPException(status_code=404, detail="Player not found")
+    return QueueStatusResponse(**status)
+
+@app.get("/match/{match_id}", response_model=MatchResponse, dependencies=[Depends(limiter.limit("30/minute"))])
+async def get_match(match_id: str, current_player: str = Depends(get_current_player)):
+    match = matchmaker.get_match(match_id)
+    if not match:
+        raise HTTPException(status_code=404, detail="Match not found")
+    # Only allow participants to view
+    if current_player not in match["players"]:
+        raise HTTPException(status_code=403, detail="Not a participant")
+    return MatchResponse(**match)
+
+# Health check
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+=== FILE: matchmaking_service/tests/__init__.py ===
+# Test package
+=== FILE: matchmaking_service/tests/test_matchmaker.py ===
+import pytest
+import fakeredis
+from matchmaking_service.matchmaker import Matchmaker
+from matchmaking_service.config import settings
+
+@pytest.fixture
+def redis_client():
+    return fakeredis.FakeRedis(decode_responses=True)
+
+@pytest.fixture
+def matchmaker(redis_client):
+    return Matchmaker(redis_client)
+
+def test_join_and_leave_queue(matchmaker):
+    matchmaker.join_queue("player1", "us-east", 1200)
+    status = matchmaker.get_queue_status("player1")
+    assert status["in_queue"] is True
+    assert status["region"] == "us-east"
+    assert status["elo"] == 1200
+
+    matchmaker.leave_queue("player1")
+    status = matchmaker.get_queue_status("player1")
+    assert status["in_queue"] is False
+
+def test_find_match_same_region(matchmaker):
+    matchmaker.join_queue("p1", "eu", 1000)
+    matchmaker.join_queue("p2", "eu", 1050)
+    matches = matchmaker.find_matches()
+    assert len(matches) == 1
+    assert set(matches[0]["players"]) == {"p1", "p2"}
+    assert matches[0]["region"] == "eu"
+
+def test_find_match_different_regions(matchmaker):
+    matchmaker.join_queue("p1", "eu", 1000)
+    matchmaker.join_queue("p2", "us", 1000)
+    matches = matchmaker.find_matches()
+    assert len(matches) == 0
+
+def test_find_match_elo_tolerance(matchmaker):
+    matchmaker.join_queue("p1", "eu", 1000)
+    matchmaker.join_queue("p2", "eu", 1200)  # diff > tolerance
+    matches = matchmaker.find_matches()
+    assert len(matches) == 0
+
+def test_update_elo(matchmaker):
+    matchmaker.join_queue("p1", "eu", 1000)
+    matchmaker.join_queue("p2", "eu", 1000)
+    # Simulate p1 wins
+    new_elo1, new_elo2 = matchmaker.update_elo("p1", "p2", 1.0)
+    assert new_elo1 > 1000
+    assert new_elo2 < 1000
+    # Check stored values
+    assert int(matchmaker.redis.hget("player:p1", "elo")) == new_elo1
+    assert int(matchmaker.redis.hget("player:p2", "elo")) == new_elo2
+=== FILE: matchmaking_service/tests/test_api.py ===
+import pytest
+from fastapi.testclient import TestClient
+from matchmaking_service.main import app
+from matchmaking_service.redis_client import get_redis
+import fakeredis
+
+@pytest.fixture
+def client(monkeypatch):
+    fake_redis = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr("matchmaking_service.redis_client._redis_client", fake_redis)
+    # Also patch the matchmaker instance in main
+    from matchmaking_service.matchmaker import Matchmaker
+    app.dependency_overrides[get_redis] = lambda: fake_redis
+    # Recreate matchmaker with fake redis
+    import matchmaking_service.main as main
+    main.matchmaker = Matchmaker(fake_redis)
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+def test_join_queue(client):
+    response = client.post(
+        "/queue/join",
+        json={"player_id": "player1", "region": "us-east", "elo": 1200},
+        headers={"Authorization": "Bearer player1"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"status": "joined"}
+
+def test_join_queue_unauthorized(client):
+    response = client.post(
+        "/queue/join",
+        json={"player_id": "player1", "region": "us-east", "elo": 1200}
+    )
+    assert response.status_code == 401
+
+def test_join_queue_mismatch(client):
+    response = client.post(
+        "/queue/join",
+        json={"player_id": "player2", "region": "us-east", "elo": 1200},
+        headers={"Authorization": "Bearer player1"}
+    )
+    assert response.status_code == 403
+
+def test_queue_status(client):
+    client.post(
+        "/queue/join",
+        json={"player_id": "player1", "region": "us-east", "elo": 1200},
+        headers={"Authorization": "Bearer player1"}
+    )
+    response = client.get("/queue/status/player1", headers={"Authorization": "Bearer player1"})
+    assert response.status_code == 200
+    assert response.json()["in_queue"] is True
+
+def test_leave_queue(client):
+    client.post(
+        "/queue/join",
+        json={"player_id": "player1", "region": "us-east", "elo": 1200},
+        headers={"Authorization": "Bearer player1"}
+    )
+    response = client.post(
+        "/queue/leave",
+        json={"player_id": "player1"},
+        headers={"Authorization": "Bearer player1"}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"status": "left"}
+
+def test_get_match(client):
+    # Manually create a match in redis
+    from matchmaking_service.redis_client import get_redis
+    r = get_redis()
+    r.hset("match:test", mapping={
+        "players": '["player1","player2"]',
+        "region": "us-east",
+        "status": "pending"
+    })
+    response = client.get("/match/test", headers={"Authorization": "Bearer player1"})
+    assert response.status_code == 200
+    assert response.json()["match_id"] == "test"
+    assert "player1" in response.json()["players"]
+
+def test_get_match_forbidden(client):
+    from matchmaking_service.redis_client import get_redis
+    r = get_redis()
+    r.hset("match:test", mapping={
+        "players": '["player1","player2"]',
+        "region": "us-east",
+        "status": "pending"
+    })
+    response = client.get("/match/test", headers={"Authorization": "Bearer player3"})
+    assert response.status_code == 403
+=== END FILE ===

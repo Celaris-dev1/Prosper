@@ -1,0 +1,91 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        }
+      }
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      }
+    },
+    "LoginResponse": {
+      "type": "object",
+      "required": ["token", "user"],
+      "properties": {
+        "token": { "type": "string" },
+        "user": { "$ref": "#/definitions/User" }
+      }
+    },
+    "User": {
+      "type": "object",
+      "required": ["id", "username", "role", "createdAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "NewGameRequest": {
+      "type": "object",
+      "properties": {
+        "width": { "type": "integer", "minimum": 10, "maximum": 100, "default": 20 },
+        "height": { "type": "integer", "minimum": 10, "maximum": 100, "default": 20 }
+      }
+    },
+    "Game": {
+      "type": "object",
+      "required": ["id", "userId", "state", "score", "createdAt", "updatedAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "userId": { "type": "string", "format": "uuid" },
+        "state": { "type": "object", "additionalProperties": true },
+        "score": { "type": "integer", "minimum": 0 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "UpdateGameRequest": {
+      "type": "object",
+      "required": ["state", "score"],
+      "properties": {
+        "state": { "type": "object", "additionalProperties": true },
+        "score": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "required": ["username", "score", "date"],
+      "properties": {
+        "username": { "type": "string" },
+        "score": { "type": "integer" },
+        "date": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,116 @@
+1786802077.2858016
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints exposed in this unit; score persistence is local to the application."
+  },
+  "tests_summary": "Unit tests cover score saving, loading, and resetting functionality with various input scenarios.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: score_persistence/__init__.py ===
+from .models import ScoreModel
+from .services import ScoreService
+
+__all__ = ["ScoreModel", "ScoreService"]
+
+=== END FILE ===
+
+=== FILE: score_persistence/models.py ===
+import json
+import os
+
+class ScoreModel:
+    def __init__(self, file_path="score.json"):
+        self.file_path = file_path
+        self.load_score()
+
+    def load_score(self):
+        if os.path.exists(self.file_path):
+            with open(self.file_path, 'r') as file:
+                self.score = json.load(file)
+        else:
+            self.score = {"high_score": 0, "current_score": 0}
+
+    def save_score(self):
+        with open(self.file_path, 'w') as file:
+            json.dump(self.score, file)
+
+    def update_score(self, new_score, is_high_score=False):
+        if is_high_score and new_score > self.score["high_score"]:
+            self.score["high_score"] = new_score
+        self.score["current_score"] = new_score
+        self.save_score()
+
+    def reset_score(self):
+        self.score = {"high_score": self.score["high_score"], "current_score": 0}
+        self.save_score()
+
+=== END FILE ===
+
+=== FILE: score_persistence/services.py ===
+from .models import ScoreModel
+
+class ScoreService:
+    def __init__(self):
+        self.score_model = ScoreModel()
+
+    def get_high_score(self):
+        return self.score_model.score["high_score"]
+
+    def get_current_score(self):
+        return self.score_model.score["current_score"]
+
+    def update_score(self, new_score, is_high_score=False):
+        self.score_model.update_score(new_score, is_high_score)
+
+    def reset_current_score(self):
+        self.score_model.reset_score()
+
+=== END FILE ===
+
+=== FILE: tests/test_score_persistence.py ===
+import unittest
+from score_persistence.services import ScoreService
+import os
+
+class TestScorePersistence(unittest.TestCase):
+
+    def setUp(self):
+        self.service = ScoreService()
+        self.original_score_file = os.path.exists("score.json")
+
+    def tearDown(self):
+        if not self.original_score_file and os.path.exists("score.json"):
+            os.remove("score.json")
+
+    def test_initial_scores(self):
+        self.assertEqual(self.service.get_high_score(), 0)
+        self.assertEqual(self.service.get_current_score(), 0)
+
+    def test_update_score(self):
+        self.service.update_score(100)
+        self.assertEqual(self.service.get_current_score(), 100)
+        self.assertEqual(self.service.get_high_score(), 0)  # Not high score
+
+    def test_update_high_score(self):
+        self.service.update_score(100, is_high_score=True)
+        self.assertEqual(self.service.get_high_score(), 100)
+
+    def test_reset_score(self):
+        self.service.update_score(100, is_high_score=True)
+        self.service.reset_current_score()
+        self.assertEqual(self.service.get_current_score(), 0)
+        self.assertEqual(self.service.get_high_score(), 100)
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

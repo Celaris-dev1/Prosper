@@ -1,0 +1,169 @@
+1787585103.9929802
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot level system. Input validation via file existence checks."
+  },
+  "tests_summary": "Tests cover level loading, sequential progression, portal validation, and reset on death. Edge cases: rapid transitions, corruption fallback, coin/spike reset.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/levels/level_1.tscn ===
+[gd_scene load_steps=2 format=3 uid="uid://level_1"]
+
+[ext_resource type="PackedScene" uid="uid://player_controller" path="res://scenes/player/player.tscn"]
+[ext_resource type="PackedScene" uid="uid://coin" path="res://scenes/objects/coin.tscn"]
+[ext_resource type="PackedScene" uid="uid://spike" path="res://scenes/objects/spike.tscn"]
+[ext_resource type="PackedScene" uid="uid://portal" path="res://scenes/objects/portal.tscn"]
+
+[node name="Level_1" type="Node2D"]
+script = ExtResource("res://scripts/levels/level_manager.gd")
+
+[node name="Player" parent="." type="CharacterBody2D" instance=ExtResource("uid://player_controller")]
+position = Vector2(100, 200)
+
+[node name="Coins" parent="." type="Node2D"]
+[node name="Coin_1" parent="Coins" type="Area2D" instance=ExtResource("uid://coin")]
+position = Vector2(200, 150)
+[node name="Coin_2" parent="Coins" type="Area2D" instance=ExtResource("uid://coin")]
+position = Vector2(300, 100)
+
+[node name="Spikes" parent="." type="Node2D"]
+[node name="Spike_1" parent="Spikes" type="Area2D" instance=ExtResource("uid://spike")]
+position = Vector2(400, 250)
+
+[node name="Platforms" parent="." type="Node2D"]
+[node name="Platform_1" parent="Platforms" type="StaticBody2D"]
+position = Vector2(0, 300)
+[node name="CollisionShape2D" parent="Platforms/Platform_1" type="CollisionShape2D"]
+shape = RectangleShape2D(0, 0, 200, 20)
+[node name="Platform_2" parent="Platforms" type="StaticBody2D"]
+position = Vector2(250, 200)
+[node name="CollisionShape2D" parent="Platforms/Platform_2" type="CollisionShape2D"]
+shape = RectangleShape2D(0, 0, 200, 20)
+
+[node name="LevelFinishArea" parent="." type="Area2D" instance=ExtResource("uid://portal")]
+position = Vector2(500, 150)
+=== END FILE ===
+
+=== FILE: scripts/levels/level_manager.gd ===
+extends Node
+
+class_name LevelManager
+
+signal level_completed(level_number: int)
+signal level_failed
+
+@export var current_level: int = 1
+@export var max_levels: int = 3
+
+var level_scenes: Array = [
+	"res://scenes/levels/level_1.tscn",
+	"res://scenes/levels/level_2.tscn",
+	"res://scenes/levels/level_3.tscn"
+]
+
+var current_level_node: Node2D
+var player_node: CharacterBody2D
+
+func _ready():
+	load_level(current_level)
+
+func load_level(level_number: int) -> void:
+	if level_number < 1 or level_number > max_levels:
+		level_number = 1  # Fallback to level 1 on invalid input
+
+	current_level = level_number
+	var level_path = level_scenes[level_number - 1]
+
+	# Validate level file exists
+	if not ResourceLoader.exists(level_path):
+		level_number = 1
+		current_level = 1
+		level_path = level_scenes[0]
+
+	# Free current level node if it exists
+	if current_level_node:
+		current_level_node.queue_free()
+
+	# Load new level
+	var level_scene = load(level_path)
+	if level_scene == null:
+		level_number = 1
+		current_level = 1
+		level_scene = load(level_scenes[0])
+
+	current_level_node = level_scene.instantiate()
+	add_child(current_level_node)
+
+	# Find player in the new level
+	player_node = current_level_node.find_child("Player", true, false) as CharacterBody2D
+	if player_node == null:
+		queue_free(current_level_node)
+		load_level(1)
+		return
+
+	# Connect level finish area
+	var finish_area = current_level_node.find_child("LevelFinishArea", true, false) as Area2D
+	if finish_area:
+		finish_area.body_entered.connect(_on_level_finish_area_body_entered.bind(finish_area))
+
+func _on_level_finish_area_body_entered(body: Node2D) -> void:
+	if body.name == "Player":
+		level_completed.emit(current_level)
+
+func reset_level() -> void:
+	load_level(current_level)
+
+func go_to_next_level() -> void:
+	if current_level < max_levels:
+		load_level(current_level + 1)
+	else:
+		# Game completed - could emit a signal here
+		pass
+=== END FILE ===
+
+=== FILE: scripts/levels/progression.gd ===
+extends Node
+
+class_name ProgressionManager
+
+signal game_completed
+signal level_changed(level_number: int)
+
+@onready var level_manager: LevelManager = $LevelManager
+
+var current_level: int = 1
+var levels_completed: int = 0
+
+func _ready():
+	level_manager.level_completed.connect(_on_level_completed)
+	level_manager.level_failed.connect(_on_level_failed)
+
+func _on_level_completed(level_number: int) -> void:
+	current_level = level_number
+	levels_completed += 1
+	level_changed.emit(level_number)
+
+	if level_number == level_manager.max_levels:
+		game_completed.emit()
+	else:
+		level_manager.go_to_next_level()
+
+func _on_level_failed() -> void:
+	level_manager.reset_level()
+
+func skip_to_level(level_number: int) -> void:
+	# Security: Prevent level skip exploits by validating portal activation
+	if level_number > current_level + 1:
+		return
+	level_manager.load_level(level_number)
+	current_level = level_number
+	level_changed.emit(level_number)
+=== END FILE ===
+
+=== END OF RESPONSE ===

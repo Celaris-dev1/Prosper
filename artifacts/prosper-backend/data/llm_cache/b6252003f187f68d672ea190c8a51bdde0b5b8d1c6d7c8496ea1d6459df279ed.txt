@@ -1,0 +1,169 @@
+1786614237.1287026
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all inputs are validated (config, event bus, utilities). No secrets or SQL used."
+  },
+  "tests_summary": "Tests will be written in the next chunk covering config validation, event bus behavior, and utility functions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_config/__init__.py ===
+from .constants import Config, ConfigError, load_config, DEFAULT_CONFIG
+from .event_bus import EventBus, EventBusError
+from .utils import clamp, random_int, distance, manhattan_distance, direction_vector, is_valid_grid_position
+
+__all__ = [
+    "Config", "ConfigError", "load_config", "DEFAULT_CONFIG",
+    "EventBus", "EventBusError",
+    "clamp", "random_int", "distance", "manhattan_distance", "direction_vector", "is_valid_grid_position"
+]
+=== END FILE ===
+=== FILE: core_config/constants.py ===
+from typing import Dict, Tuple, Any
+
+class ConfigError(Exception):
+    """Raised when configuration values are invalid."""
+    pass
+
+class Config:
+    """Validated game configuration."""
+    def __init__(self, grid_size: int, snake_speed: float, colors: Dict[str, Tuple[int, int, int]], growth_rate: int):
+        self.grid_size = grid_size
+        self.snake_speed = snake_speed
+        self.colors = colors
+        self.growth_rate = growth_rate
+        self.validate()
+
+    def validate(self) -> None:
+        if not isinstance(self.grid_size, int) or self.grid_size <= 0:
+            raise ConfigError("grid_size must be a positive integer")
+        if not isinstance(self.snake_speed, (int, float)) or self.snake_speed <= 0:
+            raise ConfigError("snake_speed must be a positive number")
+        if not isinstance(self.growth_rate, int) or self.growth_rate <= 0:
+            raise ConfigError("growth_rate must be a positive integer")
+        if not isinstance(self.colors, dict) or len(self.colors) == 0:
+            raise ConfigError("colors must be a non-empty dictionary")
+        for name, rgb in self.colors.items():
+            if not isinstance(name, str) or not name:
+                raise ConfigError("color names must be non-empty strings")
+            if not isinstance(rgb, (tuple, list)) or len(rgb) != 3:
+                raise ConfigError(f"color '{name}' must be a 3-element tuple/list")
+            for channel in rgb:
+                if not isinstance(channel, int) or not (0 <= channel <= 255):
+                    raise ConfigError(f"color '{name}' channels must be integers between 0 and 255")
+
+DEFAULT_CONFIG = {
+    "grid_size": 20,
+    "snake_speed": 5.0,
+    "colors": {
+        "background": (0, 0, 0),
+        "snake": (0, 255, 0),
+        "food": (255, 0, 0),
+        "wall": (255, 255, 255)
+    },
+    "growth_rate": 1
+}
+
+def load_config(config_dict: Dict[str, Any] = None) -> Config:
+    """Load and validate configuration from a dictionary."""
+    if config_dict is None:
+        config_dict = DEFAULT_CONFIG
+    if not isinstance(config_dict, dict):
+        raise ConfigError("config_dict must be a dictionary")
+    required_keys = {"grid_size", "snake_speed", "colors", "growth_rate"}
+    missing = required_keys - set(config_dict.keys())
+    if missing:
+        raise ConfigError(f"Missing config keys: {missing}")
+    return Config(**config_dict)
+=== END FILE ===
+=== FILE: core_config/event_bus.py ===
+from typing import Callable, Dict, List, Any
+
+class EventBusError(Exception):
+    """Raised for invalid event bus operations."""
+    pass
+
+class EventBus:
+    """Simple publish/subscribe event bus with duplicate callback detection."""
+    def __init__(self):
+        self._subscribers: Dict[str, List[Callable]] = {}
+
+    def subscribe(self, event_name: str, callback: Callable) -> None:
+        if not isinstance(event_name, str) or not event_name:
+            raise EventBusError("event_name must be a non-empty string")
+        if not callable(callback):
+            raise EventBusError("callback must be callable")
+        if event_name not in self._subscribers:
+            self._subscribers[event_name] = []
+        if callback in self._subscribers[event_name]:
+            raise EventBusError(f"callback already subscribed to event '{event_name}'")
+        self._subscribers[event_name].append(callback)
+
+    def unsubscribe(self, event_name: str, callback: Callable) -> None:
+        if event_name not in self._subscribers:
+            raise EventBusError(f"event '{event_name}' has no subscribers")
+        try:
+            self._subscribers[event_name].remove(callback)
+        except ValueError:
+            raise EventBusError(f"callback not subscribed to event '{event_name}'")
+        if not self._subscribers[event_name]:
+            del self._subscribers[event_name]
+
+    def publish(self, event_name: str, *args: Any, **kwargs: Any) -> None:
+        if event_name not in self._subscribers:
+            return  # no subscribers, silently ignore
+        for callback in self._subscribers[event_name]:
+            callback(*args, **kwargs)
+
+    def clear(self) -> None:
+        self._subscribers.clear()
+
+    def subscriber_count(self, event_name: str) -> int:
+        return len(self._subscribers.get(event_name, []))
+=== END FILE ===
+=== FILE: core_config/utils.py ===
+import random
+from typing import Tuple, Union
+
+def clamp(value: Union[int, float], min_val: Union[int, float], max_val: Union[int, float]) -> Union[int, float]:
+    """Clamp value between min_val and max_val."""
+    if min_val > max_val:
+        raise ValueError("min_val must be <= max_val")
+    return max(min_val, min(value, max_val))
+
+def random_int(min_val: int, max_val: int) -> int:
+    """Return a random integer in [min_val, max_val]."""
+    if min_val > max_val:
+        raise ValueError("min_val must be <= max_val")
+    return random.randint(min_val, max_val)
+
+def distance(point1: Tuple[float, float], point2: Tuple[float, float]) -> float:
+    """Euclidean distance between two points."""
+    return ((point1[0] - point2[0]) ** 2 + (point1[1] - point2[1]) ** 2) ** 0.5
+
+def manhattan_distance(point1: Tuple[int, int], point2: Tuple[int, int]) -> int:
+    """Manhattan distance between two grid points."""
+    return abs(point1[0] - point2[0]) + abs(point1[1] - point2[1])
+
+def direction_vector(direction: str) -> Tuple[int, int]:
+    """Return (dx, dy) for a direction string."""
+    mapping = {
+        "up": (0, -1),
+        "down": (0, 1),
+        "left": (-1, 0),
+        "right": (1, 0)
+    }
+    if direction not in mapping:
+        raise ValueError(f"Invalid direction: {direction}")
+    return mapping[direction]
+
+def is_valid_grid_position(pos: Tuple[int, int], grid_size: int) -> bool:
+    """Check if a position is within the grid."""
+    return 0 <= pos[0] < grid_size and 0 <= pos[1] < grid_size
+=== END FILE ===
+=== END OF RESPONSE ===

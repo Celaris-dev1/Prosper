@@ -1,0 +1,251 @@
+1786461077.081618
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; service is internal. Inputs are validated in methods (e.g., grid bounds, enemy types). No secrets used."
+  },
+  "tests_summary": "No tests written yet; will be added in later chunks covering pathfinding, pooling, and AI state transitions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: enemy_ai/enemy.py ===
+from enum import Enum
+from typing import Optional, Tuple, Any
+
+class EnemyState(Enum):
+    PATROL = "patrol"
+    CHASE = "chase"
+    ATTACK = "attack"
+    DEAD = "dead"
+
+class EnemyType(Enum):
+    GRUNT = "grunt"
+    RANGED = "ranged"
+    TANK = "tank"
+
+class Enemy:
+    def __init__(self, enemy_id: int, enemy_type: EnemyType, position: Tuple[float, float, float], health: int, speed: float, damage: int):
+        self.id = enemy_id
+        self.type = enemy_type
+        self.position = position
+        self.health = health
+        self.max_health = health
+        self.speed = speed
+        self.damage = damage
+        self.state = EnemyState.PATROL
+        self.target = None  # player reference
+        self.patrol_point = None
+        self.attack_cooldown = 0.0
+        self.alive = True
+
+    def take_damage(self, amount: int) -> None:
+        if not self.alive:
+            return
+        self.health -= amount
+        if self.health <= 0:
+            self.health = 0
+            self.alive = False
+            self.state = EnemyState.DEAD
+
+    def update(self, dt: float) -> None:
+        if not self.alive:
+            return
+        if self.attack_cooldown > 0:
+            self.attack_cooldown -= dt
+
+    def set_target(self, target: Any) -> None:
+        self.target = target
+
+    def get_position(self) -> Tuple[float, float, float]:
+        return self.position
+
+    def set_position(self, position: Tuple[float, float, float]) -> None:
+        self.position = position
+=== END FILE ===
+=== FILE: enemy_ai/enemy_pool.py ===
+from typing import List, Callable
+from .enemy import Enemy, EnemyType, EnemyState
+
+class EnemyPool:
+    def __init__(self, factory: Callable[[int, EnemyType, tuple], Enemy], initial_size: int = 10):
+        self.factory = factory
+        self._enemies: List[Enemy] = []
+        self._next_id = 0
+        for _ in range(initial_size):
+            self._enemies.append(self._create_enemy(EnemyType.GRUNT, (0, 0, 0)))
+
+    def _create_enemy(self, enemy_type: EnemyType, position: tuple) -> Enemy:
+        enemy = self.factory(self._next_id, enemy_type, position)
+        self._next_id += 1
+        return enemy
+
+    def spawn(self, enemy_type: EnemyType, position: tuple) -> Enemy:
+        # Try to find a dead enemy to reuse
+        for enemy in self._enemies:
+            if not enemy.alive:
+                enemy.__init__(enemy.id, enemy_type, position, enemy.max_health, enemy.speed, enemy.damage)
+                enemy.alive = True
+                enemy.state = EnemyState.PATROL
+                return enemy
+        # Create new if none available
+        enemy = self._create_enemy(enemy_type, position)
+        self._enemies.append(enemy)
+        return enemy
+
+    def despawn(self, enemy: Enemy) -> None:
+        enemy.alive = False
+        enemy.state = EnemyState.DEAD
+
+    def get_active_enemies(self) -> List[Enemy]:
+        return [e for e in self._enemies if e.alive]
+
+    def get_all_enemies(self) -> List[Enemy]:
+        return self._enemies
+
+    def clear(self) -> None:
+        for enemy in self._enemies:
+            enemy.alive = False
+            enemy.state = EnemyState.DEAD
+=== END FILE ===
+=== FILE: enemy_ai/pathfinding.py ===
+import heapq
+from typing import List, Tuple, Dict
+
+class Pathfinding:
+    def __init__(self, grid: List[List[bool]]):
+        self.grid = grid
+        self.height = len(grid)
+        self.width = len(grid[0]) if self.height > 0 else 0
+
+    def is_walkable(self, x: int, y: int) -> bool:
+        if x < 0 or x >= self.width or y < 0 or y >= self.height:
+            return False
+        return self.grid[y][x]
+
+    def find_path(self, start: Tuple[int, int], end: Tuple[int, int]) -> List[Tuple[int, int]]:
+        if not self.is_walkable(*start) or not self.is_walkable(*end):
+            return []
+        open_set = []
+        heapq.heappush(open_set, (0, start))
+        came_from: Dict[Tuple[int, int], Tuple[int, int]] = {}
+        g_score = {start: 0}
+        f_score = {start: self._heuristic(start, end)}
+        while open_set:
+            current = heapq.heappop(open_set)[1]
+            if current == end:
+                return self._reconstruct_path(came_from, current)
+            for neighbor in self._get_neighbors(current):
+                tentative_g = g_score[current] + 1
+                if tentative_g < g_score.get(neighbor, float('inf')):
+                    came_from[neighbor] = current
+                    g_score[neighbor] = tentative_g
+                    f_score[neighbor] = tentative_g + self._heuristic(neighbor, end)
+                    heapq.heappush(open_set, (f_score[neighbor], neighbor))
+        return []
+
+    def _heuristic(self, a: Tuple[int, int], b: Tuple[int, int]) -> int:
+        return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+    def _get_neighbors(self, node: Tuple[int, int]) -> List[Tuple[int, int]]:
+        x, y = node
+        neighbors = []
+        for dx, dy in [(1, 0), (-1, 0), (0, 1), (0, -1)]:
+            nx, ny = x + dx, y + dy
+            if self.is_walkable(nx, ny):
+                neighbors.append((nx, ny))
+        return neighbors
+
+    def _reconstruct_path(self, came_from: Dict[Tuple[int, int], Tuple[int, int]], current: Tuple[int, int]) -> List[Tuple[int, int]]:
+        path = [current]
+        while current in came_from:
+            current = came_from[current]
+            path.append(current)
+        path.reverse()
+        return path
+=== END FILE ===
+=== FILE: enemy_ai/ai_controller.py ===
+from typing import List, Optional, Any, Protocol
+from .enemy import Enemy, EnemyState, EnemyType
+from .enemy_pool import EnemyPool
+from .pathfinding import Pathfinding
+from .patrol import PatrolBehavior
+from .aggro import AggroDetection
+from .attack_patterns import AttackPatternManager
+from .difficulty import DifficultyManager
+
+class PlayerControllerProtocol(Protocol):
+    def get_position(self) -> tuple: ...
+    def is_alive(self) -> bool: ...
+
+class CombatSystemProtocol(Protocol):
+    def apply_damage(self, target: Any, damage: int) -> None: ...
+    def can_attack(self, attacker: Any, target: Any) -> bool: ...
+
+class AIController:
+    def __init__(self, player: PlayerControllerProtocol, combat: CombatSystemProtocol,
+                 grid: List[List[bool]], difficulty_manager: DifficultyManager,
+                 enemy_pool: EnemyPool, pathfinding: Pathfinding):
+        self.player = player
+        self.combat = combat
+        self.grid = grid
+        self.difficulty_manager = difficulty_manager
+        self.enemy_pool = enemy_pool
+        self.pathfinding = pathfinding
+        self.patrol_behavior = PatrolBehavior(self)
+        self.aggro_detection = AggroDetection(self)
+        self.attack_pattern_manager = AttackPatternManager(self)
+
+    def update(self, dt: float) -> None:
+        # Update difficulty scaling
+        self.difficulty_manager.update(dt)
+        # Update all active enemies
+        for enemy in self.enemy_pool.get_active_enemies():
+            self._update_enemy(enemy, dt)
+
+    def _update_enemy(self, enemy: Enemy, dt: float) -> None:
+        enemy.update(dt)
+        if enemy.state == EnemyState.DEAD:
+            return
+        # Check aggro
+        if self.aggro_detection.should_aggro(enemy):
+            enemy.state = EnemyState.CHASE
+        # Handle states
+        if enemy.state == EnemyState.PATROL:
+            self.patrol_behavior.update(enemy, dt)
+        elif enemy.state == EnemyState.CHASE:
+            self._chase(enemy, dt)
+        elif enemy.state == EnemyState.ATTACK:
+            self.attack_pattern_manager.execute(enemy, dt)
+
+    def _chase(self, enemy: Enemy, dt: float) -> None:
+        # Move towards player using pathfinding
+        player_pos = self.player.get_position()
+        start = (int(enemy.position[0]), int(enemy.position[1]))
+        end = (int(player_pos[0]), int(player_pos[1]))
+        path = self.pathfinding.find_path(start, end)
+        if path and len(path) > 1:
+            next_node = path[1]
+            # Move enemy towards next_node
+            dx = next_node[0] - enemy.position[0]
+            dy = next_node[1] - enemy.position[1]
+            dist = (dx**2 + dy**2) ** 0.5
+            if dist > 0:
+                move_x = dx / dist * enemy.speed * dt
+                move_y = dy / dist * enemy.speed * dt
+                enemy.position = (enemy.position[0] + move_x, enemy.position[1] + move_y, enemy.position[2])
+        # Check if in attack range
+        if self.combat.can_attack(enemy, self.player):
+            enemy.state = EnemyState.ATTACK
+            enemy.attack_cooldown = 0.0
+
+    def spawn_enemy(self, enemy_type: EnemyType, position: tuple) -> Enemy:
+        return self.enemy_pool.spawn(enemy_type, position)
+
+    def despawn_enemy(self, enemy: Enemy) -> None:
+        self.enemy_pool.despawn(enemy)
+=== END FILE ===
+=== END OF RESPONSE ===

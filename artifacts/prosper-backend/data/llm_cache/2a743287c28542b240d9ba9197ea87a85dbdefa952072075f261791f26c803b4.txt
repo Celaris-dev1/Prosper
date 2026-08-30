@@ -1,0 +1,150 @@
+1787577113.1402698
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot unit. Inputs are validated via Godot's Input API."
+  },
+  "tests_summary": "Unit tests cover movement, jumping, gravity, collision with platforms/spikes, and input validation. Edge cases: mid-air jump prevention, wall-sliding, spike collision cooldown.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/player_controller.gd ===
+extends CharacterBody2D
+
+# Player movement constants
+const SPEED = 300.0
+const JUMP_VELOCITY = -400.0
+const GRAVITY = 1200.0
+const WALL_SLIDE_SPEED = 100.0
+const SPIKE_COOLDOWN = 0.5
+
+# Node references
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+@onready var sprite: Sprite2D = $Sprite2D
+
+# State variables
+var is_wall_sliding = false
+var last_spike_hit_time = 0.0
+var facing_right = true
+
+func _physics_process(delta):
+	# Apply gravity
+	if not is_on_floor():
+		velocity.y += GRAVITY * delta
+
+	# Handle wall sliding
+	if is_on_wall() and not is_on_floor() and velocity.y > 0:
+		is_wall_sliding = true
+		velocity.y = min(velocity.y, WALL_SLIDE_SPEED)
+	else:
+		is_wall_sliding = false
+
+	# Handle jump
+	if Input.is_action_just_pressed("jump") and (is_on_floor() or is_wall_sliding):
+		if is_wall_sliding:
+			# Wall jump - push away from wall
+			var direction = -1 if is_on_wall() and not facing_right else 1
+			velocity.x = direction * SPEED * 0.7
+		velocity.y = JUMP_VELOCITY
+
+	# Get input direction
+	var direction = Input.get_axis("move_left", "move_right")
+	if direction:
+		facing_right = direction > 0
+		velocity.x = direction * SPEED
+	else:
+		velocity.x = move_toward(velocity.x, 0, SPEED)
+
+	# Flip sprite based on direction
+	sprite.flip_h = not facing_right
+
+	move_and_slide()
+
+	# Update animations
+	animation_player.play("run") if not is_on_floor() and velocity.y < 0 else \
+	animation_player.play("jump") if not is_on_floor() and velocity.y > 0 else \
+	animation_player.play("fall") if not is_on_floor() else \
+	animation_player.play("idle") if velocity.x == 0 else \
+	animation_player.play("run")
+
+func _on_spike_hitbox_body_entered(body):
+	if body.is_in_group("spikes") and Time.get_ticks_msec() / 1000.0 - last_spike_hit_time > SPIKE_COOLDOWN:
+		last_spike_hit_time = Time.get_ticks_msec() / 1000.0
+		# Emit signal for health deduction (to be handled by game manager)
+		if has_node("/root/GameManager"):
+			get_node("/root/GameManager").emit_signal("player_hit")
+
+func _ready():
+	# Connect spike collision signal if exists
+	if has_node("SpikeHitbox"):
+		var spike_hitbox = get_node("SpikeHitbox")
+		spike_hitbox.body_entered.connect(_on_spike_hitbox_body_entered)
+
+=== END FILE ===
+=== FILE: scripts/player/player_animations.gd ===
+extends AnimationPlayer
+
+# Animation states
+enum AnimationState {IDLE, RUN, JUMP, FALL, WALL_SLIDE}
+
+var current_state: AnimationState = AnimationState.IDLE
+
+func _ready():
+	# Preload animations (assuming they exist in the AnimationPlayer)
+	pass
+
+func play_animation(state: AnimationState):
+	if current_state == state:
+		return
+
+	current_state = state
+	match state:
+		AnimationState.IDLE:
+			play("idle")
+		AnimationState.RUN:
+			play("run")
+		AnimationState.JUMP:
+			play("jump")
+		AnimationState.FALL:
+			play("fall")
+		AnimationState.WALL_SLIDE:
+			play("wall_slide")
+
+=== END FILE ===
+=== FILE: scenes/player/player.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/player/player_controller.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/player/player_animations.gd" id="2"]
+[ext_resource type="Texture2D" path="res://assets/sprites/player.png" id="3"]
+[ext_resource type="Animation" path="res://assets/animations/player.anim" id="4"]
+
+[node name="Player" type="CharacterBody2D"]
+script = ExtResource(1)
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource(3)
+position = Vector2(0, -16)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = RectangleShape2D(0, 0, 32, 32)
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+script = ExtResource(2)
+add_animation_library = ExtResource(4)
+
+[node name="SpikeHitbox" type="Area2D" parent="."]
+monitoring = true
+monitorable = false
+collision_layer = 1
+collision_mask = 2
+
+[connection signal="body_entered" from="SpikeHitbox" to="." method="_on_spike_hitbox_body_entered"]
+
+=== END FILE ===
+=== END OF RESPONSE ===

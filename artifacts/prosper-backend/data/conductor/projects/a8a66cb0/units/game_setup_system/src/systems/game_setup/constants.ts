@@ -1,0 +1,15 @@
+export const GAME_WIDTH = 800;
+export const GAME_HEIGHT = 600;
+export const BALL_RADIUS = 10;
+export const BALL_SPEED = 300;
+export const PADDLE_WIDTH = 20;
+export const PADDLE_HEIGHT = 100;
+export const PADDLE_SPEED = 300;
+export const PADDLE_OFFSET = 30;
+export const SCORE_FONT_SIZE = '32px';
+export const SCORE_COLOR = '#ffffff';
+export const WALL_TOP = 0;
+export const WALL_BOTTOM = GAME_HEIGHT;
+export const WALL_LEFT = 0;
+export const WALL_RIGHT = GAME_WIDTH;
+export const WINNING_SCORE = 11;

@@ -1,0 +1,286 @@
+1786285230.3435233
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side rate limiting not applicable; relies on server-side. Input sanitised on client and server. JWT stored in localStorage and sent via Authorization header."
+  },
+  "tests_summary": "Manual tests: form validation, API error handling, token storage and redirect. No automated tests in this unit.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: frontend/auth.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Platformer - Login / Register</title>
+  <link rel="stylesheet" href="auth.css">
+</head>
+<body>
+  <div class="auth-container">
+    <h1>Welcome to the Platformer</h1>
+    <div class="tabs">
+      <button class="tab active" id="loginTab">Login</button>
+      <button class="tab" id="registerTab">Register</button>
+    </div>
+    <form id="authForm" autocomplete="off">
+      <label for="username">Username</label>
+      <input type="text" id="username" name="username" required minlength="3" maxlength="20" pattern="[a-zA-Z0-9_]+" title="Only letters, numbers, and underscores" />
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" required minlength="6" maxlength="64" />
+      <button type="submit" id="submitBtn">Login</button>
+      <p id="errorMsg" class="error hidden"></p>
+    </form>
+  </div>
+  <script src="auth.js"></script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: frontend/auth.js ===
+// Auth page logic - handles login/register, token storage, and redirect
+(function() {
+  'use strict';
+
+  const API_BASE = '/api'; // Adjust to your backend base URL
+
+  // DOM elements
+  const loginTab = document.getElementById('loginTab');
+  const registerTab = document.getElementById('registerTab');
+  const authForm = document.getElementById('authForm');
+  const usernameInput = document.getElementById('username');
+  const passwordInput = document.getElementById('password');
+  const submitBtn = document.getElementById('submitBtn');
+  const errorMsg = document.getElementById('errorMsg');
+
+  let mode = 'login'; // 'login' or 'register'
+
+  // Switch tabs
+  function setMode(newMode) {
+    mode = newMode;
+    if (mode === 'login') {
+      loginTab.classList.add('active');
+      registerTab.classList.remove('active');
+      submitBtn.textContent = 'Login';
+    } else {
+      registerTab.classList.add('active');
+      loginTab.classList.remove('active');
+      submitBtn.textContent = 'Register';
+    }
+    errorMsg.classList.add('hidden');
+    authForm.reset();
+  }
+
+  loginTab.addEventListener('click', () => setMode('login'));
+  registerTab.addEventListener('click', () => setMode('register'));
+
+  // Input sanitisation (basic XSS prevention)
+  function sanitise(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  // Show error
+  function showError(msg) {
+    errorMsg.textContent = msg;
+    errorMsg.classList.remove('hidden');
+  }
+
+  // Handle form submission
+  authForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errorMsg.classList.add('hidden');
+
+    const username = usernameInput.value.trim();
+    const password = passwordInput.value;
+
+    // Client-side validation (mirrors HTML attributes)
+    if (!username || !password) {
+      showError('Please fill in all fields.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+      showError('Username must be 3-20 characters (letters, numbers, underscore).');
+      return;
+    }
+    if (password.length < 6 || password.length > 64) {
+      showError('Password must be 6-64 characters.');
+      return;
+    }
+
+    // Sanitise username for display in error messages (not sent raw)
+    const cleanUsername = sanitise(username);
+
+    const endpoint = mode === 'login' ? '/auth/login' : '/auth/register';
+    const url = API_BASE + endpoint;
+
+    // Disable button to prevent double submission
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Processing...';
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ username: cleanUsername, password })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Authentication failed');
+      }
+
+      // Store token in localStorage (or sessionStorage for session-only)
+      if (data.token) {
+        localStorage.setItem('auth_token', data.token);
+        // Also store user info if provided
+        if (data.user) {
+          localStorage.setItem('user', JSON.stringify(data.user));
+        }
+        // Redirect to the game client
+        window.location.href = '/game.html';
+      } else {
+        throw new Error('No token received');
+      }
+    } catch (error) {
+      showError(error.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = mode === 'login' ? 'Login' : 'Register';
+    }
+  });
+
+  // Check if already logged in and redirect
+  if (localStorage.getItem('auth_token')) {
+    window.location.replace('/game.html');
+  }
+})();
+=== END FILE ===
+
+=== FILE: frontend/auth.css ===
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background: linear-gradient(135deg, #1a1a2e, #16213e, #0f3460);
+  color: #ffffff;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.auth-container {
+  background: rgba(0, 0, 0, 0.8);
+  border-radius: 12px;
+  padding: 2rem;
+  width: 100%;
+  max-width: 400px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+h1 {
+  text-align: center;
+  margin-bottom: 1.5rem;
+  font-size: 1.8rem;
+  color: #e94560;
+}
+
+.tabs {
+  display: flex;
+  margin-bottom: 1.5rem;
+  border-bottom: 2px solid #333;
+}
+
+.tab {
+  flex: 1;
+  padding: 0.8rem;
+  background: none;
+  border: none;
+  color: #aaa;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: color 0.3s, border-bottom 0.3s;
+  border-bottom: 3px solid transparent;
+}
+
+.tab.active {
+  color: #e94560;
+  border-bottom-color: #e94560;
+}
+
+.tab:hover {
+  color: #fff;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+}
+
+label {
+  margin-bottom: 0.3rem;
+  font-size: 0.9rem;
+  color: #ccc;
+}
+
+input {
+  padding: 0.8rem;
+  margin-bottom: 1rem;
+  border: 1px solid #444;
+  border-radius: 6px;
+  background: #1a1a2e;
+  color: #fff;
+  font-size: 1rem;
+  transition: border-color 0.3s;
+}
+
+input:focus {
+  outline: none;
+  border-color: #e94560;
+}
+
+button[type="submit"] {
+  padding: 0.8rem;
+  background: #e94560;
+  border: none;
+  border-radius: 6px;
+  color: #fff;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background 0.3s;
+}
+
+button[type="submit"]:hover {
+  background: #c73652;
+}
+
+button[type="submit"]:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.error {
+  color: #ff6b6b;
+  margin-top: 1rem;
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.hidden {
+  display: none;
+}
+=== END FILE ===

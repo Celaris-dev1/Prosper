@@ -1,0 +1,63 @@
+1786434356.2206838
+[
+  {
+    "id": "player_system",
+    "name": "Player System",
+    "description": "Handles player entity creation, movement via keyboard/pointer input, and collision boundaries. Validates input coords to prevent out-of-bounds teleportation, clamps velocity to server-defined limits, and cleans up player state on disconnection. Edge cases include rapid input spam, simultaneous movement commands, and network lag compensation. Security: server-side validation of position updates to prevent speed hacks and teleport exploits.",
+    "depends_on": [],
+    "output_files": [
+      "systems/player/index.js",
+      "systems/player/constants.js",
+      "systems/player/handlers.js",
+      "systems/player/schema.js",
+      "tests/player.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "obstacle_spawner",
+    "name": "Obstacle Spawner",
+    "description": "Spawns obstacles at random intervals and positions within the game bounds, with configurable density and movement patterns. Handles spawn rate throttling to avoid performance degradation, cleans up off-screen obstacles, and stops spawning when the game ends. Edge cases include player death mid-spawn, multiple spawner instances, and overlapping obstacles. Security: server-authoritative spawn positions to prevent client-side injection of arbitrary obstacles.",
+    "depends_on": [],
+    "output_files": [
+      "systems/obstacle_spawner/index.js",
+      "systems/obstacle_spawner/constants.js",
+      "systems/obstacle_spawner/handlers.js",
+      "systems/obstacle_spawner/schema.js",
+      "tests/obstacle_spawner.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "score_system",
+    "name": "Score System",
+    "description": "Tracks player score based on obstacle avoidance (distance or survival time) and updates the HUD in real-time. Validates score increments to prevent negative or overflow values, handles score resets on death, and syncs with the server for leaderboard integrity. Edge cases include simultaneous score updates from multiple events, client-side tampering, and score persistence across sessions. Security: all score mutations validated server-side; client only displays.",
+    "depends_on": ["player_system", "obstacle_spawner"],
+    "output_files": [
+      "systems/score/index.js",
+      "systems/score/constants.js",
+      "systems/score/handlers.js",
+      "systems/score/schema.js",
+      "tests/score.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "network_sync",
+    "name": "Network Sync",
+    "description": "Synchronizes player positions, obstacle states, and scores across all clients in the MMO session using WebSockets. Handles reconnection, latency compensation, and desync detection by comparing server-authoritative state. Edge cases include packet loss, out-of-order messages, and high player counts. Security: server validates all incoming data, rate-limits messages, and rejects malformed payloads to prevent cheating and DoS attacks.",
+    "depends_on": ["player_system", "obstacle_spawner", "score_system"],
+    "output_files": [
+      "systems/network_sync/index.js",
+      "systems/network_sync/constants.js",
+      "systems/network_sync/handlers.js",
+      "systems/network_sync/schema.js",
+      "tests/network_sync.test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  }
+]

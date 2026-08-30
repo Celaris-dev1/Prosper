@@ -1,0 +1,153 @@
+1787586366.6143427
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit with no endpoints or SQL. Input validation handled by Phaser's built-in systems."
+  },
+  "tests_summary": "No tests in this chunk (setup files only).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Neon Drift Racer</title>
+  <style>
+    body { margin: 0; padding: 0; overflow: hidden; background: #000; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./src/engine/phaser-shim.js"
+      }
+    }
+  </script>
+  <script type="module" src="src/engine/game.js"></script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: src/engine/phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: src/engine/config.js ===
+import Phaser from 'phaser';
+
+export const GAME_WIDTH = 1280;
+export const GAME_HEIGHT = 720;
+
+export const gameConfig = {
+  type: Phaser.AUTO,
+  width: GAME_WIDTH,
+  height: GAME_HEIGHT,
+  parent: 'game-container',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scene: [
+    'boot',
+    'preload',
+    'main_menu'
+  ]
+};
+
+export function validateConfig(config) {
+  if (!config.width || !config.height) {
+    throw new Error('Game dimensions must be defined');
+  }
+  if (!config.scale || !config.scale.mode) {
+    throw new Error('Scale mode must be configured');
+  }
+  if (!config.scene || !Array.isArray(config.scene)) {
+    throw new Error('Scene list must be a non-empty array');
+  }
+  return true;
+}
+=== END FILE ===
+
+=== FILE: src/engine/game.js ===
+import Phaser from 'phaser';
+import { gameConfig, validateConfig } from './config.js';
+import BootScene from './scenes/boot.js';
+import PreloadScene from './scenes/preload.js';
+import MainMenuScene from './scenes/main_menu.js';
+
+class NeonDriftRacer extends Phaser.Game {
+  constructor() {
+    validateConfig(gameConfig);
+    super(gameConfig);
+
+    this.scene.add('boot', BootScene);
+    this.scene.add('preload', PreloadScene);
+    this.scene.add('main_menu', MainMenuScene);
+
+    this.startGame();
+  }
+
+  startGame() {
+    if (!this.canvas) {
+      throw new Error('Canvas element not found. Check HTML structure.');
+    }
+    this.scene.start('boot');
+  }
+}
+
+const checkBrowserSupport = () => {
+  if (!window.Phaser) {
+    throw new Error('Phaser not loaded. Check CDN or import map.');
+  }
+  if (!('requestAnimationFrame' in window)) {
+    throw new Error('Browser does not support requestAnimationFrame');
+  }
+  return true;
+};
+
+try {
+  checkBrowserSupport();
+  window.game = new NeonDriftRacer();
+} catch (error) {
+  console.error('Failed to initialize game:', error.message);
+  document.body.innerHTML = `
+    <div style="
+      color: #ff00ff;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      text-align: center;
+    ">
+      <div>
+        <h1>Neon Drift Racer</h1>
+        <p>Error: ${error.message}</p>
+        <p>Please use a modern browser with JavaScript enabled.</p>
+      </div>
+    </div>
+  `;
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

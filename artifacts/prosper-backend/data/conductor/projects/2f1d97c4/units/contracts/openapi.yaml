@@ -1,0 +1,189 @@
+openapi: 3.0.3
+info:
+  title: Leaf Runner API
+  version: 1.0.0
+  description: Backend API for Leaf Runner platformer game
+servers:
+  - url: https://api.leafrunner.com/v1
+    description: Production server
+  - url: http://localhost:3000/v1
+    description: Development server
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login with credentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+      security: []
+      x-rate-limit:
+        requests: 5
+        per: 60
+  /players:
+    get:
+      tags: [Players]
+      summary: Get current player profile
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 30
+        per: 60
+    post:
+      tags: [Players]
+      summary: Create new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Player'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 10
+        per: 60
+  /scores:
+    get:
+      tags: [Scores]
+      summary: Get leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 20
+        per: 60
+    post:
+      tags: [Scores]
+      summary: Submit score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Score'
+      responses:
+        '201':
+          description: Score submitted
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 5
+        per: 60
+components:
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginResponse:
+      type: object
+      required: [token, expiresIn]
+      properties:
+        token:
+          type: string
+          description: JWT access token
+        expiresIn:
+          type: integer
+          description: Token expiration in seconds
+        playerId:
+          type: string
+          format: uuid
+    Player:
+      type: object
+      required: [id, username, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        createdAt:
+          type: string
+          format: date-time
+        lastLogin:
+          type: string
+          format: date-time
+          nullable: true
+    Score:
+      type: object
+      required: [playerId, score, level]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+        level:
+          type: string
+          enum: [forest_1, forest_2, forest_3, mountain_1]
+        acornsCollected:
+          type: integer
+          minimum: 0
+          default: 0
+        timeElapsed:
+          type: number
+          minimum: 0
+        submittedAt:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from /auth/login

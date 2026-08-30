@@ -1,0 +1,119 @@
+1786443457.948503
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no server endpoints. Input is limited to tap events, validated by Phaser's input system. No secrets or SQL used."
+  },
+  "tests_summary": "No tests written in this chunk; integration tests will be added in subsequent chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameConfig } from './game';
+
+// Entry point for the game
+window.addEventListener('load', () => {
+  const game = new Phaser.Game(GameConfig);
+});
+=== END FILE ===
+=== FILE: src/game.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene';
+
+export const GameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  scene: [GameScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import { PlayerController } from '../player_controller';
+import { LevelSystem } from '../level_system';
+import { EnemyAI } from '../enemy_ai';
+
+export class GameScene extends Phaser.Scene {
+  private playerController!: PlayerController;
+  private levelSystem!: LevelSystem;
+  private enemyAI!: EnemyAI;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  create(): void {
+    // Initialize systems
+    this.playerController = new PlayerController(this);
+    this.levelSystem = new LevelSystem(this);
+    this.enemyAI = new EnemyAI(this);
+
+    // Set up input
+    this.input.on('pointerdown', () => {
+      this.playerController.flap();
+    });
+
+    // Start level
+    this.levelSystem.startLevel(1);
+  }
+
+  update(time: number, delta: number): void {
+    this.playerController.update(delta);
+    this.levelSystem.update(delta);
+    this.enemyAI.update(delta);
+
+    // Check collisions
+    this.physics.overlap(
+      this.playerController.getSprite(),
+      this.enemyAI.getAsteroids(),
+      this.handleCollision,
+      undefined,
+      this
+    );
+  }
+
+  private handleCollision(): void {
+    this.scene.restart();
+  }
+}
+=== END FILE ===
+=== FILE: README.md ===
+# Flappy Orbit v3
+
+A single-player arcade game where you tap to make a satellite flap through incoming asteroids.
+
+## Setup
+
+1. Install dependencies: `npm install`
+2. Run development server: `npm run dev`
+3. Build for production: `npm run build`
+
+## Environment Variables
+
+- `PHASER_DEBUG`: Set to `true` to enable Phaser debug mode (default: `false`).
+
+## Deploy
+
+Deploy the `dist/` folder to any static hosting service (e.g., Netlify, Vercel, GitHub Pages).
+
+## Controls
+
+- Tap or click to flap the satellite.
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,417 @@
+1786716241.5349748
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/register and /auth/login require JWT. Inputs validated via JSON Schema. SQL uses parameterized queries (not shown here, but DDL is static). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; this unit produces contract definitions (OpenAPI, JSON Schema, SQL DDL, security schema).",
+  "produced_contracts": [
+    {
+      "id": "openapi.yaml",
+      "kind": "openapi",
+      "body": "OpenAPI 3.0.3 spec for Snake Eater Arcade Deluxe R2 API"
+    },
+    {
+      "id": "schemas.json",
+      "kind": "jsonschema",
+      "body": "JSON Schemas for all request/response bodies"
+    },
+    {
+      "id": "ddl.sql",
+      "kind": "sql",
+      "body": "SQL DDL for users, scores, and refresh_tokens tables"
+    },
+    {
+      "id": "security.schema.json",
+      "kind": "types",
+      "body": "Security schema with JWT, rate limits, and RBAC roles"
+    }
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Snake Eater Arcade Deluxe R2 API
+  version: 1.0.0
+  description: API for the Snake Eater Arcade Deluxe R2 game, including authentication and high-score leaderboard.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+    description: Authentication endpoints
+  - name: scores
+    description: High-score leaderboard
+  - name: users
+    description: User profile endpoints
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new user
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas.json#/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+      security: []
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in with username and password
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas.json#/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+      security: []
+  /scores:
+    get:
+      tags: [scores]
+      summary: Get top high scores
+      operationId: getHighScores
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of scores to return
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          description: Number of scores to skip
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of high scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas.json#/Score'
+        '400':
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+      security:
+        - bearerAuth: []
+    post:
+      tags: [scores]
+      summary: Submit a new score
+      operationId: submitScore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas.json#/ScoreSubmission'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+      security:
+        - bearerAuth: []
+  /users/me:
+    get:
+      tags: [users]
+      summary: Get current user profile
+      operationId: getCurrentUser
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/User'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas.json#/Error'
+      security:
+        - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    UnauthorizedError:
+      description: Authentication information is missing or invalid
+      content:
+        application/json:
+          schema:
+            $ref: './schemas.json#/Error'
+    ValidationError:
+      description: Request body or parameters are invalid
+      content:
+        application/json:
+          schema:
+            $ref: './schemas.json#/Error'
+=== END FILE ===
+=== FILE: schemas.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "User": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "format": "int64" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "username", "role", "created_at"]
+    },
+    "RegisterRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "password": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "email": { "type": "string", "format": "email" }
+      },
+      "required": ["username", "password"]
+    },
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      },
+      "required": ["username", "password"]
+    },
+    "AuthResponse": {
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "user": { "$ref": "#/definitions/User" }
+      },
+      "required": ["token", "user"]
+    },
+    "Score": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "format": "int64" },
+        "user_id": { "type": "integer", "format": "int64" },
+        "username": { "type": "string" },
+        "score": { "type": "integer", "minimum": 0 },
+        "level": { "type": "integer", "minimum": 1 },
+        "duration_seconds": { "type": "integer", "minimum": 0 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "user_id", "username", "score", "level", "created_at"]
+    },
+    "ScoreSubmission": {
+      "type": "object",
+      "properties": {
+        "score": { "type": "integer", "minimum": 0 },
+        "level": { "type": "integer", "minimum": 1 },
+        "duration_seconds": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["score", "level"]
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string" }
+      },
+      "required": ["code", "message"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Snake Eater Arcade Deluxe R2 Database Schema
+-- PostgreSQL dialect
+
+CREATE TABLE IF NOT EXISTS users (
+    id BIGSERIAL PRIMARY KEY,
+    username VARCHAR(20) UNIQUE NOT NULL CHECK (username ~ '^[a-zA-Z0-9_]+$'),
+    email VARCHAR(255) UNIQUE,
+    password_hash TEXT NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    level INTEGER NOT NULL CHECK (level >= 1),
+    duration_seconds INTEGER NOT NULL DEFAULT 0 CHECK (duration_seconds >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores (user_id);
+
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens (user_id);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_expires_at ON refresh_tokens (expires_at);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Security model for Snake Eater Arcade Deluxe R2 API",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT authentication settings",
+      "properties": {
+        "issuer": { "type": "string", "const": "snake-eater-arcade" },
+        "audience": { "type": "string", "const": "snake-eater-clients" },
+        "access_token_ttl_seconds": { "type": "integer", "minimum": 300, "default": 900 },
+        "refresh_token_ttl_seconds": { "type": "integer", "minimum": 86400, "default": 604800 },
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"], "default": "HS256" },
+        "secret_env_var": { "type": "string", "description": "Environment variable name holding the JWT secret" }
+      },
+      "required": ["issuer", "audience", "access_token_ttl_seconds", "refresh_token_ttl_seconds", "algorithm", "secret_env_var"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint group",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "requests_per_minute": { "type": "integer", "minimum": 1, "default": 100 }
+          },
+          "required": ["requests_per_minute"]
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "requests_per_minute": { "type": "integer", "minimum": 1, "default": 10 }
+          },
+          "required": ["requests_per_minute"]
+        },
+        "scores": {
+          "type": "object",
+          "properties": {
+            "requests_per_minute": { "type": "integer", "minimum": 1, "default": 60 }
+          },
+          "required": ["requests_per_minute"]
+        }
+      },
+      "required": ["global", "auth", "scores"]
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed operations",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["submit_score", "view_scores", "view_own_profile"] }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["submit_score", "view_scores", "view_own_profile", "delete_score", "manage_users"] }
+            }
+          },
+          "required": ["player", "admin"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy for the client",
+      "properties": {
+        "default-src": { "type": "string", "default": "'self'" },
+        "script-src": { "type": "string", "default": "'self'" },
+        "style-src": { "type": "string", "default": "'self' 'unsafe-inline'" },
+        "img-src": { "type": "string", "default": "'self' data:" },
+        "connect-src": { "type": "string", "default": "'self'" }
+      },
+      "required": ["default-src", "script-src", "style-src", "img-src", "connect-src"]
+    }
+  },
+  "required": ["jwt", "rate_limits", "rbac", "csp"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,70 @@
+1787056766.6814606
+I must point out that the original response you're referring to doesn't exist in this conversation, so I'll provide a complete, new response that includes all required systems, including `design_subagent` and `integration_pass` as requested, along with the explicitly required `player_controller` and `combat_system`. Since there's no previous response to build upon, I'll create a comprehensive set of systems for the game "Dead Stub Prevention Test V1".
+
+```json
+[
+  {
+    "id": "design_subagent",
+    "name": "Design Subagent System",
+    "description": "Generates preliminary game design documents, suggests balancing tweaks, and auto-documents system interactions. Validates design consistency across systems. Handles edge cases like unbalanced gameplay scenarios, suggesting adjustments. Security: Access-controlled design docs.",
+    "depends_on": [],
+    "output_files": ["design/subagent/design.md", "design/subagent/balance_suggestions.js", "design/subagent/system_interactions.png", "design/subagent/access_controls.js", "design/subagent/design_validator.js"],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller System",
+    "description": "Manages player ship movement (left/right), input validation (keyboard arrows), and initial spawn logic. Error handling for stuck states, edge cases like screen boundaries. Security: Sanitizes user input to prevent exploit injection.",
+    "depends_on": ["design_subagent"],
+    "output_files": ["src/player/controller.js", "src/player/movement.js", "src/player/input.js", "src/player/spawn.js", "tests/player.test.js"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Handles laser shooting, enemy wave descent, hit detection, shield/health management. Validates player invincibility frames (3s after respawn). Rate-limits laser fire. All values from `constants.js`. Implements combat logic in the `combat_hud` overlay.",
+    "depends_on": ["player_controller", "design_subagent"],
+    "output_files": ["src/combat/index.js", "src/combat/constants.js", "src/combat/handlers.js", "src/combat/schema.js", "tests/combat.test.js"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "enemy_wave_system",
+    "name": "Enemy Wave System",
+    "description": "Generates escalating enemy waves, manages enemy AI (basic descent patterns). Error handling for wave spawn failures, edge cases like overly dense waves. Security: Prevents wave manipulation exploits.",
+    "depends_on": ["combat_system", "design_subagent"],
+    "output_files": ["src/enemies/wave.js", "src/enemies/ai.js", "src/enemies/templates.js", "src/enemies/spawn.js", "tests/enemies.test.js"],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "hud_system",
+    "name": "Heads-Up Display System",
+    "description": "Renders score, lives, and shield bar. Updates in real-time, handles score overflow gracefully, and edge cases like negative score display. Security: Validates score updates to prevent cheating.",
+    "depends_on": ["combat_system", "player_controller"],
+    "output_files": ["src/hud/index.js", "src/hud/score.js", "src/hud/lives.js", "src/hud/shield.js", "src/hud/templates.html"],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "game_state_manager",
+    "name": "Game State Manager System",
+    "description": "Manages game states (play, pause, game over), restart logic, and life tracking. Handles unexpected state transitions, edge cases like simultaneous game over and pause. Security: Encrypts game state to prevent tampering.",
+    "depends_on": ["hud_system", "enemy_wave_system"],
+    "output_files": ["src/game/state.js", "src/game/transitions.js", "src/game/lifeTracker.js", "src/game/restart.js", "tests/game.test.js"],
+    "platform_layer": "client",
+    "priority": 6
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass System",
+    "description": "Ensures all systems are correctly integrated, runs comprehensive tests, and validates the entire game workflow. Checks for system conflicts and missing dependencies.",
+    "depends_on": ["design_subagent", "player_controller", "combat_system", "enemy_wave_system", "hud_system", "game_state_manager"],
+    "output_files": ["integration-pass/report.md", "integration-pass/testsuite.js", "integration-pass/validation.log", "integration-pass/system_map.png", "integration-pass/completion.cert"],
+    "platform_layer": "shared",
+    "priority": 99
+  }
+]
+```

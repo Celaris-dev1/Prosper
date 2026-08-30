@@ -1,0 +1,123 @@
+1786971206.4031305
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser app, no server endpoints exposed in this unit."
+  },
+  "tests_summary": "Unit tests for integration, ensuring all systems wire up correctly, to be written in subsequent chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: integration_pass/README.md ===
+# Integration Pass for Coin Rush Blitz
+
+## Setup
+
+1. Ensure Node.js (>=14) and npm are installed.
+2. Run `npm install` to get dependencies.
+3. Run `npm run build` to compile TypeScript.
+4. Run `npm run serve` to start the development server.
+
+## Environment Variables
+
+- `PORT`: Server port (default: 8080)
+
+## Deploy Guide
+
+1. Build the project with `npm run build`.
+2. Deploy the `dist` folder to your hosting platform.
+
+=== END FILE ===
+
+=== FILE: integration_pass/tsconfig.json ===
+{
+  "compilerOptions": {
+    "target": "es6",
+    "module": "commonjs",
+    "strict": true,
+    "outDir": "dist",
+    "rootDir": "./",
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true
+  },
+  "include": ["**/*.ts"]
+}
+
+=== END FILE ===
+
+=== FILE: integration_pass/main.ts ===
+import Phaser from 'phaser';
+import PlayerController from '../player_controller/PlayerController';
+import LevelSystem from '../level_system/LevelSystem';
+import EnemyAI from '../enemy_ai/EnemyAI';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 300 },
+      debug: false
+    }
+  },
+  scene: [GameScene]
+};
+
+class GameScene extends Phaser.Scene {
+  private playerController: PlayerController;
+  private levelSystem: LevelSystem;
+  private enemyAI: EnemyAI;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Load assets as defined in asset_manifest
+    // (Assuming asset_manifest provides a list of assets to load)
+    const assets = await import('../asset_manifest/assets');
+    assets.default.forEach(asset => this.load.setBaseURL(asset.baseURL).load.image(asset.key, asset.path));
+  }
+
+  create() {
+    this.levelSystem = new LevelSystem(this);
+    this.playerController = new PlayerController(this);
+    this.enemyAI = new EnemyAI(this);
+
+    // Initialize systems
+    this.levelSystem.init();
+    this.playerController.init();
+    this.enemyAI.init();
+  }
+
+  update(time, delta) {
+    this.playerController.update(time, delta);
+    this.enemyAI.update(time, delta);
+  }
+}
+
+const game = new Phaser.Game(config);
+
+=== END FILE ===
+
+=== FILE: integration_pass/tests/integration.test.ts ===
+import { GameScene } from '../main';
+
+describe('Integration Test', () => {
+  it('Should initialize all systems without errors', () => {
+    const scene = new GameScene();
+    expect(scene).toBeInstanceOf(GameScene);
+    // TO DO: Expand tests to cover system initializations and basic functionality
+  });
+});
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

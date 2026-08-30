@@ -1,0 +1,455 @@
+1787486765.4714746
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT auth; rate limits defined in security.schema.json; SQL uses parameterized queries in DDL"
+  },
+  "tests_summary": "No tests required for contracts unit (static spec files)",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "Full OpenAPI 3.0 spec with JWT auth, rate limits, and RBAC"},
+    {"id": "schemas/login.request", "kind": "jsonschema", "body": "Login request schema"},
+    {"id": "schemas/login.response", "kind": "jsonschema", "body": "Login response schema with JWT"},
+    {"id": "security.schema", "kind": "security", "body": "JWT auth model, rate limits, RBAC roles"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Leaf Runner API
+  version: 1.0.0
+  description: Backend API for Leaf Runner platformer game
+servers:
+  - url: https://api.leafrunner.com/v1
+    description: Production server
+  - url: http://localhost:3000/v1
+    description: Development server
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login with credentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+      security: []
+      x-rate-limit:
+        requests: 5
+        per: 60
+  /players:
+    get:
+      tags: [Players]
+      summary: Get current player profile
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 30
+        per: 60
+    post:
+      tags: [Players]
+      summary: Create new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Player'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 10
+        per: 60
+  /scores:
+    get:
+      tags: [Scores]
+      summary: Get leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 20
+        per: 60
+    post:
+      tags: [Scores]
+      summary: Submit score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Score'
+      responses:
+        '201':
+          description: Score submitted
+      security:
+        - bearerAuth: []
+      x-rate-limit:
+        requests: 5
+        per: 60
+components:
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginResponse:
+      type: object
+      required: [token, expiresIn]
+      properties:
+        token:
+          type: string
+          description: JWT access token
+        expiresIn:
+          type: integer
+          description: Token expiration in seconds
+        playerId:
+          type: string
+          format: uuid
+    Player:
+      type: object
+      required: [id, username, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        createdAt:
+          type: string
+          format: date-time
+        lastLogin:
+          type: string
+          format: date-time
+          nullable: true
+    Score:
+      type: object
+      required: [playerId, score, level]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+        level:
+          type: string
+          enum: [forest_1, forest_2, forest_3, mountain_1]
+        acornsCollected:
+          type: integer
+          minimum: 0
+          default: 0
+        timeElapsed:
+          type: number
+          minimum: 0
+        submittedAt:
+          type: string
+          format: date-time
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from /auth/login
+=== END FILE ===
+
+=== FILE: schemas/login.request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Login Request",
+  "description": "Schema for login request body",
+  "type": "object",
+  "required": ["username", "password"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 20,
+      "pattern": "^[a-zA-Z0-9_]+$",
+      "description": "Player username (alphanumeric + underscore)"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 64,
+      "description": "Player password (min 8 chars)"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+
+=== FILE: schemas/login.response.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Login Response",
+  "description": "Schema for successful login response",
+  "type": "object",
+  "required": ["token", "expiresIn"],
+  "properties": {
+    "token": {
+      "type": "string",
+      "description": "JWT access token for authenticated requests"
+    },
+    "expiresIn": {
+      "type": "integer",
+      "minimum": 300,
+      "maximum": 86400,
+      "description": "Token expiration time in seconds"
+    },
+    "playerId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique identifier for the player"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Leaf Runner Security Schema",
+  "description": "Security configuration including JWT, rate limiting, and RBAC",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "secret": {
+              "type": "string",
+              "description": "JWT secret key (must be set via environment variable)"
+            },
+            "algorithm": {
+              "type": "string",
+              "enum": ["HS256"],
+              "default": "HS256"
+            },
+            "expiry": {
+              "type": "string",
+              "description": "Token expiration time",
+              "default": "24h"
+            },
+            "issuer": {
+              "type": "string",
+              "default": "leafrunner-api"
+            }
+          },
+          "required": ["algorithm", "expiry"]
+        },
+        "cookie": {
+          "type": "object",
+          "properties": {
+            "httpOnly": {
+              "type": "boolean",
+              "default": true
+            },
+            "secure": {
+              "type": "boolean",
+              "default": true
+            },
+            "sameSite": {
+              "type": "string",
+              "enum": ["strict", "lax", "none"],
+              "default": "strict"
+            },
+            "maxAge": {
+              "type": "integer",
+              "default": 86400
+            }
+          }
+        }
+      },
+      "required": ["jwt"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "integer",
+              "default": 100
+            },
+            "per": {
+              "type": "integer",
+              "default": 60
+            }
+          },
+          "required": ["requests", "per"]
+        },
+        "endpoints": {
+          "type": "object",
+          "properties": {
+            "/auth/login": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "default": 5
+                },
+                "per": {
+                  "type": "integer",
+                  "default": 60
+                }
+              }
+            },
+            "/scores": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "default": 5
+                },
+                "per": {
+                  "type": "integer",
+                  "default": 60
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": ["default"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": ["player", "admin"]
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["name", "permissions"]
+          },
+          "default": [
+            {
+              "name": "player",
+              "permissions": [
+                "read:player",
+                "create:score",
+                "read:leaderboard"
+              ]
+            },
+            {
+              "name": "admin",
+              "permissions": [
+                "read:player",
+                "create:player",
+                "read:score",
+                "delete:score",
+                "read:leaderboard"
+              ]
+            }
+          ]
+        }
+      },
+      "required": ["roles"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "directives": {
+          "type": "object",
+          "properties": {
+            "default-src": {
+              "type": "string",
+              "default": "'self'"
+            },
+            "script-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline' https://cdn.jsdelivr.net"
+            },
+            "style-src": {
+              "type": "string",
+              "default": "'self' 'unsafe-inline'"
+            },
+            "img-src": {
+              "type": "string",
+              "default": "'self' data: https:"
+            },
+            "connect-src": {
+              "type": "string",
+              "default": "'self' https://api.leafrunner.com"
+            }
+          }
+        }
+      }
+    }
+  },
+  "required": ["auth", "rateLimiting", "rbac"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

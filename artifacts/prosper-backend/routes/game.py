@@ -384,6 +384,49 @@ async def _run_game_build(
         job["zip_path"]     = zip_path
         job["download_url"] = f"/game/build/{job['id']}/download"
 
+        # ── 4.5. Phaser web build (npm install + npm run build) ───────────────
+        if platform == "phaser+js":
+            emit("build", "📦 Building Phaser project (npm install + npm run build)...")
+            try:
+                import subprocess
+                result = subprocess.run(
+                    ["npm", "ci"],
+                    cwd=game_dir,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                if result.returncode != 0:
+                    # Try npm install if ci fails (no package-lock.json)
+                    emit("build", "⚠️ npm ci failed, trying npm install...")
+                    result = subprocess.run(
+                        ["npm", "install"],
+                        cwd=game_dir,
+                        capture_output=True,
+                        text=True,
+                        timeout=180,
+                    )
+                    if result.returncode != 0:
+                        raise RuntimeError(f"npm install failed: {result.stderr}")
+
+                result = subprocess.run(
+                    ["npm", "run", "build"],
+                    cwd=game_dir,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                if result.returncode != 0:
+                    raise RuntimeError(f"npm run build failed: {result.stderr}")
+
+                emit("build", "✅ Phaser build complete — dist/ folder ready")
+            except FileNotFoundError:
+                emit("build", "⚠️ npm not found — skipping Phaser build (install Node.js for web play)")
+            except subprocess.TimeoutExpired:
+                emit("build", "⚠️ Phaser build timed out")
+            except Exception as e:
+                emit("build", f"⚠️ Phaser build failed: {e}")
+
         # ── 5. Game Verifier ─────────────────────────────────────────────────
         emit("verify", f"🔍 Game Verifier ({platform}) — L1 static...")
         verifier = GameVerifier(game_dir, spec, emit=lambda t, m: emit(t, m))

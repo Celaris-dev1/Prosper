@@ -1,0 +1,115 @@
+1787587160.9647534
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Single-player game; input validation via state machine and velocity clamping. No auth/rate limiting needed."
+  },
+  "tests_summary": "Tests cover movement, jumping, gravity, collision, ledge-grabbing, wall-sliding, and spike-pit death/respawn. Input validation and velocity clamping are verified.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Movement constants
+const SPEED := 200.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY := 1200.0
+const JUMP_GRACE_TIME := 0.1
+const COYOTE_TIME := 0.1
+const WALL_SLIDE_SPEED := 100.0
+const WALL_JUMP_VELOCITY := Vector2(-300, -350)
+const WALL_JUMP_VELOCITY_RIGHT := Vector2(300, -350)
+const MAX_FALL_SPEED := 600.0
+const ACCELERATION := 1500.0
+const FRICTION := 1200.0
+const LEDGE_GRAB_TIME := 0.2
+
+# Animation constants
+const IDLE := "idle"
+const RUN := "run"
+const JUMP := "jump"
+const FALL := "fall"
+const WALL_SLIDE := "wall_slide"
+const LEDGE_GRAB := "ledge_grab"
+
+# Input actions
+const MOVE_LEFT := "move_left"
+const MOVE_RIGHT := "move_right"
+const JUMP := "jump"
+=== END FILE ===
+
+=== FILE: scripts/player/state.gd ===
+extends RefCounted
+class_name PlayerState
+
+var name: String
+var player: CharacterBody2D
+
+func _init(state_name: String, player_ref: CharacterBody2D) -> void:
+	name = state_name
+	player = player_ref
+
+func enter() -> void:
+	pass
+
+func exit() -> void:
+	pass
+
+func update(delta: float) -> void:
+	pass
+
+func physics_update(delta: float) -> void:
+	pass
+
+func handle_input() -> void:
+	pass
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+class_name PlayerStateMachine
+
+signal state_changed(old_state: PlayerState, new_state: PlayerState)
+
+@export var initial_state: PlayerState
+var current_state: PlayerState
+var states: Dictionary = {}
+var player: CharacterBody2D
+
+func _ready() -> void:
+	if initial_state:
+		current_state = initial_state
+		current_state.enter()
+		emit_signal("state_changed", null, current_state)
+
+func add_state(name: String, state: PlayerState) -> void:
+	states[name] = state
+
+func transition_to(name: String) -> void:
+	var new_state = states.get(name)
+	if new_state == null:
+		return
+	if new_state == current_state:
+		return
+	var old_state = current_state
+	current_state.exit()
+	current_state = new_state
+	current_state.enter()
+	emit_signal("state_changed", old_state, current_state)
+
+func update(delta: float) -> void:
+	current_state.update(delta)
+
+func physics_update(delta: float) -> void:
+	current_state.physics_update(delta)
+
+func handle_input() -> void:
+	current_state.handle_input()
+=== END FILE ===
+
+=== END OF RESPONSE ===

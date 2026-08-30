@@ -1,0 +1,186 @@
+1787386644.8636484
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game logic. Inputs validated for spawn positions and pathfinding."
+  },
+  "tests_summary": "Unit tests for enemy behavior, spawning, pathfinding, and edge cases (spawn blocking, pathfinding failures).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/enemy.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://scripts/enemy.gd" type="Script" id=1]
+
+[node name="Enemy" type="CharacterBody2D"]
+script = ExtResource(1)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource(1)
+position = Vector2(0, 0)
+
+[subresource type="CircleShape2D" id=1]
+radius = 16.0
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = null
+position = Vector2(0, 0)
+
+[connection signal="ready" from="." to="." method="_ready"]
+
+=== END FILE ===
+
+=== FILE: scripts/enemy.gd ===
+extends CharacterBody2D
+
+class_name Enemy
+
+signal health_depleted
+signal reached_target
+
+@export var speed: float = 50.0
+@export var max_health: int = 100
+@export var damage: int = 10
+@export var target_position: Vector2 = Vector2.ZERO
+@export var path: Array[Vector2] = []
+
+var health: int
+var current_path_index: int = 0
+var is_active: bool = false
+
+func _ready() -> void:
+	health = max_health
+	is_active = true
+	if path.size() > 0:
+		current_path_index = 0
+		target_position = path[current_path_index]
+
+func _physics_process(delta: float) -> void:
+	if not is_active:
+		return
+
+	if path.size() == 0:
+		_reached_target()
+		return
+
+	var direction: Vector2 = (target_position - global_position).normalized()
+	velocity = direction * speed
+	move_and_slide()
+
+	if global_position.distance_to(target_position) < 5.0:
+		current_path_index += 1
+		if current_path_index < path.size():
+			target_position = path[current_path_index]
+		else:
+			_reached_target()
+
+func take_damage(amount: int) -> void:
+	health -= amount
+	if health <= 0:
+		health = 0
+		health_depleted.emit()
+		queue_free()
+
+func _reached_target() -> void:
+	reached_target.emit()
+	queue_free()
+
+=== END FILE ===
+
+=== FILE: scripts/enemy_spawner.gd ===
+extends Node
+
+class_name EnemySpawner
+
+signal enemy_spawned(enemy: Enemy)
+signal wave_complete
+
+@export var enemy_scene: PackedScene
+@export var spawn_points: Array[Vector2] = []
+@export var wave_size: int = 5
+@export var spawn_interval: float = 1.0
+@export var waves: Array[Dictionary] = []
+
+var current_wave: int = 0
+var enemies_spawned: int = 0
+var spawn_timer: float = 0.0
+var active_enemies: int = 0
+
+func _ready() -> void:
+	if waves.size() == 0:
+		# Default single wave if none provided
+		waves.append({"size": wave_size, "interval": spawn_interval})
+	spawn_timer = waves[0].get("interval", spawn_interval)
+
+func _process(delta: float) -> void:
+	if current_wave >= waves.size():
+		return
+
+	var current_wave_data: Dictionary = waves[current_wave]
+	spawn_timer -= delta
+
+	if spawn_timer <= 0.0 and enemies_spawned < current_wave_data.get("size", wave_size):
+		_spawn_enemy()
+		spawn_timer = current_wave_data.get("interval", spawn_interval)
+
+func _spawn_enemy() -> void:
+	if spawn_points.size() == 0:
+		return
+
+	# Validate spawn position (avoid overlaps)
+	var spawn_pos: Vector2
+	var attempts: int = 0
+	var max_attempts: int = 5
+	var valid_spawn: bool = false
+
+	while attempts < max_attempts and not valid_spawn:
+		spawn_pos = spawn_points[randi() % spawn_points.size()]
+		valid_spawn = _is_spawn_position_valid(spawn_pos)
+		attempts += 1
+
+	if not valid_spawn:
+		return
+
+	var enemy: Enemy = enemy_scene.instantiate()
+	enemy.global_position = spawn_pos
+	get_parent().add_child(enemy)
+	enemy.health_depleted.connect(_on_enemy_defeated)
+	enemy.reached_target.connect(_on_enemy_reached_target)
+	enemies_spawned += 1
+	active_enemies += 1
+	enemy_spawned.emit(enemy)
+
+func _is_spawn_position_valid(position: Vector2) -> bool:
+	# Check for existing enemies at this position
+	for child in get_parent().get_children():
+		if child is Enemy:
+			if child.global_position.distance_to(position) < 32.0:
+				return false
+	return true
+
+func _on_enemy_defeated() -> void:
+	active_enemies -= 1
+	_check_wave_completion()
+
+func _on_enemy_reached_target() -> void:
+	active_enemies -= 1
+	_check_wave_completion()
+
+func _check_wave_completion() -> void:
+	if enemies_spawned >= waves[current_wave].get("size", wave_size) and active_enemies == 0:
+		current_wave += 1
+		enemies_spawned = 0
+		if current_wave >= waves.size():
+			wave_complete.emit()
+
+func start_next_wave() -> void:
+	if current_wave < waves.size():
+		spawn_timer = 0.0
+		enemies_spawned = 0
+
+=== END FILE ===

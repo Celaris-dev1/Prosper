@@ -1,0 +1,235 @@
+1786438509.0081136
+[
+  {
+    "id": "shared_contracts",
+    "name": "Shared Contracts",
+    "description": "Defines all data structures, message schemas, and constants shared across client and server. Includes type definitions for player state, world events, combat messages, and economy transactions. Centralizes validation rules to prevent malformed data from entering any system. Handles versioning to ensure backward compatibility and fails loudly on schema mismatch.",
+    "depends_on": [],
+    "output_files": [
+      "shared/contracts/types.js",
+      "shared/contracts/messages.js",
+      "shared/contracts/events.js",
+      "shared/contracts/constants.js",
+      "shared/contracts/schemas/player.js",
+      "shared/contracts/schemas/world.js",
+      "shared/contracts/schemas/combat.js",
+      "shared/contracts/schemas/economy.js",
+      "shared/contracts/schemas/chat.js",
+      "shared/contracts/validation.js",
+      "shared/contracts/version.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 0
+  },
+  {
+    "id": "shared_utils",
+    "name": "Shared Utilities",
+    "description": "Provides common helper functions for logging, error handling, time formatting, and data serialization. Includes robust error classes and middleware for consistent error propagation. Implements safe JSON parsing and deep cloning to avoid prototype pollution. Exposes utility functions for rate limiting and token generation used across backend services.",
+    "depends_on": [],
+    "output_files": [
+      "shared/utils/logger.js",
+      "shared/utils/errors.js",
+      "shared/utils/time.js",
+      "shared/utils/serializer.js",
+      "shared/utils/validator.js",
+      "shared/utils/rate_limiter.js",
+      "shared/utils/token_generator.js",
+      "shared/utils/object_utils.js",
+      "shared/utils/random.js",
+      "shared/utils/config.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 0
+  },
+  {
+    "id": "auth_server",
+    "name": "Authentication Server",
+    "description": "Implements JWT-based registration, login, and token refresh with bcrypt password hashing. Enforces rate limiting on auth endpoints to prevent brute-force attacks. Handles token expiration, revocation, and secure cookie storage. Validates user input for email/password format and returns standardized error responses for all failure cases.",
+    "depends_on": ["shared_contracts", "shared_utils"],
+    "output_files": [
+      "backend/auth/index.js",
+      "backend/auth/register.js",
+      "backend/auth/login.js",
+      "backend/auth/refresh.js",
+      "backend/auth/logout.js",
+      "backend/auth/middleware.js",
+      "backend/auth/rate_limiter.js",
+      "backend/auth/password.js",
+      "backend/auth/token.js",
+      "backend/auth/routes.js",
+      "backend/auth/validators.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "Manages SQLite database with WAL mode for concurrent reads and writes. Provides CRUD helpers for users, game states, and transactions. Handles schema migrations and data integrity constraints. Implements error handling for constraint violations, deadlocks, and connection failures with automatic retry logic.",
+    "depends_on": ["shared_contracts", "shared_utils"],
+    "output_files": [
+      "backend/persistence/index.js",
+      "backend/persistence/db.js",
+      "backend/persistence/schema.js",
+      "backend/persistence/migrations.js",
+      "backend/persistence/user_repo.js",
+      "backend/persistence/game_state_repo.js",
+      "backend/persistence/transaction_repo.js",
+      "backend/persistence/query_helpers.js",
+      "backend/persistence/backup.js",
+      "backend/persistence/config.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World State WebSocket Server",
+    "description": "WebSocket server managing room state, player connections, and a 20Hz tick loop for world updates. Broadcasts state deltas to clients and validates incoming commands against the authoritative state. Handles disconnects, reconnects, and room capacity limits. Implements message throttling and anti-spam measures to protect server resources.",
+    "depends_on": ["shared_contracts", "shared_utils"],
+    "output_files": [
+      "backend/world/index.js",
+      "backend/world/server.js",
+      "backend/world/room.js",
+      "backend/world/player.js",
+      "backend/world/tick.js",
+      "backend/world/message_handler.js",
+      "backend/world/state.js",
+      "backend/world/commands.js",
+      "backend/world/rate_limiter.js",
+      "backend/world/config.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "network_client",
+    "name": "Network Client",
+    "description": "Phaser-friendly WebSocket client handling connection lifecycle, reconnection with exponential backoff, and message serialization. Provides a promise-based API for sending commands and subscribing to world state updates. Handles heartbeat, latency measurement, and graceful degradation on network loss. Validates all incoming messages against shared contracts to prevent injection.",
+    "depends_on": ["shared_contracts", "shared_utils"],
+    "output_files": [
+      "client/network/index.js",
+      "client/network/websocket.js",
+      "client/network/connection.js",
+      "client/network/reconnect.js",
+      "client/network/message_queue.js",
+      "client/network/heartbeat.js",
+      "client/network/serializer.js",
+      "client/network/events.js",
+      "client/network/errors.js",
+      "client/network/config.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "input_system",
+    "name": "Input System",
+    "description": "Captures keyboard, mouse, and touch input in Phaser, normalizing events into a unified action map. Handles key rebinding, input polling, and event debouncing to prevent spam. Manages focus/blur states to avoid stuck keys. Provides an API for other systems to query input state and subscribe to discrete events.",
+    "depends_on": ["shared_contracts", "shared_utils"],
+    "output_files": [
+      "client/input/index.js",
+      "client/input/keyboard.js",
+      "client/input/mouse.js",
+      "client/input/touch.js",
+      "client/input/action_map.js",
+      "client/input/rebinder.js",
+      "client/input/poller.js",
+      "client/input/events.js",
+      "client/input/state.js",
+      "client/input/config.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "rendering_system",
+    "name": "Rendering System",
+    "description": "Manages Phaser sprite creation, animation, and camera control. Handles object pooling for performance and dynamic z-ordering. Implements layer management for background, entities, and effects. Provides a render pipeline that can be paused or throttled based on device performance.",
+    "depends_on": ["shared_contracts", "shared_utils"],
+    "output_files": [
+      "client/rendering/index.js",
+      "client/rendering/sprite_manager.js",
+      "client/rendering/animation.js",
+      "client/rendering/camera.js",
+      "client/rendering/layers.js",
+      "client/rendering/pool.js",
+      "client/rendering/zorder.js",
+      "client/rendering/effects.js",
+      "client/rendering/renderer.js",
+      "client/rendering/config.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "scene_manager",
+    "name": "Scene Manager",
+    "description": "Responsible for booting and switching Phaser scenes (boot, menu, game, loading). Handles scene lifecycle events, preload of assets, and cleanup to prevent memory leaks. Provides a registry for global services accessible across scenes. Implements error boundaries to recover from scene crashes.",
+    "depends_on": ["shared_contracts", "shared_utils"],
+    "output_files": [
+      "client/scenes/index.js",
+      "client/scenes/boot.js",
+      "client/scenes/menu.js",
+      "client/scenes/game.js",
+      "client/scenes/loading.js",
+      "client/scenes/manager.js",
+      "client/scenes/registry.js",
+      "client/scenes/error_boundary.js",
+      "client/scenes/transitions.js",
+      "client/scenes/config.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "audio_system",
+    "name": "Audio System",
+    "description": "Manages sound effects and background music with volume controls and mute toggle. Preloads audio assets and handles playback errors gracefully. Implements spatial audio for positional cues. Provides a singleton API for other systems to trigger sounds without direct asset references.",
+    "depends_on": ["shared_contracts", "shared_utils"],
+    "output_files": [
+      "client/audio/index.js",
+      "client/audio/manager.js",
+      "client/audio/sfx.js",
+      "client/audio/music.js",
+      "client/audio/spatial.js",
+      "client/audio/volume.js",
+      "client/audio/errors.js",
+      "client/audio/events.js",
+      "client/audio/loader.js",
+      "client/audio/config.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "particle_system",
+    "name": "Particle System",
+    "description": "Creates and manages particle effects for explosions, hits, and environmental phenomena. Uses object pooling to maintain performance. Supports configurable emitters with custom lifetimes, velocities, and colors. Handles cleanup when particles expire or when scenes change.",
+    "depends_on": ["rendering_system", "shared_contracts", "shared_utils"],
+    "output_files": [
+      "client/particles/index.js",
+      "client/particles/emitter.js",
+      "client/particles/particle.js",
+      "client/particles/pool.js",
+      "client/particles/effects.js",
+      "client/particles/colors.js",
+      "client/particles/velocity.js",
+      "client/particles/lifetime.js",
+      "client/particles/events.js",
+      "client/particles/config.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "ui_system",
+    "name": "UI System",
+    "description": "Renders HUD elements, menus, notifications, and interactive widgets. Handles UI state management and transitions (fade, slide). Implements responsive layout that adapts to various screen sizes. Provides event-driven updates to reflect game state changes without polling.",
+    "depends_on": ["input_system", "rendering_system", "shared_contracts", "shared_utils"],
+    "output_files": [
+      "client/ui/index.js",
+      "client/ui/hud.js",
+      "client/ui/menus.js",
+      "client/ui/notifications.js",
+      "client/ui/widgets

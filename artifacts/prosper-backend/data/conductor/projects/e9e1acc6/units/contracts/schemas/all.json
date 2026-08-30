@@ -1,0 +1,80 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "GameCreateRequest": {
+      "type": "object",
+      "required": ["playerId"],
+      "properties": {
+        "playerId": { "type": "string", "format": "uuid" },
+        "width": { "type": "integer", "minimum": 10, "maximum": 100, "default": 20 },
+        "height": { "type": "integer", "minimum": 10, "maximum": 100, "default": 20 },
+        "speed": { "type": "integer", "minimum": 1, "maximum": 10, "default": 5 }
+      }
+    },
+    "Game": {
+      "type": "object",
+      "required": ["id", "playerId", "state", "score", "createdAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "state": { "$ref": "#/definitions/GameState" },
+        "score": { "type": "integer", "minimum": 0 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "GameState": {
+      "type": "object",
+      "required": ["snake", "food", "direction", "status"],
+      "properties": {
+        "snake": { "type": "array", "items": { "$ref": "#/definitions/Point" } },
+        "food": { "$ref": "#/definitions/Point" },
+        "direction": { "$ref": "#/definitions/Direction" },
+        "status": { "type": "string", "enum": ["active", "paused", "gameover"] }
+      }
+    },
+    "Point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "integer" },
+        "y": { "type": "integer" }
+      }
+    },
+    "Direction": {
+      "type": "string",
+      "enum": ["up", "down", "left", "right"]
+    },
+    "DirectionUpdate": {
+      "type": "object",
+      "required": ["direction"],
+      "properties": {
+        "direction": { "$ref": "#/definitions/Direction" }
+      }
+    },
+    "Score": {
+      "type": "object",
+      "required": ["id", "playerId", "score", "achievedAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "score": { "type": "integer", "minimum": 0 },
+        "achievedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ScoreSubmit": {
+      "type": "object",
+      "required": ["score"],
+      "properties": {
+        "score": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": { "type": "string" },
+        "code": { "type": "integer" }
+      }
+    }
+  }
+}

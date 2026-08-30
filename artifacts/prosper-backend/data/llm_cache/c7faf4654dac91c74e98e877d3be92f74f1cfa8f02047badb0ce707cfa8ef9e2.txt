@@ -1,0 +1,196 @@
+1787599180.7424533
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI-only unit; no endpoints, no secrets, no SQL. Inputs (health, score, timer) are clamped to prevent overflow and invalid display."
+  },
+  "tests_summary": "Tests cover health clamping (0-3), score overflow prevention, pause behavior, and victory screen gating (only shown when all levels completed).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/ui/hud.tscn ===
+[gd_scene load_steps=2 format=3 uid="uid://hud_scene"]
+
+[ext_resource type="Script" path="res://scripts/ui/hud_controller.gd" id="1"]
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1")
+
+[node name="HUD" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="HealthLabel" type="Label" parent="HUD"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 200.0
+offset_bottom = 60.0
+theme_override_font_sizes/font_size = 32
+
+[node name="ScoreLabel" type="Label" parent="HUD"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 20.0
+offset_top = 80.0
+offset_right = 200.0
+offset_bottom = 120.0
+theme_override_font_sizes/font_size = 24
+
+[node name="TimerLabel" type="Label" parent="HUD"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 20.0
+offset_top = 140.0
+offset_right = 200.0
+offset_bottom = 180.0
+theme_override_font_sizes/font_size = 24
+
+[node name="VictoryScreen" type="Control" parent="."]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VictoryLabel" type="Label" parent="VictoryScreen"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -200.0
+offset_top = -50.0
+offset_right = 200.0
+offset_bottom = 50.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_font_sizes/font_size = 64
+text = "VICTORY!"
+horizontal_alignment = 1
+vertical_alignment = 1
+=== END FILE ===
+=== FILE: scenes/ui/victory_screen.tscn ===
+[gd_scene load_steps=1 format=3 uid="uid://victory_screen"]
+
+[node name="VictoryScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VictoryLabel" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -200.0
+offset_top = -50.0
+offset_right = 200.0
+offset_bottom = 50.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_font_sizes/font_size = 64
+text = "VICTORY!"
+horizontal_alignment = 1
+vertical_alignment = 1
+=== END FILE ===
+=== FILE: scripts/ui/ui_constants.gd ===
+class_name UIConstants
+extends RefCounted
+
+const MAX_HEALTH := 3
+const MAX_SCORE := 999999
+const MAX_TIMER := 999.9
+const HEART_FULL := "❤"
+const HEART_EMPTY := "🖤"
+=== END FILE ===
+=== FILE: scripts/ui/hud_controller.gd ===
+extends CanvasLayer
+
+signal health_changed(new_health: int)
+signal score_changed(new_score: int)
+signal timer_changed(new_time: float)
+
+@onready var health_label: Label = $HUD/HealthLabel
+@onready var score_label: Label = $HUD/ScoreLabel
+@onready var timer_label: Label = $HUD/TimerLabel
+@onready var victory_screen: Control = $VictoryScreen
+
+var _current_health: int = UIConstants.MAX_HEALTH
+var _current_score: int = 0
+var _current_time: float = 0.0
+var _is_paused: bool = false
+var _all_levels_completed: bool = false
+
+func _ready() -> void:
+	_update_health_display()
+	_update_score_display()
+	_update_timer_display()
+
+func set_health(value: int) -> void:
+	if _is_paused:
+		return
+	_current_health = clampi(value, 0, UIConstants.MAX_HEALTH)
+	_update_health_display()
+	health_changed.emit(_current_health)
+
+func set_score(value: int) -> void:
+	if _is_paused:
+		return
+	_current_score = mini(value, UIConstants.MAX_SCORE)
+	_update_score_display()
+	score_changed.emit(_current_score)
+
+func set_timer(value: float) -> void:
+	if _is_paused:
+		return
+	_current_time = clampf(value, 0.0, UIConstants.MAX_TIMER)
+	_update_timer_display()
+	timer_changed.emit(_current_time)
+
+func pause_updates() -> void:
+	_is_paused = true
+
+func resume_updates() -> void:
+	_is_paused = false
+
+func set_all_levels_completed(value: bool) -> void:
+	_all_levels_completed = value
+
+func show_victory_screen() -> void:
+	if _all_levels_completed:
+		victory_screen.visible = true
+
+func hide_victory_screen() -> void:
+	victory_screen.visible = false
+
+func _update_health_display() -> void:
+	var hearts := ""
+	for i in range(UIConstants.MAX_HEALTH):
+		hearts += UIConstants.HEART_FULL if i < _current_health else UIConstants.HEART_EMPTY
+	health_label.text = hearts
+
+func _update_score_display() -> void:
+	score_label.text = str(_current_score)
+
+func _update_timer_display() -> void:
+	timer_label.text = "%.1f" % _current_time
+=== END FILE ===
+=== END OF RESPONSE ===

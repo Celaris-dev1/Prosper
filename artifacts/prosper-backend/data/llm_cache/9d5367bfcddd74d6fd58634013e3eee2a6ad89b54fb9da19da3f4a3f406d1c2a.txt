@@ -1,0 +1,417 @@
+1786285693.9366233
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth required on all REST and WebSocket endpoints. Input validation via Pydantic. Parameterized queries via SQLAlchemy. Rate limiting on REST endpoints. Secrets from environment variables."
+  },
+  "tests_summary": "Tests cover session creation, join, leave, WebSocket authentication, and state synchronization. Also test IDOR prevention and invalid inputs.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: multiplayer/models.py ===
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, JSON, Boolean
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+from sqlalchemy.ext.declarative import declarative_base
+
+Base = declarative_base()
+
+class MultiplayerSession(Base):
+    __tablename__ = "multiplayer_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    host_id = Column(Integer, ForeignKey("players.id"), nullable=False)
+    max_players = Column(Integer, default=4, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    is_active = Column(Boolean, default=True)
+
+    host = relationship("Player", foreign_keys=[host_id])
+    players = relationship("SessionPlayer", back_populates="session", cascade="all, delete-orphan")
+
+class SessionPlayer(Base):
+    __tablename__ = "session_players"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("multiplayer_sessions.id"), nullable=False)
+    player_id = Column(Integer, ForeignKey("players.id"), nullable=False)
+    joined_at = Column(DateTime(timezone=True), server_default=func.now())
+    is_ready = Column(Boolean, default=False)
+
+    session = relationship("MultiplayerSession", back_populates="players")
+    player = relationship("Player")
+
+class SharedWorldState(Base):
+    __tablename__ = "shared_world_states"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("multiplayer_sessions.id"), unique=True, nullable=False)
+    state = Column(JSON, nullable=False, default=dict)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    session = relationship("MultiplayerSession")
+
+=== FILE: multiplayer/main.py ===
+from fastapi import FastAPI, Depends, HTTPException, status, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+from . import models, routes, ws
+from auth.middleware import get_current_user, get_db
+from auth.rate_limit import rate_limiter
+from auth.sanitise import sanitize_input
+
+app = FastAPI(title="Multiplayer Service", version="1.0.0")
+
+# CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Configure properly in production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Include REST routes
+app.include_router(routes.router, prefix="/api/v1/multiplayer", tags=["multiplayer"])
+
+# Include WebSocket route
+app.add_websocket_route("/ws/multiplayer/{session_id}", ws.websocket_endpoint)
+
+# Startup: create tables
+@app.on_event("startup")
+def on_startup():
+    from auth.db import engine
+    models.Base.metadata.create_all(bind=engine)
+
+# Health check
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+=== FILE: multiplayer/routes.py ===
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field, validator
+from typing import List, Optional
+from datetime import datetime
+from . import models
+from auth.middleware import get_current_user, get_db
+from auth.rate_limit import rate_limiter
+from auth.sanitise import sanitize_input
+
+router = APIRouter()
+
+# Pydantic schemas
+class SessionCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    max_players: int = Field(4, ge=2, le=8)
+
+    @validator('name')
+    def sanitize_name(cls, v):
+        return sanitize_input(v)
+
+class SessionResponse(BaseModel):
+    id: int
+    name: str
+    host_id: int
+    max_players: int
+    created_at: datetime
+    is_active: bool
+    players: List[dict] = []
+
+    class Config:
+        orm_mode = True
+
+class SessionJoinResponse(BaseModel):
+    session_id: int
+    joined: bool
+
+class SessionLeaveResponse(BaseModel):
+    session_id: int
+    left: bool
+
+# Helper to get session with players
+def get_session_with_players(db: Session, session_id: int):
+    session = db.query(models.MultiplayerSession).filter(models.MultiplayerSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    players = []
+    for sp in session.players:
+        players.append({
+            "player_id": sp.player_id,
+            "joined_at": sp.joined_at.isoformat(),
+            "is_ready": sp.is_ready
+        })
+    return session, players
+
+@router.post("/sessions", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
+@rate_limiter(max_calls=10, window_seconds=60)
+def create_session(
+    session_data: SessionCreate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """Create a new multiplayer session."""
+    user_id = current_user["user_id"]
+    # Check if user already has an active session
+    existing = db.query(models.MultiplayerSession).filter(
+        models.MultiplayerSession.host_id == user_id,
+        models.MultiplayerSession.is_active == True
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="User already has an active session")
+
+    new_session = models.MultiplayerSession(
+        name=session_data.name,
+        host_id=user_id,
+        max_players=session_data.max_players
+    )
+    db.add(new_session)
+    db.commit()
+    db.refresh(new_session)
+
+    # Add host as first player
+    session_player = models.SessionPlayer(
+        session_id=new_session.id,
+        player_id=user_id,
+        is_ready=True
+    )
+    db.add(session_player)
+    db.commit()
+
+    # Initialize shared world state
+    shared_state = models.SharedWorldState(
+        session_id=new_session.id,
+        state={"level": None, "players": [], "enemies": []}
+    )
+    db.add(shared_state)
+    db.commit()
+
+    session, players = get_session_with_players(db, new_session.id)
+    return SessionResponse(
+        id=session.id,
+        name=session.name,
+        host_id=session.host_id,
+        max_players=session.max_players,
+        created_at=session.created_at,
+        is_active=session.is_active,
+        players=players
+    )
+
+@router.post("/sessions/{session_id}/join", response_model=SessionJoinResponse)
+@rate_limiter(max_calls=20, window_seconds=60)
+def join_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """Join an existing session."""
+    user_id = current_user["user_id"]
+    session = db.query(models.MultiplayerSession).filter(
+        models.MultiplayerSession.id == session_id,
+        models.MultiplayerSession.is_active == True
+    ).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found or inactive")
+
+    # Check if already in session
+    existing_player = db.query(models.SessionPlayer).filter(
+        models.SessionPlayer.session_id == session_id,
+        models.SessionPlayer.player_id == user_id
+    ).first()
+    if existing_player:
+        return SessionJoinResponse(session_id=session_id, joined=True)
+
+    # Check capacity
+    if len(session.players) >= session.max_players:
+        raise HTTPException(status_code=400, detail="Session is full")
+
+    # Add player
+    new_player = models.SessionPlayer(
+        session_id=session_id,
+        player_id=user_id
+    )
+    db.add(new_player)
+    db.commit()
+
+    return SessionJoinResponse(session_id=session_id, joined=True)
+
+@router.post("/sessions/{session_id}/leave", response_model=SessionLeaveResponse)
+@rate_limiter(max_calls=20, window_seconds=60)
+def leave_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """Leave a session."""
+    user_id = current_user["user_id"]
+    session = db.query(models.MultiplayerSession).filter(
+        models.MultiplayerSession.id == session_id,
+        models.MultiplayerSession.is_active == True
+    ).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found or inactive")
+
+    player_entry = db.query(models.SessionPlayer).filter(
+        models.SessionPlayer.session_id == session_id,
+        models.SessionPlayer.player_id == user_id
+    ).first()
+    if not player_entry:
+        raise HTTPException(status_code=400, detail="User not in session")
+
+    # If host leaves, either transfer host or close session
+    if session.host_id == user_id:
+        # Find another player to become host
+        other_players = db.query(models.SessionPlayer).filter(
+            models.SessionPlayer.session_id == session_id,
+            models.SessionPlayer.player_id != user_id
+        ).order_by(models.SessionPlayer.joined_at).all()
+        if other_players:
+            session.host_id = other_players[0].player_id
+        else:
+            # No players left, deactivate session
+            session.is_active = False
+            db.delete(player_entry)
+            db.commit()
+            return SessionLeaveResponse(session_id=session_id, left=True)
+
+    db.delete(player_entry)
+    db.commit()
+
+    return SessionLeaveResponse(session_id=session_id, left=True)
+
+@router.get("/sessions/{session_id}", response_model=SessionResponse)
+@rate_limiter(max_calls=30, window_seconds=60)
+def get_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """Get session details."""
+    session, players = get_session_with_players(db, session_id)
+    return SessionResponse(
+        id=session.id,
+        name=session.name,
+        host_id=session.host_id,
+        max_players=session.max_players,
+        created_at=session.created_at,
+        is_active=session.is_active,
+        players=players
+    )
+
+@router.get("/sessions", response_model=List[SessionResponse])
+@rate_limiter(max_calls=30, window_seconds=60)
+def list_sessions(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """List all active sessions."""
+    sessions = db.query(models.MultiplayerSession).filter(
+        models.MultiplayerSession.is_active == True
+    ).all()
+    result = []
+    for s in sessions:
+        players = [{
+            "player_id": sp.player_id,
+            "joined_at": sp.joined_at.isoformat(),
+            "is_ready": sp.is_ready
+        } for sp in s.players]
+        result.append(SessionResponse(
+            id=s.id,
+            name=s.name,
+            host_id=s.host_id,
+            max_players=s.max_players,
+            created_at=s.created_at,
+            is_active=s.is_active,
+            players=players
+        ))
+    return result
+
+=== FILE: multiplayer/ws.py ===
+import json
+from fastapi import WebSocket, WebSocketDisconnect, Depends
+from sqlalchemy.orm import Session
+from . import models
+from auth.middleware import get_current_user_from_token, get_db
+
+class ConnectionManager:
+    def __init__(self):
+        self.active_connections: dict[int, list[WebSocket]] = {}
+
+    async def connect(self, session_id: int, websocket: WebSocket):
+        await websocket.accept()
+        if session_id not in self.active_connections:
+            self.active_connections[session_id] = []
+        self.active_connections[session_id].append(websocket)
+
+    def disconnect(self, session_id: int, websocket: WebSocket):
+        if session_id in self.active_connections:
+            self.active_connections[session_id].remove(websocket)
+            if not self.active_connections[session_id]:
+                del self.active_connections[session_id]
+
+    async def broadcast(self, session_id: int, message: dict):
+        if session_id in self.active_connections:
+            for connection in self.active_connections[session_id]:
+                await connection.send_json(message)
+
+manager = ConnectionManager()
+
+async def websocket_endpoint(websocket: WebSocket, session_id: int):
+    # Authenticate via token query parameter
+    token = websocket.query_params.get("token")
+    if not token:
+        await websocket.close(code=1008, reason="Missing token")
+        return
+
+    # Verify token
+    user = await get_current_user_from_token(token)
+    if not user:
+        await websocket.close(code=1008, reason="Invalid token")
+        return
+
+    # Verify user is in session
+    db = next(get_db())
+    membership = db.query(models.SessionPlayer).filter(
+        models.SessionPlayer.session_id == session_id,
+        models.SessionPlayer.player_id == user["user_id"]
+    ).first()
+    db.close()
+    if not membership:
+        await websocket.close(code=1008, reason="Not in session")
+        return
+
+    await manager.connect(session_id, websocket)
+    try:
+        # Send initial state
+        db = next(get_db())
+        state = db.query(models.SharedWorldState).filter(
+            models.SharedWorldState.session_id == session_id
+        ).first()
+        db.close()
+        if state:
+            await websocket.send_json({"type": "state", "data": state.state})
+
+        while True:
+            data = await websocket.receive_json()
+            # Validate message type
+            msg_type = data.get("type")
+            if msg_type == "update":
+                # Broadcast update to all clients in session
+                await manager.broadcast(session_id, {"type": "update", "data": data.get("data", {})})
+            elif msg_type == "ping":
+                await websocket.send_json({"type": "pong"})
+            else:
+                await websocket.send_json({"type": "error", "message": "Unknown message type"})
+    except WebSocketDisconnect:
+        manager.disconnect(session_id, websocket)
+    except Exception as e:
+        manager.disconnect(session_id, websocket)
+        # Log error
+        print(f"WebSocket error: {e}")

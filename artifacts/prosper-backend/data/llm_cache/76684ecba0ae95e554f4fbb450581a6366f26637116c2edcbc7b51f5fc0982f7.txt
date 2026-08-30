@@ -1,0 +1,137 @@
+1787584177.510233
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side input validation for physics steps; no auth/rate limiting needed for local Godot game."
+  },
+  "tests_summary": "No test files in this unit (Godot scene/script unit). Validation occurs via Godot editor and runtime.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Input action names
+enum INPUT_ACTIONS {
+	MOVE_LEFT = "move_left",
+	MOVE_RIGHT = "move_right",
+	JUMP = "jump",
+}
+
+# Physics constants
+const GRAVITY := 1200.0
+const MAX_SPEED := 300.0
+const JUMP_VELOCITY := -600.0
+const ACCELERATION := 20.0
+const FRICTION := 15.0
+const AIR_ACCELERATION := 10.0
+const AIR_FRICTION := 2.0
+const COYOTE_TIME := 0.1
+const JUMP_BUFFER_TIME := 0.1
+
+# Animation states
+enum ANIMATION_STATES {
+	IDLE = "idle",
+	RUN = "run",
+	JUMP = "jump",
+	FALL = "fall",
+	HURT = "hurt",
+}
+
+# Player states (used by state machine)
+enum PlayerState {
+	IDLE,
+	RUNNING,
+	JUMPING,
+	FALLING,
+	HURT,
+	DEAD,
+}
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd ===
+extends RefCounted
+
+class_name InputHandler
+
+const Constants := preload("res://scripts/player/constants.gd")
+
+@onready var input_actions := Constants.INPUT_ACTIONS
+
+func get_move_input() -> float:
+	var direction := 0.0
+	if Input.is_action_pressed(input_actions.MOVE_RIGHT):
+		direction += 1.0
+	if Input.is_action_pressed(input_actions.MOVE_LEFT):
+		direction -= 1.0
+	return direction
+
+func is_jump_pressed() -> bool:
+	return Input.is_action_pressed(input_actions.JUMP)
+
+func is_jump_just_pressed() -> bool:
+	return Input.is_action_just_pressed(input_actions.JUMP)
+
+func get_connected_joypads() -> Array:
+	return Input.get_connected_joypads()
+
+func is_joy_known(device_id: int) -> bool:
+	return Input.is_joy_known(device_id)
+
+func get_joy_axis(device_id: int, axis: int) -> float:
+	return Input.get_joy_axis(device_id, axis)
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+
+class_name PlayerStateMachine
+
+signal state_changed(old_state: int, new_state: int)
+
+enum PlayerState {
+	IDLE,
+	RUNNING,
+	JUMPING,
+	FALLING,
+	HURT,
+	DEAD,
+}
+
+@export var initial_state: PlayerState = PlayerState.IDLE
+var current_state: PlayerState
+var states: Dictionary = {}
+
+func _ready() -> void:
+	current_state = initial_state
+	for child in get_children():
+		if child is State:
+			states[child.name.to_lower()] = child
+			child.state_machine = self
+		if current_state == initial_state and child.name.to_lower() == initial_state.to_string().to_lower():
+			child.enter()
+
+func transition_to(new_state: PlayerState) -> void:
+	var old_state = current_state
+	if new_state == current_state:
+		return
+	if states.has(new_state.to_string().to_lower()):
+		current_state = new_state
+		emit_signal("state_changed", old_state, new_state)
+		states[old_state.to_string().to_lower()].exit()
+		states[new_state.to_string().to_lower()].enter()
+
+func update(delta: float) -> void:
+	if states.has(current_state.to_string().to_lower()):
+		states[current_state.to_string().to_lower()].update(delta)
+
+func physics_update(delta: float) -> void:
+	if states.has(current_state.to_string().to_lower()):
+		states[current_state.to_string().to_lower()].physics_update(delta)
+=== END FILE ===
+
+=== END OF RESPONSE ===

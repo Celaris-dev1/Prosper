@@ -1,0 +1,171 @@
+1787642040.1241379
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side design module with no I/O, endpoints, or secrets. All values are static configuration."
+  },
+  "tests_summary": "Tests verify the design config structure, genre fallback to minimal, and asset prompt generation for each asset type.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent.ts ===
+/**
+ * Design Subagent
+ * Provides genre-aware color palette, HUD layout, typography, and asset prompts
+ * for the Mini Paddle Bounce v2 game.
+ */
+
+export interface Palette {
+  background: string;
+  paddle: string;
+  ball: string;
+  text: string;
+  accent: string;
+  gameOverOverlay: string;
+}
+
+export interface Typography {
+  fontFamily: string;
+  scoreSize: number;
+  titleSize: number;
+  messageSize: number;
+}
+
+export interface HudLayout {
+  scorePosition: { x: number; y: number };
+  gameOverPosition: { x: number; y: number };
+  messagePosition: { x: number; y: number };
+}
+
+export interface AssetPrompts {
+  background: string;
+  paddle: string;
+  ball: string;
+  gameOver: string;
+}
+
+export interface DesignConfig {
+  palette: Palette;
+  typography: Typography;
+  hudLayout: HudLayout;
+  assetPrompts: AssetPrompts;
+}
+
+const configs: Record<string, DesignConfig> = {
+  minimal: {
+    palette: {
+      background: '#1a1a2e',
+      paddle: '#e94560',
+      ball: '#ffffff',
+      text: '#ffffff',
+      accent: '#0f3460',
+      gameOverOverlay: 'rgba(0,0,0,0.7)'
+    },
+    typography: {
+      fontFamily: 'Arial, sans-serif',
+      scoreSize: 32,
+      titleSize: 48,
+      messageSize: 24
+    },
+    hudLayout: {
+      scorePosition: { x: 20, y: 20 },
+      gameOverPosition: { x: 0, y: 0 }, // center screen
+      messagePosition: { x: 0, y: 0 }
+    },
+    assetPrompts: {
+      background: 'Minimal dark blue gradient background with subtle geometric patterns, no text',
+      paddle: 'Simple flat rectangle paddle, bright red, minimal style',
+      ball: 'White circle ball, glossy, minimal style',
+      gameOver: 'Game over screen with dark overlay and bold text, minimal style'
+    }
+  },
+  retro: {
+    palette: {
+      background: '#000000',
+      paddle: '#00ff00',
+      ball: '#ffffff',
+      text: '#00ff00',
+      accent: '#ff00ff',
+      gameOverOverlay: 'rgba(0,0,0,0.8)'
+    },
+    typography: {
+      fontFamily: '"Press Start 2P", monospace',
+      scoreSize: 24,
+      titleSize: 40,
+      messageSize: 20
+    },
+    hudLayout: {
+      scorePosition: { x: 20, y: 20 },
+      gameOverPosition: { x: 0, y: 0 },
+      messagePosition: { x: 0, y: 0 }
+    },
+    assetPrompts: {
+      background: 'Retro pixel art space background with stars, 8-bit style',
+      paddle: 'Pixel art paddle, green, 8-bit style',
+      ball: 'Pixel art ball, white, 8-bit style',
+      gameOver: 'Retro game over screen with pixel font, 8-bit style'
+    }
+  }
+};
+
+/**
+ * Returns the design configuration for a given genre.
+ * Falls back to 'minimal' if the genre is unknown.
+ */
+export function getDesignConfig(genre: string = 'minimal'): DesignConfig {
+  return configs[genre] || configs.minimal;
+}
+
+/**
+ * Generates an asset prompt for a specific asset type and genre.
+ */
+export function generateAssetPrompt(assetType: keyof AssetPrompts, genre: string = 'minimal'): string {
+  const config = getDesignConfig(genre);
+  return config.assetPrompts[assetType];
+}
+=== END FILE ===
+=== FILE: design_subagent.test.ts ===
+import * as assert from 'assert';
+import { getDesignConfig, generateAssetPrompt, DesignConfig, AssetPrompts } from './design_subagent';
+
+export function runTests(): void {
+  // Test getDesignConfig returns a valid config for known genres
+  const minimal = getDesignConfig('minimal');
+  assert.ok(minimal, 'minimal config should exist');
+  assert.ok(minimal.palette, 'palette should exist');
+  assert.ok(minimal.typography, 'typography should exist');
+  assert.ok(minimal.hudLayout, 'hudLayout should exist');
+  assert.ok(minimal.assetPrompts, 'assetPrompts should exist');
+
+  const retro = getDesignConfig('retro');
+  assert.ok(retro, 'retro config should exist');
+  assert.notStrictEqual(retro.palette.background, minimal.palette.background, 'retro background should differ from minimal');
+
+  // Test fallback for unknown genre
+  const unknown = getDesignConfig('unknown');
+  assert.strictEqual(unknown, minimal, 'unknown genre should fall back to minimal');
+
+  // Test generateAssetPrompt returns a non-empty string for each asset type
+  const assetTypes: (keyof AssetPrompts)[] = ['background', 'paddle', 'ball', 'gameOver'];
+  for (const type of assetTypes) {
+    const prompt = generateAssetPrompt(type, 'minimal');
+    assert.strictEqual(typeof prompt, 'string', `prompt for ${type} should be a string`);
+    assert.ok(prompt.length > 0, `prompt for ${type} should not be empty`);
+  }
+
+  // Test genre-specific prompt generation
+  const retroPrompt = generateAssetPrompt('background', 'retro');
+  assert.ok(retroPrompt.includes('retro'), 'retro background prompt should mention retro');
+}
+
+// Run tests if this file is executed directly
+if (require.main === module) {
+  runTests();
+  console.log('All design_subagent tests passed.');
+}
+=== END FILE ===
+=== END OF RESPONSE ===

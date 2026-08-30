@@ -1,0 +1,70 @@
+1786957914.3700721
+[
+  {
+    "id": "asset_system",
+    "name": "Asset System",
+    "description": "Preloads all sprites, tilemaps, and audio in the boot scene, then exposes a centralized asset registry for other systems. Handles loading failures by substituting placeholder textures and logging warnings, retries failed audio once, and validates asset paths against a whitelist to prevent path traversal. Edge cases include missing files, corrupted data, and duplicate keys. All asset keys are defined in constants to avoid magic strings.",
+    "depends_on": [],
+    "output_files": [
+      "systems/asset/index.js",
+      "systems/asset/constants.js",
+      "systems/asset/loader.js",
+      "systems/asset/registry.js",
+      "tests/asset.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 0
+  },
+  {
+    "id": "level_system",
+    "name": "Level System",
+    "description": "Builds the game scene's platforms, coins, flag, and hazard entities from a declarative level definition. Parses and validates level data (ensuring at least one platform, one coin, and a flag), clamps entity positions to world bounds, and rejects malformed JSON with clear errors. Supports multiple levels via a level index, and exposes query methods for player spawn and hazard positions. Scene: game.",
+    "depends_on": ["asset_system"],
+    "output_files": [
+      "systems/level/index.js",
+      "systems/level/constants.js",
+      "systems/level/parser.js",
+      "systems/level/entities.js",
+      "tests/level.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player input (keyboard/touch), movement, jumping, and physics in the game scene. Uses Phaser's arcade physics, applies acceleration/friction, and manages animation states (idle, run, jump). Implements input buffering and coyote time for responsive controls, and locks input during death or scene transitions. Edge cases include input spam, simultaneous key presses, and pause state. Depends on level data for spawn position and platform collisions.",
+    "depends_on": ["asset_system", "level_system"],
+    "output_files": [
+      "systems/player/index.js",
+      "systems/player/constants.js",
+      "systems/player/input.js",
+      "systems/player/physics.js",
+      "tests/player.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Manages player lives, damage from moving hazards, death, and respawn logic in the game scene. Detects collisions between player and hazard bodies, applies damage with a 1s invulnerability window, and triggers game over when lives reach zero. Handles simultaneous collisions and out-of-bounds hazards. Respawn places the player at the last checkpoint (or level start) with temporary immunity. All damage values and timers are read from constants.js. Scene: game, game_over.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": [
+      "systems/combat/index.js",
+      "systems/combat/constants.js",
+      "systems/combat/damage.js",
+      "systems/combat/respawn.js",
+      "tests/combat.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "ui_system",
+    "name": "UI System",
+    "description": "Creates and updates the main menu, game over screen, and HUD overlay (score, lives, level). Handles button interactions (start, restart, quit) and emits events to the game flow system. Validates user input on name entry (if any) to prevent injection. Edge cases include rapid button clicks, missing UI assets, and screen resize. Scene keys: main_menu, game_over, hud.",
+    "depends_on": ["player_controller", "combat_system", "asset_system"],
+    "output_files": [
+      "systems/ui/index.js",
+      "systems

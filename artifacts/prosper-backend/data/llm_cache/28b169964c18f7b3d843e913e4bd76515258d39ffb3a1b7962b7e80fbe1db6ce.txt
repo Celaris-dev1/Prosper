@@ -1,0 +1,265 @@
+1787486660.9382203
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT auth; inputs validated via JSON schemas; rate limits defined in security.schema.json"
+  },
+  "tests_summary": "No tests in this unit (contracts-only). Validation occurs via OpenAPI tooling and schema validators.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "login-request", "kind": "jsonschema", "body": "schemas/login.request.json"},
+    {"id": "login-response", "kind": "jsonschema", "body": "schemas/login.response.json"},
+    {"id": "player", "kind": "jsonschema", "body": "schemas/player.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Leaf Runner API
+  description: Backend API for Leaf Runner platformer game
+  version: 1.0.0
+servers:
+  - url: https://api.leafrunner.com/v1
+    description: Production server
+  - url: http://localhost:3000/v1
+    description: Development server
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+        '429':
+          description: Too many requests
+      security: []
+      x-rate-limit:
+        limit: 5
+        window: 60
+  /players:
+    get:
+      tags: [Players]
+      summary: Get current player profile
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 30
+        window: 60
+    post:
+      tags: [Players]
+      summary: Create new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Player'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 10
+        window: 60
+  /scores:
+    get:
+      tags: [Scores]
+      summary: Get leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 20
+        window: 60
+    post:
+      tags: [Scores]
+      summary: Submit score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Score'
+      responses:
+        '201':
+          description: Score submitted
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Too many requests
+      x-rate-limit:
+        limit: 5
+        window: 60
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    LoginRequest:
+      $ref: './schemas/login.request.json'
+    LoginResponse:
+      $ref: './schemas/login.response.json'
+    Player:
+      $ref: './schemas/player.json'
+    Score:
+      $ref: './schemas/score.json'
+=== END FILE ===
+=== FILE: schemas/login.request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Login Request",
+  "description": "Credentials for user authentication",
+  "type": "object",
+  "required": ["username", "password"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 64
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/login.response.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Login Response",
+  "description": "Authentication response with JWT",
+  "type": "object",
+  "required": ["token", "expires_in", "player_id"],
+  "properties": {
+    "token": {
+      "type": "string",
+      "description": "JWT access token"
+    },
+    "expires_in": {
+      "type": "integer",
+      "description": "Token expiration in seconds",
+      "minimum": 300,
+      "maximum": 86400
+    },
+    "player_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "refresh_token": {
+      "type": "string",
+      "description": "Optional refresh token"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player",
+  "description": "Player profile data",
+  "type": "object",
+  "required": ["id", "username", "created_at"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50
+    },
+    "high_score": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "total_acorns": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

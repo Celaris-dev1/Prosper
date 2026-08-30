@@ -1,0 +1,40 @@
+1787585379.2817054
+{"unit": "collectible_system", "action": "patch", "files": ["scripts/objects/coin.gd"]}
+=== FILE: scripts/objects/coin.gd ===
+extends Area2D
+
+signal collected
+
+@export var value: int = 1
+@export var speed: float = 300.0
+@export var direction: Vector2 = Vector2.UP
+@export var collect_sound: AudioStream
+
+var is_collecting: bool = false
+var target_position: Vector2 = Vector2.ZERO
+
+func _ready():
+	$AnimationPlayer.play("spin")
+
+func _process(delta):
+	if is_collecting:
+		position += direction * speed * delta
+		if position.distance_to(target_position) < 10:
+			queue_free()
+
+func collect(target: Node2D):
+	is_collecting = true
+	target_position = target.position
+	direction = (target_position - position).normalized()
+	$AnimationPlayer.play("collect")
+	if collect_sound:
+		$AudioStreamPlayer.stream = collect_sound
+		$AudioStreamPlayer.play()
+	emit_signal("collected", value)
+
+func _on_body_entered(body):
+	if body.is_in_group("player") and not is_collecting:
+		collect(body)
+
+=== END FILE ===
+=== END OF RESPONSE ===

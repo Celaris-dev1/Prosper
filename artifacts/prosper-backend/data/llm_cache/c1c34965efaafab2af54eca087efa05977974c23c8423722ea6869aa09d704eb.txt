@@ -1,0 +1,261 @@
+1787485860.384317
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for design-time validation tools. Inputs are validated via Godot type system and custom checks."
+  },
+  "tests_summary": "Unit tests will cover scene node validation, asset reference checks, hierarchy consistency, and manifest generation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design/design_manifest.json ===
+{
+  "metadata": {
+    "version": "1.0.0",
+    "generated_at": "2024-01-01T00:00:00Z",
+    "unit": "design_subagent"
+  },
+  "scenes": {
+    "main.tscn": {
+      "root_type": "Node2D",
+      "required_nodes": [
+        "Paddle",
+        "Ball",
+        "Bricks",
+        "CollisionArea",
+        "ScoreDisplay"
+      ],
+      "asset_references": {
+        "paddle_texture": "res://assets/paddle.png",
+        "ball_texture": "res://assets/ball.png",
+        "brick_textures": [
+          "res://assets/brick_red.png",
+          "res://assets/brick_blue.png",
+          "res://assets/brick_green.png"
+        ],
+        "font": "res://assets/font.ttf"
+      }
+    }
+  },
+  "node_types": {
+    "Paddle": "Area2D",
+    "Ball": "Area2D",
+    "Bricks": "Node2D",
+    "CollisionArea": "Area2D",
+    "ScoreDisplay": "Label"
+  },
+  "validation_rules": {
+    "required_components": {
+      "Paddle": ["CollisionShape2D", "Sprite2D"],
+      "Ball": ["CollisionShape2D", "Sprite2D"],
+      "Bricks": ["BrickContainer"]
+    },
+    "forbidden_components": {
+      "Paddle": ["RigidBody2D"],
+      "Ball": ["StaticBody2D"]
+    }
+  }
+}
+=== END FILE ===
+
+=== FILE: design/scene_validator.gd ===
+extends RefCounted
+
+## Validates Godot scene structure against design manifest.
+## Exported for use by other design tools.
+
+class_name SceneValidator
+
+signal validation_error(scene_path: String, error_msg: String)
+signal validation_complete(scene_path: String, is_valid: bool)
+
+const DESIGN_MANIFEST_PATH := "res://design/design_manifest.json"
+
+var _manifest: Dictionary = {}
+
+func _init() -> void:
+	_load_manifest()
+
+func _load_manifest() -> void:
+	var file := FileAccess.open(DESIGN_MANIFEST_PATH, FileAccess.READ)
+	if file == null:
+		push_error("design_manifest.json not found")
+		return
+	_manifest = JSON.parse_string(file.get_as_text())
+	file.close()
+
+func validate_scene(scene_path: String) -> bool:
+	var scene_file := FileAccess.open(scene_path, FileAccess.READ)
+	if scene_file == null:
+		validation_error.emit(scene_path, "Scene file not found")
+		return false
+
+	var scene_data := JSON.parse_string(scene_file.get_as_text())
+	scene_file.close()
+
+	if not _validate_scene_structure(scene_data, scene_path):
+		return false
+
+	validation_complete.emit(scene_path, true)
+	return true
+
+func _validate_scene_structure(scene_data: Dictionary, scene_path: String) -> bool:
+	var scene_name := scene_path.get_file()
+	if not _manifest.has("scenes") or not _manifest["scenes"].has(scene_name):
+		validation_error.emit(scene_path, "Scene not in manifest")
+		return false
+
+	var expected := _manifest["scenes"][scene_name]
+	var root_node := scene_data.get("node", null)
+	if root_node == null:
+		validation_error.emit(scene_path, "No root node")
+		return false
+
+	if root_node.get("type", "") != expected.get("root_type", ""):
+		validation_error.emit(scene_path, "Root node type mismatch")
+		return false
+
+	var nodes := _collect_all_nodes(scene_data)
+	for required_node in expected.get("required_nodes", []):
+		if not nodes.has(required_node):
+			validation_error.emit(scene_path, "Missing required node: %s" % required_node)
+			return false
+
+	return true
+
+func _collect_all_nodes(scene_data: Dictionary) -> Dictionary:
+	var nodes := {}
+	_add_node_to_dict(scene_data, nodes)
+	return nodes
+
+func _add_node_to_dict(node_data: Dictionary, nodes: Dictionary) -> void:
+	var node_name := node_data.get("name", "")
+	if node_name != "":
+		nodes[node_name] = node_data.get("type", "")
+	for child in node_data.get("children", []):
+		_add_node_to_dict(child, nodes)
+
+func validate_node_types(scene_path: String) -> bool:
+	var scene_file := FileAccess.open(scene_path, FileAccess.READ)
+	if scene_file == null:
+		return false
+
+	var scene_data := JSON.parse_string(scene_file.get_as_text())
+	scene_file.close()
+	var nodes := _collect_all_nodes(scene_data)
+
+	for node_name in nodes:
+		var actual_type := nodes[node_name]
+		var expected_type := _manifest.get("node_types", {}).get(node_name, null)
+		if expected_type != null and actual_type != expected_type:
+			validation_error.emit(scene_path, "Node '%s' type mismatch: expected %s, got %s" % [node_name, expected_type, actual_type])
+			return false
+
+	validation_complete.emit(scene_path, true)
+	return true
+=== END FILE ===
+
+=== FILE: design/asset_checker.gd ===
+extends RefCounted
+
+## Checks asset references in scenes against manifest and filesystem.
+## Exported for use by other design tools.
+
+class_name AssetChecker
+
+signal asset_missing(asset_path: String)
+signal asset_extra(asset_path: String)
+signal asset_check_complete(all_valid: bool)
+
+const DESIGN_MANIFEST_PATH := "res://design/design_manifest.json"
+
+var _manifest: Dictionary = {}
+var _checked_assets: Dictionary = {}
+
+func _init() -> void:
+	_load_manifest()
+
+func _load_manifest() -> void:
+	var file := FileAccess.open(DESIGN_MANIFEST_PATH, FileAccess.READ)
+	if file == null:
+		push_error("design_manifest.json not found")
+		return
+	_manifest = JSON.parse_string(file.get_as_text())
+	file.close()
+
+func check_scene_assets(scene_path: String) -> bool:
+	var scene_file := FileAccess.open(scene_path, FileAccess.READ)
+	if scene_file == null:
+		return false
+
+	var scene_data := JSON.parse_string(scene_file.get_as_text())
+	scene_file.close()
+
+	_checked_assets.clear()
+	var all_valid := true
+
+	# Check manifest-defined assets
+	var expected_assets := _get_expected_assets(scene_path)
+	for asset_path in expected_assets:
+		if not _check_asset_exists(asset_path):
+			asset_missing.emit(asset_path)
+			all_valid = false
+		else:
+			_checked_assets[asset_path] = true
+
+	# Check for extra assets in scene
+	var scene_assets := _collect_scene_assets(scene_data)
+	for asset_path in scene_assets:
+		if not expected_assets.has(asset_path) and not _checked_assets.has(asset_path):
+			asset_extra.emit(asset_path)
+			all_valid = false
+
+	asset_check_complete.emit(all_valid)
+	return all_valid
+
+func _get_expected_assets(scene_path: String) -> Array:
+	var scene_name := scene_path.get_file()
+	if not _manifest.has("scenes") or not _manifest["scenes"].has(scene_name):
+		return []
+
+	var scene_manifest := _manifest["scenes"][scene_name]
+	var assets := []
+
+	if scene_manifest.has("asset_references"):
+		var refs := scene_manifest["asset_references"]
+		if refs.has("paddle_texture"):
+			assets.append(refs["paddle_texture"])
+		if refs.has("ball_texture"):
+			assets.append(refs["ball_texture"])
+		if refs.has("brick_textures"):
+			assets += refs["brick_textures"]
+		if refs.has("font"):
+			assets.append(refs["font"])
+
+	return assets
+
+func _check_asset_exists(asset_path: String) -> bool:
+	return FileAccess.file_exists(asset_path)
+
+func _collect_scene_assets(scene_data: Dictionary) -> Array:
+	var assets := []
+	_collect_assets_from_node(scene_data, assets)
+	return assets
+
+func _collect_assets_from_node(node_data: Dictionary, assets: Array) -> void:
+	if node_data.has("resource_path"):
+		assets.append(node_data["resource_path"])
+	if node_data.has("texture"):
+		assets.append(node_data["texture"])
+	if node_data.has("font"):
+		assets.append(node_data["font"])
+
+	for child in node_data.get("children", []):
+		_collect_assets_from_node(child, assets)
+=== END FILE ===
+
+=== END OF RESPONSE ===

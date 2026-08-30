@@ -1,0 +1,246 @@
+1786956055.958987
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; this is a library service. Input validation is performed on theme parameter. Rate limiting not applicable."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .models import (
+    AssetPrompt,
+    Color,
+    ColorPalette,
+    DesignSpec,
+    HUDLayout,
+    Typography,
+)
+from .services import (
+    build_design_spec,
+    generate_asset_prompts,
+    get_palette,
+)
+from .config import (
+    DEFAULT_HUD_LAYOUT,
+    DEFAULT_TYPOGRAPHY,
+    DEFAULT_THEME,
+    THEMES,
+)
+
+__all__ = [
+    "AssetPrompt",
+    "Color",
+    "ColorPalette",
+    "DesignSpec",
+    "HUDLayout",
+    "Typography",
+    "build_design_spec",
+    "generate_asset_prompts",
+    "get_palette",
+    "DEFAULT_HUD_LAYOUT",
+    "DEFAULT_TYPOGRAPHY",
+    "DEFAULT_THEME",
+    "THEMES",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass, field
+from typing import List, Tuple
+
+
+@dataclass(frozen=True)
+class Color:
+    """A color in hex format."""
+    hex: str
+
+    def __post_init__(self):
+        if not self.hex.startswith('#') or len(self.hex) != 7:
+            raise ValueError(f"Invalid hex color: {self.hex}")
+
+
+@dataclass(frozen=True)
+class ColorPalette:
+    """A set of colors for the game."""
+    primary: Color
+    secondary: Color
+    accent: Color
+    background: Color
+    foreground: Color
+    danger: Color
+    success: Color
+    warning: Color
+
+
+@dataclass(frozen=True)
+class HUDLayout:
+    """Layout of HUD elements on screen."""
+    score_position: Tuple[float, float]  # normalized (0-1) coordinates
+    lives_position: Tuple[float, float]
+    timer_position: Tuple[float, float]
+    coin_counter_position: Tuple[float, float]
+    font_size_scale: float = 1.0
+
+
+@dataclass(frozen=True)
+class Typography:
+    """Typography settings for the game."""
+    font_family: str
+    title_size: int
+    heading_size: int
+    body_size: int
+    small_size: int
+    line_height: float = 1.4
+
+
+@dataclass(frozen=True)
+class AssetPrompt:
+    """A prompt for generating a game asset."""
+    asset_type: str
+    description: str
+    style: str
+    palette: ColorPalette
+
+
+@dataclass(frozen=True)
+class DesignSpec:
+    """Complete design specification for the game."""
+    theme: str
+    palette: ColorPalette
+    hud_layout: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt] = field(default_factory=list)
+=== END FILE ===
+=== FILE: design_subagent/config.py ===
+from .models import Color, ColorPalette, HUDLayout, Typography
+
+DEFAULT_THEME = "sunset"
+
+THEMES = {
+    "sunset": ColorPalette(
+        primary=Color("#FF6B6B"),
+        secondary=Color("#FFD93D"),
+        accent=Color("#6BCB77"),
+        background=Color("#2C3E50"),
+        foreground=Color("#FFFFFF"),
+        danger=Color("#E74C3C"),
+        success=Color("#2ECC71"),
+        warning=Color("#F39C12"),
+    ),
+    "forest": ColorPalette(
+        primary=Color("#2D6A4F"),
+        secondary=Color("#95D5B2"),
+        accent=Color("#D4A373"),
+        background=Color("#1B4332"),
+        foreground=Color("#F0F3BD"),
+        danger=Color("#D00000"),
+        success=Color("#80B918"),
+        warning=Color("#FFBA08"),
+    ),
+    "neon": ColorPalette(
+        primary=Color("#FF007F"),
+        secondary=Color("#00F0FF"),
+        accent=Color("#FFEA00"),
+        background=Color("#0D0221"),
+        foreground=Color("#FFFFFF"),
+        danger=Color("#FF3131"),
+        success=Color("#00FF87"),
+        warning=Color("#FF9E00"),
+    ),
+}
+
+DEFAULT_HUD_LAYOUT = HUDLayout(
+    score_position=(0.05, 0.05),
+    lives_position=(0.05, 0.15),
+    timer_position=(0.95, 0.05),
+    coin_counter_position=(0.95, 0.15),
+    font_size_scale=1.0,
+)
+
+DEFAULT_TYPOGRAPHY = Typography(
+    font_family="Arial, sans-serif",
+    title_size=48,
+    heading_size=32,
+    body_size=18,
+    small_size=14,
+    line_height=1.4,
+)
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from typing import List
+from .models import AssetPrompt, ColorPalette, DesignSpec, HUDLayout, Typography
+from .config import DEFAULT_HUD_LAYOUT, DEFAULT_TYPOGRAPHY, THEMES
+
+
+def get_palette(theme: str) -> ColorPalette:
+    """Return the color palette for a given theme."""
+    if theme not in THEMES:
+        raise ValueError(f"Unknown theme: {theme}. Available themes: {list(THEMES.keys())}")
+    return THEMES[theme]
+
+
+def generate_asset_prompts(palette: ColorPalette, theme: str) -> List[AssetPrompt]:
+    """Generate asset prompts based on the palette and theme."""
+    prompts = [
+        AssetPrompt(
+            asset_type="player",
+            description="A cute, round character with a determined expression, ready to jump.",
+            style=f"cartoon, {theme} theme",
+            palette=palette,
+        ),
+        AssetPrompt(
+            asset_type="platform",
+            description="A floating platform with a soft, rounded edge, suitable for landing.",
+            style=f"cartoon, {theme} theme",
+            palette=palette,
+        ),
+        AssetPrompt(
+            asset_type="coin",
+            description="A shiny golden coin with a star emblem, spinning slowly.",
+            style=f"cartoon, {theme} theme",
+            palette=palette,
+        ),
+        AssetPrompt(
+            asset_type="hazard",
+            description="A spiky, menacing obstacle that moves horizontally.",
+            style=f"cartoon, {theme} theme",
+            palette=palette,
+        ),
+        AssetPrompt(
+            asset_type="flag",
+            description="A checkered flag at the end of the level, waving gently.",
+            style=f"cartoon, {theme} theme",
+            palette=palette,
+        ),
+        AssetPrompt(
+            asset_type="background",
+            description=f"A {theme} themed background with parallax layers, distant mountains, and a sky.",
+            style=f"cartoon, {theme} theme",
+            palette=palette,
+        ),
+    ]
+    return prompts
+
+
+def build_design_spec(
+    theme: str = "sunset",
+    hud_layout: HUDLayout = DEFAULT_HUD_LAYOUT,
+    typography: Typography = DEFAULT_TYPOGRAPHY,
+) -> DesignSpec:
+    """Build a complete design specification for the game."""
+    palette = get_palette(theme)
+    asset_prompts = generate_asset_prompts(palette, theme)
+    return DesignSpec(
+        theme=theme,
+        palette=palette,
+        hud_layout=hud_layout,
+        typography=typography,
+        asset_prompts=asset_prompts,
+    )
+=== END FILE ===
+=== END OF RESPONSE ===

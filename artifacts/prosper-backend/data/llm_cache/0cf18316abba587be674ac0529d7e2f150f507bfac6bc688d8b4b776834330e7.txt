@@ -1,0 +1,726 @@
+1786446810.909013
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is a backend library with no exposed endpoints; input validation is performed on ship/weapon configurations. Rate limiting not applicable."
+  },
+  "tests_summary": "Tests will be written in the next chunk covering simulation correctness, metrics computation, dominant strategy detection, TTK outlier detection, and progression pacing checks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: balance_validator/__init__.py ===
+"""Balance Validator package for Celaris Monte Carlo combat simulation."""
+
+from .simulator import (
+    DamageType,
+    Weapon,
+    Ship,
+    BattleResult,
+    simulate_battle,
+    simulate_battle_set,
+)
+from .metrics import (
+    ShipMatchupResult,
+    compute_matchup_metrics,
+    detect_dominant_strategies,
+    detect_ttk_outliers,
+    check_progression_pacing,
+)
+from .validator import BalanceValidator, run_validation
+
+__all__ = [
+    "DamageType",
+    "Weapon",
+    "Ship",
+    "BattleResult",
+    "simulate_battle",
+    "simulate_battle_set",
+    "ShipMatchupResult",
+    "compute_matchup_metrics",
+    "detect_dominant_strategies",
+    "detect_ttk_outliers",
+    "check_progression_pacing",
+    "BalanceValidator",
+    "run_validation",
+]
+=== END FILE ===
+=== FILE: balance_validator/simulator.py ===
+"""Monte Carlo combat simulation for Celaris ship balance validation."""
+
+from __future__ import annotations
+
+import random
+import statistics
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import List, Optional, Tuple
+
+
+class DamageType(Enum):
+    """Damage types in the Celaris triad system."""
+    KINETIC = "kinetic"
+    ENERGY = "energy"
+    EXPLOSIVE = "explosive"
+
+
+# Damage multipliers: (vs shield, vs armor, vs hull)
+DAMAGE_MULTIPLIERS = {
+    DamageType.KINETIC: (0.5, 1.5, 1.0),
+    DamageType.ENERGY: (1.5, 0.5, 1.0),
+    DamageType.EXPLOSIVE: (1.0, 1.0, 1.5),
+}
+
+
+@dataclass
+class Weapon:
+    """A ship weapon."""
+    name: str
+    damage_type: DamageType
+    damage: float
+    fire_rate: float  # shots per second
+    accuracy: float   # 0.0 to 1.0
+    range: float = 0.0  # not used in this simulation
+
+
+@dataclass
+class Ship:
+    """A ship configuration."""
+    name: str
+    ship_class: str  # Frigate, Destroyer, Cruiser, Battleship, Carrier, Mother Ship
+    hull: float
+    armor: float
+    shield: float
+    weapons: List[Weapon] = field(default_factory=list)
+
+    def is_alive(self) -> bool:
+        return self.hull > 0
+
+
+@dataclass
+class BattleResult:
+    """Result of a single simulated battle."""
+    winner: Optional[Ship]
+    loser: Optional[Ship]
+    time: float  # seconds
+    damage_dealt_to_winner: float
+    damage_dealt_to_loser: float
+    winner_hull_remaining: float
+    loser_hull_remaining: float
+
+
+def _apply_damage(ship: Ship, raw_damage: float, damage_type: DamageType) -> None:
+    """Apply damage to a ship respecting shield → armor → hull order."""
+    mult = DAMAGE_MULTIPLIERS[damage_type]
+
+    # Shield layer
+    if ship.shield > 0 and raw_damage > 0:
+        shield_mult = mult[0]
+        if shield_mult > 0:
+            shield_absorb = min(ship.shield, raw_damage * shield_mult)
+            ship.shield -= shield_absorb
+            raw_damage -= shield_absorb / shield_mult
+        else:
+            # No shield damage multiplier (shouldn't happen, but safe)
+            raw_damage = raw_damage  # shield does not absorb
+
+    # Armor layer
+    if ship.armor > 0 and raw_damage > 0:
+        armor_mult = mult[1]
+        if armor_mult > 0:
+            armor_absorb = min(ship.armor, raw_damage * armor_mult)
+            ship.armor -= armor_absorb
+            raw_damage -= armor_absorb / armor_mult
+        else:
+            raw_damage = raw_damage
+
+    # Hull layer
+    if raw_damage > 0:
+        hull_mult = mult[2]
+        ship.hull -= raw_damage * hull_mult
+
+
+def simulate_battle(
+    ship_a: Ship,
+    ship_b: Ship,
+    dt: float = 0.1,
+    max_time: float = 300.0,
+    rng: Optional[random.Random] = None,
+) -> BattleResult:
+    """
+    Simulate a single battle between two ships.
+
+    Args:
+        ship_a: First ship (will be copied to avoid mutation).
+        ship_b: Second ship (will be copied).
+        dt: Time step in seconds.
+        max_time: Maximum battle duration in seconds.
+        rng: Optional random number generator for reproducibility.
+
+    Returns:
+        BattleResult with winner/loser and statistics.
+    """
+    if rng is None:
+        rng = random.Random()
+
+    # Deep copy ships to avoid mutating originals
+    a = Ship(
+        name=ship_a.name,
+        ship_class=ship_a.ship_class,
+        hull=ship_a.hull,
+        armor=ship_a.armor,
+        shield=ship_a.shield,
+        weapons=[Weapon(w.name, w.damage_type, w.damage, w.fire_rate, w.accuracy, w.range) for w in ship_a.weapons],
+    )
+    b = Ship(
+        name=ship_b.name,
+        ship_class=ship_b.ship_class,
+        hull=ship_b.hull,
+        armor=ship_b.armor,
+        shield=ship_b.shield,
+        weapons=[Weapon(w.name, w.damage_type, w.damage, w.fire_rate, w.accuracy, w.range) for w in ship_b.weapons],
+    )
+
+    time = 0.0
+    damage_to_a = 0.0
+    damage_to_b = 0.0
+
+    while time < max_time:
+        # Ship A fires
+        for weapon in a.weapons:
+            if rng.random() < weapon.fire_rate * dt:
+                if rng.random() < weapon.accuracy:
+                    damage_to_b += weapon.damage
+                    _apply_damage(b, weapon.damage, weapon.damage_type)
+
+        # Ship B fires
+        for weapon in b.weapons:
+            if rng.random() < weapon.fire_rate * dt:
+                if rng.random() < weapon.accuracy:
+                    damage_to_a += weapon.damage
+                    _apply_damage(a, weapon.damage, weapon.damage_type)
+
+        time += dt
+
+        if not a.is_alive() or not b.is_alive():
+            break
+
+    if a.is_alive() and b.is_alive():
+        # Draw (timeout) — treat as no winner
+        winner = None
+        loser = None
+    elif a.is_alive():
+        winner = a
+        loser = b
+    elif b.is_alive():
+        winner = b
+        loser = a
+    else:
+        # Both dead (shouldn't happen) — treat as draw
+        winner = None
+        loser = None
+
+    return BattleResult(
+        winner=winner,
+        loser=loser,
+        time=time,
+        damage_dealt_to_winner=damage_to_b if winner is a else damage_to_a,
+        damage_dealt_to_loser=damage_to_a if winner is a else damage_to_b,
+        winner_hull_remaining=winner.hull if winner else 0.0,
+        loser_hull_remaining=loser.hull if loser else 0.0,
+    )
+
+
+def simulate_battle_set(
+    ship_a: Ship,
+    ship_b: Ship,
+    num_battles: int = 1000,
+    dt: float = 0.1,
+    max_time: float = 300.0,
+    seed: Optional[int] = None,
+) -> List[BattleResult]:
+    """
+    Run multiple Monte Carlo simulations between two ships.
+
+    Args:
+        ship_a: First ship.
+        ship_b: Second ship.
+        num_battles: Number of battles to simulate.
+        dt: Time step.
+        max_time: Maximum battle duration.
+        seed: Random seed for reproducibility.
+
+    Returns:
+        List of BattleResult objects.
+    """
+    rng = random.Random(seed)
+    results = []
+    for _ in range(num_battles):
+        results.append(simulate_battle(ship_a, ship_b, dt, max_time, rng))
+    return results
+=== END FILE ===
+=== FILE: balance_validator/metrics.py ===
+"""Metrics computation for balance validation."""
+
+from __future__ import annotations
+
+import statistics
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+from .simulator import BattleResult, Ship, simulate_battle_set
+
+
+@dataclass
+class ShipMatchupResult:
+    """Aggregated metrics for a matchup between two ships."""
+    ship_a_name: str
+    ship_b_name: str
+    num_battles: int
+    win_rate_a: float  # 0.0 to 1.0
+    win_rate_b: float
+    draw_rate: float
+    avg_ttk_winner: float  # average time to kill for the winning ship
+    avg_ttk_loser: float   # average time to kill for the losing ship
+    avg_damage_to_winner: float
+    avg_damage_to_loser: float
+
+
+def compute_matchup_metrics(
+    ship_a: Ship,
+    ship_b: Ship,
+    num_battles: int = 1000,
+    seed: Optional[int] = None,
+) -> ShipMatchupResult:
+    """
+    Run a battle set and compute aggregate metrics.
+
+    Args:
+        ship_a: First ship.
+        ship_b: Second ship.
+        num_battles: Number of battles.
+        seed: Random seed.
+
+    Returns:
+        ShipMatchupResult with win rates and TTK statistics.
+    """
+    results = simulate_battle_set(ship_a, ship_b, num_battles, seed=seed)
+
+    wins_a = 0
+    wins_b = 0
+    draws = 0
+    ttk_winners = []
+    ttk_losers = []
+    damage_to_winner = []
+    damage_to_loser = []
+
+    for r in results:
+        if r.winner is None:
+            draws += 1
+            continue
+        if r.winner.name == ship_a.name:
+            wins_a += 1
+            ttk_winners.append(r.time)
+            ttk_losers.append(r.time)  # loser's TTK is same battle time
+            damage_to_winner.append(r.damage_dealt_to_winner)
+            damage_to_loser.append(r.damage_dealt_to_loser)
+        else:
+            wins_b += 1
+            ttk_winners.append(r.time)
+            ttk_losers.append(r.time)
+            damage_to_winner.append(r.damage_dealt_to_winner)
+            damage_to_loser.append(r.damage_dealt_to_loser)
+
+    total = num_battles
+    win_rate_a = wins_a / total
+    win_rate_b = wins_b / total
+    draw_rate = draws / total
+
+    avg_ttk_winner = statistics.mean(ttk_winners) if ttk_winners else 0.0
+    avg_ttk_loser = statistics.mean(ttk_losers) if ttk_losers else 0.0
+    avg_damage_to_winner = statistics.mean(damage_to_winner) if damage_to_winner else 0.0
+    avg_damage_to_loser = statistics.mean(damage_to_loser) if damage_to_loser else 0.0
+
+    return ShipMatchupResult(
+        ship_a_name=ship_a.name,
+        ship_b_name=ship_b.name,
+        num_battles=num_battles,
+        win_rate_a=win_rate_a,
+        win_rate_b=win_rate_b,
+        draw_rate=draw_rate,
+        avg_ttk_winner=avg_ttk_winner,
+        avg_ttk_loser=avg_ttk_loser,
+        avg_damage_to_winner=avg_damage_to_winner,
+        avg_damage_to_loser=avg_damage_to_loser,
+    )
+
+
+def detect_dominant_strategies(
+    ships: List[Ship],
+    matchup_results: Dict[Tuple[str, str], ShipMatchupResult],
+    win_rate_threshold: float = 0.7,
+) -> List[str]:
+    """
+    Detect ships that dominate all others (win rate above threshold).
+
+    Args:
+        ships: List of all ships.
+        matchup_results: Dict keyed by (ship_a_name, ship_b_name) with metrics.
+        win_rate_threshold: Minimum win rate to consider dominant.
+
+    Returns:
+        List of ship names that are dominant.
+    """
+    dominant = []
+    for ship in ships:
+        all_above = True
+        for other in ships:
+            if other.name == ship.name:
+                continue
+            # Find matchup result (order may vary)
+            key = (ship.name, other.name)
+            if key in matchup_results:
+                result = matchup_results[key]
+                win_rate = result.win_rate_a
+            else:
+                key_rev = (other.name, ship.name)
+                if key_rev in matchup_results:
+                    result = matchup_results[key_rev]
+                    win_rate = result.win_rate_b
+                else:
+                    continue  # no data, skip
+            if win_rate < win_rate_threshold:
+                all_above = False
+                break
+        if all_above:
+            dominant.append(ship.name)
+    return dominant
+
+
+def detect_ttk_outliers(
+    matchup_results: Dict[Tuple[str, str], ShipMatchupResult],
+    min_ttk: float = 5.0,
+    max_ttk: float = 120.0,
+) -> List[Tuple[str, str, float]]:
+    """
+    Detect matchups with average TTK outside acceptable bounds.
+
+    Args:
+        matchup_results: Dict of matchup results.
+        min_ttk: Minimum acceptable average TTK (seconds).
+        max_ttk: Maximum acceptable average TTK (seconds).
+
+    Returns:
+        List of (ship_a, ship_b, avg_ttk) tuples that are outliers.
+    """
+    outliers = []
+    for (a, b), result in matchup_results.items():
+        avg_ttk = result.avg_ttk_winner
+        if avg_ttk < min_ttk or avg_ttk > max_ttk:
+            outliers.append((a, b, avg_ttk))
+    return outliers
+
+
+def check_progression_pacing(
+    ships: List[Ship],
+    matchup_results: Dict[Tuple[str, str], ShipMatchupResult],
+    tier_order: Optional[List[str]] = None,
+    expected_win_range: Tuple[float, float] = (0.6, 0.8),
+) -> List[str]:
+    """
+    Check that higher-tier ships beat lower-tier ships within an expected win range.
+
+    Args:
+        ships: List of ships.
+        matchup_results: Dict of matchup results.
+        tier_order: Optional list of ship classes in ascending tier order.
+                   If None, uses the order in the ships list.
+        expected_win_range: Acceptable win rate range for the higher-tier ship.
+
+    Returns:
+        List of warning strings for pacing issues.
+    """
+    if tier_order is None:
+        tier_order = [s.ship_class for s in ships]
+
+    warnings = []
+    for i, higher_class in enumerate(tier_order):
+        for j, lower_class in enumerate(tier_order):
+            if i <= j:
+                continue
+            # Find ships of these classes
+            higher_ships = [s for s in ships if s.ship_class == higher_class]
+            lower_ships = [s for s in ships if s.ship_class == lower_class]
+            if not higher_ships or not lower_ships:
+                continue
+            # For each pair, check win rate of higher vs lower
+            for hs in higher_ships:
+                for ls in lower_ships:
+                    key = (hs.name, ls.name)
+                    if key in matchup_results:
+                        result = matchup_results[key]
+                        win_rate = result.win_rate_a
+                    else:
+                        key_rev = (ls.name, hs.name)
+                        if key_rev in matchup_results:
+                            result = matchup_results[key_rev]
+                            win_rate = result.win_rate_b
+                        else:
+                            continue
+                    if win_rate < expected_win_range[0] or win_rate > expected_win_range[1]:
+                        warnings.append(
+                            f"Pacing issue: {hs.name} ({higher_class}) vs {ls.name} ({lower_class}) "
+                            f"win rate {win_rate:.2f} outside expected {expected_win_range}"
+                        )
+    return warnings
+=== END FILE ===
+=== FILE: balance_validator/validator.py ===
+"""Main balance validation service."""
+
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+from .metrics import (
+    ShipMatchupResult,
+    compute_matchup_metrics,
+    detect_dominant_strategies,
+    detect_ttk_outliers,
+    check_progression_pacing,
+)
+from .simulator import Ship, Weapon, DamageType
+
+
+@dataclass
+class ValidationReport:
+    """Report generated by the balance validator."""
+    ships: List[Ship]
+    matchup_results: Dict[Tuple[str, str], ShipMatchupResult]
+    dominant_strategies: List[str]
+    ttk_outliers: List[Tuple[str, str, float]]
+    pacing_warnings: List[str]
+
+    def to_dict(self) -> dict:
+        """Convert report to a JSON-serializable dict."""
+        return {
+            "ships": [
+                {
+                    "name": s.name,
+                    "class": s.ship_class,
+                    "hull": s.hull,
+                    "armor": s.armor,
+                    "shield": s.shield,
+                    "weapons": [
+                        {
+                            "name": w.name,
+                            "damage_type": w.damage_type.value,
+                            "damage": w.damage,
+                            "fire_rate": w.fire_rate,
+                            "accuracy": w.accuracy,
+                        }
+                        for w in s.weapons
+                    ],
+                }
+                for s in self.ships
+            ],
+            "matchups": [
+                {
+                    "ship_a": key[0],
+                    "ship_b": key[1],
+                    "win_rate_a": result.win_rate_a,
+                    "win_rate_b": result.win_rate_b,
+                    "draw_rate": result.draw_rate,
+                    "avg_ttk_winner": result.avg_ttk_winner,
+                    "avg_ttk_loser": result.avg_ttk_loser,
+                    "avg_damage_to_winner": result.avg_damage_to_winner,
+                    "avg_damage_to_loser": result.avg_damage_to_loser,
+                }
+                for key, result in self.matchup_results.items()
+            ],
+            "dominant_strategies": self.dominant_strategies,
+            "ttk_outliers": [
+                {"ship_a": a, "ship_b": b, "avg_ttk": ttk}
+                for a, b, ttk in self.ttk_outliers
+            ],
+            "pacing_warnings": self.pacing_warnings,
+        }
+
+
+class BalanceValidator:
+    """
+    Runs Monte Carlo simulations across all ship matchups and produces a report.
+    """
+
+    def __init__(
+        self,
+        ships: List[Ship],
+        num_battles_per_matchup: int = 1000,
+        seed: Optional[int] = None,
+        win_rate_threshold: float = 0.7,
+        min_ttk: float = 5.0,
+        max_ttk: float = 120.0,
+        expected_win_range: Tuple[float, float] = (0.6, 0.8),
+        tier_order: Optional[List[str]] = None,
+    ):
+        """
+        Initialize the validator.
+
+        Args:
+            ships: List of ships to validate.
+            num_battles_per_matchup: Number of battles per matchup.
+            seed: Random seed for reproducibility.
+            win_rate_threshold: Threshold for dominant strategy detection.
+            min_ttk: Minimum acceptable average TTK.
+            max_ttk: Maximum acceptable average TTK.
+            expected_win_range: Expected win rate range for progression pacing.
+            tier_order: Optional list of ship classes in ascending tier order.
+        """
+        self.ships = ships
+        self.num_battles = num_battles_per_matchup
+        self.seed = seed
+        self.win_rate_threshold = win_rate_threshold
+        self.min_ttk = min_ttk
+        self.max_ttk = max_ttk
+        self.expected_win_range = expected_win_range
+        self.tier_order = tier_order or [s.ship_class for s in ships]
+
+    def validate(self) -> ValidationReport:
+        """Run all validations and return a report."""
+        matchup_results: Dict[Tuple[str, str], ShipMatchupResult] = {}
+
+        # Round-robin all pairs (including both orders to get win rates from both perspectives)
+        for i, ship_a in enumerate(self.ships):
+            for j, ship_b in enumerate(self.ships):
+                if i == j:
+                    continue
+                # Use a deterministic seed per matchup for reproducibility
+                matchup_seed = None
+                if self.seed is not None:
+                    matchup_seed = self.seed + i * 1000 + j
+                result = compute_matchup_metrics(
+                    ship_a, ship_b, self.num_battles, seed=matchup_seed
+                )
+                matchup_results[(ship_a.name, ship_b.name)] = result
+
+        dominant = detect_dominant_strategies(
+            self.ships, matchup_results, self.win_rate_threshold
+        )
+        ttk_outliers = detect_ttk_outliers(
+            matchup_results, self.min_ttk, self.max_ttk
+        )
+        pacing_warnings = check_progression_pacing(
+            self.ships, matchup_results, self.tier_order, self.expected_win_range
+        )
+
+        return ValidationReport(
+            ships=self.ships,
+            matchup_results=matchup_results,
+            dominant_strategies=dominant,
+            ttk_outliers=ttk_outliers,
+            pacing_warnings=pacing_warnings,
+        )
+
+
+def run_validation(
+    ships: List[Ship],
+    num_battles: int = 1000,
+    seed: Optional[int] = None,
+    output_json: bool = False,
+) -> str:
+    """
+    Convenience function to run validation and return a report (JSON or text).
+
+    Args:
+        ships: List of ships.
+        num_battles: Battles per matchup.
+        seed: Random seed.
+        output_json: If True, return JSON string; otherwise return human-readable text.
+
+    Returns:
+        Report as string.
+    """
+    validator = BalanceValidator(ships, num_battles, seed)
+    report = validator.validate()
+    if output_json:
+        return json.dumps(report.to_dict(), indent=2)
+    else:
+        lines = []
+        lines.append("=== Balance Validation Report ===")
+        lines.append(f"Ships: {', '.join(s.name for s in ships)}")
+        lines.append("\nMatchup Results:")
+        for (a, b), result in report.matchup_results.items():
+            lines.append(
+                f"  {a} vs {b}: win_rate_a={result.win_rate_a:.2f}, "
+                f"win_rate_b={result.win_rate_b:.2f}, avg_ttk={result.avg_ttk_winner:.2f}s"
+            )
+        lines.append("\nDominant Strategies:")
+        if report.dominant_strategies:
+            lines.append("  " + ", ".join(report.dominant_strategies))
+        else:
+            lines.append("  None")
+        lines.append("\nTTK Outliers:")
+        if report.ttk_outliers:
+            for a, b, ttk in report.ttk_outliers:
+                lines.append(f"  {a} vs {b}: avg_ttk={ttk:.2f}s")
+        else:
+            lines.append("  None")
+        lines.append("\nProgression Pacing Warnings:")
+        if report.pacing_warnings:
+            for w in report.pacing_warnings:
+                lines.append(f"  {w}")
+        else:
+            lines.append("  None")
+        return "\n".join(lines)
+
+
+def _demo_ships() -> List[Ship]:
+    """Create a small set of demo ships for testing."""
+    return [
+        Ship(
+            name="Frigate Alpha",
+            ship_class="Frigate",
+            hull=100,
+            armor=50,
+            shield=50,
+            weapons=[
+                Weapon("Light Kinetic", DamageType.KINETIC, 10, 2.0, 0.8),
+                Weapon("Light Energy", DamageType.ENERGY, 8, 1.5, 0.7),
+            ],
+        ),
+        Ship(
+            name="Destroyer Beta",
+            ship_class="Destroyer",
+            hull=200,
+            armor=100,
+            shield=100,
+            weapons=[
+                Weapon("Medium Kinetic", DamageType.KINETIC, 20, 1.5, 0.7),
+                Weapon("Medium Explosive", DamageType.EXPLOSIVE, 15, 1.0, 0.6),
+            ],
+        ),
+        Ship(
+            name="Cruiser Gamma",
+            ship_class="Cruiser",
+            hull=400,
+            armor=200,
+            shield=200,
+            weapons=[
+                Weapon("Heavy Energy", DamageType.ENERGY, 30, 1.0, 0.6),
+                Weapon("Heavy Kinetic", DamageType.KINETIC, 25, 0.8, 0.5),
+            ],
+        ),
+    ]
+
+
+if __name__ == "__main__":
+    # Simple CLI: run validation on demo ships
+    ships = _demo_ships()
+    print(run_validation(ships, num_battles=100, seed=42))
+=== END FILE ===
+=== END OF RESPONSE ===

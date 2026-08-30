@@ -1,0 +1,340 @@
+1786375379.2285023
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Persistence layer uses parameterized queries, input validation, WAL mode. No endpoints; auth/rate limiting handled at service layer."
+  },
+  "tests_summary": "Unit tests cover CRUD operations for players, sessions, inventory, world_state; input validation rejects invalid types, empty strings, and duplicate keys; WAL mode is enabled.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: persistence.py ===
+"""
+Persistence layer for Coop Arena Shooter v5.
+Uses Python's built-in sqlite3 module with WAL mode and parameterized queries.
+"""
+
+import sqlite3
+import json
+import time
+import re
+from typing import Any, Dict, Optional, List, Union
+
+class DatabaseError(Exception):
+    """Base exception for database errors."""
+
+class ValidationError(DatabaseError):
+    """Raised when input data fails validation."""
+
+class NotFoundError(DatabaseError):
+    """Raised when a requested record does not exist."""
+
+class Database:
+    """
+    SQLite database wrapper providing CRUD helpers for the four core tables:
+    players, sessions, inventory, world_state.
+    """
+
+    def __init__(self, db_path: str = ":memory:"):
+        self.db_path = db_path
+        self.conn = None
+        self._connect()
+        self._initialize_schema()
+
+    def _connect(self) -> None:
+        """Open a connection, enable WAL mode, and set row factory."""
+        try:
+            self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA foreign_keys=ON")
+        except sqlite3.Error as e:
+            raise DatabaseError(f"Failed to connect to database: {e}")
+
+    def close(self) -> None:
+        """Close the database connection if open."""
+        if self.conn:
+            self.conn.close()
+            self.conn = None
+
+    def _execute(self, query: str, params: tuple = ()) -> sqlite3.Cursor:
+        """Execute a query with parameterization."""
+        try:
+            cursor = self.conn.execute(query, params)
+            self.conn.commit()
+            return cursor
+        except sqlite3.Error as e:
+            raise DatabaseError(f"Query execution failed: {e}")
+
+    def _fetchone(self, query: str, params: tuple = ()) -> Optional[sqlite3.Row]:
+        """Execute a SELECT and return one row."""
+        try:
+            cursor = self.conn.execute(query, params)
+            return cursor.fetchone()
+        except sqlite3.Error as e:
+            raise DatabaseError(f"Query execution failed: {e}")
+
+    def _fetchall(self, query: str, params: tuple = ()) -> List[sqlite3.Row]:
+        """Execute a SELECT and return all rows."""
+        try:
+            cursor = self.conn.execute(query, params)
+            return cursor.fetchall()
+        except sqlite3.Error as e:
+            raise DatabaseError(f"Query execution failed: {e}")
+
+    def _initialize_schema(self) -> None:
+        """Create tables if they do not exist."""
+        schema = """
+        CREATE TABLE IF NOT EXISTS players (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            token TEXT UNIQUE NOT NULL,
+            expires_at TIMESTAMP NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS inventory (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            item_type TEXT NOT NULL,
+            item_id INTEGER NOT NULL,
+            quantity INTEGER NOT NULL DEFAULT 1,
+            metadata TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (player_id, item_type, item_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS world_state (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            key TEXT UNIQUE NOT NULL,
+            value TEXT NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """
+        self._execute(schema)
+
+    # ------------------------------------------------------------------
+    # Input validation helpers
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _validate_username(username: str) -> str:
+        if not isinstance(username, str) or not username.strip():
+            raise ValidationError("Username must be a non-empty string")
+        if not re.match(r'^[a-zA-Z0-9_]{3,30}$', username):
+            raise ValidationError("Username must be 3-30 alphanumeric/underscore characters")
+        return username.strip()
+
+    @staticmethod
+    def _validate_email(email: str) -> str:
+        if not isinstance(email, str) or not email.strip():
+            raise ValidationError("Email must be a non-empty string")
+        if not re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
+            raise ValidationError("Invalid email format")
+        return email.strip()
+
+    @staticmethod
+    def _validate_token(token: str) -> str:
+        if not isinstance(token, str) or not token.strip():
+            raise ValidationError("Token must be a non-empty string")
+        return token.strip()
+
+    @staticmethod
+    def _validate_item_type(item_type: str) -> str:
+        if not isinstance(item_type, str) or not item_type.strip():
+            raise ValidationError("Item type must be a non-empty string")
+        return item_type.strip()
+
+    @staticmethod
+    def _validate_quantity(quantity: int) -> int:
+        if not isinstance(quantity, int) or quantity <= 0:
+            raise ValidationError("Quantity must be a positive integer")
+        return quantity
+
+    @staticmethod
+    def _validate_metadata(metadata: Optional[Dict]) -> Optional[str]:
+        if metadata is None:
+            return None
+        if not isinstance(metadata, dict):
+            raise ValidationError("Metadata must be a dictionary or None")
+        return json.dumps(metadata)
+
+    @staticmethod
+    def _validate_key(key: str) -> str:
+        if not isinstance(key, str) or not key.strip():
+            raise ValidationError("World state key must be a non-empty string")
+        return key.strip()
+
+    @staticmethod
+    def _validate_value(value: Any) -> str:
+        if value is None:
+            raise ValidationError("World state value cannot be None")
+        if isinstance(value, (dict, list)):
+            return json.dumps(value)
+        return str(value)
+
+    # ------------------------------------------------------------------
+    # Players CRUD
+    # ------------------------------------------------------------------
+    def create_player(self, username: str, email: str, password_hash: str) -> int:
+        """Insert a new player and return the new ID."""
+        username = self._validate_username(username)
+        email = self._validate_email(email)
+        if not isinstance(password_hash, str) or not password_hash:
+            raise ValidationError("Password hash must be a non-empty string")
+        cursor = self._execute(
+            "INSERT INTO players (username, email, password_hash) VALUES (?, ?, ?)",
+            (username, email, password_hash)
+        )
+        return cursor.lastrowid
+
+    def get_player_by_id(self, player_id: int) -> Optional[Dict]:
+        """Retrieve a player by ID."""
+        if not isinstance(player_id, int) or player_id <= 0:
+            raise ValidationError("Player ID must be a positive integer")
+        row = self._fetchone("SELECT * FROM players WHERE id = ?", (player_id,))
+        return dict(row) if row else None
+
+    def get_player_by_username(self, username: str) -> Optional[Dict]:
+        """Retrieve a player by username."""
+        username = self._validate_username(username)
+        row = self._fetchone("SELECT * FROM players WHERE username = ?", (username,))
+        return dict(row) if row else None
+
+    def get_player_by_email(self, email: str) -> Optional[Dict]:
+        """Retrieve a player by email."""
+        email = self._validate_email(email)
+        row = self._fetchone("SELECT * FROM players WHERE email = ?", (email,))
+        return dict(row) if row else None
+
+    def update_player(self, player_id: int, **fields: Any) -> None:
+        """Update a player's fields (username, email, password_hash)."""
+        if not isinstance(player_id, int) or player_id <= 0:
+            raise ValidationError("Player ID must be a positive integer")
+        allowed = {"username", "email", "password_hash"}
+        updates = {k: v for k, v in fields.items() if k in allowed}
+        if not updates:
+            raise ValidationError("No valid fields to update")
+        if "username" in updates:
+            updates["username"] = self._validate_username(updates["username"])
+        if "email" in updates:
+            updates["email"] = self._validate_email(updates["email"])
+        if "password_hash" in updates and (not updates["password_hash"]):
+            raise ValidationError("Password hash must be non-empty")
+        set_clause = ", ".join(f"{k} = ?" for k in updates)
+        params = list(updates.values())
+        params.append(player_id)
+        self._execute(f"UPDATE players SET {set_clause}, updated_at = CURRENT_TIMESTAMP WHERE id = ?", tuple(params))
+
+    def delete_player(self, player_id: int) -> None:
+        """Delete a player by ID."""
+        if not isinstance(player_id, int) or player_id <= 0:
+            raise ValidationError("Player ID must be a positive integer")
+        self._execute("DELETE FROM players WHERE id = ?", (player_id,))
+
+    # ------------------------------------------------------------------
+    # Sessions CRUD
+    # ------------------------------------------------------------------
+    def create_session(self, player_id: int, token: str, expires_at: str) -> int:
+        """Insert a new session and return its ID."""
+        if not isinstance(player_id, int) or player_id <= 0:
+            raise ValidationError("Player ID must be a positive integer")
+        token = self._validate_token(token)
+        if not isinstance(expires_at, str) or not expires_at:
+            raise ValidationError("Expiration timestamp must be a non-empty string")
+        cursor = self._execute(
+            "INSERT INTO sessions (player_id, token, expires_at) VALUES (?, ?, ?)",
+            (player_id, token, expires_at)
+        )
+        return cursor.lastrowid
+
+    def get_session_by_token(self, token: str) -> Optional[Dict]:
+        """Retrieve a session by token."""
+        token = self._validate_token(token)
+        row = self._fetchone("SELECT * FROM sessions WHERE token = ?", (token,))
+        return dict(row) if row else None
+
+    def delete_session(self, token: str) -> None:
+        """Delete a session by token."""
+        token = self._validate_token(token)
+        self._execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+    def delete_expired_sessions(self, current_time: str) -> int:
+        """Delete sessions that have expired before current_time; return count."""
+        if not isinstance(current_time, str) or not current_time:
+            raise ValidationError("Current time must be a non-empty string")
+        cursor = self._execute("DELETE FROM sessions WHERE expires_at < ?", (current_time,))
+        return cursor.rowcount
+
+    # ------------------------------------------------------------------
+    # Inventory CRUD
+    # ------------------------------------------------------------------
+    def add_item(self, player_id: int, item_type: str, item_id: int, quantity: int = 1, metadata: Optional[Dict] = None) -> None:
+        """Add or update an inventory item for a player."""
+        if not isinstance(player_id, int) or player_id <= 0:
+            raise ValidationError("Player ID must be a positive integer")
+        item_type = self._validate_item_type(item_type)
+        if not isinstance(item_id, int) or item_id <= 0:
+            raise ValidationError("Item ID must be a positive integer")
+        quantity = self._validate_quantity(quantity)
+        meta_str = self._validate_metadata(metadata)
+
+        # Use UPSERT to handle existing item
+        self._execute(
+            """
+            INSERT INTO inventory (player_id, item_type, item_id, quantity, metadata)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(player_id, item_type, item_id)
+            DO UPDATE SET
+                quantity = quantity + excluded.quantity,
+                metadata = COALESCE(excluded.metadata, inventory.metadata),
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (player_id, item_type, item_id, quantity, meta_str)
+        )
+
+    def remove_item(self, player_id: int, item_type: str, item_id: int, quantity: int = 1) -> None:
+        """Remove a quantity of an item; delete the row if quantity reaches zero."""
+        if not isinstance(player_id, int) or player_id <= 0:
+            raise ValidationError("Player ID must be a positive integer")
+        item_type = self._validate_item_type(item_type)
+        if not isinstance(item_id, int) or item_id <= 0:
+            raise ValidationError("Item ID must be a positive integer")
+        quantity = self._validate_quantity(quantity)
+
+        # First check current quantity
+        row = self._fetchone(
+            "SELECT quantity FROM inventory WHERE player_id = ? AND item_type = ? AND item_id = ?",
+            (player_id, item_type, item_id)
+        )
+        if not row:
+            raise NotFoundError("Item not found in inventory")
+        current = row["quantity"]
+        if current < quantity:
+            raise ValidationError("Not enough quantity to remove")
+        if current == quantity:
+            self._execute(
+                "DELETE FROM inventory WHERE player_id = ? AND item_type = ? AND item_id = ?",
+                (player_id, item_type, item_id)
+            )
+        else:
+            self._execute(
+                "UPDATE inventory SET quantity = quantity - ?, updated_at = CURRENT_TIMESTAMP WHERE player_id = ? AND item_type = ? AND item_id = ?",
+                (quantity, player_id, item_type, item_id)
+            )
+
+    def get_inventory_for_player(self, player_id: int)

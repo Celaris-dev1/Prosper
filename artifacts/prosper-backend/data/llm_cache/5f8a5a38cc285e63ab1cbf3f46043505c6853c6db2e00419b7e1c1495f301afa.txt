@@ -1,0 +1,216 @@
+1786533377.5716615
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game; no endpoints. Input validation via Phaser physics and type checks. No secrets."
+  },
+  "tests_summary": "No automated tests in this integration pass; manual QA via README instructions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import BootScene from './scenes/BootScene';
+import GameScene from './scenes/GameScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  parent: 'game-container',
+  scene: [BootScene, GameScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/BootScene.ts ===
+import Phaser from 'phaser';
+import { assetManifest } from 'asset_manifest';
+
+export default class BootScene extends Phaser.Scene {
+  constructor() {
+    super('BootScene');
+  }
+
+  preload() {
+    assetManifest.forEach((asset: any) => {
+      if (asset.type === 'image') {
+        this.load.image(asset.key, asset.url);
+      } else if (asset.type === 'spritesheet') {
+        this.load.spritesheet(asset.key, asset.url, asset.frameConfig);
+      } else if (asset.type === 'audio') {
+        this.load.audio(asset.key, asset.url);
+      }
+    });
+  }
+
+  create() {
+    this.scene.start('GameScene');
+  }
+}
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import { GameEngine, Fruit, Bomb, Basket } from 'core_gameplay';
+import { ScoreDisplay, GameOverScreen } from 'ui_system';
+
+export default class GameScene extends Phaser.Scene {
+  private engine: GameEngine;
+  private basket: Basket;
+  private scoreDisplay: ScoreDisplay;
+  private gameOverScreen: GameOverScreen;
+  private fruitGroup: Phaser.Physics.Arcade.Group;
+  private bombGroup: Phaser.Physics.Arcade.Group;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  create() {
+    this.engine = new GameEngine();
+    this.basket = new Basket(this, 400, 550);
+    this.fruitGroup = this.physics.add.group();
+    this.bombGroup = this.physics.add.group();
+
+    this.scoreDisplay = new ScoreDisplay(this, 10, 10);
+    this.gameOverScreen = new GameOverScreen(this);
+
+    this.input.keyboard.on('keydown-LEFT', () => this.basket.moveLeft());
+    this.input.keyboard.on('keydown-RIGHT', () => this.basket.moveRight());
+
+    this.physics.add.collider(this.basket, this.fruitGroup, this.catchFruit, undefined, this);
+    this.physics.add.collider(this.basket, this.bombGroup, this.hitBomb, undefined, this);
+
+    this.time.addEvent({
+      delay: 1000,
+      callback: this.spawnItem,
+      callbackScope: this,
+      loop: true
+    });
+  }
+
+  private spawnItem() {
+    const x = Phaser.Math.Between(50, 750);
+    const isFruit = Math.random() < 0.8;
+    if (isFruit) {
+      const fruit = new Fruit(this, x, 0);
+      this.fruitGroup.add(fruit);
+    } else {
+      const bomb = new Bomb(this, x, 0);
+      this.bombGroup.add(bomb);
+    }
+  }
+
+  private catchFruit(_basket: any, fruit: any) {
+    fruit.destroy();
+    this.engine.addScore(10);
+    this.scoreDisplay.updateScore(this.engine.getScore());
+  }
+
+  private hitBomb(_basket: any, bomb: any) {
+    bomb.destroy();
+    this.engine.gameOver();
+    this.gameOverScreen.show(this.engine.getScore());
+    this.scene.pause();
+  }
+
+  update(_time: number, _delta: number) {
+    // Engine updates handled internally; no per-frame logic needed.
+  }
+}
+=== END FILE ===
+=== FILE: README.md ===
+# Fruit Catch v2 CCX-Prove — Integration Pass
+
+## Overview
+This unit wires together the `design_subagent`, `asset_manifest`, `core_gameplay`, and `ui_system` units into a playable Phaser game. It provides the entry point (`src/main.ts`), a boot scene that loads assets, and a game scene that integrates gameplay and UI.
+
+## Prerequisites
+- Node.js (>= 16)
+- npm or yarn
+- Phaser 3 (installed via npm)
+- The dependency units must be available as importable modules:
+  - `asset_manifest` — exports `assetManifest` (array of asset descriptors)
+  - `core_gameplay` — exports `GameEngine`, `Fruit`, `Bomb`, `Basket`
+  - `ui_system` — exports `ScoreDisplay`, `GameOverScreen`
+
+## Setup
+1. Clone the repository and navigate to this unit's root.
+2. Install dependencies:
+   ```bash
+   npm install phaser
+   ```
+3. Ensure the dependency modules are resolvable. If they are not installed as packages, add them to your `tsconfig.json` `paths` or use relative imports.
+4. Build the TypeScript:
+   ```bash
+   npx tsc
+   ```
+5. Serve the project (e.g., `npx http-server .`) and open `index.html` (which should include the built `main.js` and a `<div id="game-container">`).
+
+## Environment Variables
+No environment variables are required for this client‑side game. All configuration is static.
+
+## Deployment
+- Build the project with `tsc` and deploy the resulting static files (HTML, JS, assets) to any static host (e.g., Netlify, Vercel, S3).
+- Ensure the `game-container` div exists in the HTML and that the Phaser canvas is sized correctly.
+
+## Expected Exports from Dependencies
+To guarantee integration, the following exports must exist:
+
+### `asset_manifest`
+```ts
+export const assetManifest: Array<{
+  type: 'image' | 'spritesheet' | 'audio';
+  key: string;
+  url: string;
+  frameConfig?: Phaser.Types.Loader.FileTypes.ImageFrameConfig;
+}>;
+```
+
+### `core_gameplay`
+```ts
+export class GameEngine {
+  addScore(points: number): void;
+  getScore(): number;
+  gameOver(): void;
+}
+export class Fruit extends Phaser.Physics.Arcade.Sprite {}
+export class Bomb extends Phaser.Physics.Arcade.Sprite {}
+export class Basket extends Phaser.Physics.Arcade.Sprite {
+  moveLeft(): void;
+  moveRight(): void;
+}
+```
+
+### `ui_system`
+```ts
+export class ScoreDisplay {
+  constructor(scene: Phaser.Scene, x: number, y: number);
+  updateScore(score: number): void;
+}
+export class GameOverScreen {
+  constructor(scene: Phaser.Scene);
+  show(finalScore: number): void;
+}
+```
+
+## Security
+- No server endpoints; all logic is client‑side.
+- Input is validated through Phaser's physics and type checks.
+- No secrets or sensitive data are stored.
+
+## Testing
+Manual testing is recommended: run the game, verify fruit/bomb spawning, basket movement, score updates, and game‑over screen.
+=== END FILE ===
+=== END OF RESPONSE ===

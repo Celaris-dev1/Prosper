@@ -1,0 +1,184 @@
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Frontend unit, security concerns primarily relate to XSS and secure communication with backend (not implemented in this unit). No direct API endpoints or sensitive input handling in this initial chunk. Authentication, input validation, and rate limiting are backend concerns or will be addressed in later frontend units interacting with user input or APIs."
+  },
+  "tests_summary": "No dedicated test files are written in this chunk. The primary focus is on establishing a runnable Phaser application structure with basic scene transitions. Manual testing will verify the game loads, the boot scene transitions to the game scene, and placeholder text is displayed.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Catch</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <!-- Set API_BASE_URL before the main module loads -->
+    <script>
+        window.API_BASE_URL = window.location.origin + '/api'; // Example: relative to current origin
+    </script>
+    
+    <!-- Load the game boot file as a module -->
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// This shim provides a default export for Phaser,
+// allowing `import Phaser from 'phaser'` syntax with an import map.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { BootScene, GameScene } from './scenes/GameScenes';
+
+// Define the main game configuration
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    parent: 'game-container', // ID of the DOM element to add the game canvas to (if not body)
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 0 }, // No global gravity for now, will be set per object
+            debug: false // Set to true for physics debugging
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the screen
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game canvas horizontally and vertically
+        parent: 'game-container' // Ensure the parent element exists if specified
+    },
+    scene: [BootScene, GameScene], // List of scenes in the game
+    backgroundColor: '#444444' // Default background color
+};
+
+// Create a new Phaser Game instance
+const game = new Phaser.Game(config);
+
+// Expose game instance for debugging if needed
+declare global {
+    interface Window {
+        game: Phaser.Game;
+        API_BASE_URL: string;
+    }
+}
+window.game = game;
+
+console.log('Phaser game initialized.');
+console.log('API Base URL:', window.API_BASE_URL);
+=== END FILE ===
+=== FILE: src/scenes/GameScenes.ts ===
+import Phaser from 'phaser';
+
+/**
+ * BootScene
+ * Preloads assets and transitions to the main GameScene.
+ */
+export class BootScene extends Phaser.Scene {
+    constructor() {
+        super('BootScene');
+    }
+
+    preload() {
+        // Load a simple image for demonstration
+        this.load.image('background', 'assets/background.png'); // Placeholder path
+        // Load a font or other assets needed for UI
+        this.load.bitmapFont('pixelFont', 'assets/font/pixel.png', 'assets/font/pixel.xml'); // Placeholder path
+    }
+
+    create() {
+        console.log('BootScene created. Starting GameScene...');
+        // Add a simple background to show something is loading
+        this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2, 'Loading...', {
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(0.5);
+
+        // Simulate a loading delay if needed
+        this.time.delayedCall(1000, () => {
+            this.scene.start('GameScene');
+        }, [], this);
+    }
+}
+
+/**
+ * GameScene
+ * The main gameplay scene. This is a placeholder for the core_gameplay unit.
+ * It will eventually display the game world, player, fruit, bombs, and integrate with UI elements.
+ */
+export class GameScene extends Phaser.Scene {
+    constructor() {
+        super('GameScene');
+    }
+
+    create() {
+        console.log('GameScene created.');
+
+        // Add a background image (if loaded)
+        if (this.textures.exists('background')) {
+            this.add.image(this.cameras.main.width / 2, this.cameras.main.height / 2, 'background').setOrigin(0.5).setDisplaySize(this.cameras.main.width, this.cameras.main.height);
+        } else {
+            this.add.rectangle(0, 0, this.cameras.main.width, this.cameras.main.height, 0x666666).setOrigin(0);
+        }
+
+        // Placeholder text for the game scene
+        this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2, 'Game Scene - UI System Placeholder', {
+            fontSize: '48px',
+            color: '#ffffff',
+            backgroundColor: '#00000080',
+            padding: { x: 20, y: 10 }
+        }).setOrigin(0.5);
+
+        this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2 + 60, 'Basket moves left/right to catch fruit!', {
+            fontSize: '24px',
+            color: '#ffffff',
+            backgroundColor: '#00000080',
+            padding: { x: 15, y: 8 }
+        }).setOrigin(0.5);
+
+        // In a real scenario, this scene would instantiate game objects,
+        // handle input, update game state, and interact with UI elements.
+    }
+
+    update() {
+        // Game logic updates go here
+    }
+}
+=== END FILE ===
+```

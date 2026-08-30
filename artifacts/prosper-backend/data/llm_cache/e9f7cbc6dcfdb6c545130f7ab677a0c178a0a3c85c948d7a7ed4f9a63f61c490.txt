@@ -1,0 +1,140 @@
+1786457207.0804236
+=== FILE: player.py ===
+"""Player module for the player_controller unit.
+
+This module defines the Player class, representing a game entity
+controlled by the player. It includes basic attributes and methods
+for movement, health management, and state updates.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, Optional, Tuple
+
+
+@dataclass
+class Player:
+    """Represents a player-controlled character.
+
+    Attributes:
+        name: The player's display name.
+        health: Current health points (0-100).
+        position: (x, y) coordinates in the game world.
+        inventory: Dictionary mapping item names to quantities.
+        state: Arbitrary state data for extended functionality.
+    """
+
+    name: str
+    health: int = 100
+    position: Tuple[float, float] = (0.0, 0.0)
+    inventory: Dict[str, int] = field(default_factory=dict)
+    state: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Validate initial values."""
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("Player name must be a non-empty string.")
+        if not 0 <= self.health <= 100:
+            raise ValueError("Health must be between 0 and 100.")
+        if not isinstance(self.position, tuple) or len(self.position) != 2:
+            raise ValueError("Position must be a tuple of (x, y).")
+
+    def move(self, dx: float, dy: float) -> None:
+        """Move the player by a delta.
+
+        Args:
+            dx: Change in x coordinate.
+            dy: Change in y coordinate.
+        """
+        self.position = (self.position[0] + dx, self.position[1] + dy)
+
+    def take_damage(self, amount: int) -> None:
+        """Reduce health by the given amount, clamped to 0.
+
+        Args:
+            amount: Damage to apply (must be non-negative).
+        """
+        if amount < 0:
+            raise ValueError("Damage amount cannot be negative.")
+        self.health = max(0, self.health - amount)
+
+    def heal(self, amount: int) -> None:
+        """Increase health by the given amount, clamped to 100.
+
+        Args:
+            amount: Healing to apply (must be non-negative).
+        """
+        if amount < 0:
+            raise ValueError("Healing amount cannot be negative.")
+        self.health = min(100, self.health + amount)
+
+    def add_item(self, item: str, quantity: int = 1) -> None:
+        """Add items to the inventory.
+
+        Args:
+            item: Item name.
+            quantity: Number of items to add (must be positive).
+        """
+        if quantity <= 0:
+            raise ValueError("Quantity must be positive.")
+        self.inventory[item] = self.inventory.get(item, 0) + quantity
+
+    def remove_item(self, item: str, quantity: int = 1) -> bool:
+        """Remove items from the inventory.
+
+        Args:
+            item: Item name.
+            quantity: Number of items to remove (must be positive).
+
+        Returns:
+            True if the removal succeeded, False if insufficient quantity.
+        """
+        if quantity <= 0:
+            raise ValueError("Quantity must be positive.")
+        current = self.inventory.get(item, 0)
+        if current < quantity:
+            return False
+        if current == quantity:
+            del self.inventory[item]
+        else:
+            self.inventory[item] = current - quantity
+        return True
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize the player to a dictionary.
+
+        Returns:
+            A dictionary representation of the player.
+        """
+        return {
+            "name": self.name,
+            "health": self.health,
+            "position": list(self.position),
+            "inventory": dict(self.inventory),
+            "state": dict(self.state),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Player":
+        """Create a Player instance from a dictionary.
+
+        Args:
+            data: Dictionary containing player data.
+
+        Returns:
+            A new Player instance.
+        """
+        return cls(
+            name=data["name"],
+            health=data.get("health", 100),
+            position=tuple(data.get("position", [0.0, 0.0])),
+            inventory=data.get("inventory", {}),
+            state=data.get("state", {}),
+        )
+
+    def __str__(self) -> str:
+        """Human-readable representation."""
+        return f"Player(name={self.name!r}, health={self.health}, position={self.position})"
+=== END FILE ===
+=== END OF RESPONSE ===

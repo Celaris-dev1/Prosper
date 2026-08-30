@@ -1,0 +1,145 @@
+1786967738.0496912
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No server-side endpoints exposed in this unit; client-side only."
+  },
+  "tests_summary": "Unit tests for integration, ensuring all systems wire up correctly without errors.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: README.md ===
+# Integration Pass for Coin Dash Run
+
+## Setup
+
+1. Ensure Node.js (>=14) and npm are installed.
+2. Run `npm install` to fetch dependencies.
+3. Configure environment variables in `.env` (see below).
+
+## Environment Variables (.env)
+
+- `PRODUCTION_MODE=false` (set to `true` for production builds)
+
+## Deploy Guide
+
+1. Run `npm run build` for a production build.
+2. Deploy the `dist` folder to your web server.
+
+=== END FILE ===
+
+=== FILE: src/main.ts ===
+import { Phaser } from 'phaser';
+import PlayerController from './player-controller';
+import LevelSystem from './level-system';
+import EnemyAI from './enemy-ai';
+
+const config = {
+  type: Phaser.CANVAS,
+  width: 800,
+  height: 600,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 300 },
+      debug: false
+    }
+  },
+  scene: [GameScene]
+};
+
+class GameScene extends Phaser.Scene {
+  private playerController: PlayerController;
+  private levelSystem: LevelSystem;
+  private enemyAI: EnemyAI;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Load assets as defined in asset_manifest
+    this.load.image('coin', 'assets/coin.png');
+    this.load.image('platform', 'assets/platform.png');
+    this.load.image('flag', 'assets/flag.png');
+    this.load.spritesheet('player', 'assets/player_spritesheet.png', { frameWidth: 32, frameHeight: 48 });
+    this.load.spritesheet('enemy', 'assets/enemy_spritesheet.png', { frameWidth: 32, frameHeight: 32 });
+  }
+
+  create() {
+    this.levelSystem = new LevelSystem(this);
+    this.playerController = new PlayerController(this);
+    this.enemyAI = new EnemyAI(this, this.levelSystem.getPlatforms());
+
+    this.physics.add.collider(this.playerController.player, this.levelSystem.platforms);
+    this.physics.add.collider(this.enemyAI.enemies, this.levelSystem.platforms);
+    this.physics.add.collider(this.playerController.player, this.enemyAI.enemies, (player, enemy) => {
+      // Handle collision with enemy
+      console.log('Player hit by enemy!');
+    });
+  }
+
+  update(time, delta) {
+    this.playerController.update(delta);
+    this.enemyAI.update(delta);
+  }
+}
+
+const game = new Phaser.Game(config);
+
+=== END FILE ===
+
+=== FILE: src/player-controller.ts ===
+import { Scene } from 'phaser';
+
+export class PlayerController {
+  public player: any; // Phaser.GameObjects.Sprite
+  private scene: Scene;
+
+  constructor(scene: Scene) {
+    this.scene = scene;
+    this.player = this.scene.physics.add.sprite(100, 100, 'player');
+    this.scene.input.keyboard.createCursorKeys();
+  }
+
+  update(delta: number) {
+    const cursors = this.scene.input.keyboard.cursorKeys;
+    if (cursors.left.isDown) {
+      this.player.setVelocityX(-200);
+    } else if (cursors.right.isDown) {
+      this.player.setVelocityX(200);
+    } else {
+      this.player.setVelocityX(0);
+    }
+
+    if (cursors.up.isDown && this.player.body.touching.down) {
+      this.player.setVelocityY(-450);
+    }
+  }
+}
+
+=== END FILE ===
+
+=== FILE: tests/unit/integration.test.ts ===
+import { GameScene } from '../src/main';
+import { Phaser } from 'phaser';
+
+describe('Integration Tests', () => {
+  it('Should initialize the game scene without errors', () => {
+    const config = {
+      type: Phaser.CANVAS,
+      scene: [GameScene]
+    };
+    const game = new Phaser.Game(config);
+    expect(game).toBeTruthy();
+  });
+});
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

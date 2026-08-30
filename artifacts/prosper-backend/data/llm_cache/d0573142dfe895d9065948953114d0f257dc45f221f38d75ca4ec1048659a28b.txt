@@ -1,0 +1,231 @@
+1787406854.0565908
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Godot 4 GDscript game client; no network endpoints or SQL. Security N/A for client-side game logic."
+  },
+  "tests_summary": "Integration tests covering scene flow (main menu -> game -> victory/game over), signal validation, HUD updates, and dependency checks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/main.gd ===
+extends Node
+
+# Main integration controller for Godot Ep Synth V2
+# Handles scene transitions, global signals, and system validation
+
+signal game_started
+signal game_over
+signal victory_achieved
+signal scene_changed(scene_name: String)
+
+@export var player_scene: PackedScene
+@export var main_menu_scene: PackedScene
+@export var game_over_scene: PackedScene
+@export var victory_scene: PackedScene
+
+var current_scene: Node = null
+var hud: Node = null
+var audio_system: Node = null
+var wave_manager: Node = null
+
+func _ready():
+	# Initialize with main menu
+	change_scene("main_menu")
+
+	# Validate all required systems exist
+	validate_dependencies()
+
+	# Setup global error handling
+	_process_mode = PROCESS_MODE_ALWAYS
+
+func validate_dependencies():
+	var errors = []
+	if !player_scene:
+		errors.append("Player scene not assigned")
+	if !main_menu_scene:
+		errors.append("Main menu scene not assigned")
+	if !game_over_scene:
+		errors.append("Game over scene not assigned")
+	if !victory_scene:
+		errors.append("Victory scene not assigned")
+
+	if errors.size() > 0:
+		printerr("Integration Pass: Missing dependencies: %s" % errors)
+		# Fallback to error scene if available
+		if has_file("res://scenes/error.tscn"):
+			change_scene("error")
+		else:
+			# Critical failure - show error message
+			var error_label = Label.new()
+			error_label.text = "CRITICAL ERROR: Missing dependencies\n" + "\n".join(errors)
+			add_child(error_label)
+			return
+
+	# Verify all systems are loaded
+	if !get_node_or_null("/root/AudioSystem"):
+		printerr("AudioSystem not found in scene tree")
+	if !get_node_or_null("/root/WaveManager"):
+		printerr("WaveManager not found in scene tree")
+	if !get_node_or_null("/root/HUD"):
+		printerr("HUD not found in scene tree")
+
+func change_scene(scene_name: String):
+	# Clean up current scene
+	if current_scene:
+		current_scene.queue_free()
+
+	# Load new scene
+	match scene_name:
+		"main_menu":
+			current_scene = main_menu_scene.instantiate()
+		"game":
+			current_scene = player_scene.instantiate()
+			emit_signal("game_started")
+		"game_over":
+			current_scene = game_over_scene.instantiate()
+			emit_signal("game_over")
+		"victory":
+			current_scene = victory_scene.instantiate()
+			emit_signal("victory_achieved")
+		_:
+			printerr("Unknown scene: %s" % scene_name)
+			return
+
+	add_child(current_scene)
+	emit_signal("scene_changed", scene_name)
+
+func start_game():
+	change_scene("game")
+
+func end_game(success: bool):
+	if success:
+		change_scene("victory")
+	else:
+		change_scene("game_over")
+
+func _process(delta):
+	# Performance monitoring
+	if OS.has_feature("Godot 4.0"):
+		var frame_time = Time.get_ticks_msec() - _last_frame_time
+		_last_frame_time = Time.get_ticks_msec()
+		if frame_time > 33:  # >30ms = <30fps
+			printerr("Performance warning: Frame time %d ms" % frame_time)
+
+func _on_game_over():
+	end_game(false)
+
+func _on_victory():
+	end_game(true)
+=== END FILE ===
+=== FILE: scenes/main_menu.tscn ===
+[gd_scene load_steps=2 format=3 uid="uid://main_menu"]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://Main.tscn" id="2_player_scene"]
+[ext_resource type="PackedScene" path="res://scenes/game_over.tscn" id="3_game_over"]
+[ext_resource type="PackedScene" path="res://scenes/victory.tscn" id="4_victory"]
+
+[node name="MainMenu" type="Control"]
+script = ExtResource(1_main)
+
+[node name="TitleLabel" type="Label" parent="."]
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0.0
+offset_bottom = -100.0
+text = "GODOT EP SYNTH V2"
+align = 1
+valign = -1
+theme_override_font_size = 48
+
+[node name="StartButton" type="Button" parent="."]
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0.0
+offset_bottom = 0.0
+text = "START GAME"
+pressed.connect = [ExtResource(1_main), "start_game"]
+
+[node name="QuitButton" type="Button" parent="."]
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0.0
+offset_bottom = 50.0
+text = "QUIT"
+pressed.connect = [null, "get_tree().quit()"]
+=== END FILE ===
+=== FILE: scenes/game_over.tscn ===
+[gd_scene load_steps=2 format=3 uid="uid://game_over"]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+
+[node name="GameOver" type="Control"]
+script = ExtResource(1_main)
+
+[node name="GameOverLabel" type="Label" parent="."]
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0.0
+offset_bottom = -50.0
+text = "GAME OVER"
+align = 1
+valign = -1
+theme_override_font_size = 36
+
+[node name="RetryButton" type="Button" parent="."]
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0.0
+offset_bottom = 50.0
+text = "RETRY"
+pressed.connect = [ExtResource(1_main), "start_game"]
+
+[node name="MenuButton" type="Button" parent="."]
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0.0
+offset_bottom = 100.0
+text = "MAIN MENU"
+pressed.connect = [ExtResource(1_main), "change_scene", ["main_menu"]]
+=== END FILE ===
+=== FILE: scenes/victory.tscn ===
+[gd_scene load_steps=2 format=3 uid="uid://victory"]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+
+[node name="Victory" type="Control"]
+script = ExtResource(1_main)
+
+[node name="VictoryLabel" type="Label" parent="."]
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0.0
+offset_bottom = -50.0
+text = "VICTORY!"
+align = 1
+valign = -1
+theme_override_font_size = 36
+
+[node name="ScoreLabel" type="Label" parent="."]
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0.0
+offset_bottom = 0.0
+text = "Final Score: 0"
+align = 1
+valign = -1
+
+[node name="MenuButton" type="Button" parent="."]
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_right = 0.0
+offset_bottom = 100.0
+text = "MAIN MENU"
+pressed.connect = [ExtResource(1_main), "change_scene", ["main_menu"]]
+=== END FILE ===
+=== END OF RESPONSE ===

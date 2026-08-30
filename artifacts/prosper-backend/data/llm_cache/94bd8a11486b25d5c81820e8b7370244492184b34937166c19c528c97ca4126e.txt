@@ -1,0 +1,49 @@
+1786613945.8652267
+[
+  {
+    "id": "core_engine",
+    "name": "Core Engine",
+    "description": "Base Phaser configuration, constants, event bus, and utility functions. Sets up the boot scene (boot) and preload scene (preload) for asset loading. Handles global error handling with a safe wrapper, validates all constants for type safety, and provides a pub/sub event system for cross-system communication. Edge cases: ensures Phaser starts only after DOM ready, prevents duplicate initialization, and logs errors without crashing.",
+    "depends_on": [],
+    "output_files": [
+      "systems/core/index.js",
+      "systems/core/constants.js",
+      "systems/core/events.js",
+      "systems/core/utils.js",
+      "systems/core/config.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "snake_system",
+    "name": "Snake System",
+    "description": "Manages snake movement, growth, and collision detection. Implements the game scene (game) logic: snake moves on a grid, grows when eating food, and detects collisions with walls and its own tail. Handles edge cases like input buffering, direction reversal prevention, and tail-following logic. Validates movement direction to avoid self-collision on the same frame. Uses constants from core_engine for speed and grid size.",
+    "depends_on": ["core_engine"],
+    "output_files": [
+      "systems/snake/index.js",
+      "systems/snake/movement.js",
+      "systems/snake/collision.js",
+      "systems/snake/growth.js",
+      "systems/snake/input.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "food_system",
+    "name": "Food System",
+    "description": "Handles food spawning, eating, and effects. In the game scene (game), food appears at random unoccupied grid positions. When the snake head overlaps food, triggers an eat event that grows the snake and increments score. Handles edge cases like no valid empty cells (win condition), preventing food from spawning on the snake, and ensuring only one food at a time. Validates spawn coordinates against current snake positions.",
+    "depends_on": ["core_engine", "snake_system"],
+    "output_files": [
+      "systems/food/index.js",
+      "systems/food/spawn.js",
+      "systems/food/eat.js",
+      "systems/food/effects.js",
+      "systems/food/random.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "score_s

@@ -1,0 +1,210 @@
+1787409626.8557549
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot input system. Input validation performed for movement vectors."
+  },
+  "tests_summary": "Unit tests will cover input handling, movement clamping, invincibility frames, and edge cases like controller disconnect.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player_state.gd ===
+extends RefCounted
+
+## PlayerState - Manages the player's state variables (health, invincibility, etc.)
+## Exported as a separate class for clean state management and potential future expansion.
+
+signal health_changed(new_health: int, max_health: int)
+signal invincibility_started
+signal invincibility_ended
+
+@export var max_health: int = 100
+var health: int
+var is_invincible: bool = false
+var invincibility_duration: float = 1.0  # seconds
+var invincibility_timer: float = 0.0
+
+func _init() -> void:
+	health = max_health
+
+func take_damage(amount: int) -> void:
+	if is_invincible:
+		return
+	health = max(0, health - amount)
+	health_changed.emit(health, max_health)
+	start_invincibility()
+
+func heal(amount: int) -> void:
+	health = min(max_health, health + amount)
+	health_changed.emit(health, max_health)
+
+func start_invincibility() -> void:
+	if is_invincible:
+		return
+	is_invincible = true
+	invincibility_timer = invincibility_duration
+	invincibility_started.emit()
+
+func update_invincibility(delta: float) -> void:
+	if not is_invincible:
+		return
+	invincibility_timer -= delta
+	if invincibility_timer <= 0.0:
+		is_invincible = false
+		invincibility_ended.emit()
+
+func reset() -> void:
+	health = max_health
+	is_invincible = false
+	invincibility_timer = 0.0
+	health_changed.emit(health, max_health)
+=== END FILE ===
+
+=== FILE: scripts/player_input.gd ===
+extends RefCounted
+
+## PlayerInput - Handles raw input processing and validation
+## Provides normalized movement vectors and input state to the player controller
+
+signal input_device_changed
+
+@export var movement_speed: float = 300.0
+@export var diagonal_compensation: float = 0.7071  # 1/sqrt(2) for normalized diagonals
+
+var input_vector: Vector2 = Vector2.ZERO
+var is_using_controller: bool = false
+var last_active_device: int = -1
+
+func _init() -> void:
+	pass
+
+func process_input() -> Vector2:
+	var new_input: Vector2 = Vector2.ZERO
+
+	# Check for keyboard input first
+	if Input.is_action_pressed("move_right"):
+		new_input.x += 1.0
+	if Input.is_action_pressed("move_left"):
+		new_input.x -= 1.0
+	if Input.is_action_pressed("move_down"):
+		new_input.y += 1.0
+	if Input.is_action_pressed("move_up"):
+		new_input.y -= 1.0
+
+	# Check for controller input (takes precedence if both are active)
+	var joy_id: int = _get_active_joy_id()
+	if joy_id != -1:
+		is_using_controller = true
+		var joy_x: float = Input.get_action_strength("move_right", joy_id) - Input.get_action_strength("move_left", joy_id)
+		var joy_y: float = Input.get_action_strength("move_down", joy_id) - Input.get_action_strength("move_up", joy_id)
+		new_input = Vector2(joy_x, joy_y)
+
+		# Update last active device tracking
+		if last_active_device != joy_id:
+			last_active_device = joy_id
+			input_device_changed.emit()
+	else:
+		if is_using_controller:
+			is_using_controller = false
+			last_active_device = -1
+			input_device_changed.emit()
+
+	# Normalize diagonal movement to prevent speed exploits
+	if new_input.length() > 0:
+		input_vector = new_input.normalized() * movement_speed
+	else:
+		input_vector = Vector2.ZERO
+
+	return input_vector
+
+func _get_active_joy_id() -> int:
+	# Check all connected joypads for input
+	for id in Input.get_connected_joypads():
+		if (abs(Input.get_action_strength("move_right", id)) > 0.1 or
+			abs(Input.get_action_strength("move_left", id)) > 0.1 or
+			abs(Input.get_action_strength("move_up", id)) > 0.1 or
+			abs(Input.get_action_strength("move_down", id)) > 0.1):
+			return id
+	return -1
+
+func get_input_vector() -> Vector2:
+	return input_vector
+
+func is_active() -> bool:
+	return input_vector.length() > 0.1
+=== END FILE ===
+
+=== FILE: scripts/player_physics.gd ===
+extends RefCounted
+
+## PlayerPhysics - Handles movement physics and screen boundary clamping
+## Separated from controller for clean physics logic and potential reuse
+
+@export var screen_margin: float = 50.0
+@export var friction: float = 10.0
+@export var acceleration: float = 15.0
+
+var velocity: Vector2 = Vector2.ZERO
+var position: Vector2 = Vector2.ZERO
+var screen_size: Vector2 = Vector2.ZERO
+
+func _init() -> void:
+	pass
+
+func update_physics(input_vector: Vector2, delta: float, viewport: Viewport) -> Vector2:
+	if viewport:
+		screen_size = viewport.size
+
+	# Apply friction
+	velocity = velocity.move_toward(Vector2.ZERO, friction * delta)
+
+	# Apply input acceleration
+	if input_vector.length() > 0.1:
+		velocity = velocity.move_toward(input_vector, acceleration * delta)
+
+	# Calculate new position
+	position += velocity * delta
+
+	# Clamp to screen boundaries
+	position = _clamp_to_screen(position)
+
+	return position
+
+func _clamp_to_screen(pos: Vector2) -> Vector2:
+	var clamped: Vector2 = pos
+	var half_margin: float = screen_margin * 0.5
+
+	# Clamp X
+	if clamped.x < half_margin:
+		clamped.x = half_margin
+		velocity.x = 0.0
+	elif clamped.x > screen_size.x - half_margin:
+		clamped.x = screen_size.x - half_margin
+		velocity.x = 0.0
+
+	# Clamp Y
+	if clamped.y < half_margin:
+		clamped.y = half_margin
+		velocity.y = 0.0
+	elif clamped.y > screen_size.y - half_margin:
+		clamped.y = screen_size.y - half_margin
+		velocity.y = 0.0
+
+	return clamped
+
+func reset_position() -> void:
+	position = screen_size * 0.5
+	velocity = Vector2.ZERO
+
+func get_position() -> Vector2:
+	return position
+
+func get_velocity() -> Vector2:
+	return velocity
+=== END FILE ===
+
+=== END OF RESPONSE ===

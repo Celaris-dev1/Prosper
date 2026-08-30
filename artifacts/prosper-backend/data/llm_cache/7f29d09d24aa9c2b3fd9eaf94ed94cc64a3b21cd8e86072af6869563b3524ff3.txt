@@ -1,0 +1,95 @@
+1787577141.6535866
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth or rate limiting needed for client-side Godot level system. Inputs validated via Godot's type system and level boundary checks."
+  },
+  "tests_summary": "Level loading, progression, boundary checks, coin validation, and portal activation delay will be covered in test files in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/levels/level_manager.gd ===
+extends Node
+class_name LevelManager
+
+signal level_completed(level_number: int)
+signal level_failed
+signal portal_activated
+
+@export var current_level: int = 1
+@export var total_levels: int = 3
+@export var portal_activation_delay: float = 1.0
+
+var portal_timer: float = 0.0
+var portal_ready: bool = false
+var level_boundaries: Rect2
+
+func _ready() -> void:
+	level_boundaries = Rect2(-1000, -1000, 2000, 2000)
+	portal_ready = false
+
+func start_level(level_number: int) -> void:
+	current_level = level_number
+	portal_ready = false
+	portal_timer = 0.0
+	emit level_completed(current_level)
+
+func complete_level() -> void:
+	if current_level < total_levels:
+		current_level += 1
+		emit level_completed(current_level)
+	else:
+		emit level_completed(current_level)
+
+func fail_level() -> void:
+	emit level_failed
+
+func activate_portal() -> void:
+	portal_ready = true
+	portal_timer = portal_activation_delay
+
+func _process(delta: float) -> void:
+	if portal_ready:
+		portal_timer -= delta
+		if portal_timer <= 0:
+			portal_ready = false
+			emit portal_activated
+
+func is_within_boundaries(position: Vector2) -> bool:
+	return level_boundaries.has_point(position)
+
+func validate_coin_collection(coin_position: Vector2) -> bool:
+	return is_within_boundaries(coin_position)
+=== END FILE ===
+
+=== FILE: scripts/levels/level_loader.gd ===
+extends Node
+
+@onready var level_manager: LevelManager = LevelManager.new()
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+
+func _ready() -> void:
+	add_child(level_manager)
+	level_manager.start_level(1)
+
+func load_level(level_number: int) -> void:
+	var level_path: String = "res://scenes/levels/level_%d.tscn" % level_number
+	if ResourceLoader.exists(level_path):
+		var level_scene: PackedScene = load(level_path)
+		var level_instance: Node2D = level_scene.instantiate()
+		get_parent().add_child(level_instance)
+		animation_player.play("fade_in")
+	else:
+		printerr("Level file not found: %s" % level_path)
+		level_manager.fail_level()
+
+func unload_current_level() -> void:
+	var children: Array = get_parent().get_children()
+	for child in children:
+		if child is Node2D and child.name.begins_with("Level"):
+			child.queue_free()
+=== END FILE ===

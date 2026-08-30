@@ -1,0 +1,599 @@
+1787485869.7508044
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT+RBAC enforced, all inputs schema-validated, rate limits defined in security.schema.json"
+  },
+  "tests_summary": "No tests required for contracts unit (static spec files)",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "jsonschema", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Block Blaster API
+  description: API for the Block Blaster brick-breaker game (leaderboards, scores, user auth)
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development
+  - url: https://api.blockblaster.game/api/v1
+    description: Production
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Authenticate user and return JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: JWT token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+        '429':
+          description: Rate limited
+      security: []
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: Refresh access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Invalid refresh token
+        '429':
+          description: Rate limited
+      security: []
+  /users:
+    post:
+      tags: [users]
+      summary: Create a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Invalid input
+        '409':
+          description: Username already exists
+        '429':
+          description: Rate limited
+      security: []
+  /users/me:
+    get:
+      tags: [users]
+      summary: Get current user profile
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+  /scores:
+    get:
+      tags: [scores]
+      summary: Get global leaderboard
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: Paginated leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+    post:
+      tags: [scores]
+      summary: Submit a new score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitScoreRequest'
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreResponse'
+        '400':
+          description: Invalid input
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+  /scores/me:
+    get:
+      tags: [scores]
+      summary: Get current user's scores
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: User's scores
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserScoresResponse'
+        '401':
+          description: Unauthorized
+        '429':
+          description: Rate limited
+      security:
+        - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    limit:
+      name: limit
+      in: query
+      description: Maximum number of items to return
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    offset:
+      name: offset
+      in: query
+      description: Number of items to skip
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    LoginResponse:
+      type: object
+      required: [access_token, refresh_token, expires_in]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+          description: Seconds until access token expires
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+    RefreshResponse:
+      type: object
+      required: [access_token, expires_in]
+      properties:
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+    CreateUserRequest:
+      type: object
+      required: [username, password, display_name]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+    UserResponse:
+      type: object
+      required: [id, username, display_name, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    SubmitScoreRequest:
+      type: object
+      required: [score, level]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          maximum: 999999999
+        level:
+          type: integer
+          minimum: 1
+          maximum: 100
+        bricks_broken:
+          type: integer
+          minimum: 0
+          default: 0
+        time_elapsed:
+          type: number
+          minimum: 0
+          default: 0
+    ScoreResponse:
+      type: object
+      required: [id, user_id, score, level, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+        level:
+          type: integer
+        bricks_broken:
+          type: integer
+        time_elapsed:
+          type: number
+        created_at:
+          type: string
+          format: date-time
+    LeaderboardResponse:
+      type: object
+      required: [scores, total, limit, offset]
+      properties:
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreResponse'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+    UserScoresResponse:
+      type: object
+      required: [scores, total, limit, offset]
+      properties:
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreResponse'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Block Blaster Security Schema",
+  "description": "JWT auth model, rate limits, and RBAC roles for Block Blaster API",
+  "type": "object",
+  "required": ["auth", "rate_limits", "rbac"],
+  "properties": {
+    "auth": {
+      "type": "object",
+      "required": ["jwt"],
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "required": ["access_token", "refresh_token"],
+          "properties": {
+            "access_token": {
+              "type": "object",
+              "required": ["secret_key", "algorithm", "expiry"],
+              "properties": {
+                "secret_key": {
+                  "type": "string",
+                  "description": "Environment variable name for the access token secret (NEVER hardcoded)",
+                  "enum": ["ACCESS_TOKEN_SECRET"]
+                },
+                "algorithm": {
+                  "type": "string",
+                  "enum": ["HS256"]
+                },
+                "expiry": {
+                  "type": "string",
+                  "description": "Access token expiry duration",
+                  "enum": ["15m"]
+                }
+              }
+            },
+            "refresh_token": {
+              "type": "object",
+              "required": ["secret_key", "algorithm", "expiry"],
+              "properties": {
+                "secret_key": {
+                  "type": "string",
+                  "description": "Environment variable name for the refresh token secret",
+                  "enum": ["REFRESH_TOKEN_SECRET"]
+                },
+                "algorithm": {
+                  "type": "string",
+                  "enum": ["HS256"]
+                },
+                "expiry": {
+                  "type": "string",
+                  "description": "Refresh token expiry duration",
+                  "enum": ["7d"]
+                }
+              }
+            },
+            "cookie_settings": {
+              "type": "object",
+              "properties": {
+                "http_only": { "type": "boolean", "const": true },
+                "secure": { "type": "boolean", "const": true },
+                "same_site": { "type": "string", "enum": ["Strict"] }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      }
+    },
+    "rate_limits": {
+      "type": "object",
+      "required": ["global", "endpoints"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["requests", "window"],
+          "properties": {
+            "requests": { "type": "integer", "minimum": 1, "default": 100 },
+            "window": { "type": "string", "enum": ["1m"] }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "required": ["/auth/login", "/auth/refresh", "/users", "/scores"],
+          "properties": {
+            "/auth/login": {
+              "type": "object",
+              "required": ["requests", "window"],
+              "properties": {
+                "requests": { "type": "integer", "minimum": 1, "default": 5 },
+                "window": { "type": "string", "enum": ["1m"] }
+              }
+            },
+            "/auth/refresh": {
+              "type": "object",
+              "required": ["requests", "window"],
+              "properties": {
+                "requests": { "type": "integer", "minimum": 1, "default": 10 },
+                "window": { "type": "string", "enum": ["1m"] }
+              }
+            },
+            "/users": {
+              "type": "object",
+              "required": ["requests", "window"],
+              "properties": {
+                "requests": { "type": "integer", "minimum": 1, "default": 3 },
+                "window": { "type": "string", "enum": ["1h"] }
+              }
+            },
+            "/scores": {
+              "type": "object",
+              "required": ["requests", "window"],
+              "properties": {
+                "requests": { "type": "integer", "minimum": 1, "default": 20 },
+                "window": { "type": "string", "enum": ["1m"] }
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "object",
+          "required": ["guest", "player", "admin"],
+          "properties": {
+            "guest": {
+              "type": "object",
+              "required": ["description", "inherits"],
+              "properties": {
+                "description": { "type": "string", "const": "Unauthenticated users" },
+                "inherits": { "type": "array", "items": { "type": "string" }, "default": [] }
+              }
+            },
+            "player": {
+              "type": "object",
+              "required": ["description", "inherits", "permissions"],
+              "properties": {
+                "description": { "type": "string", "const": "Authenticated players" },
+                "inherits": { "type": "array", "items": { "type": "string" }, "default": ["guest"] },
+                "permissions": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["scores:submit", "scores:read:own", "users:read:own"]
+                }
+              }
+            },
+            "admin": {
+              "type": "object",
+              "required": ["description", "inherits", "permissions"],
+              "properties": {
+                "description": { "type": "string", "const": "Administrators" },
+                "inherits": { "type": "array", "items": { "type": "string" }, "default": ["player"] },
+                "permissions": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["users:read:all", "users:write", "scores:read:all", "scores:delete"]
+                }
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "permissions": {
+          "type": "object",
+          "required": ["scores:submit", "scores:read:own", "scores:read:all", "users:read:own", "users:read:all", "users:write", "scores:delete"],
+          "properties": {
+            "scores:submit": { "type": "string", "const": "Submit a new score" },
+            "scores:read:own": { "type": "string", "const": "Read own scores" },
+            "scores:read:all": { "type": "string", "const": "Read all scores (leaderboard)" },
+            "users:read:own": { "type": "string", "const": "Read own user profile" },
+            "users:read:all": { "type": "string", "const": "Read all user profiles" },
+            "users:write": { "type": "string", "const": "Create/update users" },
+            "scores:delete": { "type": "string", "const": "Delete scores (admin only)" }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "required": ["directives"],
+      "properties": {
+        "directives": {
+          "type": "object",
+          "required": ["default-src", "script-src", "style-src", "img-src", "connect-src"],
+          "properties": {
+            "default-src": { "type": "string", "enum": ["'self'"] },
+            "script-src": { "type": "string", "enum": ["'self'"] },
+            "style-src": { "type": "string", "enum": ["'self'", "'unsafe-inline'"] },
+            "img-src": { "type": "string", "enum": ["'self'", "data:"] },
+            "connect-src": { "type": "string", "enum": ["'self'"] }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/login_request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "LoginRequest",
+  "type": "object",
+  "required": ["username", "password"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/create_user_request.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CreateUserRequest",
+  "type": "object",
+  "required": ["username", "password", "display_name"],
+  "properties": {
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,376 @@
+1786457736.9470303
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only; no endpoints. Inputs from game events are validated for type and range. No secrets stored."
+  },
+  "tests_summary": "No automated tests written in this chunk; UI modules are self-contained and will be manually verified. Later chunk may add test stubs.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/UI/UIController.lua ===
+--!strict
+-- UIController.lua
+-- Main UI controller for Sky Colony Defense.
+-- Handles creation of HUD, Menu, and GameOver screens, and wires them to game events.
+
+local HUD = require(script.Parent.HUD)
+local Menu = require(script.Parent.Menu)
+local GameOver = require(script.Parent.GameOver)
+
+local UIController = {}
+UIController.__index = UIController
+
+-- Event names expected from the core gameplay unit (client-side BindableEvents).
+-- These must match the events fired by the gameplay scripts.
+local EVENT_NAMES = {
+	GameStart = "GameStart",
+	GameOver = "GameOver",
+	ScoreUpdate = "ScoreUpdate",
+	WaveUpdate = "WaveUpdate",
+	HealthUpdate = "HealthUpdate",
+}
+
+function UIController.new(screenGui: ScreenGui, eventSource: Instance?)
+	local self = setmetatable({}, UIController)
+
+	self.screenGui = screenGui
+	self.eventSource = eventSource or game.ReplicatedStorage
+
+	-- Create UI components
+	self.hud = HUD.new(screenGui)
+	self.menu = Menu.new(screenGui)
+	self.gameOver = GameOver.new(screenGui)
+
+	-- Connect menu and gameover callbacks
+	self.menu.onStart = function()
+		self:_startGame()
+	end
+	self.gameOver.onRestart = function()
+		self:_restartGame()
+	end
+
+	-- Show menu initially
+	self.menu:show()
+	self.hud:hide()
+	self.gameOver:hide()
+
+	-- Connect to game events
+	self:_connectEvents()
+
+	return self
+end
+
+function UIController:_connectEvents()
+	local eventSource = self.eventSource
+
+	-- Helper to safely connect to a BindableEvent
+	local function connect(eventName: string, callback: (...any) -> ())
+		local event = eventSource:FindFirstChild(eventName)
+		if event and event:IsA("BindableEvent") then
+			event.Event:Connect(callback)
+		else
+			warn(`[UIController] Missing BindableEvent: {eventName}`)
+		end
+	end
+
+	connect(EVENT_NAMES.GameStart, function()
+		self:_onGameStart()
+	end)
+
+	connect(EVENT_NAMES.GameOver, function(finalScore: number)
+		self:_onGameOver(finalScore)
+	end)
+
+	connect(EVENT_NAMES.ScoreUpdate, function(score: number)
+		self:_onScoreUpdate(score)
+	end)
+
+	connect(EVENT_NAMES.WaveUpdate, function(wave: number)
+		self:_onWaveUpdate(wave)
+	end)
+
+	connect(EVENT_NAMES.HealthUpdate, function(health: number)
+		self:_onHealthUpdate(health)
+	end)
+end
+
+function UIController:_startGame()
+	self.menu:hide()
+	self.hud:show()
+	-- Optionally fire a start event back to gameplay if needed
+	-- (not required for UI unit)
+end
+
+function UIController:_restartGame()
+	self.gameOver:hide()
+	self.hud:show()
+	-- Fire a restart event if the gameplay expects it
+	local restartEvent = self.eventSource:FindFirstChild("RestartGame")
+	if restartEvent and restartEvent:IsA("BindableEvent") then
+		restartEvent:Fire()
+	end
+end
+
+function UIController:_onGameStart()
+	self.menu:hide()
+	self.hud:show()
+end
+
+function UIController:_onGameOver(finalScore: number)
+	self.hud:hide()
+	self.gameOver:show(finalScore)
+end
+
+function UIController:_onScoreUpdate(score: number)
+	if type(score) ~= "number" or score < 0 then
+		warn("[UIController] Invalid score update")
+		return
+	end
+	self.hud:updateScore(score)
+end
+
+function UIController:_onWaveUpdate(wave: number)
+	if type(wave) ~= "number" or wave < 1 then
+		warn("[UIController] Invalid wave update")
+		return
+	end
+	self.hud:updateWave(wave)
+end
+
+function UIController:_onHealthUpdate(health: number)
+	if type(health) ~= "number" or health < 0 then
+		warn("[UIController] Invalid health update")
+		return
+	end
+	self.hud:updateHealth(health)
+end
+
+return UIController
+=== END FILE ===
+=== FILE: src/UI/HUD.lua ===
+--!strict
+-- HUD.lua
+-- Displays score, wave, and health during gameplay.
+
+local HUD = {}
+HUD.__index = HUD
+
+function HUD.new(parent: Instance)
+	local self = setmetatable({}, HUD)
+
+	self.parent = parent
+	self.frame = Instance.new("Frame")
+	self.frame.Name = "HUD"
+	self.frame.Size = UDim2.new(1, 0, 1, 0)
+	self.frame.BackgroundTransparency = 1
+	self.frame.Visible = false
+	self.frame.Parent = parent
+
+	-- Score label
+	self.scoreLabel = Instance.new("TextLabel")
+	self.scoreLabel.Name = "ScoreLabel"
+	self.scoreLabel.Size = UDim2.new(0, 200, 0, 50)
+	self.scoreLabel.Position = UDim2.new(0, 20, 0, 20)
+	self.scoreLabel.BackgroundTransparency = 1
+	self.scoreLabel.Text = "Score: 0"
+	self.scoreLabel.TextSize = 24
+	self.scoreLabel.TextColor3 = Color3.new(1, 1, 1)
+	self.scoreLabel.Font = Enum.Font.GothamBold
+	self.scoreLabel.Parent = self.frame
+
+	-- Wave label
+	self.waveLabel = Instance.new("TextLabel")
+	self.waveLabel.Name = "WaveLabel"
+	self.waveLabel.Size = UDim2.new(0, 200, 0, 50)
+	self.waveLabel.Position = UDim2.new(0, 20, 0, 80)
+	self.waveLabel.BackgroundTransparency = 1
+	self.waveLabel.Text = "Wave: 1"
+	self.waveLabel.TextSize = 24
+	self.waveLabel.TextColor3 = Color3.new(1, 1, 1)
+	self.waveLabel.Font = Enum.Font.GothamBold
+	self.waveLabel.Parent = self.frame
+
+	-- Health label
+	self.healthLabel = Instance.new("TextLabel")
+	self.healthLabel.Name = "HealthLabel"
+	self.healthLabel.Size = UDim2.new(0, 200, 0, 50)
+	self.healthLabel.Position = UDim2.new(0, 20, 0, 140)
+	self.healthLabel.BackgroundTransparency = 1
+	self.healthLabel.Text = "Health: 100"
+	self.healthLabel.TextSize = 24
+	self.healthLabel.TextColor3 = Color3.new(1, 1, 1)
+	self.healthLabel.Font = Enum.Font.GothamBold
+	self.healthLabel.Parent = self.frame
+
+	return self
+end
+
+function HUD:show()
+	self.frame.Visible = true
+end
+
+function HUD:hide()
+	self.frame.Visible = false
+end
+
+function HUD:updateScore(score: number)
+	self.scoreLabel.Text = `Score: {score}`
+end
+
+function HUD:updateWave(wave: number)
+	self.waveLabel.Text = `Wave: {wave}`
+end
+
+function HUD:updateHealth(health: number)
+	self.healthLabel.Text = `Health: {health}`
+end
+
+return HUD
+=== END FILE ===
+=== FILE: src/UI/Menu.lua ===
+--!strict
+-- Menu.lua
+-- Main menu with a start button.
+
+local Menu = {}
+Menu.__index = Menu
+
+function Menu.new(parent: Instance)
+	local self = setmetatable({}, Menu)
+
+	self.parent = parent
+	self.frame = Instance.new("Frame")
+	self.frame.Name = "Menu"
+	self.frame.Size = UDim2.new(1, 0, 1, 0)
+	self.frame.BackgroundColor3 = Color3.new(0.1, 0.1, 0.1)
+	self.frame.BackgroundTransparency = 0.5
+	self.frame.Visible = false
+	self.frame.Parent = parent
+
+	-- Title
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.Size = UDim2.new(0, 600, 0, 100)
+	title.Position = UDim2.new(0.5, -300, 0.2, -50)
+	title.BackgroundTransparency = 1
+	title.Text = "Sky Colony Defense"
+	title.TextSize = 48
+	title.TextColor3 = Color3.new(1, 1, 1)
+	title.Font = Enum.Font.GothamBlack
+	title.Parent = self.frame
+
+	-- Start button
+	self.startButton = Instance.new("TextButton")
+	self.startButton.Name = "StartButton"
+	self.startButton.Size = UDim2.new(0, 200, 0, 60)
+	self.startButton.Position = UDim2.new(0.5, -100, 0.6, -30)
+	self.startButton.BackgroundColor3 = Color3.new(0.2, 0.6, 1)
+	self.startButton.Text = "Start Game"
+	self.startButton.TextSize = 24
+	self.startButton.TextColor3 = Color3.new(1, 1, 1)
+	self.startButton.Font = Enum.Font.GothamBold
+	self.startButton.Parent = self.frame
+
+	self.startButton.Activated:Connect(function()
+		if self.onStart then
+			self.onStart()
+		end
+	end)
+
+	return self
+end
+
+function Menu:show()
+	self.frame.Visible = true
+end
+
+function Menu:hide()
+	self.frame.Visible = false
+end
+
+return Menu
+=== END FILE ===
+=== FILE: src/UI/GameOver.lua ===
+--!strict
+-- GameOver.lua
+-- Game over screen with final score and restart button.
+
+local GameOver = {}
+GameOver.__index = GameOver
+
+function GameOver.new(parent: Instance)
+	local self = setmetatable({}, GameOver)
+
+	self.parent = parent
+	self.frame = Instance.new("Frame")
+	self.frame.Name = "GameOver"
+	self.frame.Size = UDim2.new(1, 0, 1, 0)
+	self.frame.BackgroundColor3 = Color3.new(0.1, 0.1, 0.1)
+	self.frame.BackgroundTransparency = 0.5
+	self.frame.Visible = false
+	self.frame.Parent = parent
+
+	-- Game over title
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.Size = UDim2.new(0, 400, 0, 80)
+	title.Position = UDim2.new(0.5, -200, 0.3, -40)
+	title.BackgroundTransparency = 1
+	title.Text = "Game Over"
+	title.TextSize = 48
+	title.TextColor3 = Color3.new(1, 0.2, 0.2)
+	title.Font = Enum.Font.GothamBlack
+	title.Parent = self.frame
+
+	-- Final score label
+	self.scoreLabel = Instance.new("TextLabel")
+	self.scoreLabel.Name = "ScoreLabel"
+	self.scoreLabel.Size = UDim2.new(0, 300, 0, 50)
+	self.scoreLabel.Position = UDim2.new(0.5, -150, 0.45, -25)
+	self.scoreLabel.BackgroundTransparency = 1
+	self.scoreLabel.Text = "Final Score: 0"
+	self.scoreLabel.TextSize = 28
+	self.scoreLabel.TextColor3 = Color3.new(1, 1, 1)
+	self.scoreLabel.Font = Enum.Font.GothamBold
+	self.scoreLabel.Parent = self.frame
+
+	-- Restart button
+	self.restartButton = Instance.new("TextButton")
+	self.restartButton.Name = "RestartButton"
+	self.restartButton.Size = UDim2.new(0, 200, 0, 60)
+	self.restartButton.Position = UDim2.new(0.5, -100, 0.6, -30)
+	self.restartButton.BackgroundColor3 = Color3.new(0.2, 0.6, 1)
+	self.restartButton.Text = "Restart"
+	self.restartButton.TextSize = 24
+	self.restartButton.TextColor3 = Color3.new(1, 1, 1)
+	self.restartButton.Font = Enum.Font.GothamBold
+	self.restartButton.Parent = self.frame
+
+	self.restartButton.Activated:Connect(function()
+		if self.onRestart then
+			self.onRestart()
+		end
+	end)
+
+	return self
+end
+
+function GameOver:show(finalScore: number)
+	if type(finalScore) == "number" then
+		self.scoreLabel.Text = `Final Score: {finalScore}`
+	end
+	self.frame.Visible = true
+end
+
+function GameOver:hide()
+	self.frame.Visible = false
+end
+
+return GameOver
+=== END FILE ===
+=== END OF RESPONSE ===

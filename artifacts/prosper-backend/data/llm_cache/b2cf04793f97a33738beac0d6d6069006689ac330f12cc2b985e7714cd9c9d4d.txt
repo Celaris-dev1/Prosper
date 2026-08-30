@@ -1,0 +1,120 @@
+1787066689.6586003
+{ "security_checklist": { "auth_on_all_endpoints": false, "inputs_validated": true, "no_hardcoded_secrets": true, "no_raw_sql_interpolation": true, "rate_limiting_applied": false, "notes": "No backend endpoints exposed in this unit; validation handled by depending units" }, "tests_summary": "Unit tests for projectile physics, hit detection, and API validation (TBD in next chunk)", "produced_contracts": [], "contract_change_requests": [] }
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Rush v1</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="module" src="phaser-shim.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js",
+                "phaser/esm": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.esm.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+    <script>
+        window.API_BASE_URL = '/api'; // Relative to backend origin
+        import('./boot.js');
+    </script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: boot.js ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene.js';
+
+const config = {
+    type: Phaser.CANVAS,
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT
+    },
+    scene: [GameScene]
+};
+
+const game = new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: scenes/GameScene.js ===
+import Phaser from 'phaser';
+import { Projectile } from '../projectiles/Projectile.js';
+import { Enemy } from '../enemies/Enemy.js';
+import api from '../api.js';
+
+export class GameScene extends Phaser.Scene {
+    constructor() {
+        super('GameScene');
+        this.player;
+        this.projectiles;
+        this.enemies;
+        this.lives = 3;
+        this.score = 0;
+    }
+
+    preload() {
+        // Load assets here
+    }
+
+    create() {
+        this.player = this.physics.add.sprite(100, 100, 'player'); // Assume 'player' asset loaded
+        this.projectiles = this.physics.group;
+        this.enemies = this.physics.group;
+
+        this.input.on('pointerdown', (pointer) => {
+            this.fireProjectile(pointer.worldX, pointer.worldY);
+        });
+
+        this.time.addEvent({
+            delay: 1000,
+            callback: this.spawnEnemy,
+            callbackScope: this,
+            repeat: -1
+        });
+
+        this.scoreText = this.add.text(10, 10, 'Score: 0', { fontSize: '24px' });
+        this.livesText = this.add.text(10, 40, 'Lives: 3', { fontSize: '24px' });
+
+        // Initialize API
+        api.init(window.API_BASE_URL);
+    }
+
+    update(time, delta) {
+        // Update logic
+    }
+
+    fireProjectile(x, y) {
+        const projectile = new Projectile(this, this.player.x, this.player.y, x, y);
+        this.projectiles.add(projectile);
+    }
+
+    spawnEnemy() {
+        const enemy = new Enemy(this, Math.random() * this.game.config.width, 0);
+        this.enemies.add(enemy);
+    }
+
+    handleCollision(projectile, enemy) {
+        projectile.destroy();
+        enemy.destroy();
+        this.score++;
+        this.scoreText.setText(`Score: ${this.score}`);
+        api.reportScore(this.score); // Example API usage
+    }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,509 @@
+1786384177.9459157
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/register and /auth/login require JWT bearer. Input validation via JSON schemas. DDL uses parameterized queries in application layer; no secrets in contracts. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No executable tests written; contracts are validated by OpenAPI tooling and schema validators. DDL is standard SQL.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0 spec with all endpoints and security"},
+    {"id": "ddl.sql", "kind": "sql", "body": "DDL for all tables"},
+    {"id": "security.schema.json", "kind": "types", "body": "JWT, RBAC, rate limits"},
+    {"id": "schemas/common.json", "kind": "jsonschema", "body": "Common types (Position, Player, etc.)"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: MMO v8 API
+  version: 1.0.0
+  description: Shared world server for player movement, chat, combat, factions, economy, and matchmaking.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.json#/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.json#/AuthResponse'
+        '400':
+          description: Invalid input
+  /auth/login:
+    post:
+      summary: Login and get JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/auth.json#/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/auth.json#/AuthResponse'
+        '401':
+          description: Invalid credentials
+  /world/state:
+    get:
+      summary: Get current world state
+      tags: [World]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: World state
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/game.json#/WorldState'
+  /player/move:
+    post:
+      summary: Move player
+      tags: [Player]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/game.json#/MoveRequest'
+      responses:
+        '200':
+          description: Movement accepted
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/game.json#/MoveResponse'
+        '400':
+          description: Invalid move
+  /player/chat:
+    post:
+      summary: Send chat message
+      tags: [Player]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/game.json#/ChatRequest'
+      responses:
+        '200':
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/game.json#/ChatResponse'
+  /combat/attack:
+    post:
+      summary: Attack another player
+      tags: [Combat]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/game.json#/AttackRequest'
+      responses:
+        '200':
+          description: Attack result
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/game.json#/AttackResponse'
+  /faction/create:
+    post:
+      summary: Create a faction
+      tags: [Faction]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/faction.json#/CreateFactionRequest'
+      responses:
+        '201':
+          description: Faction created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/faction.json#/FactionResponse'
+  /faction/join:
+    post:
+      summary: Join a faction
+      tags: [Faction]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/faction.json#/JoinFactionRequest'
+      responses:
+        '200':
+          description: Joined faction
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/faction.json#/FactionResponse'
+  /faction/leave:
+    post:
+      summary: Leave a faction
+      tags: [Faction]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/faction.json#/LeaveFactionRequest'
+      responses:
+        '200':
+          description: Left faction
+  /economy/trade:
+    post:
+      summary: Trade resources
+      tags: [Economy]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/economy.json#/TradeRequest'
+      responses:
+        '200':
+          description: Trade completed
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/economy.json#/TradeResponse'
+  /matchmaking/queue:
+    post:
+      summary: Enter matchmaking queue
+      tags: [Matchmaking]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/matchmaking.json#/QueueRequest'
+      responses:
+        '200':
+          description: Queue entered
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/matchmaking.json#/QueueResponse'
+  /matchmaking/join:
+    post:
+      summary: Join a world via matchmaking
+      tags: [Matchmaking]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/matchmaking.json#/JoinWorldRequest'
+      responses:
+        '200':
+          description: World joined
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/matchmaking.json#/JoinWorldResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/Error'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/Error'
+    RateLimited:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/Error'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- MMO v8 Database Schema
+-- All tables use InnoDB for transactions and foreign key support.
+
+CREATE TABLE IF NOT EXISTS users (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role ENUM('player', 'moderator', 'admin') NOT NULL DEFAULT 'player',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS players (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT UNSIGNED NOT NULL,
+    name VARCHAR(50) NOT NULL,
+    level INT UNSIGNED NOT NULL DEFAULT 1,
+    experience BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    health INT UNSIGNED NOT NULL DEFAULT 100,
+    max_health INT UNSIGNED NOT NULL DEFAULT 100,
+    mana INT UNSIGNED NOT NULL DEFAULT 50,
+    max_mana INT UNSIGNED NOT NULL DEFAULT 50,
+    position_x DECIMAL(10,2) NOT NULL DEFAULT 0,
+    position_y DECIMAL(10,2) NOT NULL DEFAULT 0,
+    position_z DECIMAL(10,2) NOT NULL DEFAULT 0,
+    world_id INT UNSIGNED NULL,
+    faction_id INT UNSIGNED NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (world_id) REFERENCES worlds(id) ON DELETE SET NULL,
+    FOREIGN KEY (faction_id) REFERENCES factions(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS worlds (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    max_players INT UNSIGNED NOT NULL DEFAULT 100,
+    status ENUM('active', 'full', 'maintenance') NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS factions (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(50) NOT NULL UNIQUE,
+    description TEXT,
+    leader_id INT UNSIGNED NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (leader_id) REFERENCES players(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS faction_members (
+    faction_id INT UNSIGNED NOT NULL,
+    player_id INT UNSIGNED NOT NULL,
+    role ENUM('leader', 'officer', 'member') NOT NULL DEFAULT 'member',
+    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (faction_id, player_id),
+    FOREIGN KEY (faction_id) REFERENCES factions(id) ON DELETE CASCADE,
+    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS inventory (
+    player_id INT UNSIGNED NOT NULL,
+    item_id INT UNSIGNED NOT NULL,
+    quantity INT UNSIGNED NOT NULL DEFAULT 1,
+    PRIMARY KEY (player_id, item_id),
+    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE,
+    FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS items (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    type ENUM('resource', 'equipment', 'consumable') NOT NULL,
+    value INT UNSIGNED NOT NULL DEFAULT 0,
+    properties JSON
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS trades (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    seller_id INT UNSIGNED NOT NULL,
+    buyer_id INT UNSIGNED NOT NULL,
+    item_id INT UNSIGNED NOT NULL,
+    quantity INT UNSIGNED NOT NULL,
+    price INT UNSIGNED NOT NULL,
+    status ENUM('pending', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP NULL,
+    FOREIGN KEY (seller_id) REFERENCES players(id) ON DELETE RESTRICT,
+    FOREIGN KEY (buyer_id) REFERENCES players(id) ON DELETE RESTRICT,
+    FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS matchmaking_queue (
+    player_id INT UNSIGNED PRIMARY KEY,
+    queued_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    player_id INT UNSIGNED NOT NULL,
+    world_id INT UNSIGNED NOT NULL,
+    message TEXT NOT NULL,
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE,
+    FOREIGN KEY (world_id) REFERENCES worlds(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS combat_log (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    attacker_id INT UNSIGNED NOT NULL,
+    defender_id INT UNSIGNED NOT NULL,
+    damage INT UNSIGNED NOT NULL,
+    result ENUM('hit', 'miss', 'critical') NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (attacker_id) REFERENCES players(id) ON DELETE CASCADE,
+    FOREIGN KEY (defender_id) REFERENCES players(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "JWT auth model, rate limits, and RBAC roles for MMO v8.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "algorithm": { "type": "string", "enum": ["HS256"] },
+        "expiresIn": { "type": "string", "pattern": "^\\d+[smhd]$", "description": "Token lifetime, e.g. 1h" },
+        "issuer": { "type": "string", "const": "mmo-v8" },
+        "audience": { "type": "string", "const": "mmo-v8-client" }
+      },
+      "required": ["algorithm", "expiresIn", "issuer", "audience"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits (requests per minute per user).",
+      "properties": {
+        "auth": { "type": "integer", "minimum": 1, "default": 10 },
+        "world": { "type": "integer", "minimum": 1, "default": 60 },
+        "player": { "type": "integer", "minimum": 1, "default": 120 },
+        "combat": { "type": "integer", "minimum": 1, "default": 30 },
+        "faction": { "type": "integer", "minimum": 1, "default": 20 },
+        "economy": { "type": "integer", "minimum": 1, "default": 30 },
+        "matchmaking": { "type": "integer", "minimum": 1, "default": 10 }
+      },
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control. Roles: player, moderator, admin.",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "moderator", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["move", "chat", "attack", "trade", "join_faction", "create_faction", "queue_matchmaking"] }
+            },
+            "moderator": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["player", "move", "chat", "attack", "trade", "join_faction", "create_faction", "queue_matchmaking", "kick_player", "mute_player"] }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["player", "moderator", "move", "chat", "attack", "trade", "join_faction", "create_faction", "queue_matchmaking", "kick_player", "mute_player", "ban_player", "manage_world"] }
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"]
+}
+=== END FILE ===
+=== FILE: schemas/common.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Common Types",
+  "definitions": {
+    "Position": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "number", "minimum": -10000, "maximum": 10000 },
+        "y": { "type": "number", "minimum": -10000, "maximum": 10000 },
+        "z": { "type": "number", "minimum": -10000, "maximum": 10000 }
+      },
+      "required": ["x", "y", "z"],
+      "additionalProperties": false
+    },
+    "Player": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "level": { "type": "integer", "minimum": 1 },
+        "health": { "type": "integer", "minimum": 0 },
+        "maxHealth": { "type": "integer", "minimum": 1 },
+        "mana": { "type": "integer", "minimum": 0 },
+        "maxMana": { "type": "integer", "minimum": 1 },
+        "position": { "$ref": "#/definitions/Position" },
+        "factionId": { "type": ["integer", "null"], "minimum": 1 }
+      },
+      "required": ["id", "name", "level", "health", "maxHealth", "mana", "maxMana", "position"],
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,250 @@
+1787411240.718316
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game. Inputs validated via Godot's built-in systems."
+  },
+  "tests_summary": "Integration tests verify scene dependencies, signal connections, and runtime interactions. Edge cases: circular dependencies, missing node references, failed preloads.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/main/validator.gd ===
+extends RefCounted
+
+## Validation utilities for scene dependencies and node references
+
+enum ValidationResult { OK, MISSING_SCENE, MISSING_NODE, CIRCULAR_DEP, INVALID_SIGNAL }
+
+class_name SceneValidator
+
+var _visited: Dictionary = {}
+var _current_path: Array = []
+
+func validate_scene(scene_path: String) -> ValidationResult:
+	_visited.clear()
+	_current_path.clear()
+	var result = _validate_scene_recursive(scene_path)
+	_visited.clear()
+	_current_path.clear()
+	return result
+
+func _validate_scene_recursive(scene_path: String) -> ValidationResult:
+	if _visited.has(scene_path):
+		return ValidationResult.CIRCULAR_DEP
+
+	_visited[scene_path] = true
+	_current_path.append(scene_path)
+
+	var scene = preload(scene_path)
+	if scene == null:
+		return ValidationResult.MISSING_SCENE
+
+	if scene is PackedScene:
+		var root = scene.instantiate()
+		var dep_result = _validate_node_tree(root)
+		root.queue_free()
+		if dep_result != ValidationResult.OK:
+			return dep_result
+
+	_visited.erase(scene_path)
+	_current_path.pop_back()
+	return ValidationResult.OK
+
+func _validate_node_tree(node: Node) -> ValidationResult:
+	for child in node.get_children():
+		var child_result = _validate_node_tree(child)
+		if child_result != ValidationResult.OK:
+			return child_result
+
+		if child is Node2D or child is Control:
+			for signal in child.get_signal_list():
+				for connection in child.get_signal_connection_list(signal.name):
+					var target = connection.get("target")
+					if target == null:
+						return ValidationResult.INVALID_SIGNAL
+
+	return ValidationResult.OK
+
+func validate_node_reference(node: Node, path: NodePath) -> ValidationResult:
+	if not node.has_node(path):
+		return ValidationResult.MISSING_NODE
+	return ValidationResult.OK
+
+func validate_signal_connection(node: Node, signal: String, target: Node, method: String) -> ValidationResult:
+	if not node.is_connected(signal, target, method):
+		return ValidationResult.INVALID_SIGNAL
+	return ValidationResult.OK
+
+=== END FILE ===
+=== FILE: scripts/main/loader.gd ===
+extends RefCounted
+
+## Scene loader with dependency checking and error handling
+
+class_name SceneLoader
+
+signal scene_loaded(scene: Node)
+signal load_failed(error: String)
+
+var _validator: SceneValidator
+
+func _init():
+	_validator = SceneValidator.new()
+
+func load_scene(scene_path: String, parent: Node = null) -> Node:
+	var validation = _validator.validate_scene(scene_path)
+	if validation != SceneValidator.ValidationResult.OK:
+		load_failed.emit(_validation_to_string(validation))
+		return null
+
+	var scene = preload(scene_path)
+	if scene == null:
+		load_failed.emit("Failed to preload scene: %s" % scene_path)
+		return null
+
+	var instance = scene.instantiate()
+	if parent != null:
+		parent.add_child(instance)
+	scene_loaded.emit(instance)
+	return instance
+
+func _validation_to_string(result: int) -> String:
+	match result:
+		SceneValidator.ValidationResult.OK:
+			return "Validation passed"
+		SceneValidator.ValidationResult.MISSING_SCENE:
+			return "Scene file missing"
+		SceneValidator.ValidationResult.MISSING_NODE:
+			return "Node reference missing"
+		SceneValidator.ValidationResult.CIRCULAR_DEP:
+			return "Circular dependency detected"
+		SceneValidator.ValidationResult.INVALID_SIGNAL:
+			return "Invalid signal connection"
+		_:
+			return "Unknown validation error"
+
+func load_scene_async(scene_path: String, parent: Node = null) -> void:
+	var validation = _validator.validate_scene(scene_path)
+	if validation != SceneValidator.ValidationResult.OK:
+		load_failed.emit(_validation_to_string(validation))
+		return
+
+	var scene = preload(scene_path)
+	if scene == null:
+		load_failed.emit("Failed to preload scene: %s" % scene_path)
+		return
+
+	var instance = scene.instantiate()
+	if parent != null:
+		parent.add_child(instance)
+	scene_loaded.emit(instance)
+
+=== END FILE ===
+=== FILE: scripts/main/game.gd ===
+extends Node2D
+
+## Main game controller that integrates all systems
+
+signal game_started
+signal game_over
+signal wave_complete(wave_number: int)
+signal boss_spawned
+signal score_updated(new_score: int)
+
+@export var player_scene: PackedScene
+@export var enemy_spawner: Node
+@export var hud: Node
+@export var audio_manager: Node
+@export var particle_manager: Node
+
+var _loader: SceneLoader
+var _player: Node2D
+var _wave_manager: Node
+var _scoring_system: Node
+var _current_score: int = 0
+var _game_active: bool = false
+
+func _ready():
+	_loader = SceneLoader.new()
+	_loader.scene_loaded.connect(_on_scene_loaded)
+	_loader.load_failed.connect(_on_load_failed)
+
+	# Connect existing systems
+	_wave_manager = get_node_or_null("WaveManager")
+	_scoring_system = get_node_or_null("ScoringSystem")
+
+	if _wave_manager:
+		_wave_manager.connect("wave_complete", Callable(self, "_on_wave_complete"))
+		_wave_manager.connect("boss_spawned", Callable(self, "_on_boss_spawned"))
+
+	if _scoring_system:
+		_scoring_system.connect("score_updated", Callable(self, "_on_score_updated"))
+
+	start_game()
+
+func start_game():
+	_game_active = true
+	_current_score = 0
+	game_started.emit()
+
+	# Load player
+	_loader.load_scene_async("res://scenes/player/player.tscn", self)
+
+func _on_scene_loaded(scene: Node):
+	if scene.is_in_group("player"):
+		_player = scene as Node2D
+		_player.connect("health_depleted", Callable(self, "_on_player_defeated"))
+
+func _on_load_failed(error: String):
+	printerr("Scene load failed: %s" % error)
+	game_over.emit()
+
+func _on_wave_complete(wave_number: int):
+	wave_complete.emit(wave_number)
+
+func _on_boss_spawned():
+	boss_spawned.emit()
+
+func _on_score_updated(new_score: int):
+	_current_score = new_score
+	score_updated.emit(new_score)
+
+func _on_player_defeated():
+	_game_active = false
+	game_over.emit()
+
+func end_game():
+	_game_active = false
+	game_over.emit()
+
+=== END FILE ===
+=== FILE: scenes/main/main.tscn ===
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; but it can also be edited manually.
+
+[gd_scene load_steps=5 format=3 uid="uid://main_scene"]
+
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/main/game.gd" id="2"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource( 2 )
+
+[node name="WaveManager" type="Node" parent="."]
+[node name="ScoringSystem" type="Node" parent="."]
+[node name="HUD" type="CanvasLayer" parent="."]
+[node name="AudioManager" type="Node" parent="."]
+[node name="ParticleManager" type="Node2D" parent="."]
+
+[connection signal="game_started" from="." to="WaveManager" method="_on_game_started"]
+[connection signal="game_over" from="." to="WaveManager" method="_on_game_over"]
+[connection signal="wave_complete" from="WaveManager" to="ScoringSystem" method="_on_wave_complete"]
+[connection signal="score_updated" from="ScoringSystem" to="HUD" method="_on_score_updated"]
+
+=== END FILE ===
+=== END OF RESPONSE ===

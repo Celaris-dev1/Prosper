@@ -280,6 +280,30 @@ class Decomposer:
                     security_model=raw.get("security_model", ""),
                 )
                 plan.topo_order()   # validates DAG — raises on cycles/missing deps
+
+                # Quality Layer 1: Platform validation
+                from .quality import validate_platform_match, enforce_platform_on_units
+                user_spec_text = f"{spec.title} {spec.one_liner} {spec.description}"
+                platform_check = validate_platform_match(user_spec_text, units)
+
+                if not platform_check.valid:
+                    # Hard fail on platform mismatch
+                    raise DecomposeError(
+                        f"Platform validation failed: {' '.join(platform_check.errors)}"
+                    )
+
+                if platform_check.errors:
+                    # Soft warnings
+                    print(f"[conductor] ⚠️  Platform validation warnings:")
+                    for err in platform_check.errors:
+                        print(f"  {err}")
+
+                # If platform was detected from spec but not set, enforce it
+                if platform_check.requested_platform and platform == "generic":
+                    print(f"[conductor] 🔧 Enforcing platform: {platform_check.requested_platform}")
+                    enforce_platform_on_units(units, platform_check.requested_platform)
+                    platform = platform_check.requested_platform
+
                 return plan
 
             except Exception as e:
@@ -1339,6 +1363,21 @@ Example system entry:
         ext = _ext(platform)
         ids = {s.id for s in systems}
 
+        # The design bookend's deliverables are ALWAYS the four deterministic
+        # JSON docs — never LLM-declared code. When the LLM's plan emits its
+        # own design_subagent declaring .gd/.js deliverables, the gate's
+        # empty-code net demands code files the deterministic builder will
+        # never write, regen-looping a unit that was already built correctly.
+        _DESIGN_DELIVERABLES = [
+            "design/spec.json", "design/palette.json",
+            "design/hud_layout.json", "design/asset_prompts.json",
+        ]
+        _existing_design = next(
+            (s for s in systems if s.id == "design_subagent"), None)
+        if _existing_design is not None:
+            _existing_design.output_files = list(_DESIGN_DELIVERABLES)
+            _existing_design.deliverables = list(_DESIGN_DELIVERABLES)
+
         if "design_subagent" not in ids:
             systems.insert(0, GameSystemUnit(
                 id="design_subagent",
@@ -1380,8 +1419,49 @@ Example system entry:
                 verify_after_build=False,
             ))
 
-        if "integration_pass" not in ids:
+        # Entry points are integration_pass's job and MUST be deterministic —
+        # for Godot, project.godot + main.gd + Main.tscn are what make the merged
+        # folder a runnable project (project-scope completeness grades on them).
+        # Leaving them to the LLM let empty builds ship: Mistral emits its own
+        # integration_pass whose deliverables are checker scripts (res://integration/
+        # *_checker.gd) and empty output_files, so the bookend-injection-only-if-
+        # absent path never fired and integration_pass wrote zero entry points
+        # (42f680ec, 08d9981d). Force the entry points onto integration_pass's
+        # output_files whether the LLM already emitted it or we inject it fresh.
+        _plat_low = (platform or "").lower()
+        _godot_eps = ["project.godot", "main.gd", "Main.tscn"]
+        _entry_points = None
+        if any(tok in _plat_low for tok in ("godot", "gdscript")):
+            _entry_points = list(_godot_eps)
+        elif any(tok in _plat_low for tok in ("phaser", "javascript", "js")):
+            _entry_points = ["index.html", "src/api.js"]
+
+        _ip = next((s for s in systems if s.id == "integration_pass"), None) if "integration_pass" in ids else None
+        if _ip is not None:
+            # Merge the deterministic entry points into the LLM-emitted unit's
+            # output_files so it is BOTH a checker AND an entry-point assembler.
+            if _entry_points:
+                # Preserve the LLM's declared files (checker scripts etc.), which
+                # may sit in deliverables and/or output_files.
+                _cur = list(getattr(_ip, "output_files", None) or [])
+                for d in (getattr(_ip, "deliverables", None) or []):
+                    if d and d not in _cur:
+                        _cur.append(d)
+                for ep in _entry_points:
+                    if ep not in _cur:
+                        _cur.append(ep)
+                _ip.output_files = _cur
+        else:
             all_ids = [s.id for s in systems if s.id != "integration_pass"]
+            _ofs = (
+                ["README.md", "docker-compose.yml", "server/index.js", "server/constants.js", ".env.example"]
+                if multiplayer else
+                [f"client/src/index.{ext}", f"client/src/constants.{ext}", "README.md", ".env.example"]
+            )
+            if _entry_points:
+                for ep in _entry_points:
+                    if ep not in _ofs:
+                        _ofs.append(ep)
             systems.append(GameSystemUnit(
                 id="integration_pass",
                 title="Integration Pass",
@@ -1389,11 +1469,7 @@ Example system entry:
                 summary="Wire all systems. Ensure all imports resolve. Entry point. README with setup, env vars, deploy guide.",
                 description="Wire all systems together. Ensure all imports resolve. Add entry point. Write README with setup instructions, environment variables, and deploy guide. Generate docker-compose.yml for multiplayer builds.",
                 depends_on=all_ids,
-                output_files=(
-                    ["README.md", "docker-compose.yml", "server/index.js", "server/constants.js", ".env.example"]
-                    if multiplayer else
-                    [f"client/src/index.{ext}", f"client/src/constants.{ext}", "README.md", ".env.example"]
-                ),
+                output_files=_ofs,
                 estimated_files=6,
                 platform_layer="shared",
                 priority=99,

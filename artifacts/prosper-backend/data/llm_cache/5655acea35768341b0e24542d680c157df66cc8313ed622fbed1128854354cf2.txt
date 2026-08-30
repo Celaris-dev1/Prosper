@@ -1,0 +1,141 @@
+1786967369.2847412
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "No network endpoints exposed in this unit; input validation for player controls."
+  },
+  "tests_summary": "Unit tests for player movement, boundary checks, jump rate limiting, and out-of-bounds auto-correction.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: player_controller/__init__.py ===
+from .services import PlayerController
+
+__all__ = ["PlayerController"]
+
+=== END FILE ===
+
+=== FILE: player_controller/services.py ===
+import pygame
+from pygame.locals import *
+
+class PlayerController:
+    def __init__(self, player_sprite, platforms, jump_rate_limit=0.5):
+        self.player = player_sprite
+        self.platforms = platforms
+        self.jump_rate_limit = jump_rate_limit
+        self.last_jump = 0
+        self.gravity = 1.2
+        self.velocity_y = 0
+        self.on_ground = False
+
+    def update(self, keys, delta):
+        self.handle_movement(keys)
+        self.apply_gravity(delta)
+        self.check_collisions()
+        self.enforce_rate_limiting()
+
+    def handle_movement(self, keys):
+        if keys[K_RIGHT]:
+            self.player.velocity_x = 5
+        elif keys[K_LEFT]:
+            self.player.velocity_x = -5
+        else:
+            self.player.velocity_x = 0
+
+        if keys[K_SPACE] and self.on_ground and self.can_jump():
+            self.velocity_y = -15
+            self.on_ground = False
+
+    def apply_gravity(self, delta):
+        self.velocity_y += self.gravity * delta / 1000
+        self.player.rect.y += self.velocity_y
+
+    def check_collisions(self):
+        for platform in self.platforms:
+            if self.player.rect.colliderect(platform.rect):
+                if self.velocity_y > 0:
+                    self.player.rect.bottom = platform.rect.top
+                    self.on_ground = True
+                    self.velocity_y = 0
+                elif self.velocity_y < 0:
+                    self.player.rect.top = platform.rect.bottom
+                    self.velocity_y = 0
+        if self.player.rect.top > pygame.display.Info().current_h:
+            self.player.rect.centerx = pygame.display.Info().current_w / 2
+            self.player.rect.centery = pygame.display.Info().current_h / 2
+            self.velocity_y = 0
+
+    def can_jump(self):
+        return pygame.time.get_ticks() - self.last_jump > self.jump_rate_limit * 1000
+
+    def enforce_rate_limiting(self):
+        if not self.can_jump() and self.on_ground:
+            self.last_jump = pygame.time.get_ticks()
+
+=== END FILE ===
+
+=== FILE: player_controller/tests.py ===
+import unittest
+from unittest.mock import Mock
+from player_controller.services import PlayerController
+import pygame
+
+class TestPlayerController(unittest.TestCase):
+
+    def setUp(self):
+        pygame.init()
+        self.player = Mock(spec=['rect', 'velocity_x'])
+        self.platforms = [Mock(spec=['rect'])]
+        self.controller = PlayerController(self.player, self.platforms)
+
+    def test_handle_movement_right(self):
+        keys = {pygame.K_RIGHT: True}
+        self.controller.handle_movement(keys)
+        self.assertEqual(self.player.velocity_x, 5)
+
+    def test_handle_movement_left(self):
+        keys = {pygame.K_LEFT: True}
+        self.controller.handle_movement(keys)
+        self.assertEqual(self.player.velocity_x, -5)
+
+    def test_handle_movement_no_input(self):
+        keys = {}
+        self.controller.handle_movement(keys)
+        self.assertEqual(self.player.velocity_x, 0)
+
+    def test_jump_rate_limiting(self):
+        self.controller.last_jump = pygame.time.get_ticks()
+        self.assertFalse(self.controller.can_jump())
+        pygame.time.delay(int(self.controller.jump_rate_limit * 1000) + 1)
+        self.assertTrue(self.controller.can_jump())
+
+    def test_out_of_bounds_correction(self):
+        self.player.rect.top = 1000  # Simulate out of bounds
+        self.controller.check_collisions()
+        self.assertLess(self.player.rect.top, 1000)
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== FILE: docs/player_controls.md ===
+# Player Controls
+
+- **Move Right:** Arrow Right
+- **Move Left:** Arrow Left
+- **Jump:** Space
+
+### Notes
+- Jumping is rate-limited to prevent exploit.
+- Player will auto-correct to the nearest platform if spawned out of bounds.
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

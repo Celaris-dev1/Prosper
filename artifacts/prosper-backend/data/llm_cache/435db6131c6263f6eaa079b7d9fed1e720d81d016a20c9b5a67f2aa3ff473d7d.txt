@@ -1,0 +1,75 @@
+1787487635.599826
+[
+  {
+    "id": "core_engine",
+    "name": "Phaser Core Engine Setup",
+    "description": "Initializes Phaser 3 game instance, configures base game settings (physics, scaling, scene management), and handles global game state. Validates Phaser version compatibility and ensures canvas rendering fallback for unsupported browsers. Error handling for missing assets or invalid display modes. Scene keys: 'boot', 'preload', 'main_menu'.",
+    "depends_on": [],
+    "output_files": ["src/engine/config.js", "src/engine/game.js", "src/engine/scenes/boot.js", "src/engine/scenes/preload.js", "src/engine/scenes/main_menu.js"],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles leaf character movement (run, jump, animation states), input binding (arrow keys + space), and physics body setup. Validates input events to prevent stuck keys or rapid-fire jumps. Edge cases: mid-air input buffering, wall collisions, and sprite flipping. Implements the 'game' scene for core gameplay. Scene keys: 'game'.",
+    "depends_on": ["core_engine"],
+    "output_files": ["src/player/player.js", "src/player/input.js", "src/player/physics.js", "src/player/animations.js", "tests/player.test.js"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "double_jump",
+    "name": "Double Jump Mechanic",
+    "description": "Extends player_controller with double-jump logic, tracks jump count, and resets on ground contact. Prevents infinite jumps via cooldown and state checks. Edge cases: jump buffering, air control limits, and collision-based reset. Integrates with 'game' scene physics. Scene keys: 'game'.",
+    "depends_on": ["player_controller"],
+    "output_files": ["src/player/abilities/double_jump.js", "src/player/abilities/constants.js", "src/player/abilities/states.js", "tests/abilities/double_jump.test.js", "src/player/abilities/events.js"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "level_system",
+    "name": "Level System",
+    "description": "Manages level loading, scrolling, and section transitions (3 forest levels). Validates level data JSON structure and handles missing or corrupt level files. Edge cases: camera bounds, seamless section stitching, and checkpoint persistence. Scene keys: 'level_1', 'level_2', 'level_3'.",
+    "depends_on": ["core_engine"],
+    "output_files": ["src/levels/level_manager.js", "src/levels/level_data.js", "src/levels/scrolling.js", "src/levels/section_transitions.js", "tests/levels.test.js"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "level_checkpoint",
+    "name": "Level Checkpoint System",
+    "description": "Implements checkpoint flags for level progress saving/restoring. Serializes player position, acorn score, and lives to localStorage. Validates checkpoint data integrity and handles corrupted saves. Edge cases: mid-air checkpoints, duplicate flags, and cross-level persistence. Scene keys: 'game'.",
+    "depends_on": ["level_system", "player_controller"],
+    "output_files": ["src/levels/checkpoints.js", "src/levels/checkpoint_data.js", "src/levels/storage.js", "src/levels/flag.js", "tests/checkpoints.test.js"],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Manages enemy stomping, bounce physics, and player invincibility frames post-hit. Validates enemy types and collision layers. Edge cases: multi-enemy stomps, stomp chain timing, and spike pit immunity. Scene keys: 'game'.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": ["src/combat/enemy_collisions.js", "src/combat/damage.js", "src/combat/invincibility.js", "src/combat/bounce.js", "tests/combat.test.js"],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "enemy_stomp",
+    "name": "Enemy Stomp Mechanic",
+    "description": "Extends combat_system with stomp-specific logic: velocity thresholds, enemy state changes (squash animation), and score triggers. Prevents double-stomps on defeated enemies. Edge cases: stomp during bounce, non-stompable enemies, and vertical velocity clamping. Scene keys: 'game'.",
+    "depends_on": ["combat_system"],
+    "output_files": ["src/combat/stomp.js", "src/combat/enemy_states.js", "src/combat/score_triggers.js", "src/combat/velocity_utils.js", "tests/combat/stomp.test.js"],
+    "platform_layer": "client",
+    "priority": 6
+  },
+  {
+    "id": "acorn_score",
+    "name": "Acorn Score System",
+    "description": "Tracks glowing acorn collection, updates HUD score display, and persists score across checkpoints. Validates acorn collision layers and prevents duplicate collections. Edge cases: rapid collection, off-screen acorns, and score overflow. Scene keys: 'game', 'hud'.",
+    "depends_on": ["level_system", "player_controller"],
+    "output_files": ["src/score/acorn_manager.js", "src/score/hud_display.js", "src/score/persistence.js", "src/score/collision.js", "tests/score.test.js"],
+    "platform_layer": "client",
+    "priority": 4
+  }
+]

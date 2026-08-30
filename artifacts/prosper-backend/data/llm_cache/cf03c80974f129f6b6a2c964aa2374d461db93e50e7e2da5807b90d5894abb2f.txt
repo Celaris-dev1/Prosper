@@ -1,0 +1,190 @@
+1786984733.3025272
+{ "security_checklist": { "auth_on_all_endpoints": true, "inputs_validated": true, "no_hardcoded_secrets": true, "no_raw_sql_interpolation": true, "rate_limiting_applied": true, "notes": "Initial setup with security best practices" }, "tests_summary": "Unit tests for API endpoints, schema validation, and security checks will be implemented in subsequent chunks", "produced_contracts": [ {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"}, {"id": "user-schema", "kind": "jsonschema", "body": "schemas/user.json"}, {"id": "ddl", "kind": "sql", "body": "ddl.sql"}, {"id": "security-schema", "kind": "jsonschema", "body": "security.schema.json"} ], "contract_change_requests": [] }
+
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Coin Rush API
+  description: API for Coin Rush Game
+  version: 1.0.0
+servers:
+  - url: /api
+paths:
+  /players:
+    get:
+      summary: Get all players
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Players list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+  /players/{playerId}:
+    get:
+      summary: Get player by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: playerId
+          schema:
+            type: integer
+          required: true
+          description: Player ID
+      responses:
+        '200':
+          description: Player details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Player not found
+  /login:
+    post:
+      summary: Login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          format: bearer
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+=== END FILE ===
+
+=== FILE: schemas/user.json ===
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "User",
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer"},
+    "name": {"type": "string"},
+    "email": {"type": "string", "format": "email"}
+  },
+  "required": ["id", "name", "email"]
+}
+
+=== END FILE ===
+
+=== FILE: ddl.sql ===
+-- Create players table
+CREATE TABLE IF NOT EXISTS players (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  email VARCHAR(255) UNIQUE NOT NULL
+);
+
+-- Create scores table
+CREATE TABLE IF NOT EXISTS scores (
+  id SERIAL PRIMARY KEY,
+  player_id INTEGER NOT NULL REFERENCES players(id),
+  score INTEGER NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+=== END FILE ===
+
+=== FILE: security.schema.json ===
+{
+  "type": "object",
+  "properties": {
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "user"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "secret": {"type": "string"},
+        "expiresIn": {"type": "string"}
+      },
+      "required": ["secret", "expiresIn"]
+    },
+    "rateLimit": {
+      "type": "object",
+      "properties": {
+        "windowMs": {"type": "integer"},
+        "max": {"type": "integer"}
+      },
+      "required": ["windowMs", "max"]
+    }
+  },
+  "required": ["rbac", "jwt", "rateLimit"]
+}
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

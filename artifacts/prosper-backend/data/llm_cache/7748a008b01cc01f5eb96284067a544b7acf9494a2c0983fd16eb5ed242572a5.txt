@@ -1,0 +1,942 @@
+1787345580.9759638
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT+RBAC enforced, all inputs schema-validated, rate limits per endpoint"
+  },
+  "tests_summary": "Will emit test files in later chunks to validate OpenAPI, schemas, DDL, and security schema consistency",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI spec for all game service endpoints"},
+    {"id": "schemas/player.json", "kind": "jsonschema", "body": "Player data schema"},
+    {"id": "schemas/score.json", "kind": "jsonschema", "body": "Score submission schema"},
+    {"id": "ddl.sql", "kind": "sql", "body": "Database tables for players, scores, sessions"},
+    {"id": "security.schema.json", "kind": "security", "body": "JWT auth model, rate limits, RBAC roles"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Iron Peaks API
+  description: Backend services for the Iron Peaks vertical cliff-climbing game
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Development server
+  - url: https://api.ironpeaks.com/api/v1
+    description: Production server
+paths:
+  /players:
+    post:
+      tags: [Players]
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Username already exists
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security: []
+    get:
+      tags: [Players]
+      summary: List all players (Admin only)
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Player'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+
+  /players/{player_id}:
+    get:
+      tags: [Players]
+      summary: Get player by ID
+      parameters:
+        - $ref: '#/components/parameters/player_id'
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+    patch:
+      tags: [Players]
+      summary: Update player profile
+      parameters:
+        - $ref: '#/components/parameters/player_id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Player login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security: []
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '200':
+          description: Tokens refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security: []
+
+  /scores:
+    post:
+      tags: [Scores]
+      summary: Submit a climbing score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmit'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+    get:
+      tags: [Scores]
+      summary: Get leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+
+  /sessions:
+    post:
+      tags: [Sessions]
+      summary: Start a new climbing session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionStart'
+      responses:
+        '201':
+          description: Session started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+    get:
+      tags: [Sessions]
+      summary: List player sessions
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200':
+          description: List of sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token from /auth/login
+
+  parameters:
+    player_id:
+      name: player_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+    offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        default: 0
+        minimum: 0
+
+  schemas:
+    PlayerCreate:
+      type: object
+      required: [username, password, email]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        display_name:
+          type: string
+          maxLength: 50
+
+    Player:
+      allOf:
+        - $ref: '#/components/schemas/PlayerCreate'
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+            role:
+              type: string
+              enum: [player, admin]
+              default: player
+            last_login:
+              type: string
+              format: date-time
+              nullable: true
+
+    PlayerUpdate:
+      type: object
+      properties:
+        display_name:
+          type: string
+          maxLength: 50
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+
+    LoginResponse:
+      type: object
+      required: [access_token, refresh_token, expires_in, token_type]
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+          description: Seconds until token expires
+        token_type:
+          type: string
+          enum: [Bearer]
+
+    ScoreSubmit:
+      type: object
+      required: [route_id, time_seconds, moves, gear_collected]
+      properties:
+        route_id:
+          type: string
+          format: uuid
+        time_seconds:
+          type: integer
+          minimum: 0
+        moves:
+          type: integer
+          minimum: 0
+        gear_collected:
+          type: integer
+          minimum: 0
+        pitons_used:
+          type: integer
+          minimum: 0
+          default: 0
+        ice_dodged:
+          type: integer
+          minimum: 0
+          default: 0
+
+    Score:
+      allOf:
+        - $ref: '#/components/schemas/ScoreSubmit'
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            player_id:
+              type: string
+              format: uuid
+            score:
+              type: integer
+              description: Computed score based on time, moves, gear, etc.
+            created_at:
+              type: string
+              format: date-time
+            rank:
+              type: integer
+              nullable: true
+
+    SessionStart:
+      type: object
+      required: [route_id]
+      properties:
+        route_id:
+          type: string
+          format: uuid
+
+    Session:
+      allOf:
+        - $ref: '#/components/schemas/SessionStart'
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            player_id:
+              type: string
+              format: uuid
+            started_at:
+              type: string
+              format: date-time
+            ended_at:
+              type: string
+              format: date-time
+              nullable: true
+            status:
+              type: string
+              enum: [active, completed, abandoned]
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+  responses:
+    BadRequest:
+      description: Invalid request body or parameters
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: BAD_REQUEST
+            message: Validation failed
+            details:
+              field: username
+              issue: must be at least 3 characters
+
+    Unauthorized:
+      description: Missing or invalid authentication
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UNAUTHORIZED
+            message: Invalid or expired token
+
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: FORBIDDEN
+            message: Admin role required
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: NOT_FOUND
+            message: Player not found
+
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        X-RateLimit-Limit:
+          schema: { type: integer }
+        X-RateLimit-Remaining:
+          schema: { type: integer }
+        X-RateLimit-Reset:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: TOO_MANY_REQUESTS
+            message: Rate limit exceeded, retry after 60 seconds
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "player.json",
+  "title": "Player Schema",
+  "description": "Schema for player data in Iron Peaks",
+  "type": "object",
+  "definitions": {
+    "PlayerBase": {
+      "type": "object",
+      "required": ["username", "password", "email"],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 30,
+          "pattern": "^[a-zA-Z0-9_]+$",
+          "description": "Unique player username"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64,
+          "description": "Hashed password"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 255,
+          "description": "Player email address"
+        },
+        "display_name": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Display name for the player"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    { "$ref": "#/definitions/PlayerBase" },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique player identifier"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the player was created"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the player was last updated"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["player", "admin"],
+          "default": "player",
+          "description": "Player role"
+        },
+        "last_login": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "Last login timestamp"
+        }
+      },
+      "required": ["id", "created_at", "updated_at", "role"]
+    }
+  ],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/score.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "score.json",
+  "title": "Score Schema",
+  "description": "Schema for climbing scores in Iron Peaks",
+  "type": "object",
+  "definitions": {
+    "ScoreBase": {
+      "type": "object",
+      "required": ["route_id", "time_seconds", "moves", "gear_collected"],
+      "properties": {
+        "route_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the climbed route"
+        },
+        "time_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Time taken to complete the route in seconds"
+        },
+        "moves": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of moves made"
+        },
+        "gear_collected": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of gear items collected"
+        },
+        "pitons_used": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Number of pitons used"
+        },
+        "ice_dodged": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Number of ice obstacles dodged"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    { "$ref": "#/definitions/ScoreBase" },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique score identifier"
+        },
+        "player_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "ID of the player who achieved this score"
+        },
+        "score": {
+          "type": "integer",
+          "description": "Computed score value"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the score was recorded"
+        },
+        "rank": {
+          "type": ["integer", "null"],
+          "description": "Ranking position (null if not yet ranked)"
+        }
+      },
+      "required": ["id", "player_id", "score", "created_at"]
+    }
+  ],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Iron Peaks Database Schema
+-- PostgreSQL DDL for game backend
+
+-- Enable UUID extension if not already enabled
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Players table
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(30) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    display_name VARCHAR(50),
+    role VARCHAR(10) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    last_login TIMESTAMP WITH TIME ZONE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT valid_username CHECK (username ~ '^[a-zA-Z0-9_]+$')
+);
+
+-- Refresh tokens table
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    is_revoked BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT valid_token CHECK (expires_at > NOW())
+);
+
+-- Routes table (climbing routes)
+CREATE TABLE routes (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    difficulty VARCHAR(20) NOT NULL,
+    height_meters INTEGER NOT NULL CHECK (height_meters > 0),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+-- Scores table
+CREATE TABLE scores (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    route_id UUID NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+    time_seconds INTEGER NOT NULL CHECK (time_seconds >= 0),
+    moves INTEGER NOT NULL CHECK (moves >= 0),
+    gear_collected INTEGER NOT NULL CHECK (gear_collected >= 0),
+    pitons_used INTEGER NOT NULL DEFAULT 0 CHECK (pitons_used >= 0),
+    ice_dodged INTEGER NOT NULL DEFAULT 0 CHECK (ice_dodged >= 0),
+    score INTEGER NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    rank INTEGER,
+    UNIQUE(player_id, route_id)
+);
+
+-- Sessions table
+CREATE TABLE sessions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    route_id UUID NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+    started_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    ended_at TIMESTAMP WITH TIME ZONE,
+    status VARCHAR(10) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'abandoned')),
+    CONSTRAINT valid_dates CHECK (ended_at IS NULL OR ended_at > started_at)
+);
+
+-- Rate limiting table
+CREATE TABLE rate_limits (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    identifier VARCHAR(255) NOT NULL,
+    endpoint VARCHAR(100) NOT NULL,
+    request_count INTEGER NOT NULL DEFAULT 0,
+    last_request TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    reset_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    UNIQUE(identifier, endpoint)
+);
+
+-- Audit log table
+CREATE TABLE audit_log (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID REFERENCES players(id) ON DELETE SET NULL,
+    action VARCHAR(50) NOT NULL,
+    entity_type VARCHAR(50) NOT NULL,
+    entity_id UUID,
+    old_values JSONB,
+    new_values JSONB,
+    ip_address INET,
+    user_agent TEXT,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX idx_players_username ON players(username);
+CREATE INDEX idx_players_email ON players(email);
+CREATE INDEX idx_scores_player_id ON scores(player_id);
+CREATE INDEX idx_scores_route_id ON scores(route_id);
+CREATE INDEX idx_scores_score ON scores(score DESC);
+CREATE INDEX idx_scores_created_at ON scores(created_at DESC);
+CREATE INDEX idx_sessions_player_id ON sessions(player_id);
+CREATE INDEX idx_sessions_status ON sessions(status);
+CREATE INDEX idx_sessions_started_at ON sessions(started_at DESC);
+CREATE INDEX idx_rate_limits_identifier ON rate_limits(identifier);
+CREATE INDEX idx_rate_limits_endpoint ON rate_limits(endpoint);
+CREATE INDEX idx_rate_limits_reset_at ON rate_limits(reset_at);
+CREATE INDEX idx_audit_log_player_id ON audit_log(player_id);
+CREATE INDEX idx_audit_log_created_at ON audit_log(created_at DESC);
+
+-- Function to update updated_at timestamp
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+-- Triggers for updated_at
+CREATE TRIGGER update_players_updated_at
+BEFORE UPDATE ON players
+FOR EACH ROW
+EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_routes_updated_at
+BEFORE UPDATE ON routes
+FOR EACH ROW
+EXECUTE FUNCTION update_updated_at_column();
+
+-- Function to compute score
+CREATE OR REPLACE FUNCTION compute_score(
+    time_seconds INTEGER,
+    moves INTEGER,
+    gear_collected INTEGER,
+    pitons_used INTEGER,
+    ice_dodged INTEGER
+) RETURNS INTEGER AS $$
+DECLARE
+    base_score INTEGER;
+    time_bonus INTEGER;
+    gear_bonus INTEGER;
+    efficiency_penalty INTEGER;
+    dodge_bonus INTEGER;
+BEGIN
+    -- Base score: 10000 points
+    base_score := 10000;
+
+    -- Time bonus: faster is better (max 5000 bonus for < 60 seconds)
+    IF time_seconds <= 60 THEN
+        time_bonus := 5000;
+    ELSIF time_seconds <= 120 THEN
+        time_bonus := 3000;
+    ELSIF time_seconds <= 180 THEN
+        time_bonus := 1000;
+    ELSE
+        time_bonus := 0;
+    END IF;
+
+    -- Gear bonus: 100 points per gear collected
+    gear_bonus := gear_collected * 100;
+
+    -- Efficiency penalty: 10 points per move
+    efficiency_penalty := moves * 10;
+
+    -- Dodge bonus: 50 points per ice dodged
+    dodge_bonus := ice_dodged * 50;
+
+    -- Pitons used: slight penalty (5 points each)
+    efficiency_penalty := efficiency_penalty + (pitons_used * 5);
+
+    RETURN GREATEST(0, base_score + time_bonus + gear_bonus + dodge_bonus - efficiency_penalty);
+END;
+$$ language 'plpgsql';
+
+-- Trigger to compute score on insert
+CREATE OR REPLACE FUNCTION compute_score_on_insert()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.score := compute_score(
+        NEW.time_seconds,
+        NEW.moves,
+        NEW.gear_collected,
+        NEW.pitons_used,
+        NEW.ice_dodged
+    );
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+CREATE TRIGGER trg_compute_score
+BEFORE INSERT ON scores
+FOR EACH ROW
+EXECUTE FUNCTION compute_score_on_insert();
+
+-- Function to update ranks when new score is inserted
+CREATE OR REPLACE FUNCTION update_score_ranks()
+RETURNS TRIGGER AS $$
+DECLARE
+    rank_counter INTEGER;
+BEGIN
+    -- Update ranks for all scores on the same route
+    rank_counter := 1;
+    FOR score_record IN
+        SELECT id FROM scores
+        WHERE route_id = NEW.route_id
+        ORDER BY score DESC, created_at ASC
+    LOOP
+        UPDATE scores
+        SET rank = rank_counter
+        WHERE id = score_record.id;
+        rank_counter := rank_counter + 1;
+    END LOOP;
+
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+CREATE TRIGGER trg_update_score_ranks
+AFTER INSERT ON scores
+FOR EACH ROW
+EXECUTE FUNCTION update_score_ranks();
+=== END FILE ===
+=== END OF RESPONSE ===

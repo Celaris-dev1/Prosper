@@ -1,0 +1,149 @@
+1788074218.7783763
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-only UI unit; no backend endpoints. Input is limited to keyboard events (SPACE) which are validated for state transitions. No secrets or SQL involved."
+  },
+  "tests_summary": "No tests written in this chunk (limited to 4 files). Tests will be provided in subsequent chunks covering UI scene state transitions, score display updates, and game-over/restart flows.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PongDone</title>
+    <style>
+        body { margin: 0; padding: 0; background: #000; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <!-- Set API base URL before loading modules -->
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+    <!-- Import map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+
+    <!-- Load the game boot file -->
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { PongScene } from './scenes/PongScene.ts';
+import { UIScene } from './scenes/UIScene.ts';
+
+const config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [PongScene, UIScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/UIScene.ts ===
+import Phaser from 'phaser';
+
+export class UIScene extends Phaser.Scene {
+    constructor() {
+        super('UIScene');
+    }
+
+    preload() {
+        // No assets needed for UI
+    }
+
+    create() {
+        this.pongScene = this.scene.get('PongScene');
+
+        this.leftScoreText = this.add.text(200, 20, '0', { fontSize: '32px', color: '#fff' });
+        this.rightScoreText = this.add.text(600, 20, '0', { fontSize: '32px', color: '#fff' });
+
+        this.startText = this.add.text(400, 300, 'Press SPACE to start', { fontSize: '24px', color: '#fff' });
+        this.startText.setOrigin(0.5);
+
+        this.gameOverText = this.add.text(400, 300, '', { fontSize: '32px', color: '#fff' });
+        this.gameOverText.setOrigin(0.5);
+        this.gameOverText.setVisible(false);
+
+        this.input.keyboard.on('keydown-SPACE', () => {
+            if (!this.gameStarted) {
+                this.startGame();
+            } else if (this.gameOver) {
+                this.restartGame();
+            }
+        });
+
+        this.showStartScreen();
+    }
+
+    update() {
+        if (this.pongScene) {
+            this.leftScoreText.setText(this.pongScene.leftScore || 0);
+            this.rightScoreText.setText(this.pongScene.rightScore || 0);
+
+            if (this.pongScene.gameOver && !this.gameOver) {
+                this.gameOver = true;
+                this.showGameOverScreen();
+            }
+        }
+    }
+
+    startGame() {
+        this.gameStarted = true;
+        this.gameOver = false;
+        this.startText.setVisible(false);
+        this.gameOverText.setVisible(false);
+        if (this.pongScene && this.pongScene.startGame) {
+            this.pongScene.startGame();
+        }
+    }
+
+    restartGame() {
+        this.gameOver = false;
+        this.gameOverText.setVisible(false);
+        this.startText.setVisible(false);
+        if (this.pongScene && this.pongScene.restartGame) {
+            this.pongScene.restartGame();
+        }
+    }
+
+    showStartScreen() {
+        this.startText.setVisible(true);
+        this.gameOverText.setVisible(false);
+    }
+
+    showGameOverScreen() {
+        this.gameOverText.setText(`Game Over\nFinal Score: ${this.pongScene.leftScore} - ${this.pongScene.rightScore}\nPress SPACE to restart`);
+        this.gameOverText.setVisible(true);
+    }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

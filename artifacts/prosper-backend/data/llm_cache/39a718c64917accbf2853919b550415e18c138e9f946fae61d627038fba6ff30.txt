@@ -1,0 +1,93 @@
+1786802239.9371245
+[
+  {
+    "id": "boot_loader",
+    "name": "Boot Loader System",
+    "description": "Initializes Phaser, loads assets, transitions to main_menu. Validates asset integrity, handles load failures gracefully. Ensures core dependencies are met before proceeding. Error handling for failed asset loads and incompatible browser versions.",
+    "depends_on": [],
+    "output_files": [
+      "systems/boot_loader/index.js",
+      "systems/boot_loader/loader.js",
+      "systems/boot_loader/config.js",
+      "systems/boot_loader/asset_manifest.json",
+      "tests/boot_loader.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "menu_system",
+    "name": "Main Menu System",
+    "description": "Implements main_menu scene with start game functionality. Input validation for menu interactions, edge case handling for repeated start requests. Transitions to game scene upon start.",
+    "depends_on": ["boot_loader"],
+    "output_files": [
+      "systems/menu_system/index.js",
+      "systems/menu_system/menu_scene.js",
+      "systems/menu_system/button_handler.js",
+      "systems/menu_system/transitions.js",
+      "tests/menu_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "gameplay_system",
+    "name": "Gameplay System",
+    "description": "Handles game scene logic: spaceship movement (WASD/Arrow keys), SPACE for firing. Collision detection with enemies/asteroids, updates score HUD. Implements 3 lives system, shield functionality, and damage model. Error handling for invalid user input and edge cases like simultaneous collisions.",
+    "depends_on": ["menu_system"],
+    "output_files": [
+      "systems/gameplay_system/index.js",
+      "systems/gameplay_system/game_scene.js",
+      "systems/gameplay_system/spaceship.js",
+      "systems/gameplay_system/enemy_ai.js",
+      "tests/gameplay_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "collision_system",
+    "name": "Collision Detection System",
+    "description": "Manages collision logic between player, enemies, asteroids, and projectiles. Calculates damage, triggers score updates. Handles edge cases like overlapping collisions and simultaneous hits.",
+    "depends_on": ["gameplay_system"],
+    "output_files": [
+      "systems/collision_system/index.js",
+      "systems/collision_system/detection.js",
+      "systems/collision_system/response.js",
+      "systems/collision_system/constants.js",
+      "tests/collision_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "score_persistence",
+    "name": "Score Persistence System",
+    "description": "Saves and retrieves scores via backend API. Validates score data, handles API failures, ensures data integrity. Implements rate limiting for save requests.",
+    "depends_on": ["gameplay_system"],
+    "output_files": [
+      "systems/score_persistence/index.js",
+      "systems/score_persistence/api.js",
+      "systems/score_persistence/validation.js",
+      "systems/score_persistence/storage.js",
+      "tests/score_persistence.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 5
+  },
+  {
+    "id": "game_over_system",
+    "name": "Game Over System",
+    "description": "Displays game_over screen with final score, restart functionality. Validates score before saving, handles restart edge cases like immediate restart after game over.",
+    "depends_on": ["score_persistence", "gameplay_system"],
+    "output_files": [
+      "systems/game_over_system/index.js",
+      "systems/game_over_system/game_over_scene.js",
+      "systems/game_over_system/restart_handler.js",
+      "systems/game_over_system/score_display.js",
+      "tests/game_over_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 6
+  }
+]

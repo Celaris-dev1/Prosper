@@ -1,0 +1,203 @@
+1786384060.5404294
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Public design service; genre input validated against whitelist. No secrets or SQL used."
+  },
+  "tests_summary": "Unit tests cover default genre fallback, palette, HUD, typography, asset prompts, and case-insensitive genre handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent package."""
+=== END FILE ===
+=== FILE: design_subagent/design.py ===
+"""Core design logic for the Design Subagent."""
+
+GENRES = {
+    "fantasy": {
+        "palette": {
+            "primary": "#6B4F3A",
+            "secondary": "#A8C3A0",
+            "accent": "#D4A373",
+            "background": "#1A1A2E",
+            "text": "#F5F5DC"
+        },
+        "hud": {
+            "layout": "bottom-left",
+            "health_bar": "bottom-left",
+            "minimap": "top-right",
+            "chat": "bottom-left",
+            "inventory": "right"
+        },
+        "typography": {
+            "font_family": "Cinzel, serif",
+            "font_size": 16,
+            "heading_font": "Cinzel Decorative, serif",
+            "body_font": "Lato, sans-serif"
+        },
+        "asset_prompts": [
+            "medieval castle with torches",
+            "dragon flying over mountains",
+            "enchanted forest with glowing mushrooms"
+        ]
+    },
+    "sci-fi": {
+        "palette": {
+            "primary": "#00E5FF",
+            "secondary": "#FF6B6B",
+            "accent": "#FFD93D",
+            "background": "#0F0F1A",
+            "text": "#E0E0E0"
+        },
+        "hud": {
+            "layout": "corners",
+            "health_bar": "bottom-center",
+            "minimap": "top-left",
+            "chat": "bottom-left",
+            "inventory": "left"
+        },
+        "typography": {
+            "font_family": "Orbitron, sans-serif",
+            "font_size": 14,
+            "heading_font": "Exo 2, sans-serif",
+            "body_font": "Roboto, sans-serif"
+        },
+        "asset_prompts": [
+            "futuristic space station",
+            "cyberpunk city with neon lights",
+            "alien landscape with purple sky"
+        ]
+    },
+    "modern": {
+        "palette": {
+            "primary": "#2C3E50",
+            "secondary": "#E74C3C",
+            "accent": "#F1C40F",
+            "background": "#ECF0F1",
+            "text": "#2C3E50"
+        },
+        "hud": {
+            "layout": "minimal",
+            "health_bar": "bottom-center",
+            "minimap": "top-right",
+            "chat": "bottom-left",
+            "inventory": "right"
+        },
+        "typography": {
+            "font_family": "Montserrat, sans-serif",
+            "font_size": 15,
+            "heading_font": "Poppins, sans-serif",
+            "body_font": "Open Sans, sans-serif"
+        },
+        "asset_prompts": [
+            "modern city skyline",
+            "urban street with graffiti",
+            "coffee shop interior"
+        ]
+    }
+}
+
+DEFAULT_GENRE = "fantasy"
+
+def get_design(genre: str) -> dict:
+    """Return the design configuration for a genre."""
+    genre = genre.lower().strip()
+    if genre not in GENRES:
+        genre = DEFAULT_GENRE
+    return GENRES[genre]
+
+def get_palette(genre: str) -> dict:
+    return get_design(genre)["palette"]
+
+def get_hud(genre: str) -> dict:
+    return get_design(genre)["hud"]
+
+def get_typography(genre: str) -> dict:
+    return get_design(genre)["typography"]
+
+def get_asset_prompts(genre: str) -> list:
+    return get_design(genre)["asset_prompts"]
+=== END FILE ===
+=== FILE: design_subagent/app.py ===
+"""Flask application for the Design Subagent service."""
+
+from flask import Flask, jsonify, request
+from design import get_palette, get_hud, get_typography, get_asset_prompts
+
+app = Flask(__name__)
+
+@app.route("/palette", methods=["GET"])
+def palette():
+    genre = request.args.get("genre", "fantasy")
+    return jsonify(get_palette(genre))
+
+@app.route("/hud", methods=["GET"])
+def hud():
+    genre = request.args.get("genre", "fantasy")
+    return jsonify(get_hud(genre))
+
+@app.route("/typography", methods=["GET"])
+def typography():
+    genre = request.args.get("genre", "fantasy")
+    return jsonify(get_typography(genre))
+
+@app.route("/asset_prompts", methods=["GET"])
+def asset_prompts():
+    genre = request.args.get("genre", "fantasy")
+    return jsonify(get_asset_prompts(genre))
+
+@app.route("/design", methods=["GET"])
+def design():
+    genre = request.args.get("genre", "fantasy")
+    from design import get_design
+    return jsonify(get_design(genre))
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+=== END FILE ===
+=== FILE: design_subagent/test_design.py ===
+"""Unit tests for the Design Subagent."""
+
+import unittest
+import json
+from design import get_design, get_palette, get_hud, get_typography, get_asset_prompts, GENRES
+
+class TestDesign(unittest.TestCase):
+    def test_get_design_default(self):
+        design = get_design("unknown")
+        self.assertEqual(design, GENRES["fantasy"])
+
+    def test_get_design_fantasy(self):
+        design = get_design("fantasy")
+        self.assertEqual(design, GENRES["fantasy"])
+
+    def test_get_palette(self):
+        palette = get_palette("sci-fi")
+        self.assertEqual(palette["primary"], "#00E5FF")
+
+    def test_get_hud(self):
+        hud = get_hud("modern")
+        self.assertEqual(hud["layout"], "minimal")
+
+    def test_get_typography(self):
+        typo = get_typography("fantasy")
+        self.assertIn("font_family", typo)
+
+    def test_get_asset_prompts(self):
+        prompts = get_asset_prompts("sci-fi")
+        self.assertIsInstance(prompts, list)
+        self.assertGreater(len(prompts), 0)
+
+    def test_case_insensitive(self):
+        design = get_design("FANTASY")
+        self.assertEqual(design, GENRES["fantasy"])
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

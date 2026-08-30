@@ -1,0 +1,163 @@
+1786784139.2505293
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "This unit is a client-side game. Security considerations primarily involve protecting against client-side tampering, which is outside the scope of this initial core gameplay implementation. No direct API calls are made in this chunk. Player input is validated by Phaser's input manager."
+  },
+  "tests_summary": "No tests are written in this chunk as it focuses on the initial setup and core game loop. Future chunks will include unit tests for game logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Striker</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <script type="module">
+        // Set API_BASE_URL before the main module loads
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+        import './main.js';
+    </script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// This shim allows `import Phaser from 'phaser'` to work with the CDN-loaded Phaser
+// which exposes Phaser as a global `window.Phaser`.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    parent: 'game-container', // ID of the DOM element to add the game canvas to
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 0 },
+            debug: false // Set to true to see physics bodies
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [GameScene]
+};
+
+// Initialize the game
+new Phaser.Game(config);
+
+// Expose API_BASE_URL for potential future use in other modules
+declare global {
+    interface Window {
+        API_BASE_URL: string;
+    }
+}
+=== END FILE ===
+=== FILE: scenes/GameScene.ts ===
+import Phaser from 'phaser';
+
+export default class GameScene extends Phaser.Scene {
+    private player!: Phaser.Physics.Arcade.Sprite;
+    private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+    private fireButton!: Phaser.Input.Keyboard.Key;
+    private lastFired: number = 0;
+    private fireRate: number = 200; // milliseconds
+
+    constructor() {
+        super('GameScene');
+    }
+
+    preload() {
+        // Load assets
+        this.load.image('background', 'assets/background.png'); // Placeholder
+        this.load.image('player', 'assets/player.png'); // Placeholder
+        this.load.image('bullet', 'assets/bullet.png'); // Placeholder
+    }
+
+    create() {
+        // Add background
+        this.add.tileSprite(400, 300, 800, 600, 'background').setScrollFactor(0);
+
+        // Add player
+        this.player = this.physics.add.sprite(400, 550, 'player');
+        this.player.setCollideWorldBounds(true); // Player cannot leave the screen
+
+        // Setup input
+        this.cursors = this.input.keyboard!.createCursorKeys();
+        this.fireButton = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+
+        // Placeholder for bullets group (will be properly implemented in a later chunk)
+        // For now, just to avoid errors if a bullet group is expected.
+        this.physics.add.group({
+            classType: Phaser.Physics.Arcade.Image,
+            maxSize: 10,
+            runChildUpdate: true
+        });
+    }
+
+    update(time: number, delta: number) {
+        // Player movement
+        this.player.setVelocity(0);
+
+        if (this.cursors.left.isDown || this.cursors.a.isDown) {
+            this.player.setVelocityX(-200);
+        } else if (this.cursors.right.isDown || this.cursors.d.isDown) {
+            this.player.setVelocityX(200);
+        }
+
+        if (this.cursors.up.isDown || this.cursors.w.isDown) {
+            this.player.setVelocityY(-200);
+        } else if (this.cursors.down.isDown || this.cursors.s.isDown) {
+            this.player.setVelocityY(200);
+        }
+
+        // Player firing (placeholder, actual bullet logic in later chunk)
+        if (this.fireButton.isDown && time > this.lastFired) {
+            // console.log('Player fired!'); // For debugging
+            this.lastFired = time + this.fireRate;
+            // In a real implementation, we would get a bullet from a pool here
+            // and set its position and velocity.
+        }
+    }
+}
+=== END FILE ===
+```

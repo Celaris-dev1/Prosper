@@ -1,0 +1,184 @@
+1787924272.2369406
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Frontend unit, security considerations primarily relate to client-side vulnerabilities (e.g., XSS if user-generated content were displayed, which is not the case here). No direct backend API calls from this unit, only `window.API_BASE_URL` is set for other units to consume."
+  },
+  "tests_summary": "No tests are explicitly requested for this unit. The implementation focuses on correct Phaser setup, module loading, and basic UI display logic. Manual testing will verify the game loads, UI elements appear, and scores update correctly.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PongCheck</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #1a1a1a; }
+        #game-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            width: 100vw;
+        }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <script type="module">
+        // Set API_BASE_URL before the main module loads
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+
+        // Load the game boot file as a module
+        import './src/main.js';
+    </script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * This shim provides a default export for Phaser, allowing `import Phaser from 'phaser'`
+ * to work with the UMD build loaded from the CDN, which exposes Phaser globally on `window.Phaser`.
+ * This is necessary because the Phaser ESM build (phaser.esm.js) only has named exports,
+ * and we are loading the UMD build (phaser.min.js) from the CDN.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { PongScene } from './scenes/PongScene'; // Assuming PongScene is provided by core_gameplay unit
+import { UIScene } from './scenes/UIScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    parent: 'game-container',
+    backgroundColor: '#000000',
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [PongScene, UIScene] // PongScene runs first, UIScene overlays it
+};
+
+// Ensure window.API_BASE_URL is set before game creation, though it's primarily for backend interaction
+// and not directly used by this UI unit.
+console.log('API Base URL:', window.API_BASE_URL);
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/UIScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * Interface representing the expected public API of PongScene for UIScene to consume.
+ * This allows UIScene to interact with PongScene's state without direct coupling
+ * to its internal implementation details, assuming PongScene adheres to this contract.
+ * This interface is defined locally as no formal contract was provided for PongScene.
+ */
+interface IPongScene extends Phaser.Scene {
+    player1Score: number;
+    player2Score: number;
+    gameOver: boolean;
+    resetGame(): void;
+}
+
+export class UIScene extends Phaser.Scene {
+    private player1ScoreText!: Phaser.GameObjects.Text;
+    private player2ScoreText!: Phaser.GameObjects.Text;
+    private gameOverText!: Phaser.GameObjects.Text;
+    private restartText!: Phaser.GameObjects.Text;
+
+    constructor() {
+        super('UIScene');
+    }
+
+    preload() {
+        // No assets to load for this basic UI
+    }
+
+    create() {
+        // Player 1 Score
+        this.player1ScoreText = this.add.text(50, 50, 'Player 1: 0', {
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(0, 0.5);
+
+        // Player 2 Score
+        this.player2ScoreText = this.add.text(this.game.config.width as number - 50, 50, 'Player 2: 0', {
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(1, 0.5);
+
+        // Game Over Text
+        this.gameOverText = this.add.text(this.game.config.width as number / 2, this.game.config.height as number / 2 - 50, 'GAME OVER', {
+            fontSize: '64px',
+            color: '#ff0000',
+            stroke: '#ffffff',
+            strokeThickness: 8
+        }).setOrigin(0.5).setVisible(false);
+
+        // Restart Text
+        this.restartText = this.add.text(this.game.config.width as number / 2, this.game.config.height as number / 2 + 20, 'Press R to Restart', {
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(0.5).setVisible(false);
+
+        // Input for restarting the game
+        this.input.keyboard?.on('keydown-R', () => {
+            const pongScene = this.scene.get('PongScene') as IPongScene;
+            if (pongScene && pongScene.gameOver) {
+                pongScene.resetGame();
+                this.gameOverText.setVisible(false);
+                this.restartText.setVisible(false);
+            }
+        });
+    }
+
+    update(time: number, delta: number) {
+        // Get a reference to the PongScene to read its state
+        const pongScene = this.scene.get('PongScene') as IPongScene;
+
+        if (pongScene) {
+            // Update scores
+            this.player1ScoreText.setText(`Player 1: ${pongScene.player1Score}`);
+            this.player2ScoreText.setText(`Player 2: ${pongScene.player2Score}`);
+
+            // Show/hide game over message
+            if (pongScene.gameOver && !this.gameOverText.visible) {
+                this.gameOverText.setVisible(true);
+                this.restartText.setVisible(true);
+            } else if (!pongScene.gameOver && this.gameOverText.visible) {
+                this.gameOverText.setVisible(false);
+                this.restartText.setVisible(false);
+            }
+        }
+    }
+}
+=== END FILE ===
+```

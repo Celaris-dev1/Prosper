@@ -69,7 +69,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     print(f"[plan] orchestrator: {client.base_url}")
     print(f"[plan] decomposing project {spec.id!r}...")
     decomposer = Decomposer(client)
-    plan = decomposer.plan(spec)
+    plan = asyncio.run(decomposer.plan(spec))
     store = _store()
     store.save_plan(plan)
     print(f"[plan] saved {len(plan.units)} units")
@@ -117,14 +117,14 @@ def cmd_build(args: argparse.Namespace) -> int:
         store=store,
         registry=_registry(args.project),
         builder=UnitBuilder(client=client),
-        gate=Gate(auto_approve=args.yes),
+        gate=Gate(interactive=True),
         workspace_root=_workspace(),
     )
 
     def on_event(ev: BuildEvent):
         print(f"  · {ev.kind}  {ev.unit_id or ''}  {ev.payload}")
 
-    results = asyncio.run(queue.drive(max_units=args.max_units, on_event=on_event))
+    results = asyncio.run(queue.drive(on_event=on_event))
     if not results:
         print("Nothing ready to build. Check `conductor status`, `conductor stitch`, or approve pending units.")
         return 0
@@ -158,7 +158,7 @@ def cmd_stitch(args: argparse.Namespace) -> int:
     if not plan:
         print(f"Unknown project: {args.project}", file=sys.stderr)
         return 2
-    s = Stitcher(plan=plan, store=store, registry=_registry(args.project), auto_approve=args.yes)
+    s = Stitcher(plan=plan, store=store, registry=_registry(args.project), interactive=True)
     n = s.process_open()
     print(f"stitched {n} change request(s)")
     return 0
@@ -206,10 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     p_status.add_argument("project", nargs="?", help="Project id (omit to list)")
     p_status.set_defaults(func=cmd_status)
 
-    p_build = sub.add_parser("build", help="Drive the build queue")
+    p_build = sub.add_parser("build", help="Drive the build queue (builds the whole unit graph)")
     p_build.add_argument("project")
-    p_build.add_argument("--max-units", type=int, default=None, help="Build at most N units this run")
-    p_build.add_argument("--yes", action="store_true", help="Auto-approve every unit (dangerous)")
     p_build.set_defaults(func=cmd_build)
 
     p_app = sub.add_parser("approve", help="Approve a unit manually")
@@ -229,7 +227,6 @@ def main(argv: list[str] | None = None) -> int:
 
     p_st = sub.add_parser("stitch", help="Walk through open contract change requests")
     p_st.add_argument("project")
-    p_st.add_argument("--yes", action="store_true", help="Auto-apply every request (dangerous)")
     p_st.set_defaults(func=cmd_stitch)
 
     p_in = sub.add_parser("integrate", help="Run cross-unit integration tests")

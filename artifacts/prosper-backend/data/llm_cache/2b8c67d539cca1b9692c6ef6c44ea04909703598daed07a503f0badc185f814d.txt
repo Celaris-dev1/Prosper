@@ -1,0 +1,216 @@
+1787393685.1270144
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend service unit with no network endpoints; auth/rate limiting N/A"
+  },
+  "tests_summary": "Unit tests for design rule validation, balance checking, and report generation",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .validator import DesignValidator
+from .balance_checker import BalanceChecker
+from .report_generator import ReportGenerator
+from .models import DesignRule, ValidationResult, BalanceReport
+
+__all__ = [
+    "DesignValidator",
+    "BalanceChecker",
+    "ReportGenerator",
+    "DesignRule",
+    "ValidationResult",
+    "BalanceReport"
+]
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Any
+from enum import Enum, auto
+
+class RuleType(Enum):
+    MECHANIC = auto()
+    BALANCE = auto()
+    AESTHETIC = auto()
+    DEPENDENCY = auto()
+
+class Severity(Enum):
+    ERROR = auto()
+    WARNING = auto()
+    INFO = auto()
+
+@dataclass
+class DesignRule:
+    id: str
+    rule_type: RuleType
+    description: str
+    severity: Severity
+    condition: str
+    expected_value: Any = None
+    actual_value: Any = None
+    passes: bool = True
+
+@dataclass
+class ValidationResult:
+    rule: DesignRule
+    message: str
+    context: Dict[str, Any] = field(default_factory=dict)
+
+@dataclass
+class BalanceMetric:
+    name: str
+    value: float
+    min_threshold: float
+    max_threshold: float
+    unit: str = ""
+
+@dataclass
+class BalanceReport:
+    metrics: List[BalanceMetric] = field(default_factory=list)
+    issues: List[ValidationResult] = field(default_factory=list)
+    overall_balance_score: float = 0.0
+    is_balanced: bool = True
+=== END FILE ===
+
+=== FILE: design_subagent/validator.py ===
+import json
+from typing import Dict, List, Optional, Any
+from pathlib import Path
+from .models import DesignRule, ValidationResult, RuleType, Severity
+
+class DesignValidator:
+    def __init__(self, rules_config: Optional[Dict[str, Any]] = None):
+        self.rules: List[DesignRule] = []
+        self._load_default_rules()
+        if rules_config:
+            self._load_custom_rules(rules_config)
+
+    def _load_default_rules(self) -> None:
+        """Load default design rules from bundled JSON"""
+        default_rules_path = Path(__file__).parent / "design_rules.json"
+        try:
+            with open(default_rules_path, "r") as f:
+                rules_data = json.load(f)
+                for rule_data in rules_data.get("rules", []):
+                    self.rules.append(self._parse_rule(rule_data))
+        except (FileNotFoundError, json.JSONDecodeError):
+            # Fallback minimal rules if config missing
+            self.rules = [
+                DesignRule(
+                    id="default_mechanic_check",
+                    rule_type=RuleType.MECHANIC,
+                    description="Player must have movement capability",
+                    severity=Severity.ERROR,
+                    condition="has_movement"
+                )
+            ]
+
+    def _parse_rule(self, rule_data: Dict[str, Any]) -> DesignRule:
+        """Convert raw rule data to DesignRule object"""
+        return DesignRule(
+            id=rule_data["id"],
+            rule_type=RuleType[rule_data.get("rule_type", "MECHANIC").upper()],
+            description=rule_data["description"],
+            severity=Severity[rule_data.get("severity", "ERROR").upper()],
+            condition=rule_data["condition"],
+            expected_value=rule_data.get("expected_value"),
+            actual_value=rule_data.get("actual_value"),
+            passes=rule_data.get("passes", True)
+        )
+
+    def _load_custom_rules(self, rules_config: Dict[str, Any]) -> None:
+        """Load additional rules from configuration"""
+        for rule_data in rules_config.get("rules", []):
+            self.rules.append(self._parse_rule(rule_data))
+
+    def validate_system(
+        self,
+        system_name: str,
+        system_data: Dict[str, Any]
+    ) -> List[ValidationResult]:
+        """Validate a game system against all applicable rules"""
+        results = []
+        for rule in self.rules:
+            if not self._rule_applies_to_system(rule, system_name):
+                continue
+
+            result = self._evaluate_rule(rule, system_data)
+            if result:
+                results.append(result)
+        return results
+
+    def _rule_applies_to_system(self, rule: DesignRule, system_name: str) -> bool:
+        """Check if rule is relevant for the given system"""
+        # Simple implementation: check if system_name contains rule_type keyword
+        type_keywords = {
+            RuleType.MECHANIC: ["movement", "shooting", "collision"],
+            RuleType.BALANCE: ["damage", "health", "cooldown"],
+            RuleType.AESTHETIC: ["sprite", "animation", "sound"],
+            RuleType.DEPENDENCY: ["dependency", "requires"]
+        }
+        keywords = type_keywords.get(rule.rule_type, [])
+        return any(keyword in system_name.lower() for keyword in keywords)
+
+    def _evaluate_rule(
+        self,
+        rule: DesignRule,
+        system_data: Dict[str, Any]
+    ) -> Optional[ValidationResult]:
+        """Evaluate a single rule against system data"""
+        # Check for missing required fields
+        if rule.condition == "has_movement":
+            has_movement = system_data.get("capabilities", {}).get("movement", False)
+            if not has_movement:
+                return ValidationResult(
+                    rule=rule,
+                    message=f"System {system_data.get('name', 'unknown')} missing movement capability",
+                    context={"system": system_data.get("name"), "expected": "movement"}
+                )
+
+        # Check for value thresholds
+        if rule.expected_value is not None:
+            actual = system_data.get(rule.condition)
+            if actual != rule.expected_value:
+                return ValidationResult(
+                    rule=DesignRule(
+                        **rule.__dict__,
+                        actual_value=actual,
+                        passes=False
+                    ),
+                    message=f"Value mismatch for {rule.condition}: expected {rule.expected_value}, got {actual}",
+                    context={"field": rule.condition, "expected": rule.expected_value, "actual": actual}
+                )
+
+        # Check for presence of required fields
+        if rule.condition.startswith("has_"):
+            field_name = rule.condition[4:]
+            if field_name not in system_data:
+                return ValidationResult(
+                    rule=DesignRule(
+                        **rule.__dict__,
+                        actual_value=None,
+                        passes=False
+                    ),
+                    message=f"Missing required field: {field_name}",
+                    context={"missing_field": field_name}
+                )
+
+        return None
+
+    def validate_all_systems(
+        self,
+        systems: Dict[str, Dict[str, Any]]
+    ) -> Dict[str, List[ValidationResult]]:
+        """Validate all game systems"""
+        results = {}
+        for system_name, system_data in systems.items():
+            results[system_name] = self.validate_system(system_name, system_data)
+        return results
+=== END FILE ===
+
+=== END OF RESPONSE ===

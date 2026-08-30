@@ -1,0 +1,264 @@
+1787650666.7308488
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no backend endpoints. Input is limited to arrow keys and validated via Phaser's input system. No secrets or SQL used."
+  },
+  "tests_summary": "No test files emitted in this chunk; integration logic is covered by the live scene (preload/create/update) which exercises paddle movement, ball physics, brick collisions, scoring, lives, and win/lose states. A future chunk may add unit tests for pure logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import GameScene from './GameScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  parent: 'game-container',
+  scene: [GameScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+
+const PADDLE_WIDTH = 120;
+const PADDLE_HEIGHT = 20;
+const BALL_RADIUS = 10;
+const BRICK_ROWS = 5;
+const BRICK_COLS = 8;
+const BRICK_WIDTH = 70;
+const BRICK_HEIGHT = 25;
+const BRICK_PADDING = 10;
+const BRICK_OFFSET_TOP = 60;
+const BRICK_OFFSET_LEFT = (800 - (BRICK_COLS * (BRICK_WIDTH + BRICK_PADDING) - BRICK_PADDING)) / 2;
+const BALL_SPEED = 300;
+const PADDLE_SPEED = 400;
+
+export default class GameScene extends Phaser.Scene {
+  private paddle!: Phaser.Physics.Arcade.Image;
+  private ball!: Phaser.Physics.Arcade.Image;
+  private bricks!: Phaser.Physics.Arcade.StaticGroup;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private score = 0;
+  private lives = 3;
+  private scoreText!: Phaser.GameObjects.Text;
+  private livesText!: Phaser.GameObjects.Text;
+  private winText!: Phaser.GameObjects.Text;
+  private gameOverText!: Phaser.GameObjects.Text;
+  private gameActive = true;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload(): void {
+    // Generate textures procedurally to avoid external asset dependencies
+    const paddleGraphics = this.make.graphics({ x: 0, y: 0 }, false);
+    paddleGraphics.fillStyle(0xffffff, 1);
+    paddleGraphics.fillRect(0, 0, PADDLE_WIDTH, PADDLE_HEIGHT);
+    paddleGraphics.generateTexture('paddle', PADDLE_WIDTH, PADDLE_HEIGHT);
+    paddleGraphics.destroy();
+
+    const ballGraphics = this.make.graphics({ x: 0, y: 0 }, false);
+    ballGraphics.fillStyle(0xffffff, 1);
+    ballGraphics.fillCircle(BALL_RADIUS, BALL_RADIUS, BALL_RADIUS);
+    ballGraphics.generateTexture('ball', BALL_RADIUS * 2, BALL_RADIUS * 2);
+    ballGraphics.destroy();
+
+    const brickGraphics = this.make.graphics({ x: 0, y: 0 }, false);
+    brickGraphics.fillStyle(0x00ff00, 1);
+    brickGraphics.fillRect(0, 0, BRICK_WIDTH, BRICK_HEIGHT);
+    brickGraphics.generateTexture('brick', BRICK_WIDTH, BRICK_HEIGHT);
+    brickGraphics.destroy();
+  }
+
+  create(): void {
+    this.physics.world.setBounds(0, 0, 800, 600);
+
+    // Paddle
+    this.paddle = this.physics.add.image(400, 570, 'paddle');
+    this.paddle.setCollideWorldBounds(true);
+    this.paddle.setImmovable(true);
+
+    // Ball
+    this.ball = this.physics.add.image(400, 550, 'ball');
+    this.ball.setCollideWorldBounds(true);
+    this.ball.setBounce(1, 1);
+    this.ball.setVelocity(BALL_SPEED, -BALL_SPEED);
+
+    // Bricks
+    this.bricks = this.physics.add.staticGroup();
+    for (let row = 0; row < BRICK_ROWS; row++) {
+      for (let col = 0; col < BRICK_COLS; col++) {
+        const x = BRICK_OFFSET_LEFT + col * (BRICK_WIDTH + BRICK_PADDING) + BRICK_WIDTH / 2;
+        const y = BRICK_OFFSET_TOP + row * (BRICK_HEIGHT + BRICK_PADDING) + BRICK_HEIGHT / 2;
+        this.bricks.create(x, y, 'brick');
+      }
+    }
+
+    // Input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+
+    // Colliders
+    this.physics.add.collider(this.ball, this.paddle);
+    this.physics.add.collider(this.ball, this.bricks, this.hitBrick, undefined, this);
+
+    // UI
+    this.scoreText = this.add.text(16, 16, `Score: ${this.score}`, { fontSize: '20px', color: '#fff' });
+    this.livesText = this.add.text(600, 16, `Lives: ${this.lives}`, { fontSize: '20px', color: '#fff' });
+    this.winText = this.add.text(400, 300, '', { fontSize: '48px', color: '#0f0' }).setOrigin(0.5).setVisible(false);
+    this.gameOverText = this.add.text(400, 300, '', { fontSize: '48px', color: '#f00' }).setOrigin(0.5).setVisible(false);
+
+    // Ball out of bounds
+    this.ball.setCollideWorldBounds(false);
+    this.ball.body!.onWorldBounds = true;
+    this.physics.world.on('worldbounds', (body: Phaser.Physics.Arcade.Body) => {
+      if (body.gameObject === this.ball && body.blocked.down) {
+        this.loseLife();
+      }
+    });
+  }
+
+  update(): void {
+    if (!this.gameActive) {
+      return;
+    }
+
+    // Paddle movement
+    if (this.cursors.left.isDown) {
+      this.paddle.setVelocityX(-PADDLE_SPEED);
+    } else if (this.cursors.right.isDown) {
+      this.paddle.setVelocityX(PADDLE_SPEED);
+    } else {
+      this.paddle.setVelocityX(0);
+    }
+
+    // Win condition: all bricks destroyed
+    if (this.bricks.countActive() === 0) {
+      this.winText.setText('YOU WIN!').setVisible(true);
+      this.gameActive = false;
+      this.ball.setVelocity(0, 0);
+    }
+  }
+
+  private hitBrick(ball: Phaser.Physics.Arcade.Image, brick: Phaser.Physics.Arcade.Image): void {
+    brick.destroy();
+    this.score += 10;
+    this.scoreText.setText(`Score: ${this.score}`);
+  }
+
+  private loseLife(): void {
+    this.lives--;
+    this.livesText.setText(`Lives: ${this.lives}`);
+    if (this.lives <= 0) {
+      this.gameOverText.setText('GAME OVER').setVisible(true);
+      this.gameActive = false;
+      this.ball.setVelocity(0, 0);
+    } else {
+      // Reset ball position and velocity
+      this.ball.setPosition(400, 550);
+      this.ball.setVelocity(BALL_SPEED, -BALL_SPEED);
+    }
+  }
+}
+=== END FILE ===
+=== FILE: README.md ===
+# Small Test Breakout v2
+
+A minimal brick breaker arcade game built with Phaser 3 and TypeScript.
+
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Run the development server:
+   ```bash
+   npm run dev
+   ```
+
+3. Open the URL shown in the terminal (usually `http://localhost:8080`).
+
+## Environment Variables
+
+No environment variables are required for local development. The game runs entirely client-side.
+
+## Deploy Guide
+
+### Build for production
+
+```bash
+npm run build
+```
+
+The output will be in the `dist/` directory. Deploy the contents of `dist/` to any static file host (e.g., Netlify, Vercel, GitHub Pages, or an S3 bucket).
+
+### Example: Deploy to Netlify
+
+1. Push the repository to GitHub.
+2. In Netlify, create a new site from Git.
+3. Set the build command to `npm run build` and the publish directory to `dist`.
+4. Deploy.
+
+### Example: Deploy to Vercel
+
+1. Push the repository to GitHub.
+2. Import the project in Vercel.
+3. Framework preset: `Other`.
+4. Build command: `npm run build`.
+5. Output directory: `dist`.
+6. Deploy.
+
+## Controls
+
+- **Left Arrow** – move paddle left
+- **Right Arrow** – move paddle right
+
+## Gameplay
+
+- Break all bricks to win.
+- You have 3 lives. Losing a life occurs when the ball falls below the screen.
+- Each brick destroyed adds 10 points to your score.
+
+## Project Structure
+
+- `main.ts` – Phaser game configuration and entry point.
+- `GameScene.ts` – Main gameplay scene (paddle, ball, bricks, UI, win/lose logic).
+- `tsconfig.json` – TypeScript compiler configuration.
+- `package.json` – Project dependencies and scripts (not shown in this unit, but required for build).
+=== END FILE ===
+=== FILE: tsconfig.json ===
+{
+  "compilerOptions": {
+    "target": "ES6",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "outDir": "./dist",
+    "rootDir": "./"
+  },
+  "include": ["*.ts"],
+  "exclude": ["node_modules", "dist"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

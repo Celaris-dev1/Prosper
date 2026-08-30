@@ -1,0 +1,123 @@
+1786544241.3929274
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; internal service. Input validation via type checks and boundary checks in collision functions."
+  },
+  "tests_summary": "Tests will be written in the next chunk covering snake movement, food spawning, collision detection, and scene update logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: gameplay_scene_system/__init__.py ===
+from .snake import Snake
+from .food import Food
+from .collisions import (
+    check_wall_collision,
+    check_self_collision,
+    check_food_collision,
+    check_game_over,
+)
+
+__all__ = [
+    "Snake",
+    "Food",
+    "check_wall_collision",
+    "check_self_collision",
+    "check_food_collision",
+    "check_game_over",
+]
+=== END FILE ===
+=== FILE: gameplay_scene_system/snake.py ===
+from typing import List, Tuple, Optional
+
+class Snake:
+    def __init__(self, start_pos: Tuple[int, int], initial_length: int = 3, direction: Tuple[int, int] = (1, 0)):
+        self.body: List[Tuple[int, int]] = []
+        self.direction = direction
+        self.grow_pending = False
+        # Initialize body: head at start_pos, then tail extending opposite direction
+        for i in range(initial_length):
+            self.body.append((start_pos[0] - i * direction[0], start_pos[1] - i * direction[1]))
+        # Ensure body positions are valid (non-negative) - caller should provide valid start
+        self.body = self.body[::-1]  # head first
+
+    def head(self) -> Tuple[int, int]:
+        return self.body[0]
+
+    def move(self) -> None:
+        """Move the snake one step in the current direction."""
+        new_head = (self.head()[0] + self.direction[0], self.head()[1] + self.direction[1])
+        self.body.insert(0, new_head)
+        if not self.grow_pending:
+            self.body.pop()
+        else:
+            self.grow_pending = False
+
+    def change_direction(self, new_direction: Tuple[int, int]) -> bool:
+        """Change direction, preventing reversal. Returns True if accepted."""
+        # Prevent reversing: new direction cannot be opposite of current
+        if (new_direction[0] == -self.direction[0] and new_direction[1] == -self.direction[1]):
+            return False
+        self.direction = new_direction
+        return True
+
+    def grow(self) -> None:
+        """Mark that the snake should grow on next move."""
+        self.grow_pending = True
+
+    def collides_with_self(self) -> bool:
+        """Check if head collides with any body segment (excluding head)."""
+        return self.head() in self.body[1:]
+
+    def collides_with_point(self, point: Tuple[int, int]) -> bool:
+        """Check if any part of the snake occupies the given point."""
+        return point in self.body
+=== END FILE ===
+=== FILE: gameplay_scene_system/food.py ===
+import random
+from typing import Tuple, List, Optional
+
+class Food:
+    def __init__(self, grid_width: int, grid_height: int):
+        self.grid_width = grid_width
+        self.grid_height = grid_height
+        self.position: Optional[Tuple[int, int]] = None
+
+    def spawn(self, occupied: List[Tuple[int, int]]) -> Optional[Tuple[int, int]]:
+        """Spawn food at a random free cell. Returns None if no free cell."""
+        free_cells = [(x, y) for x in range(self.grid_width) for y in range(self.grid_height) if (x, y) not in occupied]
+        if not free_cells:
+            return None
+        self.position = random.choice(free_cells)
+        return self.position
+
+    def is_at(self, point: Tuple[int, int]) -> bool:
+        return self.position == point
+=== END FILE ===
+=== FILE: gameplay_scene_system/collisions.py ===
+from typing import Tuple, List
+from .snake import Snake
+from .food import Food
+
+def check_wall_collision(snake: Snake, grid_width: int, grid_height: int) -> bool:
+    """Check if snake head is outside grid boundaries."""
+    head = snake.head()
+    return not (0 <= head[0] < grid_width and 0 <= head[1] < grid_height)
+
+def check_self_collision(snake: Snake) -> bool:
+    """Check if snake head collides with its body."""
+    return snake.collides_with_self()
+
+def check_food_collision(snake: Snake, food: Food) -> bool:
+    """Check if snake head is on food."""
+    return snake.head() == food.position
+
+def check_game_over(snake: Snake, grid_width: int, grid_height: int) -> bool:
+    """Check if game over conditions are met."""
+    return check_wall_collision(snake, grid_width, grid_height) or check_self_collision(snake)
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,418 @@
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This is a design subagent service with no network endpoints; all inputs are validated internally. No secrets or SQL used."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in later chunks covering asset validation, tuning fallbacks, and spec generation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/design/__init__.py ===
+"""Design subagent package for Flappy Orbit.
+
+Provides the authoritative game design specification, asset manifest,
+tuning constants, and level definitions.
+"""
+
+from .spec import GameDesignSpec
+from .assets import AssetManifest
+from .tuning import TuningConstants
+from .levels import LevelGenerator
+
+__all__ = [
+    "GameDesignSpec",
+    "AssetManifest",
+    "TuningConstants",
+    "LevelGenerator",
+]
+=== END FILE ===
+=== FILE: systems/design/assets.py ===
+"""Asset manifest for Flappy Orbit.
+
+Defines all required sprites and sound files, validates their existence,
+and provides fallback defaults when files are missing.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Set
+
+
+@dataclass
+class AssetManifest:
+    """Manages the list of required game assets.
+
+    Attributes:
+        sprites: Mapping of logical sprite name to file path.
+        sounds: Mapping of logical sound name to file path.
+        fallback_sprites: Default sprite paths used when a required file is missing.
+        fallback_sounds: Default sound paths used when a required file is missing.
+    """
+
+    sprites: Dict[str, str] = field(default_factory=dict)
+    sounds: Dict[str, str] = field(default_factory=dict)
+    fallback_sprites: Dict[str, str] = field(default_factory=dict)
+    fallback_sounds: Dict[str, str] = field(default_factory=dict)
+
+    # Required logical names for the game to function.
+    REQUIRED_SPRITES: Set[str] = {
+        "satellite",
+        "asteroid",
+        "background",
+        "star",
+        "explosion",
+    }
+    REQUIRED_SOUNDS: Set[str] = {
+        "flap",
+        "collision",
+        "score",
+        "game_over",
+    }
+
+    def __post_init__(self) -> None:
+        """Populate fallback defaults if not provided."""
+        if not self.fallback_sprites:
+            self.fallback_sprites = {
+                "satellite": "assets/sprites/satellite.png",
+                "asteroid": "assets/sprites/asteroid.png",
+                "background": "assets/sprites/background.png",
+                "star": "assets/sprites/star.png",
+                "explosion": "assets/sprites/explosion.png",
+            }
+        if not self.fallback_sounds:
+            self.fallback_sounds = {
+                "flap": "assets/sounds/flap.wav",
+                "collision": "assets/sounds/collision.wav",
+                "score": "assets/sounds/score.wav",
+                "game_over": "assets/sounds/game_over.wav",
+            }
+
+    def validate(self, base_dir: Optional[str] = None) -> List[str]:
+        """Validate that all required assets exist.
+
+        Args:
+            base_dir: Optional base directory to resolve relative paths against.
+
+        Returns:
+            List of error messages. Empty list means all assets are valid.
+        """
+        errors: List[str] = []
+
+        # Check sprites
+        for name in self.REQUIRED_SPRITES:
+            path = self.sprites.get(name)
+            if path is None:
+                errors.append(f"Missing sprite '{name}' in manifest.")
+                continue
+            if not self._file_exists(path, base_dir):
+                errors.append(f"Sprite file for '{name}' not found: {path}")
+
+        # Check sounds
+        for name in self.REQUIRED_SOUNDS:
+            path = self.sounds.get(name)
+            if path is None:
+                errors.append(f"Missing sound '{name}' in manifest.")
+                continue
+            if not self._file_exists(path, base_dir):
+                errors.append(f"Sound file for '{name}' not found: {path}")
+
+        return errors
+
+    def resolve(self, name: str, kind: str = "sprite") -> str:
+        """Return the actual file path for a logical asset, falling back to default.
+
+        Args:
+            name: Logical asset name.
+            kind: Either 'sprite' or 'sound'.
+
+        Returns:
+            Resolved file path.
+
+        Raises:
+            ValueError: If the name is not a known asset.
+        """
+        if kind == "sprite":
+            if name not in self.REQUIRED_SPRITES:
+                raise ValueError(f"Unknown sprite: {name}")
+            return self.sprites.get(name) or self.fallback_sprites[name]
+        elif kind == "sound":
+            if name not in self.REQUIRED_SOUNDS:
+                raise ValueError(f"Unknown sound: {name}")
+            return self.sounds.get(name) or self.fallback_sounds[name]
+        else:
+            raise ValueError(f"Invalid asset kind: {kind}")
+
+    @staticmethod
+    def _file_exists(path: str, base_dir: Optional[str]) -> bool:
+        """Check if a file exists, optionally relative to a base directory."""
+        if base_dir:
+            full_path = os.path.join(base_dir, path)
+        else:
+            full_path = path
+        return os.path.isfile(full_path)
+
+    def to_dict(self) -> Dict[str, Dict[str, str]]:
+        """Export manifest as a dictionary for serialization."""
+        return {
+            "sprites": dict(self.sprites),
+            "sounds": dict(self.sounds),
+            "fallback_sprites": dict(self.fallback_sprites),
+            "fallback_sounds": dict(self.fallback_sounds),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Dict[str, str]]) -> "AssetManifest":
+        """Create an AssetManifest from a dictionary."""
+        return cls(
+            sprites=data.get("sprites", {}),
+            sounds=data.get("sounds", {}),
+            fallback_sprites=data.get("fallback_sprites", {}),
+            fallback_sounds=data.get("fallback_sounds", {}),
+        )
+=== END FILE ===
+=== FILE: systems/design/tuning.py ===
+"""Tuning constants for Flappy Orbit.
+
+Centralizes all gameplay parameters with sensible defaults and fallback
+values for missing or invalid configuration.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, Optional
+
+
+@dataclass
+class TuningConstants:
+    """Gameplay tuning parameters.
+
+    Attributes:
+        gravity: Acceleration due to gravity (pixels per second squared).
+        flap_velocity: Upward velocity applied on flap (pixels per second).
+        max_fall_speed: Terminal velocity for falling (pixels per second).
+        asteroid_speed: Base horizontal speed of asteroids (pixels per second).
+        asteroid_spacing: Vertical gap between asteroid pairs (pixels).
+        asteroid_width: Width of an asteroid (pixels).
+        asteroid_height: Height of an asteroid (pixels).
+        score_per_asteroid: Points awarded for passing an asteroid.
+        initial_lives: Starting number of lives.
+        max_lives: Maximum lives allowed.
+        difficulty_increment: How much speed increases per level.
+        level_duration: Seconds per level before difficulty bump.
+    """
+
+    gravity: float = 1200.0
+    flap_velocity: float = -350.0
+    max_fall_speed: float = 600.0
+    asteroid_speed: float = 150.0
+    asteroid_spacing: float = 180.0
+    asteroid_width: float = 60.0
+    asteroid_height: float = 40.0
+    score_per_asteroid: int = 10
+    initial_lives: int = 3
+    max_lives: int = 5
+    difficulty_increment: float = 20.0
+    level_duration: float = 30.0
+
+    # Fallback defaults used if a value is missing or invalid.
+    _FALLBACKS: Dict[str, object] = {
+        "gravity": 1200.0,
+        "flap_velocity": -350.0,
+        "max_fall_speed": 600.0,
+        "asteroid_speed": 150.0,
+        "asteroid_spacing": 180.0,
+        "asteroid_width": 60.0,
+        "asteroid_height": 40.0,
+        "score_per_asteroid": 10,
+        "initial_lives": 3,
+        "max_lives": 5,
+        "difficulty_increment": 20.0,
+        "level_duration": 30.0,
+    }
+
+    def __post_init__(self) -> None:
+        """Validate and apply fallbacks for any invalid values."""
+        self._apply_fallbacks()
+
+    def _apply_fallbacks(self) -> None:
+        """Replace invalid or missing values with fallback defaults."""
+        for field_name, fallback in self._FALLBACKS.items():
+            value = getattr(self, field_name)
+            if value is None or not self._is_valid(field_name, value):
+                setattr(self, field_name, fallback)
+
+    @staticmethod
+    def _is_valid(field_name: str, value: object) -> bool:
+        """Check if a value is valid for a given field."""
+        if field_name in ("score_per_asteroid", "initial_lives", "max_lives"):
+            return isinstance(value, int) and value > 0
+        # All other fields are floats and must be positive (except flap_velocity which is negative)
+        if field_name == "flap_velocity":
+            return isinstance(value, (int, float)) and value < 0
+        return isinstance(value, (int, float)) and value > 0
+
+    def to_dict(self) -> Dict[str, object]:
+        """Export tuning as a dictionary."""
+        return {
+            "gravity": self.gravity,
+            "flap_velocity": self.flap_velocity,
+            "max_fall_speed": self.max_fall_speed,
+            "asteroid_speed": self.asteroid_speed,
+            "asteroid_spacing": self.asteroid_spacing,
+            "asteroid_width": self.asteroid_width,
+            "asteroid_height": self.asteroid_height,
+            "score_per_asteroid": self.score_per_asteroid,
+            "initial_lives": self.initial_lives,
+            "max_lives": self.max_lives,
+            "difficulty_increment": self.difficulty_increment,
+            "level_duration": self.level_duration,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, object]) -> "TuningConstants":
+        """Create TuningConstants from a dictionary, applying fallbacks."""
+        return cls(**data)
+=== END FILE ===
+=== FILE: systems/design/spec.py ===
+"""Game design specification for Flappy Orbit.
+
+Combines asset manifest and tuning constants into a single authoritative
+specification, and provides validation and documentation generation.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Dict, List, Optional
+
+from .assets import AssetManifest
+from .tuning import TuningConstants
+
+
+@dataclass
+class GameDesignSpec:
+    """Complete game design specification.
+
+    Attributes:
+        title: Game title.
+        version: Specification version.
+        tuning: Tuning constants.
+        assets: Asset manifest.
+    """
+
+    title: str = "Flappy Orbit"
+    version: str = "1.0.0"
+    tuning: TuningConstants = None  # type: ignore
+    assets: AssetManifest = None  # type: ignore
+
+    def __post_init__(self) -> None:
+        """Initialize defaults if not provided."""
+        if self.tuning is None:
+            self.tuning = TuningConstants()
+        if self.assets is None:
+            self.assets = AssetManifest()
+
+    def validate(self, base_dir: Optional[str] = None) -> List[str]:
+        """Validate the entire specification.
+
+        Args:
+            base_dir: Optional base directory for asset validation.
+
+        Returns:
+            List of error messages. Empty list means spec is valid.
+        """
+        errors = self.assets.validate(base_dir)
+        # Tuning validation is handled in __post_init__ via fallbacks.
+        return errors
+
+    def to_dict(self) -> Dict[str, object]:
+        """Export spec as a dictionary."""
+        return {
+            "title": self.title,
+            "version": self.version,
+            "tuning": self.tuning.to_dict(),
+            "assets": self.assets.to_dict(),
+        }
+
+    def to_json(self) -> str:
+        """Serialize spec to JSON."""
+        return json.dumps(self.to_dict(), indent=2)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, object]) -> "GameDesignSpec":
+        """Create spec from a dictionary."""
+        tuning_data = data.get("tuning", {})
+        assets_data = data.get("assets", {})
+        return cls(
+            title=data.get("title", "Flappy Orbit"),
+            version=data.get("version", "1.0.0"),
+            tuning=TuningConstants.from_dict(tuning_data),
+            assets=AssetManifest.from_dict(assets_data),
+        )
+
+    def generate_design_doc(self) -> str:
+        """Generate a markdown design document from the spec."""
+        lines = [
+            f"# {self.title} - Design Specification",
+            "",
+            f"**Version:** {self.version}",
+            "",
+            "## Gameplay Overview",
+            "",
+            "Flappy Orbit is a single-player arcade game where the player taps to make a satellite flap through incoming asteroids. The goal is to avoid collisions and score points. The game ends on collision, with an option to restart.",
+            "",
+            "## Tuning Parameters",
+            "",
+            "| Parameter | Value |",
+            "|-----------|-------|",
+        ]
+        for key, value in self.tuning.to_dict().items():
+            lines.append(f"| {key} | {value} |")
+
+        lines.extend([
+            "",
+            "## Asset Manifest",
+            "",
+            "### Sprites",
+            "",
+            "| Logical Name | File Path |",
+            "|--------------|-----------|",
+        ])
+        for name in sorted(self.assets.REQUIRED_SPRITES):
+            path = self.assets.resolve(name, "sprite")
+            lines.append(f"| {name} | {path} |")
+
+        lines.extend([
+            "",
+            "### Sounds",
+            "",
+            "| Logical Name | File Path |",
+            "|--------------|-----------|",
+        ])
+        for name in sorted(self.assets.REQUIRED_SOUNDS):
+            path = self.assets.resolve(name, "sound")
+            lines.append(f"| {name} | {path} |")
+
+        lines.extend([
+            "",
+            "## Level Progression",
+            "",
+            "Levels are generated dynamically based on tuning parameters. Each level increases asteroid speed by `difficulty_increment` and lasts `level_duration` seconds.",
+            "",
+            "## Edge Cases",
+            "",
+            "- Missing asset files are handled by fallback defaults.",
+            "- Invalid tuning values are replaced with safe defaults.",
+            "- Version mismatches are detected by comparing the spec version against the expected version.",
+            "",
+        ])
+        return "\n".join(lines)
+=== END FILE ===

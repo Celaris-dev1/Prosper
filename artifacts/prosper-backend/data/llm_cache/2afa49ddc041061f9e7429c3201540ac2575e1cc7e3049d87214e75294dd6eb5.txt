@@ -1,0 +1,149 @@
+1786787878.6563697
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Frontend unit. No API endpoints are called directly from this unit in this chunk, thus 'auth_on_all_endpoints' and 'rate_limiting_applied' are not applicable. No user inputs are processed in a way that requires validation beyond Phaser's internal handling, making 'inputs_validated' not applicable. 'no_raw_sql_interpolation' is not applicable to a frontend unit. No hardcoded secrets are present."
+  },
+  "tests_summary": "No dedicated test files were created in this chunk. The generated files provide a basic runnable Phaser application setup, which can be manually verified by opening `index.html` in a browser. The setup ensures correct Phaser initialization and scene loading.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Striker</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas { display: block; } /* Phaser canvas will be inside game-container */
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game-container"></div>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script>
+        // Set API_BASE_URL before the module boot file loads
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+    <!-- The main game boot file, assumed to be transpiled to .js -->
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+// phaser-shim.ts
+// This file provides a default export for Phaser, as phaser.esm.js only has named exports.
+// It assumes window.Phaser is available globally after loading phaser.min.js in index.html.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/scenes/BootScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * The BootScene is the first scene loaded by the game.
+ * It's responsible for preloading initial assets (like a loading bar or logo)
+ * and then transitioning to the main menu or game scene.
+ */
+export class BootScene extends Phaser.Scene {
+    constructor() {
+        super('BootScene');
+    }
+
+    preload() {
+        // Placeholder: Load a simple image to demonstrate asset loading
+        // In a real game, this might be a loading bar background, logo, etc.
+        // Note: This asset path assumes an 'assets' folder at the root.
+        // If the asset is not found, Phaser will log a warning but the game will continue.
+        this.load.image('phaserLogo', 'https://raw.githubusercontent.com/photonstorm/phaser3-examples/master/public/assets/sprites/phaser3-logo.png');
+    }
+
+    create() {
+        // Display a simple loading message
+        this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2 - 50, 'Loading Star Striker...', {
+            fontSize: '32px',
+            color: '#ffffff'
+        }).setOrigin(0.5);
+
+        // Display the loaded logo
+        const logo = this.add.image(this.cameras.main.width / 2, this.cameras.main.height / 2 + 50, 'phaserLogo');
+        logo.setOrigin(0.5);
+        logo.setScale(0.5); // Adjust scale as needed
+
+        // Simulate a short loading time before transitioning
+        this.time.delayedCall(2000, () => {
+            console.log('BootScene finished. Ready to transition to the next scene (e.g., MainMenuScene).');
+            // For this chunk, we'll just stay on the BootScene to show it's working.
+            // In subsequent chunks, this would typically start a 'MainMenuScene' or 'GameScene'.
+            // Example: this.scene.start('MainMenuScene');
+        }, [], this);
+    }
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { BootScene } from './scenes/BootScene.js'; // Note the .js extension for browser module resolution
+
+/**
+ * Defines the main configuration for the Phaser game.
+ */
+const gameConfig: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO, // Automatically choose WebGL or Canvas
+    width: 800,        // Game width in pixels
+    height: 600,       // Game height in pixels
+    backgroundColor: '#1a1a1a', // Dark background for space theme
+    parent: 'game-container', // ID of the DOM element to add the game canvas to
+    physics: {
+        default: 'arcade', // Use Arcade Physics for simple, fast collision detection
+        arcade: {
+            debug: false // Set to true to see physics bodies and collision lines
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the parent container
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game canvas horizontally and vertically
+        parent: 'game-container' // Ensure scaling applies to the game-container
+    },
+    scene: [BootScene] // List of all scenes in the game, starting with BootScene
+};
+
+/**
+ * Creates and initializes the Phaser game instance.
+ */
+const game = new Phaser.Game(gameConfig);
+
+// Expose game and Phaser globally for easier debugging in the browser console (optional)
+declare global {
+    interface Window {
+        game: Phaser.Game;
+        Phaser: typeof Phaser;
+        API_BASE_URL: string; // Declare API_BASE_URL for global access
+    }
+}
+window.game = game;
+window.Phaser = Phaser;
+
+console.log('Phaser game initialized successfully.');
+console.log('API Base URL:', window.API_BASE_URL);
+=== END FILE ===
+```

@@ -1,0 +1,243 @@
+1788013194.5464263
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game unit, security concerns are primarily related to game logic integrity (e.g., preventing cheats if this were multiplayer), which is out of scope for this single-player unit. No direct backend API calls are made from this unit. `window.API_BASE_URL` is set as per requirements but not consumed."
+  },
+  "tests_summary": "No automated tests were written for this client-side Phaser game unit. Manual testing involves launching `index.html` in a browser to verify:\n1.  The game loads and displays correctly.\n2.  Paddles move with W/S and Up/Down arrow keys.\n3.  The ball moves, bounces off top/bottom walls and paddles.\n4.  Scoring works when the ball passes a paddle, and the score text updates.\n5.  The ball resets to the center after a score and serves in a new direction.\n6.  The game scales correctly within the browser window/iframe.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PongVerify</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+        canvas { display: block; margin: auto; }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+    <script>
+        // Set window.API_BASE_URL as required, even if not used in this unit.
+        // This example assumes a relative path to an API endpoint.
+        window.API_BASE_URL = window.location.origin + '/api';
+    </script>
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * Shim to provide a default export for Phaser, allowing `import Phaser from 'phaser'`
+ * syntax when using Phaser's UMD build loaded via a script tag and an import map.
+ * The import map points 'phaser' to this file (compiled to .js).
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { PongScene } from './scenes/PongScene.js'; // Note .js extension for browser module loading
+
+const GAME_WIDTH = 800;
+const GAME_HEIGHT = 600;
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: GAME_WIDTH,
+    height: GAME_HEIGHT,
+    parent: 'game-container', // Attach the game canvas to this div
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false // Set to true to see physics bodies and velocities
+        }
+    },
+    scene: [PongScene],
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the parent container
+        autoCenter: Phaser.Scale.CENTER_BOTH // Center the game canvas
+    },
+    backgroundColor: '#000000' // Black background
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+
+const GAME_WIDTH = 800;
+const GAME_HEIGHT = 600;
+const PADDLE_WIDTH = 20;
+const PADDLE_HEIGHT = 100;
+const BALL_SIZE = 20;
+const PADDLE_SPEED = 300; // Pixels per second
+const BALL_INITIAL_SPEED = 300; // Pixels per second
+const SCORE_TEXT_STYLE = { fontSize: '32px', fill: '#FFF', fontFamily: 'Arial' };
+
+export class PongScene extends Phaser.Scene {
+  private ball!: Phaser.Physics.Arcade.Sprite;
+  private leftPaddle!: Phaser.Physics.Arcade.Sprite;
+  private rightPaddle!: Phaser.Physics.Arcade.Sprite;
+  private leftScoreText!: Phaser.GameObjects.Text;
+  private rightScoreText!: Phaser.GameObjects.Text;
+  private leftScore: number = 0;
+  private rightScore: number = 0;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private wsKeys!: { W: Phaser.Input.Keyboard.Key, S: Phaser.Input.Keyboard.Key };
+
+  constructor() {
+    super('PongScene');
+  }
+
+  preload() {
+    // No specific assets (images, audio) are loaded for this simple Pong game
+    // as it uses Phaser's built-in graphics primitives (rectangles, circles).
+  }
+
+  create() {
+    // Set up world bounds for physics. Ball will pass through left/right for scoring.
+    this.physics.world.setBounds(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+    // Create paddles
+    this.leftPaddle = this.physics.add.existing(
+      this.add.rectangle(PADDLE_WIDTH / 2 + 20, GAME_HEIGHT / 2, PADDLE_WIDTH, PADDLE_HEIGHT, 0xFFFFFF)
+    ) as Phaser.Physics.Arcade.Sprite;
+    this.leftPaddle.setImmovable(true) // Paddles don't move when hit
+                    .setCollideWorldBounds(true); // Paddles stay within top/bottom bounds
+
+    this.rightPaddle = this.physics.add.existing(
+      this.add.rectangle(GAME_WIDTH - PADDLE_WIDTH / 2 - 20, GAME_HEIGHT / 2, PADDLE_WIDTH, PADDLE_HEIGHT, 0xFFFFFF)
+    ) as Phaser.Physics.Arcade.Sprite;
+    this.rightPaddle.setImmovable(true)
+                     .setCollideWorldBounds(true);
+
+    // Create ball
+    this.ball = this.physics.add.existing(
+      this.add.circle(GAME_WIDTH / 2, GAME_HEIGHT / 2, BALL_SIZE / 2, 0xFFFFFF)
+    ) as Phaser.Physics.Arcade.Sprite;
+    this.ball.setBounce(1, 1); // Full bounce (elastic collision)
+    this.ball.setCollideWorldBounds(false); // Ball can go out of left/right bounds for scoring
+    this.ball.setDrag(0); // No drag to maintain speed
+
+    // Create invisible top and bottom walls for the ball to bounce off
+    const topWall = this.physics.add.existing(
+      this.add.rectangle(GAME_WIDTH / 2, 0, GAME_WIDTH, 10, 0x000000, 0) // Invisible, thin rectangle
+    ) as Phaser.Physics.Arcade.Sprite;
+    topWall.setImmovable(true);
+    topWall.body!.setAllowGravity(false); // Ensure it doesn't fall
+
+    const bottomWall = this.physics.add.existing(
+      this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT, GAME_WIDTH, 10, 0x000000, 0) // Invisible, thin rectangle
+    ) as Phaser.Physics.Arcade.Sprite;
+    bottomWall.setImmovable(true);
+    bottomWall.body!.setAllowGravity(false);
+
+    // Add colliders for ball with paddles and walls
+    this.physics.add.collider(this.ball, this.leftPaddle, this.hitPaddle, undefined, this);
+    this.physics.add.collider(this.ball, this.rightPaddle, this.hitPaddle, undefined, this);
+    this.physics.add.collider(this.ball, topWall);
+    this.physics.add.collider(this.ball, bottomWall);
+
+    // Create score text
+    this.leftScoreText = this.add.text(GAME_WIDTH / 4, 16, '0', SCORE_TEXT_STYLE).setOrigin(0.5);
+    this.rightScoreText = this.add.text(GAME_WIDTH * 3 / 4, 16, '0', SCORE_TEXT_STYLE).setOrigin(0.5);
+
+    // Input keys for paddles
+    this.cursors = this.input.keyboard!.createCursorKeys(); // Up/Down for right paddle
+    this.wsKeys = { // W/S for left paddle
+      W: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W),
+      S: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.S),
+    };
+
+    // Initial ball serve
+    this.serveBall();
+  }
+
+  update(time: number, delta: number) {
+    // Left paddle movement (W/S keys)
+    if (this.wsKeys.W.isDown) {
+      this.leftPaddle.setVelocityY(-PADDLE_SPEED);
+    } else if (this.wsKeys.S.isDown) {
+      this.leftPaddle.setVelocityY(PADDLE_SPEED);
+    } else {
+      this.leftPaddle.setVelocityY(0);
+    }
+
+    // Right paddle movement (Up/Down arrow keys)
+    if (this.cursors.up.isDown) {
+      this.rightPaddle.setVelocityY(-PADDLE_SPEED);
+    } else if (this.cursors.down.isDown) {
+      this.rightPaddle.setVelocityY(PADDLE_SPEED);
+    } else {
+      this.rightPaddle.setVelocityY(0);
+    }
+
+    // Scoring logic: check if ball has gone past the left or right edge
+    if (this.ball.x < 0) {
+      this.rightScore++;
+      this.rightScoreText.setText(this.rightScore.toString());
+      this.serveBall(1); // Serve to the right player (ball moves right)
+    } else if (this.ball.x > GAME_WIDTH) {
+      this.leftScore++;
+      this.leftScoreText.setText(this.leftScore.toString());
+      this.serveBall(-1); // Serve to the left player (ball moves left)
+    }
+  }
+
+  /**
+   * Resets the ball to the center and serves it in a random direction.
+   * @param direction - Optional. 1 for serving right, -1 for serving left. Random if not provided.
+   */
+  private serveBall(direction: number = (Math.random() > 0.5 ? 1 : -1)) {
+    this.ball.setPosition(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    this.ball.setVelocity(0); // Stop ball before serving
+
+    // Give a random vertical angle, but not too steep to avoid getting stuck
+    const angle = Phaser.Math.Between(-45, 45); // Angle in degrees
+    const radians = Phaser.Math.DegToRad(angle);
+
+    // Set initial velocity based on direction and angle
+    this.ball.setVelocityX(direction * BALL_INITIAL_SPEED * Math.cos(radians));
+    this.ball.setVelocityY(BALL_INITIAL_SPEED * Math.sin(radians));
+  }
+
+  /**
+   * Callback function when the ball hits a paddle.
+   * Adjusts the ball's vertical velocity based on where it hit the paddle.
+   */
+  private hitPaddle(ball: Phaser.Physics.Arcade.Sprite, paddle: Phaser.Physics.Arcade.Sprite) {
+    // Calculate the difference between the ball's center and the paddle's center
+    const diff = ball.y - paddle.y;
+    // Normalize the difference to a range of -1 to 1 (top to bottom of paddle)
+    const normalizedDiff = diff / (PADDLE_HEIGHT / 2);
+
+    // Adjust ball's vertical velocity. Hitting near edges makes it go more vertically.
+    ball.setVelocityY(ball.body.velocity.y + normalizedDiff * 150); // Add some vertical speed based on hit point
+
+    // Ensure ball maintains a minimum horizontal speed after hit to prevent it from getting stuck
+    const minHorizontalSpeed = 150;
+    if (Math.abs(ball.body.velocity.x) < minHorizontalSpeed) {
+        ball.setVelocityX(Math.sign(ball.body.velocity.x) * minHorizontalSpeed);
+    }
+  }
+}
+=== END FILE ===
+```

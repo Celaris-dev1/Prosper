@@ -1,0 +1,136 @@
+1787468897.655607
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot wave manager. Inputs (wave data) are validated."
+  },
+  "tests_summary": "Unit tests will cover wave spawning, timer pauses, invalid wave skipping, and signal emission.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/managers/wave_constants.gd ===
+extends RefCounted
+
+# Wave Manager Constants
+# Centralized configuration for wave system
+
+# Wave timing
+const DEFAULT_WAVE_DELAY: float = 3.0
+const MIN_WAVE_DELAY: float = 0.5
+const MAX_WAVE_DELAY: float = 30.0
+
+# Enemy counts
+const MIN_ENEMIES_PER_WAVE: int = 1
+const MAX_ENEMIES_PER_WAVE: int = 50
+
+# Difficulty scaling
+const DIFFICULTY_INCREMENT: float = 0.15
+const BASE_DIFFICULTY: float = 1.0
+
+# Boss fight
+const BOSS_FIGHT_DURATION: float = 60.0
+const BOSS_COOLDOWN: float = 10.0
+
+# Error codes
+const ERR_INVALID_WAVE_DATA: int = 1
+const ERR_NEGATIVE_DELAY: int = 2
+const ERR_ZERO_ENEMIES: int = 3
+const ERR_INVALID_ENEMY_TYPE: int = 4
+=== END FILE ===
+
+=== FILE: scripts/managers/wave_data.gd ===
+extends RefCounted
+class_name WaveData
+
+# Single wave configuration
+@export var enemy_types: Array[String] = []
+@export var enemy_counts: Array[int] = []
+@export var spawn_delay: float = 3.0
+@export var simultaneous_spawns: int = 1
+@export var formation_pattern: String = "random"
+
+# Validation
+func is_valid() -> bool:
+	var constants = preload("res://scripts/managers/wave_constants.gd").new()
+	# Check arrays match
+	if enemy_types.size() != enemy_counts.size():
+		return false
+	# Check no zero/negative counts
+	for count in enemy_counts:
+		if count <= 0:
+			return false
+	# Check delay bounds
+	if spawn_delay < constants.MIN_WAVE_DELAY or spawn_delay > constants.MAX_WAVE_DELAY:
+		return false
+	# Check total enemies within bounds
+	var total = 0
+	for count in enemy_counts:
+		total += count
+	if total < constants.MIN_ENEMIES_PER_WAVE or total > constants.MAX_ENEMIES_PER_WAVE:
+		return false
+	return true
+
+func get_total_enemies() -> int:
+	var total = 0
+	for count in enemy_counts:
+		total += count
+	return total
+=== END FILE ===
+
+=== FILE: scripts/managers/wave_timer.gd ===
+extends Node
+
+signal timer_completed
+signal timer_paused
+signal timer_resumed
+
+@onready var _timer: Timer = Timer.new()
+var _remaining_time: float = 0.0
+var _is_paused: bool = false
+
+func _ready():
+	add_child(_timer)
+	_timer.timeout.connect(_on_timeout)
+	_timer.wait_time = 0.0
+
+func start_timer(duration: float):
+	_remaining_time = duration
+	_timer.wait_time = duration
+	_timer.start()
+	_is_paused = false
+
+func pause_timer():
+	if _timer.is_stopped():
+		return
+	_remaining_time = _timer.time_left
+	_timer.pause()
+	_is_paused = true
+	timer_paused.emit()
+
+func resume_timer():
+	if not _is_paused:
+		return
+	_timer.wait_time = _remaining_time
+	_timer.start()
+	_is_paused = false
+	timer_resumed.emit()
+
+func stop_timer():
+	_timer.stop()
+	_remaining_time = 0.0
+	_is_paused = false
+
+func _on_timeout():
+	timer_completed.emit()
+
+func get_time_left() -> float:
+	if _is_paused:
+		return _remaining_time
+	return _timer.time_left
+=== END FILE ===
+
+=== END OF RESPONSE ===

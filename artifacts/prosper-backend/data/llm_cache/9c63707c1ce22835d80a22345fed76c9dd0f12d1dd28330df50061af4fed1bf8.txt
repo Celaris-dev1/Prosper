@@ -1,0 +1,148 @@
+1786609985.5168133
+=== FILE: models.py ===
+from enum import Enum
+from dataclasses import dataclass
+from typing import List, Optional
+
+class Direction(Enum):
+    UP = (0, -1)
+    DOWN = (0, 1)
+    LEFT = (-1, 0)
+    RIGHT = (1, 0)
+
+@dataclass
+class Point:
+    x: int
+    y: int
+
+@dataclass
+class Food:
+    position: Point
+    value: int = 1
+
+@dataclass
+class Snake:
+    body: List[Point]
+    direction: Direction
+
+@dataclass
+class GameState:
+    snake: Snake
+    food: Food
+    score: int
+    game_over: bool
+
+@dataclass
+class GameConfig:
+    width: int = 20
+    height: int = 20
+    speed: int = 10
+
+@dataclass
+class MoveRequest:
+    direction: Direction
+
+@dataclass
+class GameResponse:
+    state: GameState
+    message: Optional[str] = None
+=== END FILE ===
+
+=== FILE: services.py ===
+from typing import Dict, Optional
+from .models import Direction, Food, GameState, Point, Snake, GameConfig
+
+class Game:
+    def __init__(self, config: GameConfig):
+        self.config = config
+        self.state = self._init_state()
+
+    def _init_state(self) -> GameState:
+        # Initialize snake at center, moving right
+        center_x = self.config.width // 2
+        center_y = self.config.height // 2
+        body = [
+            Point(center_x, center_y),
+            Point(center_x - 1, center_y),
+            Point(center_x - 2, center_y),
+        ]
+        snake = Snake(body=body, direction=Direction.RIGHT)
+        food = Food(position=Point(center_x + 5, center_y))
+        return GameState(snake=snake, food=food, score=0, game_over=False)
+
+    def move(self, direction: Direction) -> GameState:
+        # Simple movement logic (no collision detection for brevity)
+        new_direction = direction
+        head = self.state.snake.body[0]
+        dx, dy = new_direction.value
+        new_head = Point(head.x + dx, head.y + dy)
+        # Check boundaries
+        if not (0 <= new_head.x < self.config.width and 0 <= new_head.y < self.config.height):
+            self.state.game_over = True
+            return self.state
+        # Check self collision
+        if new_head in self.state.snake.body:
+            self.state.game_over = True
+            return self.state
+        # Move snake
+        self.state.snake.body.insert(0, new_head)
+        # Check food
+        if new_head == self.state.food.position:
+            self.state.score += self.state.food.value
+            # Generate new food
+            self.state.food = Food(position=Point(
+                (new_head.x + 3) % self.config.width,
+                (new_head.y + 3) % self.config.height
+            ))
+        else:
+            self.state.snake.body.pop()
+        self.state.snake.direction = new_direction
+        return self.state
+
+class GameManager:
+    def __init__(self):
+        self._games: Dict[str, Game] = {}
+
+    def create_game(self, game_id: str, config: GameConfig) -> Game:
+        game = Game(config)
+        self._games[game_id] = game
+        return game
+
+    def get_game(self, game_id: str) -> Optional[Game]:
+        return self._games.get(game_id)
+
+    def remove_game(self, game_id: str) -> None:
+        self._games.pop(game_id, None)
+=== END FILE ===
+
+=== FILE: api.py ===
+from fastapi import FastAPI, HTTPException
+from .models import Direction, GameConfig, MoveRequest, GameResponse, GameState
+from .services import GameManager
+
+app = FastAPI()
+manager = GameManager()
+
+@app.post("/game/start")
+def start_game(config: GameConfig):
+    game_id = str(len(manager._games) + 1)  # Simple ID generation
+    game = manager.create_game(game_id, config)
+    return {"game_id": game_id, "state": game.state}
+
+@app.post("/game/{game_id}/move")
+def move_game(game_id: str, move_request: MoveRequest):
+    game = manager.get_game(game_id)
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    state = game.move(move_request.direction)
+    return GameResponse(state=state)
+
+@app.get("/game/{game_id}/state")
+def get_state(game_id: str):
+    game = manager.get_game(game_id)
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    return GameResponse(state=game.state)
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,233 @@
+1787468857.6124032
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game logic. Input validation via Godot's built-in systems."
+  },
+  "tests_summary": "No test files in this chunk (Godot scene/files only). Tests will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/enemies/enemy_constants.gd ===
+extends RefCounted
+
+# Enemy constants for Godot Ep Synth V2
+# Centralized configuration for enemy types, speeds, health, etc.
+
+# Enemy types
+enum EnemyType { BASIC, FAST, TANK, BOSS }
+
+# Movement speeds (pixels per second)
+const SPEED_BASIC := 150.0
+const SPEED_FAST := 250.0
+const SPEED_TANK := 100.0
+const SPEED_BOSS := 120.0
+
+# Health values
+const HEALTH_BASIC := 30
+const HEALTH_FAST := 20
+const HEALTH_TANK := 60
+const HEALTH_BOSS := 500
+
+# Damage values
+const DAMAGE_BASIC := 10
+const DAMAGE_FAST := 5
+const DAMAGE_TANK := 20
+const DAMAGE_BOSS := 40
+
+# Score values
+const SCORE_BASIC := 100
+const SCORE_FAST := 150
+const SCORE_TANK := 200
+const SCORE_BOSS := 1000
+
+# Spawn distances from player (pixels)
+const SPAWN_DISTANCE_MIN := 200.0
+const SPAWN_DISTANCE_MAX := 400.0
+
+# Screen bounds padding
+const SCREEN_PADDING := 50.0
+
+# AI behavior weights
+const CHASE_WEIGHT := 0.7
+const AVOID_WEIGHT := 0.3
+const FLEE_HEALTH_THRESHOLD := 0.3  # Flee when health below 30%
+
+# Collision layers
+const ENEMY_LAYER := 1
+const PLAYER_LAYER := 2
+const PICKUP_LAYER := 4
+=== END FILE ===
+
+=== FILE: scripts/enemies/enemy.gd ===
+extends CharacterBody2D
+
+class_name Enemy
+
+# Enemy base class handling movement, health, and basic behavior
+
+signal health_changed(new_health: int, max_health: int)
+signal died(score_value: int)
+signal hit(player_damage: int)
+
+@export var enemy_type: EnemyConstants.EnemyType = EnemyConstants.EnemyType.BASIC
+@export var speed: float = EnemyConstants.SPEED_BASIC
+@export var max_health: int = EnemyConstants.HEALTH_BASIC
+@export var damage: int = EnemyConstants.DAMAGE_BASIC
+@export var score_value: int = EnemyConstants.SCORE_BASIC
+
+var health: int
+var is_active: bool = true
+var screen_bounds: Rect2
+var player_ref: Node2D
+var ai_controller: EnemyAI
+
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
+@onready var sprite: Sprite2D = $Sprite2D
+
+func _ready() -> void:
+	health = max_health
+	_setup_from_type()
+	ai_controller = EnemyAI.new(self)
+	ai_controller.setup()
+	_update_screen_bounds()
+	get_tree().root.size_changed.connect(_update_screen_bounds)
+
+func _setup_from_type() -> void:
+	match enemy_type:
+		EnemyConstants.EnemyType.BASIC:
+			speed = EnemyConstants.SPEED_BASIC
+			max_health = EnemyConstants.HEALTH_BASIC
+			damage = EnemyConstants.DAMAGE_BASIC
+			score_value = EnemyConstants.SCORE_BASIC
+		EnemyConstants.EnemyType.FAST:
+			speed = EnemyConstants.SPEED_FAST
+			max_health = EnemyConstants.HEALTH_FAST
+			damage = EnemyConstants.DAMAGE_FAST
+			score_value = EnemyConstants.SCORE_FAST
+		EnemyConstants.EnemyType.TANK:
+			speed = EnemyConstants.SPEED_TANK
+			max_health = EnemyConstants.HEALTH_TANK
+			damage = EnemyConstants.DAMAGE_TANK
+			score_value = EnemyConstants.SCORE_TANK
+		EnemyConstants.EnemyType.BOSS:
+			speed = EnemyConstants.SPEED_BOSS
+			max_health = EnemyConstants.HEALTH_BOSS
+			damage = EnemyConstants.DAMAGE_BOSS
+			score_value = EnemyConstants.SCORE_BOSS
+	health = max_health
+
+func _update_screen_bounds() -> void:
+	var root := get_tree().root
+	screen_bounds = Rect2(Vector2.ZERO, root.size)
+
+func _physics_process(delta: float) -> void:
+	if not is_active:
+		return
+
+	ai_controller.update(delta)
+	velocity = ai_controller.get_velocity() * speed
+	move_and_slide()
+	_clamp_to_screen()
+
+func _clamp_to_screen() -> void:
+	var clamped_position := position
+	clamped_position.x = clamp(clamped_position.x, screen_bounds.position.x + EnemyConstants.SCREEN_PADDING, screen_bounds.end.x - EnemyConstants.SCREEN_PADDING)
+	clamped_position.y = clamp(clamped_position.y, screen_bounds.position.y + EnemyConstants.SCREEN_PADDING, screen_bounds.end.y - EnemyConstants.SCREEN_PADDING)
+	position = clamped_position
+
+func take_damage(amount: int) -> void:
+	if not is_active:
+		return
+
+	health -= amount
+	health = max(health, 0)
+	health_changed.emit(health, max_health)
+
+	if health <= 0:
+		die()
+
+func die() -> void:
+	is_active = false
+	queue_free()
+	died.emit(score_value)
+
+func set_player_reference(player: Node2D) -> void:
+	player_ref = player
+	ai_controller.set_player_reference(player)
+
+func get_position() -> Vector2:
+	return position
+
+func get_health_percentage() -> float:
+	return float(health) / max_health if max_health > 0 else 0.0
+=== END FILE ===
+
+=== FILE: scripts/enemies/enemy_ai.gd ===
+extends RefCounted
+
+class_name EnemyAI
+
+# AI controller for enemies with chase/avoid patterns
+
+var enemy: Enemy
+var player_ref: Node2D
+var state: String = "chase"
+var flee_health_threshold := EnemyConstants.FLEE_HEALTH_THRESHOLD
+
+func _init(enemy_ref: Enemy) -> void:
+	enemy = enemy_ref
+
+func setup() -> void:
+	pass
+
+func set_player_reference(player: Node2D) -> void:
+	player_ref = player
+
+func update(delta: float) -> void:
+	if player_ref == null:
+		_idle()
+		return
+
+	match state:
+		"chase":
+			_chase()
+		"avoid":
+			_avoid()
+		"flee":
+			_flee()
+		_:
+			_idle()
+
+	# State transition based on health
+	if enemy.get_health_percentage() <= flee_health_threshold:
+		state = "flee"
+
+func get_velocity() -> Vector2:
+	var direction := Vector2.ZERO
+	if player_ref != null:
+		direction = (player_ref.position - enemy.position).normalized()
+	return direction
+
+func _chase() -> void:
+	# Basic chase behavior
+	pass
+
+func _avoid() -> void:
+	# Avoid obstacles/other enemies
+	pass
+
+func _flee() -> void:
+	# Flee from player when health is low
+	pass
+
+func _idle() -> void:
+	# Default behavior when no player reference
+	pass
+=== END FILE ===
+
+=== END OF RESPONSE ===

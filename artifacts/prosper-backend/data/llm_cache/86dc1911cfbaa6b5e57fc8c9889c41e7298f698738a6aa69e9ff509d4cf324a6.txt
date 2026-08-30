@@ -1,0 +1,222 @@
+1786716336.075768
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This service is designed for internal consumption. External exposure would require additional security measures like authentication and rate limiting."
+  },
+  "tests_summary": "Unit tests will be written for `DesignGeneratorService` to verify that it correctly returns `DesignConfig` objects for supported genres and raises `ValueError` for unsupported genres. Integration tests will cover the FastAPI endpoints (`/design/config` and `/design/genres`) to ensure they respond with the correct data structure, handle valid and invalid `genre` queries appropriately, and return correct HTTP status codes.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, Typography, HUDLayout, HUDElement, AssetPrompts, DesignConfig
+from .services import DesignGeneratorService
+
+# Re-export public API
+__all__ = [
+    "ColorPalette",
+    "Typography",
+    "HUDLayout",
+    "HUDElement",
+    "AssetPrompts",
+    "DesignConfig",
+    "DesignGeneratorService",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+from pydantic import BaseModel, Field
+from typing import Dict, List, Literal, Optional
+
+class ColorPalette(BaseModel):
+    background: str = Field(..., description="Main background color (hex code).")
+    primary: str = Field(..., description="Primary game element color (hex code).")
+    accent: str = Field(..., description="Accent color for UI or special elements (hex code).")
+    text_primary: str = Field(..., description="Primary text color (hex code).")
+    text_secondary: str = Field(..., description="Secondary text color (hex code).")
+    ui_border: str = Field(..., description="UI border color (hex code).")
+    ui_fill: str = Field(..., description="UI fill color (hex code).")
+    danger: str = Field(..., description="Color for danger/negative effects (hex code).")
+    success: str = Field(..., description="Color for success/positive effects (hex code).")
+
+class Typography(BaseModel):
+    font_family_header: str = Field(..., description="Font family for headers and titles.")
+    font_family_body: str = Field(..., description="Font family for general text.")
+    font_family_ui: str = Field(..., description="Font family for UI elements.")
+    font_size_header: str = Field(..., description="Default font size for headers (e.g., '24px').")
+    font_size_body: str = Field(..., description="Default font size for body text (e.g., '16px').")
+    font_size_ui: str = Field(..., description="Default font size for UI elements (e.g., '18px').")
+
+class HUDElement(BaseModel):
+    name: str = Field(..., description="Name of the HUD element (e.g., 'score', 'health_bar').")
+    position: Literal["top_left", "top_right", "bottom_left", "bottom_right", "center_top", "center_bottom"] = Field(..., description="Relative position on the screen.")
+    offset_x: int = Field(0, description="X-offset from the chosen position (pixels).")
+    offset_y: int = Field(0, description="Y-offset from the chosen position (pixels).")
+    size: Optional[str] = Field(None, description="Optional size hint (e.g., 'large', 'medium').")
+    color: Optional[str] = Field(None, description="Optional color hint (hex code).")
+
+class HUDLayout(BaseModel):
+    elements: List[HUDElement] = Field(..., description="List of HUD elements and their layouts.")
+
+class AssetPrompts(BaseModel):
+    snake_body: str = Field(..., description="Prompt for generating snake body assets.")
+    snake_head: str = Field(..., description="Prompt for generating snake head assets.")
+    food_pickup: str = Field(..., description="Prompt for generating regular food pickup assets.")
+    slow_powerup: str = Field(..., description="Prompt for generating slow power-up assets.")
+    shield_powerup: str = Field(..., description="Prompt for generating shield power-up assets.")
+    obstacle_wall: str = Field(..., description="Prompt for generating maze wall obstacles.")
+    obstacle_trap: str = Field(..., description="Prompt for generating trap obstacles.")
+    background_elements: str = Field(..., description="Prompt for generating background decorative elements.")
+    ui_button: str = Field(..., description="Prompt for generating UI button assets.")
+    ui_panel: str = Field(..., description="Prompt for generating UI panel assets.")
+
+class DesignConfig(BaseModel):
+    genre: str = Field(..., description="The genre for which this design configuration was generated.")
+    color_palette: ColorPalette
+    typography: Typography
+    hud_layout: HUDLayout
+    asset_prompts: AssetPrompts
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from design_subagent.models import DesignConfig, ColorPalette, Typography, HUDLayout, HUDElement, AssetPrompts
+from typing import Dict
+
+class DesignGeneratorService:
+    """
+    Service to generate genre-aware design configurations.
+    """
+
+    _design_configs: Dict[str, DesignConfig] = {}
+
+    def __init__(self):
+        # Initialize with predefined configurations for known genres
+        self._load_default_configs()
+
+    def _load_default_configs(self):
+        """
+        Loads default design configurations for supported genres.
+        """
+        # Configuration for "Arcade Snake" genre
+        arcade_snake_config = DesignConfig(
+            genre="Arcade Snake",
+            color_palette=ColorPalette(
+                background="#1a1a2e",  # Dark blue/purple
+                primary="#e94560",     # Vibrant red/pink
+                accent="#0f3460",      # Darker blue
+                text_primary="#ffffff", # White
+                text_secondary="#cccccc", # Light grey
+                ui_border="#533483",   # Purple
+                ui_fill="#2e2e4a",     # Darker blue/purple
+                danger="#ff0000",      # Red
+                success="#00ff00"      # Green
+            ),
+            typography=Typography(
+                font_family_header="'Press Start 2P', cursive",
+                font_family_body="'Roboto Mono', monospace",
+                font_family_ui="'Press Start 2P', cursive",
+                font_size_header="32px",
+                font_size_body="16px",
+                font_size_ui="20px"
+            ),
+            hud_layout=HUDLayout(
+                elements=[
+                    HUDElement(name="score", position="top_right", offset_x=-20, offset_y=20, size="large", color="#e94560"),
+                    HUDElement(name="level", position="top_left", offset_x=20, offset_y=20, size="medium", color="#ffffff"),
+                    HUDElement(name="health_bar", position="bottom_left", offset_x=20, offset_y=-20, size="medium", color="#00ff00"),
+                    HUDElement(name="powerup_indicator", position="center_top", offset_x=0, offset_y=20, size="small", color="#0f3460")
+                ]
+            ),
+            asset_prompts=AssetPrompts(
+                snake_body="pixel art snake body segment, retro arcade style, vibrant red, 16x16",
+                snake_head="pixel art snake head, retro arcade style, vibrant red with glowing eyes, 16x16",
+                food_pickup="pixel art glowing apple, retro arcade style, green, 16x16",
+                slow_powerup="pixel art hourglass icon, retro arcade style, blue, 16x16",
+                shield_powerup="pixel art shield icon, retro arcade style, yellow, 16x16",
+                obstacle_wall="pixel art retro brick wall segment, dark grey, 16x16",
+                obstacle_trap="pixel art spiked pit trap, retro arcade style, dark red, 16x16",
+                background_elements="pixel art retro circuit board patterns, subtle, dark blue, repeating tile",
+                ui_button="pixel art arcade button, glowing red, 'START' text, 64x32",
+                ui_panel="pixel art retro UI panel, dark purple, metallic border, 200x100"
+            )
+        )
+        self._design_configs["Arcade Snake"] = arcade_snake_config
+
+        # Add more genres here as needed
+        # self._design_configs["Another Genre"] = AnotherDesignConfig(...)
+
+    def generate_design_config(self, genre: str) -> DesignConfig:
+        """
+        Generates a design configuration for the given genre.
+
+        Args:
+            genre: The genre for which to generate the design (e.g., "Arcade Snake").
+
+        Returns:
+            A DesignConfig object tailored to the genre.
+
+        Raises:
+            ValueError: If the genre is not supported.
+        """
+        config = self._design_configs.get(genre)
+        if not config:
+            raise ValueError(f"Design configuration not found for genre: {genre}. Supported genres: {list(self._design_configs.keys())}")
+        return config
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+from fastapi import FastAPI, HTTPException, Query
+from design_subagent.services import DesignGeneratorService
+from design_subagent.models import DesignConfig
+from typing import List
+
+app = FastAPI(
+    title="Design Subagent API",
+    description="Provides genre-aware color palettes, HUD layouts, typography, and asset prompts.",
+    version="1.0.0"
+)
+
+design_service = DesignGeneratorService()
+
+@app.get(
+    "/design/config",
+    response_model=DesignConfig,
+    summary="Get design configuration for a specific genre",
+    description="Retrieves a complete design configuration including color palette, typography, HUD layout, and asset prompts based on the specified game genre."
+)
+async def get_design_config(
+    genre: str = Query(
+        ...,
+        min_length=1,
+        max_length=50,
+        example="Arcade Snake",
+        description="The genre of the game for which to retrieve design configurations. Currently supported: 'Arcade Snake'."
+    )
+) -> DesignConfig:
+    """
+    Endpoint to retrieve design configurations.
+    """
+    try:
+        config = design_service.generate_design_config(genre)
+        return config
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+@app.get(
+    "/design/genres",
+    response_model=List[str],
+    summary="Get list of supported genres",
+    description="Retrieves a list of all game genres for which design configurations are available."
+)
+async def get_supported_genres() -> List[str]:
+    """
+    Endpoint to retrieve supported genres.
+    """
+    # This is a bit of a hack to access the private _design_configs,
+    # but for a simple internal service, it's acceptable for now.
+    # A more robust solution might expose a public method in DesignGeneratorService.
+    return list(design_service._design_configs.keys())
+=== END FILE ===
+```

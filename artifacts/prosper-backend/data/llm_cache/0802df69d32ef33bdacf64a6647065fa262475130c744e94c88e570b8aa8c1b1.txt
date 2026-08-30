@@ -1,0 +1,108 @@
+1787390902.0288858
+[
+  {
+    "id": "core_assets",
+    "name": "Core Assets System",
+    "description": "Provides all base sprites, audio clips, and particle textures for the game. Includes the player ship, enemy variants, projectiles, explosions, and UI elements. Validates asset dimensions and formats (PNG for sprites, WAV/OGG for audio). Handles missing asset fallbacks with placeholder textures/sounds. Ensures all sprites have consistent pivot points for collision accuracy.",
+    "depends_on": [],
+    "output_files": [
+      "assets/sprites/player_ship.png",
+      "assets/sprites/enemy_basic.png",
+      "assets/sprites/enemy_fast.png",
+      "assets/sprites/projectile.png",
+      "assets/sprites/explosion_particle.png"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller System",
+    "description": "Handles WASD input for ship movement, screen-boundary clamping, and shooting mechanics. Implements acceleration/deceleration for smooth movement and cooldown-based shooting to prevent spamming. Validates input sanity (no diagonal speed boosts) and handles controller disconnects gracefully. Edge case: zero-division checks for normalized movement vectors.",
+    "depends_on": ["core_assets"],
+    "output_files": [
+      "systems/player_controller/player.gd",
+      "systems/player_controller/input_handler.gd",
+      "systems/player_controller/movement.gd",
+      "systems/player_controller/shooting.gd",
+      "systems/player_controller/player.tscn"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "enemy_system",
+    "name": "Enemy System",
+    "description": "Manages enemy spawning, AI behavior (chase/avoid patterns), and wave progression. Spawns enemies from the enemy_spawner scene, with wave difficulty scaling (count/speed). Validates spawn positions to avoid player collision at start. Handles edge cases like last enemy in wave despawn checks and boss trigger conditions (wave 5+). Includes enemy health/damage constants.",
+    "depends_on": ["core_assets"],
+    "output_files": [
+      "systems/enemy/enemy.gd",
+      "systems/enemy/enemy_ai.gd",
+      "systems/enemy/wave_manager.gd",
+      "systems/enemy/enemy_spawner.gd",
+      "systems/enemy/enemy.tscn"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Handles projectile movement, collision detection (player/enemy/projectile), and damage application. Implements hitboxes for precise collision and particle effects on destruction. Validates projectile ownership to prevent friendly fire. Edge cases: simultaneous collision resolution, off-screen projectile cleanup, and boss-specific damage multipliers. Uses object pooling for performance.",
+    "depends_on": ["player_controller", "enemy_system", "core_assets"],
+    "output_files": [
+      "systems/combat/projectile.gd",
+      "systems/combat/collision_manager.gd",
+      "systems/combat/damage_system.gd",
+      "systems/combat/explosion_particles.gd",
+      "systems/combat/projectile.tscn"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "progression_system",
+    "name": "Progression System",
+    "description": "Manages wave-based difficulty scaling, boss triggers, and player upgrades from pickups. Tracks wave state, spawns the boss after wave 5, and handles win/lose conditions. Validates wave transitions to prevent skips. Edge cases: boss defeat timeout, player death mid-wave, and upgrade stack limits. Uses signals for wave change notifications.",
+    "depends_on": ["enemy_system", "combat_system"],
+    "output_files": [
+      "systems/progression/wave_controller.gd",
+      "systems/progression/boss_controller.gd",
+      "systems/progression/upgrade_manager.gd",
+      "systems/progression/game_state.gd",
+      "systems/progression/wave_controller.tscn"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "ui_hud",
+    "name": "UI/HUD System",
+    "description": "Renders the HUD (score, wave counter, health, upgrades) and game over/win screens. Implements the combat_hud overlay with dynamic element updates. Validates UI element visibility (e.g., hide upgrade prompts if none available). Edge cases: screen resolution scaling, text overflow, and animation stutter on low FPS. Uses theme overrides for consistency.",
+    "depends_on": ["progression_system", "player_controller"],
+    "output_files": [
+      "systems/ui/hud.gd",
+      "systems/ui/score_display.gd",
+      "systems/ui/health_bar.gd",
+      "systems/ui/wave_display.gd",
+      "systems/ui/hud.tscn"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "audio_system",
+    "name": "Audio System",
+    "description": "Manages all sound effects (shooting, explosions, pickups) and background music. Implements audio pooling to limit concurrent sounds. Validates audio file existence before playback. Edge cases: volume normalization, pitch variation for repeated sounds, and music crossfading. Uses a global audio bus for volume control.",
+    "depends_on": ["core_assets"],
+    "output_files": [
+      "systems/audio/audio_manager.gd",
+      "systems/audio/sound_effects.gd",
+      "systems/audio/music_player.gd",
+      "systems/audio/audio_constants.gd",
+      "systems/audio/audio_manager.tscn"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  }
+]

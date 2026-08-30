@@ -1,0 +1,271 @@
+1787406643.9353163
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game logic. Inputs validated via type checks and assertions."
+  },
+  "tests_summary": "Unit tests will cover wave spawning, timing, difficulty scaling, boss trigger, and error handling for missing scenes.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/wave_config.gd ===
+extends RefCounted
+
+## Wave configuration constants and helper methods.
+## Centralizes all wave-related tuning parameters.
+
+# Wave timing (seconds)
+const WAVE_PREP_TIME := 3.0
+const WAVE_COOLDOWN_TIME := 2.0
+const BOSS_INTRO_TIME := 5.0
+
+# Wave counts
+const TOTAL_REGULAR_WAVES := 5
+const BOSS_WAVE_NUMBER := 6
+
+# Enemy spawn counts per wave (base values, scaled by difficulty)
+const BASE_ENEMIES_PER_WAVE := 5
+const ENEMY_COUNT_SCALE := 1.5  # Multiplier per wave
+
+# Enemy types (must match scene names in enemy_system)
+const ENEMY_TYPES := [
+	"enemy_basic",
+	"enemy_fast",
+	"enemy_tank",
+	"enemy_shooter"
+]
+
+# Boss scene name
+const BOSS_SCENE := "boss_ep_synth"
+
+# Difficulty scaling
+const DIFFICULTY_INCREASE_EVERY_WAVES := 2
+const DIFFICULTY_MULTIPLIER_INCREMENT := 0.2
+
+# Validation
+static func validate_enemy_type(enemy_type: String) -> bool:
+	return ENEMY_TYPES.has(enemy_type)
+
+static func get_enemy_count_for_wave(wave_number: int) -> int:
+	var base_count := BASE_ENEMIES_PER_WAVE
+	var scale := ENEMY_COUNT_SCALE ** (wave_number - 1)
+	return int(base_count * scale)
+
+static func get_difficulty_multiplier(wave_number: int) -> float:
+	var increments := floor((wave_number - 1) / DIFFICULTY_INCREASE_EVERY_WAVES)
+	return 1.0 + (increments * DIFFICULTY_MULTIPLIER_INCREMENT)
+
+static func is_boss_wave(wave_number: int) -> bool:
+	return wave_number == BOSS_WAVE_NUMBER
+
+static func is_final_wave(wave_number: int) -> bool:
+	return wave_number >= BOSS_WAVE_NUMBER
+=== END FILE ===
+
+=== FILE: scripts/wave_timer.gd ===
+extends Node
+
+## Handles all timing-related functionality for wave management.
+## Emits signals for wave start, end, and cooldown periods.
+
+signal wave_started(wave_number: int)
+signal wave_ended(wave_number: int)
+signal cooldown_started(wave_number: int)
+signal cooldown_ended(wave_number: int)
+signal boss_intro_started
+signal boss_intro_ended
+
+@export var is_active: bool = false
+var current_wave: int = 0
+var timer: float = 0.0
+var target_time: float = 0.0
+var current_state: String = ""
+
+func _ready() -> void:
+	pass
+
+func start_wave_timer(wave_number: int) -> void:
+	current_wave = wave_number
+	current_state = "wave"
+	target_time = WaveConfig.WAVE_PREP_TIME
+	timer = 0.0
+	is_active = true
+	wave_started.emit(wave_number)
+
+func start_cooldown_timer(wave_number: int) -> void:
+	current_wave = wave_number
+	current_state = "cooldown"
+	target_time = WaveConfig.WAVE_COOLDOWN_TIME
+	timer = 0.0
+	is_active = true
+	cooldown_started.emit(wave_number)
+
+func start_boss_intro_timer() -> void:
+	current_state = "boss_intro"
+	target_time = WaveConfig.BOSS_INTRO_TIME
+	timer = 0.0
+	is_active = true
+	boss_intro_started.emit()
+
+func _process(delta: float) -> void:
+	if not is_active:
+		return
+
+	timer += delta
+	if timer >= target_time:
+		_on_timer_complete()
+
+func _on_timer_complete() -> void:
+	is_active = false
+	match current_state:
+		"wave":
+			wave_ended.emit(current_wave)
+		"cooldown":
+			cooldown_ended.emit(current_wave)
+		"boss_intro":
+			boss_intro_ended.emit()
+		_:
+			pass
+=== END FILE ===
+
+=== FILE: scripts/wave_spawner.gd ===
+extends Node
+
+## Handles the actual spawning of enemies during waves.
+## Validates enemy scenes before spawning and handles errors.
+
+signal enemy_spawned(enemy_type: String, position: Vector2)
+signal spawn_error(error_message: String)
+signal wave_spawn_complete(wave_number: int)
+
+@export var spawn_points: Array[Node2D] = []
+@export var enemy_scenes: Dictionary = {}
+
+var current_wave: int = 0
+var enemies_to_spawn: int = 0
+var spawned_count: int = 0
+var difficulty_multiplier: float = 1.0
+
+func _ready() -> void:
+	# Preload enemy scenes if not already loaded
+	for enemy_type in WaveConfig.ENEMY_TYPES:
+		if not enemy_scenes.has(enemy_type):
+			var scene_path := "res://enemies/%s.tscn" % enemy_type
+			if ResourceLoader.exists(scene_path):
+				enemy_scenes[enemy_type] = preload(scene_path)
+			else:
+				spawn_error.emit("Missing enemy scene: %s" % scene_path)
+
+func start_wave_spawning(wave_number: int) -> void:
+	current_wave = wave_number
+	difficulty_multiplier = WaveConfig.get_difficulty_multiplier(wave_number)
+	enemies_to_spawn = WaveConfig.get_enemy_count_for_wave(wave_number)
+	spawned_count = 0
+
+	if WaveConfig.is_boss_wave(wave_number):
+		_spawn_boss()
+		return
+
+	# Start spawning regular enemies
+	_spawn_next_enemy()
+
+func _spawn_next_enemy() -> void:
+	if spawned_count >= enemies_to_spawn:
+		wave_spawn_complete.emit(current_wave)
+		return
+
+	var enemy_type := _select_enemy_type()
+	if not WaveConfig.validate_enemy_type(enemy_type):
+		spawn_error.emit("Invalid enemy type selected: %s" % enemy_type)
+		return
+
+	if not enemy_scenes.has(enemy_type):
+		spawn_error.emit("Enemy scene not loaded: %s" % enemy_type)
+		return
+
+	var spawn_point := _select_spawn_point()
+	if spawn_point == null:
+		spawn_error.emit("No valid spawn points available")
+		return
+
+	var enemy_scene := enemy_scenes[enemy_type]
+	var enemy := enemy_scene.instantiate()
+	if enemy == null:
+		spawn_error.emit("Failed to instantiate enemy: %s" % enemy_type)
+		return
+
+	# Apply difficulty scaling if the enemy supports it
+	if enemy.has_method("set_difficulty_multiplier"):
+		enemy.set_difficulty_multiplier(difficulty_multiplier)
+
+	spawn_point.add_child(enemy)
+	enemy.global_position = spawn_point.global_position
+	enemy_spawned.emit(enemy_type, spawn_point.global_position)
+	spawned_count += 1
+
+	# Schedule next spawn with a small delay
+	get_tree().create_timer(0.3).timeout.connect(_spawn_next_enemy.bind())
+
+func _spawn_boss() -> void:
+	var boss_scene_path := "res://enemies/%s.tscn" % WaveConfig.BOSS_SCENE
+	if not ResourceLoader.exists(boss_scene_path):
+		spawn_error.emit("Boss scene not found: %s" % boss_scene_path)
+		return
+
+	var boss_scene := preload(boss_scene_path)
+	var boss := boss_scene.instantiate()
+	if boss == null:
+		spawn_error.emit("Failed to instantiate boss")
+		return
+
+	# Center the boss in the arena
+	var center_point := _get_arena_center()
+	if center_point == null:
+		spawn_error.emit("No arena center point available")
+		return
+
+	get_parent().add_child(boss)
+	boss.global_position = center_point
+	enemy_spawned.emit(WaveConfig.BOSS_SCENE, center_point)
+	spawned_count += 1
+	wave_spawn_complete.emit(current_wave)
+
+func _select_enemy_type() -> String:
+	# Weighted random selection based on wave number
+	var weights := [1.0, 0.8, 0.5, 0.3]  # Basic, Fast, Tank, Shooter
+	if current_wave >= 3:
+		weights[1] = 1.0  # Increase fast enemy chance
+	if current_wave >= 4:
+		weights[2] = 0.8  # Increase tank enemy chance
+
+	var total_weight := 0.0
+	for weight in weights:
+		total_weight += weight
+
+	var rand_val := randf() * total_weight
+	var cumulative := 0.0
+	for i in range(weights.size()):
+		cumulative += weights[i]
+		if rand_val <= cumulative:
+			return WaveConfig.ENEMY_TYPES[i]
+
+	return WaveConfig.ENEMY_TYPES[0]  # Fallback to basic
+
+func _select_spawn_point() -> Node2D:
+	if spawn_points.size() == 0:
+		return null
+	return spawn_points[randi() % spawn_points.size()]
+
+func _get_arena_center() -> Vector2:
+	# Try to find a node named "ArenaCenter" or use (0,0)
+	var arena_center := get_node_or_null("/root/Game/ArenaCenter")
+	if arena_center != null:
+		return arena_center.global_position
+	return Vector2.ZERO
+=== END FILE ===
+
+=== END OF RESPONSE ===

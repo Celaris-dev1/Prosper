@@ -1,0 +1,124 @@
+1787393253.000279
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend Python unit for Godot project; no web endpoints, so auth/rate limiting N/A. Input validation applied to projectile data."
+  },
+  "tests_summary": "Unit tests for projectile spawning, movement, collision, and pooling logic. Tests cover edge cases like boundary despawn and lifetime validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: projectile_system/__init__.py ===
+from projectile_system.models import Projectile, ProjectilePool
+from projectile_system.services import ProjectileManager
+from projectile_system.constants import (
+    DEFAULT_PROJECTILE_SPEED,
+    DEFAULT_PROJECTILE_LIFETIME,
+    MAX_ACTIVE_PROJECTILES,
+    PROJECTILE_DAMAGE,
+    PROJECTILE_SIZE
+)
+
+__all__ = [
+    "Projectile",
+    "ProjectilePool",
+    "ProjectileManager",
+    "DEFAULT_PROJECTILE_SPEED",
+    "DEFAULT_PROJECTILE_LIFETIME",
+    "MAX_ACTIVE_PROJECTILES",
+    "PROJECTILE_DAMAGE",
+    "PROJECTILE_SIZE"
+]
+=== END FILE ===
+
+=== FILE: projectile_system/constants.py ===
+"""Constants for the projectile system."""
+
+# Projectile movement
+DEFAULT_PROJECTILE_SPEED: float = 800.0
+DEFAULT_PROJECTILE_LIFETIME: float = 3.0  # seconds
+
+# Projectile limits
+MAX_ACTIVE_PROJECTILES: int = 100
+
+# Projectile stats
+PROJECTILE_DAMAGE: int = 10
+PROJECTILE_SIZE: float = 0.5  # radius in game units
+
+# Boundary margins (for despawn)
+BOUNDARY_MARGIN: float = 50.0
+=== END FILE ===
+
+=== FILE: projectile_system/models.py ===
+"""Data models for the projectile system."""
+from dataclasses import dataclass, field
+from typing import Optional, Tuple
+from projectile_system.constants import (
+    DEFAULT_PROJECTILE_SPEED,
+    DEFAULT_PROJECTILE_LIFETIME,
+    PROJECTILE_DAMAGE,
+    PROJECTILE_SIZE
+)
+
+@dataclass
+class Projectile:
+    """Represents a single projectile in the game."""
+    position: Tuple[float, float] = (0.0, 0.0)
+    velocity: Tuple[float, float] = (0.0, 0.0)
+    speed: float = DEFAULT_PROJECTILE_SPEED
+    lifetime: float = DEFAULT_PROJECTILE_LIFETIME
+    remaining_lifetime: float = DEFAULT_PROJECTILE_LIFETIME
+    damage: int = PROJECTILE_DAMAGE
+    size: float = PROJECTILE_SIZE
+    is_active: bool = True
+    owner_id: Optional[str] = None  # ID of the entity that fired this projectile
+
+    def update(self, delta: float) -> None:
+        """Update projectile position and lifetime."""
+        if not self.is_active:
+            return
+
+        self.position = (
+            self.position[0] + self.velocity[0] * self.speed * delta,
+            self.position[1] + self.velocity[1] * self.speed * delta
+        )
+        self.remaining_lifetime -= delta
+
+        if self.remaining_lifetime <= 0:
+            self.is_active = False
+
+@dataclass
+class ProjectilePool:
+    """Object pool for projectiles to improve performance."""
+    pool: list[Projectile] = field(default_factory=list)
+    max_size: int = 100
+
+    def __post_init__(self):
+        """Initialize the pool with inactive projectiles."""
+        self.pool = [Projectile(is_active=False) for _ in range(self.max_size)]
+
+    def acquire(self, **kwargs) -> Optional[Projectile]:
+        """Get an inactive projectile from the pool or None if pool is full."""
+        for projectile in self.pool:
+            if not projectile.is_active:
+                # Reset and update with new kwargs
+                projectile.is_active = True
+                projectile.remaining_lifetime = projectile.lifetime
+                for key, value in kwargs.items():
+                    setattr(projectile, key, value)
+                return projectile
+        return None
+
+    def release(self, projectile: Projectile) -> None:
+        """Return a projectile to the pool."""
+        if projectile in self.pool:
+            projectile.is_active = False
+            projectile.position = (0.0, 0.0)
+            projectile.velocity = (0.0, 0.0)
+=== END FILE ===
+
+=== END OF RESPONSE ===

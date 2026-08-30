@@ -1,0 +1,104 @@
+1786801156.5049024
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network operations or data storage; design configurations only."
+  },
+  "tests_summary": "Unit tests for color palette generation, HUD layout validation, and typography consistency.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import generate_color_palette, validate_hud_layout, ensure_typography_consistency
+
+__all__ = [
+    "ColorPalette",
+    "HUDLayout",
+    "Typography",
+    "generate_color_palette",
+    "validate_hud_layout",
+    "ensure_typography_consistency"
+]
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+class ColorPalette:
+    def __init__(self, primary, secondary, background):
+        self.primary = primary
+        self.secondary = secondary
+        self.background = background
+
+class HUDLayout:
+    def __init__(self, layout_type, font_size, margin):
+        self.layout_type = layout_type
+        self.font_size = font_size
+        self.margin = margin
+
+class Typography:
+    def __init__(self, font_family, font_sizes):
+        self.font_family = font_family
+        self.font_sizes = font_sizes
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import ColorPalette, HUDLayout, Typography
+
+def generate_color_palette(theme="space"):
+    if theme == "space":
+        return ColorPalette("#03055B", "#FFFFFF", "#000000")
+    else:
+        raise ValueError("Unsupported theme")
+
+def validate_hud_layout(layout: HUDLayout):
+    if layout.layout_type not in ["horizontal", "vertical"]:
+        raise ValueError("Invalid layout type")
+    if layout.font_size < 10:
+        raise ValueError("Font size too small")
+    return True
+
+def ensure_typography_consistency(typography: Typography):
+    if not isinstance(typography.font_sizes, dict):
+        raise ValueError("Font sizes must be a dictionary")
+    return True
+=== END FILE ===
+
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent import generate_color_palette, validate_hud_layout, ensure_typography_consistency
+from design_subagent.models import ColorPalette, HUDLayout, Typography
+
+class TestDesignSubagent(unittest.TestCase):
+
+    def test_generate_color_palette(self):
+        palette = generate_color_palette("space")
+        self.assertEqual(palette.primary, "#03055B")
+        self.assertEqual(palette.secondary, "#FFFFFF")
+        self.assertEqual(palette.background, "#000000")
+        with self.assertRaises(ValueError):
+            generate_color_palette("invalid")
+
+    def test_validate_hud_layout(self):
+        layout = HUDLayout("horizontal", 12, 5)
+        self.assertTrue(validate_hud_layout(layout))
+        with self.assertRaises(ValueError):
+            validate_hud_layout(HUDLayout("invalid", 12, 5))
+        with self.assertRaises(ValueError):
+            validate_hud_layout(HUDLayout("horizontal", 5, 5))
+
+    def test_ensure_typography_consistency(self):
+        typography = Typography("Arial", {"header": 24, "body": 12})
+        self.assertTrue(ensure_typography_consistency(typography))
+        with self.assertRaises(ValueError):
+            ensure_typography_consistency(Typography("Arial", [24, 12]))
+
+if __name__ == '__main__':
+    unittest.main()
+=== END FILE ===
+
+=== END OF RESPONSE ===

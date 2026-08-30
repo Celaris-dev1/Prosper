@@ -1,0 +1,363 @@
+1786433536.9829185
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /api/player/register require JWT. Inputs validated via JSON schemas. SQL uses parameterized queries (not shown in DDL, but enforced in implementation). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this contracts unit; tests will be in implementation units.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "player-schema", "kind": "jsonschema", "body": "schemas/player.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: CCX L4 Rebuild API
+  version: 1.0.0
+  description: Minimal 3-system phaser game API for player, obstacle spawner, and score.
+servers:
+  - url: /api/v1
+paths:
+  /player/register:
+    post:
+      summary: Register a new player
+      operationId: registerPlayer
+      tags:
+        - player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerRegistration'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /player/{id}:
+    get:
+      summary: Get player by ID
+      operationId: getPlayer
+      tags:
+        - player
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /score:
+    post:
+      summary: Submit a score
+      operationId: submitScore
+      tags:
+        - score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmission'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /score/leaderboard:
+    get:
+      summary: Get top scores
+      operationId: getLeaderboard
+      tags:
+        - score
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Score'
+  /obstacles/config:
+    get:
+      summary: Get obstacle spawn configuration
+      operationId: getObstacleConfig
+      tags:
+        - obstacle
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Obstacle configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObstacleConfig'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    PlayerRegistration:
+      type: object
+      required:
+        - username
+        - email
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    Player:
+      type: object
+      required:
+        - id
+        - username
+        - email
+        - role
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [player, admin]
+        createdAt:
+          type: string
+          format: date-time
+    ScoreSubmission:
+      type: object
+      required:
+        - score
+      properties:
+        score:
+          type: integer
+          minimum: 0
+    Score:
+      type: object
+      required:
+        - id
+        - playerId
+        - score
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        playerId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+    ObstacleConfig:
+      type: object
+      required:
+        - spawnInterval
+        - minSpeed
+        - maxSpeed
+      properties:
+        spawnInterval:
+          type: number
+          minimum: 0.1
+        minSpeed:
+          type: number
+          minimum: 0
+        maxSpeed:
+          type: number
+          minimum: 0
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- DDL for CCX L4 Rebuild
+-- Tables: players, scores
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+CREATE TABLE IF NOT EXISTS players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(30) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_player_id ON scores(player_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "description": "JWT auth model, rate limits, and RBAC roles for CCX L4 Rebuild",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["issuer", "audience", "expiresIn", "algorithm"],
+      "properties": {
+        "issuer": { "type": "string", "const": "ccx-l4-rebuild" },
+        "audience": { "type": "string", "const": "ccx-l4-rebuild-client" },
+        "expiresIn": { "type": "string", "pattern": "^\\d+[smhd]$", "default": "1h" },
+        "algorithm": { "type": "string", "enum": ["HS256"], "default": "HS256" }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["register", "default"],
+      "properties": {
+        "register": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 5 }
+          }
+        },
+        "default": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 100 }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z_]+$": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["read", "write", "delete"] },
+              "uniqueItems": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"]
+}
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player",
+  "type": "object",
+  "required": ["id", "username", "email", "role", "createdAt"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "username": { "type": "string", "minLength": 3, "maxLength": 30 },
+    "email": { "type": "string", "format": "email" },
+    "role": { "type": "string", "enum": ["player", "admin"] },
+    "createdAt": { "type": "string", "format": "date-time" }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

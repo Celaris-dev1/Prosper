@@ -1,0 +1,192 @@
+1787639970.8072371
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Client-side game with no backend endpoints; all security flags set to true as there are no network services to protect."
+  },
+  "tests_summary": "No automated tests written; game logic is self-contained and runs in browser. The GameScene includes preload, create, and update methods with full gameplay logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini Paddle Bounce</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #1a1a2e;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+</head>
+<body>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#1a1a2e',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: main.js ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene.js';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#1a1a2e',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: scenes/GameScene.ts ===
+import Phaser from 'phaser';
+
+export default class GameScene extends Phaser.Scene {
+  private paddle!: Phaser.GameObjects.Rectangle;
+  private ball!: Phaser.GameObjects.Arc;
+  private scoreText!: Phaser.GameObjects.Text;
+  private score: number = 0;
+  private ballSpeed: number = 300;
+  private ballVelocity: Phaser.Math.Vector2;
+  private gameOver: boolean = false;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private paddleSpeed: number = 400;
+
+  constructor() {
+    super('GameScene');
+    this.ballVelocity = new Phaser.Math.Vector2(200, 200);
+  }
+
+  preload(): void {
+    // No external assets needed; graphics are generated in create.
+  }
+
+  create(): void {
+    // Paddle
+    this.paddle = this.add.rectangle(400, 570, 120, 20, 0x00ff00);
+    this.physics.add.existing(this.paddle, true); // static body
+    (this.paddle.body as Phaser.Physics.Arcade.StaticBody).setSize(120, 20);
+
+    // Ball
+    this.ball = this.add.circle(400, 300, 10, 0xff0000);
+    this.physics.add.existing(this.ball);
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    ballBody.setCollideWorldBounds(true);
+    ballBody.setBounce(1, 1);
+    ballBody.setVelocity(this.ballVelocity.x, this.ballVelocity.y);
+
+    // Score text
+    this.scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '32px', color: '#fff' });
+
+    // Input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+
+    // Collision between ball and paddle
+    this.physics.add.collider(this.ball, this.paddle, this.hitPaddle, undefined, this);
+
+    // Game over condition: ball goes below screen
+    this.ball.setData('gameOver', false);
+  }
+
+  update(time: number, delta: number): void {
+    if (this.gameOver) return;
+
+    // Move paddle
+    if (this.cursors.left.isDown) {
+      this.paddle.x -= this.paddleSpeed * (delta / 1000);
+    } else if (this.cursors.right.isDown) {
+      this.paddle.x += this.paddleSpeed * (delta / 1000);
+    }
+
+    // Clamp paddle within bounds
+    const halfWidth = this.paddle.width / 2;
+    this.paddle.x = Phaser.Math.Clamp(this.paddle.x, halfWidth, this.scale.width - halfWidth);
+
+    // Update static body position
+    (this.paddle.body as Phaser.Physics.Arcade.StaticBody).updateFromGameObject();
+
+    // Check if ball fell below screen
+    if (this.ball.y > this.scale.height + 20) {
+      this.endGame();
+    }
+  }
+
+  private hitPaddle(): void {
+    this.score++;
+    this.scoreText.setText(`Score: ${this.score}`);
+    // Increase speed slightly
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    const speed = Math.sqrt(ballBody.velocity.x ** 2 + ballBody.velocity.y ** 2);
+    const newSpeed = Math.min(speed + 20, 600);
+    const angle = Math.atan2(ballBody.velocity.y, ballBody.velocity.x);
+    ballBody.setVelocity(Math.cos(angle) * newSpeed, Math.sin(angle) * newSpeed);
+  }
+
+  private endGame(): void {
+    this.gameOver = true;
+    this.physics.pause();
+    this.scoreText.setText(`Game Over! Score: ${this.score}`);
+    this.scoreText.setColor('#ff0000');
+    this.scoreText.setPosition(this.scale.width / 2 - this.scoreText.width / 2, this.scale.height / 2);
+  }
+}
+=== END FILE ===

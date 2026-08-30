@@ -1,0 +1,105 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://api.finalverify.example/schemas/security.json",
+  "title": "FinalVerify Security Schema",
+  "description": "Security model: JWT auth, rate limits, RBAC roles, and hardening rules.",
+  "type": "object",
+  "required": ["auth", "rateLimits", "rbac", "headers", "inputValidation"],
+  "properties": {
+    "auth": {
+      "type": "object",
+      "required": ["type", "accessTokenTtlSeconds", "refreshTokenTtlSeconds", "issuer", "audience", "algorithm"],
+      "properties": {
+        "type": { "const": "jwt" },
+        "algorithm": { "enum": ["HS256", "RS256"], "default": "HS256" },
+        "issuer": { "type": "string", "default": "finalverify-api" },
+        "audience": { "type": "string", "default": "finalverify-client" },
+        "accessTokenTtlSeconds": { "type": "integer", "minimum": 60, "default": 900 },
+        "refreshTokenTtlSeconds": { "type": "integer", "minimum": 3600, "default": 604800 },
+        "refreshTokenRotation": { "type": "boolean", "default": true }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["global", "auth", "scores"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["requestsPerMinute", "windowSeconds"],
+          "properties": {
+            "requestsPerMinute": { "type": "integer", "minimum": 1, "default": 120 },
+            "windowSeconds": { "type": "integer", "minimum": 1, "default": 60 }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "required": ["requestsPerMinute", "windowSeconds"],
+          "properties": {
+            "requestsPerMinute": { "type": "integer", "minimum": 1, "default": 10 },
+            "windowSeconds": { "type": "integer", "minimum": 1, "default": 60 }
+          }
+        },
+        "scores": {
+          "type": "object",
+          "required": ["requestsPerMinute", "windowSeconds"],
+          "properties": {
+            "requestsPerMinute": { "type": "integer", "minimum": 1, "default": 30 },
+            "windowSeconds": { "type": "integer", "minimum": 1, "default": 60 }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "enum": ["admin", "player"] }
+        },
+        "permissions": {
+          "type": "object",
+          "required": ["admin", "player"],
+          "properties": {
+            "admin": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["scores:read", "scores:write", "users:read", "users:write"]
+            },
+            "player": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["scores:read", "scores:write"]
+            }
+          }
+        }
+      }
+    },
+    "headers": {
+      "type": "object",
+      "required": ["csp", "xFrameOptions", "xContentTypeOptions", "referrerPolicy", "hsts"],
+      "properties": {
+        "csp": {
+          "type": "string",
+          "default": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'"
+        },
+        "xFrameOptions": { "const": "DENY" },
+        "xContentTypeOptions": { "const": "nosniff" },
+        "referrerPolicy": { "const": "no-referrer" },
+        "hsts": { "type": "boolean", "default": true }
+      }
+    },
+    "inputValidation": {
+      "type": "object",
+      "required": ["sanitizeHtml", "maxBodyBytes", "allowedContentTypes"],
+      "properties": {
+        "sanitizeHtml": { "type": "boolean", "default": true },
+        "maxBodyBytes": { "type": "integer", "minimum": 1, "default": 65536 },
+        "allowedContentTypes": {
+          "type": "array",
+          "items": { "const": "application/json" }
+        }
+      }
+    }
+  }
+}

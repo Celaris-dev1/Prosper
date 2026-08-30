@@ -1,0 +1,47 @@
+{
+  "auth": {
+    "type": "jwt",
+    "algorithm": "HS256",
+    "secret_rotation": "every 30 days",
+    "token_expiry": "24h",
+    "refresh_token_expiry": "7d"
+  },
+  "rate_limits": {
+    "global": {
+      "requests_per_minute": 100,
+      "burst_limit": 20
+    },
+    "endpoints": {
+      "/sessions": {
+        "post": { "requests_per_minute": 10, "burst_limit": 5 }
+      },
+      "/scores": {
+        "post": { "requests_per_minute": 20, "burst_limit": 10 },
+        "get": { "requests_per_minute": 30, "burst_limit": 15 }
+      }
+    }
+  },
+  "rbac": {
+    "roles": {
+      "player": {
+        "description": "Standard game player",
+        "permissions": ["read:session", "create:session", "create:score", "read:leaderboard"]
+      },
+      "admin": {
+        "description": "Game administrator",
+        "permissions": ["*"]
+      }
+    },
+    "default_role": "player"
+  },
+  "csp": {
+    "default-src": ["'self'"],
+    "script-src": ["'self'", "'unsafe-inline'"],
+    "style-src": ["'self'", "'unsafe-inline'"],
+    "img-src": ["'self'", "data:"]
+  },
+  "input_validation": {
+    "enabled": true,
+    "schema_files": ["schemas/*.json"]
+  }
+}

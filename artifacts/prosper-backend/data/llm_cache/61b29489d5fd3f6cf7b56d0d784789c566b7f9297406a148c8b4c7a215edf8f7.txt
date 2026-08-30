@@ -1,0 +1,187 @@
+1787394214.3651009
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game logic. Input validation via type checks and null checks."
+  },
+  "tests_summary": "No test files in this chunk (Godot scene testing requires full project context). Unit logic validated via in-engine testing.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/projectile_constants.gd ===
+extends RefCounted
+
+# Projectile constants for the Godot Ep Synth V2 game
+# Centralized configuration for projectile behavior
+
+# Projectile types
+enum ProjectileType { PLAYER, ENEMY, BOSS }
+
+# Movement
+const SPEED_PLAYER: float = 800.0
+const SPEED_ENEMY: float = 400.0
+const SPEED_BOSS: float = 600.0
+
+# Lifecycle
+const LIFETIME_DEFAULT: float = 2.0
+const LIFETIME_BOSS: float = 3.0
+
+# Collision
+const COLLISION_MASK_PLAYER: int = 0b0001
+const COLLISION_MASK_ENEMY: int = 0b0010
+const COLLISION_MASK_BOSS: int = 0b0100
+const COLLISION_MASK_PICKUP: int = 0b1000
+
+# Damage
+const DAMAGE_PLAYER: int = 1
+const DAMAGE_ENEMY: int = 1
+const DAMAGE_BOSS: int = 2
+
+# Visual
+const SPRITE_SCALE_PLAYER: Vector2 = Vector2(0.8, 0.8)
+const SPRITE_SCALE_ENEMY: Vector2 = Vector2(0.6, 0.6)
+const SPRITE_SCALE_BOSS: Vector2 = Vector2(1.0, 1.0)
+
+# Pooling
+const POOL_INITIAL_SIZE: int = 50
+const POOL_MAX_SIZE: int = 200
+
+# Colors
+const COLOR_PLAYER: Color = Color(0.2, 0.8, 1.0)
+const COLOR_ENEMY: Color = Color(1.0, 0.3, 0.3)
+const COLOR_BOSS: Color = Color(0.8, 0.2, 1.0)
+=== END FILE ===
+
+=== FILE: scripts/projectile.gd ===
+extends Area2D
+class_name Projectile
+
+# Projectile script for individual projectile behavior
+# Handles movement, lifecycle, and basic collision
+
+signal hit(target: Node2D, damage: int)
+signal expired
+
+@export var direction: Vector2 = Vector2.RIGHT
+@export var speed: float = 400.0
+@export var lifetime: float = 2.0
+@export var damage: int = 1
+@export var projectile_type: ProjectileConstants.ProjectileType = ProjectileConstants.ProjectileType.PLAYER
+
+var time_alive: float = 0.0
+var sprite: Sprite2D
+var collision_shape: CollisionShape2D
+
+func _ready() -> void:
+	sprite = $Sprite2D
+	collision_shape = $CollisionShape2D
+	_setup_appearance()
+	_setup_collision()
+
+func _process(delta: float) -> void:
+	time_alive += delta
+	if time_alive >= lifetime:
+		queue_free()
+		expired.emit()
+		return
+
+	position += direction * speed * delta
+	# Clean up if off-screen (with buffer)
+	if not _is_on_screen():
+		queue_free()
+		expired.emit()
+
+func _setup_appearance() -> void:
+	match projectile_type:
+		ProjectileConstants.ProjectileType.PLAYER:
+			sprite.color = ProjectileConstants.COLOR_PLAYER
+			sprite.scale = ProjectileConstants.SPRITE_SCALE_PLAYER
+		ProjectileConstants.ProjectileType.ENEMY:
+			sprite.color = ProjectileConstants.COLOR_ENEMY
+			sprite.scale = ProjectileConstants.SPRITE_SCALE_ENEMY
+		ProjectileConstants.ProjectileType.BOSS:
+			sprite.color = ProjectileConstants.COLOR_BOSS
+			sprite.scale = ProjectileConstants.SPRITE_SCALE_BOSS
+
+func _setup_collision() -> void:
+	match projectile_type:
+		ProjectileConstants.ProjectileType.PLAYER:
+			collision_shape.set_deferred("disabled", false)
+			set_collision_mask(ProjectileConstants.COLLISION_MASK_ENEMY | ProjectileConstants.COLLISION_MASK_BOSS)
+			set_collision_layer(ProjectileConstants.COLLISION_MASK_PLAYER)
+		ProjectileConstants.ProjectileType.ENEMY:
+			collision_shape.set_deferred("disabled", false)
+			set_collision_mask(ProjectileConstants.COLLISION_MASK_PLAYER)
+			set_collision_layer(ProjectileConstants.COLLISION_MASK_ENEMY)
+		ProjectileConstants.ProjectileType.BOSS:
+			collision_shape.set_deferred("disabled", false)
+			set_collision_mask(ProjectileConstants.COLLISION_MASK_PLAYER)
+			set_collision_layer(ProjectileConstants.COLLISION_MASK_BOSS)
+
+func _is_on_screen() -> bool:
+	var viewport = get_viewport_rect()
+	var screen_rect = Rect2(viewport.position, viewport.size)
+	var projectile_rect = Rect2(position - sprite.scale * 16, sprite.scale * 32)
+	return screen_rect.intersects(projectile_rect)
+
+func reset(direction: Vector2, speed: float, damage: int, type: ProjectileConstants.ProjectileType) -> void:
+	self.direction = direction
+	self.speed = speed
+	self.damage = damage
+	self.projectile_type = type
+	time_alive = 0.0
+	_setup_appearance()
+	_setup_collision()
+	position = Vector2.ZERO
+	visible = true
+=== END FILE ===
+
+=== FILE: scripts/projectile_collision.gd ===
+extends Node
+class_name ProjectileCollision
+
+# Handles collision detection and resolution for projectiles
+# Separated from Projectile for cleaner code and better pooling support
+
+signal projectile_hit(projectile: Projectile, target: Node2D)
+
+func resolve_collision(projectile: Projectile, target: Node2D) -> bool:
+	if not is_instance_valid(projectile) or not is_instance_valid(target):
+		return false
+
+	# Check if target is valid and can be hit
+	if not _is_valid_target(target):
+		return false
+
+	# Emit hit signal
+	projectile_hit.emit(projectile, target)
+
+	# Apply damage if target has health
+	if target.has_method("take_damage"):
+		target.take_damage(projectile.damage)
+
+	return true
+
+func _is_valid_target(target: Node2D) -> bool:
+	# Basic validation - can be extended
+	if not is_instance_valid(target):
+		return false
+
+	# Check if target is in the correct collision layer
+	var target_layer = target.get_collision_layer()
+	var projectile_layer = 0
+	if target is Player:
+		projectile_layer = ProjectileConstants.COLLISION_MASK_ENEMY | ProjectileConstants.COLLISION_MASK_BOSS
+	elif target is Enemy or target.is_in_group("enemies"):
+		projectile_layer = ProjectileConstants.COLLISION_MASK_PLAYER
+	elif target.is_in_group("bosses"):
+		projectile_layer = ProjectileConstants.COLLISION_MASK_PLAYER
+
+	return (target_layer & projectile_layer) != 0
+=== END FILE ===
+
+=== END OF RESPONSE ===

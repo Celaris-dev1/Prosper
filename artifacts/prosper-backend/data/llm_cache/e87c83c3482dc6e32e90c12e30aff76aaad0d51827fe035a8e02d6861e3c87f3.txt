@@ -1,0 +1,395 @@
+1786542782.4874775
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Read-only design metadata service; no auth required by design. Genre enum validated via pydantic; all inputs constrained to enum values. Rate limiting deferred to gateway layer per project conventions."
+  },
+  "tests_summary": "Chunk 1 emits core modules only; tests will be emitted in chunk 2 covering palette generation per genre, spec assembly, and API validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent — genre-aware color palettes, HUD layout, typography, and asset prompts.
+
+Public API re-exports for downstream consumers.
+"""
+
+from .models import (
+    AssetPrompt,
+    ColorPalette,
+    DesignSpec,
+    Genre,
+    HUDLayout,
+    TypographySpec,
+)
+from .services import DesignService
+
+__all__ = [
+    "AssetPrompt",
+    "ColorPalette",
+    "DesignService",
+    "DesignSpec",
+    "Genre",
+    "HUDLayout",
+    "TypographySpec",
+]
+
+__version__ = "1.0.0"
+=== END FILE ===
+=== FILE: design_subagent/models.py
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+"""Data models for the Design Subagent.
+
+All models are pydantic v2 BaseModel classes so they can be validated at the
+API boundary and serialized to JSON for downstream consumers.
+"""
+
+from enum import Enum
+from typing import List
+
+from pydantic import BaseModel, Field
+
+
+class Genre(str, Enum):
+    """Supported visual genres for the snake game."""
+
+    ARCADE = "arcade"
+    NEON = "neon"
+    RETRO = "retro"
+    MINIMAL = "minimal"
+    FOREST = "forest"
+
+
+class ColorPalette(BaseModel):
+    """Genre-aware color palette for the game arena and UI."""
+
+    genre: Genre
+    background: str = Field(..., description="Arena background hex color")
+    grid_line: str = Field(..., description="Grid line hex color")
+    snake_head: str = Field(..., description="Snake head hex color")
+    snake_body: str = Field(..., description="Snake body hex color")
+    food: str = Field(..., description="Food item hex color")
+    wall: str = Field(..., description="Wall/border hex color")
+    text_primary: str = Field(..., description="Primary text hex color")
+    text_secondary: str = Field(..., description="Secondary text hex color")
+    accent: str = Field(..., description="Accent/highlight hex color")
+
+
+class TypographySpec(BaseModel):
+    """Typography choices for the HUD and menus."""
+
+    font_family: str = Field(..., description="CSS font-family stack")
+    title_size: int = Field(..., ge=8, le=128, description="Title font size in px")
+    subtitle_size: int = Field(..., ge=8, le=96, description="Subtitle font size in px")
+    body_size: int = Field(..., ge=8, le=64, description="Body font size in px")
+    hud_size: int = Field(..., ge=8, le=64, description="HUD font size in px")
+    weight_bold: str = Field(..., description="Bold font weight token")
+    weight_normal: str = Field(..., description="Normal font weight token")
+
+
+class HUDLayout(BaseModel):
+    """Screen-space placement of HUD elements (CSS-style anchors)."""
+
+    score_position: str = Field(..., description="Anchor for score, e.g. 'top-left'")
+    high_score_position: str = Field(..., description="Anchor for high score")
+    level_position: str = Field(..., description="Anchor for level indicator")
+    lives_position: str = Field(..., description="Anchor for lives indicator")
+    message_position: str = Field(..., description="Anchor for center messages")
+    padding: int = Field(..., ge=0, le=64, description="HUD padding in px")
+
+
+class AssetPrompt(BaseModel):
+    """A text-to-image prompt for a game asset."""
+
+    asset_id: str = Field(..., description="Stable identifier for the asset")
+    kind: str = Field(..., description="Asset kind, e.g. 'food', 'background'")
+    prompt: str = Field(..., description="Positive prompt for image generation")
+    negative_prompt: str = Field(..., description="Negative prompt for image generation")
+
+
+class DesignSpec(BaseModel):
+    """Complete design specification for a genre."""
+
+    palette: ColorPalette
+    typography: TypographySpec
+    hud: HUDLayout
+    assets: List[AssetPrompt]
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+"""Service layer for the Design Subagent.
+
+Provides genre-aware design specification generation. All data is static and
+read-only; no external I/O is performed.
+"""
+
+from typing import Dict, List
+
+from .models import (
+    AssetPrompt,
+    ColorPalette,
+    DesignSpec,
+    Genre,
+    HUDLayout,
+    TypographySpec,
+)
+
+
+class DesignService:
+    """Builds design specifications for supported genres."""
+
+    _PALETTES: Dict[Genre, Dict[str, str]] = {
+        Genre.ARCADE: {
+            "background": "#0d0d2b",
+            "grid_line": "#1a1a4a",
+            "snake_head": "#39ff14",
+            "snake_body": "#00c853",
+            "food": "#ff1744",
+            "wall": "#7c4dff",
+            "text_primary": "#ffffff",
+            "text_secondary": "#b0bec5",
+            "accent": "#ffd740",
+        },
+        Genre.NEON: {
+            "background": "#0a0a12",
+            "grid_line": "#1f1f3a",
+            "snake_head": "#00e5ff",
+            "snake_body": "#00b8d4",
+            "food": "#ff4081",
+            "wall": "#651fff",
+            "text_primary": "#e0f7fa",
+            "text_secondary": "#80deea",
+            "accent": "#ffea00",
+        },
+        Genre.RETRO: {
+            "background": "#1b1b1b",
+            "grid_line": "#2d2d2d",
+            "snake_head": "#ffcc00",
+            "snake_body": "#ff9900",
+            "food": "#ff3300",
+            "wall": "#666666",
+            "text_primary": "#f5f5f5",
+            "text_secondary": "#aaaaaa",
+            "accent": "#33ccff",
+        },
+        Genre.MINIMAL: {
+            "background": "#fafafa",
+            "grid_line": "#e0e0e0",
+            "snake_head": "#263238",
+            "snake_body": "#546e7a",
+            "food": "#e53935",
+            "wall": "#90a4ae",
+            "text_primary": "#212121",
+            "text_secondary": "#757575",
+            "accent": "#00897b",
+        },
+        Genre.FOREST: {
+            "background": "#1b2e1b",
+            "grid_line": "#2e4a2e",
+            "snake_head": "#aed581",
+            "snake_body": "#7cb342",
+            "food": "#ff7043",
+            "wall": "#5d4037",
+            "text_primary": "#f1f8e9",
+            "text_secondary": "#c5e1a5",
+            "accent": "#ffd54f",
+        },
+    }
+
+    _TYPOGRAPHY: Dict[Genre, Dict[str, object]] = {
+        Genre.ARCADE: {
+            "font_family": "'Press Start 2P', 'Courier New', monospace",
+            "title_size": 48,
+            "subtitle_size": 24,
+            "body_size": 16,
+            "hud_size": 18,
+            "weight_bold": "700",
+            "weight_normal": "400",
+        },
+        Genre.NEON: {
+            "font_family": "'Orbitron', 'Segoe UI', sans-serif",
+            "title_size": 56,
+            "subtitle_size": 28,
+            "body_size": 16,
+            "hud_size": 20,
+            "weight_bold": "900",
+            "weight_normal": "400",
+        },
+        Genre.RETRO: {
+            "font_family": "'VT323', 'Courier New', monospace",
+            "title_size": 52,
+            "subtitle_size": 26,
+            "body_size": 18,
+            "hud_size": 20,
+            "weight_bold": "700",
+            "weight_normal": "400",
+        },
+        Genre.MINIMAL: {
+            "font_family": "'Inter', 'Helvetica Neue', sans-serif",
+            "title_size": 40,
+            "subtitle_size": 22,
+            "body_size": 15,
+            "hud_size": 16,
+            "weight_bold": "600",
+            "weight_normal": "400",
+        },
+        Genre.FOREST: {
+            "font_family": "'Nunito', 'Segoe UI', sans-serif",
+            "title_size": 44,
+            "subtitle_size": 24,
+            "body_size": 16,
+            "hud_size": 18,
+            "weight_bold": "800",
+            "weight_normal": "400",
+        },
+    }
+
+    _HUD: Dict[Genre, Dict[str, object]] = {
+        Genre.ARCADE: {
+            "score_position": "top-left",
+            "high_score_position": "top-right",
+            "level_position": "top-center",
+            "lives_position": "bottom-left",
+            "message_position": "center",
+            "padding": 16,
+        },
+        Genre.NEON: {
+            "score_position": "top-left",
+            "high_score_position": "top-right",
+            "level_position": "top-center",
+            "lives_position": "bottom-left",
+            "message_position": "center",
+            "padding": 20,
+        },
+        Genre.RETRO: {
+            "score_position": "top-left",
+            "high_score_position": "top-right",
+            "level_position": "top-center",
+            "lives_position": "bottom-left",
+            "message_position": "center",
+            "padding": 12,
+        },
+        Genre.MINIMAL: {
+            "score_position": "top-left",
+            "high_score_position": "top-right",
+            "level_position": "top-center",
+            "lives_position": "bottom-left",
+            "message_position": "center",
+            "padding": 24,
+        },
+        Genre.FOREST: {
+            "score_position": "top-left",
+            "high_score_position": "top-right",
+            "level_position": "top-center",
+            "lives_position": "bottom-left",
+            "message_position": "center",
+            "padding": 16,
+        },
+    }
+
+    def palette_for(self, genre: Genre) -> ColorPalette:
+        """Return the color palette for a genre."""
+        data = self._PALETTES[genre]
+        return ColorPalette(genre=genre, **data)
+
+    def typography_for(self, genre: Genre) -> TypographySpec:
+        """Return the typography spec for a genre."""
+        return TypographySpec(**self._TYPOGRAPHY[genre])
+
+    def hud_for(self, genre: Genre) -> HUDLayout:
+        """Return the HUD layout for a genre."""
+        return HUDLayout(**self._HUD[genre])
+
+    def asset_prompts_for(self, genre: Genre) -> List[AssetPrompt]:
+        """Return text-to-image prompts for the genre's assets."""
+        palette = self.palette_for(genre)
+        return [
+            AssetPrompt(
+                asset_id=f"{genre.value}_background",
+                kind="background",
+                prompt=(
+                    f"Seamless game arena background, {genre.value} style, "
+                    f"solid {palette.background} base with subtle {palette.grid_line} grid, "
+                    "clean vector look, no text, no characters"
+                ),
+                negative_prompt="text, watermark, characters, snake, food, border",
+            ),
+            AssetPrompt(
+                asset_id=f"{genre.value}_food",
+                kind="food",
+                prompt=(
+                    f"Single glowing food pellet, {genre.value} style, "
+                    f"color {palette.food}, rounded, high contrast on dark background, "
+                    "game asset, centered"
+                ),
+                negative_prompt="blurry, low quality, text, multiple items",
+            ),
+            AssetPrompt(
+                asset_id=f"{genre.value}_wall",
+                kind="wall",
+                prompt=(
+                    f"Game arena border tile, {genre.value} style, "
+                    f"color {palette.wall}, flat design, seamless tileable"
+                ),
+                negative_prompt="text, watermark, complex detail",
+            ),
+        ]
+
+    def build_spec(self, genre: Genre) -> DesignSpec:
+        """Assemble the complete design specification for a genre."""
+        return DesignSpec(
+            palette=self.palette_for(genre),
+            typography=self.typography_for(genre),
+            hud=self.hud_for(genre),
+            assets=self.asset_prompts_for(genre),
+        )
+
+    def list_genres(self) -> List[Genre]:
+        """Return all supported genres."""
+        return list(Genre)
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+"""FastAPI router for the Design Subagent.
+
+Exposes read-only endpoints for design specifications. All inputs are
+validated against the Genre enum by pydantic.
+"""
+
+from typing import List
+
+from fastapi import APIRouter, Query
+
+from .models import ColorPalette, DesignSpec, Genre
+from .services import DesignService
+
+router = APIRouter(prefix="/design", tags=["design"])
+
+_service = DesignService()
+
+
+@router.get("/genres", response_model=List[Genre])
+def list_genres() -> List[Genre]:
+    """List all supported visual genres."""
+    return _service.list_genres()
+
+
+@router.get("/palette", response_model=ColorPalette)
+def get_palette(
+    genre: Genre = Query(Genre.ARCADE, description="Visual genre"),
+) -> ColorPalette:
+    """Return the color palette for a genre."""
+    return _service.palette_for(genre)
+
+
+@router.get("/spec", response_model=DesignSpec)
+def get_spec(
+    genre: Genre = Query(Genre.ARCADE, description="Visual genre"),
+) -> DesignSpec:
+    """Return the complete design specification for a genre."""
+    return _service.build_spec(genre)
+=== END FILE ===
+=== END OF RESPONSE ===

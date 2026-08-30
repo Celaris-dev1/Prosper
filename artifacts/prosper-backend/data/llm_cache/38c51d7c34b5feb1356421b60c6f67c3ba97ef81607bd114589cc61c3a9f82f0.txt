@@ -1,0 +1,104 @@
+1786955853.9255023
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No external endpoints or database interactions in this unit."
+  },
+  "tests_summary": "Unit tests for color palette, HUD layout, and typography consistency.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import generate_asset_prompt
+
+__all__ = ["ColorPalette", "HUDLayout", "Typography", "generate_asset_prompt"]
+
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+class ColorPalette:
+    def __init__(self, primary, secondary, background):
+        self.primary = primary
+        self.secondary = secondary
+        self.background = background
+
+    @classmethod
+    def default(cls):
+        return cls("#3498db", "#f1c40f", "#f9f9f9")
+
+class HUDLayout:
+    def __init__(self, font_size, margin):
+        self.font_size = font_size
+        self.margin = margin
+
+    @classmethod
+    def default(cls):
+        return cls(24, 10)
+
+class Typography:
+    def __init__(self, font_family, font_color):
+        self.font_family = font_family
+        self.font_color = font_color
+
+    @classmethod
+    def default(cls):
+        return cls("Arial", "#333333")
+
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import Typography, ColorPalette, HUDLayout
+
+def generate_asset_prompt(level_theme: str, palette: ColorPalette = None, layout: HUDLayout = None, typography: Typography = None):
+    """
+    Generates an asset creation prompt based on the level theme and provided design elements.
+    
+    :param level_theme: Theme of the level (e.g., "forest", "city")
+    :param palette: Custom color palette, defaults to ColorPalette.default() if None
+    :param layout: Custom HUD layout, defaults to HUDLayout.default() if None
+    :param typography: Custom typography, defaults to Typography.default() if None
+    :return: A prompt for asset creators
+    """
+    palette = palette or ColorPalette.default()
+    layout = layout or HUDLayout.default()
+    typography = typography or Typography.default()
+    
+    prompt = f"Create assets for a {level_theme} themed level with a primary color of {palette.primary}, "
+    prompt += f"using {typography.font_family} font in {typography.font_color} color, "
+    prompt += f"and a HUD with font size {layout.font_size} and {layout.margin}px margin."
+    return prompt
+
+=== END FILE ===
+
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent import generate_asset_prompt, ColorPalette, HUDLayout, Typography
+
+class TestDesignSubagent(unittest.TestCase):
+
+    def test_generate_asset_prompt_defaults(self):
+        prompt = generate_asset_prompt("test_level")
+        self.assertIn("3498db", prompt)  # Default primary color
+        self.assertIn("Arial", prompt)  # Default font family
+
+    def test_generate_asset_prompt_custom(self):
+        custom_palette = ColorPalette("#ff0000", "#00ff00", "#0000ff")
+        custom_layout = HUDLayout(30, 20)
+        custom_typography = Typography("Verdana", "#ffffff")
+        prompt = generate_asset_prompt("custom_level", custom_palette, custom_layout, custom_typography)
+        self.assertIn("#ff0000", prompt)
+        self.assertIn("30", prompt)  # Custom font size
+        self.assertIn("Verdana", prompt)  # Custom font family
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

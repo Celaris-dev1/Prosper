@@ -1,0 +1,296 @@
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "This unit is a client-side game. Input validation for game controls is handled within the game logic. No direct API endpoints are exposed or consumed within this unit's core gameplay logic, beyond an `API_BASE_URL` placeholder for potential future use. Authentication, SQL, and rate limiting are not applicable to this client-side game unit."
+  },
+  "tests_summary": "No automated tests are included in this chunk. Manual testing will involve launching `index.html` in a browser to verify game initialization, snake movement, food generation, and basic collision detection.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Eater Arcade Deck</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a1a1a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        #game-container {
+            width: 800px; /* Matches Phaser config width */
+            height: 600px; /* Matches Phaser config height */
+            background-color: #2d2d2d;
+            border: 2px solid #555;
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.5);
+        }
+    </style>
+    <!-- 1) Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    
+    <!-- phaser-shim.js must be loaded before any module that imports 'phaser' -->
+    <script src="./phaser-shim.js"></script>
+
+    <!-- 3) Declare a <script type="importmap"> -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+
+    <!-- 4) Set window.API_BASE_URL -->
+    <script>
+        window.API_BASE_URL = window.location.origin + '/api'; // Example: relative to backend origin
+    </script>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <!-- 2) Load the game boot file as <script type="module"> -->
+    <!-- Assuming TypeScript files are compiled to JavaScript in the same directory structure -->
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// This shim allows `import Phaser from 'phaser'` to work with the global Phaser object
+// loaded via a CDN script tag, as `phaser.esm.js` only has named exports.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene';
+
+// Define API_BASE_URL from window.API_BASE_URL, with a fallback for local development
+declare global {
+    interface Window {
+        API_BASE_URL: string;
+    }
+}
+export const API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000/api';
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    backgroundColor: '#2d2d2d',
+    parent: 'game-container', // ID of the div element in index.html
+    scene: [GameScene],
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the parent container
+        autoCenter: Phaser.Scale.CENTER_BOTH // Center the game horizontally and vertically
+    },
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false // Set to true for debugging physics bodies
+        }
+    }
+};
+
+// Initialize the Phaser game
+new Phaser.Game(config);
+
+console.log('Snake Eater Arcade Deck game started!');
+console.log('API Base URL:', API_BASE_URL);
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+
+const GRID_SIZE = 16; // Size of each grid cell in pixels
+const GAME_WIDTH = 800;
+const GAME_HEIGHT = 600;
+const SNAKE_SPEED = 100; // Milliseconds per move
+
+export class GameScene extends Phaser.Scene {
+    private snake: Phaser.GameObjects.Rectangle[] = [];
+    private food!: Phaser.GameObjects.Rectangle;
+    private snakeDirection: Phaser.Math.Vector2 = new Phaser.Math.Vector2(0, 0); // Initial direction (stopped)
+    private nextUpdateTime: number = 0;
+    private score: number = 0;
+    private scoreText!: Phaser.GameObjects.Text;
+    private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+    private canChangeDirection: boolean = true; // Prevents changing direction multiple times per tick
+
+    constructor() {
+        super({ key: 'GameScene' });
+    }
+
+    preload() {
+        // No assets to preload for now, using Phaser's built-in graphics
+    }
+
+    create() {
+        this.cameras.main.setBackgroundColor('#2d2d2d');
+
+        // Initialize score text
+        this.scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '32px', color: '#ffffff' });
+
+        // Create the initial snake
+        this.createSnake();
+
+        // Create the first food pellet
+        this.placeFood();
+
+        // Setup keyboard input
+        this.cursors = this.input.keyboard!.createCursorKeys();
+
+        // Set initial direction to right
+        this.snakeDirection.setTo(1, 0);
+    }
+
+    update(time: number, delta: number) {
+        // Handle input for direction change
+        this.handleInput();
+
+        // Only move the snake after a certain time has passed
+        if (time >= this.nextUpdateTime) {
+            this.moveSnake();
+            this.nextUpdateTime = time + SNAKE_SPEED;
+            this.canChangeDirection = true; // Allow direction change after snake moves
+        }
+    }
+
+    private createSnake() {
+        // Start with a 3-segment snake
+        for (let i = 0; i < 3; i++) {
+            const segment = this.add.rectangle(
+                (GAME_WIDTH / 2) - (i * GRID_SIZE), // Start in the middle, segments to the left
+                GAME_HEIGHT / 2,
+                GRID_SIZE,
+                GRID_SIZE,
+                0x00ff00 // Green color
+            );
+            this.snake.push(segment);
+        }
+    }
+
+    private placeFood() {
+        let x, y;
+        let validPosition = false;
+
+        while (!validPosition) {
+            // Random grid position
+            x = Phaser.Math.Between(0, (GAME_WIDTH / GRID_SIZE) - 1) * GRID_SIZE + GRID_SIZE / 2;
+            y = Phaser.Math.Between(0, (GAME_HEIGHT / GRID_SIZE) - 1) * GRID_SIZE + GRID_SIZE / 2;
+
+            validPosition = true;
+            // Ensure food doesn't spawn on the snake
+            for (const segment of this.snake) {
+                if (segment.x === x && segment.y === y) {
+                    validPosition = false;
+                    break;
+                }
+            }
+        }
+
+        if (this.food) {
+            this.food.setPosition(x!, y!);
+        } else {
+            this.food = this.add.rectangle(x!, y!, GRID_SIZE, GRID_SIZE, 0xff0000); // Red color
+        }
+    }
+
+    private handleInput() {
+        if (!this.canChangeDirection) {
+            return;
+        }
+
+        let newDirection: Phaser.Math.Vector2 | null = null;
+
+        if (this.cursors.left!.isDown && this.snakeDirection.x === 0) {
+            newDirection = new Phaser.Math.Vector2(-1, 0);
+        } else if (this.cursors.right!.isDown && this.snakeDirection.x === 0) {
+            newDirection = new Phaser.Math.Vector2(1, 0);
+        } else if (this.cursors.up!.isDown && this.snakeDirection.y === 0) {
+            newDirection = new Phaser.Math.Vector2(0, -1);
+        } else if (this.cursors.down!.isDown && this.snakeDirection.y === 0) {
+            newDirection = new Phaser.Math.Vector2(0, 1);
+        }
+
+        if (newDirection) {
+            this.snakeDirection.copy(newDirection);
+            this.canChangeDirection = false; // Prevent further direction changes until next move
+        }
+    }
+
+    private moveSnake() {
+        const head = this.snake[0];
+        const newHeadX = head.x + this.snakeDirection.x * GRID_SIZE;
+        const newHeadY = head.y + this.snakeDirection.y * GRID_SIZE;
+
+        // Check for wall collision
+        if (newHeadX < GRID_SIZE / 2 || newHeadX >= GAME_WIDTH - GRID_SIZE / 2 ||
+            newHeadY < GRID_SIZE / 2 || newHeadY >= GAME_HEIGHT - GRID_SIZE / 2) {
+            this.gameOver();
+            return;
+        }
+
+        // Check for self-collision
+        for (let i = 1; i < this.snake.length; i++) {
+            if (newHeadX === this.snake[i].x && newHeadY === this.snake[i].y) {
+                this.gameOver();
+                return;
+            }
+        }
+
+        // Move existing segments
+        for (let i = this.snake.length - 1; i > 0; i--) {
+            this.snake[i].setPosition(this.snake[i - 1].x, this.snake[i - 1].y);
+        }
+
+        // Move the head
+        head.setPosition(newHeadX, newHeadY);
+
+        // Check for food collision
+        if (head.x === this.food.x && head.y === this.food.y) {
+            this.eatFood();
+        }
+    }
+
+    private eatFood() {
+        this.score += 10;
+        this.scoreText.setText(`Score: ${this.score}`);
+
+        // Add a new segment to the snake's tail
+        const tail = this.snake[this.snake.length - 1];
+        const newSegment = this.add.rectangle(tail.x, tail.y, GRID_SIZE, GRID_SIZE, 0x00ff00);
+        this.snake.push(newSegment);
+
+        this.placeFood(); // Place new food
+    }
+
+    private gameOver() {
+        this.scene.pause();
+        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'GAME OVER', {
+            fontSize: '64px',
+            color: '#ff0000',
+            backgroundColor: '#00000088'
+        }).setOrigin(0.5);
+
+        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 70, `Final Score: ${this.score}`, {
+            fontSize: '32px',
+            color: '#ffffff',
+            backgroundColor: '#00000088'
+        }).setOrigin(0.5);
+
+        // Optionally, add a restart button or logic
+    }
+}
+=== END FILE ===
+```

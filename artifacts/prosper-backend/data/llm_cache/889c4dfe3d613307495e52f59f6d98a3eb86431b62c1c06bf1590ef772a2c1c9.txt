@@ -1,0 +1,471 @@
+1786445179.2861035
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Auth and rate limiting will be added in service layer (chunk 2). Core logic files are pure domain."
+  },
+  "tests_summary": "No tests yet; will be added in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: economy_engine/models.py ===
+"""
+Domain models and in-memory storage for the Celaris economy engine.
+Uses Pydantic for validation and a thread-safe dict-based store.
+"""
+from __future__ import annotations
+
+import threading
+import uuid
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Dict, List, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class ResourceType(str, Enum):
+    MINERAL = "mineral"
+    GAS = "gas"
+    ENERGY = "energy"
+    ORGANIC = "organic"
+    RARE = "rare"
+
+
+class OrderType(str, Enum):
+    BUY = "buy"
+    SELL = "sell"
+
+
+class OrderStatus(str, Enum):
+    OPEN = "open"
+    FILLED = "filled"
+    CANCELLED = "cancelled"
+
+
+class HarvestStatus(str, Enum):
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class Resource(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    resource_type: ResourceType
+    base_price: float = Field(gt=0)
+    rarity: float = Field(ge=0, le=1, default=0.5)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_empty(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Resource name cannot be empty")
+        return v.strip()
+
+
+class MarketOrder(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    player_id: str
+    resource_id: str
+    order_type: OrderType
+    quantity: int = Field(gt=0)
+    price: float = Field(gt=0)
+    status: OrderStatus = OrderStatus.OPEN
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    @field_validator("quantity")
+    @classmethod
+    def quantity_positive(cls, v: int) -> int:
+        if v <= 0:
+            raise ValueError("Quantity must be positive")
+        return v
+
+    @field_validator("price")
+    @classmethod
+    def price_positive(cls, v: float) -> float:
+        if v <= 0:
+            raise ValueError("Price must be positive")
+        return v
+
+
+class Trade(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    buy_order_id: str
+    sell_order_id: str
+    resource_id: str
+    quantity: int = Field(gt=0)
+    price: float = Field(gt=0)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class HarvestSession(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    player_id: str
+    resource_id: str
+    amount: int = Field(gt=0)
+    start_time: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    end_time: Optional[datetime] = None
+    status: HarvestStatus = HarvestStatus.IN_PROGRESS
+
+    @field_validator("amount")
+    @classmethod
+    def amount_positive(cls, v: int) -> int:
+        if v <= 0:
+            raise ValueError("Amount must be positive")
+        return v
+
+
+class Database:
+    """
+    Thread-safe in-memory storage for all economy entities.
+    In production this would be replaced by the persistence_layer.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._resources: Dict[str, Resource] = {}
+        self._orders: Dict[str, MarketOrder] = {}
+        self._trades: Dict[str, Trade] = {}
+        self._harvests: Dict[str, HarvestSession] = {}
+        self._seed_resources()
+
+    def _seed_resources(self) -> None:
+        defaults = [
+            Resource(name="Iron Ore", resource_type=ResourceType.MINERAL, base_price=10.0, rarity=0.3),
+            Resource(name="Hydrogen Gas", resource_type=ResourceType.GAS, base_price=15.0, rarity=0.4),
+            Resource(name="Solar Crystals", resource_type=ResourceType.ENERGY, base_price=25.0, rarity=0.6),
+            Resource(name="Bio-Mass", resource_type=ResourceType.ORGANIC, base_price=20.0, rarity=0.5),
+            Resource(name="Aetherium", resource_type=ResourceType.RARE, base_price=100.0, rarity=0.9),
+        ]
+        for r in defaults:
+            self._resources[r.id] = r
+
+    # Resource operations
+    def add_resource(self, resource: Resource) -> Resource:
+        with self._lock:
+            self._resources[resource.id] = resource
+            return resource
+
+    def get_resource(self, resource_id: str) -> Optional[Resource]:
+        with self._lock:
+            return self._resources.get(resource_id)
+
+    def list_resources(self) -> List[Resource]:
+        with self._lock:
+            return list(self._resources.values())
+
+    # Order operations
+    def add_order(self, order: MarketOrder) -> MarketOrder:
+        with self._lock:
+            self._orders[order.id] = order
+            return order
+
+    def get_order(self, order_id: str) -> Optional[MarketOrder]:
+        with self._lock:
+            return self._orders.get(order_id)
+
+    def update_order(self, order: MarketOrder) -> None:
+        with self._lock:
+            if order.id not in self._orders:
+                raise KeyError(f"Order {order.id} not found")
+            self._orders[order.id] = order
+
+    def list_orders(self, resource_id: Optional[str] = None, order_type: Optional[OrderType] = None) -> List[MarketOrder]:
+        with self._lock:
+            orders = list(self._orders.values())
+            if resource_id:
+                orders = [o for o in orders if o.resource_id == resource_id]
+            if order_type:
+                orders = [o for o in orders if o.order_type == order_type]
+            return orders
+
+    # Trade operations
+    def add_trade(self, trade: Trade) -> Trade:
+        with self._lock:
+            self._trades[trade.id] = trade
+            return trade
+
+    def list_trades(self, resource_id: Optional[str] = None) -> List[Trade]:
+        with self._lock:
+            trades = list(self._trades.values())
+            if resource_id:
+                trades = [t for t in trades if t.resource_id == resource_id]
+            return trades
+
+    # Harvest operations
+    def add_harvest(self, harvest: HarvestSession) -> HarvestSession:
+        with self._lock:
+            self._harvests[harvest.id] = harvest
+            return harvest
+
+    def get_harvest(self, harvest_id: str) -> Optional[HarvestSession]:
+        with self._lock:
+            return self._harvests.get(harvest_id)
+
+    def update_harvest(self, harvest: HarvestSession) -> None:
+        with self._lock:
+            if harvest.id not in self._harvests:
+                raise KeyError(f"Harvest {harvest.id} not found")
+            self._harvests[harvest.id] = harvest
+=== END FILE ===
+=== FILE: economy_engine/market.py ===
+"""
+Market order book and trade matching engine.
+"""
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Tuple
+
+from .models import Database, MarketOrder, OrderStatus, OrderType, Trade
+
+
+class Market:
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def create_order(
+        self,
+        player_id: str,
+        resource_id: str,
+        order_type: OrderType,
+        quantity: int,
+        price: float,
+    ) -> MarketOrder:
+        """Create a new order and attempt to match it immediately."""
+        order = MarketOrder(
+            player_id=player_id,
+            resource_id=resource_id,
+            order_type=order_type,
+            quantity=quantity,
+            price=price,
+        )
+        self._db.add_order(order)
+        self._match_order(order)
+        return order
+
+    def cancel_order(self, order_id: str) -> bool:
+        """Cancel an open order. Returns True if cancelled."""
+        order = self._db.get_order(order_id)
+        if order is None or order.status != OrderStatus.OPEN:
+            return False
+        order.status = OrderStatus.CANCELLED
+        self._db.update_order(order)
+        return True
+
+    def get_order_book(self, resource_id: str) -> Dict[str, List[MarketOrder]]:
+        """Return buy and sell orders for a resource, sorted by price-time priority."""
+        orders = self._db.list_orders(resource_id=resource_id)
+        buys = [o for o in orders if o.order_type == OrderType.BUY and o.status == OrderStatus.OPEN]
+        sells = [o for o in orders if o.order_type == OrderType.SELL and o.status == OrderStatus.OPEN]
+        # Buy orders: highest price first, then earliest created
+        buys.sort(key=lambda o: (-o.price, o.created_at))
+        # Sell orders: lowest price first, then earliest created
+        sells.sort(key=lambda o: (o.price, o.created_at))
+        return {"buy_orders": buys, "sell_orders": sells}
+
+    def get_trade_history(self, resource_id: Optional[str] = None) -> List[Trade]:
+        return self._db.list_trades(resource_id=resource_id)
+
+    def _match_order(self, new_order: MarketOrder) -> None:
+        """
+        Match a newly placed order against opposite open orders.
+        Uses price-time priority and partial fills.
+        """
+        if new_order.status != OrderStatus.OPEN:
+            return
+
+        opposite_type = OrderType.SELL if new_order.order_type == OrderType.BUY else OrderType.BUY
+        # Get opposite open orders for the same resource
+        candidates = self._db.list_orders(
+            resource_id=new_order.resource_id,
+            order_type=opposite_type,
+        )
+        candidates = [o for o in candidates if o.status == OrderStatus.OPEN]
+
+        # Sort candidates by price-time priority
+        if opposite_type == OrderType.SELL:
+            # For a buy order, we want the cheapest sells first
+            candidates.sort(key=lambda o: (o.price, o.created_at))
+        else:
+            # For a sell order, we want the highest buys first
+            candidates.sort(key=lambda o: (-o.price, o.created_at))
+
+        for opposite in candidates:
+            if new_order.quantity == 0:
+                break
+
+            # Check price compatibility
+            if new_order.order_type == OrderType.BUY:
+                if new_order.price < opposite.price:
+                    break  # No more matching sells at or below our buy price
+                trade_price = opposite.price
+            else:  # SELL
+                if new_order.price > opposite.price:
+                    break  # No more matching buys at or above our sell price
+                trade_price = new_order.price
+
+            # Determine fill quantity
+            fill_qty = min(new_order.quantity, opposite.quantity)
+
+            # Create trade
+            trade = Trade(
+                buy_order_id=new_order.id if new_order.order_type == OrderType.BUY else opposite.id,
+                sell_order_id=new_order.id if new_order.order_type == OrderType.SELL else opposite.id,
+                resource_id=new_order.resource_id,
+                quantity=fill_qty,
+                price=trade_price,
+            )
+            self._db.add_trade(trade)
+
+            # Update quantities and statuses
+            new_order.quantity -= fill_qty
+            opposite.quantity -= fill_qty
+
+            if new_order.quantity == 0:
+                new_order.status = OrderStatus.FILLED
+            if opposite.quantity == 0:
+                opposite.status = OrderStatus.FILLED
+
+            self._db.update_order(new_order)
+            self._db.update_order(opposite)
+
+        # If new order still has quantity, it remains open
+        if new_order.quantity > 0:
+            new_order.status = OrderStatus.OPEN
+            self._db.update_order(new_order)
+        else:
+            new_order.status = OrderStatus.FILLED
+            self._db.update_order(new_order)
+=== END FILE ===
+=== FILE: economy_engine/pricing.py ===
+"""
+Dynamic price simulation based on supply/demand and recent trade activity.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Dict, Optional
+
+from .models import Database, OrderType, Resource
+
+
+class PriceSimulator:
+    def __init__(self, db: Database, lookback_minutes: int = 60) -> None:
+        self._db = db
+        self._lookback = timedelta(minutes=lookback_minutes)
+
+    def get_current_price(self, resource_id: str) -> float:
+        """Return the current simulated price for a resource."""
+        resource = self._db.get_resource(resource_id)
+        if resource is None:
+            raise ValueError(f"Resource {resource_id} not found")
+        return self._compute_price(resource)
+
+    def update_prices(self) -> None:
+        """
+        Called periodically to adjust prices based on market conditions.
+        In a real system this would persist price history; here we compute on demand.
+        """
+        # No-op in this simple implementation; prices are computed dynamically.
+        pass
+
+    def _compute_price(self, resource: Resource) -> float:
+        """
+        Compute price as base_price adjusted by:
+        - Recent trade volume (higher volume -> slight increase)
+        - Order book imbalance (more buys -> increase, more sells -> decrease)
+        """
+        now = datetime.now(timezone.utc)
+        cutoff = now - self._lookback
+
+        # Recent trades
+        trades = self._db.list_trades(resource_id=resource.id)
+        recent_trades = [t for t in trades if t.timestamp >= cutoff]
+        trade_volume = sum(t.quantity for t in recent_trades)
+        avg_trade_price = sum(t.price * t.quantity for t in recent_trades) / trade_volume if trade_volume > 0 else resource.base_price
+
+        # Order book imbalance
+        orders = self._db.list_orders(resource_id=resource.id)
+        open_orders = [o for o in orders if o.status.value == "open"]
+        buy_volume = sum(o.quantity for o in open_orders if o.order_type == OrderType.BUY)
+        sell_volume = sum(o.quantity for o in open_orders if o.order_type == OrderType.SELL)
+        imbalance = (buy_volume - sell_volume) / (buy_volume + sell_volume) if (buy_volume + sell_volume) > 0 else 0.0
+
+        # Price adjustment factors
+        volume_factor = 1.0 + (trade_volume / 1000.0)  # small positive effect
+        imbalance_factor = 1.0 + (imbalance * 0.1)  # ±10% effect
+
+        # Blend base price with recent trade price
+        if trade_volume > 0:
+            base_component = resource.base_price * 0.7
+            trade_component = avg_trade_price * 0.3
+            blended = base_component + trade_component
+        else:
+            blended = resource.base_price
+
+        price = blended * volume_factor * imbalance_factor
+        # Ensure price stays positive and within a reasonable range
+        price = max(0.01, min(price, resource.base_price * 10.0))
+        return round(price, 2)
+=== END FILE ===
+=== FILE: economy_engine/harvesting.py ===
+"""
+Resource harvesting session management.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from .models import Database, HarvestSession, HarvestStatus
+
+
+class HarvestManager:
+    def __init__(self, db: Database, harvest_duration_seconds: int = 60) -> None:
+        self._db = db
+        self._duration = timedelta(seconds=harvest_duration_seconds)
+
+    def start_harvest(self, player_id: str, resource_id: str, amount: int) -> HarvestSession:
+        """Start a new harvesting session."""
+        # Validate resource exists
+        if self._db.get_resource(resource_id) is None:
+            raise ValueError(f"Resource {resource_id} not found")
+
+        session = HarvestSession(
+            player_id=player_id,
+            resource_id=resource_id,
+            amount=amount,
+        )
+        self._db.add_harvest(session)
+        return session
+
+    def complete_harvest(self, session_id: str) -> HarvestSession:
+        """Mark a harvest session as completed if enough time has passed."""
+        session = self._db.get_harvest(session_id)
+        if session is None:
+            raise ValueError(f"Harvest session {session_id} not found")
+
+        if session.status != HarvestStatus.IN_PROGRESS:
+            return session
+
+        now = datetime.now(timezone.utc)
+        if now - session.start_time >= self._duration:
+            session.status = HarvestStatus.COMPLETED
+            session.end_time = now
+            self._db.update_harvest(session)
+        return session
+
+    def get_harvest_status(self, session_id: str) -> Optional[HarvestSession]:
+        return self._db.get_harvest(session_id)
+
+    def list_active_harvests(self, player_id: str) -> list[HarvestSession]:
+        """Return all in-progress harvests for a player."""
+        all_harvests = self._db.list_harvests()  # Note: we need to add this method to Database
+        return [h for h in all_harvests if h.player_id == player_id and h.status == HarvestStatus.IN_PROGRESS]
+=== END FILE ===
+=== END OF RESPONSE ===

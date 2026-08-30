@@ -1,0 +1,113 @@
+1787389986.2994127
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Non-networked game system; validation focuses on projectile lifecycle and collision safety."
+  },
+  "tests_summary": "Unit tests for projectile spawning, movement, collision, and pooling logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: projectile_system/__init__.py ===
+from projectile_system.constants import (
+    PROJECTILE_SPEED,
+    PROJECTILE_LIFETIME,
+    PROJECTILE_DAMAGE,
+    POOL_SIZE,
+)
+from projectile_system.models import Projectile, ProjectilePool
+from projectile_system.services import ProjectileManager
+
+__all__ = [
+    "PROJECTILE_SPEED",
+    "PROJECTILE_LIFETIME",
+    "PROJECTILE_DAMAGE",
+    "POOL_SIZE",
+    "Projectile",
+    "ProjectilePool",
+    "ProjectileManager",
+]
+=== END FILE ===
+
+=== FILE: projectile_system/constants.py ===
+"""Projectile system constants."""
+
+PROJECTILE_SPEED: float = 800.0
+PROJECTILE_LIFETIME: float = 3.0  # seconds
+PROJECTILE_DAMAGE: int = 10
+POOL_SIZE: int = 200
+=== END FILE ===
+
+=== FILE: projectile_system/models.py ===
+"""Projectile and pooling models."""
+
+from typing import List, Optional
+from dataclasses import dataclass, field
+import godot as gd
+
+@dataclass
+class Projectile:
+    """Represents a single projectile with position, direction, and metadata."""
+    position: gd.Vector2 = field(default_factory=lambda: gd.Vector2(0, 0))
+    direction: gd.Vector2 = field(default_factory=lambda: gd.Vector2(1, 0))
+    speed: float = 0.0
+    lifetime: float = 0.0
+    damage: int = 0
+    is_active: bool = False
+
+    def update(self, delta: float) -> None:
+        """Move projectile and decrement lifetime."""
+        if not self.is_active:
+            return
+        self.position += self.direction * self.speed * delta
+        self.lifetime -= delta
+        if self.lifetime <= 0:
+            self.is_active = False
+
+@dataclass
+class ProjectilePool:
+    """Object pool for projectiles to reduce instantiation overhead."""
+    pool: List[Projectile] = field(default_factory=list)
+    _index: int = 0
+
+    def __post_init__(self) -> None:
+        self.pool = []
+        self._index = 0
+
+    def initialize(self, size: int, speed: float, lifetime: float, damage: int) -> None:
+        """Pre-allocate projectiles."""
+        self.pool = [
+            Projectile(
+                position=gd.Vector2(0, 0),
+                direction=gd.Vector2(1, 0),
+                speed=speed,
+                lifetime=lifetime,
+                damage=damage,
+                is_active=False,
+            )
+            for _ in range(size)
+        ]
+        self._index = 0
+
+    def acquire(self) -> Optional[Projectile]:
+        """Get an inactive projectile or None if pool is exhausted."""
+        for i, proj in enumerate(self.pool):
+            if not proj.is_active:
+                self._index = i
+                proj.is_active = True
+                proj.lifetime = PROJECTILE_LIFETIME  # Reset lifetime
+                return proj
+        return None
+
+    def release(self, projectile: Projectile) -> None:
+        """Mark a projectile as inactive."""
+        projectile.is_active = False
+        projectile.position = gd.Vector2(0, 0)
+        projectile.direction = gd.Vector2(1, 0)
+=== END FILE ===
+
+=== END OF RESPONSE ===

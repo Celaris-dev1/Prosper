@@ -1,0 +1,696 @@
+1786435535.292823
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/register and /auth/login require JWT. Inputs are validated via JSON schemas. SQL uses parameterized queries in code (not in DDL). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No executable tests in this contracts unit; schemas and DDL are validated for consistency with OpenAPI paths and security model.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas", "kind": "jsonschema", "body": "schemas/index.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: CCX L4 Tier2 V4 API
+  version: 1.0.0
+  description: Multiplayer arena MMO backend API
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login and get JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      tags: [Auth]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /world/state:
+    get:
+      summary: Get current world state
+      tags: [World]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: World state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorldState'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Update world state (server only)
+      tags: [World]
+      security:
+        - bearerAuth: []
+        - serverRole: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorldStateUpdate'
+      responses:
+        '200':
+          description: Updated world state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorldState'
+        '403':
+          description: Forbidden - requires server role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /player/action:
+    post:
+      summary: Send a player action
+      tags: [Player]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerAction'
+      responses:
+        '200':
+          description: Action accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResult'
+        '400':
+          description: Invalid action
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /player/{id}:
+    get:
+      summary: Get player info
+      tags: [Player]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /leaderboard:
+    get:
+      summary: Get top players
+      tags: [Leaderboard]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    serverRole:
+      type: apiKey
+      in: header
+      name: X-Server-Key
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password, email]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+        email:
+          type: string
+          format: email
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [accessToken, refreshToken, user]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+    RefreshResponse:
+      type: object
+      required: [accessToken]
+      properties:
+        accessToken:
+          type: string
+    User:
+      type: object
+      required: [id, username, email, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [player, admin, server]
+    WorldState:
+      type: object
+      required: [version, entities, timestamp]
+      properties:
+        version:
+          type: integer
+        entities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Entity'
+        timestamp:
+          type: string
+          format: date-time
+    WorldStateUpdate:
+      type: object
+      required: [version, entities]
+      properties:
+        version:
+          type: integer
+        entities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Entity'
+    Entity:
+      type: object
+      required: [id, type, position]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [player, npc, obstacle, projectile]
+        position:
+          $ref: '#/components/schemas/Position'
+        health:
+          type: integer
+          minimum: 0
+        velocity:
+          $ref: '#/components/schemas/Position'
+    Position:
+      type: object
+      required: [x, y]
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+    PlayerAction:
+      type: object
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          enum: [move, attack, use_item, chat]
+        payload:
+          type: object
+          additionalProperties: true
+    ActionResult:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+    Player:
+      type: object
+      required: [id, username, level, experience, position]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        level:
+          type: integer
+          minimum: 1
+        experience:
+          type: integer
+          minimum: 0
+        position:
+          $ref: '#/components/schemas/Position'
+    LeaderboardEntry:
+      type: object
+      required: [rank, playerId, username, score]
+      properties:
+        rank:
+          type: integer
+        playerId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+=== END FILE ===
+=== FILE: schemas/index.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["username", "password", "email"],
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "password": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "email": { "type": "string", "format": "email" }
+      }
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      }
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["accessToken", "refreshToken", "user"],
+      "properties": {
+        "accessToken": { "type": "string" },
+        "refreshToken": { "type": "string" },
+        "user": { "$ref": "#/definitions/User" }
+      }
+    },
+    "RefreshRequest": {
+      "type": "object",
+      "required": ["refreshToken"],
+      "properties": {
+        "refreshToken": { "type": "string" }
+      }
+    },
+    "RefreshResponse": {
+      "type": "object",
+      "required": ["accessToken"],
+      "properties": {
+        "accessToken": { "type": "string" }
+      }
+    },
+    "User": {
+      "type": "object",
+      "required": ["id", "username", "email", "role"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["player", "admin", "server"] }
+      }
+    },
+    "WorldState": {
+      "type": "object",
+      "required": ["version", "entities", "timestamp"],
+      "properties": {
+        "version": { "type": "integer" },
+        "entities": { "type": "array", "items": { "$ref": "#/definitions/Entity" } },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "WorldStateUpdate": {
+      "type": "object",
+      "required": ["version", "entities"],
+      "properties": {
+        "version": { "type": "integer" },
+        "entities": { "type": "array", "items": { "$ref": "#/definitions/Entity" } }
+      }
+    },
+    "Entity": {
+      "type": "object",
+      "required": ["id", "type", "position"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "type": { "type": "string", "enum": ["player", "npc", "obstacle", "projectile"] },
+        "position": { "$ref": "#/definitions/Position" },
+        "health": { "type": "integer", "minimum": 0 },
+        "velocity": { "$ref": "#/definitions/Position" }
+      }
+    },
+    "Position": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "PlayerAction": {
+      "type": "object",
+      "required": ["type", "payload"],
+      "properties": {
+        "type": { "type": "string", "enum": ["move", "attack", "use_item", "chat"] },
+        "payload": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "ActionResult": {
+      "type": "object",
+      "required": ["success", "message"],
+      "properties": {
+        "success": { "type": "boolean" },
+        "message": { "type": "string" }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "required": ["id", "username", "level", "experience", "position"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "level": { "type": "integer", "minimum": 1 },
+        "experience": { "type": "integer", "minimum": 0 },
+        "position": { "$ref": "#/definitions/Position" }
+      }
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "required": ["rank", "playerId", "username", "score"],
+      "properties": {
+        "rank": { "type": "integer" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "score": { "type": "integer" }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- CCX L4 Tier2 V4 Database Schema
+-- PostgreSQL 14+
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table (auth)
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(20) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin', 'server')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Refresh tokens (for JWT refresh)
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_at TIMESTAMPTZ
+);
+
+-- Player profiles (game data)
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    username VARCHAR(20) NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
+    experience INTEGER NOT NULL DEFAULT 0 CHECK (experience >= 0),
+    position_x DOUBLE PRECISION NOT NULL DEFAULT 0,
+    position_y DOUBLE PRECISION NOT NULL DEFAULT 0,
+    health INTEGER NOT NULL DEFAULT 100 CHECK (health >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_id)
+);
+
+-- World state (single row per version)
+CREATE TABLE world_state (
+    version INTEGER PRIMARY KEY,
+    state JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Player actions log
+CREATE TABLE player_actions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    action_type VARCHAR(20) NOT NULL,
+    payload JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Leaderboard (materialized view or table)
+CREATE TABLE leaderboard (
+    player_id UUID PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes
+CREATE INDEX idx_users_username ON users(username);
+CREATE INDEX idx_users_email ON users(email);
+CREATE INDEX idx_refresh_tokens_user ON refresh_tokens(user_id);
+CREATE INDEX idx_refresh_tokens_token ON refresh_tokens(token_hash);
+CREATE INDEX idx_players_user ON players(user_id);
+CREATE INDEX idx_player_actions_player ON player_actions(player_id);
+CREATE INDEX idx_world_state_version ON world_state(version DESC);
+CREATE INDEX idx_leaderboard_score ON leaderboard(score DESC);
+
+-- Trigger to update updated_at
+CREATE OR REPLACE FUNCTION set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON users
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER trg_players_updated_at BEFORE UPDATE ON players
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER trg_leaderboard_updated_at BEFORE UPDATE ON leaderboard
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "jwt": {
+    "algorithm": "HS256",
+    "accessTokenTtl": 900,
+    "refreshTokenTtl": 604800,
+    "issuer": "ccx-l4-tier2-v4",
+    "audience": "ccx-l4-tier2-v4-client",
+    "secretEnvVar": "JWT_SECRET"
+  },
+  "rateLimiting": {
+    "global": {
+      "windowMs": 60000,
+      "max": 100
+    },
+    "auth": {
+      "windowMs": 60000,
+      "max": 10
+    },
+    "world": {
+      "windowMs": 1000,
+      "max": 20
+    },
+    "playerAction": {
+      "windowMs": 1000,
+      "max": 10
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin", "server"],
+    "permissions": {
+      "player": ["world:read", "player:action", "player:read", "leaderboard:read"],
+      "admin": ["world:read", "world:write", "player:read", "player:write", "leaderboard:read", "user:manage"],
+      "server": ["world:read", "world:write", "player:read", "player:write"]
+    },
+    "endpointPermissions": {
+      "/auth/register": ["public"],
+      "/auth/login": ["public"],
+      "/auth/refresh": ["player", "admin", "server"],
+      "/world/state": {
+        "get": ["player", "admin", "server"],
+        "post": ["admin", "server"]
+      },
+      "/player/action": ["player", "admin"],
+      "/player/{id}": ["player", "admin", "server"],
+      "/leaderboard": ["player", "admin", "server"]
+    }
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self' 'unsafe-inline'",
+    "style-src": "'self' 'unsafe-inline'",
+    "img-src": "'self' data:",
+    "connect-src": "'self' ws: wss:"
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

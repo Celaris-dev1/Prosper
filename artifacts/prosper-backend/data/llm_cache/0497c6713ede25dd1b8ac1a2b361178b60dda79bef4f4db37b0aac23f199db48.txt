@@ -1,0 +1,66 @@
+1787388141.4008873
+[
+  {
+    "id": "core_game_state",
+    "name": "Core Game State",
+    "description": "Manages the game's global state including waves, score, health, and supplies. Implements the main scene (game) with state transitions (start, gameplay, game_over). Handles save/load validation to prevent corruption. Edge cases: negative values, overflow, and invalid state transitions.",
+    "depends_on": [],
+    "output_files": ["scenes/game.tscn", "scripts/game_state.gd", "scripts/game_constants.gd", "scripts/game_save.gd", "tests/game_state_test.gd"],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player movement, input, and interactions (patrol, repair, shoot). Implements the player scene (player) with collision detection and input validation. Edge cases: input buffering, movement clipping, and action cooldowns. Prevents out-of-bounds movement.",
+    "depends_on": ["core_game_state"],
+    "output_files": ["scenes/player.tscn", "scripts/player.gd", "scripts/player_input.gd", "scripts/player_collision.gd", "tests/player_test.gd"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "siege_enemies",
+    "name": "Siege Enemies",
+    "description": "Manages siege unit spawning, pathfinding, and behavior. Implements the enemy scene (enemy) with wave-based spawning and collision. Edge cases: spawn point blocking, pathfinding failures, and unit desync. Validates spawn positions to avoid overlaps.",
+    "depends_on": ["core_game_state"],
+    "output_files": ["scenes/enemy.tscn", "scripts/enemy.gd", "scripts/enemy_spawner.gd", "scripts/enemy_pathfinding.gd", "tests/enemy_test.gd"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "castle_defense",
+    "name": "Castle Defense",
+    "description": "Handles wall breaches, repairs, and projectile logic. Implements the castle scene (castle) with breach detection and repair mechanics. Edge cases: simultaneous breaches, repair spamming, and projectile cleanup. Validates repair actions to prevent exploits.",
+    "depends_on": ["core_game_state", "player_controller"],
+    "output_files": ["scenes/castle.tscn", "scripts/castle.gd", "scripts/breach_manager.gd", "scripts/projectile.gd", "tests/castle_test.gd"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "ui_system",
+    "name": "UI System",
+    "description": "Manages all UI elements including start screen (start), game-over screen (game_over), and HUD (hud). Implements input handling for menus and validates UI state transitions. Edge cases: overlapping UI elements, invalid input during transitions, and text overflow.",
+    "depends_on": ["core_game_state"],
+    "output_files": ["scenes/start.tscn", "scenes/game_over.tscn", "scenes/hud.tscn", "scripts/ui_manager.gd", "tests/ui_test.gd"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "design_subagent",
+    "name": "Design Subagent",
+    "description": "Validates and refines the game design, ensuring consistency across systems. Cross-references all scenes (game, player, enemy, castle, start, game_over, hud) for coherence. Handles edge cases like conflicting mechanics or unbalanced wave scaling. Ensures all systems adhere to the micro-game scope.",
+    "depends_on": [],
+    "output_files": ["docs/design_validation.md", "scripts/design_checker.gd", "tests/design_test.gd"],
+    "platform_layer": "shared",
+    "priority": 0
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass",
+    "description": "Final integration and testing of all systems. Validates interactions between game, player, enemy, castle, start, game_over, and hud scenes. Handles edge cases like system conflicts, performance bottlenecks, and input lag. Ensures all dependencies are correctly resolved.",
+    "depends_on": ["core_game_state", "player_controller", "siege_enemies", "castle_defense", "ui_system", "design_subagent"],
+    "output_files": ["tests/integration_test.gd", "scripts/integration_checker.gd", "docs/integration_report.md"],
+    "platform_layer": "shared",
+    "priority": 99
+  }
+]

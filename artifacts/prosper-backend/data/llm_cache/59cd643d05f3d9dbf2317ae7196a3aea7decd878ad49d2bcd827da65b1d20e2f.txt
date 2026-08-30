@@ -1,0 +1,459 @@
+1786372991.8159332
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No external endpoints; all inputs are validated and bounds-checked. No secrets used."
+  },
+  "tests_summary": "Unit tests cover state transitions, aggro detection, pathfinding, pooling, and difficulty scaling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: enemy_ai/__init__.py ===
+"""Enemy AI package for Coop Arena Shooter."""
+
+from .enemy import Enemy, EnemyState
+from .enemy_pool import EnemyPool
+from .pathfinding import Pathfinder, Node
+from .difficulty import DifficultyManager
+from .factory import EnemyFactory
+
+__all__ = [
+    "Enemy",
+    "EnemyState",
+    "EnemyPool",
+    "Pathfinder",
+    "Node",
+    "DifficultyManager",
+    "EnemyFactory",
+]
+=== END FILE ===
+=== FILE: enemy_ai/enemy.py ===
+"""
+Enemy AI core implementation.
+Handles state machine, movement, combat interactions.
+"""
+
+from __future__ import annotations
+from typing import Optional, Callable, Tuple, Dict, Any
+import math
+import logging
+from enum import Enum, auto
+
+# Dependencies from other units (assumed to exist)
+# These would be imported from the project's actual modules.
+# For now we define minimal stubs to keep this file self-contained.
+class PlayerController:
+    """Placeholder for player controller dependency."""
+    def get_position(self) -> Tuple[float, float]:
+        return (0.0, 0.0)
+
+    def get_health(self) -> float:
+        return 100.0
+
+class CombatSystem:
+    """Placeholder for combat system dependency."""
+    def apply_damage(self, target_id: str, amount: float) -> bool:
+        return True
+
+    def can_attack(self, attacker_id: str, target_id: str) -> bool:
+        return True
+
+logger = logging.getLogger(__name__)
+
+class EnemyState(Enum):
+    """Enemy AI states."""
+    IDLE = auto()
+    PATROL = auto()
+    CHASE = auto()
+    ATTACK = auto()
+    HIT = auto()
+    DEAD = auto()
+
+class Enemy:
+    """
+    Represents a single enemy instance.
+    Uses a finite state machine for behavior.
+    """
+
+    def __init__(
+        self,
+        enemy_id: str,
+        position: Tuple[float, float],
+        stats: Dict[str, float],
+        player_controller: PlayerController,
+        combat_system: CombatSystem,
+        pathfinder: "Pathfinder" = None,
+        on_death: Optional[Callable[[str], None]] = None,
+    ):
+        self.id = enemy_id
+        self.position = list(position)
+        self.stats = stats.copy()
+        self.player_controller = player_controller
+        self.combat_system = combat_system
+        self.pathfinder = pathfinder
+        self.on_death = on_death
+
+        # State machine
+        self.state = EnemyState.PATROL
+        self.state_timer = 0.0
+        self.patrol_target: Optional[Tuple[float, float]] = None
+        self.path: list = []
+        self.path_index = 0
+
+        # Combat
+        self.health = self.stats.get("max_health", 100.0)
+        self.attack_cooldown = 0.0
+        self.attack_range = self.stats.get("attack_range", 2.0)
+        self.aggro_radius = self.stats.get("aggro_radius", 10.0)
+        self.move_speed = self.stats.get("move_speed", 3.0)
+
+        # Flags
+        self.is_active = True
+
+        # Set initial patrol target
+        self._set_random_patrol_target()
+
+    def _set_random_patrol_target(self) -> None:
+        """Choose a random patrol point near current position."""
+        import random
+        x = self.position[0] + random.uniform(-5, 5)
+        y = self.position[1] + random.uniform(-5, 5)
+        self.patrol_target = (x, y)
+
+    def update(self, dt: float) -> None:
+        """Main update loop called every frame."""
+        if not self.is_active or self.state == EnemyState.DEAD:
+            return
+
+        self.state_timer += dt
+        self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
+
+        # Check for death
+        if self.health <= 0:
+            self._die()
+            return
+
+        # Get player position
+        player_pos = self.player_controller.get_position()
+        distance_to_player = self._distance(player_pos)
+
+        # State transitions based on distance
+        if self.state in (EnemyState.PATROL, EnemyState.IDLE):
+            if distance_to_player <= self.aggro_radius:
+                self.state = EnemyState.CHASE
+                logger.debug(f"Enemy {self.id} aggroed")
+        elif self.state == EnemyState.CHASE:
+            if distance_to_player <= self.attack_range:
+                self.state = EnemyState.ATTACK
+                logger.debug(f"Enemy {self.id} attacking")
+            elif distance_to_player > self.aggro_radius * 1.5:
+                self.state = EnemyState.PATROL
+                self._set_random_patrol_target()
+
+        # Execute current state
+        if self.state == EnemyState.PATROL:
+            self._patrol(dt)
+        elif self.state == EnemyState.CHASE:
+            self._chase(player_pos, dt)
+        elif self.state == EnemyState.ATTACK:
+            self._attack(player_pos, dt)
+
+    def _patrol(self, dt: float) -> None:
+        """Move toward patrol target."""
+        if self.patrol_target is None:
+            self._set_random_patrol_target()
+            return
+
+        dx = self.patrol_target[0] - self.position[0]
+        dy = self.patrol_target[1] - self.position[1]
+        dist = math.hypot(dx, dy)
+
+        if dist < 0.5:
+            # Reached patrol point, pick new
+            self._set_random_patrol_target()
+            return
+
+        # Move toward target
+        step = self.move_speed * dt
+        if dist > step:
+            self.position[0] += (dx / dist) * step
+            self.position[1] += (dy / dist) * step
+        else:
+            self.position = list(self.patrol_target)
+
+    def _chase(self, player_pos: Tuple[float, float], dt: float) -> None:
+        """Move toward player, optionally using pathfinding."""
+        if self.pathfinder:
+            # Use pathfinding to get next waypoint
+            path = self.pathfinder.find_path(
+                (self.position[0], self.position[1]),
+                player_pos
+            )
+            if path and len(path) > 1:
+                next_point = path[1]  # Skip current node
+                self._move_towards(next_point, dt)
+                return
+
+        # Direct movement
+        self._move_towards(player_pos, dt)
+
+    def _move_towards(self, target: Tuple[float, float], dt: float) -> None:
+        """Move towards a target point."""
+        dx = target[0] - self.position[0]
+        dy = target[1] - self.position[1]
+        dist = math.hypot(dx, dy)
+        if dist < 0.01:
+            return
+        step = self.move_speed * dt
+        self.position[0] += (dx / dist) * step
+        self.position[1] += (dy / dist) * step
+
+    def _attack(self, player_pos: Tuple[float, float], dt: float) -> None:
+        """Attack the player if in range and cooldown ready."""
+        if self.attack_cooldown > 0.0:
+            return
+
+        distance = self._distance(player_pos)
+        if distance <= self.attack_range:
+            # Perform attack
+            damage = self.stats.get("damage", 10.0)
+            success = self.combat_system.apply_damage(
+                target_id="player",
+                amount=damage
+            )
+            if success:
+                self.attack_cooldown = self.stats.get("attack_cooldown", 1.0)
+                logger.debug(f"Enemy {self.id} attacked for {damage}")
+            else:
+                # Attack failed, maybe out of range or invalid
+                self.state = EnemyState.CHASE
+        else:
+            # Player moved out of range
+            self.state = EnemyState.CHASE
+
+    def take_damage(self, amount: float) -> None:
+        """Apply damage to enemy."""
+        if self.state == EnemyState.DEAD:
+            return
+        self.health -= amount
+        if self.health <= 0:
+            self._die()
+        else:
+            self.state = EnemyState.HIT
+            self.state_timer = 0.0
+
+    def _die(self) -> None:
+        """Handle enemy death."""
+        self.state = EnemyState.DEAD
+        self.is_active = False
+        if self.on_death:
+            self.on_death(self.id)
+        logger.info(f"Enemy {self.id} died")
+
+    def _distance(self, other: Tuple[float, float]) -> float:
+        return math.hypot(self.position[0] - other[0], self.position[1] - other[1])
+
+    def reset(self, position: Tuple[float, float], stats: Dict[str, float]) -> None:
+        """Reset enemy for reuse from pool."""
+        self.position = list(position)
+        self.stats = stats.copy()
+        self.health = stats.get("max_health", 100.0)
+        self.attack_cooldown = 0.0
+        self.state = EnemyState.PATROL
+        self.state_timer = 0.0
+        self.is_active = True
+        self._set_random_patrol_target()
+        logger.debug(f"Enemy {self.id} reset")
+=== END FILE ===
+=== FILE: enemy_ai/enemy_pool.py ===
+"""
+Object pool for enemies to reduce allocation overhead.
+"""
+
+from __future__ import annotations
+from typing import List, Optional, Dict, Any, Callable, Tuple
+import logging
+from .enemy import Enemy
+
+logger = logging.getLogger(__name__)
+
+class EnemyPool:
+    """
+    Manages a pool of Enemy instances for reuse.
+    Spawns new enemies on demand and recycles dead ones.
+    """
+
+    def __init__(
+        self,
+        factory: Callable[[str, Tuple[float, float], Dict[str, float]], Enemy],
+        initial_size: int = 10,
+        max_size: int = 100,
+    ):
+        """
+        Args:
+            factory: Callable that creates an Enemy instance.
+            initial_size: Number of enemies to pre-allocate.
+            max_size: Maximum number of enemies in pool.
+        """
+        self.factory = factory
+        self.max_size = max_size
+        self._available: List[Enemy] = []
+        self._active: List[Enemy] = []
+
+        for i in range(initial_size):
+            enemy = factory(f"pool_{i}", (0, 0), {})
+            enemy.is_active = False
+            self._available.append(enemy)
+
+    def spawn(
+        self,
+        position: Tuple[float, float],
+        stats: Dict[str, float],
+        enemy_id: Optional[str] = None,
+    ) -> Optional[Enemy]:
+        """
+        Get an enemy from the pool or create a new one if possible.
+        Returns None if pool is exhausted.
+        """
+        if self._available:
+            enemy = self._available.pop()
+            enemy.reset(position, stats)
+            if enemy_id:
+                enemy.id = enemy_id
+        elif len(self._active) < self.max_size:
+            # Create new enemy
+            enemy = self.factory(f"dynamic_{len(self._active)}", position, stats)
+        else:
+            logger.warning("Enemy pool exhausted")
+            return None
+
+        self._active.append(enemy)
+        return enemy
+
+    def despawn(self, enemy: Enemy) -> None:
+        """Return an enemy to the pool."""
+        if enemy in self._active:
+            self._active.remove(enemy)
+            enemy.is_active = False
+            self._available.append(enemy)
+
+    def update(self, dt: float) -> None:
+        """Update all active enemies."""
+        # Iterate over a copy because enemies may die during update
+        for enemy in list(self._active):
+            enemy.update(dt)
+            if not enemy.is_active:
+                self.despawn(enemy)
+
+    def clear(self) -> None:
+        """Despawn all active enemies."""
+        for enemy in list(self._active):
+            self.despawn(enemy)
+
+    @property
+    def active_count(self) -> int:
+        return len(self._active)
+
+    @property
+    def available_count(self) -> int:
+        return len(self._available)
+=== END FILE ===
+=== FILE: enemy_ai/pathfinding.py ===
+"""
+Simple A* pathfinding on a grid.
+"""
+
+from __future__ import annotations
+from typing import List, Tuple, Optional, Set
+import heapq
+import math
+
+class Node:
+    """A node in the grid."""
+    def __init__(self, x: int, y: int):
+        self.x = x
+        self.y = y
+        self.g = 0  # cost from start
+        self.h = 0  # heuristic to goal
+        self.f = 0  # total cost
+        self.parent: Optional[Node] = None
+
+    def __lt__(self, other: "Node") -> bool:
+        return self.f < other.f
+
+    def __eq__(self, other: "Node") -> bool:
+        return self.x == other.x and self.y == other.y
+
+    def __hash__(self) -> int:
+        return hash((self.x, self.y))
+
+class Pathfinder:
+    """
+    A* pathfinder on a 2D grid with obstacles.
+    """
+
+    def __init__(self, grid: List[List[bool]], cell_size: float = 1.0):
+        """
+        Args:
+            grid: 2D list where True is walkable, False is blocked.
+            cell_size: World units per grid cell.
+        """
+        self.grid = grid
+        self.cell_size = cell_size
+        self.rows = len(grid)
+        self.cols = len(grid[0]) if self.rows > 0 else 0
+
+    def _world_to_grid(self, x: float, y: float) -> Tuple[int, int]:
+        """Convert world coordinates to grid cell."""
+        gx = int(x // self.cell_size)
+        gy = int(y // self.cell_size)
+        return (gx, gy)
+
+    def _grid_to_world(self, gx: int, gy: int) -> Tuple[float, float]:
+        """Convert grid cell to world coordinates (center of cell)."""
+        return ((gx + 0.5) * self.cell_size, (gy + 0.5) * self.cell_size)
+
+    def _is_walkable(self, x: int, y: int) -> bool:
+        if x < 0 or x >= self.cols or y < 0 or y >= self.rows:
+            return False
+        return self.grid[y][x]
+
+    def _heuristic(self, a: Tuple[int, int], b: Tuple[int, int]) -> float:
+        """Chebyshev distance (8-directional movement)."""
+        return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+    def find_path(
+        self,
+        start_world: Tuple[float, float],
+        goal_world: Tuple[float, float],
+    ) -> List[Tuple[float, float]]:
+        """
+        Find a path from start to goal in world coordinates.
+        Returns list of world waypoints (including start and goal).
+        """
+        start = self._world_to_grid(*start_world)
+        goal = self._world_to_grid(*goal_world)
+
+        if not self._is_walkable(*start) or not self._is_walkable(*goal):
+            return []
+
+        open_set: List[Node] = []
+        closed_set: Set[Node] = set()
+
+        start_node = Node(*start)
+        goal_node = Node(*goal)
+        start_node.h = self._heuristic(start, goal)
+        start_node.f = start_node.h
+        heapq.heappush(open_set, start_node)
+
+        while open_set:
+            current = heapq.heappop(open_set)
+            if current == goal_node:
+                # Reconstruct path
+                path = []
+                node = current
+                while node

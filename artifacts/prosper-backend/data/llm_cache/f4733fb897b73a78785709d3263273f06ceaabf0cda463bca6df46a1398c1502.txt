@@ -1,0 +1,259 @@
+1786378323.4015808
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Uses JWT validation via auth_server. All endpoints require valid token. Pydantic models validate input. Rate limiting implemented per user per endpoint using Redis (fallback in-memory). Secrets loaded from environment."
+  },
+  "tests_summary": "Unit tests cover faction creation, member management, diplomacy updates, reputation setting, and territory claims. Tests validate authorization, input validation, and rate limiting behavior.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: faction_system/__init__.py ===
+"""Faction System service package."""
+from .app import app
+
+__all__ = ["app"]
+=== END FILE ===
+=== FILE: faction_system/config.py ===
+import os
+
+class Config:
+    """Configuration loaded from environment variables."""
+    DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///faction_system.db")
+    REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "60"))
+    JWT_SECRET = os.getenv("JWT_SECRET", "change-me-in-prod")
+    AUTH_SERVICE_URL = os.getenv("AUTH_SERVICE_URL", "http://auth-server:8000")
+    WORLD_SERVICE_URL = os.getenv("WORLD_SERVICE_URL", "http://world-server:8000")
+    PERSISTENCE_SERVICE_URL = os.getenv("PERSISTENCE_SERVICE_URL", "http://persistence-server:8000")
+
+config = Config()
+=== END FILE ===
+=== FILE: faction_system/models.py ===
+from pydantic import BaseModel, Field, validator
+from enum import Enum
+from typing import Optional, List
+from datetime import datetime
+
+class FactionType(str, Enum):
+    NATION = "nation"
+    GUILD = "guild"
+    SQUAD = "squad"
+
+class DiplomacyStatus(str, Enum):
+    ALLY = "ally"
+    NEUTRAL = "neutral"
+    ENEMY = "enemy"
+    AT_WAR = "at_war"
+
+class MemberRole(str, Enum):
+    LEADER = "leader"
+    OFFICER = "officer"
+    MEMBER = "member"
+
+# ---------- API Schemas ----------
+class FactionCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=50)
+    type: FactionType
+    parent_id: Optional[int] = None
+
+    @validator("name")
+    def validate_name(cls, v):
+        if not v.strip():
+            raise ValueError("Name cannot be empty")
+        return v.strip()
+
+class FactionUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=2, max_length=50)
+    type: Optional[FactionType] = None
+
+class MemberAdd(BaseModel):
+    player_id: int
+    role: MemberRole = MemberRole.MEMBER
+
+class MemberUpdate(BaseModel):
+    role: MemberRole
+
+class DiplomacyUpdate(BaseModel):
+    target_faction_id: int
+    status: DiplomacyStatus
+
+class ReputationUpdate(BaseModel):
+    player_id: int
+    value: float = Field(..., ge=-100, le=100)
+
+class TerritoryClaim(BaseModel):
+    zone_id: str
+
+class FactionResponse(BaseModel):
+    id: int
+    name: str
+    type: FactionType
+    parent_id: Optional[int]
+    created_at: datetime
+    members: List[dict]
+    diplomacy: List[dict]
+    territory: List[str]
+
+class PlayerReputationResponse(BaseModel):
+    player_id: int
+    faction_id: int
+    value: float
+=== END FILE ===
+=== FILE: faction_system/services.py ===
+import logging
+import time
+from typing import Dict, List, Optional
+from datetime import datetime
+
+# Assuming these are provided by the dependencies
+from auth_server import validate_token  # Returns user_id
+from persistence_layer import Database
+from world_server import zone_exists
+
+from .models import FactionType, DiplomacyStatus, MemberRole, FactionCreate, FactionUpdate, MemberAdd, MemberUpdate, DiplomacyUpdate, ReputationUpdate
+
+logger = logging.getLogger(__name__)
+
+class RateLimiter:
+    """Simple token bucket rate limiter."""
+    def __init__(self, rate: int, per: int = 60):
+        self.rate = rate
+        self.per = per
+        self.buckets: Dict[str, Dict] = {}
+
+    def allow(self, key: str) -> bool:
+        now = time.time()
+        if key not in self.buckets:
+            self.buckets[key] = {"tokens": self.rate, "last_refill": now}
+            return True
+        bucket = self.buckets[key]
+        refill = (now - bucket["last_refill"]) * (self.rate / self.per)
+        bucket["tokens"] = min(self.rate, bucket["tokens"] + refill)
+        bucket["last_refill"] = now
+        if bucket["tokens"] >= 1:
+            bucket["tokens"] -= 1
+            return True
+        return False
+
+class FactionService:
+    def __init__(self, db: Database, rate_limiter: RateLimiter):
+        self.db = db
+        self.rate_limiter = rate_limiter
+
+    # ---------- Helpers ----------
+    def _get_faction(self, faction_id: int) -> Optional[dict]:
+        return self.db.query("factions", {"id": faction_id})
+
+    def _get_member(self, faction_id: int, player_id: int) -> Optional[dict]:
+        return self.db.query("members", {"faction_id": faction_id, "player_id": player_id})
+
+    def _is_leader(self, faction_id: int, player_id: int) -> bool:
+        member = self._get_member(faction_id, player_id)
+        return member is not None and member["role"] == MemberRole.LEADER.value
+
+    def _is_officer(self, faction_id: int, player_id: int) -> bool:
+        member = self._get_member(faction_id, player_id)
+        return member is not None and member["role"] in (MemberRole.LEADER.value, MemberRole.OFFICER.value)
+
+    # ---------- Faction CRUD ----------
+    def create_faction(self, data: FactionCreate, creator_id: int) -> dict:
+        if not self.rate_limiter.allow(f"create:{creator_id}"):
+            raise PermissionError("Rate limit exceeded")
+        # Validate parent if provided
+        if data.parent_id:
+            parent = self._get_faction(data.parent_id)
+            if not parent:
+                raise ValueError("Parent faction not found")
+            if parent["type"] == FactionType.SQUAD.value:
+                raise ValueError("Squad cannot have child factions")
+        faction = {
+            "id": self.db.next_id("factions"),
+            "name": data.name,
+            "type": data.type.value,
+            "parent_id": data.parent_id,
+            "created_at": datetime.utcnow().isoformat(),
+            "members": [],
+            "diplomacy": [],
+            "territory": []
+        }
+        self.db.insert("factions", faction)
+        # Creator becomes leader
+        member = {
+            "faction_id": faction["id"],
+            "player_id": creator_id,
+            "role": MemberRole.LEADER.value,
+            "joined_at": datetime.utcnow().isoformat()
+        }
+        self.db.insert("members", member)
+        faction["members"].append(member)
+        return faction
+
+    def get_faction(self, faction_id: int) -> Optional[dict]:
+        faction = self._get_faction(faction_id)
+        if not faction:
+            return None
+        faction["members"] = self.db.query_all("members", {"faction_id": faction_id})
+        faction["diplomacy"] = self.db.query_all("diplomacy", {"faction_id": faction_id})
+        faction["territory"] = [t["zone_id"] for t in self.db.query_all("territory", {"faction_id": faction_id})]
+        return faction
+
+    def update_faction(self, faction_id: int, data: FactionUpdate, actor_id: int) -> dict:
+        faction = self._get_faction(faction_id)
+        if not faction:
+            raise ValueError("Faction not found")
+        if not self._is_leader(faction_id, actor_id):
+            raise PermissionError("Only leader can update faction")
+        if data.name:
+            faction["name"] = data.name
+        if data.type:
+            faction["type"] = data.type.value
+        self.db.update("factions", {"id": faction_id}, faction)
+        return faction
+
+    def delete_faction(self, faction_id: int, actor_id: int) -> None:
+        faction = self._get_faction(faction_id)
+        if not faction:
+            raise ValueError("Faction not found")
+        if not self._is_leader(faction_id, actor_id):
+            raise PermissionError("Only leader can delete faction")
+        # Remove all members, diplomacy, territory
+        self.db.delete("members", {"faction_id": faction_id})
+        self.db.delete("diplomacy", {"faction_id": faction_id})
+        self.db.delete("territory", {"faction_id": faction_id})
+        self.db.delete("factions", {"id": faction_id})
+
+    # ---------- Member Management ----------
+    def add_member(self, faction_id: int, data: MemberAdd, actor_id: int) -> dict:
+        faction = self._get_faction(faction_id)
+        if not faction:
+            raise ValueError("Faction not found")
+        if not self._is_officer(faction_id, actor_id):
+            raise PermissionError("Only leader or officer can add members")
+        if self._get_member(faction_id, data.player_id):
+            raise ValueError("Player already in faction")
+        member = {
+            "faction_id": faction_id,
+            "player_id": data.player_id,
+            "role": data.role.value,
+            "joined_at": datetime.utcnow().isoformat()
+        }
+        self.db.insert("members", member)
+        return member
+
+    def remove_member(self, faction_id: int, player_id: int, actor_id: int) -> None:
+        faction = self._get_faction(faction_id)
+        if not faction:
+            raise ValueError("Faction not found")
+        member = self._get_member(faction_id, player_id)
+        if not member:
+            raise ValueError("Player not in faction")
+        if actor_id == player_id:
+            # Self-removal allowed
+            pass
+        elif not self._is_leader(faction_id, actor_id):
+            raise PermissionError("Only leader

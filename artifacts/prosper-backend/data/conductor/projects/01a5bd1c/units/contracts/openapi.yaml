@@ -1,0 +1,541 @@
+openapi: 3.0.3
+info:
+  title: MMO v10 API
+  version: 1.0.0
+  description: API for the MMO v10 prototype.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: players
+  - name: combat
+  - name: factions
+  - name: economy
+  - name: matchmaking
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new player account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in and receive a JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/me:
+    get:
+      tags: [players]
+      summary: Get current player profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/move:
+    post:
+      tags: [players]
+      summary: Move player to a new position
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveRequest'
+      responses:
+        '200':
+          description: Movement accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid position
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /players/chat:
+    post:
+      tags: [players]
+      summary: Send a chat message
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '201':
+          description: Message sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+        '400':
+          description: Invalid message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /combat/attack:
+    post:
+      tags: [combat]
+      summary: Attack another player or NPC
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttackRequest'
+      responses:
+        '200':
+          description: Combat result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombatResult'
+        '400':
+          description: Invalid target
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /factions/create:
+    post:
+      tags: [factions]
+      summary: Create a new faction
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FactionCreateRequest'
+      responses:
+        '201':
+          description: Faction created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faction'
+        '400':
+          description: Invalid name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /factions/join:
+    post:
+      tags: [factions]
+      summary: Join an existing faction
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FactionJoinRequest'
+      responses:
+        '200':
+          description: Joined faction
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faction'
+        '404':
+          description: Faction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /factions/{factionId}:
+    get:
+      tags: [factions]
+      summary: Get faction details
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Faction details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Faction'
+        '404':
+          description: Faction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /economy/trade:
+    post:
+      tags: [economy]
+      summary: Trade items with another player
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TradeRequest'
+      responses:
+        '200':
+          description: Trade completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TradeResult'
+        '400':
+          description: Invalid trade
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /economy/market:
+    get:
+      tags: [economy]
+      summary: Get current market prices
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Market data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketData'
+  /matchmaking/join:
+    post:
+      tags: [matchmaking]
+      summary: Join the matchmaking queue
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchmakingJoinRequest'
+      responses:
+        '202':
+          description: Joined queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchmakingStatus'
+        '409':
+          description: Already in queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /matchmaking/status:
+    get:
+      tags: [matchmaking]
+      summary: Get current matchmaking status
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Matchmaking status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchmakingStatus'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password, email]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+        email:
+          type: string
+          format: email
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, player]
+      properties:
+        token:
+          type: string
+        player:
+          $ref: '#/components/schemas/Player'
+    Player:
+      type: object
+      required: [id, username, position, level, health, factionId]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        position:
+          $ref: '#/components/schemas/Position'
+        level:
+          type: integer
+          minimum: 1
+        health:
+          type: integer
+          minimum: 0
+        factionId:
+          type: string
+          format: uuid
+          nullable: true
+    Position:
+      type: object
+      required: [x, y, z]
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+        z:
+          type: number
+    MoveRequest:
+      type: object
+      required: [position]
+      properties:
+        position:
+          $ref: '#/components/schemas/Position'
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 500
+    ChatMessage:
+      type: object
+      required: [id, senderId, message, timestamp]
+      properties:
+        id:
+          type: string
+          format: uuid
+        senderId:
+          type: string
+          format: uuid
+        message:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    AttackRequest:
+      type: object
+      required: [targetId]
+      properties:
+        targetId:
+          type: string
+          format: uuid
+    CombatResult:
+      type: object
+      required: [attackerId, targetId, damage, targetHealth, outcome]
+      properties:
+        attackerId:
+          type: string
+          format: uuid
+        targetId:
+          type: string
+          format: uuid
+        damage:
+          type: integer
+          minimum: 0
+        targetHealth:
+          type: integer
+          minimum: 0
+        outcome:
+          type: string
+          enum: [hit, miss, critical, killed]
+    FactionCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 30
+    FactionJoinRequest:
+      type: object
+      required: [factionId]
+      properties:
+        factionId:
+          type: string
+          format: uuid
+    Faction:
+      type: object
+      required: [id, name, leaderId, members]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        leaderId:
+          type: string
+          format: uuid
+        members:
+          type: array
+          items:
+            type: string
+            format: uuid
+    TradeRequest:
+      type: object
+      required: [targetId, offeredItems, requestedItems]
+      properties:
+        targetId:
+          type: string
+          format: uuid
+        offeredItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemStack'
+        requestedItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemStack'
+    ItemStack:
+      type: object
+      required: [itemId, quantity]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+    TradeResult:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+    MarketData:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MarketItem'
+    MarketItem:
+      type: object
+      required: [itemId, name, price]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        price:
+          type: number
+          minimum: 0
+    MatchmakingJoinRequest:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [pvp, pve]
+    MatchmakingStatus:
+      type: object
+      required: [status, queuePosition]
+      properties:
+        status:
+          type: string
+          enum: [waiting, matched, in_game]
+        queuePosition:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: integer
+        message:
+          type: string

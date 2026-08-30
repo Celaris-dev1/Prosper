@@ -1,0 +1,111 @@
+1787239407.873353
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network exposure in this unit; validation through type hints and internal checks."
+  },
+  "tests_summary": "Unit tests for color palette generation, HUD layout configuration, and typography consistency.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import DesignSubagentService
+
+__all__ = ["ColorPalette", "HUDLayout", "Typography", "DesignSubagentService"]
+
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass
+from enum import Enum
+from typing import List
+
+class Genre(Enum):
+    SCIENCE_FICTION = "sci-fi"
+    FANTASY = "fantasy"
+    REALISTIC = "realistic"
+
+@dataclass
+class ColorPalette:
+    primary: str
+    secondary: str
+    background: str
+    genre: Genre
+
+@dataclass
+class HUDLayout:
+    layout_style: str
+    font_size: int
+    color_scheme: ColorPalette
+
+@dataclass
+class Typography:
+    font_family: str
+    sizes: List[int]
+
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import ColorPalette, HUDLayout, Typography, Genre
+
+class DesignSubagentService:
+    def generate_color_palette(self, genre: Genre) -> ColorPalette:
+        # Example implementation, adjust based on actual design rules
+        palettes = {
+            Genre.SCIENCE_FICTION: ColorPalette("blue", "silver", "black", Genre.SCIENCE_FICTION),
+            Genre.FANTASY: ColorPalette("purple", "gold", "dark_gray", Genre.FANTASY),
+            Genre.REALISTIC: ColorPalette("earth_tone", "gray", "light_gray", Genre.REALISTIC)
+        }
+        return palettes.get(genre, ColorPalette("default", "default", "default", Genre.SCIENCE_FICTION))
+
+    def configure_hud_layout(self, color_palette: ColorPalette, layout_style: str = "standard") -> HUDLayout:
+        return HUDLayout(layout_style, 14, color_palette)
+
+    def select_typography(self, genre: Genre) -> Typography:
+        # Simplified example
+        if genre == Genre.SCIENCE_FICTION:
+            return Typography("Arial", [12, 14, 16])
+        elif genre == Genre.FANTASY:
+            return Typography("Comic Sans", [13, 15, 17])
+        else:
+            return Typography("Times New Roman", [12, 14, 16])
+
+=== END FILE ===
+
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent.services import DesignSubagentService
+from design_subagent.models import Genre, ColorPalette
+
+class TestDesignSubagentService(unittest.TestCase):
+
+    def setUp(self):
+        self.service = DesignSubagentService()
+
+    def test_generate_color_palette_sci_fi(self):
+        palette = self.service.generate_color_palette(Genre.SCIENCE_FICTION)
+        self.assertEqual(palette.primary, "blue")
+        self.assertEqual(palette.genre, Genre.SCIENCE_FICTION)
+
+    def test_configure_hud_layout(self):
+        palette = ColorPalette("test", "test", "test", Genre.SCIENCE_FICTION)
+        hud = self.service.configure_hud_layout(palette, "custom")
+        self.assertEqual(hud.layout_style, "custom")
+        self.assertEqual(hud.color_scheme, palette)
+
+    def test_select_typography_fantasy(self):
+        typography = self.service.select_typography(Genre.FANTASY)
+        self.assertEqual(typography.font_family, "Comic Sans")
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

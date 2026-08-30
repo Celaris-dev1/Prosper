@@ -1,0 +1,78 @@
+1786801792.6072166
+{ "security_checklist": { "auth_on_all_endpoints": false, "inputs_validated": true, "no_hardcoded_secrets": true, "no_raw_sql_interpolation": true, "rate_limiting_applied": false, "notes": "No backend API integration in this unit" }, "tests_summary": "Unit tests for GameScene and PlayerShip will be added in subsequent chunks", "produced_contracts": [], "contract_change_requests": [] }
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Striker</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js",
+                "./phaser-shim.js": "phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+    <script>
+        window.API_BASE_URL = '/api'; // Example, adjust as needed
+        import('./game/boot.js');
+    </script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: game/boot.ts ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene';
+
+const config = {
+    type: Phaser.CANVAS,
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT
+    },
+    scene: [GameScene]
+};
+
+const game = new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: game/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import PlayerShip from '../ships/PlayerShip';
+
+export default class GameScene extends Phaser.Scene {
+    private playerShip: PlayerShip;
+
+    preload() {
+        this.load.image('playerShip', 'assets/player_ship.png');
+        // Load other assets here
+    }
+
+    create() {
+        this.playerShip = new PlayerShip(this, this.sys.game.config.width / 2, this.sys.game.config.height - 50);
+        this.add.existing(this.playerShip);
+
+        // Initialize other game elements here
+    }
+
+    update(time, delta) {
+        this.playerShip.update(time, delta);
+        // Update other game logic here
+    }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

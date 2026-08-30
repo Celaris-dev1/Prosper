@@ -1,0 +1,302 @@
+1787486681.106458
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit with no endpoints; input validation via Phaser input sanitization. No auth/rate limiting needed for client-side movement logic."
+  },
+  "tests_summary": "No tests in this chunk (unit tests will be added in subsequent chunks).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/systems/player_controller/constants.ts ===
+export const PLAYER = {
+  SPRITESHEET_KEY: 'leaf',
+  SPRITESHEET_PATH: 'assets/sprites/leaf.png',
+  FRAME_WIDTH: 32,
+  FRAME_HEIGHT: 32,
+  SCALE: 1.5,
+  GRAVITY: 1200,
+  RUN_SPEED: 200,
+  JUMP_FORCE: -500,
+  DOUBLE_JUMP_FORCE: -450,
+  COYOTE_TIME_MS: 150,
+  JUMP_BUFFER_TIME_MS: 100,
+  ANIMATIONS: {
+    IDLE: 'leaf_idle',
+    RUN: 'leaf_run',
+    JUMP: 'leaf_jump',
+    FALL: 'leaf_fall',
+    DOUBLE_JUMP: 'leaf_double_jump'
+  }
+};
+
+export const INPUT = {
+  LEFT: 'left',
+  RIGHT: 'right',
+  UP: 'up',
+  SPACE: 'space'
+};
+
+export const PHYSICS = {
+  WORLD_BOUNDS: { x: 0, y: 0, width: 800, height: 600 },
+  GROUND_CHECK_DISTANCE: 10,
+  GROUND_CHECK_RAY_LENGTH: 1
+};
+=== END FILE ===
+
+=== FILE: src/systems/player_controller/Physics.ts ===
+import * as Phaser from 'phaser';
+import { PLAYER, PHYSICS } from './constants';
+
+export class PlayerPhysics {
+  private scene: Phaser.Scene;
+  private player: Phaser.Physics.Arcade.Sprite;
+  private isGrounded: boolean = false;
+  private hasDoubleJump: boolean = false;
+  private coyoteTimeActive: boolean = false;
+  private coyoteTimer: Phaser.Time.TimerEvent | null = null;
+  private groundCheckRay: Phaser.GameObjects.Line | null = null;
+  private groundCheckGraphics: Phaser.GameObjects.Graphics | null = null;
+
+  constructor(scene: Phaser.Scene, player: Phaser.Physics.Arcade.Sprite) {
+    this.scene = scene;
+    this.player = player;
+    this.setupGroundCheck();
+    this.setupPhysicsCallbacks();
+  }
+
+  private setupGroundCheck(): void {
+    this.groundCheckGraphics = this.scene.add.graphics();
+    this.groundCheckRay = this.scene.add.line(
+      0, 0,
+      0, 0,
+      PHYSICS.GROUND_CHECK_RAY_LENGTH,
+      PHYSICS.GROUND_CHECK_RAY_LENGTH,
+      0xff0000
+    ).setVisible(false);
+  }
+
+  private setupPhysicsCallbacks(): void {
+    this.scene.physics.world.on('worldstep', () => {
+      this.updateGroundCheck();
+    });
+  }
+
+  public preload(): void {
+    // Physics preload is handled via scene preload
+  }
+
+  public create(): void {
+    this.player.setGravityY(PLAYER.GRAVITY);
+    this.player.setCollideWorldBounds(true);
+    this.player.body?.setSize(20, 30);
+    this.player.body?.setOffset(6, 2);
+  }
+
+  public update(): void {
+    this.updateGroundCheck();
+    this.updateCoyoteTime();
+  }
+
+  private updateGroundCheck(): void {
+    if (!this.player.body) return;
+
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    const { x, y } = this.player;
+    const bottomY = y + body.halfHeight;
+
+    // Cast a ray downward to check for ground
+    const ray = new Phaser.Geom.Line(
+      x,
+      bottomY,
+      x,
+      bottomY + PHYSICS.GROUND_CHECK_DISTANCE
+    );
+
+    const hits = this.scene.physics.world.rayCast(ray, { collisionGroup: this.scene.physics.world.colliders });
+    this.isGrounded = hits.length > 0;
+
+    if (this.isGrounded && !this.coyoteTimeActive) {
+      this.hasDoubleJump = true;
+    }
+  }
+
+  private updateCoyoteTime(): void {
+    if (this.isGrounded) {
+      this.coyoteTimeActive = false;
+      if (this.coyoteTimer) {
+        this.coyoteTimer.destroy();
+        this.coyoteTimer = null;
+      }
+      return;
+    }
+
+    if (!this.coyoteTimeActive && !this.isGrounded) {
+      this.coyoteTimeActive = true;
+      this.coyoteTimer = this.scene.time.addEvent({
+        delay: PLAYER.COYOTE_TIME_MS,
+        callback: () => {
+          this.coyoteTimeActive = false;
+        },
+        callbackScope: this
+      });
+    }
+  }
+
+  public canJump(): boolean {
+    return this.isGrounded || this.coyoteTimeActive;
+  }
+
+  public canDoubleJump(): boolean {
+    return this.hasDoubleJump && !this.isGrounded;
+  }
+
+  public jump(force: number): void {
+    if (!this.player.body) return;
+    this.player.setVelocityY(force);
+    this.hasDoubleJump = false;
+    this.coyoteTimeActive = false;
+    if (this.coyoteTimer) {
+      this.coyoteTimer.destroy();
+      this.coyoteTimer = null;
+    }
+  }
+
+  public doubleJump(force: number): void {
+    this.player.setVelocityY(force);
+    this.hasDoubleJump = false;
+  }
+
+  public moveLeft(speed: number): void {
+    this.player.setVelocityX(-speed);
+  }
+
+  public moveRight(speed: number): void {
+    this.player.setVelocityX(speed);
+  }
+
+  public stopHorizontal(): void {
+    this.player.setVelocityX(0);
+  }
+
+  public getIsGrounded(): boolean {
+    return this.isGrounded;
+  }
+
+  public getHasDoubleJump(): boolean {
+    return this.hasDoubleJump;
+  }
+
+  public resetDoubleJump(): void {
+    this.hasDoubleJump = true;
+  }
+}
+=== END FILE ===
+
+=== FILE: src/systems/player_controller/Animations.ts ===
+import * as Phaser from 'phaser';
+import { PLAYER } from './constants';
+
+export class PlayerAnimations {
+  private scene: Phaser.Scene;
+  private player: Phaser.Physics.Arcade.Sprite;
+
+  constructor(scene: Phaser.Scene, player: Phaser.Physics.Arcade.Sprite) {
+    this.scene = scene;
+    this.player = player;
+  }
+
+  public preload(): void {
+    this.scene.load.spritesheet(
+      PLAYER.SPRITESHEET_KEY,
+      PLAYER.SPRITESHEET_PATH,
+      { frameWidth: PLAYER.FRAME_WIDTH, frameHeight: PLAYER.FRAME_HEIGHT }
+    );
+  }
+
+  public create(): void {
+    this.createAnimations();
+    this.player.setScale(PLAYER.SCALE);
+  }
+
+  public update(): void {
+    this.updateAnimationState();
+  }
+
+  private createAnimations(): void {
+    this.scene.anims.create({
+      key: PLAYER.ANIMATIONS.IDLE,
+      frames: this.scene.anims.generateFrameNumbers(PLAYER.SPRITESHEET_KEY, { start: 0, end: 3 }),
+      frameRate: 8,
+      repeat: -1
+    });
+
+    this.scene.anims.create({
+      key: PLAYER.ANIMATIONS.RUN,
+      frames: this.scene.anims.generateFrameNumbers(PLAYER.SPRITESHEET_KEY, { start: 4, end: 7 }),
+      frameRate: 12,
+      repeat: -1
+    });
+
+    this.scene.anims.create({
+      key: PLAYER.ANIMATIONS.JUMP,
+      frames: [{ key: PLAYER.SPRITESHEET_KEY, frame: 8 }],
+      frameRate: 1
+    });
+
+    this.scene.anims.create({
+      key: PLAYER.ANIMATIONS.FALL,
+      frames: [{ key: PLAYER.SPRITESHEET_KEY, frame: 9 }],
+      frameRate: 1
+    });
+
+    this.scene.anims.create({
+      key: PLAYER.ANIMATIONS.DOUBLE_JUMP,
+      frames: [{ key: PLAYER.SPRITESHEET_KEY, frame: 10 }],
+      frameRate: 1
+    });
+  }
+
+  private updateAnimationState(): void {
+    if (!this.player.body) return;
+
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    const isGrounded = body.onFloor();
+    const velocityY = body.velocity.y;
+    const velocityX = body.velocity.x;
+
+    if (!isGrounded) {
+      if (velocityY < 0) {
+        if (this.player.anims.currentAnim?.key !== PLAYER.ANIMATIONS.DOUBLE_JUMP) {
+          this.player.play(PLAYER.ANIMATIONS.JUMP, true);
+        }
+      } else if (velocityY > 0) {
+        this.player.play(PLAYER.ANIMATIONS.FALL, true);
+      }
+    } else {
+      if (Math.abs(velocityX) > 10) {
+        this.player.play(PLAYER.ANIMATIONS.RUN, true);
+      } else {
+        this.player.play(PLAYER.ANIMATIONS.IDLE, true);
+      }
+    }
+
+    // Flip sprite based on direction
+    if (velocityX < 0) {
+      this.player.setFlipX(true);
+    } else if (velocityX > 0) {
+      this.player.setFlipX(false);
+    }
+  }
+
+  public playDoubleJumpAnimation(): void {
+    this.player.play(PLAYER.ANIMATIONS.DOUBLE_JUMP, true);
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

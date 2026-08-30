@@ -1,0 +1,96 @@
+1787389875.245427
+{"unit": "projectile_system", "patch": 2, "files": ["godot.py", "models.py", "services.py"]}
+
+=== FILE: projectile_system/godot.py ===
+"""Godot engine integration module for projectile_system."""
+
+from godot import exposed, Godot
+
+class GodotBridge:
+    """Bridge class for Godot engine interactions."""
+
+    @staticmethod
+    def get_node(path: str):
+        """Get a node from the scene tree by path."""
+        return Godot.get_node(path)
+
+    @staticmethod
+    def print_debug(message: str):
+        """Print debug message to Godot console."""
+        Godot.print_debug(message)
+=== END FILE ===
+
+=== FILE: projectile_system/models.py ===
+"""Projectile system data models."""
+
+from godot import Godot
+from .godot import GodotBridge
+
+class Projectile:
+    """Represents a projectile in the game world."""
+
+    def __init__(self, position, direction, speed, damage):
+        self.position = position
+        self.direction = direction
+        self.speed = speed
+        self.damage = damage
+        self.active = True
+
+    def update(self, delta):
+        """Update projectile position based on speed and direction."""
+        self.position += self.direction * self.speed * delta
+
+    def deactivate(self):
+        """Mark projectile as inactive."""
+        self.active = False
+        GodotBridge.print_debug(f"Projectile deactivated at {self.position}")
+
+class ProjectileModel:
+    """Container for projectile-related data and operations."""
+
+    def __init__(self):
+        self.projectiles = []
+        self.gravity = GodotBridge.get_node("/root/WorldEnvironment").gravity
+
+    def add_projectile(self, projectile):
+        """Add a new projectile to the system."""
+        self.projectiles.append(projectile)
+
+    def remove_inactive(self):
+        """Remove all inactive projectiles."""
+        self.projectiles = [p for p in self.projectiles if p.active]
+=== END FILE ===
+
+=== FILE: projectile_system/services.py ===
+"""Projectile system services."""
+
+from godot import Godot
+from .godot import GodotBridge
+from .models import Projectile, ProjectileModel
+
+class ProjectileService:
+    """Service for managing projectile operations."""
+
+    def __init__(self):
+        self.model = ProjectileModel()
+
+    def spawn_projectile(self, origin, direction, speed, damage):
+        """Spawn a new projectile in the game world."""
+        projectile = Projectile(origin, direction, speed, damage)
+        self.model.add_projectile(projectile)
+        GodotBridge.print_debug(f"Projectile spawned at {origin}")
+        return projectile
+
+    def update_all(self, delta):
+        """Update all active projectiles."""
+        for projectile in self.model.projectiles:
+            projectile.update(delta)
+        self.model.remove_inactive()
+
+    def clear_all(self):
+        """Remove all projectiles from the system."""
+        self.model.projectiles.clear()
+        GodotBridge.print_debug("All projectiles cleared")
+=== END FILE ===
+
+=== END OF RESPONSE ===

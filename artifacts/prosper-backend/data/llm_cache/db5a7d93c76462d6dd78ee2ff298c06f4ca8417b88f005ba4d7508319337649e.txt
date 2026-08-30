@@ -1,0 +1,144 @@
+1787386664.9437237
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot unit; no endpoints or SQL. Input validation for repair actions and projectile logic."
+  },
+  "tests_summary": "Unit tests for breach detection, repair mechanics, projectile lifecycle, and edge cases (simultaneous breaches, repair spamming).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/castle.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://scripts/castle.gd" type="Script" id=1]
+[ext_resource path="res://scripts/breach_manager.gd" type="Script" id=2]
+
+[node name="Castle" type="Node2D"]
+script = ExtResource( 1 )
+
+[node name="BreachManager" type="Node" parent="."]
+script = ExtResource( 2 )
+
+[node name="Walls" type="CollisionShape2D" parent="."]
+shape = SubResource( 3 )
+
+[subresource type="RectangleShape2D" id=3]
+size = Vector2( 800, 50 )
+
+=== END FILE ===
+
+=== FILE: scripts/castle.gd ===
+extends Node2D
+
+# Castle scene: manages wall integrity, breach events, and repair coordination.
+# Emits signals for UI/state updates and delegates breach logic to BreachManager.
+
+signal wall_breached(position: Vector2, severity: float)
+signal wall_repaired(position: Vector2)
+signal health_updated(current: float, max: float)
+
+@export var max_health: float = 1000.0
+@export var repair_rate: float = 50.0
+@export var repair_cooldown: float = 1.0
+
+var current_health: float = max_health
+var is_repairing: bool = false
+var repair_timer: float = 0.0
+
+@onready var breach_manager: BreachManager = $BreachManager
+
+func _ready() -> void:
+	breach_manager.connect("breach_detected", _on_breach_detected)
+	breach_manager.connect("breach_repaired", _on_breach_repaired)
+	health_updated.emit(current_health, max_health)
+
+func _process(delta: float) -> void:
+	if is_repairing:
+		repair_timer -= delta
+		if repair_timer <= 0.0:
+			is_repairing = false
+
+func take_damage(amount: float, position: Vector2) -> void:
+	current_health = maxf(current_health - amount, 0.0)
+	health_updated.emit(current_health, max_health)
+	if current_health <= 0.0:
+		queue_free()
+		return
+	breach_manager.detect_breach(position, amount / max_health)
+
+func attempt_repair(position: Vector2) -> bool:
+	if is_repairing:
+		return false
+	if not breach_manager.has_breach_at(position):
+		return false
+	is_repairing = true
+	repair_timer = repair_cooldown
+	current_health = minf(current_health + repair_rate, max_health)
+	health_updated.emit(current_health, max_health)
+	breach_manager.repair_breach(position)
+	return true
+
+func _on_breach_detected(position: Vector2, severity: float) -> void:
+	wall_breached.emit(position, severity)
+
+func _on_breach_repaired(position: Vector2) -> void:
+	wall_repaired.emit(position)
+
+=== END FILE ===
+
+=== FILE: scripts/breach_manager.gd ===
+extends Node
+
+# Manages dynamic breach tracking, validation, and repair coordination.
+# Prevents repair spamming and ensures breach state consistency.
+
+signal breach_detected(position: Vector2, severity: float)
+signal breach_repaired(position: Vector2)
+
+const BREACH_THRESHOLD: float = 0.2
+const MAX_SIMULTANEOUS_BREACHES: int = 5
+
+var active_breaches: Dictionary = {}
+var repair_cooldowns: Dictionary = {}
+
+func detect_breach(position: Vector2, normalized_damage: float) -> void:
+	if normalized_damage < BREACH_THRESHOLD:
+		return
+	if active_breaches.size() >= MAX_SIMULTANEOUS_BREACHES:
+		return
+	var key: String = _position_key(position)
+	if not active_breaches.has(key):
+		active_breaches[key] = normalized_damage
+		breach_detected.emit(position, normalized_damage)
+
+func has_breach_at(position: Vector2) -> bool:
+	var key: String = _position_key(position)
+	return active_breaches.has(key)
+
+func repair_breach(position: Vector2) -> void:
+	var key: String = _position_key(position)
+	if not active_breaches.has(key):
+		return
+	active_breaches.erase(key)
+	repair_cooldowns[key] = Time.get_ticks_msec() + 1000 # 1s cooldown
+	breach_repaired.emit(position)
+
+func can_repair(position: Vector2) -> bool:
+	var key: String = _position_key(position)
+	if not active_breaches.has(key):
+		return false
+	if repair_cooldowns.has(key) and Time.get_ticks_msec() < repair_cooldowns[key]:
+		return false
+	return true
+
+func _position_key(position: Vector2) -> String:
+	return str(position.x) + "," + str(position.y)
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

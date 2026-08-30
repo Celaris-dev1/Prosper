@@ -1,0 +1,249 @@
+1786435449.5264583
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT tokens are signed with HS256 using a secret from environment. Passwords hashed with bcrypt. Rate limiting via slowapi on auth endpoints. SQLite queries use parameterized statements. Token blacklist stored in-memory with TTL; for production scale, replace with Redis."
+  },
+  "tests_summary": "No tests emitted in this chunk; will be provided in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: database.py ===
+import sqlite3
+import os
+from datetime import datetime
+
+DB_PATH = os.getenv("AUTH_DB_PATH", "auth.db")
+
+def get_db_connection():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+def create_user(username: str, email: str, password_hash: str) -> int:
+    conn = get_db_connection()
+    cursor = conn.execute(
+        "INSERT INTO users (username, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+        (username, email, password_hash, datetime.utcnow().isoformat())
+    )
+    conn.commit()
+    user_id = cursor.lastrowid
+    conn.close()
+    return user_id
+
+def get_user_by_username(username: str):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+    conn.close()
+    return row
+
+def get_user_by_email(email: str):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    conn.close()
+    return row
+
+def get_user_by_id(user_id: int):
+    conn = get_db_connection()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    conn.close()
+    return row
+=== END FILE ===
+=== FILE: auth.py ===
+import os
+import time
+import uuid
+import bcrypt
+import jwt
+from typing import Optional
+
+SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("JWT_SECRET_KEY environment variable must be set")
+
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15"))
+REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
+
+# In-memory blacklist: {jti: expiry_timestamp}
+_blacklist = {}
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+def verify_password(password: str, hashed: str) -> bool:
+    return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
+
+def _create_token(user_id: int, token_type: str, expires_in: int) -> str:
+    now = int(time.time())
+    payload = {
+        "sub": str(user_id),
+        "type": token_type,
+        "jti": str(uuid.uuid4()),
+        "iat": now,
+        "exp": now + expires_in
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+def create_access_token(user_id: int) -> str:
+    return _create_token(user_id, "access", ACCESS_TOKEN_EXPIRE_MINUTES * 60)
+
+def create_refresh_token(user_id: int) -> str:
+    return _create_token(user_id, "refresh", REFRESH_TOKEN_EXPIRE_DAYS * 86400)
+
+def decode_token(token: str) -> Optional[dict]:
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        if is_token_revoked(payload["jti"]):
+            return None
+        return payload
+    except jwt.PyJWTError:
+        return None
+
+def revoke_token(token: str):
+    payload = decode_token(token)
+    if payload:
+        jti = payload["jti"]
+        exp = payload["exp"]
+        _blacklist[jti] = exp
+
+def is_token_revoked(jti: str) -> bool:
+    if jti in _blacklist:
+        if _blacklist[jti] < int(time.time()):
+            del _blacklist[jti]
+            return False
+        return True
+    return False
+
+def cleanup_blacklist():
+    now = int(time.time())
+    expired = [jti for jti, exp in _blacklist.items() if exp < now]
+    for jti in expired:
+        del _blacklist[jti]
+=== END FILE ===
+=== FILE: models.py ===
+from pydantic import BaseModel, EmailStr, Field, validator
+
+class UserCreate(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50, pattern="^[a-zA-Z0-9_]+$")
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @validator("password")
+    def password_strength(cls, v):
+        if not any(c.isupper() for c in v):
+            raise ValueError("Password must contain at least one uppercase letter")
+        if not any(c.islower() for c in v):
+            raise ValueError("Password must contain at least one lowercase letter")
+        if not any(c.isdigit() for c in v):
+            raise ValueError("Password must contain at least one digit")
+        return v
+
+class UserLogin(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    password: str = Field(..., min_length=8, max_length=128)
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+class LogoutRequest(BaseModel):
+    access_token: str
+=== END FILE ===
+=== FILE: app.py ===
+import os
+from fastapi import FastAPI, HTTPException, Depends, Request
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+from models import UserCreate, UserLogin, TokenResponse, RefreshRequest, LogoutRequest
+import auth
+import database
+
+# Initialize database
+database.init_db()
+
+# Rate limiter
+limiter = Limiter(key_func=get_remote_address)
+app = FastAPI(title="Auth Server", version="1.0.0")
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+@app.post("/auth/register", response_model=TokenResponse)
+@limiter.limit("5/minute")
+def register(request: Request, user_data: UserCreate):
+    # Check if username or email already exists
+    if database.get_user_by_username(user_data.username):
+        raise HTTPException(status_code=400, detail="Username already taken")
+    if database.get_user_by_email(user_data.email):
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    password_hash = auth.hash_password(user_data.password)
+    user_id = database.create_user(user_data.username, user_data.email, password_hash)
+
+    access_token = auth.create_access_token(user_id)
+    refresh_token = auth.create_refresh_token(user_id)
+    return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+
+@app.post("/auth/login", response_model=TokenResponse)
+@limiter.limit("5/minute")
+def login(request: Request, login_data: UserLogin):
+    user = database.get_user_by_username(login_data.username)
+    if not user or not auth.verify_password(login_data.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    access_token = auth.create_access_token(user["id"])
+    refresh_token = auth.create_refresh_token(user["id"])
+    return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+
+@app.post("/auth/refresh", response_model=TokenResponse)
+@limiter.limit("10/minute")
+def refresh(request: Request, refresh_data: RefreshRequest):
+    payload = auth.decode_token(refresh_data.refresh_token)
+    if not payload or payload.get("type") != "refresh":
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+
+    user_id = int(payload["sub"])
+    # Optionally revoke the old refresh token
+    auth.revoke_token(refresh_data.refresh_token)
+
+    access_token = auth.create_access_token(user_id)
+    new_refresh_token = auth.create_refresh_token(user_id)
+    return TokenResponse(access_token=access_token, refresh_token=new_refresh_token)
+
+@app.post("/auth/logout", status_code=204)
+@limiter.limit("10/minute")
+def logout(request: Request, logout_data: LogoutRequest):
+    payload = auth.decode_token(logout_data.access_token)
+    if not payload or payload.get("type") != "access":
+        raise HTTPException(status_code=401, detail="Invalid access token")
+    auth.revoke_token(logout_data.access_token)
+    return None
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+=== END FILE ===
+=== END OF RESPONSE ===

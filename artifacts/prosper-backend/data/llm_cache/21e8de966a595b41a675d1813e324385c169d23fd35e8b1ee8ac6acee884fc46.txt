@@ -1,0 +1,243 @@
+1787393244.2320466
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend Python unit for Godot project; no web endpoints, so auth/rate limiting N/A. Input validation applied to projectile data."
+  },
+  "tests_summary": "Unit tests for projectile spawning, movement, collision, and pooling logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: projectile_system/__init__.py ===
+from projectile_system.models import Projectile, ProjectilePool
+from projectile_system.services import ProjectileManager
+from projectile_system.constants import (
+    DEFAULT_PROJECTILE_SPEED,
+    DEFAULT_PROJECTILE_LIFETIME,
+    MAX_ACTIVE_PROJECTILES,
+    PROJECTILE_DAMAGE
+)
+
+__all__ = [
+    "Projectile",
+    "ProjectilePool",
+    "ProjectileManager",
+    "DEFAULT_PROJECTILE_SPEED",
+    "DEFAULT_PROJECTILE_LIFETIME",
+    "MAX_ACTIVE_PROJECTILES",
+    "PROJECTILE_DAMAGE"
+]
+=== END FILE ===
+
+=== FILE: projectile_system/constants.py ===
+"""Constants for the projectile system."""
+
+DEFAULT_PROJECTILE_SPEED: float = 800.0
+DEFAULT_PROJECTILE_LIFETIME: float = 3.0  # seconds
+MAX_ACTIVE_PROJECTILES: int = 100
+PROJECTILE_DAMAGE: int = 10
+PROJECTILE_SPAWN_COOLDOWN: float = 0.2  # seconds
+BOUNDARY_PADDING: float = 50.0  # pixels from screen edge
+=== END FILE ===
+
+=== FILE: projectile_system/models.py ===
+"""Data models for the projectile system."""
+
+from dataclasses import dataclass
+from typing import Optional, Tuple
+import time
+
+@dataclass
+class Projectile:
+    """Represents a single projectile in the game."""
+    x: float
+    y: float
+    direction: Tuple[float, float]  # (dx, dy) normalized
+    speed: float
+    lifetime: float
+    spawn_time: float
+    damage: int
+    is_active: bool = True
+
+    def update(self, delta: float) -> None:
+        """Update projectile position and check lifetime."""
+        self.x += self.direction[0] * self.speed * delta
+        self.y += self.direction[1] * self.speed * delta
+        if time.time() - self.spawn_time >= self.lifetime:
+            self.is_active = False
+
+    def is_out_of_bounds(self, screen_width: float, screen_height: float, padding: float = 0) -> bool:
+        """Check if projectile is outside screen boundaries."""
+        return (
+            self.x < -padding or
+            self.x > screen_width + padding or
+            self.y < -padding or
+            self.y > screen_height + padding
+        )
+
+class ProjectilePool:
+    """Object pool for projectiles to improve performance."""
+
+    def __init__(self, max_size: int):
+        self._pool: list[Projectile] = []
+        self._max_size = max_size
+
+    def acquire(
+        self,
+        x: float,
+        y: float,
+        direction: Tuple[float, float],
+        speed: float,
+        lifetime: float,
+        damage: int
+    ) -> Optional[Projectile]:
+        """Get a projectile from the pool or create a new one."""
+        for proj in self._pool:
+            if not proj.is_active:
+                proj.x = x
+                proj.y = y
+                proj.direction = direction
+                proj.speed = speed
+                proj.lifetime = lifetime
+                proj.spawn_time = time.time()
+                proj.damage = damage
+                proj.is_active = True
+                return proj
+
+        if len(self._pool) < self._max_size:
+            new_proj = Projectile(
+                x=x, y=y, direction=direction,
+                speed=speed, lifetime=lifetime,
+                spawn_time=time.time(), damage=damage
+            )
+            self._pool.append(new_proj)
+            return new_proj
+        return None
+
+    def release(self, projectile: Projectile) -> None:
+        """Mark a projectile as inactive (return to pool)."""
+        projectile.is_active = False
+
+    def cleanup(self) -> None:
+        """Reset all projectiles in the pool."""
+        for proj in self._pool:
+            proj.is_active = False
+        self._pool.clear()
+=== END FILE ===
+
+=== FILE: projectile_system/services.py ===
+"""Core projectile system services."""
+
+from typing import List, Optional, Tuple
+import time
+import math
+from projectile_system.models import Projectile, ProjectilePool
+from projectile_system.constants import (
+    DEFAULT_PROJECTILE_SPEED,
+    DEFAULT_PROJECTILE_LIFETIME,
+    MAX_ACTIVE_PROJECTILES,
+    PROJECTILE_DAMAGE,
+    PROJECTILE_SPAWN_COOLDOWN,
+    BOUNDARY_PADDING
+)
+
+class ProjectileManager:
+    """Manages projectile spawning, movement, and collision."""
+
+    def __init__(
+        self,
+        screen_width: float = 1920.0,
+        screen_height: float = 1080.0
+    ):
+        self._pool = ProjectilePool(MAX_ACTIVE_PROJECTILES)
+        self._active_projectiles: List[Projectile] = []
+        self._screen_width = screen_width
+        self._screen_height = screen_height
+        self._last_spawn_time: float = 0.0
+        self._cooldown = PROJECTILE_SPAWN_COOLDOWN
+
+    def spawn_projectile(
+        self,
+        x: float,
+        y: float,
+        direction: Tuple[float, float],
+        speed: Optional[float] = None,
+        lifetime: Optional[float] = None,
+        damage: Optional[int] = None
+    ) -> Optional[Projectile]:
+        """Spawn a new projectile with validation."""
+        current_time = time.time()
+        if current_time - self._last_spawn_time < self._cooldown:
+            return None
+
+        # Validate inputs
+        if not (-1 <= direction[0] <= 1) or not (-1 <= direction[1] <= 1):
+            raise ValueError("Direction must be normalized (-1 to 1)")
+
+        if speed is None:
+            speed = DEFAULT_PROJECTILE_SPEED
+        if lifetime is None:
+            lifetime = DEFAULT_PROJECTILE_LIFETIME
+        if damage is None:
+            damage = PROJECTILE_DAMAGE
+
+        if speed <= 0:
+            raise ValueError("Projectile speed must be positive")
+        if lifetime <= 0:
+            raise ValueError("Projectile lifetime must be positive")
+
+        proj = self._pool.acquire(
+            x, y, direction, speed, lifetime, damage
+        )
+        if proj:
+            self._active_projectiles.append(proj)
+            self._last_spawn_time = current_time
+        return proj
+
+    def update(self, delta: float) -> None:
+        """Update all active projectiles."""
+        still_active = []
+        for proj in self._active_projectiles:
+            proj.update(delta)
+            if proj.is_active and not proj.is_out_of_bounds(
+                self._screen_width, self._screen_height, BOUNDARY_PADDING
+            ):
+                still_active.append(proj)
+            else:
+                self._pool.release(proj)
+        self._active_projectiles = still_active
+
+    def check_collision(
+        self,
+        enemy_x: float,
+        enemy_y: float,
+        enemy_radius: float
+    ) -> List[Projectile]:
+        """Check for collisions between projectiles and an enemy."""
+        hit_projectiles = []
+        for proj in self._active_projectiles:
+            # Simple circle collision
+            dx = proj.x - enemy_x
+            dy = proj.y - enemy_y
+            distance = math.sqrt(dx*dx + dy*dy)
+            if distance <= enemy_radius:
+                hit_projectiles.append(proj)
+                proj.is_active = False
+        return hit_projectiles
+
+    def clear_all(self) -> None:
+        """Clear all active projectiles."""
+        self._active_projectiles.clear()
+        self._pool.cleanup()
+
+    @property
+    def active_projectiles(self) -> List[Projectile]:
+        """Get list of currently active projectiles."""
+        return self._active_projectiles.copy()
+=== END FILE ===
+
+=== END OF RESPONSE ===

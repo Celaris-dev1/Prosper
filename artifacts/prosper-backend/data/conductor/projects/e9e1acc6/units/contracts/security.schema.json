@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "description": "JWT authentication, RBAC roles, and rate limiting configuration for the Snake Eater Arcade Deck API.",
+  "type": "object",
+  "required": ["jwt", "rbac", "rateLimits"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["issuer", "audience", "expiresIn", "algorithm"],
+      "properties": {
+        "issuer": { "type": "string", "const": "snake-eater-arcade" },
+        "audience": { "type": "string", "const": "snake-eater-client" },
+        "expiresIn": { "type": "string", "pattern": "^\\d+[smhd]$", "default": "1h" },
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"], "default": "HS256" }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["game:create", "game:read", "game:update", "score:submit", "score:read"]
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["*"]
+            }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["global", "perUser"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 100 }
+          }
+        },
+        "perUser": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 20 }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+1786287820.225532
+[
+  {
+    "id": "auth_server",
+    "name": "Auth Server",
+    "description": "Handles player authentication, token issuance (JWT), session management, and secure login/logout. Includes rate limiting, input validation for credentials, and secure password hashing (bcrypt). Supports token refresh for reconnection scenarios and handles expired/invalid tokens gracefully.",
+    "depends_on": [],
+    "output_files": [
+      "backend/src/systems/auth/index.js",
+      "backend/src/systems/auth/constants.js",
+      "backend/src/systems/auth/handlers.js",
+      "backend/src/systems/auth/schema.js",
+      "tests/auth.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "Manages the authoritative shared world state, including player positions, physics simulation, and event broadcasting. Handles reconnection by resyncing full state to clients, validates all player actions to prevent cheating, and uses a tick-based update loop with interpolation for smooth movement. Implements error handling for network failures and input validation for all incoming messages.",
+    "depends_on": [],
+    "output_files": [
+      "backend/src/systems/world/index.js",
+      "backend/src/systems/world/constants.js",
+      "backend/src/systems/world/handlers.js",
+      "backend/src/systems/world/schema.js",
+      "tests/world.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "persistence_layer",
+    "name": "Persistence Layer",
+    "description": "Provides database access for saving and loading player profiles, coins, progression, and world state snapshots. Uses atomic transactions to prevent data corruption, includes retry logic for transient failures, and validates all data before storage. Supports both SQL and NoSQL backends with an abstraction for easy swapping.",
+    "depends_on": [],
+    "output_files": [
+      "backend/src/systems/persistence/index.js",
+      "backend/src/systems/persistence/constants.js",
+      "backend/src/systems/persistence/handlers.js",
+      "backend/src/systems/persistence/schema.js",
+      "tests/persistence.test.js"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Client-side system for handling player input, movement physics (run, jump, gravity), and local collision detection. Sends movement commands to the world server and applies client-side prediction for responsiveness. Includes input debouncing, key remapping, and validation to prevent impossible moves (e.g., speed hacks). Handles network latency with interpolation and reconnection by resyncing position.",
+    "depends_on": ["world_server"],
+    "output_files": [
+      "client/src/systems/player_controller/index.js",
+      "client/src/systems/player_controller/constants.js",
+      "client/src/systems/player_controller/handlers.js",
+      "client/src/systems/player_controller/schema.js",
+      "tests/player_controller.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id

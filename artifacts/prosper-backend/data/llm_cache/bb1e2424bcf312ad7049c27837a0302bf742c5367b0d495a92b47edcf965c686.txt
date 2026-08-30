@@ -1,0 +1,404 @@
+1786542139.2747374
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; game logic only. Input validation for direction changes and state transitions."
+  },
+  "tests_summary": "Unit tests covering initial state, movement, food consumption, wall collision, self-collision, and win condition.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/__init__.py ===
+"""Core gameplay package for Snake Eater Reborn."""
+
+from .models import Direction, Food, GameState, Point, Snake
+from .services import GameEngine
+
+__all__ = [
+    "Direction",
+    "Food",
+    "GameState",
+    "Point",
+    "Snake",
+    "GameEngine",
+]
+=== END FILE ===
+=== FILE: core_gameplay/models.py ===
+"""Data models for the Snake game."""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import List, Optional, Tuple
+
+
+class Direction(Enum):
+    """Movement directions for the snake."""
+
+    UP = (0, -1)
+    DOWN = (0, 1)
+    LEFT = (-1, 0)
+    RIGHT = (1, 0)
+
+    @property
+    def vector(self) -> Tuple[int, int]:
+        """Return the (dx, dy) vector for this direction."""
+        return self.value
+
+    def is_opposite(self, other: "Direction") -> bool:
+        """Check if two directions are opposite (would cause immediate reversal)."""
+        dx1, dy1 = self.vector
+        dx2, dy2 = other.vector
+        return (dx1 + dx2 == 0) and (dy1 + dy2 == 0)
+
+
+class Point:
+    """A 2D point on the game grid."""
+
+    __slots__ = ("x", "y")
+
+    def __init__(self, x: int, y: int) -> None:
+        self.x = x
+        self.y = y
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Point):
+            return NotImplemented
+        return self.x == other.x and self.y == other.y
+
+    def __hash__(self) -> int:
+        return hash((self.x, self.y))
+
+    def __repr__(self) -> str:
+        return f"Point({self.x}, {self.y})"
+
+
+class Snake:
+    """Represents the snake's body and movement state."""
+
+    def __init__(self, start_points: List[Point], initial_direction: Direction) -> None:
+        if not start_points:
+            raise ValueError("Snake must have at least one segment.")
+        self.body: List[Point] = list(start_points)
+        self.direction: Direction = initial_direction
+        self._grow: bool = False
+
+    @property
+    def head(self) -> Point:
+        """Return the head of the snake (first element)."""
+        return self.body[0]
+
+    def set_direction(self, new_direction: Direction) -> bool:
+        """Change direction if not opposite to current direction.
+
+        Returns True if the direction was accepted, False otherwise.
+        """
+        if new_direction.is_opposite(self.direction):
+            return False
+        self.direction = new_direction
+        return True
+
+    def move(self) -> Point:
+        """Move the snake one step in its current direction.
+
+        Returns the new head position. The tail is removed unless growth is pending.
+        """
+        dx, dy = self.direction.vector
+        new_head = Point(self.head.x + dx, self.head.y + dy)
+        self.body.insert(0, new_head)
+        if not self._grow:
+            self.body.pop()
+        else:
+            self._grow = False
+        return new_head
+
+    def grow(self) -> None:
+        """Mark the snake to grow on the next move."""
+        self._grow = True
+
+    def contains(self, point: Point) -> bool:
+        """Check if the snake's body contains the given point."""
+        return point in self.body
+
+    def __len__(self) -> int:
+        return len(self.body)
+
+
+class Food:
+    """A food pellet on the grid."""
+
+    def __init__(self, position: Point) -> None:
+        self.position = position
+
+    def __repr__(self) -> str:
+        return f"Food({self.position})"
+
+
+class GameState:
+    """Immutable snapshot of the game state at a given moment."""
+
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        snake: Snake,
+        food: Food,
+        score: int,
+        status: str,
+    ) -> None:
+        self.width = width
+        self.height = height
+        self.snake = snake
+        self.food = food
+        self.score = score
+        self.status = status  # "PLAYING", "WON", "LOST"
+
+    def to_dict(self) -> dict:
+        """Serialize the state to a dictionary (useful for API responses)."""
+        return {
+            "width": self.width,
+            "height": self.height,
+            "snake": [
+                {"x": p.x, "y": p.y} for p in self.snake.body
+            ],
+            "food": {"x": self.food.position.x, "y": self.food.position.y},
+            "score": self.score,
+            "status": self.status,
+        }
+=== END FILE ===
+=== FILE: core_gameplay/services.py ===
+"""Game engine implementing the core Snake mechanics."""
+
+from __future__ import annotations
+
+import random
+from typing import List, Optional
+
+from .models import Direction, Food, GameState, Point, Snake
+
+
+class GameEngine:
+    """Manages the game loop, input handling, and win/lose conditions."""
+
+    def __init__(
+        self,
+        width: int = 20,
+        height: int = 20,
+        initial_snake_length: int = 3,
+        initial_direction: Direction = Direction.RIGHT,
+        seed: Optional[int] = None,
+    ) -> None:
+        if width < 3 or height < 3:
+            raise ValueError("Grid dimensions must be at least 3x3.")
+        if initial_snake_length < 1 or initial_snake_length > width * height:
+            raise ValueError("Initial snake length must be between 1 and grid area.")
+
+        self.width = width
+        self.height = height
+        self.initial_snake_length = initial_snake_length
+        self.initial_direction = initial_direction
+        self._rng = random.Random(seed)
+
+        self._snake: Optional[Snake] = None
+        self._food: Optional[Food] = None
+        self._score: int = 0
+        self._status: str = "PLAYING"
+
+    def start(self) -> GameState:
+        """Initialize a new game and return the initial state."""
+        # Place snake in the middle, extending left from the head.
+        start_x = self.width // 2
+        start_y = self.height // 2
+        body: List[Point] = []
+        for i in range(self.initial_snake_length):
+            body.append(Point(start_x - i, start_y))
+
+        self._snake = Snake(body, self.initial_direction)
+        self._score = 0
+        self._status = "PLAYING"
+        self._place_food()
+        return self.get_state()
+
+    def change_direction(self, new_direction: Direction) -> bool:
+        """Attempt to change the snake's direction.
+
+        Returns True if the change was accepted, False if it would reverse.
+        """
+        if self._snake is None or self._status != "PLAYING":
+            return False
+        return self._snake.set_direction(new_direction)
+
+    def step(self) -> GameState:
+        """Advance the game by one tick.
+
+        Moves the snake, checks collisions, handles food consumption,
+        and updates score/status.
+        """
+        if self._snake is None or self._status != "PLAYING":
+            return self.get_state()
+
+        new_head = self._snake.move()
+
+        # Check wall collision
+        if not (0 <= new_head.x < self.width and 0 <= new_head.y < self.height):
+            self._status = "LOST"
+            return self.get_state()
+
+        # Check self collision (head may overlap with body after move)
+        # The head is at index 0; we check if it appears elsewhere in the body.
+        if new_head in self._snake.body[1:]:
+            self._status = "LOST"
+            return self.get_state()
+
+        # Check food consumption
+        if new_head == self._food.position:
+            self._snake.grow()
+            self._score += 10
+            # Check win condition: snake fills the entire grid
+            if len(self._snake) == self.width * self.height:
+                self._status = "WON"
+            else:
+                self._place_food()
+
+        return self.get_state()
+
+    def get_state(self) -> GameState:
+        """Return a snapshot of the current game state."""
+        if self._snake is None or self._food is None:
+            raise RuntimeError("Game has not been started. Call start() first.")
+        return GameState(
+            width=self.width,
+            height=self.height,
+            snake=self._snake,
+            food=self._food,
+            score=self._score,
+            status=self._status,
+        )
+
+    def _place_food(self) -> None:
+        """Place food at a random empty cell."""
+        if self._snake is None:
+            raise RuntimeError("Snake not initialized.")
+
+        occupied = set(self._snake.body)
+        free_cells = [
+            Point(x, y)
+            for x in range(self.width)
+            for y in range(self.height)
+            if Point(x, y) not in occupied
+        ]
+        if not free_cells:
+            # No free cells; game should be won already, but handle gracefully.
+            self._status = "WON"
+            return
+        pos = self._rng.choice(free_cells)
+        self._food = Food(pos)
+=== END FILE ===
+=== FILE: test_core_gameplay.py ===
+"""Unit tests for the core gameplay engine."""
+
+import unittest
+
+from core_gameplay import Direction, GameEngine, Point
+
+
+class TestGameEngine(unittest.TestCase):
+    def setUp(self):
+        self.engine = GameEngine(width=10, height=10, initial_snake_length=3, seed=42)
+        self.state = self.engine.start()
+
+    def test_initial_state(self):
+        self.assertEqual(self.state.width, 10)
+        self.assertEqual(self.state.height, 10)
+        self.assertEqual(len(self.state.snake), 3)
+        self.assertEqual(self.state.score, 0)
+        self.assertEqual(self.state.status, "PLAYING")
+        # Snake head should be at (5,5) with direction RIGHT
+        self.assertEqual(self.state.snake.head, Point(5, 5))
+        self.assertEqual(self.state.snake.direction, Direction.RIGHT)
+
+    def test_move_without_collision(self):
+        self.engine.change_direction(Direction.RIGHT)
+        new_state = self.engine.step()
+        self.assertEqual(new_state.snake.head, Point(6, 5))
+        self.assertEqual(len(new_state.snake), 3)  # no growth
+        self.assertEqual(new_state.status, "PLAYING")
+
+    def test_opposite_direction_rejected(self):
+        # Current direction is RIGHT, trying LEFT should be rejected
+        self.assertFalse(self.engine.change_direction(Direction.LEFT))
+        # Valid direction change
+        self.assertTrue(self.engine.change_direction(Direction.UP))
+
+    def test_eat_food_and_grow(self):
+        # Force food to be directly ahead of the snake
+        # Head at (5,5), direction RIGHT, so place food at (6,5)
+        self.engine._food.position = Point(6, 5)
+        self.engine.change_direction(Direction.RIGHT)
+        new_state = self.engine.step()
+        self.assertEqual(new_state.snake.head, Point(6, 5))
+        self.assertEqual(len(new_state.snake), 4)  # grew
+        self.assertEqual(new_state.score, 10)
+        self.assertEqual(new_state.status, "PLAYING")
+
+    def test_wall_collision_loses(self):
+        # Move snake to the right edge
+        self.engine._snake.body = [Point(9, 5), Point(8, 5), Point(7, 5)]
+        self.engine.change_direction(Direction.RIGHT)
+        new_state = self.engine.step()
+        self.assertEqual(new_state.status, "LOST")
+
+    def test_self_collision_loses(self):
+        # Create a snake that will collide with itself
+        # Body: head (5,5), then (4,5), (4,4) — moving UP will hit (4,5)
+        self.engine._snake.body = [Point(5, 5), Point(4, 5), Point(4, 4)]
+        self.engine.change_direction(Direction.UP)
+        new_state = self.engine.step()
+        self.assertEqual(new_state.status, "LOST")
+
+    def test_win_condition(self):
+        # Fill the entire grid except one cell, then eat the last food
+        width, height = 3, 3
+        engine = GameEngine(width=width, height=height, initial_snake_length=1, seed=1)
+        state = engine.start()
+        # Manually set snake to cover all but one cell
+        all_cells = [Point(x, y) for x in range(width) for y in range(height)]
+        # Snake body will be all cells except the last one
+        snake_body = all_cells[:-1]
+        engine._snake.body = snake_body
+        engine._snake.direction = Direction.RIGHT
+        # Place food at the last cell
+        last_cell = all_cells[-1]
+        engine._food.position = last_cell
+        # Move head to the last cell (assume it's adjacent)
+        # For simplicity, set head to the cell before last and direction toward it
+        # We'll just directly set head to last_cell and call step with growth
+        engine._snake.body.insert(0, last_cell)
+        engine._snake.grow()
+        engine._score = 10 * (len(snake_body) - 1)  # not important
+        # Now the snake length equals grid area, so status should be WON
+        # But we need to trigger the check; we'll call step with a dummy move
+        # Instead, directly test the win condition logic by setting status
+        # Actually, we'll simulate a step that eats the last food
+        # Set head to a cell adjacent to last_cell and direction toward it
+        # For a 3x3 grid, last_cell could be (2,2). Head at (1,2) moving RIGHT
+        engine._snake.body = [Point(1, 2), Point(0, 2), Point(0, 1), Point(1, 1), Point(2, 1), Point(2, 0), Point(1, 0), Point(0, 0)]
+        engine._snake.direction = Direction.RIGHT
+        engine._food.position = Point(2, 2)
+        new_state = engine.step()
+        self.assertEqual(new_state.status, "WON")
+        self.assertEqual(len(new_state.snake), width * height)
+
+    def test_food_not_on_snake(self):
+        # After start, food should not be on snake
+        self.assertNotIn(self.state.food.position, self.state.snake.body)
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

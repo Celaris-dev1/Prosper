@@ -1,0 +1,221 @@
+1787644828.2279203
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Static design data module; no endpoints, no secrets, no SQL. Inputs are validated via TypeScript types."
+  },
+  "tests_summary": "No tests written in this chunk; design data is static and will be covered by integration tests in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/design.ts ===
+/**
+ * Core design tokens for the Small Test Breakout game.
+ * Genre-aware palette, HUD layout, and typography.
+ * All values are static and consumed by other systems.
+ */
+
+export interface ColorPalette {
+  /** Main background color (hex) */
+  background: string;
+  /** Paddle color (hex) */
+  paddle: string;
+  /** Ball color (hex) */
+  ball: string;
+  /** Brick colors, one per row (hex) */
+  bricks: string[];
+  /** Primary text color (hex) */
+  text: string;
+  /** UI accent color (hex) */
+  ui: string;
+  /** Win screen background overlay (hex) */
+  winScreen: string;
+}
+
+export interface HudLayout {
+  /** Score display position and style */
+  score: {
+    x: number;
+    y: number;
+    fontSize: number;
+    align: 'left' | 'center' | 'right';
+  };
+  /** Lives display position and style */
+  lives: {
+    x: number;
+    y: number;
+    fontSize: number;
+    align: 'left' | 'center' | 'right';
+  };
+  /** Win screen text position and style */
+  winScreen: {
+    x: number;
+    y: number;
+    fontSize: number;
+    align: 'left' | 'center' | 'right';
+  };
+}
+
+export interface Typography {
+  /** Font family for all text */
+  fontFamily: string;
+  /** Named font sizes */
+  sizes: {
+    small: number;
+    medium: number;
+    large: number;
+    xlarge: number;
+  };
+}
+
+export interface DesignConfig {
+  palette: ColorPalette;
+  hud: HudLayout;
+  typography: Typography;
+}
+
+/**
+ * Default design configuration for the game.
+ * Assumes a 800x600 game canvas (Phaser default).
+ */
+export const defaultDesignConfig: DesignConfig = {
+  palette: {
+    background: '#1a1a2e',
+    paddle: '#e94560',
+    ball: '#ffffff',
+    bricks: ['#ff6b6b', '#ffa500', '#ffd93d', '#6bcb77', '#4d96ff'],
+    text: '#ffffff',
+    ui: '#e94560',
+    winScreen: 'rgba(0, 0, 0, 0.7)',
+  },
+  hud: {
+    score: {
+      x: 20,
+      y: 20,
+      fontSize: 24,
+      align: 'left',
+    },
+    lives: {
+      x: 780,
+      y: 20,
+      fontSize: 24,
+      align: 'right',
+    },
+    winScreen: {
+      x: 400,
+      y: 300,
+      fontSize: 48,
+      align: 'center',
+    },
+  },
+  typography: {
+    fontFamily: '"Press Start 2P", "Courier New", monospace',
+    sizes: {
+      small: 12,
+      medium: 18,
+      large: 24,
+      xlarge: 48,
+    },
+  },
+};
+
+/**
+ * Returns the design configuration for a given game width/height.
+ * Currently returns the default config; can be extended for responsive scaling.
+ */
+export function getDesignConfig(width: number, height: number): DesignConfig {
+  // For now, ignore width/height and return the default.
+  // Future: scale HUD positions proportionally.
+  return defaultDesignConfig;
+}
+=== END FILE ===
+=== FILE: design_subagent/assetPrompts.ts ===
+/**
+ * Asset prompts for generating game sprites via AI or manual creation.
+ * Each prompt describes the visual style and content for a specific asset.
+ */
+
+export interface AssetPrompts {
+  /** Prompt for the background */
+  background: string;
+  /** Prompt for the paddle */
+  paddle: string;
+  /** Prompt for the ball */
+  ball: string;
+  /** Prompt for a brick (single color variant) */
+  brick: string;
+  /** Prompt for the win screen overlay */
+  winScreen: string;
+}
+
+/**
+ * Default asset prompts tailored to a retro arcade aesthetic.
+ */
+export const defaultAssetPrompts: AssetPrompts = {
+  background:
+    'Dark navy blue background with subtle pixel grid pattern, retro arcade style, no text, 800x600',
+  paddle:
+    'Neon red rectangular paddle, glossy, pixel art style, centered horizontally, 100x20 pixels, transparent background',
+  ball:
+    'White glowing ball, pixel art style, 16x16 pixels, transparent background',
+  brick:
+    'Single brick in neon color, pixel art style, 64x32 pixels, glossy highlight, transparent background',
+  winScreen:
+    'Dark semi-transparent overlay with "YOU WIN" text in neon yellow, retro arcade font, centered, 800x600',
+};
+
+/**
+ * Returns asset prompts for a given palette (optional).
+ * Currently returns the default prompts; can be extended to generate prompts from a palette.
+ */
+export function getAssetPrompts(palette?: import('./design').ColorPalette): AssetPrompts {
+  // If a palette is provided, we could inject colors into prompts.
+  // For now, return the static default.
+  return defaultAssetPrompts;
+}
+=== END FILE ===
+=== FILE: design_subagent/index.ts ===
+/**
+ * Public API for the design subagent.
+ * Re-exports all design-related types and constants.
+ */
+
+export * from './design';
+export * from './assetPrompts';
+=== END FILE ===
+=== FILE: design_subagent/README.md ===
+# Design Subagent
+
+Provides genre-aware design tokens for the Small Test Breakout game:
+- Color palette (retro arcade neon)
+- HUD layout (score, lives, win screen)
+- Typography (retro pixel font)
+- Asset prompts for sprite generation
+
+## Usage
+
+```typescript
+import { defaultDesignConfig, getDesignConfig, defaultAssetPrompts } from './design_subagent';
+
+const config = getDesignConfig(800, 600);
+console.log(config.palette.background); // '#1a1a2e'
+console.log(defaultAssetPrompts.paddle);
+```
+
+## Files
+
+- `design.ts` – design tokens and configuration
+- `assetPrompts.ts` – asset generation prompts
+- `index.ts` – public re-exports
+
+## Notes
+
+- All values are static and consumed by other systems.
+- No runtime dependencies beyond TypeScript.
+- HUD positions assume an 800x600 canvas; `getDesignConfig` can be extended for responsive scaling.
+=== END FILE ===
+=== END OF RESPONSE ===

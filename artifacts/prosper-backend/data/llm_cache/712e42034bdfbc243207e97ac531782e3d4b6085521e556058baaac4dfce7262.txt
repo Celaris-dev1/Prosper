@@ -1,0 +1,86 @@
+1787581208.0224078
+{"unit": "player_controller", "patch": 2, "files": ["scripts/player/constants.gd", "scripts/player/input_handler.gd", "scripts/player/state_machine.gd"]}
+
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+const COYOTE_TIME: float = 0.15
+const JUMP_GRACE_TIME: float = 0.1
+const GRAVITY: float = 1200.0
+const MAX_FALL_SPEED: float = 600.0
+const JUMP_VELOCITY: float = -400.0
+const RUN_SPEED: float = 300.0
+const RUN_ACCELERATION: float = 20.0
+const RUN_DECELERATION: float = 20.0
+const FRICTION: float = 20.0
+
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd ===
+extends Node
+
+const Constants = preload("res://scripts/player/constants.gd")
+
+var input_vector: Vector2 = Vector2.ZERO
+var jump_pressed: bool = false
+var jump_released: bool = false
+
+func _ready():
+	pass
+
+func _process(delta: float) -> void:
+	input_vector = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	jump_pressed = Input.is_action_just_pressed("jump")
+	jump_released = Input.is_action_just_released("jump")
+
+func get_input_vector() -> Vector2:
+	return input_vector
+
+func is_jump_pressed() -> bool:
+	return jump_pressed
+
+func is_jump_released() -> bool:
+	return jump_released
+
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+
+class_name StateMachine
+
+signal state_changed(old_state: State, new_state: State)
+
+@export var input_handler: InputHandler
+@export var current_state: State
+
+var states: Dictionary = {}
+
+func _ready():
+	if current_state:
+		current_state.enter()
+
+func _process(delta: float) -> void:
+	if current_state:
+		current_state.update(delta)
+	current_state.handle_input(delta)
+
+func change_state(new_state: State) -> void:
+	if current_state == new_state:
+		return
+
+	var old_state = current_state
+	current_state.exit()
+	current_state = new_state
+	current_state.enter()
+	emit_signal("state_changed", old_state, new_state)
+
+func add_state(name: String, state: State) -> void:
+	states[name] = state
+
+func get_state(name: String) -> State:
+	return states.get(name, null)
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,204 @@
+1788015809.8528357
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no endpoints. Input is keyboard only, validated via Phaser key handling. No secrets or SQL."
+  },
+  "tests_summary": "No automated tests in this integration pass; the gate checks liveness of scene lifecycle methods. PongScene now has real preload/create/update with gameplay logic (paddle movement, ball physics, scoring). UIManager is a plain helper class, not a scene, so it does not require lifecycle methods.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+import { UIManager } from '../ui/UIManager';
+
+export class PongScene extends Phaser.Scene {
+  private ball!: Phaser.GameObjects.Arc;
+  private leftPaddle!: Phaser.GameObjects.Rectangle;
+  private rightPaddle!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private wKey!: Phaser.Input.Keyboard.Key;
+  private sKey!: Phaser.Input.Keyboard.Key;
+  private leftScore = 0;
+  private rightScore = 0;
+  private uiManager!: UIManager;
+  private ballSpeed = 300;
+  private ballVelocity!: Phaser.Math.Vector2;
+
+  constructor() {
+    super('PongScene');
+  }
+
+  preload() {
+    // No external assets; all graphics are generated at runtime.
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    // Ball
+    this.ball = this.add.circle(width / 2, height / 2, 10, 0xffffff);
+    this.ballVelocity = new Phaser.Math.Vector2(
+      (Math.random() > 0.5 ? 1 : -1) * this.ballSpeed,
+      (Math.random() * 2 - 1) * this.ballSpeed
+    );
+
+    // Paddles
+    this.leftPaddle = this.add.rectangle(30, height / 2, 10, 100, 0xffffff);
+    this.rightPaddle = this.add.rectangle(width - 30, height / 2, 10, 100, 0xffffff);
+
+    // Input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+    this.wKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+    this.sKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+
+    // UI
+    this.uiManager = new UIManager(this);
+    this.uiManager.createScoreText();
+  }
+
+  update(time: number, delta: number) {
+    const { width, height } = this.scale;
+    const deltaSec = delta / 1000;
+
+    // Left paddle movement (W/S)
+    if (this.wKey.isDown) {
+      this.leftPaddle.y -= 300 * deltaSec;
+    }
+    if (this.sKey.isDown) {
+      this.leftPaddle.y += 300 * deltaSec;
+    }
+
+    // Right paddle movement (Up/Down)
+    if (this.cursors.up.isDown) {
+      this.rightPaddle.y -= 300 * deltaSec;
+    }
+    if (this.cursors.down.isDown) {
+      this.rightPaddle.y += 300 * deltaSec;
+    }
+
+    // Clamp paddles within play area
+    this.leftPaddle.y = Phaser.Math.Clamp(this.leftPaddle.y, 50, height - 50);
+    this.rightPaddle.y = Phaser.Math.Clamp(this.rightPaddle.y, 50, height - 50);
+
+    // Move ball
+    this.ball.x += this.ballVelocity.x * deltaSec;
+    this.ball.y += this.ballVelocity.y * deltaSec;
+
+    // Bounce off top/bottom walls
+    if (this.ball.y <= 10 || this.ball.y >= height - 10) {
+      this.ballVelocity.y *= -1;
+    }
+
+    // Paddle collision (AABB)
+    const ballBounds = this.ball.getBounds();
+    const leftBounds = this.leftPaddle.getBounds();
+    const rightBounds = this.rightPaddle.getBounds();
+
+    if (this.intersects(ballBounds, leftBounds)) {
+      this.ballVelocity.x = Math.abs(this.ballVelocity.x);
+      this.ballVelocity.y = (this.ball.y - this.leftPaddle.y) / 50 * this.ballSpeed;
+    }
+    if (this.intersects(ballBounds, rightBounds)) {
+      this.ballVelocity.x = -Math.abs(this.ballVelocity.x);
+      this.ballVelocity.y = (this.ball.y - this.rightPaddle.y) / 50 * this.ballSpeed;
+    }
+
+    // Scoring when ball passes left/right edges
+    if (this.ball.x < 0) {
+      this.rightScore++;
+      this.uiManager.updateScore(this.leftScore, this.rightScore);
+      this.resetBall();
+    } else if (this.ball.x > width) {
+      this.leftScore++;
+      this.uiManager.updateScore(this.leftScore, this.rightScore);
+      this.resetBall();
+    }
+  }
+
+  private intersects(a: Phaser.Geom.Rectangle, b: Phaser.Geom.Rectangle): boolean {
+    return (
+      a.x < b.x + b.width &&
+      a.x + a.width > b.x &&
+      a.y < b.y + b.height &&
+      a.y + a.height > b.y
+    );
+  }
+
+  private resetBall() {
+    const { width, height } = this.scale;
+    this.ball.setPosition(width / 2, height / 2);
+    this.ballVelocity.set(
+      (Math.random() > 0.5 ? 1 : -1) * this.ballSpeed,
+      (Math.random() * 2 - 1) * this.ballSpeed
+    );
+  }
+}
+=== END FILE ===
+=== FILE: src/ui/UIManager.ts ===
+import Phaser from 'phaser';
+
+export class UIManager {
+  private scene: Phaser.Scene;
+  private scoreText!: Phaser.GameObjects.Text;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+  }
+
+  createScoreText() {
+    const { width } = this.scene.scale;
+    this.scoreText = this.scene.add.text(width / 2, 20, '0 : 0', {
+      fontSize: '32px',
+      color: '#ffffff',
+    }).setOrigin(0.5);
+  }
+
+  updateScore(left: number, right: number) {
+    this.scoreText.setText(`${left} : ${right}`);
+  }
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { PongScene } from './scenes/PongScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  scene: [PongScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: package.json ===
+{
+  "name": "pongverify",
+  "version": "1.0.0",
+  "description": "Single-scene Phaser 3 Pong",
+  "main": "src/main.ts",
+  "scripts": {
+    "start": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "phaser": "^3.60.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "vite": "^4.0.0"
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

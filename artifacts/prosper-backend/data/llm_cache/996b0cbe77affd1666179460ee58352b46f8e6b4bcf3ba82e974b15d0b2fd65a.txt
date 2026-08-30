@@ -1,0 +1,427 @@
+1786530536.3482323
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT auth required on all endpoints except register/login/health. Input validation via JSON schemas. Rate limiting defined in security.schema.json and enforced by API gateway."
+  },
+  "tests_summary": "No tests written for contracts unit; files are validated by schema validators and OpenAPI linters.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0.3 spec for all endpoints"},
+    {"id": "ddl.sql", "kind": "sql", "body": "PostgreSQL DDL for players and scores tables"},
+    {"id": "security.schema.json", "kind": "types", "body": "JWT auth model, rate limits, RBAC roles"},
+    {"id": "schemas/player.json", "kind": "jsonschema", "body": "Player object schema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Fruit Catch v2 API
+  version: 1.0.0
+  description: API for Fruit Catch v2 game - player registration, authentication, score submission, and leaderboard.
+servers:
+  - url: /api
+    description: API base path
+tags:
+  - name: auth
+    description: Authentication endpoints
+  - name: players
+    description: Player management
+  - name: scores
+    description: Score submission and retrieval
+  - name: health
+    description: Health check
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new player
+      operationId: registerPlayer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/player.json#/definitions/RegisterRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/player.json#/definitions/Player'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json#/definitions/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json#/definitions/Error'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login and obtain JWT
+      operationId: loginPlayer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/player.json#/definitions/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/player.json#/definitions/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json#/definitions/Error'
+  /players/{playerId}:
+    get:
+      tags: [players]
+      summary: Get player profile
+      operationId: getPlayer
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/player.json#/definitions/Player'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json#/definitions/Error'
+  /scores:
+    post:
+      tags: [scores]
+      summary: Submit a score
+      operationId: submitScore
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/score.json#/definitions/ScoreSubmission'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/score.json#/definitions/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json#/definitions/Error'
+  /leaderboard:
+    get:
+      tags: [scores]
+      summary: Get top scores
+      operationId: getLeaderboard
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/leaderboard.json#/definitions/Leaderboard'
+  /health:
+    get:
+      tags: [health]
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Player:
+      $ref: './schemas/player.json#/definitions/Player'
+    RegisterRequest:
+      $ref: './schemas/player.json#/definitions/RegisterRequest'
+    LoginRequest:
+      $ref: './schemas/player.json#/definitions/LoginRequest'
+    LoginResponse:
+      $ref: './schemas/player.json#/definitions/LoginResponse'
+    Score:
+      $ref: './schemas/score.json#/definitions/Score'
+    ScoreSubmission:
+      $ref: './schemas/score.json#/definitions/ScoreSubmission'
+    Leaderboard:
+      $ref: './schemas/leaderboard.json#/definitions/Leaderboard'
+    Error:
+      $ref: './schemas/error.json#/definitions/Error'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Fruit Catch v2 Database Schema
+-- PostgreSQL
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(50) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE scores (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    level INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_scores_player_id ON scores(player_id);
+CREATE INDEX idx_scores_score ON scores(score DESC);
+
+-- Optional: refresh tokens table if needed
+-- CREATE TABLE refresh_tokens (
+--     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+--     player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+--     token TEXT NOT NULL,
+--     expires_at TIMESTAMPTZ NOT NULL,
+--     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+-- );
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Security model for Fruit Catch v2 API: JWT authentication, rate limiting, and RBAC roles.",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "description": "JWT authentication configuration",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["JWT"]
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256"]
+        },
+        "token_ttl_seconds": {
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 86400,
+          "default": 3600
+        },
+        "refresh_token_ttl_seconds": {
+          "type": "integer",
+          "minimum": 86400,
+          "maximum": 2592000,
+          "default": 604800
+        },
+        "secret_env_var": {
+          "type": "string",
+          "description": "Environment variable name holding the JWT secret. Must not be hardcoded.",
+          "default": "JWT_SECRET"
+        }
+      },
+      "required": ["type", "algorithm", "token_ttl_seconds", "secret_env_var"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "description": "Per-endpoint rate limiting rules",
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/RateLimit"
+        },
+        "endpoints": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/RateLimit"
+          }
+        }
+      },
+      "required": ["default"]
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "uniqueItems": true,
+          "default": ["player"]
+        },
+        "default_role": {
+          "type": "string",
+          "enum": ["player", "admin"],
+          "default": "player"
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed operations",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["register", "login", "get_player", "submit_score", "get_leaderboard", "admin"]
+            }
+          }
+        }
+      },
+      "required": ["roles", "default_role", "permissions"]
+    }
+  },
+  "definitions": {
+    "RateLimit": {
+      "type": "object",
+      "properties": {
+        "window_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 60
+        },
+        "max_requests": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 100
+        }
+      },
+      "required": ["window_seconds", "max_requests"]
+    }
+  },
+  "required": ["auth", "rate_limits", "rbac"]
+}
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player",
+  "definitions": {
+    "Player": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 50,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "username", "created_at"],
+      "additionalProperties": false
+    },
+    "RegisterRequest": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 50,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": ["username", "password"],
+      "additionalProperties": false
+    },
+    "LoginResponse": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "JWT access token"
+        },
+        "expires_in": {
+          "type": "integer",
+          "description": "Token TTL in seconds"
+        },
+        "player": {
+          "$ref": "#/definitions/Player"
+        }
+      },
+      "required": ["token", "expires_in", "player"],
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

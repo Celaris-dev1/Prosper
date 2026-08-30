@@ -1,0 +1,107 @@
+1786989039.1378868
+{
+  "version": "1.0",
+  "files": [
+    {
+      "path": "openapi.yaml",
+      "content": "---\nopenapi: 3.0.0\ninfo:\n  title: Prosper API\n  description: API for Prosper\n  version: 1.0.0\nservers:\n  - url: https://api.prosper.com\npaths:\n  /users:\n    get:\n      summary: Get all users\n      responses:\n        '200':\n          description: Users retrieved successfully\n          content:\n            application/json:\n              schema:\n                $ref: '#/components/schemas/User'\ncomponents:\n  schemas:\n    User:\n      $ref: './schemas/User.json'\n    Player:\n      $ref: './schemas/player.json'\nsecuritySchemes:\n  bearerAuth:\n    type: http\n    scheme: bearer\n    bearerFormat: JWT\nsecurity:\n  - bearerAuth: []\n"
+    }
+  ]
+}
+
+=== FILE: openapi.yaml ===
+---
+openapi: 3.0.0
+info:
+  title: Prosper API
+  description: API for Prosper
+  version: 1.0.0
+servers:
+  - url: https://api.prosper.com
+paths:
+  /users:
+    get:
+      summary: Get all users
+      responses:
+        '200':
+          description: Users retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+components:
+  schemas:
+    User:
+      $ref: './schemas/User.json'
+    Player:
+      $ref: './schemas/player.json'
+securitySchemes:
+  bearerAuth:
+    type: http
+    scheme: bearer
+    bearerFormat: JWT
+security:
+  - bearerAuth: []
+
+=== END FILE ===
+
+=== FILE: schemas/User.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer"},
+    "name": {"type": "string"},
+    "email": {"type": "string", "format": "email"}
+  },
+  "required": ["id", "name", "email"]
+}
+
+=== END FILE ===
+
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player",
+  "type": "object",
+  "properties": {
+    "playerId": {"type": "integer"},
+    "username": {"type": "string"},
+    "level": {"type": "integer"}
+  },
+  "required": ["playerId", "username", "level"]
+}
+
+=== END FILE ===
+
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "type": "object",
+  "properties": {
+    "token": {"type": "string", "format": "uri"}
+  },
+  "required": ["token"]
+}
+
+=== END FILE ===
+
+=== FILE: ddl.sql ===
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  email VARCHAR(255) UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS players (
+  player_id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id),
+  username VARCHAR(255) UNIQUE NOT NULL,
+  level INTEGER DEFAULT 0
+);
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

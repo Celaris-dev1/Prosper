@@ -1,0 +1,162 @@
+1787853343.6671693
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Static design module; no endpoints, no user input, no secrets, no SQL."
+  },
+  "tests_summary": "Tests verify that all design tokens (palette, typography, HUD layout, asset prompts) are defined and non-empty, that designConfig aggregates them correctly, and that generateAssetPrompt produces a prompt containing the base description.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design.ts ===
+/**
+ * Design Subagent - provides genre-aware design tokens for the FinalVerify platformer.
+ * This module is a static service consumed by other units (scene, HUD, asset pipeline).
+ */
+
+export interface Palette {
+  background: number;
+  ground: number;
+  player: number;
+  hudText: number;
+  hudBackground: number;
+  accent: number;
+}
+
+export interface Typography {
+  fontFamily: string;
+  hudFontSize: number;
+  titleFontSize: number;
+  subtitleFontSize: number;
+}
+
+export interface HudLayout {
+  scorePosition: { x: number; y: number };
+  livesPosition: { x: number; y: number };
+  messagePosition: { x: number; y: number };
+}
+
+export interface AssetPrompts {
+  player: string;
+  ground: string;
+  background: string;
+  hudPanel: string;
+}
+
+export interface DesignConfig {
+  palette: Palette;
+  typography: Typography;
+  hudLayout: HudLayout;
+  assetPrompts: AssetPrompts;
+}
+
+// Genre-aware palette for a minimal platformer (bright, high contrast, retro feel)
+export const palette: Palette = {
+  background: 0x1a1a2e, // deep navy
+  ground: 0x16213e,      // darker navy for ground
+  player: 0xe94560,      // vivid red-pink
+  hudText: 0xffffff,     // white
+  hudBackground: 0x0f3460, // semi-transparent dark blue
+  accent: 0x00d2ff,      // cyan accent
+};
+
+export const typography: Typography = {
+  fontFamily: '"Press Start 2P", "Courier New", monospace', // pixel-style font
+  hudFontSize: 16,
+  titleFontSize: 32,
+  subtitleFontSize: 20,
+};
+
+export const hudLayout: HudLayout = {
+  scorePosition: { x: 20, y: 20 },
+  livesPosition: { x: 20, y: 50 },
+  messagePosition: { x: 400, y: 300 }, // center of 800x600 canvas
+};
+
+export const assetPrompts: AssetPrompts = {
+  player: '16x16 pixel art of a small square robot, blue body, red visor, side view, transparent background',
+  ground: '32x32 pixel art ground tile, dark navy with subtle brick pattern, seamless',
+  background: '800x600 pixel art background, gradient from deep navy to dark blue, with distant stars and a moon',
+  hudPanel: 'semi-transparent dark blue panel with rounded corners, for HUD elements',
+};
+
+export const designConfig: DesignConfig = {
+  palette,
+  typography,
+  hudLayout,
+  assetPrompts,
+};
+
+/**
+ * Generate a detailed asset prompt for a given asset type.
+ * @param type - one of 'player' | 'ground' | 'background' | 'hudPanel'
+ * @returns a prompt string suitable for an image generation model
+ */
+export function generateAssetPrompt(type: keyof AssetPrompts): string {
+  const base = assetPrompts[type];
+  return `FinalVerify platformer asset: ${base}. Style: retro pixel art, high contrast, 16-bit era.`;
+}
+=== END FILE ===
+=== FILE: design.test.ts ===
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  palette,
+  typography,
+  hudLayout,
+  assetPrompts,
+  designConfig,
+  generateAssetPrompt,
+} from './design';
+
+describe('Design Subagent', () => {
+  it('palette has all required colors', () => {
+    assert.ok(palette.background);
+    assert.ok(palette.ground);
+    assert.ok(palette.player);
+    assert.ok(palette.hudText);
+    assert.ok(palette.hudBackground);
+    assert.ok(palette.accent);
+  });
+
+  it('typography defines font family and sizes', () => {
+    assert.ok(typography.fontFamily.length > 0);
+    assert.ok(typography.hudFontSize > 0);
+    assert.ok(typography.titleFontSize > 0);
+    assert.ok(typography.subtitleFontSize > 0);
+  });
+
+  it('hud layout has positions', () => {
+    assert.ok(hudLayout.scorePosition.x >= 0);
+    assert.ok(hudLayout.scorePosition.y >= 0);
+    assert.ok(hudLayout.livesPosition.x >= 0);
+    assert.ok(hudLayout.livesPosition.y >= 0);
+    assert.ok(hudLayout.messagePosition.x >= 0);
+    assert.ok(hudLayout.messagePosition.y >= 0);
+  });
+
+  it('asset prompts are non-empty strings', () => {
+    for (const key of Object.keys(assetPrompts) as (keyof typeof assetPrompts)[]) {
+      assert.ok(assetPrompts[key].length > 0);
+    }
+  });
+
+  it('designConfig aggregates all design tokens', () => {
+    assert.deepEqual(designConfig.palette, palette);
+    assert.deepEqual(designConfig.typography, typography);
+    assert.deepEqual(designConfig.hudLayout, hudLayout);
+    assert.deepEqual(designConfig.assetPrompts, assetPrompts);
+  });
+
+  it('generateAssetPrompt returns a prompt containing the asset description', () => {
+    const prompt = generateAssetPrompt('player');
+    assert.ok(prompt.includes(assetPrompts.player));
+    assert.ok(prompt.includes('FinalVerify platformer asset'));
+  });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

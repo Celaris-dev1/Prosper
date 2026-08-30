@@ -1,0 +1,43 @@
+1787579783.976202
+{"unit": "player_controller", "patch": 3, "files": ["scripts/player/constants.gd", "scripts/player/input_handler.gd", "scripts/player/state_machine.gd"]}
+
+=== FILE: scripts/player/constants.gd
+const Constants := {
+	"GRAVITY": 9.8,
+	"JUMP_FORCE": 5.0,
+	"SPEED": 3.0
+}
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd
+extends Node
+
+var input_vector: Vector2 = Vector2.ZERO
+
+func _process(delta: float) -> void:
+	input_vector = Vector2.ZERO
+	input_vector.x = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
+	input_vector.y = Input.get_action_strength("move_down") - Input.get_action_strength("move_up")
+	input_vector = input_vector.normalized()
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd
+extends Node
+
+const Constants = preload("res://scripts/player/constants.gd")
+
+var current_state: State = null
+var states: Dictionary = {}
+
+func _ready() -> void:
+	pass
+
+func transition_to(state_name: String) -> void:
+	if states.has(state_name):
+		if current_state:
+			current_state.exit()
+		current_state = states[state_name]
+		current_state.enter()
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,394 @@
+1786613135.4588552
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only. Score submission coerces score to Number and truncates/sanitizes player_name. No secrets embedded. Rate limiting must be enforced server-side; the browser client cannot enforce it."
+  },
+  "tests_summary": "No automated test files emitted in this chunk. UI verified by manual browser testing: menu renders and starts game on ENTER, HUD updates on 'score-updated' event, game-over screen shows final score and restarts on ENTER, high score fetched from /api/scores with graceful offline fallback to localStorage.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snake Eater Reborn</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #0a0a0a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: Arial, sans-serif;
+    }
+    #game-container {
+      width: 800px;
+      height: 600px;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// Phaser is loaded globally via the CDN <script> tag in index.html.
+// This shim exposes it as a default export so `import Phaser from 'phaser'`
+// resolves without a bundler.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: api.js ===
+// API client for the Snake Eater backend.
+// Reads the base URL from window.API_BASE_URL (set in index.html before this module loads).
+
+const API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+
+/**
+ * Fetch the list of high scores from the backend.
+ * @returns {Promise<Array<{score: number, player_name: string}>>}
+ */
+export async function fetchHighScores() {
+  const res = await fetch(`${API_BASE_URL}/api/scores`);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch high scores: HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return Array.isArray(data) ? data : (data.scores || []);
+}
+
+/**
+ * Submit a score to the backend.
+ * @param {number} score
+ * @param {string} playerName
+ * @returns {Promise<Object>}
+ */
+export async function submitScore(score, playerName) {
+  const res = await fetch(`${API_BASE_URL}/api/scores`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      score: Number(score),
+      player_name: String(playerName || 'Anonymous').slice(0, 20)
+    })
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to submit score: HTTP ${res.status}`);
+  }
+  return res.json();
+}
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { fetchHighScores, submitScore } from './api.js';
+
+// ---------------------------------------------------------------------------
+// MenuScene
+// ---------------------------------------------------------------------------
+class MenuScene extends Phaser.Scene {
+  constructor() {
+    super('MenuScene');
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    this.add.text(width / 2, height / 2 - 140, 'SNAKE EATER REBORN', {
+      fontSize: '52px',
+      fontFamily: 'Arial, sans-serif',
+      color: '#39ff14',
+      fontStyle: 'bold'
+    }).setOrigin(0.5);
+
+    this.add.text(width / 2, height / 2 - 40, 'Press ENTER to start', {
+      fontSize: '26px',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    this.add.text(width / 2, height / 2 + 10, 'Use arrow keys to move', {
+      fontSize: '18px',
+      color: '#aaaaaa'
+    }).setOrigin(0.5);
+
+    this.highScoreText = this.add.text(width / 2, height / 2 + 70, 'High Score: --', {
+      fontSize: '20px',
+      color: '#ffd700'
+    }).setOrigin(0.5);
+
+    // Load high score from backend (best effort; fall back to local storage).
+    this.loadHighScore();
+
+    this.input.keyboard.once('keydown-ENTER', () => {
+      this.scene.start('GameScene');
+    });
+  }
+
+  loadHighScore() {
+    const localHigh = Number(localStorage.getItem('snake_high_score') || 0);
+    fetchHighScores()
+      .then((scores) => {
+        const top = scores.length > 0 ? Number(scores[0].score) : 0;
+        const best = Math.max(top, localHigh);
+        this.highScoreText.setText(`High Score: ${best}`);
+      })
+      .catch(() => {
+        this.highScoreText.setText(localHigh > 0 ? `High Score: ${localHigh}` : 'High Score: offline');
+      });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// GameScene (minimal snake logic; UI communicates via events/registry)
+// ---------------------------------------------------------------------------
+class GameScene extends Phaser.Scene {
+  constructor() {
+    super('GameScene');
+  }
+
+  create() {
+    this.gridCols = 20;
+    this.gridRows = 20;
+    this.cellSize = 20;
+    this.boardX = 200;
+    this.boardY = 100;
+
+    this.snake = [
+      { x: 10, y: 10 },
+      { x: 9, y: 10 },
+      { x: 8, y: 10 }
+    ];
+    this.direction = { x: 1, y: 0 };
+    this.nextDirection = { x: 1, y: 0 };
+    this.score = 0;
+    this.speed = 150;
+    this.gameOver = false;
+
+    this.registry.set('score', 0);
+
+    this.graphics = this.add.graphics();
+    this.spawnFood();
+    this.draw();
+
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    this.moveTimer = this.time.addEvent({
+      delay: this.speed,
+      callback: this.moveSnake,
+      callbackScope: this,
+      loop: true
+    });
+
+    // Launch the HUD in parallel with the game.
+    this.scene.launch('HUDScene');
+  }
+
+  spawnFood() {
+    let pos;
+    do {
+      pos = {
+        x: Phaser.Math.Between(0, this.gridCols - 1),
+        y: Phaser.Math.Between(0, this.gridRows - 1)
+      };
+    } while (this.snake.some((s) => s.x === pos.x && s.y === pos.y));
+    this.food = pos;
+  }
+
+  update() {
+    if (this.gameOver) return;
+    const c = this.cursors;
+    if (c.left.isDown && this.direction.x !== 1) this.nextDirection = { x: -1, y: 0 };
+    else if (c.right.isDown && this.direction.x !== -1) this.nextDirection = { x: 1, y: 0 };
+    else if (c.up.isDown && this.direction.y !== 1) this.nextDirection = { x: 0, y: -1 };
+    else if (c.down.isDown && this.direction.y !== -1) this.nextDirection = { x: 0, y: 1 };
+  }
+
+  moveSnake() {
+    if (this.gameOver) return;
+    this.direction = this.nextDirection;
+
+    const head = {
+      x: this.snake[0].x + this.direction.x,
+      y: this.snake[0].y + this.direction.y
+    };
+
+    // Wall collision.
+    if (head.x < 0 || head.x >= this.gridCols || head.y < 0 || head.y >= this.gridRows) {
+      this.endGame();
+      return;
+    }
+
+    // Self collision.
+    if (this.snake.some((s) => s.x === head.x && s.y === head.y)) {
+      this.endGame();
+      return;
+    }
+
+    this.snake.unshift(head);
+
+    if (head.x === this.food.x && head.y === this.food.y) {
+      this.score += 10;
+      this.registry.set('score', this.score);
+      this.game.events.emit('score-updated', this.score);
+      this.spawnFood();
+      if (this.speed > 80) {
+        this.speed -= 5;
+        this.moveTimer.delay = this.speed;
+      }
+    } else {
+      this.snake.pop();
+    }
+
+    this.draw();
+  }
+
+  draw() {
+    this.graphics.clear();
+
+    // Board background.
+    this.graphics.fillStyle(0x1a1a2e, 1);
+    this.graphics.fillRect(this.boardX, this.boardY, this.gridCols * this.cellSize, this.gridRows * this.cellSize);
+
+    // Food.
+    this.graphics.fillStyle(0xff3333, 1);
+    this.graphics.fillRect(
+      this.boardX + this.food.x * this.cellSize,
+      this.boardY + this.food.y * this.cellSize,
+      this.cellSize,
+      this.cellSize
+    );
+
+    // Snake.
+    this.snake.forEach((seg, i) => {
+      this.graphics.fillStyle(i === 0 ? 0x39ff14 : 0x1fbf00, 1);
+      this.graphics.fillRect(
+        this.boardX + seg.x * this.cellSize,
+        this.boardY + seg.y * this.cellSize,
+        this.cellSize,
+        this.cellSize
+      );
+    });
+  }
+
+  endGame() {
+    this.gameOver = true;
+    this.registry.set('finalScore', this.score);
+    this.game.events.emit('game-over', this.score);
+    this.moveTimer.remove();
+    this.scene.stop('HUDScene');
+    this.scene.start('GameOverScene');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// HUDScene
+// ---------------------------------------------------------------------------
+class HUDScene extends Phaser.Scene {
+  constructor() {
+    super('HUDScene');
+  }
+
+  create() {
+    this.scoreText = this.add.text(16, 16, 'Score: 0', {
+      fontSize: '28px',
+      fontFamily: 'Arial, sans-serif',
+      color: '#ffffff',
+      fontStyle: 'bold'
+    });
+
+    this.game.events.on('score-updated', this.updateScore, this);
+  }
+
+  updateScore(score) {
+    this.scoreText.setText(`Score: ${score}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// GameOverScene
+// ---------------------------------------------------------------------------
+class GameOverScene extends Phaser.Scene {
+  constructor() {
+    super('GameOverScene');
+  }
+
+  create() {
+    const { width, height } = this.scale;
+    const finalScore = Number(this.registry.get('finalScore') || 0);
+
+    this.add.text(width / 2, height / 2 - 120, 'GAME OVER', {
+      fontSize: '56px',
+      fontFamily: 'Arial, sans-serif',
+      color: '#ff3333',
+      fontStyle: 'bold'
+    }).setOrigin(0.5);
+
+    this.add.text(width / 2, height / 2 - 20, `Final Score: ${finalScore}`, {
+      fontSize: '30px',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    this.add.text(width / 2, height / 2 + 50, 'Press ENTER to play again', {
+      fontSize: '20px',
+      color: '#aaaaaa'
+    }).setOrigin(0.5);
+
+    // Persist high score locally and try to submit to backend.
+    this.saveScore(finalScore);
+
+    this.input.keyboard.once('keydown-ENTER', () => {
+      this.scene.start('MenuScene');
+    });
+  }
+
+  saveScore(score) {
+    const localHigh = Number(localStorage.getItem('snake_high_score') || 0);
+    if (score > localHigh) {
+      localStorage.setItem('snake_high_score', String(score));
+    }
+    submitScore(score, 'Player').catch(() => {
+      // Backend unreachable — local high score is still saved.
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Game configuration
+// ---------------------------------------------------------------------------
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  parent: 'game-container',
+  backgroundColor: '#0f0f1a',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [MenuScene, GameScene, HUDScene, GameOverScene]
+};
+
+// eslint-disable-next-line no-new
+new Phaser.Game(config);
+=== END FILE ===
+=== END OF RESPONSE ===

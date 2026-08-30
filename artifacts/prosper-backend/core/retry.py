@@ -24,6 +24,14 @@ import httpx
 T = TypeVar("T")
 
 
+class LLMTransientError(RuntimeError):
+    """A provider failure that is inherently retryable and is NOT evidence the
+    provider is down: empty body, malformed envelope. The retry layer retries
+    these WITHOUT counting them toward the circuit breaker (BUG-011/014)."""
+
+    is_llm_transient = True
+
+
 # Hard cap on how long we'll honour a server's Retry-After.
 # Free-tier providers occasionally return wildly long values (e.g. "until
 # midnight UTC"); we don't want a single call to block a build for hours.
@@ -61,6 +69,22 @@ class CircuitBreaker:
             return False
         # half-open: allow one attempt
         return True
+
+    def is_open(self) -> bool:
+        """True when the breaker is rejecting attempts (state open,
+        recovery clock not yet elapsed)."""
+        return self.state == "open" and time.time() - self.last_failure_time <= self.recovery_timeout
+
+    def rearm(self, exc: BaseException) -> None:
+        """Record a failure unless this exception is a circuit-open rejection.
+
+        An 'open' rejection must NOT re-record failure: record_failure()
+        refreshes last_failure_time, which resets the recovery clock every
+        attempt and keeps the breaker open forever under sustained traffic
+        (permanent wedge, BUG-018)."""
+        if isinstance(exc, RuntimeError) and str(exc) == "Circuit breaker open":
+            return
+        self.record_failure()
 
 
 # Global circuit breakers per provider
@@ -127,8 +151,8 @@ def _retry_after_from_response(resp: Any) -> Optional[float]:
 async def retry_with_backoff(
     func: Callable[..., T],
     *args,
-    max_retries: int = 3,
-    base_delay: float = 1.0,
+    max_retries: Optional[int] = None,
+    base_delay: Optional[float] = None,
     max_delay: float = 30.0,
     exponential_base: float = 2.0,
     retry_on_timeout: bool = True,
@@ -143,12 +167,34 @@ async def retry_with_backoff(
     `PROSPER_RETRY_AFTER_CAP` (default 120s). Otherwise we fall back to
     `min(base_delay * exponential_base ** attempt, max_delay)` plus jitter.
     """
+    if max_retries is None:
+        max_retries = int(os.getenv("PROSPER_RETRY_COUNT", "5"))
+    if base_delay is None:
+        base_delay = float(os.getenv("PROSPER_RETRY_DELAY", "5.0"))
     if retry_on_status is None:
-        retry_on_status = {429, 500, 502, 503, 504}
+        # Retry every server-side / 4xx-rate-limit / 5xx error. 413 is deliberately
+        # NOT here: a 413 (payload too large) can never heal on the same provider,
+        # so it must fail fast to the 413-skip in llm.py, not burn retries.
+        retry_on_status = {408, 429, 500, 502, 503, 504, 507}
 
     last_exception: Optional[BaseException] = None
 
-    for attempt in range(max_retries + 1):
+    # Reasoning providers (Fireworks deepseek-v4-flash) intermittently return
+    # HTTP 200 with EMPTY `content` (the entire budget going to hidden
+    # `reasoning_content` under load) even though the model is healthy — live
+    # probes show the SAME request returns real content on the next attempt. A
+    # fixed 3-retry cap falls through to Gemini (no key → 429) / Groq (413 TPM
+    # ceiling) and the build wedges. When an empty-content transient fires, keep
+    # a generous retry budget on the SAME provider so the self-healing blip
+    # converges instead of degrading to a provider that can never serve it.
+    # Empty-content waivers extend the retry budget only while the SAME provider
+    # keeps returning benign empties (self-healing blips). `_empty_waived` is the
+    # number of extra attempts granted, applied when we actually see one.
+    _EMPTY_WAIVE_CAP = 9
+    _waives = [0]  # shared mutable so the exception branch above can bump it
+    attempt = 0
+    while True:
+        _budget = max_retries + _waives[0]
         suggested_delay: Optional[float] = None
         try:
             # Check circuit breaker
@@ -161,12 +207,12 @@ async def retry_with_backoff(
                     circuit_breaker.record_success()
                 return result
             except asyncio.TimeoutError:
-                if not retry_on_timeout or attempt >= max_retries:
+                if not retry_on_timeout or attempt >= _budget:
                     raise
                 last_exception = asyncio.TimeoutError(f"Attempt {attempt + 1} timed out")
             except httpx.HTTPStatusError as e:
                 status_code = e.response.status_code
-                if status_code not in retry_on_status or attempt >= max_retries:
+                if status_code not in retry_on_status or attempt >= _budget:
                     raise
                 last_exception = e
                 suggested_delay = _retry_after_from_response(e.response)
@@ -174,7 +220,7 @@ async def retry_with_backoff(
                     circuit_breaker.record_failure()
             except httpx.RequestError as e:
                 # Network errors, connection errors
-                if attempt >= max_retries:
+                if attempt >= _budget:
                     raise
                 last_exception = e
                 if circuit_breaker:
@@ -182,7 +228,24 @@ async def retry_with_backoff(
             except Exception as e:
                 error_str = str(e).lower()
                 is_circuit_open = isinstance(e, RuntimeError) and str(e) == "Circuit breaker open"
-                if any(x in error_str for x in ["timeout", "connection", "temporarily", "unavailable", "rate limit", "429"]) or is_circuit_open:
+                is_provider_transient = getattr(e, "is_llm_transient", False)
+                # A lightweight transient (empty body / malformed envelope from a
+                # provider under load) should be retried WITHOUT counting toward
+                # the circuit breaker: it is a self-healing blip, not evidence
+                # the provider is down. Only provider/network errors and rate
+                # limits advance the breaker. (BUG-011/014.)
+                if is_provider_transient:
+                    # Empty-content waivers: grant extra attempts so a reasoning
+                    # model that transiently returns empty `content` gets room to
+                    # converge on the SAME healthy provider, instead of falling
+                    # through to a provider that can never serve the payload
+                    # (Groq 413 TPM, Gemini-with-no-key 429).
+                    if _waives[0] < _EMPTY_WAIVE_CAP:
+                        _waives[0] += 1
+                    if attempt >= max_retries + _EMPTY_WAIVE_CAP:
+                        raise
+                    last_exception = e
+                elif any(x in error_str for x in ["timeout", "connection", "temporarily", "unavailable", "rate limit", "429"]) or is_circuit_open:
                     if attempt >= max_retries:
                         raise
                     last_exception = e
@@ -192,14 +255,18 @@ async def retry_with_backoff(
                     raise
         except RuntimeError as e:
             if str(e) == "Circuit breaker open":
-                if circuit_breaker:
-                    circuit_breaker.record_failure()
+                # A request blocked *while* the breaker is already open must
+                # NOT re-record failure: record_failure() refreshes
+                # last_failure_time, which resets the recovery clock every
+                # attempt and keeps the breaker open forever under sustained
+                # traffic (permanent wedge). Only the *underlying* provider
+                # errors (handled above) are allowed to advance the counter.
                 last_exception = e
             else:
                 raise
 
         # Calculate delay
-        if attempt < max_retries:
+        if attempt < _budget:
             if suggested_delay is not None:
                 # Honour the server. Cap so a single 429 with a huge
                 # Retry-After can't stall a build for hours.
@@ -212,6 +279,10 @@ async def retry_with_backoff(
                 # Add jitter (0-25% of delay)
                 delay += delay * random.random() * 0.25
             await asyncio.sleep(delay)
+
+        attempt += 1
+        if attempt > max_retries + _waives[0]:
+            break
 
     if last_exception is not None:
         raise last_exception

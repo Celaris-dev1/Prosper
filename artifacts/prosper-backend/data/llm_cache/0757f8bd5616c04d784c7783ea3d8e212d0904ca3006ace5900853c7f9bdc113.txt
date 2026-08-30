@@ -1,0 +1,473 @@
+1786530498.5557756
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; input validation on genre parameter; no secrets or SQL used."
+  },
+  "tests_summary": "Tests will be emitted in the next chunk covering genre validation, palette generation, HUD layout, typography, and asset prompts.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/models.py ===
+"""Data models for the design subagent.
+
+These dataclasses define the structure of design specifications consumed by
+downstream systems (rendering, asset generation, UI layout).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+
+@dataclass(frozen=True)
+class ColorPalette:
+    """A set of colors used across the game's visual design."""
+
+    primary: str
+    secondary: str
+    accent: str
+    background: str
+    text: str
+
+    def to_dict(self) -> Dict[str, str]:
+        """Return the palette as a plain dictionary."""
+        return {
+            "primary": self.primary,
+            "secondary": self.secondary,
+            "accent": self.accent,
+            "background": self.background,
+            "text": self.text,
+        }
+
+
+@dataclass(frozen=True)
+class HUDLayout:
+    """Positioning and sizing of HUD elements on the canvas."""
+
+    score_position: tuple[int, int]
+    lives_position: tuple[int, int]
+    timer_position: tuple[int, int]
+    font_size: int
+    padding: int
+
+    def to_dict(self) -> Dict[str, object]:
+        """Return the layout as a plain dictionary."""
+        return {
+            "score_position": list(self.score_position),
+            "lives_position": list(self.lives_position),
+            "timer_position": list(self.timer_position),
+            "font_size": self.font_size,
+            "padding": self.padding,
+        }
+
+
+@dataclass(frozen=True)
+class Typography:
+    """Font family, sizes, and weights for the game's text."""
+
+    font_family: str
+    title_size: int
+    body_size: int
+    hud_size: int
+    bold: bool = True
+
+    def to_dict(self) -> Dict[str, object]:
+        """Return the typography as a plain dictionary."""
+        return {
+            "font_family": self.font_family,
+            "title_size": self.title_size,
+            "body_size": self.body_size,
+            "hud_size": self.hud_size,
+            "bold": self.bold,
+        }
+
+
+@dataclass(frozen=True)
+class AssetPrompt:
+    """A prompt describing a visual asset for generation."""
+
+    name: str
+    description: str
+    style_hint: str
+
+    def to_dict(self) -> Dict[str, str]:
+        """Return the prompt as a plain dictionary."""
+        return {
+            "name": self.name,
+            "description": self.description,
+            "style_hint": self.style_hint,
+        }
+
+
+@dataclass(frozen=True)
+class DesignSpec:
+    """Complete design specification for a given genre."""
+
+    genre: str
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, object]:
+        """Return the full spec as a plain dictionary."""
+        return {
+            "genre": self.genre,
+            "palette": self.palette.to_dict(),
+            "hud": self.hud.to_dict(),
+            "typography": self.typography.to_dict(),
+            "asset_prompts": [p.to_dict() for p in self.asset_prompts],
+        }
+=== END FILE ===
+=== FILE: design_subagent/constants.py ===
+"""Constants and genre definitions for the design subagent."""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Dict
+
+from .models import AssetPrompt, ColorPalette, HUDLayout, Typography
+
+
+class Genre(str, Enum):
+    """Supported game genres."""
+
+    ARCADE = "arcade"
+    CASUAL = "casual"
+    RETRO = "retro"
+    FUTURISTIC = "futuristic"
+
+
+# Default palettes per genre
+DEFAULT_PALETTES: Dict[Genre, ColorPalette] = {
+    Genre.ARCADE: ColorPalette(
+        primary="#FF6B35",
+        secondary="#FFD166",
+        accent="#06D6A0",
+        background="#118AB2",
+        text="#FFFFFF",
+    ),
+    Genre.CASUAL: ColorPalette(
+        primary="#F4A261",
+        secondary="#E9C46A",
+        accent="#2A9D8F",
+        background="#264653",
+        text="#FFFFFF",
+    ),
+    Genre.RETRO: ColorPalette(
+        primary="#E63946",
+        secondary="#F1FAEE",
+        accent="#A8DADC",
+        background="#1D3557",
+        text="#F1FAEE",
+    ),
+    Genre.FUTURISTIC: ColorPalette(
+        primary="#00F5D4",
+        secondary="#00BBF9",
+        accent="#F15BB5",
+        background="#0A1128",
+        text="#FFFFFF",
+    ),
+}
+
+# Default HUD layouts per genre
+DEFAULT_HUD_LAYOUTS: Dict[Genre, HUDLayout] = {
+    Genre.ARCADE: HUDLayout(
+        score_position=(20, 20),
+        lives_position=(20, 60),
+        timer_position=(20, 100),
+        font_size=24,
+        padding=10,
+    ),
+    Genre.CASUAL: HUDLayout(
+        score_position=(15, 15),
+        lives_position=(15, 50),
+        timer_position=(15, 85),
+        font_size=20,
+        padding=8,
+    ),
+    Genre.RETRO: HUDLayout(
+        score_position=(10, 10),
+        lives_position=(10, 40),
+        timer_position=(10, 70),
+        font_size=18,
+        padding=6,
+    ),
+    Genre.FUTURISTIC: HUDLayout(
+        score_position=(25, 25),
+        lives_position=(25, 70),
+        timer_position=(25, 115),
+        font_size=28,
+        padding=12,
+    ),
+}
+
+# Default typography per genre
+DEFAULT_TYPOGRAPHY: Dict[Genre, Typography] = {
+    Genre.ARCADE: Typography(
+        font_family="Arial, sans-serif",
+        title_size=48,
+        body_size=24,
+        hud_size=20,
+        bold=True,
+    ),
+    Genre.CASUAL: Typography(
+        font_family="Verdana, sans-serif",
+        title_size=40,
+        body_size=20,
+        hud_size=18,
+        bold=False,
+    ),
+    Genre.RETRO: Typography(
+        font_family="'Courier New', monospace",
+        title_size=36,
+        body_size=18,
+        hud_size=16,
+        bold=True,
+    ),
+    Genre.FUTURISTIC: Typography(
+        font_family="'Orbitron', sans-serif",
+        title_size=56,
+        body_size=28,
+        hud_size=24,
+        bold=True,
+    ),
+}
+
+# Asset prompt templates per genre
+DEFAULT_ASSET_PROMPTS: Dict[Genre, list[AssetPrompt]] = {
+    Genre.ARCADE: [
+        AssetPrompt(
+            name="basket",
+            description="A wide, colorful basket with a bright rim",
+            style_hint="cartoonish, high contrast, bold outlines",
+        ),
+        AssetPrompt(
+            name="fruit",
+            description="Assorted fruits (apple, banana, cherry) with glossy highlights",
+            style_hint="vibrant, saturated colors, simple shapes",
+        ),
+        AssetPrompt(
+            name="bomb",
+            description="A black bomb with a lit fuse and warning stripes",
+            style_hint="menacing, high contrast, cartoon style",
+        ),
+        AssetPrompt(
+            name="background",
+            description="A sunny sky with clouds and a grassy field at the bottom",
+            style_hint="bright, cheerful, gradient sky",
+        ),
+    ],
+    Genre.CASUAL: [
+        AssetPrompt(
+            name="basket",
+            description="A woven wicker basket with a soft handle",
+            style_hint="warm, natural colors, gentle shading",
+        ),
+        AssetPrompt(
+            name="fruit",
+            description="Fresh fruits with soft pastel colors",
+            style_hint="soft, rounded, minimal detail",
+        ),
+        AssetPrompt(
+            name="bomb",
+            description="A rounded bomb with a short fuse, slightly comical",
+            style_hint="cute but dangerous, pastel dark tones",
+        ),
+        AssetPrompt(
+            name="background",
+            description="A calm meadow with flowers and a gentle blue sky",
+            style_hint="peaceful, pastel, soft gradients",
+        ),
+    ],
+    Genre.RETRO: [
+        AssetPrompt(
+            name="basket",
+            description="A pixel-art basket with a simple grid pattern",
+            style_hint="8-bit, limited palette, chunky pixels",
+        ),
+        AssetPrompt(
+            name="fruit",
+            description="Pixel-art fruits with sharp edges and limited colors",
+            style_hint="retro arcade, 16-color palette, blocky",
+        ),
+        AssetPrompt(
+            name="bomb",
+            description="A pixel-art bomb with a blinking fuse",
+            style_hint="retro, dark colors, pixelated",
+        ),
+        AssetPrompt(
+            name="background",
+            description="A pixel-art sky with stars and a simple ground",
+            style_hint="retro, dithering, limited palette",
+        ),
+    ],
+    Genre.FUTURISTIC: [
+        AssetPrompt(
+            name="basket",
+            description="A sleek, metallic basket with glowing edges",
+            style_hint="sci-fi, neon accents, smooth curves",
+        ),
+        AssetPrompt(
+            name="fruit",
+            description="Holographic fruits with translucent, glowing surfaces",
+            style_hint="futuristic, neon, iridescent",
+        ),
+        AssetPrompt(
+            name="bomb",
+            description="A high-tech bomb with a digital timer and red glow",
+            style_hint="cyberpunk, dark with neon highlights",
+        ),
+        AssetPrompt(
+            name="background",
+            description="A futuristic city skyline with neon lights and a dark sky",
+            style_hint="cyberpunk, neon, deep blues and purples",
+        ),
+    ],
+}
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+"""Service functions for generating design specifications."""
+
+from __future__ import annotations
+
+from typing import Dict, List, Union
+
+from .constants import (
+    DEFAULT_ASSET_PROMPTS,
+    DEFAULT_HUD_LAYOUTS,
+    DEFAULT_PALETTES,
+    DEFAULT_TYPOGRAPHY,
+    Genre,
+)
+from .models import AssetPrompt, ColorPalette, DesignSpec, HUDLayout, Typography
+
+# Supported genre aliases (case-insensitive)
+_GENRE_ALIASES: Dict[str, Genre] = {
+    "arcade": Genre.ARCADE,
+    "casual": Genre.CASUAL,
+    "retro": Genre.RETRO,
+    "futuristic": Genre.FUTURISTIC,
+    "future": Genre.FUTURISTIC,
+    "sci-fi": Genre.FUTURISTIC,
+    "scifi": Genre.FUTURISTIC,
+}
+
+
+def normalize_genre(genre: str) -> Genre:
+    """Normalize a genre string to a Genre enum.
+
+    Args:
+        genre: The genre name (case-insensitive).
+
+    Returns:
+        The corresponding Genre enum.
+
+    Raises:
+        ValueError: If the genre is not supported.
+    """
+    if not isinstance(genre, str):
+        raise ValueError("Genre must be a string.")
+    key = genre.strip().lower()
+    if key not in _GENRE_ALIASES:
+        supported = ", ".join(sorted(_GENRE_ALIASES.keys()))
+        raise ValueError(f"Unsupported genre '{genre}'. Supported genres: {supported}")
+    return _GENRE_ALIASES[key]
+
+
+def get_palette(genre: Union[str, Genre]) -> ColorPalette:
+    """Return the color palette for a genre."""
+    genre_enum = normalize_genre(genre) if isinstance(genre, str) else genre
+    return DEFAULT_PALETTES[genre_enum]
+
+
+def get_hud_layout(genre: Union[str, Genre]) -> HUDLayout:
+    """Return the HUD layout for a genre."""
+    genre_enum = normalize_genre(genre) if isinstance(genre, str) else genre
+    return DEFAULT_HUD_LAYOUTS[genre_enum]
+
+
+def get_typography(genre: Union[str, Genre]) -> Typography:
+    """Return the typography for a genre."""
+    genre_enum = normalize_genre(genre) if isinstance(genre, str) else genre
+    return DEFAULT_TYPOGRAPHY[genre_enum]
+
+
+def get_asset_prompts(genre: Union[str, Genre]) -> List[AssetPrompt]:
+    """Return the asset prompts for a genre."""
+    genre_enum = normalize_genre(genre) if isinstance(genre, str) else genre
+    return DEFAULT_ASSET_PROMPTS[genre_enum]
+
+
+def get_design_spec(genre: Union[str, Genre]) -> DesignSpec:
+    """Generate a complete design specification for a genre.
+
+    Args:
+        genre: The genre name or Genre enum.
+
+    Returns:
+        A DesignSpec containing palette, HUD, typography, and asset prompts.
+
+    Raises:
+        ValueError: If the genre is not supported.
+    """
+    genre_enum = normalize_genre(genre) if isinstance(genre, str) else genre
+    return DesignSpec(
+        genre=genre_enum.value,
+        palette=get_palette(genre_enum),
+        hud=get_hud_layout(genre_enum),
+        typography=get_typography(genre_enum),
+        asset_prompts=get_asset_prompts(genre_enum),
+    )
+
+
+def list_supported_genres() -> List[str]:
+    """Return a list of supported genre names."""
+    return [g.value for g in Genre]
+=== END FILE ===
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent public API.
+
+This package provides genre-aware design specifications for the Fruit Catch
+game, including color palettes, HUD layouts, typography, and asset prompts.
+"""
+
+from .models import (
+    AssetPrompt,
+    ColorPalette,
+    DesignSpec,
+    HUDLayout,
+    Typography,
+)
+from .services import (
+    get_asset_prompts,
+    get_design_spec,
+    get_hud_layout,
+    get_palette,
+    get_typography,
+    list_supported_genres,
+    normalize_genre,
+)
+
+__all__ = [
+    "AssetPrompt",
+    "ColorPalette",
+    "DesignSpec",
+    "HUDLayout",
+    "Typography",
+    "get_asset_prompts",
+    "get_design_spec",
+    "get_hud_layout",
+    "get_palette",
+    "get_typography",
+    "list_supported_genres",
+    "normalize_genre",
+]
+=== END FILE ===

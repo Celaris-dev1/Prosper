@@ -74,7 +74,8 @@ def test_cache_hit_skips_all_fetchers():
 
                         # Assert cache hit returned the result
                         assert result is not None
-                        assert result.entity_id == TEST_ENTITY_ID
+                        assert result['metadata']['license'] == "CC0"
+                        assert result['local_path'] == str(cached_result.file_path)
 
                         # Assert no fetchers were called
                         mock_kenney.assert_not_called()
@@ -91,19 +92,19 @@ def test_kenney_hit_returns_cc0_asset():
     temp_assets = setup_test_environment()
 
     try:
-        # Mock Kenney pack page
-        pack_page_url = "https://kenney.nl/assets/space-shooter-redux"
+        # Mock Kenney pack page (using new modular-space-kit)
+        pack_page_url = "https://kenney.nl/assets/modular-space-kit"
         pack_html = f"""
         <html>
             <body>
-                <a href="{pack_page_url}.zip" class="download-button">Download</a>
+                <a href="https://kenney.nl/media/pages/assets/modular-space-kit/abc123/kenney_modular-space-kit_1.0.zip" class="download-button">Download</a>
             </body>
         </html>
         """
         responses.add(responses.GET, pack_page_url, body=pack_html, status=200)
 
         # Mock ZIP download
-        zip_url = f"{pack_page_url}.zip"
+        zip_url = "https://kenney.nl/media/pages/assets/modular-space-kit/abc123/kenney_modular-space-kit_1.0.zip"
         # Create a minimal ZIP file in memory
         import io
         import zipfile
@@ -200,8 +201,8 @@ def test_oga_cc0_license_accepted():
     temp_assets = setup_test_environment()
 
     try:
-        # Mock OGA search page
-        search_url = "https://opengameart.org/art-search-advanced?keys=spaceship&field_art_type_tid%5B%5D=1&field_art_licenses_tid%5B%5D=17526&sort_by=count&sort_order=DESC"
+        # Mock OGA search page (matches actual URL with all keywords joined by +)
+        search_url = "https://opengameart.org/art-search-advanced?keys=spaceship+frigate+space&field_art_type_tid%5B%5D=1&field_art_licenses_tid%5B%5D=17526&sort_by=count&sort_order=DESC"
         search_html = """
         <html>
             <body>
@@ -293,8 +294,8 @@ def test_oga_cc_by_generates_attribution():
     temp_assets = setup_test_environment()
 
     try:
-        # Mock OGA search and asset page with CC-BY license
-        search_url = "https://opengameart.org/art-search-advanced?keys=spaceship&field_art_type_tid%5B%5D=1&field_art_licenses_tid%5B%5D=2&sort_by=count&sort_order=DESC"
+        # Mock OGA search and asset page with CC-BY license (matches actual URL with all keywords joined by +)
+        search_url = "https://opengameart.org/art-search-advanced?keys=spaceship+frigate+space&field_art_type_tid%5B%5D=1&field_art_licenses_tid%5B%5D=2&sort_by=count&sort_order=DESC"
         search_html = """
         <html>
             <body>
@@ -713,8 +714,8 @@ def test_kenney_index_covers_celaris_keywords():
 
     for keyword in celaris_keywords:
         assert keyword in KENNEY_INDEX, f"Missing Celaris keyword: {keyword}"
-        # Should map to space-shooter-redux
-        assert KENNEY_INDEX[keyword] == "space-shooter-redux"
+        # Should map to modular-space-kit (current space pack)
+        assert KENNEY_INDEX[keyword] == "modular-space-kit"
 
 
 def test_kenney_index_covers_cc4_genres():

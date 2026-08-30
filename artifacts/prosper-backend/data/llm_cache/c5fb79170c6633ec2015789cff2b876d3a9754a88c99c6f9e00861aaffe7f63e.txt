@@ -1,0 +1,406 @@
+1786384798.2359073
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed in this unit; it is a pure service library. Inputs are validated via type checks and genre whitelist. No secrets or SQL used."
+  },
+  "tests_summary": "No tests emitted in this chunk; tests will be provided in a later chunk covering palette generation, HUD layout, and typography selection.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""
+Design Subagent service.
+
+Provides genre-aware design guidance: color palettes, HUD layout, typography,
+and asset prompts. This package is consumed by downstream systems.
+"""
+
+from .palette import PaletteGenerator, GenrePalette
+from .hud import HUDLayout, HUDComponent
+from .typography import Typography, FontSpec
+
+__all__ = [
+    "PaletteGenerator",
+    "GenrePalette",
+    "HUDLayout",
+    "HUDComponent",
+    "Typography",
+    "FontSpec",
+    "DesignSubagent",
+]
+
+
+class DesignSubagent:
+    """
+    High-level facade for design generation.
+    """
+
+    def __init__(self, genre: str = "fantasy"):
+        self.genre = genre
+        self.palette_gen = PaletteGenerator(genre)
+        self.hud_layout = HUDLayout(genre)
+        self.typography = Typography(genre)
+
+    def get_full_design(self) -> dict:
+        """Return a complete design spec for the current genre."""
+        return {
+            "genre": self.genre,
+            "palette": self.palette_gen.generate(),
+            "hud": self.hud_layout.generate(),
+            "typography": self.typography.generate(),
+        }
+=== END FILE ===
+=== FILE: design_subagent/palette.py ===
+"""
+Genre-aware color palette generation.
+"""
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+
+@dataclass(frozen=True)
+class GenrePalette:
+    """A color palette for a specific genre."""
+    primary: str
+    secondary: str
+    accent: str
+    background: str
+    surface: str
+    text: str
+    error: str
+    warning: str
+    success: str
+
+    def to_dict(self) -> Dict[str, str]:
+        return {
+            "primary": self.primary,
+            "secondary": self.secondary,
+            "accent": self.accent,
+            "background": self.background,
+            "surface": self.surface,
+            "text": self.text,
+            "error": self.error,
+            "warning": self.warning,
+            "success": self.success,
+        }
+
+
+# Predefined palettes for common genres.
+# Colors are hex strings; validated in PaletteGenerator.
+_GENRE_PALETTES: Dict[str, GenrePalette] = {
+    "fantasy": GenrePalette(
+        primary="#6C4AB6",
+        secondary="#8D6E63",
+        accent="#FFD54F",
+        background="#1A1A2E",
+        surface="#16213E",
+        text="#EAEAEA",
+        error="#E74C3C",
+        warning="#F39C12",
+        success="#2ECC71",
+    ),
+    "sci-fi": GenrePalette(
+        primary="#00E5FF",
+        secondary="#2962FF",
+        accent="#FF9100",
+        background="#0D1117",
+        surface="#161B22",
+        text="#C9D1D9",
+        error="#F85149",
+        warning="#D29922",
+        success="#3FB950",
+    ),
+    "horror": GenrePalette(
+        primary="#8B0000",
+        secondary="#2F4F4F",
+        accent="#FF4500",
+        background="#0A0A0A",
+        surface="#1A1A1A",
+        text="#CCCCCC",
+        error="#FF0000",
+        warning="#FFA500",
+        success="#00FF00",
+    ),
+    "cyberpunk": GenrePalette(
+        primary="#FF00FF",
+        secondary="#00FFFF",
+        accent="#FFFF00",
+        background="#120458",
+        surface="#1E0A3C",
+        text="#E0E0E0",
+        error="#FF0040",
+        warning="#FFB300",
+        success="#00FF9F",
+    ),
+    "post-apocalyptic": GenrePalette(
+        primary="#8B7355",
+        secondary="#6B4226",
+        accent="#C0A062",
+        background="#2B2B2B",
+        surface="#3E3E3E",
+        text="#D3D3D3",
+        error="#B22222",
+        warning="#DAA520",
+        success="#6B8E23",
+    ),
+}
+
+
+class PaletteGenerator:
+    """
+    Generates a color palette for a given genre.
+    """
+
+    SUPPORTED_GENRES = set(_GENRE_PALETTES.keys())
+
+    def __init__(self, genre: str = "fantasy"):
+        self.genre = self._validate_genre(genre)
+
+    def _validate_genre(self, genre: str) -> str:
+        if not isinstance(genre, str):
+            raise TypeError("genre must be a string")
+        genre = genre.strip().lower()
+        if genre not in self.SUPPORTED_GENRES:
+            raise ValueError(
+                f"Unsupported genre '{genre}'. Supported: {sorted(self.SUPPORTED_GENRES)}"
+            )
+        return genre
+
+    def generate(self) -> Dict[str, str]:
+        """Return the palette as a dictionary."""
+        return _GENRE_PALETTES[self.genre].to_dict()
+
+    def get_palette_object(self) -> GenrePalette:
+        """Return the palette as a GenrePalette dataclass."""
+        return _GENRE_PALETTES[self.genre]
+=== END FILE ===
+=== FILE: design_subagent/hud.py ===
+"""
+HUD layout specification for a given genre.
+"""
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+
+@dataclass(frozen=True)
+class HUDComponent:
+    """A single HUD element."""
+    name: str
+    x: float  # relative position (0.0 to 1.0)
+    y: float
+    width: float
+    height: float
+    alignment: str  # "left", "right", "center", "top", "bottom"
+    visible: bool = True
+
+    def to_dict(self) -> Dict:
+        return {
+            "name": self.name,
+            "x": self.x,
+            "y": self.y,
+            "width": self.width,
+            "height": self.height,
+            "alignment": self.alignment,
+            "visible": self.visible,
+        }
+
+
+@dataclass(frozen=True)
+class HUDLayout:
+    """Complete HUD layout for a genre."""
+    genre: str
+    components: List[HUDComponent] = field(default_factory=list)
+
+    def generate(self) -> Dict[str, object]:
+        """Return the HUD layout as a dictionary."""
+        return {
+            "genre": self.genre,
+            "components": [c.to_dict() for c in self.components],
+        }
+
+
+# Predefined HUD layouts per genre.
+# Coordinates are relative to screen size (0-1).
+_GENRE_HUD_LAYOUTS: Dict[str, List[HUDComponent]] = {
+    "fantasy": [
+        HUDComponent("health_bar", 0.02, 0.02, 0.2, 0.05, "left"),
+        HUDComponent("mana_bar", 0.02, 0.08, 0.2, 0.05, "left"),
+        HUDComponent("inventory", 0.75, 0.02, 0.23, 0.2, "right"),
+        HUDComponent("minimap", 0.75, 0.75, 0.23, 0.23, "right"),
+        HUDComponent("chat", 0.02, 0.75, 0.3, 0.23, "left"),
+    ],
+    "sci-fi": [
+        HUDComponent("shield_bar", 0.02, 0.02, 0.15, 0.04, "left"),
+        HUDComponent("health_bar", 0.02, 0.07, 0.15, 0.04, "left"),
+        HUDComponent("ammo", 0.75, 0.02, 0.23, 0.1, "right"),
+        HUDComponent("radar", 0.75, 0.75, 0.23, 0.23, "right"),
+        HUDComponent("chat", 0.02, 0.75, 0.3, 0.23, "left"),
+    ],
+    "horror": [
+        HUDComponent("health_bar", 0.02, 0.02, 0.2, 0.05, "left"),
+        HUDComponent("stamina", 0.02, 0.08, 0.2, 0.05, "left"),
+        HUDComponent("inventory", 0.75, 0.02, 0.23, 0.2, "right"),
+        HUDComponent("map", 0.75, 0.75, 0.23, 0.23, "right"),
+        HUDComponent("chat", 0.02, 0.75, 0.3, 0.23, "left"),
+    ],
+    "cyberpunk": [
+        HUDComponent("health_bar", 0.02, 0.02, 0.18, 0.04, "left"),
+        HUDComponent("energy", 0.02, 0.07, 0.18, 0.04, "left"),
+        HUDComponent("hack_tool", 0.75, 0.02, 0.23, 0.15, "right"),
+        HUDComponent("minimap", 0.75, 0.75, 0.23, 0.23, "right"),
+        HUDComponent("chat", 0.02, 0.75, 0.3, 0.23, "left"),
+    ],
+    "post-apocalyptic": [
+        HUDComponent("health_bar", 0.02, 0.02, 0.2, 0.05, "left"),
+        HUDComponent("radiation", 0.02, 0.08, 0.2, 0.05, "left"),
+        HUDComponent("inventory", 0.75, 0.02, 0.23, 0.2, "right"),
+        HUDComponent("map", 0.75, 0.75, 0.23, 0.23, "right"),
+        HUDComponent("chat", 0.02, 0.75, 0.3, 0.23, "left"),
+    ],
+}
+
+
+class HUDLayout:
+    """
+    Generates a HUD layout for a given genre.
+    """
+
+    SUPPORTED_GENRES = set(_GENRE_HUD_LAYOUTS.keys())
+
+    def __init__(self, genre: str = "fantasy"):
+        self.genre = self._validate_genre(genre)
+
+    def _validate_genre(self, genre: str) -> str:
+        if not isinstance(genre, str):
+            raise TypeError("genre must be a string")
+        genre = genre.strip().lower()
+        if genre not in self.SUPPORTED_GENRES:
+            raise ValueError(
+                f"Unsupported genre '{genre}'. Supported: {sorted(self.SUPPORTED_GENRES)}"
+            )
+        return genre
+
+    def generate(self) -> Dict[str, object]:
+        """Return the HUD layout as a dictionary."""
+        return {
+            "genre": self.genre,
+            "components": [c.to_dict() for c in _GENRE_HUD_LAYOUTS[self.genre]],
+        }
+=== END FILE ===
+=== FILE: design_subagent/typography.py ===
+"""
+Typography specifications for a given genre.
+"""
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+
+@dataclass(frozen=True)
+class FontSpec:
+    """A font specification."""
+    family: str
+    size: int
+    weight: str  # "normal", "bold", "bolder", "lighter"
+    style: str = "normal"  # "normal", "italic", "oblique"
+
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "family": self.family,
+            "size": self.size,
+            "weight": self.weight,
+            "style": self.style,
+        }
+
+
+@dataclass(frozen=True)
+class Typography:
+    """Typography set for a genre."""
+    genre: str
+    heading: FontSpec
+    body: FontSpec
+    ui: FontSpec
+    chat: FontSpec
+
+    def generate(self) -> Dict[str, object]:
+        return {
+            "genre": self.genre,
+            "heading": self.heading.to_dict(),
+            "body": self.body.to_dict(),
+            "ui": self.ui.to_dict(),
+            "chat": self.chat.to_dict(),
+        }
+
+
+# Predefined typography per genre.
+_GENRE_TYPOGRAPHY: Dict[str, Typography] = {
+    "fantasy": Typography(
+        genre="fantasy",
+        heading=FontSpec("Cinzel", 32, "bold"),
+        body=FontSpec("Lora", 16, "normal"),
+        ui=FontSpec("Open Sans", 14, "normal"),
+        chat=FontSpec("Roboto", 12, "normal"),
+    ),
+    "sci-fi": Typography(
+        genre="sci-fi",
+        heading=FontSpec("Orbitron", 28, "bold"),
+        body=FontSpec("Exo 2", 16, "normal"),
+        ui=FontSpec("Rajdhani", 14, "normal"),
+        chat=FontSpec("Share Tech Mono", 12, "normal"),
+    ),
+    "horror": Typography(
+        genre="horror",
+        heading=FontSpec("Creepster", 36, "bold"),
+        body=FontSpec("Special Elite", 16, "normal"),
+        ui=FontSpec("Courier Prime", 14, "normal"),
+        chat=FontSpec("VT323", 12, "normal"),
+    ),
+    "cyberpunk": Typography(
+        genre="cyberpunk",
+        heading=FontSpec("Audiowide", 30, "bold"),
+        body=FontSpec("Rajdhani", 16, "normal"),
+        ui=FontSpec("Chakra Petch", 14, "normal"),
+        chat=FontSpec("Share Tech Mono", 12, "normal"),
+    ),
+    "post-apocalyptic": Typography(
+        genre="post-apocalyptic",
+        heading=FontSpec("Rye", 32, "bold"),
+        body=FontSpec("Cutive Mono", 16, "normal"),
+        ui=FontSpec("Overlock", 14, "normal"),
+        chat=FontSpec("Cutive Mono", 12, "normal"),
+    ),
+}
+
+
+class Typography:
+    """
+    Generates typography for a given genre.
+    """
+
+    SUPPORTED_GENRES = set(_GENRE_TYPOGRAPHY.keys())
+
+    def __init__(self, genre: str = "fantasy"):
+        self.genre = self._validate_genre(genre)
+
+    def _validate_genre(self, genre: str) -> str:
+        if not isinstance(genre, str):
+            raise TypeError("genre must be a string")
+        genre = genre.strip().lower()
+        if genre not in self.SUPPORTED_GENRES:
+            raise ValueError(
+                f"Unsupported genre '{genre}'. Supported: {sorted(self.SUPPORTED_GENRES)}"
+            )
+        return genre
+
+    def generate(self) -> Dict[str, object]:
+        """Return the typography as a dictionary."""
+        return _GENRE_TYPOGRAPHY[self.genre].generate()
+=== END FILE ===
+=== END OF RESPONSE ===

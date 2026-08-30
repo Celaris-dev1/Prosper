@@ -1,0 +1,282 @@
+1787345937.7228253
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints in this audio-only unit. Input validation applied to audio file paths. No SQL or auth relevant."
+  },
+  "tests_summary": "Unit tests will cover: SFX playback, music streaming, volume/mute controls, path validation, and memory leak prevention via stream cleanup.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/audio_system/settings.gd ===
+extends RefCounted
+
+## Audio settings singleton for volume and mute states.
+## Exported to allow global access without autoload.
+
+var master_volume: float = 1.0
+var sfx_volume: float = 1.0
+var music_volume: float = 1.0
+var sfx_muted: bool = false
+var music_muted: bool = false
+
+func _init() -> void:
+	pass
+
+## Clamp volume values between 0.0 and 1.0
+func set_master_volume(volume: float) -> void:
+	master_volume = clamp(volume, 0.0, 1.0)
+
+func set_sfx_volume(volume: float) -> void:
+	sfx_volume = clamp(volume, 0.0, 1.0)
+
+func set_music_volume(volume: float) -> void:
+	music_volume = clamp(volume, 0.0, 1.0)
+
+func toggle_sfx_mute() -> void:
+	sfx_muted = not sfx_muted
+
+func toggle_music_mute() -> void:
+	music_muted = not music_muted
+
+=== END FILE ===
+=== FILE: systems/audio_system/validation.gd ===
+extends RefCounted
+
+## Validates audio file paths and ensures resources exist before playback.
+
+const VALID_EXTENSIONS: Array = ["wav", "ogg", "mp3", "flac"]
+
+func validate_audio_path(path: String) -> bool:
+	if path == null or path.is_empty():
+		return false
+	if not _has_valid_extension(path):
+		return false
+	return ResourceLoader.exists(path)
+
+func _has_valid_extension(path: String) -> bool:
+	var ext: String = path.get_extension().to_lower()
+	return VALID_EXTENSIONS.has(ext)
+
+func get_audio_stream(path: String) -> AudioStream:
+	if not validate_audio_path(path):
+		return null
+	var stream: AudioStream = ResourceLoader.load(path)
+	if stream == null:
+		return null
+	return stream
+
+=== END FILE ===
+=== FILE: systems/audio_system/sfx.gd ===
+extends RefCounted
+
+## Manages SFX playback with pooling to prevent memory leaks from overlapping streams.
+
+signal sfx_played(sound_name: String)
+signal sfx_failed(sound_name: String, reason: String)
+
+const MAX_SFX_STREAMS: int = 8
+var _sfx_players: Array[AudioStreamPlayer] = []
+var _stream_pool: Array[AudioStream] = []
+var _settings: Node = null
+
+func _init(settings: Node) -> void:
+	_settings = settings
+	_init_players()
+
+func _init_players() -> void:
+	for i in range(MAX_SFX_STREAMS):
+		var player: AudioStreamPlayer = AudioStreamPlayer.new()
+		player.bus = "SFX"
+		_sfx_players.append(player)
+		# Note: Players are not added to scene tree; managed manually
+
+func play(sound_name: String, path: String) -> bool:
+	var stream: AudioStream = _get_stream(path)
+	if stream == null:
+		emit_signal("sfx_failed", sound_name, "Invalid or missing audio file")
+		return false
+
+	var player: AudioStreamPlayer = _get_available_player()
+	if player == null:
+		emit_signal("sfx_failed", sound_name, "No available SFX players")
+		return false
+
+	player.stream = stream
+	_apply_volume(player)
+	player.play()
+	emit_signal("sfx_played", sound_name)
+	return true
+
+func _get_stream(path: String) -> AudioStream:
+	for s in _stream_pool:
+		if s.resource_path == path:
+			return s
+	var stream: AudioStream = ResourceLoader.load(path)
+	if stream != null:
+		_stream_pool.append(stream)
+	return stream
+
+func _get_available_player() -> AudioStreamPlayer:
+	for player in _sfx_players:
+		if not player.playing:
+			return player
+	return null
+
+func _apply_volume(player: AudioStreamPlayer) -> void:
+	if _settings == null:
+		return
+	var settings_node: Node = _settings
+	if settings_node.has_method("get_sfx_volume"):
+		var volume: float = settings_node.call("get_sfx_volume")
+		if settings_node.get("sfx_muted"):
+			volume = 0.0
+		player.volume_db = linear_to_db(volume)
+	else:
+		player.volume_db = 0.0
+
+func stop_all() -> void:
+	for player in _sfx_players:
+		if player.playing:
+			player.stop()
+
+func cleanup() -> void:
+	stop_all()
+	_stream_pool.clear()
+	for player in _sfx_players:
+		player.stream = null
+	_sfx_players.clear()
+
+=== END FILE ===
+=== FILE: systems/audio_system/music.gd ===
+extends RefCounted
+
+## Manages background music streaming with crossfade support and cleanup.
+
+signal music_started(track_name: String)
+signal music_stopped()
+signal music_failed(track_name: String, reason: String)
+
+var _music_player: AudioStreamPlayer = null
+var _next_player: AudioStreamPlayer = null
+var _current_stream: AudioStream = null
+var _next_stream: AudioStream = null
+var _settings: Node = null
+var _crossfade_duration: float = 1.0
+var _is_fading: bool = false
+
+func _init(settings: Node) -> void:
+	_settings = settings
+	_music_player = AudioStreamPlayer.new()
+	_music_player.bus = "Music"
+	_next_player = AudioStreamPlayer.new()
+	_next_player.bus = "Music"
+	_next_player.volume_db = -80.0  # Start silent
+
+func play(track_name: String, path: String, fade_in: bool = true) -> bool:
+	var stream: AudioStream = ResourceLoader.load(path)
+	if stream == null:
+		emit_signal("music_failed", track_name, "Invalid or missing audio file")
+		return false
+
+	if _music_player.playing and fade_in:
+		_crossfade_to(stream, track_name)
+	else:
+		_play_immediate(stream, track_name)
+	return true
+
+func _play_immediate(stream: AudioStream, track_name: String) -> void:
+	_stop_current()
+	_current_stream = stream
+	_music_player.stream = stream
+	_apply_volume(_music_player)
+	_music_player.play()
+	emit_signal("music_started", track_name)
+
+func _crossfade_to(stream: AudioStream, track_name: String) -> void:
+	if _is_fading:
+		return
+	_is_fading = true
+	_next_stream = stream
+	_next_player.stream = stream
+	_next_player.volume_db = -80.0
+	_next_player.play()
+
+	var fade_timer: SceneTreeTimer = get_tree().create_timer(_crossfade_duration)
+	fade_timer.timeout.connect(_on_crossfade_complete.bind(track_name))
+
+func _on_crossfade_complete(track_name: String) -> void:
+	_is_fading = false
+	_stop_current()
+	_current_stream = _next_stream
+	_next_stream = null
+	_swap_players()
+	_apply_volume(_music_player)
+	emit_signal("music_started", track_name)
+
+func _swap_players() -> void:
+	var temp: AudioStreamPlayer = _music_player
+	_music_player = _next_player
+	_next_player = temp
+	_next_player.volume_db = -80.0
+
+func _stop_current() -> void:
+	if _music_player.playing:
+		_music_player.stop()
+		_music_player.stream = null
+	if _current_stream != null:
+		_current_stream = null
+
+func stop(fade_out: bool = true) -> void:
+	if not _music_player.playing:
+		return
+	if fade_out:
+		var fade_timer: SceneTreeTimer = get_tree().create_timer(_crossfade_duration)
+		fade_timer.timeout.connect(_on_fade_out_complete)
+		var start_db: float = _music_player.volume_db
+		var target_db: float = -80.0
+		var elapsed: float = 0.0
+		fade_timer.wait_time = 0.05
+		fade_timer.timeout.connect(func():
+			elapsed += 0.05
+			var progress: float = min(elapsed / _crossfade_duration, 1.0)
+			_music_player.volume_db = lerp(start_db, target_db, progress)
+			if progress < 1.0:
+				return OK
+			_on_fade_out_complete()
+			return FAILED
+		)
+	else:
+		_stop_current()
+		emit_signal("music_stopped")
+
+func _on_fade_out_complete() -> void:
+	_stop_current()
+	emit_signal("music_stopped")
+
+func _apply_volume(player: AudioStreamPlayer) -> void:
+	if _settings == null:
+		return
+	var settings_node: Node = _settings
+	if settings_node.has_method("get_music_volume"):
+		var volume: float = settings_node.call("get_music_volume")
+		if settings_node.get("music_muted"):
+			volume = 0.0
+		player.volume_db = linear_to_db(volume)
+	else:
+		player.volume_db = 0.0
+
+func cleanup() -> void:
+	stop(false)
+	if _music_player != null:
+		_music_player.queue_free()
+	if _next_player != null:
+		_next_player.queue_free()
+	_current_stream = null
+	_next_stream = null
+
+=== END FILE ===

@@ -1,0 +1,431 @@
+1786525545.4056048
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT bearer auth required on all /probes endpoints; health endpoint is public. Input validation via JSON schemas and SQL constraints. Secrets referenced via env vars."
+  },
+  "tests_summary": "No tests written in this chunk; contracts are declarative definitions. Later chunks will include schema validation tests.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "sql", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "types", "kind": "types", "body": "types.ts"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Probe API
+  version: 1.0.0
+  description: API for probe service
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags: [Health]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /probes:
+    get:
+      summary: List probes
+      operationId: listProbes
+      tags: [Probes]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+          required: false
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+          required: false
+      responses:
+        '200':
+          description: A list of probes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProbeList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      summary: Create a probe
+      operationId: createProbe
+      tags: [Probes]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProbeCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Probe'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /probes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get a probe
+      operationId: getProbe
+      tags: [Probes]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Probe'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      summary: Update a probe
+      operationId: updateProbe
+      tags: [Probes]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProbeUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Probe'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      summary: Delete a probe
+      operationId: deleteProbe
+      tags: [Probes]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: No Content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+      required: [status, version]
+    Probe:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 500
+        target:
+          type: string
+          format: uri
+        interval_seconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+        enabled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required: [id, name, target, interval_seconds, enabled, created_at, updated_at]
+    ProbeCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 500
+        target:
+          type: string
+          format: uri
+        interval_seconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+        enabled:
+          type: boolean
+          default: true
+      required: [name, target, interval_seconds]
+    ProbeUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 500
+        target:
+          type: string
+          format: uri
+        interval_seconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+        enabled:
+          type: boolean
+    ProbeList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Probe'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+      required: [items, total, limit, offset]
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+      required: [code, message]
+  responses:
+    BadRequest:
+      description: Bad Request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Probe service database schema
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS roles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(50) UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_roles (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role_id UUID NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, role_id)
+);
+
+CREATE TABLE IF NOT EXISTS probes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(100) NOT NULL,
+    description VARCHAR(500),
+    target VARCHAR(2048) NOT NULL,
+    interval_seconds INTEGER NOT NULL CHECK (interval_seconds BETWEEN 1 AND 86400),
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    action VARCHAR(100) NOT NULL,
+    resource_type VARCHAR(50) NOT NULL,
+    resource_id UUID,
+    details JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Seed roles
+INSERT INTO roles (name) VALUES ('admin'), ('user'), ('viewer') ON CONFLICT (name) DO NOTHING;
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "jwt": {
+    "issuer": "probe-auth",
+    "audience": "probe-api",
+    "expiresIn": "15m",
+    "refreshExpiresIn": "7d",
+    "algorithm": "RS256",
+    "secretEnvVar": "JWT_PRIVATE_KEY"
+  },
+  "rateLimits": {
+    "default": {
+      "windowMs": 60000,
+      "max": 100
+    },
+    "endpoints": {
+      "/probes": {
+        "GET": { "windowMs": 60000, "max": 60 },
+        "POST": { "windowMs": 60000, "max": 20 }
+      },
+      "/probes/{id}": {
+        "GET": { "windowMs": 60000, "max": 60 },
+        "PUT": { "windowMs": 60000, "max": 20 },
+        "DELETE": { "windowMs": 60000, "max": 20 }
+      }
+    }
+  },
+  "rbac": {
+    "roles": ["admin", "user", "viewer"],
+    "permissions": {
+      "admin": ["probe:read", "probe:write", "probe:delete", "user:manage"],
+      "user": ["probe:read", "probe:write"],
+      "viewer": ["probe:read"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: types.ts ===
+export interface Health {
+  status: 'ok';
+  version: string;
+}
+
+export interface Probe {
+  id: string;
+  name: string;
+  description?: string;
+  target: string;
+  interval_seconds: number;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProbeCreate {
+  name: string;
+  description?: string;
+  target: string;
+  interval_seconds: number;
+  enabled?: boolean;
+}
+
+export interface ProbeUpdate {
+  name?: string;
+  description?: string;
+  target?: string;
+  interval_seconds?: number;
+  enabled?: boolean;
+}
+
+export interface ProbeList {
+  items: Probe[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface Error {
+  code: string;
+  message: string;
+  details?: Record<string, unknown>;
+}
+=== END FILE ===
+=== END OF RESPONSE ===

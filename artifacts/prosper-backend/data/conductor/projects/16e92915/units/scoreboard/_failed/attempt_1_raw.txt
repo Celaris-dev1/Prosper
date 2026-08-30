@@ -1,0 +1,279 @@
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "GET endpoints are public. POST /scores endpoint is public and could benefit from rate limiting to prevent abuse, though no explicit authentication or rate limiting was requested in the unit summary."
+  },
+  "tests_summary": "Tests cover API endpoint functionality for creating scores, retrieving top scores, and handling various valid and invalid inputs (e.g., negative limits, missing fields). Database interactions are isolated using an in-memory SQLite database and dependency overrides for testing. The health check endpoint is also tested.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scoreboard/api.py ===
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from typing import List
+
+from scoreboard.models import ScoreEntry, ScoreCreate
+from scoreboard.services import ScoreboardService
+from scoreboard.database import get_db
+
+router = APIRouter()
+
+def get_scoreboard_service(db: Session = Depends(get_db)) -> ScoreboardService:
+    """Dependency to provide a ScoreboardService instance."""
+    return ScoreboardService(db)
+
+@router.post("/scores", response_model=ScoreEntry, status_code=status.HTTP_201_CREATED, tags=["Scores"])
+def create_score(
+    score: ScoreCreate,
+    service: ScoreboardService = Depends(get_scoreboard_service)
+):
+    """
+    Adds a new score entry to the scoreboard.
+    """
+    try:
+        return service.create_score(score)
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+@router.get("/scores/top/{limit}", response_model=List[ScoreEntry], tags=["Scores"])
+def get_top_scores(
+    limit: int,
+    service: ScoreboardService = Depends(get_scoreboard_service)
+):
+    """
+    Retrieves the top N scores from the scoreboard.
+    """
+    if limit <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Limit must be a positive integer.")
+    return service.get_top_scores(limit)
+
+@router.get("/scores", response_model=List[ScoreEntry], tags=["Scores"])
+def get_all_scores(
+    limit: int = 10, # Default limit for general scores listing
+    service: ScoreboardService = Depends(get_scoreboard_service)
+):
+    """
+    Retrieves a list of scores, defaulting to the top 10.
+    Can be customized with a 'limit' query parameter.
+    """
+    if limit <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Limit must be a positive integer.")
+    return service.get_top_scores(limit)
+=== END FILE ===
+=== FILE: scoreboard/main.py ===
+from fastapi import FastAPI
+
+from scoreboard.api import router as scoreboard_router
+
+app = FastAPI(
+    title="Snake Eater Arcade Deluxe Scoreboard",
+    description="API for managing high scores for the Snake Eater Arcade Deluxe game.",
+    version="1.0.0",
+)
+
+# Include the scoreboard API router with a versioned prefix
+app.include_router(scoreboard_router, prefix="/api/v1")
+
+@app.get("/health", tags=["Health Check"])
+async def health_check():
+    """
+    Health check endpoint to verify the API is running.
+    """
+    return {"status": "ok"}
+=== END FILE ===
+=== FILE: tests/test_api.py ===
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, Session
+from datetime import datetime
+
+from scoreboard.main import app
+from scoreboard.database import Base, get_db
+from scoreboard.models import ScoreDB
+
+# Setup a test database
+SQLALCHEMY_DATABASE_URL = "sqlite:///./test_scoreboard.db"
+engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+# Fixture to provide a clean database session for each test
+@pytest.fixture(name="db_session")
+def db_session_fixture():
+    """
+    Provides a clean, in-memory SQLite database session for tests.
+    Tables are created before each test and dropped after.
+    """
+    Base.metadata.create_all(bind=engine)
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+
+# Fixture to provide a TestClient with overridden database dependency
+@pytest.fixture(name="client")
+def client_fixture(db_session: Session):
+    """
+    Provides a FastAPI TestClient configured to use the test database session.
+    """
+    def override_get_db():
+        yield db_session
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+def test_health_check(client: TestClient):
+    """
+    Test the health check endpoint.
+    """
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+def test_create_score(client: TestClient, db_session: Session):
+    """
+    Test creating a new score entry.
+    """
+    score_data = {"player_name": "TestPlayer", "score_value": 100}
+    response = client.post("/api/v1/scores", json=score_data)
+    assert response.status_code == 201
+    data = response.json()
+    assert data["player_name"] == "TestPlayer"
+    assert data["score_value"] == 100
+    assert "id" in data
+    assert "created_at" in data
+    assert datetime.fromisoformat(data["created_at"].replace("Z", "+00:00")) # Ensure valid datetime format
+
+    # Verify it's in the database
+    db_score = db_session.query(ScoreDB).filter(ScoreDB.id == data["id"]).first()
+    assert db_score is not None
+    assert db_score.player_name == "TestPlayer"
+    assert db_score.score_value == 100
+
+def test_create_score_invalid_input(client: TestClient):
+    """
+    Test creating a score with invalid input (e.g., missing fields, invalid values).
+    """
+    # Missing player_name
+    score_data_missing_name = {"score_value": 100}
+    response = client.post("/api/v1/scores", json=score_data_missing_name)
+    assert response.status_code == 422 # Unprocessable Entity (Pydantic validation error)
+    assert "player_name" in response.json()["detail"][0]["loc"]
+
+    # Invalid score_value (negative)
+    score_data_negative_score = {"player_name": "TestPlayer", "score_value": -10}
+    response = client.post("/api/v1/scores", json=score_data_negative_score)
+    assert response.status_code == 422
+    assert "score_value" in response.json()["detail"][0]["loc"]
+
+    # Player name too long
+    score_data_long_name = {"player_name": "A" * 51, "score_value": 100}
+    response = client.post("/api/v1/scores", json=score_data_long_name)
+    assert response.status_code == 422
+    assert "player_name" in response.json()["detail"][0]["loc"]
+
+def test_get_top_scores_empty(client: TestClient):
+    """
+    Test retrieving top scores when the scoreboard is empty.
+    """
+    response = client.get("/api/v1/scores/top/5")
+    assert response.status_code == 200
+    assert response.json() == []
+
+def test_get_top_scores(client: TestClient, db_session: Session):
+    """
+    Test retrieving a specific number of top scores.
+    """
+    # Add some scores
+    scores_to_add = [
+        {"player_name": "Alice", "score_value": 100},
+        {"player_name": "Bob", "score_value": 200},
+        {"player_name": "Charlie", "score_value": 150},
+        {"player_name": "David", "score_value": 300},
+        {"player_name": "Eve", "score_value": 50},
+    ]
+    for score_data in scores_to_add:
+        client.post("/api/v1/scores", json=score_data)
+
+    response = client.get("/api/v1/scores/top/3")
+    assert response.status_code == 200
+    top_scores = response.json()
+    assert len(top_scores) == 3
+    # Scores should be ordered by score_value descending
+    assert top_scores[0]["player_name"] == "David"
+    assert top_scores[0]["score_value"] == 300
+    assert top_scores[1]["player_name"] == "Bob"
+    assert top_scores[1]["score_value"] == 200
+    assert top_scores[2]["player_name"] == "Charlie"
+    assert top_scores[2]["score_value"] == 150
+
+def test_get_top_scores_invalid_limit(client: TestClient):
+    """
+    Test retrieving top scores with an invalid limit (non-positive).
+    """
+    response = client.get("/api/v1/scores/top/0")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Limit must be a positive integer."
+
+    response = client.get("/api/v1/scores/top/-5")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Limit must be a positive integer."
+
+def test_get_all_scores_default_limit(client: TestClient, db_session: Session):
+    """
+    Test retrieving scores using the default limit for the /scores endpoint.
+    """
+    # Add more than the default limit (10) scores
+    for i in range(15):
+        client.post("/api/v1/scores", json={"player_name": f"Player{i}", "score_value": 100 + i})
+
+    response = client.get("/api/v1/scores")
+    assert response.status_code == 200
+    scores = response.json()
+    assert len(scores) == 10 # Default limit is 10
+    # Verify order and content for default limit
+    assert scores[0]["player_name"] == "Player14"
+    assert scores[0]["score_value"] == 114
+    assert scores[-1]["player_name"] == "Player5"
+    assert scores[-1]["score_value"] == 105
+
+def test_get_all_scores_custom_limit(client: TestClient, db_session: Session):
+    """
+    Test retrieving scores with a custom limit using the /scores endpoint.
+    """
+    for i in range(5):
+        client.post("/api/v1/scores", json={"player_name": f"Player{i}", "score_value": 100 + i})
+
+    response = client.get("/api/v1/scores?limit=3")
+    assert response.status_code == 200
+    scores = response.json()
+    assert len(scores) == 3
+    # Verify order and content for custom limit
+    assert scores[0]["player_name"] == "Player4"
+    assert scores[0]["score_value"] == 104
+    assert scores[1]["player_name"] == "Player3"
+    assert scores[1]["score_value"] == 103
+    assert scores[2]["player_name"] == "Player2"
+    assert scores[2]["score_value"] == 102
+
+def test_get_all_scores_invalid_limit(client: TestClient):
+    """
+    Test retrieving scores with an invalid limit (non-positive) for the /scores endpoint.
+    """
+    response = client.get("/api/v1/scores?limit=0")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Limit must be a positive integer."
+
+    response = client.get("/api/v1/scores?limit=-5")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Limit must be a positive integer."
+=== END FILE ===
+```

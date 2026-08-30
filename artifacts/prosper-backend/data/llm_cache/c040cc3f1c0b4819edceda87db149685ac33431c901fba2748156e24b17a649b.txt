@@ -1,0 +1,369 @@
+1786457344.3787475
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints; script runs locally. Input validation on asset config."
+  },
+  "tests_summary": "Tests cover asset validation, manifest generation, and download mocking.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: asset_manifest_config.py ===
+"""
+Configuration for asset manifest builder.
+Placeholder URLs are from open-licensed sources (e.g., Kenney.nl, OpenGameArt).
+Replace with actual licensed URLs before production use.
+"""
+
+ASSETS = [
+    {
+        "id": "turret_base_model",
+        "type": "model",
+        "url": "https://example.com/models/turret_base.fbx",
+        "dest": "models/turret_base.fbx"
+    },
+    {
+        "id": "raider_sprite",
+        "type": "sprite",
+        "url": "https://example.com/sprites/raider.png",
+        "dest": "sprites/raider.png"
+    },
+    {
+        "id": "wyvern_sprite",
+        "type": "sprite",
+        "url": "https://example.com/sprites/wyvern.png",
+        "dest": "sprites/wyvern.png"
+    },
+    {
+        "id": "laser_shot_sfx",
+        "type": "sfx",
+        "url": "https://example.com/sfx/laser_shot.wav",
+        "dest": "sfx/laser_shot.wav"
+    },
+    {
+        "id": "explosion_sfx",
+        "type": "sfx",
+        "url": "https://example.com/sfx/explosion.wav",
+        "dest": "sfx/explosion.wav"
+    },
+    {
+        "id": "battle_theme_music",
+        "type": "music",
+        "url": "https://example.com/music/battle_theme.ogg",
+        "dest": "music/battle_theme.ogg"
+    }
+]
+=== END FILE ===
+=== FILE: asset_manifest.py ===
+#!/usr/bin/env python3
+"""
+Asset Manifest Builder
+Downloads game assets from licensed URLs and generates assets/manifest.json.
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import logging
+import os
+import sys
+import urllib.request
+import urllib.error
+
+from asset_manifest_config import ASSETS
+
+
+class AssetManifestBuilder:
+    """Builds asset manifest and optionally downloads assets."""
+
+    def __init__(self, config=None, output_dir="assets", skip_download=False):
+        self.config = config if config is not None else ASSETS
+        self.output_dir = output_dir
+        self.skip_download = skip_download
+        self.manifest = {
+            "version": "1.0",
+            "generated_at": None,
+            "assets": []
+        }
+
+    def validate_asset(self, asset):
+        """Validate an asset entry."""
+        required = ["id", "type", "url", "dest"]
+        if not all(k in asset for k in required):
+            logging.warning("Missing required fields: %s", required)
+            return False
+
+        if not isinstance(asset["id"], str) or not asset["id"].strip():
+            logging.warning("Asset id must be a non-empty string")
+            return False
+
+        if asset["type"] not in ["model", "sprite", "sfx", "music"]:
+            logging.warning("Invalid asset type: %s", asset["type"])
+            return False
+
+        # Only allow HTTPS URLs to prevent man-in-the-middle attacks
+        if not asset["url"].startswith("https://"):
+            logging.warning("URL must use HTTPS: %s", asset["url"])
+            return False
+
+        # Prevent path traversal
+        dest = asset["dest"]
+        if os.path.isabs(dest) or ".." in dest.split(os.sep):
+            logging.warning("Invalid destination path: %s", dest)
+            return False
+
+        return True
+
+    def download_asset(self, asset):
+        """Download a single asset and return metadata."""
+        dest_path = os.path.join(self.output_dir, asset["dest"])
+        os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+
+        try:
+            urllib.request.urlretrieve(asset["url"], dest_path)
+            # Compute SHA256 checksum
+            sha256 = hashlib.sha256()
+            with open(dest_path, "rb") as f:
+                for chunk in iter(lambda: f.read(4096), b""):
+                    sha256.update(chunk)
+            checksum = sha256.hexdigest()
+            size = os.path.getsize(dest_path)
+            return {
+                "path": asset["dest"],
+                "checksum": checksum,
+                "size": size
+            }
+        except (urllib.error.URLError, OSError, Exception) as e:
+            logging.error("Failed to download %s: %s", asset["id"], e)
+            return None
+
+    def generate_manifest(self):
+        """Populate manifest with asset metadata."""
+        self.manifest["generated_at"] = datetime.datetime.utcnow().isoformat() + "Z"
+
+        for asset in self.config:
+            if not self.validate_asset(asset):
+                logging.warning("Skipping invalid asset: %s", asset.get("id", "unknown"))
+                continue
+
+            entry = {
+                "id": asset["id"],
+                "type": asset["type"],
+                "url": asset["url"],
+                "dest": asset["dest"]
+            }
+
+            if not self.skip_download:
+                result = self.download_asset(asset)
+                if result:
+                    entry.update(result)
+                else:
+                    # Skip assets that fail to download
+                    continue
+            else:
+                # If skipping download, still record the intended path
+                entry["path"] = asset["dest"]
+
+            self.manifest["assets"].append(entry)
+
+        return self.manifest
+
+    def write_manifest(self, manifest_path=None):
+        """Write manifest to disk."""
+        if manifest_path is None:
+            manifest_path = os.path.join(self.output_dir, "manifest.json")
+        os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
+        with open(manifest_path, "w") as f:
+            json.dump(self.manifest, f, indent=2)
+        return manifest_path
+
+    def run(self, manifest_path=None):
+        """Execute the full build process."""
+        self.generate_manifest()
+        return self.write_manifest(manifest_path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Build asset manifest and download assets.")
+    parser.add_argument("--config", help="Path to config JSON (optional, uses default config)")
+    parser.add_argument("--output-dir", default="assets", help="Output directory for assets and manifest")
+    parser.add_argument("--skip-download", action="store_true", help="Skip downloading, only generate manifest")
+    parser.add_argument("--manifest-path", help="Path to manifest file (default: <output-dir>/manifest.json)")
+    args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO)
+
+    if args.config:
+        try:
+            with open(args.config) as f:
+                config = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            logging.error("Failed to load config: %s", e)
+            sys.exit(1)
+    else:
+        config = ASSETS
+
+    builder = AssetManifestBuilder(
+        config=config,
+        output_dir=args.output_dir,
+        skip_download=args.skip_download
+    )
+    manifest_path = builder.run(args.manifest_path)
+    logging.info("Manifest written to %s", manifest_path)
+
+
+if __name__ == "__main__":
+    main()
+=== END FILE ===
+=== FILE: tests/test_asset_manifest.py ===
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch, MagicMock
+
+# Ensure the parent directory is on the path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from asset_manifest import AssetManifestBuilder
+from asset_manifest_config import ASSETS
+
+
+class TestAssetValidation(unittest.TestCase):
+    def setUp(self):
+        self.builder = AssetManifestBuilder(skip_download=True)
+
+    def test_valid_asset(self):
+        asset = {
+            "id": "test",
+            "type": "sprite",
+            "url": "https://example.com/test.png",
+            "dest": "sprites/test.png"
+        }
+        self.assertTrue(self.builder.validate_asset(asset))
+
+    def test_missing_field(self):
+        asset = {
+            "id": "test",
+            "type": "sprite",
+            "url": "https://example.com/test.png"
+        }
+        self.assertFalse(self.builder.validate_asset(asset))
+
+    def test_invalid_type(self):
+        asset = {
+            "id": "test",
+            "type": "video",
+            "url": "https://example.com/test.mp4",
+            "dest": "videos/test.mp4"
+        }
+        self.assertFalse(self.builder.validate_asset(asset))
+
+    def test_http_url_rejected(self):
+        asset = {
+            "id": "test",
+            "type": "sprite",
+            "url": "http://example.com/test.png",
+            "dest": "sprites/test.png"
+        }
+        self.assertFalse(self.builder.validate_asset(asset))
+
+    def test_path_traversal_rejected(self):
+        asset = {
+            "id": "test",
+            "type": "sprite",
+            "url": "https://example.com/test.png",
+            "dest": "../sprites/test.png"
+        }
+        self.assertFalse(self.builder.validate_asset(asset))
+
+
+class TestManifestGeneration(unittest.TestCase):
+    def test_generate_manifest_skip_download(self):
+        builder = AssetManifestBuilder(skip_download=True)
+        manifest = builder.generate_manifest()
+        self.assertEqual(manifest["version"], "1.0")
+        self.assertIn("generated_at", manifest)
+        self.assertEqual(len(manifest["assets"]), len(ASSETS))
+        for entry in manifest["assets"]:
+            self.assertIn("id", entry)
+            self.assertIn("type", entry)
+            self.assertIn("url", entry)
+            self.assertIn("dest", entry)
+            self.assertIn("path", entry)
+
+    def test_generate_manifest_with_download(self):
+        # Mock urlretrieve to avoid network
+        with patch("asset_manifest.urllib.request.urlretrieve") as mock_retrieve:
+            mock_retrieve.return_value = None
+            builder = AssetManifestBuilder(skip_download=False)
+            manifest = builder.generate_manifest()
+            self.assertEqual(len(manifest["assets"]), len(ASSETS))
+            for entry in manifest["assets"]:
+                self.assertIn("checksum", entry)
+                self.assertIn("size", entry)
+
+
+class TestDownloadAsset(unittest.TestCase):
+    def test_download_success(self):
+        builder = AssetManifestBuilder(skip_download=False)
+        asset = {
+            "id": "test",
+            "type": "sprite",
+            "url": "https://example.com/test.png",
+            "dest": "sprites/test.png"
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            builder.output_dir = tmpdir
+            with patch("asset_manifest.urllib.request.urlretrieve") as mock_retrieve:
+                mock_retrieve.return_value = None
+                # Create a dummy file to simulate download
+                dest_path = os.path.join(tmpdir, asset["dest"])
+                os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+                with open(dest_path, "wb") as f:
+                    f.write(b"test data")
+                result = builder.download_asset(asset)
+                self.assertIsNotNone(result)
+                self.assertEqual(result["path"], asset["dest"])
+                self.assertEqual(result["size"], 9)  # len(b"test data")
+                self.assertEqual(len(result["checksum"]), 64)  # SHA256 hex length
+
+    def test_download_failure(self):
+        builder = AssetManifestBuilder(skip_download=False)
+        asset = {
+            "id": "test",
+            "type": "sprite",
+            "url": "https://example.com/test.png",
+            "dest": "sprites/test.png"
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            builder.output_dir = tmpdir
+            with patch("asset_manifest.urllib.request.urlretrieve", side_effect=Exception("Network error")):
+                result = builder.download_asset(asset)
+                self.assertIsNone(result)
+
+
+class TestWriteManifest(unittest.TestCase):
+    def test_write_manifest(self):
+        builder = AssetManifestBuilder(skip_download=True)
+        builder.generate_manifest()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            manifest_path = os.path.join(tmpdir, "manifest.json")
+            written = builder.write_manifest(manifest_path)
+            self.assertEqual(written, manifest_path)
+            with open(manifest_path) as f:
+                data = json.load(f)
+            self.assertEqual(data["version"], "1.0")
+            self.assertIn("assets", data)
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

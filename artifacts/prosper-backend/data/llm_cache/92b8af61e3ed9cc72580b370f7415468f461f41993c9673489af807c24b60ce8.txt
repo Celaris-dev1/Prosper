@@ -1,0 +1,329 @@
+1786715742.1585212
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "This unit provides internal service logic for powerups and does not expose any external endpoints. Input validation is applied to parameters of public methods where applicable."
+  },
+  "tests_summary": "Unit tests will cover the correct definition and instantiation of Powerup models, the application of various powerup effects to a mock game state, and the lifecycle management of powerups including generation, collection, and removal by the PowerupManager.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: powerups/__init__.py ===
+from .models import PowerupType, Powerup
+from .effects import apply_powerup_effect
+from .manager import PowerupManager
+
+__all__ = [
+    "PowerupType",
+    "Powerup",
+    "apply_powerup_effect",
+    "PowerupManager",
+]
+=== END FILE ===
+=== FILE: powerups/models.py ===
+from dataclasses import dataclass
+from enum import Enum
+from typing import Tuple
+
+class PowerupType(Enum):
+    """
+    Defines the different types of power-ups available in the game.
+    """
+    SLOW_DOWN = "slow_down"       # Slows down the snake's movement speed
+    SHIELD = "shield"             # Grants temporary invincibility
+    SCORE_BOOST = "score_boost"   # Multiplies score gained for a duration
+    GROW_FOOD = "grow_food"       # Spawns extra food items
+    SPEED_BOOST = "speed_boost"   # Increases snake's movement speed (opposite of SLOW_DOWN)
+
+@dataclass(frozen=True)
+class Powerup:
+    """
+    Represents an active power-up in the game world.
+    """
+    powerup_type: PowerupType
+    position: Tuple[int, int]
+    duration: float = 0.0  # Duration in seconds, 0.0 for instant effect or indefinite until consumed
+
+    def __post_init__(self):
+        """
+        Performs validation after initialization.
+        """
+        if not isinstance(self.powerup_type, PowerupType):
+            raise ValueError("powerup_type must be an instance of PowerupType Enum.")
+        if not (isinstance(self.position, tuple) and len(self.position) == 2 and
+                all(isinstance(coord, int) for coord in self.position)):
+            raise ValueError("position must be a tuple of two integers (x, y).")
+        if not isinstance(self.duration, (int, float)) or self.duration < 0:
+            raise ValueError("duration must be a non-negative number.")
+
+    def to_dict(self):
+        """
+        Converts the Powerup object to a dictionary.
+        """
+        return {
+            "powerup_type": self.powerup_type.value,
+            "position": self.position,
+            "duration": self.duration,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict):
+        """
+        Creates a Powerup object from a dictionary.
+        """
+        powerup_type_str = data.get("powerup_type")
+        if not powerup_type_str:
+            raise ValueError("Missing 'powerup_type' in data.")
+        try:
+            powerup_type = PowerupType(powerup_type_str)
+        except ValueError:
+            raise ValueError(f"Invalid powerup_type: {powerup_type_str}")
+
+        position = data.get("position")
+        if not (isinstance(position, (list, tuple)) and len(position) == 2 and
+                all(isinstance(coord, int) for coord in position)):
+            raise ValueError("Invalid or missing 'position' in data. Must be a list or tuple of two integers.")
+
+        duration = data.get("duration", 0.0)
+        if not isinstance(duration, (int, float)) or duration < 0:
+            raise ValueError("Invalid 'duration' in data. Must be a non-negative number.")
+
+        return cls(
+            powerup_type=powerup_type,
+            position=tuple(position),
+            duration=duration
+        )
+=== END FILE ===
+=== FILE: powerups/effects.py ===
+from typing import Any, Dict, Callable
+from .models import PowerupType
+
+# Define type hints for effect functions
+# An effect function takes a target object (e.g., game state, snake) and
+# a duration, and applies the effect. It might return a cleanup function
+# or modify the target directly.
+EffectFunction = Callable[[Any, float], None]
+
+def _apply_slow_down(target: Any, duration: float):
+    """
+    Applies a slow-down effect to the target.
+    Assumes target has a 'speed_multiplier' attribute.
+    """
+    if hasattr(target, 'speed_multiplier'):
+        # Example: Reduce speed by 50%
+        target.speed_multiplier *= 0.5
+        # In a real game, you'd also need a mechanism to revert this after 'duration'
+        # For simplicity, this example just applies it.
+        print(f"Applied SLOW_DOWN to {target.__class__.__name__} for {duration}s. New speed multiplier: {target.speed_multiplier}")
+    else:
+        print(f"Warning: Target {target.__class__.__name__} does not support speed_multiplier for SLOW_DOWN effect.")
+
+def _apply_shield(target: Any, duration: float):
+    """
+    Applies a shield (invincibility) effect to the target.
+    Assumes target has an 'is_invincible' attribute and 'invincible_until' timestamp.
+    """
+    if hasattr(target, 'is_invincible') and hasattr(target, 'invincible_until'):
+        import time
+        target.is_invincible = True
+        target.invincible_until = time.time() + duration
+        print(f"Applied SHIELD to {target.__class__.__name__} for {duration}s. Invincible until: {target.invincible_until}")
+    else:
+        print(f"Warning: Target {target.__class__.__name__} does not support invincibility for SHIELD effect.")
+
+def _apply_score_boost(target: Any, duration: float):
+    """
+    Applies a score boost effect to the target.
+    Assumes target has a 'score_multiplier' attribute.
+    """
+    if hasattr(target, 'score_multiplier'):
+        target.score_multiplier *= 2.0 # Example: Double score
+        print(f"Applied SCORE_BOOST to {target.__class__.__name__} for {duration}s. New score multiplier: {target.score_multiplier}")
+    else:
+        print(f"Warning: Target {target.__class__.__name__} does not support score_multiplier for SCORE_BOOST effect.")
+
+def _apply_grow_food(target: Any, duration: float):
+    """
+    Applies an effect to grow more food.
+    Assumes target has a method like 'spawn_extra_food'.
+    Duration might not be directly used here, as it's an instant effect.
+    """
+    if hasattr(target, 'spawn_extra_food') and callable(target.spawn_extra_food):
+        target.spawn_extra_food(count=2) # Example: Spawn 2 extra food items
+        print(f"Applied GROW_FOOD to {target.__class__.__name__}. Spawned extra food.")
+    else:
+        print(f"Warning: Target {target.__class__.__name__} does not support 'spawn_extra_food' for GROW_FOOD effect.")
+
+def _apply_speed_boost(target: Any, duration: float):
+    """
+    Applies a speed boost effect to the target.
+    Assumes target has a 'speed_multiplier' attribute.
+    """
+    if hasattr(target, 'speed_multiplier'):
+        target.speed_multiplier *= 1.5 # Example: Increase speed by 50%
+        print(f"Applied SPEED_BOOST to {target.__class__.__name__} for {duration}s. New speed multiplier: {target.speed_multiplier}")
+    else:
+        print(f"Warning: Target {target.__class__.__name__} does not support speed_multiplier for SPEED_BOOST effect.")
+
+
+# Mapping of PowerupType to its corresponding effect function
+_POWERUP_EFFECTS: Dict[PowerupType, EffectFunction] = {
+    PowerupType.SLOW_DOWN: _apply_slow_down,
+    PowerupType.SHIELD: _apply_shield,
+    PowerupType.SCORE_BOOST: _apply_score_boost,
+    PowerupType.GROW_FOOD: _apply_grow_food,
+    PowerupType.SPEED_BOOST: _apply_speed_boost,
+}
+
+def apply_powerup_effect(powerup_type: PowerupType, target: Any, duration: float = 0.0):
+    """
+    Applies the effect of a given power-up type to a target object.
+
+    Args:
+        powerup_type: The type of power-up to apply.
+        target: The object to which the power-up effect should be applied
+                (e.g., a snake object, a game state object).
+        duration: The duration for which the effect should last, in seconds.
+                  Defaults to 0.0 for instant or indefinite effects.
+    """
+    if not isinstance(powerup_type, PowerupType):
+        raise ValueError("powerup_type must be an instance of PowerupType Enum.")
+    if not isinstance(duration, (int, float)) or duration < 0:
+        raise ValueError("duration must be a non-negative number.")
+
+    effect_func = _POWERUP_EFFECTS.get(powerup_type)
+    if effect_func:
+        effect_func(target, duration)
+    else:
+        print(f"Warning: No effect defined for powerup type: {powerup_type.value}")
+=== END FILE ===
+=== FILE: powerups/manager.py ===
+import random
+from typing import List, Tuple, Optional, Any
+from .models import Powerup, PowerupType
+from .effects import apply_powerup_effect
+
+class PowerupManager:
+    """
+    Manages the generation, placement, and collection of power-ups in the game.
+    """
+    def __init__(self, grid_width: int, grid_height: int,
+                 powerup_spawn_chance: float = 0.1,
+                 powerup_duration_base: float = 5.0):
+        """
+        Initializes the PowerupManager.
+
+        Args:
+            grid_width: The width of the game grid.
+            grid_height: The height of the game grid.
+            powerup_spawn_chance: Probability (0.0-1.0) of a powerup spawning.
+            powerup_duration_base: Base duration for time-limited powerups.
+        """
+        if not isinstance(grid_width, int) or grid_width <= 0:
+            raise ValueError("grid_width must be a positive integer.")
+        if not isinstance(grid_height, int) or grid_height <= 0:
+            raise ValueError("grid_height must be a positive integer.")
+        if not isinstance(powerup_spawn_chance, (int, float)) or not (0.0 <= powerup_spawn_chance <= 1.0):
+            raise ValueError("powerup_spawn_chance must be between 0.0 and 1.0.")
+        if not isinstance(powerup_duration_base, (int, float)) or powerup_duration_base <= 0:
+            raise ValueError("powerup_duration_base must be a positive number.")
+
+        self._grid_width = grid_width
+        self._grid_height = grid_height
+        self._powerup_spawn_chance = powerup_spawn_chance
+        self._powerup_duration_base = powerup_duration_base
+        self._active_powerups: List[Powerup] = []
+
+    def _generate_random_position(self, occupied_positions: List[Tuple[int, int]]) -> Optional[Tuple[int, int]]:
+        """
+        Generates a random unoccupied position on the grid.
+
+        Args:
+            occupied_positions: A list of positions that are currently occupied
+                                (e.g., by snake body, food, obstacles).
+
+        Returns:
+            A tuple (x, y) for the new position, or None if no free position is found.
+        """
+        available_positions = []
+        for x in range(self._grid_width):
+            for y in range(self._grid_height):
+                pos = (x, y)
+                if pos not in occupied_positions:
+                    available_positions.append(pos)
+
+        if not available_positions:
+            return None
+        return random.choice(available_positions)
+
+    def _choose_random_powerup_type(self) -> PowerupType:
+        """
+        Randomly selects a power-up type.
+        Can be extended with weighted probabilities for different powerups.
+        """
+        return random.choice(list(PowerupType))
+
+    def try_spawn_powerup(self, occupied_positions: List[Tuple[int, int]]) -> Optional[Powerup]:
+        """
+        Attempts to spawn a new power-up based on the spawn chance.
+
+        Args:
+            occupied_positions: Positions currently occupied by other game elements.
+
+        Returns:
+            The newly spawned Powerup object, or None if no powerup is spawned.
+        """
+        if random.random() < self._powerup_spawn_chance:
+            position = self._generate_random_position(occupied_positions)
+            if position:
+                powerup_type = self._choose_random_powerup_type()
+                duration = self._powerup_duration_base if powerup_type in [PowerupType.SLOW_DOWN, PowerupType.SHIELD, PowerupType.SCORE_BOOST, PowerupType.SPEED_BOOST] else 0.0
+                new_powerup = Powerup(powerup_type=powerup_type, position=position, duration=duration)
+                self._active_powerups.append(new_powerup)
+                return new_powerup
+        return None
+
+    def collect_powerup(self, snake_head_position: Tuple[int, int], target_object: Any) -> Optional[Powerup]:
+        """
+        Checks if the snake head has collided with any active power-up.
+        If a collision occurs, the power-up is removed and its effect is applied.
+
+        Args:
+            snake_head_position: The current position of the snake's head.
+            target_object: The object to which the power-up effect should be applied
+                           (e.g., a snake instance or game state).
+
+        Returns:
+            The collected Powerup object, or None if no powerup was collected.
+        """
+        if not (isinstance(snake_head_position, tuple) and len(snake_head_position) == 2 and
+                all(isinstance(coord, int) for coord in snake_head_position)):
+            raise ValueError("snake_head_position must be a tuple of two integers (x, y).")
+
+        collected_powerup = None
+        for i, powerup in enumerate(self._active_powerups):
+            if powerup.position == snake_head_position:
+                collected_powerup = self._active_powerups.pop(i)
+                apply_powerup_effect(collected_powerup.powerup_type, target_object, collected_powerup.duration)
+                break
+        return collected_powerup
+
+    def get_active_powerups(self) -> List[Powerup]:
+        """
+        Returns a list of all currently active power-ups.
+        """
+        return list(self._active_powerups)
+
+    def clear_powerups(self):
+        """
+        Removes all active power-ups from the manager.
+        """
+        self._active_powerups.clear()
+=== END FILE ===
+```
+=== END OF RESPONSE ===

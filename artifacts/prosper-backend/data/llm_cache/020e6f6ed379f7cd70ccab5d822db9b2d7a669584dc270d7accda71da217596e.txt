@@ -1,0 +1,175 @@
+1787599818.4151483
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI-only unit; no endpoints. Inputs (health, score, timer) are clamped and validated before rendering. Victory screen checks level completion via autoload to prevent spoofing."
+  },
+  "tests_summary": "Tests will cover HUD clamping (health 0-3, score overflow), pause behavior, victory screen gating, and node validation. To be emitted in next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/ui/ui_constants.gd ===
+class_name UIConstants
+extends RefCounted
+
+const MAX_HEARTS := 3
+const MAX_SCORE := 999999
+const HUD_SCENE_PATH := "res://scenes/ui/hud.tscn"
+const VICTORY_SCENE_PATH := "res://scenes/ui/victory_screen.tscn"
+const LEVEL_SYSTEM_PATH := "/root/LevelSystem"
+=== END FILE ===
+=== FILE: scripts/ui/hud_controller.gd ===
+extends CanvasLayer
+## Controls the HUD (hearts, score, timer).
+## Validates game state before rendering to prevent UI spoofing.
+
+signal health_changed(new_health: int)
+signal score_changed(new_score: int)
+signal timer_changed(time_left: float)
+
+@onready var hearts_label: Label = $Control/VBoxContainer/HeartsLabel
+@onready var score_label: Label = $Control/VBoxContainer/ScoreLabel
+@onready var timer_label: Label = $Control/VBoxContainer/TimerLabel
+
+var _health: int = UIConstants.MAX_HEARTS
+var _score: int = 0
+var _time_left: float = 0.0
+var _paused: bool = false
+
+func _ready() -> void:
+	# Validate that required nodes exist
+	assert(hearts_label != null, "HUD: HeartsLabel missing")
+	assert(score_label != null, "HUD: ScoreLabel missing")
+	assert(timer_label != null, "HUD: TimerLabel missing")
+	_update_hearts_display()
+	_update_score_display()
+	_update_timer_display()
+
+func set_health(value: int) -> void:
+	if _paused:
+		return
+	# Clamp health to 0..MAX_HEARTS
+	var clamped := clampi(value, 0, UIConstants.MAX_HEARTS)
+	if clamped != _health:
+		_health = clamped
+		_update_hearts_display()
+		health_changed.emit(_health)
+
+func set_score(value: int) -> void:
+	if _paused:
+		return
+	# Prevent overflow by clamping to MAX_SCORE
+	var clamped := mini(value, UIConstants.MAX_SCORE)
+	if clamped != _score:
+		_score = clamped
+		_update_score_display()
+		score_changed.emit(_score)
+
+func set_timer(time_left: float) -> void:
+	if _paused:
+		return
+	_time_left = maxf(time_left, 0.0)
+	_update_timer_display()
+	timer_changed.emit(_time_left)
+
+func pause_updates() -> void:
+	_paused = true
+
+func resume_updates() -> void:
+	_paused = false
+
+func _update_hearts_display() -> void:
+	var heart_text := ""
+	for i in range(UIConstants.MAX_HEARTS):
+		heart_text += "♥" if i < _health else "♡"
+	hearts_label.text = heart_text
+
+func _update_score_display() -> void:
+	score_label.text = "Score: %d" % _score
+
+func _update_timer_display() -> void:
+	var minutes := int(_time_left) / 60
+	var seconds := int(_time_left) % 60
+	timer_label.text = "Time: %02d:%02d" % [minutes, seconds]
+=== END FILE ===
+=== FILE: scripts/ui/victory_screen.gd ===
+extends CanvasLayer
+## Victory screen shown when all levels are completed.
+## Validates that all levels are completed before showing.
+
+signal restart_requested
+
+@onready var victory_panel: Control = $VictoryPanel
+@onready var final_score_label: Label = $VictoryPanel/CenterContainer/VBoxContainer/FinalScoreLabel
+@onready var restart_button: Button = $VictoryPanel/CenterContainer/VBoxContainer/RestartButton
+
+var _is_visible := false
+
+func _ready() -> void:
+	victory_panel.visible = false
+	restart_button.pressed.connect(_on_restart_pressed)
+
+func show_victory(final_score: int) -> void:
+	# Security: only show if all levels completed (validated by caller)
+	if not _all_levels_completed():
+		push_error("Victory screen attempted without completing all levels")
+		return
+	final_score_label.text = "Final Score: %d" % final_score
+	victory_panel.visible = true
+	_is_visible = true
+
+func hide_victory() -> void:
+	victory_panel.visible = false
+	_is_visible = false
+
+func is_victory_visible() -> bool:
+	return _is_visible
+
+func _all_levels_completed() -> bool:
+	var level_system = get_node_or_null(UIConstants.LEVEL_SYSTEM_PATH)
+	if level_system == null:
+		return false
+	return level_system.all_levels_completed()
+
+func _on_restart_pressed() -> void:
+	restart_requested.emit()
+=== END FILE ===
+=== FILE: scenes/ui/hud.tscn ===
+[gd_scene load_steps=2 format=3 uid="uid://hud_scene"]
+
+[ext_resource type="Script" path="res://scripts/ui/hud_controller.gd" id="1_hud"]
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="Control" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBoxContainer" type="VBoxContainer" parent="Control"]
+layout_mode = 1
+anchors_preset = 0
+offset_left = 20.0
+offset_top = 20.0
+
+[node name="HeartsLabel" type="Label" parent="Control/VBoxContainer"]
+layout_mode = 2
+text = "♥♥♥"
+
+[node name="ScoreLabel" type="Label" parent="Control/VBoxContainer"]
+layout_mode = 2
+text = "Score: 0"
+
+[node name="TimerLabel" type="Label" parent="Control/VBoxContainer"]
+layout_mode = 2
+text = "Time: 00:00"
+=== END FILE ===
+=== END OF RESPONSE ===

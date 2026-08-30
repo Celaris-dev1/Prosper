@@ -64,9 +64,10 @@ def fetch_oga_asset(entity_id: str, keywords: List[str], asset_type: str) -> Opt
 
                 if license_check.is_acceptable:
                     # Download the asset
-                    download_url, artist_name, asset_title = extract_download_info(asset_page_url)
+                    download_url, artist_name, asset_title = extract_download_info(
+                        asset_page_url, asset_type)
                     if download_url:
-                        file_path, actual_filename = download_asset(download_url, entity_id)
+                        file_path, actual_filename = download_asset(download_url, entity_id, asset_type)
                         if file_path:
                             # Create result
                             attribution = build_attribution(
@@ -91,8 +92,16 @@ def fetch_oga_asset(entity_id: str, keywords: List[str], asset_type: str) -> Opt
 
 
 def build_search_url(keywords: List[str], asset_type: str, license_id: str) -> str:
-    """Build OGA search URL"""
-    # Map asset type to OGA type ID
+    """Build OGA search URL.
+
+    NOTE: the /art-search-advanced view does NOT return art results (it shows
+    forum/community activity). The working art search is the simple
+    /art-search?keys=<query> view, which returns /content/<slug> art links.
+    license_id is accepted for interface compatibility; the CC0-friendly
+    search sorts by the most-used art first.
+    """
+    # Map asset type to OGA type ID (unused by the plain view but kept for
+    # future facet support)
     type_mapping = {
         "2D": "1",
         "3D": "2",
@@ -101,19 +110,19 @@ def build_search_url(keywords: List[str], asset_type: str, license_id: str) -> s
     }
     type_id = type_mapping.get(asset_type, "1")  # Default to 2D
 
-    # Build search URL
     search_url = (
-        f"{OGA_BASE_URL}/art-search-advanced?"
-        f"keys={'+'.join(keywords)}&"
-        f"field_art_type_tid[]={type_id}&"
-        f"field_art_licenses_tid[]={license_id}&"
-        f"sort_by=count&sort_order=DESC"
+        f"{OGA_BASE_URL}/art-search?"
+        f"keys={'+'.join(keywords)}"
+        f"&sort_by=count&sort_order=DESC"
     )
     return search_url
 
 
 def search_oga(search_url: str) -> List[str]:
-    """Search OGA and return list of result URLs"""
+    """Search OGA and return list of art-page URLs (/content/<slug>).
+
+    Filters out non-art page links (faq, irc rules, /node/add/art, etc.).
+    """
     try:
         headers = {"User-Agent": USER_AGENT}
         response = requests.get(search_url, headers=headers)
@@ -121,21 +130,40 @@ def search_oga(search_url: str) -> List[str]:
 
         soup = BeautifulSoup(response.text, 'html.parser')
 
-        # Find result links
+        # Find result links: OGA art pages are /content/<slug>
         result_links = []
         for link in soup.find_all('a', href=True):
             href = link['href']
-            # Look for art content URLs
-            if '/art-content/' in href or '/node/' in href:
-                result_links.append(href)
+            if '/content/' not in href:
+                continue
+            slug = href.split('/content/', 1)[1].split('?', 1)[0].strip()
+            if not slug:
+                continue
+            # Exclude non-art pages that live under /content/ (faq, irc chat,
+            # the "get involved" pages, etc.)
+            if slug in ('faq',) or slug.startswith('irc-') or any(
+                k in slug for k in ('rules', 'chat', 'donate', 'about', 'community')
+            ):
+                continue
+            result_links.append(href)
 
-        return result_links
+        # De-duplicate while preserving order
+        seen = set()
+        unique = []
+        for href in result_links:
+            if href not in seen:
+                seen.add(href)
+                unique.append(href)
+
+        return unique
     except Exception as e:
         print(f"❌ Failed to search OGA: {e}")
         return []
 
 
-def extract_download_info(asset_page_url: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+def extract_download_info(
+        asset_page_url: str,
+        asset_type: str = "") -> Tuple[Optional[str], Optional[str], Optional[str]]:
     """Extract download URL, artist name, and asset title from asset page"""
     try:
         headers = {"User-Agent": USER_AGENT}
@@ -156,13 +184,43 @@ def extract_download_info(asset_page_url: str) -> Tuple[Optional[str], Optional[
         if title_tag:
             asset_title = title_tag.text.strip()
 
-        # Find download link
+        # Find download link. Prefer archives (zip/rar/7z) whose link text is an
+        # actual filename. Thumbnail <img> wrappers have empty text, and preview
+        # art should not be returned as the asset. We can only EXTRACT .zip
+        # (no py7zr/rarfile), so rank direct audio > .zip > .7z/.rar to avoid
+        # landing on an un-extractable archive.
+        # (asset_type is used to flag audio requests — SFX/MUSIC searches prefer
+        # a direct .ogg/.mp3 link or a .zip over a .7z we can't open.)
+        is_audio = asset_type.lower() in ("sfx", "music", "sound", "audio")
+        direct_audio_exts = ('.ogg', '.mp3', '.wav', '.aiff', '.flac')
         download_link = None
+        archive_link = None          # first .zip found
+        other_archive_link = None    # .7z/.rar fallback
         for link in soup.find_all('a', href=True):
             href = link['href']
-            if any(ext in href.lower() for ext in ['.zip', '.png', '.jpg', '.jpeg']):
+            hl = href.lower()
+            is_direct_audio = is_audio and any(hl.endswith(e) for e in direct_audio_exts)
+            is_zip = hl.endswith('.zip')
+            is_image = any(ext in hl for ext in ['.png', '.jpg', '.jpeg', '.gif'])
+            if is_direct_audio:
                 download_link = href
                 break
+            if is_zip:
+                if archive_link is None:
+                    archive_link = href
+                continue
+            if hl.endswith(('.7z', '.rar', '.tar.gz')):
+                if other_archive_link is None:
+                    other_archive_link = href
+                continue
+            if is_image:
+                # skip thumbnail/preview wrappers (empty text / 'preview')
+                if not link.get_text().strip() or 'preview' in hl:
+                    continue
+                if download_link is None:
+                    download_link = href
+        if download_link is None:
+            download_link = archive_link or other_archive_link
 
         if download_link:
             # Make absolute URL
@@ -175,8 +233,10 @@ def extract_download_info(asset_page_url: str) -> Tuple[Optional[str], Optional[
         return None, None, None
 
 
-def download_asset(download_url: str, entity_id: str) -> Tuple[Optional[str], Optional[str]]:
-    """Download asset file and extract if ZIP"""
+def download_asset(download_url: str, entity_id: str,
+                   asset_type: str = "") -> Tuple[Optional[str], Optional[str]]:
+    """Download asset file and extract if ZIP. asset_type ("sfx"/"music"/"audio")
+    selects an audio file from the archive; anything else prefers an image."""
     try:
         headers = {"User-Agent": USER_AGENT}
         response = requests.get(download_url, headers=headers, stream=True)
@@ -209,20 +269,36 @@ def download_asset(download_url: str, entity_id: str) -> Tuple[Optional[str], Op
         # If it's a ZIP, extract the first suitable image
         if filename.lower().endswith('.zip'):
             import zipfile
-            import io
+
+            is_audio = asset_type.lower() in ("sfx", "music", "sound", "audio")
+            img_exts = ('.png', '.jpg', '.jpeg', '.gif')
+            aud_exts = ('.ogg', '.mp3', '.wav', '.aiff', '.flac')
+
+            def _pick():
+                if is_audio:
+                    aud = [z for z in zip_ref.infolist()
+                            if z.filename.lower().endswith(aud_exts)]
+                    if not aud:
+                        return None  # audio requests: never fall back to images
+                    # Prefer OGG (small, web-friendly), then MP3, then WAV/FLAC
+                    rank = {'.ogg': 0, '.mp3': 1, '.aiff': 2, '.wav': 3, '.flac': 4}
+                    aud.sort(key=lambda z: (rank.get(
+                        z.filename.lower().rsplit('.', 1)[-1], 9), z.file_size))
+                    return aud[0]
+                for z_info in zip_ref.infolist():
+                    if z_info.filename.lower().endswith(img_exts):
+                        return z_info
+                return None
 
             with zipfile.ZipFile(file_path, 'r') as zip_ref:
-                # Find first image file
-                for zip_info in zip_ref.infolist():
-                    if zip_info.filename.lower().endswith(('.png', '.jpg', '.jpeg')):
-                        # Extract to same directory
-                        extracted_path = entity_dir / zip_info.filename
-                        with zip_ref.open(zip_info) as source, open(extracted_path, 'wb') as target:
-                            target.write(source.read())
-
-                        # Remove ZIP file
-                        file_path.unlink()
-                        return str(extracted_path), zip_info.filename
+                pick = _pick()
+                if pick is not None:
+                    extracted_path = entity_dir / pick.filename
+                    with zip_ref.open(pick) as source, open(extracted_path, 'wb') as target:
+                        target.write(source.read())
+                    # Remove ZIP file
+                    file_path.unlink()
+                    return str(extracted_path), pick.filename
 
         return str(file_path), filename
 

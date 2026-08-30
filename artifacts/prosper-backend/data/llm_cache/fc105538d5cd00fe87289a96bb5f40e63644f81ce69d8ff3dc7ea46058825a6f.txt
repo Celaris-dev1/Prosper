@@ -1,0 +1,111 @@
+1786968722.944038
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints in this unit; input validation for player controls"
+  },
+  "tests_summary": "Unit tests for player movement, jumping, and input validation (to be fully detailed in later chunks)",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coin Dash Deluxe</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="module" src="systems/player_controller/boot.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js",
+                "./phaser-shim.js": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+    <script>
+        window.API_BASE_URL = '/api'; // Example, adjust as needed
+    </script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: systems/player_controller/boot.js ===
+import Phaser from 'phaser';
+import { PlayerController } from './index.js';
+
+document.addEventListener('DOMContentLoaded', () => {
+    const config = {
+        type: Phaser.CANVAS,
+        width: 800,
+        height: 600,
+        scale: {
+            mode: Phaser.Scale.FIT
+        },
+        scene: [GameScene]
+    };
+
+    class GameScene extends Phaser.Scene {
+        constructor() {
+            super('GameScene');
+        }
+
+        create() {
+            this.playerController = new PlayerController(this);
+            // Further scene setup will be added in later chunks
+        }
+    }
+
+    const game = new Phaser.Game(config);
+});
+=== END FILE ===
+
+=== FILE: systems/player_controller/index.ts ===
+import { MovementLogic } from './movement_logic.js';
+import { InputHandler } from './input_handler.js';
+
+export class PlayerController {
+    private scene: Phaser.Scene;
+    private movementLogic: MovementLogic;
+    private inputHandler: InputHandler;
+
+    constructor(scene: Phaser.Scene) {
+        this.scene = scene;
+        this.movementLogic = new MovementLogic();
+        this.inputHandler = new InputHandler(scene);
+        
+        this.inputHandler.on('jump', () => this.jump());
+        this.inputHandler.on('run', (direction) => this.run(direction));
+    }
+
+    private jump() {
+        if (this.movementLogic.canJump()) {
+            this.movementLogic.jump();
+        }
+    }
+
+    private run(direction: number) {
+        this.movementLogic.run(direction);
+    }
+
+    update(time: number, delta: number) {
+        this.movementLogic.update(time, delta);
+    }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

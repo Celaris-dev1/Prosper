@@ -1,0 +1,714 @@
+1786383329.5863209
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT via bearerAuth except auth/register and auth/login. Input validation is enforced via JSON schemas. Secrets are referenced via environment variables. SQL uses parameterized queries in code (not shown here). Rate limiting is defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this unit; contracts are declarative. Validation will be performed by consumers against the OpenAPI spec and JSON schemas.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0.3 spec for all endpoints"},
+    {"id": "ddl.sql", "kind": "sql", "body": "DDL for all tables"},
+    {"id": "security.schema.json", "kind": "types", "body": "Security model with JWT, RBAC, rate limits, CSP, sanitization"},
+    {"id": "schemas/Error.json", "kind": "jsonschema", "body": "Error response schema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: MMO v6 API
+  version: 1.0.0
+  description: API for MMO v6 game prototype
+servers:
+  - url: http://localhost:8080/api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/AuthResponse.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /auth/login:
+    post:
+      summary: Login
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/AuthResponse.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      tags: [Auth]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/RefreshRequest.json'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/AuthResponse.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /players/me:
+    get:
+      summary: Get current player profile
+      tags: [Player]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Player.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+    patch:
+      summary: Update player profile
+      tags: [Player]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/PlayerUpdate.json'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Player.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /players/{playerId}:
+    get:
+      summary: Get player by ID
+      tags: [Player]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Player.json'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /movement:
+    post:
+      summary: Update player position
+      tags: [Movement]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/MovementUpdate.json'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Player.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /chat:
+    post:
+      summary: Send chat message
+      tags: [Chat]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/ChatMessage.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/ChatMessage.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+    get:
+      summary: Get recent chat messages
+      tags: [Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: before
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/ChatMessage.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /combat/attack:
+    post:
+      summary: Attack another player
+      tags: [Combat]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/AttackRequest.json'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/CombatResult.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /factions:
+    get:
+      summary: List factions
+      tags: [Faction]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/Faction.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /factions/{factionId}/join:
+    post:
+      summary: Join a faction
+      tags: [Faction]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/FactionMembership.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /factions/{factionId}/leave:
+    post:
+      summary: Leave a faction
+      tags: [Faction]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/FactionMembership.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /economy/balance:
+    get:
+      summary: Get player balance
+      tags: [Economy]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Balance.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /economy/trade:
+    post:
+      summary: Trade items with another player
+      tags: [Economy]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/TradeRequest.json'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/TradeResult.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /matchmaking/queue:
+    post:
+      summary: Join matchmaking queue
+      tags: [Matchmaking]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/MatchmakingRequest.json'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/MatchmakingStatus.json'
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+    delete:
+      summary: Leave matchmaking queue
+      tags: [Matchmaking]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: No Content
+        '400':
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /matchmaking/status:
+    get:
+      summary: Get matchmaking status
+      tags: [Matchmaking]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/MatchmakingStatus.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/Error.json'
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/Error.json'
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/Error.json'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- MMO v6 Database Schema
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    display_name VARCHAR(50) NOT NULL,
+    level INT NOT NULL DEFAULT 1,
+    experience BIGINT NOT NULL DEFAULT 0,
+    health INT NOT NULL DEFAULT 100,
+    max_health INT NOT NULL DEFAULT 100,
+    mana INT NOT NULL DEFAULT 50,
+    max_mana INT NOT NULL DEFAULT 50,
+    position_x DOUBLE PRECISION NOT NULL DEFAULT 0,
+    position_y DOUBLE PRECISION NOT NULL DEFAULT 0,
+    position_z DOUBLE PRECISION NOT NULL DEFAULT 0,
+    faction_id UUID REFERENCES factions(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE factions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(50) UNIQUE NOT NULL,
+    description TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE faction_members (
+    faction_id UUID NOT NULL REFERENCES factions(id) ON DELETE CASCADE,
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    role VARCHAR(20) NOT NULL DEFAULT 'member',
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (faction_id, player_id)
+);
+
+CREATE TABLE items (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    type VARCHAR(50) NOT NULL,
+    value INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE inventory (
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    quantity INT NOT NULL DEFAULT 1,
+    PRIMARY KEY (player_id, item_id)
+);
+
+CREATE TABLE chat_messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    channel VARCHAR(20) NOT NULL DEFAULT 'global',
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE combat_logs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    attacker_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    defender_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    damage INT NOT NULL,
+    result VARCHAR(20) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE trades (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    sender_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    receiver_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ
+);
+
+CREATE TABLE trade_items (
+    trade_id UUID NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    quantity INT NOT NULL,
+    PRIMARY KEY (trade_id, item_id)
+);
+
+CREATE TABLE matchmaking_queue (
+    player_id UUID PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    desired_region VARCHAR(50),
+    status VARCHAR(20) NOT NULL DEFAULT 'queued'
+);
+
+CREATE INDEX idx_players_user_id ON players(user_id);
+CREATE INDEX idx_players_faction_id ON players(faction_id);
+CREATE INDEX idx_chat_messages_created_at ON chat_messages(created_at);
+CREATE INDEX idx_combat_logs_created_at ON combat_logs(created_at);
+CREATE INDEX idx_trades_sender_id ON trades(sender_id);
+CREATE INDEX idx_trades_receiver_id ON trades(receiver_id);
+CREATE INDEX idx_matchmaking_queue_status ON matchmaking_queue(status);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MMO v6 Security Schema",
+  "description": "Security model for MMO v6 API",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "jwt" },
+        "algorithm": { "const": "HS256" },
+        "accessTokenTtl": { "type": "integer", "description": "Access token TTL in seconds", "default": 900 },
+        "refreshTokenTtl": { "type": "integer", "description": "Refresh token TTL in seconds", "default": 604800 },
+        "secretEnvVar": { "type": "string", "description": "Environment variable name for JWT secret", "default": "JWT_SECRET" }
+      },
+      "required": ["type", "algorithm", "accessTokenTtl", "refreshTokenTtl", "secretEnvVar"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "moderator", "player"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "admin": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["*"]
+            },
+            "moderator": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["player:read", "chat:moderate", "combat:observe"]
+            },
+            "player": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["player:self", "movement:update", "chat:send", "combat:attack", "faction:join", "economy:trade", "matchmaking:queue"]
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "global": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "default": 60000 },
+            "max": { "type": "integer", "default": 100 }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "windowMs": { "type": "integer" },
+              "max": { "type": "integer" }
+            }
+          }
+        }
+      },
+      "required": ["enabled", "global"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "directives": {
+          "type": "object",
+          "properties": {
+            "defaultSrc": { "type": "array", "items": { "type": "string" } },
+            "scriptSrc": { "type": "array", "items": { "type": "string" } },
+            "styleSrc": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      },
+      "required": ["enabled"]
+    },
+    "sanitization": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "methods": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["escapeHtml", "stripTags", "trim"] }
+        }
+      },
+      "required": ["enabled"]
+    }
+  },
+  "required": ["auth", "rbac", "rateLimiting", "csp", "sanitization"]
+}
+=== END FILE ===
+=== FILE: schemas/Error.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Error",
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "description": "Error code"
+    },
+    "message": {
+      "type": "string",
+      "description": "Human-readable error message"
+    },
+    "details": {
+      "type": "object",
+      "description": "Additional error details"
+    }
+  },
+  "required": ["code", "message"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

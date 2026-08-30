@@ -1,0 +1,236 @@
+discovery
+
+Deep Research Crawler & Knowledge Engine
+
+---
+
+1. The Product
+
+`discovery` is a sovereign, production-grade BFS web crawler and content extraction engine built specifically for AI research agents. It replaces every external search API with your own infrastructure, streams structured content to your agent in real-time, and maintains full audit trails of every branch decision.
+
+Core principle: The AI agent controls the strategy. `discovery` controls the execution.
+
+---
+
+2. Tech Stack
+
+Layer	Technology	Role	
+Runtime	Node.js 20 + TypeScript	Core engine	
+Browser	Playwright + stealth patches	Dynamic content, anti-detection	
+Queue Engine	BullMQ (Redis-backed)	BFS job distribution, retries, rate limiting	
+Hot State	Redis 7	Session state, crawl frontier, deduplication, pub/sub	
+Semantic Memory	Qdrant	Vector storage for extracted content, hybrid search (dense + BM25)	
+Episodic Log	Pinecone Serverless	Append-only decision history, audit trails	
+API Gateway	Express + native WebSocket	Agent control interface, real-time content streaming	
+Parsing	Cheerio	Static HTML extraction, link discovery	
+Container	Docker + Docker Compose	Local dev, single-node deploy	
+Orchestration	LangGraph (Python, separate service)	AI agent that consumes `discovery` output	
+
+---
+
+3. System Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    AI AGENT (LangGraph)                     │
+│              Python service → consumes WS stream            │
+└──────────────────────┬──────────────────────────────────────┘
+                       │ WebSocket / HTTP
+┌──────────────────────▼──────────────────────────────────────┐
+│              discovery API GATEWAY (Node.js)                │
+│  POST /research/start  → Seed URLs + config                 │
+│  GET  /research/:id    → Live status + branch map           │
+│  WS   /research/:id    → Real-time content stream           │
+├─────────────────────────────────────────────────────────────┤
+│  ┌──────────────┐  ┌──────────────┐  ┌─────────────────┐  │
+│  │  BFS ENGINE  │  │  WORKER POOL │  │  STATE MANAGER  │  │
+│  │  (BullMQ)    │  │  (Playwright)│  │  (Redis)        │  │
+│  │              │  │  + Cheerio   │  │  • visited SET  │  │
+│  │  URL Frontier│  │  + Stealth   │  │  • depth HASH   │  │
+│  │  Priority Q  │  │  + Proxies   │  │  • branch CNT   │  │
+│  └──────┬───────┘  └──────┬───────┘  └─────────────────┘  │
+│         │                 │                                 │
+│         └─────────────────┘                                 │
+│                       │                                     │
+│         ┌─────────────▼──────────────┐                    │
+│         │   CONTENT PROCESSOR        │                    │
+│         │  • Article extraction        │                    │
+│         │  • Reddit JSON API           │                    │
+│         │  • Social (session-based)    │                    │
+│         │  • Emit to Agent via Redis   │                    │
+│         └──────────────────────────────┘                    │
+└─────────────────────────────────────────────────────────────┘
+                       │
+                       ▼
+              ┌─────────────────────┐
+              │   QDRANT (L2)       │
+              │  Vectorized content   │
+              │  + payload metadata   │
+              └─────────────────────┘
+```
+
+---
+
+4. Dev Plan
+
+Phase 0: Foundation (Days 1-3)
+Goal: `discovery` crawls a single seed URL and returns structured JSON.
+
+- Project scaffold: TypeScript, ESLint, Prettier, `tsconfig.json`
+- Docker Compose: Redis + Qdrant + `discovery` service
+- Core types: `CrawlJob`, `ScrapedContent`, `CrawlConfig`
+- `CrawlStateManager`: Redis SET/HASH operations for visited/depth/stats
+- `BrowserPool`: Playwright launch + context acquisition
+- `ArticleExtractor`: Cheerio-based title/text/links/metadata extraction
+- `ScraperEngine`: Static fetch → Cheerio → Browser fallback pipeline
+- Single-threaded BFS test: seed 1 URL, depth 1, verify output structure
+- Milestone: `curl` a seed URL, get back structured JSON with title, text, links
+
+Phase 1: BFS Engine (Days 4-7)
+Goal: True multi-page BFS with branching, deduplication, and limits.
+
+- BullMQ integration: `Queue`, `Worker`, `FlowProducer`
+- `CrawlQueue`: `addSeedJobs`, `processJob`, `branchOut`
+- URL normalization: query param sorting, fragment stripping, case normalization
+- Deduplication: Redis SET check before every scrape
+- Domain politeness: per-domain delay enforcement via Redis HASH
+- Branch scoring: anchor text length, depth signals, same-domain bonus
+- Configurable limits: `maxDepth`, `maxPages`, `maxBranchesPerPage`
+- Failure handling: retry with exponential backoff, max retry cap
+- Milestone: Seed 3 URLs, depth 3, 50 pages total. Verify no duplicates, proper depth tracking, branch limits respected.
+
+Phase 2: API Gateway (Days 8-10)
+Goal: External control and real-time streaming.
+
+- Express server: `POST /research/start`, `GET /research/:id`, `POST /research/:id/{pause,resume,stop}`
+- WebSocket server: `ws://host?researchId=ID` for live content streaming
+- Redis pub/sub: `research:{id}:content` channel
+- `CrawlAPIServer` integration with `CrawlQueue`
+- Status endpoint returns live stats: queued, visited, failed, depthReached, branchesSpawned
+- Milestone: Start a research via HTTP, watch content stream in via WebSocket, pause/resume/stop via HTTP.
+
+Phase 3: Stealth & Scale (Days 11-14)
+Goal: Crawl protected sites without getting blocked.
+
+- Browser stealth patches: `navigator.webdriver`, `plugins`, `chrome.runtime`, canvas noise
+- User-Agent rotation: 5+ realistic desktop agents
+- Proxy rotation: context-level proxy assignment from env list
+- Resource blocking: abort images, media, fonts, analytics scripts
+- Context lifecycle: max pages per context, automatic context recycling
+- Rate limiter: BullMQ `limiter` config for global request throttling
+- Milestone: Crawl a JavaScript-heavy site (e.g., SPA blog), verify no `403`/`blocked` responses, content fully rendered.
+
+Phase 4: Social & Specialized (Days 15-18)
+Goal: Extract from Reddit natively, framework for X/Instagram.
+
+- `RedditExtractor`: `.json` endpoint consumption, no auth required
+- Reddit metadata: upvotes, comment count, author, timestamp
+- `SocialExtractor` framework: session rotation, CSRF extraction
+- X/Twitter: internal GraphQL endpoint structure (framework only, requires sessions)
+- Instagram: mobile web emulation framework (requires sessions)
+- YouTube: official Data API v3 integration (free tier)
+- Platform routing: `isReddit`, `isX`, `isInstagram`, `isYouTube` auto-detection
+- Milestone: Crawl a Reddit thread via JSON API, extract post + comments, stream to agent. X/Instagram frameworks ready for session injection.
+
+Phase 5: Memory Integration (Days 19-22)
+Goal: Content flows into the agent's long-term memory automatically.
+
+- Qdrant collection setup: `research_content` with payload indexing
+- Content vectorization: embed `ScrapedContent.text` on ingestion (use local embedding model or OpenAI API)
+- Payload schema: `url`, `title`, `metadata`, `researchId`, `depth`, `parentId`, `extractedAt`
+- Hybrid search: dense vectors + payload filters (`researchId = X`, `depth < 3`)
+- Redis → Qdrant bridge: worker publishes content, separate consumer batches to Qdrant
+- Milestone: Query Qdrant for "find all content from research XYZ about climate policy" and get ranked results.
+
+Phase 6: AI Agent Integration (Days 23-28)
+Goal: LangGraph agent drives `discovery`, consumes output, makes branching decisions.
+
+- Python `CrawlerClient`: `aiohttp` + `websockets` wrapper
+- Agent node: `start_discovery` → calls `POST /research/start`
+- Agent node: `monitor_discovery` → subscribes to WS, buffers content
+- Agent node: `evaluate_content` → LLM reads content, identifies gaps, decides if deeper branching needed
+- Agent node: `synthesize` → cross-references streamed content with Qdrant L2, resolves contradictions
+- Validation gate: only LLM-verified facts write to Qdrant L2; raw crawls go to ephemeral buffer
+- Milestone: Agent says "research quantum computing breakthroughs 2026", `discovery` crawls 50+ pages, agent synthesizes a cited report with no hallucinations.
+
+Phase 7: Production Hardening (Days 29-35)
+Goal: Deployable, observable, resilient.
+
+- Logging: Pino structured logs, correlation IDs per research
+- Metrics: Prometheus counters for pages/sec, error rate, avg depth, branch ratio
+- Health checks: `/health` endpoint, Redis connectivity, Qdrant connectivity
+- Graceful shutdown: finish active jobs, persist queue state, close browsers
+- Horizontal scaling: multiple `discovery` workers reading from shared Redis/BullMQ
+- Environment config: full `.env` schema, no hardcoded values
+- Milestone: Deploy to VPS/DigitalOcean, run 3 concurrent research jobs, monitor via logs/metrics, zero memory leaks after 6 hours.
+
+---
+
+5. File Structure (Final)
+
+```
+discovery/
+├── src/
+│   ├── config.ts              # env vars, constants, UA list
+│   ├── types.ts               # CrawlJob, ScrapedContent, etc.
+│   ├── index.ts               # Entry point, bootstrap
+│   ├── crawler/
+│   │   ├── state.ts           # CrawlStateManager (Redis)
+│   │   ├── queue.ts           # BullMQ BFS engine
+│   │   └── scoring.ts         # Link scoring algorithms
+│   ├── scraper/
+│   │   ├── scraper.ts         # Main routing engine
+│   │   ├── browser-pool.ts    # Playwright context management
+│   │   ├── stealth.ts         # Anti-detection patches
+│   │   └── extractors/
+│   │       ├── article.ts     # General web (Cheerio)
+│   │       ├── reddit.ts      # Reddit JSON API
+│   │       └── social.ts      # X/Instagram framework
+│   ├── api/
+│   │   └── server.ts          # Express + WebSocket gateway
+│   └── utils/
+│       ├── url.ts             # Normalization, parsing
+│       └── text.ts            # Cleaning, word count
+├── docker-compose.yml
+├── Dockerfile
+├── package.json
+├── tsconfig.json
+└── .env.example
+```
+
+---
+
+6. Key Metrics to Track
+
+Metric	Target	
+Pages/sec (single worker)	2-5 (browser) / 10-20 (static)	
+Deduplication accuracy	99.9%	
+False-positive block rate	<2%	
+Avg extraction quality	85% text relevance (manual sample)	
+Max session runtime	6+ hours without memory leak	
+Concurrent research jobs	3-5 per 16GB node	
+
+---
+
+7. What "Done" Looks Like
+
+```
+$ curl -X POST http://localhost:3001/research/start \
+  -H "Content-Type: application/json" \
+  -d '{
+    "seedUrls": ["https://example.com/article"],
+    "maxDepth": 5,
+    "maxPages": 500
+  }'
+
+→ { "researchId": "res_1234567890", "status": "started" }
+
+$ wscat -c "ws://localhost:3001?researchId=res_1234567890"
+
+→ { "type": "content_scraped", "data": { "url": "...", "text": "...", "links": [...] } }
+→ { "type": "content_scraped", "data": { "url": "...", "text": "...", "links": [...] } }
+→ ... (500 pages later)
+→ { "type": "research_completed", "stats": { "visited": 500, "depthReached": 5, "branchesSpawned": 1200 } }
+```
+
+Your AI agent listens to that WebSocket, reads every page, and decides what matters. `discovery` just executes. That's the split.

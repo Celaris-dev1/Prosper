@@ -1,0 +1,94 @@
+1787411333.1883333
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot input/movement. Inputs are validated via Godot API."
+  },
+  "tests_summary": "No test files in this unit (Godot client unit). Validation via Godot engine runtime.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Player movement and screen constants
+const SPEED: float = 300.0
+const ACCELERATION: float = 1200.0
+const FRICTION: float = 800.0
+const ROTATION_SPEED: float = 5.0
+const MIN_DELTA: float = 0.0001
+const SCREEN_MARGIN: float = 50.0
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd ===
+extends RefCounted
+
+class_name PlayerInputHandler
+
+signal move_input(direction: Vector2)
+signal rotate_input(angle: float)
+
+func _init() -> void:
+	pass
+
+func process_input(delta: float) -> void:
+	var move_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if move_dir.length() > 0.0:
+		move_dir = move_dir.normalized()
+	move_input.emit(move_dir)
+
+	var rotation: float = 0.0
+	if Input.is_action_pressed("rotate_left"):
+		rotation -= 1.0
+	if Input.is_action_pressed("rotate_right"):
+		rotation += 1.0
+	rotate_input.emit(rotation * delta)
+=== END FILE ===
+
+=== FILE: scripts/player/movement.gd ===
+extends RefCounted
+
+class_name PlayerMovement
+
+const Constants = preload("res://scripts/player/constants.gd")
+
+var velocity: Vector2 = Vector2.ZERO
+var current_rotation: float = 0.0
+
+func _init() -> void:
+	pass
+
+func update_movement(input_dir: Vector2, rotation_delta: float, delta: float, viewport_rect: Rect2) -> Vector2:
+	if delta <= Constants.MIN_DELTA:
+		return velocity
+
+	# Apply rotation
+	current_rotation += rotation_delta * Constants.ROTATION_SPEED
+
+	# Calculate target velocity from input
+	var target_velocity: Vector2 = input_dir * Constants.SPEED
+
+	# Apply acceleration towards target velocity
+	if input_dir.length() > 0.0:
+		velocity = velocity.move_toward(target_velocity, Constants.ACCELERATION * delta)
+	else:
+		# Apply friction when no input
+		velocity = velocity.move_toward(Vector2.ZERO, Constants.FRICTION * delta)
+
+	# Clamp to screen bounds
+	var margin: float = Constants.SCREEN_MARGIN
+	var new_position: Vector2 = _clamp_to_screen(velocity * delta, viewport_rect, margin)
+
+	return new_position
+
+func _clamp_to_screen(position: Vector2, viewport_rect: Rect2, margin: float) -> Vector2:
+	var clamped_x: float = clamp(position.x, viewport_rect.position.x + margin, viewport_rect.end.x - margin)
+	var clamped_y: float = clamp(position.y, viewport_rect.position.y + margin, viewport_rect.end.y - margin)
+	return Vector2(clamped_x, clamped_y)
+=== END FILE ===
+
+=== END OF RESPONSE ===

@@ -1,0 +1,301 @@
+1786713485.3865874
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Internal service; no auth required. Inputs validated via Pydantic. No secrets stored. Rate limiting not applied as service is internal and low-traffic."
+  },
+  "tests_summary": "No tests written yet; will be added in a later chunk covering model validation, service generation, and API endpoint behavior.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent package.
+
+Provides genre-aware design configuration (color palette, HUD layout,
+typography, asset prompts) for the Snake Eater Reborn game.
+"""
+
+from .models import (
+    ColorPalette,
+    HUDLayout,
+    Typography,
+    AssetPrompt,
+    DesignConfig,
+)
+from .services import (
+    get_design_config,
+    get_color_palette,
+    get_hud_layout,
+    get_typography,
+    get_asset_prompts,
+)
+from .api import router
+
+__all__ = [
+    "ColorPalette",
+    "HUDLayout",
+    "Typography",
+    "AssetPrompt",
+    "DesignConfig",
+    "get_design_config",
+    "get_color_palette",
+    "get_hud_layout",
+    "get_typography",
+    "get_asset_prompts",
+    "router",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+"""Pydantic models for design configuration."""
+
+from typing import Dict, List, Optional
+from pydantic import BaseModel, Field, field_validator
+
+
+class ColorPalette(BaseModel):
+    """Color palette for the game."""
+
+    primary: str = Field(..., description="Primary color (hex)")
+    secondary: str = Field(..., description="Secondary color (hex)")
+    accent: str = Field(..., description="Accent color (hex)")
+    background: str = Field(..., description="Background color (hex)")
+    text: str = Field(..., description="Text color (hex)")
+    ui_border: str = Field(..., description="UI border color (hex)")
+
+    @field_validator("*")
+    @classmethod
+    def validate_hex(cls, v: str) -> str:
+        """Ensure hex color format."""
+        if not v.startswith("#") or len(v) != 7:
+            raise ValueError("Color must be a 7-character hex string like #RRGGBB")
+        try:
+            int(v[1:], 16)
+        except ValueError:
+            raise ValueError("Invalid hex color")
+        return v
+
+
+class HUDLayout(BaseModel):
+    """HUD layout configuration."""
+
+    score_position: str = Field(..., description="Position of score display")
+    score_font_size: int = Field(..., ge=8, le=72, description="Score font size")
+    lives_position: str = Field(..., description="Position of lives display")
+    lives_font_size: int = Field(..., ge=8, le=72, description="Lives font size")
+    message_position: str = Field(..., description="Position of game messages")
+    message_font_size: int = Field(..., ge=8, le=72, description="Message font size")
+    hud_opacity: float = Field(..., ge=0.0, le=1.0, description="HUD opacity")
+
+
+class Typography(BaseModel):
+    """Typography configuration."""
+
+    font_family: str = Field(..., description="Font family name")
+    title_size: int = Field(..., ge=16, le=128, description="Title font size")
+    body_size: int = Field(..., ge=8, le=64, description="Body font size")
+    button_size: int = Field(..., ge=8, le=64, description="Button font size")
+    letter_spacing: float = Field(..., ge=0.0, le=10.0, description="Letter spacing")
+
+
+class AssetPrompt(BaseModel):
+    """Prompt for generating a game asset."""
+
+    asset_type: str = Field(..., description="Type of asset (e.g., snake, food, background)")
+    prompt: str = Field(..., description="Text prompt for asset generation")
+    style: str = Field(..., description="Art style hint")
+
+
+class DesignConfig(BaseModel):
+    """Complete design configuration for a genre."""
+
+    genre: str = Field(..., description="Game genre")
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt] = Field(default_factory=list)
+
+    @field_validator("genre")
+    @classmethod
+    def validate_genre(cls, v: str) -> str:
+        """Ensure genre is non-empty."""
+        if not v.strip():
+            raise ValueError("Genre cannot be empty")
+        return v.strip()
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+"""Service functions for generating design configurations."""
+
+from typing import Dict, List
+from .models import (
+    ColorPalette,
+    HUDLayout,
+    Typography,
+    AssetPrompt,
+    DesignConfig,
+)
+
+# Default design for desert snake game
+_DESERT_PALETTE = ColorPalette(
+    primary="#D4A373",
+    secondary="#FAEDCD",
+    accent="#CCD5AE",
+    background="#FEFAE0",
+    text="#3A2E39",
+    ui_border="#8A5A44",
+)
+
+_DESERT_HUD = HUDLayout(
+    score_position="top-left",
+    score_font_size=24,
+    lives_position="top-right",
+    lives_font_size=24,
+    message_position="center",
+    message_font_size=32,
+    hud_opacity=0.8,
+)
+
+_DESERT_TYPOGRAPHY = Typography(
+    font_family="Courier New",
+    title_size=48,
+    body_size=16,
+    button_size=20,
+    letter_spacing=1.5,
+)
+
+_DESERT_ASSET_PROMPTS = [
+    AssetPrompt(
+        asset_type="snake",
+        prompt="A stylized desert snake with geometric patterns, vibrant colors, side view",
+        style="flat vector art",
+    ),
+    AssetPrompt(
+        asset_type="food",
+        prompt="A glowing cactus fruit or desert berry, pixel art style",
+        style="pixel art",
+    ),
+    AssetPrompt(
+        asset_type="background",
+        prompt="A desert landscape with dunes, cacti, and a clear sky, warm colors",
+        style="low-poly 3D",
+    ),
+    AssetPrompt(
+        asset_type="wall",
+        prompt="A sandstone brick wall texture, seamless pattern",
+        style="tileable texture",
+    ),
+]
+
+# Mapping of genres to design configs (extensible)
+_DESIGN_REGISTRY: Dict[str, DesignConfig] = {
+    "desert": DesignConfig(
+        genre="desert",
+        palette=_DESERT_PALETTE,
+        hud=_DESERT_HUD,
+        typography=_DESERT_TYPOGRAPHY,
+        asset_prompts=_DESERT_ASSET_PROMPTS,
+    )
+}
+
+# Default fallback if genre not found
+_DEFAULT_GENRE = "desert"
+
+
+def get_color_palette(genre: str = _DEFAULT_GENRE) -> ColorPalette:
+    """Return color palette for a genre."""
+    return get_design_config(genre).palette
+
+
+def get_hud_layout(genre: str = _DEFAULT_GENRE) -> HUDLayout:
+    """Return HUD layout for a genre."""
+    return get_design_config(genre).hud
+
+
+def get_typography(genre: str = _DEFAULT_GENRE) -> Typography:
+    """Return typography for a genre."""
+    return get_design_config(genre).typography
+
+
+def get_asset_prompts(genre: str = _DEFAULT_GENRE) -> List[AssetPrompt]:
+    """Return asset prompts for a genre."""
+    return get_design_config(genre).asset_prompts
+
+
+def get_design_config(genre: str = _DEFAULT_GENRE) -> DesignConfig:
+    """Return full design config for a genre.
+
+    Falls back to the default genre if the requested genre is not registered.
+    """
+    normalized = genre.strip().lower()
+    if normalized not in _DESIGN_REGISTRY:
+        normalized = _DEFAULT_GENRE
+    return _DESIGN_REGISTRY[normalized]
+=== END FILE ===
+=== FILE: design_subagent/api.py ===
+"""FastAPI router for design subagent endpoints."""
+
+from fastapi import APIRouter, HTTPException, Query
+from .models import DesignConfig, ColorPalette, HUDLayout, Typography, AssetPrompt
+from .services import get_design_config, get_color_palette, get_hud_layout, get_typography, get_asset_prompts
+
+router = APIRouter(prefix="/design", tags=["design"])
+
+
+@router.get("/config", response_model=DesignConfig)
+async def read_design_config(
+    genre: str = Query("desert", description="Game genre"),
+) -> DesignConfig:
+    """Get full design configuration for a genre."""
+    try:
+        return get_design_config(genre)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/palette", response_model=ColorPalette)
+async def read_color_palette(
+    genre: str = Query("desert", description="Game genre"),
+) -> ColorPalette:
+    """Get color palette for a genre."""
+    try:
+        return get_color_palette(genre)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/hud", response_model=HUDLayout)
+async def read_hud_layout(
+    genre: str = Query("desert", description="Game genre"),
+) -> HUDLayout:
+    """Get HUD layout for a genre."""
+    try:
+        return get_hud_layout(genre)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/typography", response_model=Typography)
+async def read_typography(
+    genre: str = Query("desert", description="Game genre"),
+) -> Typography:
+    """Get typography for a genre."""
+    try:
+        return get_typography(genre)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/asset-prompts", response_model=list[AssetPrompt])
+async def read_asset_prompts(
+    genre: str = Query("desert", description="Game genre"),
+) -> list[AssetPrompt]:
+    """Get asset prompts for a genre."""
+    try:
+        return get_asset_prompts(genre)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+=== END FILE ===
+=== END OF RESPONSE ===

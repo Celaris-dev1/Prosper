@@ -1,0 +1,75 @@
+1786612536.4956186
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; pure service layer. Input validation via bounds checks and occupancy checks."
+  },
+  "tests_summary": "Tests will cover spawner determinism, free-cell selection, no-free-cell edge case, and consumption triggering growth/score.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: food_system/__init__.py ===
+from .constants import GRID_WIDTH, GRID_HEIGHT, FOOD_SCORE, MAX_FOOD_ITEMS
+from .spawner import FoodSpawner
+from .consumption import FoodConsumption
+
+__all__ = ['GRID_WIDTH', 'GRID_HEIGHT', 'FOOD_SCORE', 'MAX_FOOD_ITEMS', 'FoodSpawner', 'FoodConsumption']
+=== END FILE ===
+=== FILE: food_system/constants.py ===
+GRID_WIDTH = 20
+GRID_HEIGHT = 20
+FOOD_SCORE = 10
+MAX_FOOD_ITEMS = 1
+=== END FILE ===
+=== FILE: food_system/spawner.py ===
+import random
+from .constants import GRID_WIDTH, GRID_HEIGHT
+
+class FoodSpawner:
+    def __init__(self, seed=None):
+        self.rng = random.Random(seed)
+
+    def spawn(self, snake_body, occupied_cells=None):
+        """
+        Returns a random free cell (x, y) not occupied by snake or other food.
+        If no free cells, returns None.
+        """
+        if occupied_cells is None:
+            occupied_cells = set()
+        occupied = set(snake_body) | set(occupied_cells)
+        free_cells = [(x, y) for x in range(GRID_WIDTH) for y in range(GRID_HEIGHT) if (x, y) not in occupied]
+        if not free_cells:
+            return None
+        return self.rng.choice(free_cells)
+=== END FILE ===
+=== FILE: food_system/consumption.py ===
+from .constants import FOOD_SCORE
+
+class FoodConsumption:
+    def __init__(self, snake_core, score_callback=None):
+        """
+        snake_core: object with grow() method and body attribute.
+        score_callback: callable to increment score.
+        """
+        self.snake_core = snake_core
+        self.score_callback = score_callback
+
+    def check_eat(self, snake_head, food_positions):
+        """
+        Returns list of indices of food items eaten.
+        For each eaten food, calls snake_core.grow() and score_callback(FOOD_SCORE).
+        """
+        eaten = []
+        for idx, food in enumerate(food_positions):
+            if snake_head == food:
+                eaten.append(idx)
+                self.snake_core.grow()
+                if self.score_callback:
+                    self.score_callback(FOOD_SCORE)
+        return eaten
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,265 @@
+1786436425.4283583
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT required on protected endpoints; input validation for registration; secrets from env; SQLAlchemy ORM prevents raw SQL; rate limits on auth endpoints."
+  },
+  "tests_summary": "Tests will be added in a later chunk covering registration, login, refresh, logout, blacklist enforcement, and rate limiting.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: config.py ===
+import os
+from datetime import timedelta
+
+class Config:
+    """Central configuration for the auth service."""
+    SECRET_KEY = os.environ.get("AUTH_SECRET_KEY", "dev-secret-change-me")
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=int(os.environ.get("JWT_ACCESS_EXPIRES_MINUTES", 15)))
+    JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=int(os.environ.get("JWT_REFRESH_EXPIRES_DAYS", 30)))
+    JWT_BLACKLIST_ENABLED = True
+    JWT_BLACKLIST_TOKEN_CHECKS = ["access", "refresh"]
+
+    SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URI", "sqlite:///auth.db")
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+
+    # Rate limits: (limit, period) per endpoint
+    RATE_LIMITS = {
+        "register": os.environ.get("REGISTER_RATE_LIMIT", "5 per minute"),
+        "login": os.environ.get("LOGIN_RATE_LIMIT", "5 per minute"),
+        "refresh": os.environ.get("REFRESH_RATE_LIMIT", "10 per minute"),
+        "logout": os.environ.get("LOGOUT_RATE_LIMIT", "10 per minute"),
+    }
+=== END FILE ===
+=== FILE: models.py ===
+from datetime import datetime
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
+
+class User(db.Model):
+    __tablename__ = "users"
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    email = db.Column(db.String(120), unique=True, nullable=True, index=True)
+    password_hash = db.Column(db.String(128), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "username": self.username,
+            "email": self.email,
+            "created_at": self.created_at.isoformat()
+        }
+
+class TokenBlacklist(db.Model):
+    __tablename__ = "token_blacklist"
+    id = db.Column(db.Integer, primary_key=True)
+    jti = db.Column(db.String(36), unique=True, nullable=False, index=True)
+    token_type = db.Column(db.String(10), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    @classmethod
+    def is_blacklisted(cls, jti):
+        return cls.query.filter_by(jti=jti).first() is not None
+=== END FILE ===
+=== FILE: auth.py ===
+from flask_bcrypt import Bcrypt
+from flask_jwt_extended import create_access_token, create_refresh_token, get_jwt
+from models import db, TokenBlacklist
+
+bcrypt = Bcrypt()
+
+def hash_password(password: str) -> str:
+    """Hash a plaintext password using bcrypt."""
+    return bcrypt.generate_password_hash(password).decode("utf-8")
+
+def verify_password(password: str, password_hash: str) -> bool:
+    """Verify a plaintext password against a bcrypt hash."""
+    return bcrypt.check_password_hash(password_hash, password)
+
+def generate_tokens(user):
+    """Generate access and refresh tokens for a user."""
+    access_token = create_access_token(identity=str(user.id), additional_claims={"username": user.username})
+    refresh_token = create_refresh_token(identity=str(user.id))
+    return access_token, refresh_token
+
+def blacklist_token(jti: str, token_type: str, expires_at) -> None:
+    """Add a token's JTI to the blacklist."""
+    entry = TokenBlacklist(jti=jti, token_type=token_type, expires_at=expires_at)
+    db.session.add(entry)
+    db.session.commit()
+
+def is_token_blacklisted(jti: str) -> bool:
+    """Check if a JTI is blacklisted."""
+    return TokenBlacklist.is_blacklisted(jti)
+=== END FILE ===
+=== FILE: app.py ===
+import re
+from datetime import datetime, timezone
+from flask import Flask, request, jsonify
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from flask_jwt_extended import (
+    JWTManager, jwt_required, get_jwt, get_jwt_identity,
+    create_access_token, create_refresh_token, jwt_refresh_token_required
+)
+from sqlalchemy.exc import IntegrityError
+
+from config import Config
+from models import db, User, TokenBlacklist
+from auth import bcrypt, hash_password, verify_password, generate_tokens, blacklist_token, is_token_blacklisted
+
+app = Flask(__name__)
+app.config.from_object(Config)
+
+# Initialize extensions
+db.init_app(app)
+bcrypt.init_app(app)
+jwt = JWTManager(app)
+limiter = Limiter(app, key_func=get_remote_address, default_limits=["200 per day"])
+
+# Create tables
+with app.app_context():
+    db.create_all()
+
+# JWT blacklist loader
+@jwt.token_in_blocklist_loader
+def check_if_token_revoked(jwt_header, jwt_payload):
+    jti = jwt_payload["jti"]
+    return is_token_blacklisted(jti)
+
+# Helper validation functions
+def validate_username(username):
+    if not username or not isinstance(username, str):
+        return False
+    if not re.match(r"^[a-zA-Z0-9_]{3,50}$", username):
+        return False
+    return True
+
+def validate_password(password):
+    if not password or not isinstance(password, str):
+        return False
+    if len(password) < 8:
+        return False
+    return True
+
+def validate_email(email):
+    if email is None:
+        return True  # optional
+    if not isinstance(email, str) or not re.match(r"^[^@]+@[^@]+\.[^@]+$", email):
+        return False
+    return True
+
+# Routes
+@app.route("/register", methods=["POST"])
+@limiter.limit(Config.RATE_LIMITS["register"])
+def register():
+    data = request.get_json(silent=True) or {}
+    username = data.get("username")
+    password = data.get("password")
+    email = data.get("email")
+
+    if not validate_username(username):
+        return jsonify({"msg": "Invalid username. Must be 3-50 alphanumeric/underscore characters."}), 400
+    if not validate_password(password):
+        return jsonify({"msg": "Password must be at least 8 characters."}), 400
+    if not validate_email(email):
+        return jsonify({"msg": "Invalid email format."}), 400
+
+    user = User(username=username, email=email, password_hash=hash_password(password))
+    try:
+        db.session.add(user)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"msg": "Username or email already exists."}), 409
+
+    access_token, refresh_token = generate_tokens(user)
+    return jsonify({
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "user": user.to_dict()
+    }), 201
+
+@app.route("/login", methods=["POST"])
+@limiter.limit(Config.RATE_LIMITS["login"])
+def login():
+    data = request.get_json(silent=True) or {}
+    username = data.get("username")
+    password = data.get("password")
+
+    if not username or not password:
+        return jsonify({"msg": "Username and password required."}), 400
+
+    user = User.query.filter_by(username=username).first()
+    if not user or not verify_password(password, user.password_hash):
+        return jsonify({"msg": "Invalid credentials."}), 401
+
+    access_token, refresh_token = generate_tokens(user)
+    return jsonify({
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "user": user.to_dict()
+    }), 200
+
+@app.route("/refresh", methods=["POST"])
+@limiter.limit(Config.RATE_LIMITS["refresh"])
+@jwt_refresh_token_required
+def refresh():
+    current_user_id = get_jwt_identity()
+    user = User.query.get(int(current_user_id))
+    if not user:
+        return jsonify({"msg": "User not found."}), 404
+
+    new_access_token = create_access_token(identity=str(user.id), additional_claims={"username": user.username})
+    return jsonify({"access_token": new_access_token}), 200
+
+@app.route("/logout", methods=["POST"])
+@limiter.limit(Config.RATE_LIMITS["logout"])
+@jwt_required()
+def logout():
+    # Blacklist the current access token
+    jwt_data = get_jwt()
+    jti = jwt_data["jti"]
+    token_type = jwt_data["type"]
+    expires_at = datetime.fromtimestamp(jwt_data["exp"], tz=timezone.utc)
+    blacklist_token(jti, token_type, expires_at)
+
+    # Optionally blacklist a provided refresh token
+    data = request.get_json(silent=True) or {}
+    refresh_token = data.get("refresh_token")
+    if refresh_token:
+        try:
+            # Decode refresh token to get its jti and expiry
+            from flask_jwt_extended import decode_token
+            decoded = decode_token(refresh_token)
+            blacklist_token(decoded["jti"], decoded["type"], datetime.fromtimestamp(decoded["exp"], tz=timezone.utc))
+        except Exception:
+            pass  # Invalid refresh token, ignore
+
+    return jsonify({"msg": "Successfully logged out."}), 200
+
+@app.route("/me", methods=["GET"])
+@jwt_required()
+def me():
+    user_id = get_jwt_identity()
+    user = User.query.get(int(user_id))
+    if not user:
+        return jsonify({"msg": "User not found."}), 404
+    return jsonify(user.to_dict()), 200
+
+@app.errorhandler(429)
+def ratelimit_handler(e):
+    return jsonify({"msg": "Rate limit exceeded. Please try again later."}), 429
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+=== END FILE ===
+=== END OF RESPONSE ===

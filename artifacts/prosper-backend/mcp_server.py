@@ -367,314 +367,314 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent | ImageConte
             })
             return _text(data)
 
- # ── Design & Website Tools (10) ─────────────────────────────────────────────
- elif name == "design__generate_landing_page":
-  data = await _post("/think", {
-   "goal": f"Generate a complete landing page HTML/CSS/JS for: {arguments.get('title', 'My Website')}. Theme: {arguments.get('theme', 'dark')}. Sections: {arguments.get('sections', ['hero', 'features', 'footer'])}",
-   "stream": False,
-  })
-  return _text(data.get("response") or data)
+# ── Design & Website Tools (10) ─────────────────────────────────────────────
+        elif name == "design__generate_landing_page":
+            data = await _post("/think", {
+                "goal": f"Generate a complete landing page HTML/CSS/JS for: {arguments.get('title', 'My Website')}. Theme: {arguments.get('theme', 'dark')}. Sections: {arguments.get('sections', ['hero', 'features', 'footer'])}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
- elif name == "design__generate_ui_component":
-  data = await _post("/code", {
-   "task": f"Generate a {arguments.get('framework', 'react')} {arguments.get('component_type', 'button')} component with style: {arguments.get('style', 'modern')}",
-   "language": arguments.get("framework", "react"),
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "design__generate_ui_component":
+            data = await _post("/code", {
+                "task": f"Generate a {arguments.get('framework', 'react')} {arguments.get('component_type', 'button')} component with style: {arguments.get('style', 'modern')}",
+                "language": arguments.get("framework", "react"),
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_color_palette":
-  data = await _post("/think", {
-   "goal": f"Generate {arguments.get('count', 5)} color palette from base color: {arguments.get('base_color', '#4F46E5')}",
-   "stream": False,
-  })
-  return _text(data.get("response") or data)
+        elif name == "design__generate_color_palette":
+            data = await _post("/think", {
+                "goal": f"Generate {arguments.get('count', 5)} color palette from base color: {arguments.get('base_color', '#4F46E5')}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
- elif name == "design__generate_logo":
-  data = await _post("/code", {
-   "task": f"Generate SVG logo: name={arguments.get('name', 'My Project')}, style={arguments.get('style', 'minimalist')}, color={arguments.get('color', '#4F46E5')}",
-   "language": "html",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "design__generate_logo":
+            data = await _post("/code", {
+                "task": f"Generate SVG logo: name={arguments.get('name', 'My Project')}, style={arguments.get('style', 'minimalist')}, color={arguments.get('color', '#4F46E5')}",
+                "language": "html",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_hero_section":
-  data = await _post("/code", {
-   "task": f"Generate hero section HTML/CSS: title={arguments.get('title', 'Welcome')}, subtitle={arguments.get('subtitle', '')}, cta={arguments.get('cta_text', 'Get Started')}",
-   "language": "html",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "design__generate_hero_section":
+            data = await _post("/code", {
+                "task": f"Generate hero section HTML/CSS: title={arguments.get('title', 'Welcome')}, subtitle={arguments.get('subtitle', '')}, cta={arguments.get('cta_text', 'Get Started')}",
+                "language": "html",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_navbar":
-  data = await _post("/code", {
-   "task": f"Generate responsive navbar: brand={arguments.get('brand', 'My Site')}, items={arguments.get('items', ['Home', 'About', 'Contact'])}",
-   "language": "html",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "design__generate_navbar":
+            data = await _post("/code", {
+                "task": f"Generate responsive navbar: brand={arguments.get('brand', 'My Site')}, items={arguments.get('items', ['Home', 'About', 'Contact'])}",
+                "language": "html",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_footer":
-  data = await _post("/code", {
-   "task": f"Generate footer: brand={arguments.get('brand', 'My Site')}, social={arguments.get('social', [])}",
-   "language": "html",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "design__generate_footer":
+            data = await _post("/code", {
+                "task": f"Generate footer: brand={arguments.get('brand', 'My Site')}, social={arguments.get('social', [])}",
+                "language": "html",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_bootstrap_theme":
-  data = await _post("/code", {
-   "task": f"Generate Bootstrap 5 theme CSS: primary={arguments.get('primary', '#0d6efd')}, secondary={arguments.get('secondary', '#6c757d')}",
-   "language": "css",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "design__generate_bootstrap_theme":
+            data = await _post("/code", {
+                "task": f"Generate Bootstrap 5 theme CSS: primary={arguments.get('primary', '#0d6efd')}, secondary={arguments.get('secondary', '#6c757d')}",
+                "language": "css",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_tailwind_config":
-  data = await _post("/code", {
-   "task": "Generate Tailwind CSS configuration file with custom theme",
-   "language": "javascript",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "design__generate_tailwind_config":
+            data = await _post("/code", {
+                "task": "Generate Tailwind CSS configuration file with custom theme",
+                "language": "javascript",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_figma_design":
-  data = await _post("/think", {
-   "goal": f"Generate Figma design spec JSON: name={arguments.get('name', 'My Design')}, type={arguments.get('type', 'website')}",
-   "stream": False,
-  })
-  return _text(data.get("response") or data)
+        elif name == "design__generate_figma_design":
+            data = await _post("/think", {
+                "goal": f"Generate Figma design spec JSON: name={arguments.get('name', 'My Design')}, type={arguments.get('type', 'website')}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
- # ── Presentation & Slides Tools (5) ────────────────────────────────────────
- elif name == "slides__generate_presentation":
-  data = await _post("/think", {
-   "goal": f"Generate {arguments.get('slides', 10)} slide presentation Markdown about: {arguments.get('topic', '')}",
-   "stream": False,
-  })
-  return _text(data.get("response") or data)
+# ── Presentation & Slides Tools (5) ────────────────────────────────────────
+        elif name == "slides__generate_presentation":
+            data = await _post("/think", {
+                "goal": f"Generate {arguments.get('slides', 10)} slide presentation Markdown about: {arguments.get('topic', '')}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
- elif name == "slides__generate_slide":
-  data = await _post("/code", {
-   "task": f"Generate single slide Markdown: title={arguments.get('title', '')}, content={arguments.get('content', '')}",
-   "language": "markdown",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "slides__generate_slide":
+            data = await _post("/code", {
+                "task": f"Generate single slide Markdown: title={arguments.get('title', '')}, content={arguments.get('content', '')}",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "slides__generate_pitch_deck":
-  data = await _post("/think", {
-   "goal": f"Generate startup pitch deck: startup={arguments.get('startup_name', '')}, product={arguments.get('product', '')}",
-   "stream": False,
-  })
-  return _text(data.get("response") or data)
+        elif name == "slides__generate_pitch_deck":
+            data = await _post("/think", {
+                "goal": f"Generate startup pitch deck: startup={arguments.get('startup_name', '')}, product={arguments.get('product', '')}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
- elif name == "slides__export_pptx":
-  return _text({"error": "PPTX export requires server-side conversion. Use Markdown output instead."})
+        elif name == "slides__export_pptx":
+            return _text({"error": "PPTX export requires server-side conversion. Use Markdown output instead."})
 
- elif name == "slides__generate_infographic":
-  data = await _post("/think", {
-   "goal": f"Generate infographic Markdown: title={arguments.get('title', '')}, data={arguments.get('data', {})}, chart_type={arguments.get('chart_type', 'bar')}",
-   "stream": False,
-  })
-  return _text(data.get("response") or data)
+        elif name == "slides__generate_infographic":
+            data = await _post("/think", {
+                "goal": f"Generate infographic Markdown: title={arguments.get('title', '')}, data={arguments.get('data', {})}, chart_type={arguments.get('chart_type', 'bar')}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
- # ── Document & Content Tools (5) ───────────────────────────────────────────
- elif name == "docs__generate_readme":
-  data = await _post("/code", {
-   "task": f"Generate comprehensive README.md: project={arguments.get('project', 'My Project')}, description={arguments.get('description', '')}, features={arguments.get('features', [])}",
-   "language": "markdown",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+# ── Document & Content Tools (5) ───────────────────────────────────────────
+        elif name == "docs__generate_readme":
+            data = await _post("/code", {
+                "task": f"Generate comprehensive README.md: project={arguments.get('project', 'My Project')}, description={arguments.get('description', '')}, features={arguments.get('features', [])}",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "docs__generate_api_docs":
-  data = await _post("/code", {
-   "task": f"Generate OpenAPI/Swagger YAML: title={arguments.get('title', '')}, description={arguments.get('description', '')}, version={arguments.get('version', '1.0.0')}",
-   "language": "yaml",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "docs__generate_api_docs":
+            data = await _post("/code", {
+                "task": f"Generate OpenAPI/Swagger YAML: title={arguments.get('title', '')}, description={arguments.get('description', '')}, version={arguments.get('version', '1.0.0')}",
+                "language": "yaml",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "docs__generate_technical_spec":
-  data = await _post("/code", {
-   "task": f"Generate technical specification Markdown: project={arguments.get('project', '')}, overview={arguments.get('overview', '')}",
-   "language": "markdown",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "docs__generate_technical_spec":
+            data = await _post("/code", {
+                "task": f"Generate technical specification Markdown: project={arguments.get('project', '')}, overview={arguments.get('overview', '')}",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "docs__generate_user_guide":
-  data = await _post("/code", {
-   "task": f"Generate user guide Markdown: product={arguments.get('product', '')}, sections={arguments.get('sections', ['Getting Started'])}, audience={arguments.get('audience', 'beginner')}",
-   "language": "markdown",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "docs__generate_user_guide":
+            data = await _post("/code", {
+                "task": f"Generate user guide Markdown: product={arguments.get('product', '')}, sections={arguments.get('sections', ['Getting Started'])}, audience={arguments.get('audience', 'beginner')}",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "docs__generate_changelog":
-  data = await _post("/code", {
-   "task": f"Generate changelog Markdown: project={arguments.get('project', '')}, version={arguments.get('version', '1.0.0')}, changes={arguments.get('changes', {})}",
-   "language": "markdown",
-   "run": False,
-  })
-  return _text(data.get("code") or data)
+        elif name == "docs__generate_changelog":
+            data = await _post("/code", {
+                "task": f"Generate changelog Markdown: project={arguments.get('project', '')}, version={arguments.get('version', '1.0.0')}, changes={arguments.get('changes', {})}",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
 
 # ── Design & Website Tools (10) ─────────────────────────────────────────────
 
- elif name == "design__generate_landing_page":
- data = await _post("/think", {
- "goal": f"Generate a complete landing page HTML/CSS/JS for: {arguments.get('title', 'My Website')}. Theme: {arguments.get('theme', 'dark')}. Sections: {arguments.get('sections', ['hero', 'features', 'footer'])}",
- "stream": False,
- })
- return _text(data.get("response") or data)
+        elif name == "design__generate_landing_page":
+            data = await _post("/think", {
+                "goal": f"Generate a complete landing page HTML/CSS/JS for: {arguments.get('title', 'My Website')}. Theme: {arguments.get('theme', 'dark')}. Sections: {arguments.get('sections', ['hero', 'features', 'footer'])}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
- elif name == "design__generate_ui_component":
- data = await _post("/code", {
- "task": f"Generate a {arguments.get('framework', 'react')} {arguments.get('component_type', 'button')} component with style: {arguments.get('style', 'modern')}",
- "language": arguments.get("framework", "react"),
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "design__generate_ui_component":
+            data = await _post("/code", {
+                "task": f"Generate a {arguments.get('framework', 'react')} {arguments.get('component_type', 'button')} component with style: {arguments.get('style', 'modern')}",
+                "language": arguments.get("framework", "react"),
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_color_palette":
- base = arguments.get("base_color", "#4F46E5")
- count = arguments.get("count", 5)
- palette = _generate_palette(base, count)
- return _text(palette)
+        elif name == "design__generate_color_palette":
+            base = arguments.get("base_color", "#4F46E5")
+            count = arguments.get("count", 5)
+            palette = _generate_palette(base, count)
+            return _text(palette)
 
- elif name == "design__generate_logo":
- name = arguments.get("name", "My Project")
- style = arguments.get("style", "minimalist")
- color = arguments.get("color", "#4F46E5")
- svg = _generate_logo(name, style, color)
- return _text({"svg": svg, "name": name, "style": style})
+        elif name == "design__generate_logo":
+            name = arguments.get("name", "My Project")
+            style = arguments.get("style", "minimalist")
+            color = arguments.get("color", "#4F46E5")
+            svg = _generate_logo(name, style, color)
+            return _text({"svg": svg, "name": name, "style": style})
 
- elif name == "design__generate_hero_section":
- data = await _post("/code", {
- "task": f"Generate HTML/CSS for hero section: title='{arguments.get('title', 'Welcome')}', subtitle='{arguments.get('subtitle', '')}', cta='{arguments.get('cta_text', 'Get Started')}'",
- "language": "html",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "design__generate_hero_section":
+            data = await _post("/code", {
+                "task": f"Generate HTML/CSS for hero section: title='{arguments.get('title', 'Welcome')}', subtitle='{arguments.get('subtitle', '')}', cta='{arguments.get('cta_text', 'Get Started')}'",
+                "language": "html",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_navbar":
- items = arguments.get("items", ["Home", "About", "Contact"])
- data = await _post("/code", {
- "task": f"Generate responsive navbar: brand='{arguments.get('brand', 'My Site')}', items={items}",
- "language": "html",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "design__generate_navbar":
+            items = arguments.get("items", ["Home", "About", "Contact"])
+            data = await _post("/code", {
+                "task": f"Generate responsive navbar: brand='{arguments.get('brand', 'My Site')}', items={items}",
+                "language": "html",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_footer":
- data = await _post("/code", {
- "task": f"Generate footer: brand='{arguments.get('brand', 'My Site')}', social={arguments.get('social', [])}",
- "language": "html",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "design__generate_footer":
+            data = await _post("/code", {
+                "task": f"Generate footer: brand='{arguments.get('brand', 'My Site')}', social={arguments.get('social', [])}",
+                "language": "html",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_bootstrap_theme":
- data = await _post("/code", {
- "task": f"Generate Bootstrap 5 theme: primary={arguments.get('primary', '#0d6efd')}, secondary={arguments.get('secondary', '#6c757d')}, name={arguments.get('name', 'My Theme')}",
- "language": "css",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "design__generate_bootstrap_theme":
+            data = await _post("/code", {
+                "task": f"Generate Bootstrap 5 theme: primary={arguments.get('primary', '#0d6efd')}, secondary={arguments.get('secondary', '#6c757d')}, name={arguments.get('name', 'My Theme')}",
+                "language": "css",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_tailwind_config":
- data = await _post("/code", {
- "task": f"Generate Tailwind CSS config with theme and colors",
- "language": "javascript",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "design__generate_tailwind_config":
+            data = await _post("/code", {
+                "task": f"Generate Tailwind CSS config with theme and colors",
+                "language": "javascript",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "design__generate_figma_design":
- data = await _post("/think", {
- "goal": f"Generate Figma design spec for {arguments.get('type', 'website')} named '{arguments.get('name', 'My Design')}'",
- "stream": False,
- })
- return _text(data.get("response") or data)
+        elif name == "design__generate_figma_design":
+            data = await _post("/think", {
+                "goal": f"Generate Figma design spec for {arguments.get('type', 'website')} named '{arguments.get('name', 'My Design')}'",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
 # ── Presentation & Slides Tools (5) ────────────────────────────────────────
 
- elif name == "slides__generate_presentation":
- topic = arguments.get("topic", "")
- slides = arguments.get("slides", 10)
- data = await _post("/think", {
- "goal": f"Generate {slides} slide presentation Markdown about: {topic}",
- "stream": False,
- })
- return _text(data.get("response") or data)
+        elif name == "slides__generate_presentation":
+            topic = arguments.get("topic", "")
+            slides = arguments.get("slides", 10)
+            data = await _post("/think", {
+                "goal": f"Generate {slides} slide presentation Markdown about: {topic}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
- elif name == "slides__generate_slide":
- data = await _post("/code", {
- "task": f"Generate slide: title='{arguments.get('title', '')}', content='{arguments.get('content', '')}'",
- "language": "markdown",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "slides__generate_slide":
+            data = await _post("/code", {
+                "task": f"Generate slide: title='{arguments.get('title', '')}', content='{arguments.get('content', '')}'",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "slides__generate_pitch_deck":
- data = await _post("/think", {
- "goal": f"Generate pitch deck for {arguments.get('startup_name', '')}: {arguments.get('product', '')}",
- "stream": False,
- })
- return _text(data.get("response") or data)
+        elif name == "slides__generate_pitch_deck":
+            data = await _post("/think", {
+                "goal": f"Generate pitch deck for {arguments.get('startup_name', '')}: {arguments.get('product', '')}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
- elif name == "slides__export_pptx":
- return _text({"error": "PPTX export not supported. Use Markdown output."})
+        elif name == "slides__export_pptx":
+            return _text({"error": "PPTX export not supported. Use Markdown output."})
 
- elif name == "slides__generate_infographic":
- data = await _post("/think", {
- "goal": f"Generate infographic: title='{arguments.get('title', '')}', data={arguments.get('data', {})}",
- "stream": False,
- })
- return _text(data.get("response") or data)
+        elif name == "slides__generate_infographic":
+            data = await _post("/think", {
+                "goal": f"Generate infographic: title='{arguments.get('title', '')}', data={arguments.get('data', {})}",
+                "stream": False,
+            })
+            return _text(data.get("response") or data)
 
 # ── Document & Content Tools (5) ───────────────────────────────────────────
 
- elif name == "docs__generate_readme":
- data = await _post("/code", {
- "task": f"Generate README.md: project={arguments.get('project', 'My Project')}, description={arguments.get('description', '')}, features={arguments.get('features', [])}",
- "language": "markdown",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "docs__generate_readme":
+            data = await _post("/code", {
+                "task": f"Generate README.md: project={arguments.get('project', 'My Project')}, description={arguments.get('description', '')}, features={arguments.get('features', [])}",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "docs__generate_api_docs":
- data = await _post("/code", {
- "task": f"Generate OpenAPI YAML: title={arguments.get('title', '')}, version={arguments.get('version', '1.0.0')}",
- "language": "yaml",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "docs__generate_api_docs":
+            data = await _post("/code", {
+                "task": f"Generate OpenAPI YAML: title={arguments.get('title', '')}, version={arguments.get('version', '1.0.0')}",
+                "language": "yaml",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "docs__generate_technical_spec":
- data = await _post("/code", {
- "task": f"Generate technical spec: project={arguments.get('project', '')}, overview={arguments.get('overview', '')}",
- "language": "markdown",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "docs__generate_technical_spec":
+            data = await _post("/code", {
+                "task": f"Generate technical spec: project={arguments.get('project', '')}, overview={arguments.get('overview', '')}",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "docs__generate_user_guide":
- data = await _post("/code", {
- "task": f"Generate user guide: product={arguments.get('product', '')}, sections={arguments.get('sections', ['Getting Started'])}",
- "language": "markdown",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "docs__generate_user_guide":
+            data = await _post("/code", {
+                "task": f"Generate user guide: product={arguments.get('product', '')}, sections={arguments.get('sections', ['Getting Started'])}",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
 
- elif name == "docs__generate_changelog":
- data = await _post("/code", {
- "task": f"Generate changelog: project={arguments.get('project', '')}, version={arguments.get('version', '1.0.0')}",
- "language": "markdown",
- "run": False,
- })
- return _text(data.get("code") or data)
+        elif name == "docs__generate_changelog":
+            data = await _post("/code", {
+                "task": f"Generate changelog: project={arguments.get('project', '')}, version={arguments.get('version', '1.0.0')}",
+                "language": "markdown",
+                "run": False,
+            })
+            return _text(data.get("code") or data)
             return _text({"error": f"Unknown tool: {name}"})
 
     except httpx.HTTPStatusError as e:

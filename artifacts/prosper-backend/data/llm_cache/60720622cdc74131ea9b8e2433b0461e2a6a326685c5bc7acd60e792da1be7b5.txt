@@ -1,0 +1,415 @@
+1786287323.271879
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints; input validation on all external inputs (player actions, level definitions). No secrets used."
+  },
+  "tests_summary": "Unit tests for player movement, collision, coin collection, enemy defeat, and win/lose conditions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: gameplay/player.py ===
+"""Player entity with movement, physics, and interaction logic."""
+from typing import Tuple, Optional
+import math
+
+class Player:
+    """Represents a player in the platformer game."""
+    
+    def __init__(self, x: float, y: float, width: float = 32, height: float = 48):
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.vx = 0.0
+        self.vy = 0.0
+        self.on_ground = False
+        self.score = 0
+        self.lives = 3
+        self.alive = True
+        self.facing = 1  # 1 = right, -1 = left
+        self._jump_velocity = -9.8
+        self._move_speed = 5.0
+        self._gravity = 0.5
+        
+    def apply_input(self, actions: dict) -> None:
+        """Apply player input (left/right/jump) to modify velocity."""
+        if not self.alive:
+            return
+        left = bool(actions.get('left', False))
+        right = bool(actions.get('right', False))
+        jump = bool(actions.get('jump', False))
+        
+        # Horizontal movement
+        if left:
+            self.vx = -self._move_speed
+            self.facing = -1
+        elif right:
+            self.vx = self._move_speed
+            self.facing = 1
+        else:
+            self.vx = 0.0
+            
+        # Jump (only if on ground)
+        if jump and self.on_ground:
+            self.vy = self._jump_velocity
+            self.on_ground = False
+            
+    def apply_physics(self, dt: float) -> None:
+        """Apply gravity and integrate velocity to position."""
+        self.vy += self._gravity * dt * 60  # frame-rate independent scaling
+        self.x += self.vx * dt * 60
+        self.y += self.vy * dt * 60
+        
+    def get_rect(self) -> Tuple[float, float, float, float]:
+        """Return (x, y, width, height) for collision detection."""
+        return (self.x, self.y, self.width, self.height)
+    
+    def add_score(self, points: int) -> None:
+        """Add points to player score."""
+        self.score += max(0, points)
+        
+    def take_damage(self, damage: int = 1) -> None:
+        """Reduce lives; mark dead if lives reach zero."""
+        if not self.alive:
+            return
+        self.lives = max(0, self.lives - damage)
+        if self.lives == 0:
+            self.alive = False
+            
+    def reset_position(self, spawn: Tuple[float, float]) -> None:
+        """Reset player to spawn point."""
+        self.x, self.y = spawn
+        self.vx = 0.0
+        self.vy = 0.0
+        self.on_ground = False
+        
+    def __repr__(self) -> str:
+        return f"Player(x={self.x:.1f}, y={self.y:.1f}, lives={self.lives}, score={self.score})"
+=== FILE: gameplay/level.py ===
+"""Level definitions, tile map, enemies, coins, and exit."""
+from typing import List, Tuple, Optional
+import json
+
+class Tile:
+    """Static tile with collision."""
+    def __init__(self, x: float, y: float, width: float, height: float, solid: bool = True):
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.solid = solid
+        
+    def get_rect(self) -> Tuple[float, float, float, float]:
+        return (self.x, self.y, self.width, self.height)
+
+class Enemy:
+    """Simple patrolling enemy."""
+    def __init__(self, x: float, y: float, width: float = 24, height: float = 24):
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.vx = 1.0
+        self.alive = True
+        
+    def update(self, dt: float, tiles: List[Tile]) -> None:
+        """Move horizontally and reverse on collision."""
+        if not self.alive:
+            return
+        self.x += self.vx * dt * 60
+        # Check collision with tiles
+        for tile in tiles:
+            if tile.solid and self.collides_with(tile):
+                self.x -= self.vx * dt * 60
+                self.vx *= -1
+                break
+                
+    def collides_with(self, other) -> bool:
+        """AABB collision check."""
+        return (self.x < other.x + other.width and
+                self.x + self.width > other.x and
+                self.y < other.y + other.height and
+                self.y + self.height > other.y)
+    
+    def get_rect(self) -> Tuple[float, float, float, float]:
+        return (self.x, self.y, self.width, self.height)
+
+class Coin:
+    """Collectible coin."""
+    def __init__(self, x: float, y: float):
+        self.x = x
+        self.y = y
+        self.width = 16
+        self.height = 16
+        self.collected = False
+        
+    def get_rect(self) -> Tuple[float, float, float, float]:
+        return (self.x, self.y, self.width, self.height)
+
+class Level:
+    """Represents a game level with all objects."""
+    def __init__(self, name: str = "level_1"):
+        self.name = name
+        self.tiles: List[Tile] = []
+        self.enemies: List[Enemy] = []
+        self.coins: List[Coin] = []
+        self.spawn_point: Tuple[float, float] = (0, 0)
+        self.exit_rect: Optional[Tuple[float, float, float, float]] = None
+        self.width = 800
+        self.height = 600
+        
+    def load_from_json(self, data: dict) -> None:
+        """Load level from a JSON dictionary."""
+        if not isinstance(data, dict):
+            raise ValueError("Level data must be a dictionary")
+        # Parse tiles
+        for tile_data in data.get('tiles', []):
+            try:
+                t = Tile(
+                    x=float(tile_data['x']),
+                    y=float(tile_data['y']),
+                    width=float(tile_data['width']),
+                    height=float(tile_data['height']),
+                    solid=tile_data.get('solid', True)
+                )
+                self.tiles.append(t)
+            except (KeyError, TypeError, ValueError) as e:
+                raise ValueError(f"Invalid tile data: {tile_data}") from e
+        # Parse enemies
+        for enemy_data in data.get('enemies', []):
+            try:
+                e = Enemy(
+                    x=float(enemy_data['x']),
+                    y=float(enemy_data['y'])
+                )
+                self.enemies.append(e)
+            except (KeyError, TypeError, ValueError) as e:
+                raise ValueError(f"Invalid enemy data: {enemy_data}") from e
+        # Parse coins
+        for coin_data in data.get('coins', []):
+            try:
+                c = Coin(
+                    x=float(coin_data['x']),
+                    y=float(coin_data['y'])
+                )
+                self.coins.append(c)
+            except (KeyError, TypeError, ValueError) as e:
+                raise ValueError(f"Invalid coin data: {coin_data}") from e
+        # Spawn point
+        spawn = data.get('spawn', {})
+        try:
+            self.spawn_point = (float(spawn['x']), float(spawn['y']))
+        except (KeyError, TypeError, ValueError) as e:
+            raise ValueError("Invalid spawn point") from e
+        # Exit (optional)
+        exit_data = data.get('exit')
+        if exit_data:
+            try:
+                self.exit_rect = (
+                    float(exit_data['x']),
+                    float(exit_data['y']),
+                    float(exit_data['width']),
+                    float(exit_data['height'])
+                )
+            except (KeyError, TypeError, ValueError) as e:
+                raise ValueError("Invalid exit rect") from e
+        # Dimensions
+        self.width = float(data.get('width', self.width))
+        self.height = float(data.get('height', self.height))
+        
+    def update(self, dt: float) -> None:
+        """Update all dynamic objects (enemies)."""
+        for enemy in self.enemies:
+            enemy.update(dt, self.tiles)
+            
+    def check_coin_collision(self, player_rect: Tuple[float, float, float, float]) -> int:
+        """Collect coins that overlap player rect; return points collected."""
+        collected = 0
+        px, py, pw, ph = player_rect
+        for coin in self.coins:
+            if coin.collected:
+                continue
+            cx, cy, cw, ch = coin.get_rect()
+            if (px < cx + cw and px + pw > cx and
+                py < cy + ch and py + ph > cy):
+                coin.collected = True
+                collected += 1
+        return collected * 10  # 10 points per coin
+        
+    def check_enemy_collision(self, player_rect: Tuple[float, float, float, float]) -> Optional[Enemy]:
+        """Return enemy that collides with player, or None."""
+        px, py, pw, ph = player_rect
+        for enemy in self.enemies:
+            if not enemy.alive:
+                continue
+            ex, ey, ew, eh = enemy.get_rect()
+            if (px < ex + ew and px + pw > ex and
+                py < ey + eh and py + ph > ey):
+                return enemy
+        return None
+        
+    def check_tile_collisions(self, player) -> None:
+        """Resolve collisions with solid tiles (axis-separated)."""
+        # Separate X axis
+        player.x += player.vx
+        for tile in self.tiles:
+            if tile.solid and _aabb(player.get_rect(), tile.get_rect()):
+                if player.vx > 0:
+                    player.x = tile.x - player.width
+                elif player.vx < 0:
+                    player.x = tile.x + tile.width
+                player.vx = 0
+        # Separate Y axis
+        player.y += player.vy
+        player.on_ground = False
+        for tile in self.tiles:
+            if tile.solid and _aabb(player.get_rect(), tile.get_rect()):
+                if player.vy > 0:
+                    player.y = tile.y - player.height
+                    player.on_ground = True
+                elif player.vy < 0:
+                    player.y = tile.y + tile.height
+                player.vy = 0
+                
+    def check_exit(self, player_rect: Tuple[float, float, float, float]) -> bool:
+        """Return True if player reaches exit."""
+        if self.exit_rect is None:
+            return False
+        ex, ey, ew, eh = self.exit_rect
+        px, py, pw, ph = player_rect
+        return (px < ex + ew and px + pw > ex and
+                py < ey + eh and py + ph > ey)
+
+def _aabb(rect1: Tuple[float, float, float, float], rect2: Tuple[float, float, float, float]) -> bool:
+    """Axis-aligned bounding box collision."""
+    x1, y1, w1, h1 = rect1
+    x2, y2, w2, h2 = rect2
+    return (x1 < x2 + w2 and x1 + w1 > x2 and
+            y1 < y2 + h2 and y1 + h1 > y2)
+=== FILE: gameplay/game.py ===
+"""Core game loop and state management for the platformer."""
+from typing import Dict, List, Optional
+from .player import Player
+from .level import Level
+
+class Game:
+    """Manages a single game session with multiple players."""
+    
+    def __init__(self, level_data: dict, max_players: int = 4):
+        self.level = Level()
+        self.level.load_from_json(level_data)
+        self.players: Dict[str, Player] = {}
+        self.max_players = max_players
+        self.state = "waiting"  # waiting, running, won, lost
+        self.winner: Optional[str] = None
+        self._dt = 1.0 / 60.0  # fixed timestep
+        self._time_accum = 0.0
+        self._time_limit = 120.0  # seconds
+        self._elapsed = 0.0
+        
+    def add_player(self, player_id: str) -> bool:
+        """Add a new player; returns False if max reached."""
+        if len(self.players) >= self.max_players:
+            return False
+        if player_id in self.players:
+            return False
+        player = Player(*self.level.spawn_point)
+        self.players[player_id] = player
+        return True
+        
+    def remove_player(self, player_id: str) -> None:
+        """Remove a player from the game."""
+        self.players.pop(player_id, None)
+        if not self.players and self.state == "running":
+            self.state = "lost"
+            self.winner = None
+            
+    def start(self) -> None:
+        """Start the game if at least one player is present."""
+        if self.players and self.state == "waiting":
+            self.state = "running"
+            self._elapsed = 0.0
+            
+    def update(self, inputs: Dict[str, Dict]) -> None:
+        """Advance game state given player inputs."""
+        if self.state != "running":
+            return
+            
+        self._time_accum += self._dt
+        while self._time_accum >= self._dt:
+            self._step(inputs)
+            self._time_accum -= self._dt
+            
+        # Check time limit
+        if self._elapsed >= self._time_limit:
+            self.state = "lost"
+            self.winner = None
+            
+    def _step(self, inputs: Dict[str, Dict]) -> None:
+        """One fixed timestep."""
+        self._elapsed += self._dt
+        
+        # Update level (enemies)
+        self.level.update(self._dt)
+        
+        # Update players
+        for pid, player in self.players.items():
+            if not player.alive:
+                continue
+            actions = inputs.get(pid, {})
+            if not isinstance(actions, dict):
+                actions = {}
+            player.apply_input(actions)
+            player.apply_physics(self._dt)
+            self.level.check_tile_collisions(player)
+            
+            # Check coin collection
+            coins_collected = self.level.check_coin_collision(player.get_rect())
+            if coins_collected > 0:
+                player.add_score(coins_collected)
+                
+            # Check enemy collision
+            enemy = self.level.check_enemy_collision(player.get_rect())
+            if enemy:
+                player.take_damage()
+                if not player.alive:
+                    # Respawn? For now just mark dead
+                    continue
+                # Simple bounce: knock back
+                player.vx = -player.vx * 0.5
+                player.vy = -5.0
+                player.on_ground = False
+                
+            # Check exit
+            if self.level.check_exit(player.get_rect()):
+                self.state = "won"
+                self.winner = pid
+                return
+                
+        # Check if all players dead
+        if all(not p.alive for p in self.players.values()):
+            self.state = "lost"
+            self.winner = None
+            
+    def get_state(self) -> dict:
+        """Return a serializable snapshot of the game state."""
+        return {
+            "state": self.state,
+            "elapsed": self._elapsed,
+            "time_limit": self._time_limit,
+            "winner": self.winner,
+            "players": {
+                pid: {
+                    "x": p.x,
+                    "y": p.y,
+                    "vx": p.vx,
+                    "vy": p.vy,
+                    "lives": p.lives,
+                    "score": p.score,
+                    "alive": p.alive,
+                    "on_ground": p.on_

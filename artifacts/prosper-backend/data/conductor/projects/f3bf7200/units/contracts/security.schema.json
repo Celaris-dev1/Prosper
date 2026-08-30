@@ -1,0 +1,92 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "properties": {
+            "algorithm": { "const": "HS256" },
+            "accessTokenExpiry": { "type": "string", "pattern": "^[0-9]+[smhd]$" },
+            "refreshTokenExpiry": { "type": "string", "pattern": "^[0-9]+[smhd]$" }
+          },
+          "required": ["algorithm", "accessTokenExpiry", "refreshTokenExpiry"]
+        },
+        "passwordHashing": {
+          "type": "object",
+          "properties": {
+            "algorithm": { "const": "bcrypt" },
+            "cost": { "type": "integer", "minimum": 10 }
+          },
+          "required": ["algorithm", "cost"]
+        }
+      },
+      "required": ["jwt", "passwordHashing"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "requestsPerMinute": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["requestsPerMinute"]
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "requestsPerMinute": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["requestsPerMinute"]
+        },
+        "scoreSubmit": {
+          "type": "object",
+          "properties": {
+            "requestsPerMinute": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["requestsPerMinute"]
+        }
+      },
+      "required": ["global", "auth", "scoreSubmit"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["play:game", "submit:score", "view:scores"] }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["manage:levels", "manage:users", "view:all"] }
+            }
+          },
+          "required": ["player", "admin"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "defaultSrc": { "type": "string" },
+        "scriptSrc": { "type": "string" },
+        "styleSrc": { "type": "string" },
+        "imgSrc": { "type": "string" }
+      },
+      "required": ["defaultSrc", "scriptSrc", "styleSrc", "imgSrc"]
+    }
+  },
+  "required": ["auth", "rateLimiting", "rbac", "csp"]
+}

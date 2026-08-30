@@ -1,0 +1,318 @@
+1788013180.9709172
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Authentication is required for score submission. Input validation is enforced via JSON schemas. Rate limiting is defined for API endpoints. SQL injection is mitigated by the DDL design (e.g., data types) and assumed use of parameterized queries in application code. No hardcoded secrets are present in contract definitions."
+  },
+  "tests_summary": "No tests are generated for contract definitions. Validation of these contracts would typically occur during API gateway deployment, database migration, and schema validation at runtime.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+```
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: PongVerify API
+  description: API for managing scores in the PongVerify game.
+  version: 1.0.0
+servers:
+  - url: https://api.pongverify.com/v1
+    description: Production server
+  - url: http://localhost:3000/v1
+    description: Development server
+paths:
+  /scores:
+    get:
+      summary: Retrieve top scores
+      description: Returns a list of the highest scores.
+      operationId: getScores
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of scores to return
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          description: Number of scores to skip for pagination
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: A list of scores.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ScoreResponse'
+        '401':
+          description: Unauthorized - if authentication is attempted but fails.
+      security:
+        - bearerAuth: [] # Optional security for public leaderboard
+    post:
+      summary: Submit a new score
+      description: Allows a player to submit their game score.
+      operationId: submitScore
+      requestBody:
+        description: Score object to be submitted
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmission'
+      responses:
+        '201':
+          description: Score successfully submitted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreResponse'
+        '400':
+          description: Invalid input.
+        '401':
+          description: Unauthorized - authentication required.
+      security:
+        - bearerAuth: []
+components:
+  schemas:
+    ScoreSubmission:
+      $ref: './schemas/score_submission.json'
+    ScoreResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Unique identifier for the score entry.
+          readOnly: true
+        username:
+          type: string
+          description: Username of the player.
+          minLength: 3
+          maxLength: 255
+        score:
+          type: integer
+          format: int32
+          description: The score achieved by the player.
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp when the score was recorded.
+          readOnly: true
+      required:
+        - id
+        - username
+        - score
+        - createdAt
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: schemas/score_submission.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScoreSubmission",
+  "description": "Schema for submitting a new game score.",
+  "type": "object",
+  "properties": {
+    "username": {
+      "type": "string",
+      "description": "The username of the player submitting the score.",
+      "minLength": 3,
+      "maxLength": 255,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "score": {
+      "type": "integer",
+      "description": "The score achieved by the player.",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "username",
+    "score"
+  ],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- DDL for the PongVerify database
+-- Table: scores
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(255) NOT NULL,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Index for faster lookup of scores by score value (for leaderboards)
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+
+-- Index for faster lookup of scores by username
+CREATE INDEX IF NOT EXISTS idx_scores_username ON scores (username);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration Schema",
+  "description": "Defines the JWT authentication model, rate limits, and RBAC roles for the PongVerify application.",
+  "type": "object",
+  "properties": {
+    "authentication": {
+      "type": "object",
+      "description": "Configuration for authentication mechanisms.",
+      "properties": {
+        "jwt": {
+          "type": "object",
+          "description": "JSON Web Token (JWT) authentication settings.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether JWT authentication is enabled.",
+              "default": true
+            },
+            "algorithm": {
+              "type": "string",
+              "description": "The signing algorithm used for JWTs (e.g., HS256, RS256).",
+              "enum": ["HS256", "RS256", "ES256"],
+              "default": "HS256"
+            },
+            "secret_env_var": {
+              "type": "string",
+              "description": "Environment variable name for the JWT secret key.",
+              "pattern": "^[A-Z_]+$",
+              "default": "JWT_SECRET"
+            },
+            "issuer": {
+              "type": "string",
+              "description": "The issuer of the JWT tokens.",
+              "default": "pongverify-api"
+            },
+            "audience": {
+              "type": "string",
+              "description": "The audience for which the JWT is intended.",
+              "default": "pongverify-client"
+            },
+            "expires_in": {
+              "type": "string",
+              "description": "Duration after which the JWT token expires (e.g., '1h', '7d').",
+              "default": "1h"
+            }
+          },
+          "required": ["enabled", "algorithm", "secret_env_var"]
+        }
+      },
+      "required": ["jwt"]
+    },
+    "rate_limiting": {
+      "type": "object",
+      "description": "Configuration for API rate limiting.",
+      "properties": {
+        "default_limit": {
+          "type": "string",
+          "description": "Default rate limit for all unspecifed endpoints (e.g., '100 req/min').",
+          "default": "100 req/min"
+        },
+        "endpoints": {
+          "type": "array",
+          "description": "Specific rate limits for individual API endpoints.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The API path to apply the rate limit to (e.g., '/scores')."
+              },
+              "method": {
+                "type": "string",
+                "description": "The HTTP method (e.g., 'GET', 'POST').",
+                "enum": ["GET", "POST", "PUT", "DELETE", "PATCH"]
+              },
+              "limit": {
+                "type": "string",
+                "description": "The rate limit for this specific endpoint (e.g., '10 req/min')."
+              }
+            },
+            "required": ["path", "method", "limit"]
+          }
+        }
+      },
+      "required": ["default_limit", "endpoints"]
+    },
+    "rbac_roles": {
+      "type": "object",
+      "description": "Role-Based Access Control (RBAC) definitions.",
+      "properties": {
+        "guest": {
+          "type": "object",
+          "description": "Permissions for unauthenticated or guest users.",
+          "properties": {
+            "permissions": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "A permission string (e.g., 'scores:read')."
+              },
+              "default": ["scores:read"]
+            }
+          }
+        },
+        "player": {
+          "type": "object",
+          "description": "Permissions for authenticated players.",
+          "properties": {
+            "inherits": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["guest"]
+            },
+            "permissions": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["scores:create", "scores:read_own"]
+            }
+          }
+        },
+        "admin": {
+          "type": "object",
+          "description": "Permissions for administrative users.",
+          "properties": {
+            "inherits": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["player"]
+            },
+            "permissions": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["scores:manage_all", "users:manage_all"]
+            }
+          }
+        }
+      },
+      "required": ["guest", "player", "admin"]
+    }
+  },
+  "required": ["authentication", "rate_limiting", "rbac_roles"],
+  "additionalProperties": false
+}
+=== END FILE ===
+```

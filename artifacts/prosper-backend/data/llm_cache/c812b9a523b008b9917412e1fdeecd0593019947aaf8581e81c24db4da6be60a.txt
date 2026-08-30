@@ -1,0 +1,198 @@
+1787345516.0565784
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit; no endpoints or secrets. Input validation via Godot signals and state checks."
+  },
+  "tests_summary": "Unit tests will cover input handling, physics constraints, stamina depletion, and ledge-grab validation. Not included in this chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/player_controller/constants.gd ===
+extends RefCounted
+
+# Movement constants
+const SPEED := 200.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY_MULTIPLIER := 1.0
+const GRAVITY := 980.0 * GRAVITY_MULTIPLIER
+
+# Ledge and grab constants
+const LEDGE_GRAB_RANGE := 30.0
+const LEDGE_GRAB_COOLDOWN := 0.5
+const CLIMB_SPEED := 100.0
+const LEDGE_DETECTION_RAY_LENGTH := 40.0
+const LEDGE_DETECTION_RAY_COUNT := 3
+
+# Stamina constants
+const MAX_STAMINA := 100.0
+const STAMINA_REGEN_RATE := 10.0
+const STAMINA_DEPLETION_RATE_CLIMB := 20.0
+const STAMINA_DEPLETION_RATE_JUMP := 15.0
+const STAMINA_DEPLETION_RATE_GRAB := 5.0
+const STAMINA_MINOR_THRESHOLD := 30.0
+
+# Input buffering
+const INPUT_BUFFER_TIME := 0.1
+
+# Physics layers
+const PHYSICS_LAYER_PLAYER := 1
+const PHYSICS_LAYER_WORLD := 2
+const PHYSICS_LAYER_LEDGE := 4
+const PHYSICS_LAYER_COLLECTIBLE := 8
+
+# State flags
+enum PlayerState {
+	IDLE,
+	RUNNING,
+	JUMPING,
+	FALLING,
+	CLIMBING,
+	GRABBING,
+	LEDGE_HANGING,
+	STUNNED
+}
+=== END FILE ===
+
+=== FILE: systems/player_controller/stamina.gd ===
+extends RefCounted
+
+class_name StaminaManager
+
+const Constants := preload("res://systems/player_controller/constants.gd")
+
+var current_stamina: float = Constants.MAX_STAMINA
+var is_recovering: bool = false
+var last_depletion_time: float = 0.0
+
+func _init() -> void:
+	current_stamina = Constants.MAX_STAMINA
+
+func update(delta: float) -> void:
+	if is_recovering and current_stamina < Constants.MAX_STAMINA:
+		current_stamina += Constants.STAMINA_REGEN_RATE * delta
+		current_stamina = min(current_stamina, Constants.MAX_STAMINA)
+
+func can_perform_action(cost: float) -> bool:
+	return current_stamina >= cost
+
+func deplete(cost: float) -> bool:
+	if not can_perform_action(cost):
+		return false
+	current_stamina -= cost
+	last_depletion_time = Time.get_ticks_msec() / 1000.0
+	is_recovering = true
+	return true
+
+func start_recovery() -> void:
+	is_recovering = true
+
+func stop_recovery() -> void:
+	is_recovering = false
+
+func get_stamina() -> float:
+	return current_stamina
+
+func get_stamina_percentage() -> float:
+	return current_stamina / Constants.MAX_STAMINA
+
+func is_low() -> bool:
+	return current_stamina <= Constants.STAMINA_MINOR_THRESHOLD
+=== END FILE ===
+
+=== FILE: systems/player_controller/player_input.gd ===
+extends RefCounted
+
+class_name PlayerInputHandler
+
+const Constants := preload("res://systems/player_controller/constants.gd")
+
+signal jump_requested
+signal grab_requested
+signal climb_up_requested
+signal climb_down_requested
+signal climb_release_requested
+
+var move_direction: Vector2 = Vector2.ZERO
+var is_jump_pressed: bool = false
+var is_jump_just_pressed: bool = false
+var is_grab_pressed: bool = false
+var is_grab_just_pressed: bool = false
+var is_climb_up_pressed: bool = false
+var is_climb_down_pressed: bool = false
+var is_climb_release_pressed: bool = false
+
+func _init() -> void:
+	pass
+
+func process_input() -> void:
+	is_jump_just_pressed = false
+	is_grab_just_pressed = false
+	is_climb_up_pressed = false
+	is_climb_down_pressed = false
+	is_climb_release_pressed = false
+
+	if Input.is_action_just_pressed("jump"):
+		is_jump_pressed = true
+		is_jump_just_pressed = true
+		jump_requested.emit()
+
+	if Input.is_action_pressed("jump"):
+		is_jump_pressed = true
+	else:
+		is_jump_pressed = false
+
+	if Input.is_action_just_pressed("grab"):
+		is_grab_pressed = true
+		is_grab_just_pressed = true
+		grab_requested.emit()
+
+	if Input.is_action_pressed("grab"):
+		is_grab_pressed = true
+	else:
+		is_grab_pressed = false
+
+	if Input.is_action_pressed("climb_up"):
+		is_climb_up_pressed = true
+		climb_up_requested.emit()
+	else:
+		is_climb_up_pressed = false
+
+	if Input.is_action_pressed("climb_down"):
+		is_climb_down_pressed = true
+		climb_down_requested.emit()
+	else:
+		is_climb_down_pressed = false
+
+	if Input.is_action_just_pressed("climb_release"):
+		is_climb_release_pressed = true
+		climb_release_requested.emit()
+	else:
+		is_climb_release_pressed = false
+
+	move_direction = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+
+func is_jump_requested() -> bool:
+	return is_jump_just_pressed
+
+func is_grab_requested() -> bool:
+	return is_grab_just_pressed
+
+func is_climbing_up() -> bool:
+	return is_climb_up_pressed
+
+func is_climbing_down() -> bool:
+	return is_climb_down_pressed
+
+func is_climb_release() -> bool:
+	return is_climb_release_pressed
+
+func get_move_direction() -> Vector2:
+	return move_direction
+=== END FILE ===
+
+=== END OF RESPONSE ===

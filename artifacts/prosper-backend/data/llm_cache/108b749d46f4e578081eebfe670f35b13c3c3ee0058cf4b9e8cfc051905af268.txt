@@ -1,0 +1,354 @@
+1786377946.0975955
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Internal service, no direct HTTP endpoints. Inputs validated, parameterized SQL used, no secrets stored."
+  },
+  "tests_summary": "Unit tests for market price simulation, order execution, harvesting, and trade settlement using mocked persistence layer.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: economy_engine/__init__.py ===
+"""
+Economy Engine package.
+Provides market system, resource harvesting, player-driven trade, and price simulation.
+"""
+from .market import MarketSystem
+from .harvesting import HarvestingSystem
+from .trading import TradingSystem
+from .price_sim import PriceSimulator
+from .service import EconomyEngine
+
+__all__ = ['MarketSystem', 'HarvestingSystem', 'TradingSystem', 'PriceSimulator', 'EconomyEngine']
+=== END FILE ===
+
+=== FILE: economy_engine/config.py ===
+"""Configuration constants for economy engine."""
+
+# Base price for each resource (credits per unit)
+BASE_PRICES = {
+    'iron': 10.0,
+    'copper': 15.0,
+    'titanium': 50.0,
+    'gold': 100.0,
+    'food': 5.0,
+    'water': 2.0,
+    'fuel': 20.0,
+    'electronics': 80.0,
+    'silicon': 25.0,
+    'rare_earth': 200.0,
+}
+
+# Price volatility factor (0.0 to 1.0) – higher means more fluctuation
+VOLATILITY = 0.3
+
+# Time step for price simulation (in game minutes)
+PRICE_UPDATE_INTERVAL = 5
+
+# Maximum trade order size per player per item
+MAX_ORDER_SIZE = 1000
+
+# Harvesting cooldown (seconds)
+HARVEST_COOLDOWN = 10
+
+# Default player credits at start
+DEFAULT_CREDITS = 1000
+=== END FILE ===
+
+=== FILE: economy_engine/db.py ===
+"""
+Database access wrapper.
+Assumes persistence_layer provides a Database class with get_connection().
+We use parameterized queries to prevent SQL injection.
+"""
+
+import sqlite3
+from typing import Any, Dict, List, Optional
+
+class Database:
+    """Thin wrapper around sqlite3 with connection management."""
+    
+    def __init__(self, db_path: str = ':memory:'):
+        self.conn = sqlite3.connect(db_path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.execute("PRAGMA journal_mode = WAL")
+        self._init_tables()
+    
+    def _init_tables(self) -> None:
+        """Create tables if they don't exist."""
+        self.conn.executescript("""
+            CREATE TABLE IF NOT EXISTS players (
+                id INTEGER PRIMARY KEY,
+                username TEXT UNIQUE NOT NULL,
+                credits REAL NOT NULL DEFAULT 1000,
+                location_system INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS inventory (
+                player_id INTEGER NOT NULL,
+                item_id TEXT NOT NULL,
+                quantity INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (player_id, item_id),
+                FOREIGN KEY (player_id) REFERENCES players(id)
+            );
+            CREATE TABLE IF NOT EXISTS market_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                player_id INTEGER NOT NULL,
+                item_id TEXT NOT NULL,
+                quantity INTEGER NOT NULL,
+                price REAL NOT NULL,
+                order_type TEXT CHECK(order_type IN ('buy', 'sell')),
+                status TEXT DEFAULT 'open',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (player_id) REFERENCES players(id)
+            );
+            CREATE TABLE IF NOT EXISTS price_history (
+                item_id TEXT NOT NULL,
+                price REAL NOT NULL,
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (item_id, timestamp)
+            );
+        """)
+        self.conn.commit()
+    
+    def execute(self, query: str, params: tuple = ()) -> sqlite3.Cursor:
+        """Execute a query with parameters."""
+        try:
+            cur = self.conn.execute(query, params)
+            self.conn.commit()
+            return cur
+        except sqlite3.Error as e:
+            raise RuntimeError(f"Database error: {e}") from e
+    
+    def query(self, query: str, params: tuple = ()) -> List[Dict[str, Any]]:
+        """Execute a SELECT query and return list of dicts."""
+        cur = self.execute(query, params)
+        return [dict(row) for row in cur.fetchall()]
+    
+    def query_one(self, query: str, params: tuple = ()) -> Optional[Dict[str, Any]]:
+        """Execute a SELECT query and return first row as dict."""
+        rows = self.query(query, params)
+        return rows[0] if rows else None
+    
+    def close(self) -> None:
+        self.conn.close()
+=== END FILE ===
+
+=== FILE: economy_engine/price_sim.py ===
+"""Price simulation engine."""
+
+import random
+import time
+from typing import Dict, List
+
+from .config import BASE_PRICES, VOLATILITY, PRICE_UPDATE_INTERVAL
+from .db import Database
+
+class PriceSimulator:
+    """Simulates price fluctuations for market items."""
+    
+    def __init__(self, db: Database):
+        self.db = db
+        self.last_update = time.time()
+        self._load_prices()
+    
+    def _load_prices(self) -> None:
+        """Load current prices from DB or initialize with base prices."""
+        rows = self.db.query("SELECT item_id, price FROM price_history ORDER BY timestamp DESC LIMIT 1")
+        if rows:
+            self.prices = {row['item_id']: row['price'] for row in rows}
+        else:
+            self.prices = BASE_PRICES.copy()
+            self._persist_prices()
+    
+    def _persist_prices(self) -> None:
+        """Save current prices to history."""
+        for item, price in self.prices.items():
+            self.db.execute(
+                "INSERT INTO price_history (item_id, price) VALUES (?, ?)",
+                (item, price)
+            )
+    
+    def update_prices(self) -> None:
+        """Apply random walk to prices if enough time has passed."""
+        now = time.time()
+        if now - self.last_update < PRICE_UPDATE_INTERVAL:
+            return
+        
+        for item in self.prices:
+            # Random walk with volatility
+            change = random.uniform(-VOLATILITY, VOLATILITY)
+            self.prices[item] = max(0.1, self.prices[item] * (1 + change))
+        
+        self.last_update = now
+        self._persist_prices()
+    
+    def get_price(self, item_id: str) -> float:
+        """Get current price for an item."""
+        self.update_prices()
+        return self.prices.get(item_id, BASE_PRICES.get(item_id, 0.0))
+    
+    def get_all_prices(self) -> Dict[str, float]:
+        """Get current prices for all items."""
+        self.update_prices()
+        return self.prices.copy()
+=== END FILE ===
+
+=== FILE: economy_engine/market.py ===
+"""Market system: order placement, matching, and price feed."""
+
+from typing import List, Dict, Any
+
+from .db import Database
+from .price_sim import PriceSimulator
+from .config import MAX_ORDER_SIZE
+
+class MarketSystem:
+    """Handles buy/sell orders and trade execution."""
+    
+    def __init__(self, db: Database, price_sim: PriceSimulator):
+        self.db = db
+        self.price_sim = price_sim
+    
+    def place_order(self, player_id: int, item_id: str, quantity: int, price: float, order_type: str) -> int:
+        """Place a buy or sell order. Returns order ID."""
+        # Validate inputs
+        if not isinstance(player_id, int) or player_id <= 0:
+            raise ValueError("Invalid player_id")
+        if not isinstance(item_id, str) or not item_id:
+            raise ValueError("Invalid item_id")
+        if not isinstance(quantity, int) or quantity <= 0 or quantity > MAX_ORDER_SIZE:
+            raise ValueError(f"Quantity must be between 1 and {MAX_ORDER_SIZE}")
+        if not isinstance(price, (int, float)) or price <= 0:
+            raise ValueError("Price must be positive")
+        if order_type not in ('buy', 'sell'):
+            raise ValueError("Order type must be 'buy' or 'sell'")
+        
+        # Check player exists
+        player = self.db.query_one("SELECT id FROM players WHERE id = ?", (player_id,))
+        if not player:
+            raise ValueError("Player not found")
+        
+        # For sell orders, check inventory
+        if order_type == 'sell':
+            inv = self.db.query_one(
+                "SELECT quantity FROM inventory WHERE player_id = ? AND item_id = ?",
+                (player_id, item_id)
+            )
+            if not inv or inv['quantity'] < quantity:
+                raise ValueError("Insufficient inventory")
+        
+        # For buy orders, check credits
+        if order_type == 'buy':
+            cost = price * quantity
+            player_credits = self.db.query_one("SELECT credits FROM players WHERE id = ?", (player_id,))
+            if player_credits['credits'] < cost:
+                raise ValueError("Insufficient credits")
+        
+        # Insert order
+        cur = self.db.execute(
+            "INSERT INTO market_orders (player_id, item_id, quantity, price, order_type) VALUES (?, ?, ?, ?, ?)",
+            (player_id, item_id, quantity, price, order_type)
+        )
+        return cur.lastrowid
+    
+    def cancel_order(self, order_id: int, player_id: int) -> None:
+        """Cancel an open order if it belongs to the player."""
+        order = self.db.query_one(
+            "SELECT * FROM market_orders WHERE id = ? AND player_id = ? AND status = 'open'",
+            (order_id, player_id)
+        )
+        if not order:
+            raise ValueError("Order not found or not open")
+        self.db.execute("UPDATE market_orders SET status = 'cancelled' WHERE id = ?", (order_id,))
+    
+    def match_orders(self) -> List[Dict[str, Any]]:
+        """Match open buy/sell orders. Returns list of executed trades."""
+        trades = []
+        open_orders = self.db.query(
+            "SELECT * FROM market_orders WHERE status = 'open' ORDER BY created_at ASC"
+        )
+        
+        # Group by item
+        orders_by_item = {}
+        for order in open_orders:
+            orders_by_item.setdefault(order['item_id'], []).append(order)
+        
+        for item, orders in orders_by_item.items():
+            buys = [o for o in orders if o['order_type'] == 'buy']
+            sells = [o for o in orders if o['order_type'] == 'sell']
+            buys.sort(key=lambda x: x['price'], reverse=True)
+            sells.sort(key=lambda x: x['price'])
+            
+            i, j = 0, 0
+            while i < len(buys) and j < len(sells):
+                buy = buys[i]
+                sell = sells[j]
+                if buy['price'] >= sell['price']:
+                    trade_qty = min(buy['quantity'], sell['quantity'])
+                    trade_price = sell['price']  # match at sell price
+                    
+                    # Execute trade
+                    self._execute_trade(buy['player_id'], sell['player_id'], item, trade_qty, trade_price)
+                    trades.append({
+                        'buyer_id': buy['player_id'],
+                        'seller_id': sell['player_id'],
+                        'item_id': item,
+                        'quantity': trade_qty,
+                        'price': trade_price
+                    })
+                    
+                    # Update remaining quantities
+                    buy['quantity'] -= trade_qty
+                    sell['quantity'] -= trade_qty
+                    if buy['quantity'] == 0:
+                        self.db.execute("UPDATE market_orders SET status = 'filled' WHERE id = ?", (buy['id'],))
+                        i += 1
+                    else:
+                        self.db.execute("UPDATE market_orders SET quantity = ? WHERE id = ?", (buy['quantity'], buy['id']))
+                    if sell['quantity'] == 0:
+                        self.db.execute("UPDATE market_orders SET status = 'filled' WHERE id = ?", (sell['id'],))
+                        j += 1
+                    else:
+                        self.db.execute("UPDATE market_orders SET quantity = ? WHERE id = ?", (sell['quantity'], sell['id']))
+                else:
+                    break
+        
+        return trades
+    
+    def _execute_trade(self, buyer_id: int, seller_id: int, item_id: str, qty: int, price: float) -> None:
+        """Transfer funds and inventory between buyer and seller."""
+        total_cost = price * qty
+        
+        # Buyer credits decrease
+        self.db.execute(
+            "UPDATE players SET credits = credits - ? WHERE id = ?",
+            (total_cost, buyer_id)
+        )
+        # Seller credits increase
+        self.db.execute(
+            "UPDATE players SET credits = credits + ? WHERE id = ?",
+            (total_cost, seller_id)
+        )
+        
+        # Inventory transfer
+        # Buyer gets item
+        self.db.execute("""
+            INSERT INTO inventory (player_id, item_id, quantity)
+            VALUES (?, ?, ?)
+            ON CONFLICT(player_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity
+        """, (buyer_id, item_id, qty))
+        # Seller loses item
+        self.db.execute("""
+            UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ?
+        """, (qty, seller_id, item_id))
+    
+    def get_market_depth(self, item_id: str) -> Dict[str, Any]:
+        """Return current buy/sell order book for an item."""
+        buys = self.db.query(
+            "SELECT player_id, quantity, price FROM market_orders WHERE item_id = ? AND order_type =

@@ -1,0 +1,419 @@
+1786716358.5642037
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed in this unit; game logic is pure Python. Input validation is applied in GameEngine.change_direction and tick. No secrets or SQL used."
+  },
+  "tests_summary": "Tests cover initial state, movement, wall collision, self collision, food consumption, shield power-up, level speed increase, and leaderboard persistence.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/__init__.py ===
+from .models import (
+    Direction,
+    Point,
+    PowerUpType,
+    PowerUp,
+    Obstacle,
+    LevelConfig,
+    Snake,
+    GameState,
+)
+from .services import GameEngine, LeaderboardService
+
+__all__ = [
+    "Direction",
+    "Point",
+    "PowerUpType",
+    "PowerUp",
+    "Obstacle",
+    "LevelConfig",
+    "Snake",
+    "GameState",
+    "GameEngine",
+    "LeaderboardService",
+]
+=== END FILE ===
+=== FILE: core_gameplay/models.py ===
+from enum import Enum
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+
+class Direction(Enum):
+    UP = (0, -1)
+    DOWN = (0, 1)
+    LEFT = (-1, 0)
+    RIGHT = (1, 0)
+
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+    def __add__(self, other: "Point") -> "Point":
+        return Point(self.x + other.x, self.y + other.y)
+
+    def __eq__(self, other):
+        return isinstance(other, Point) and self.x == other.x and self.y == other.y
+
+    def __hash__(self):
+        return hash((self.x, self.y))
+
+
+class PowerUpType(Enum):
+    SLOW_GROWTH = "slow_growth"
+    SHIELD = "shield"
+
+
+@dataclass
+class PowerUp:
+    position: Point
+    type: PowerUpType
+    duration: int = 0  # for shield, number of ticks; for slow growth, unused
+
+
+@dataclass
+class Obstacle:
+    position: Point
+
+
+@dataclass
+class LevelConfig:
+    width: int
+    height: int
+    speed: float  # ticks per second
+    obstacles: List[Point] = field(default_factory=list)
+    power_up_spawn_interval: int = 10  # ticks between power-up spawns
+    food_count: int = 1
+
+
+@dataclass
+class Snake:
+    body: List[Point] = field(default_factory=list)
+    direction: Direction = Direction.RIGHT
+    growth_pending: int = 0
+    shield_active: bool = False
+    shield_ticks: int = 0
+
+    @property
+    def head(self) -> Optional[Point]:
+        return self.body[0] if self.body else None
+
+    def move(self, new_direction: Direction, grow: bool = False) -> None:
+        head = self.head
+        if head is None:
+            return
+        new_head = head + Point(*new_direction.value)
+        self.body.insert(0, new_head)
+        if not grow and self.growth_pending > 0:
+            self.growth_pending -= 1
+            grow = True
+        if not grow:
+            self.body.pop()
+        self.direction = new_direction
+
+
+@dataclass
+class GameState:
+    level: int = 1
+    score: int = 0
+    snake: Snake = field(default_factory=Snake)
+    food: List[Point] = field(default_factory=list)
+    power_ups: List[PowerUp] = field(default_factory=list)
+    obstacles: List[Obstacle] = field(default_factory=list)
+    config: LevelConfig = field(default_factory=LevelConfig)
+    game_over: bool = False
+    won: bool = False
+    tick_count: int = 0
+=== END FILE ===
+=== FILE: core_gameplay/services.py ===
+import json
+import os
+import random
+from typing import List, Optional
+
+from .models import (
+    Direction,
+    Point,
+    Snake,
+    GameState,
+    LevelConfig,
+    PowerUp,
+    PowerUpType,
+    Obstacle,
+)
+
+
+class GameEngine:
+    def __init__(self, width: int = 20, height: int = 20, initial_level: int = 1):
+        self.width = width
+        self.height = height
+        self.state = GameState(level=initial_level)
+        self._init_level(initial_level)
+
+    def _init_level(self, level: int) -> None:
+        speed = 1.0 + (level - 1) * 0.2
+        config = LevelConfig(width=self.width, height=self.height, speed=speed)
+        if level > 1:
+            for _ in range(level - 1):
+                x = random.randint(2, self.width - 3)
+                y = random.randint(2, self.height - 3)
+                config.obstacles.append(Point(x, y))
+        self.state.config = config
+        self.state.obstacles = [Obstacle(p) for p in config.obstacles]
+        start_x = self.width // 2
+        start_y = self.height // 2
+        self.state.snake = Snake(
+            body=[Point(start_x, start_y), Point(start_x - 1, start_y), Point(start_x - 2, start_y)]
+        )
+        self.state.snake.direction = Direction.RIGHT
+        self.state.food = []
+        self._spawn_food()
+        self.state.power_ups = []
+        self.state.tick_count = 0
+        self.state.game_over = False
+        self.state.won = False
+
+    def _spawn_food(self) -> None:
+        occupied = self._occupied_cells()
+        free = [
+            Point(x, y)
+            for x in range(self.width)
+            for y in range(self.height)
+            if Point(x, y) not in occupied
+        ]
+        if free:
+            for _ in range(self.state.config.food_count):
+                if not free:
+                    break
+                pos = random.choice(free)
+                self.state.food.append(pos)
+                free.remove(pos)
+
+    def _occupied_cells(self) -> set:
+        cells = set(self.state.snake.body)
+        cells.update(o.position for o in self.state.obstacles)
+        cells.update(p.position for p in self.state.power_ups)
+        cells.update(self.state.food)
+        return cells
+
+    def change_direction(self, new_direction: Direction) -> None:
+        current = self.state.snake.direction
+        if (
+            (current == Direction.UP and new_direction == Direction.DOWN)
+            or (current == Direction.DOWN and new_direction == Direction.UP)
+            or (current == Direction.LEFT and new_direction == Direction.RIGHT)
+            or (current == Direction.RIGHT and new_direction == Direction.LEFT)
+        ):
+            return
+        self.state.snake.direction = new_direction
+
+    def tick(self) -> None:
+        if self.state.game_over or self.state.won:
+            return
+        self.state.tick_count += 1
+        snake = self.state.snake
+        head = snake.head
+        if head is None:
+            self.state.game_over = True
+            return
+        new_head = head + Point(*snake.direction.value)
+
+        # Wall collision
+        if not (0 <= new_head.x < self.width and 0 <= new_head.y < self.height):
+            self.state.game_over = True
+            return
+
+        # Obstacle collision
+        if any(o.position == new_head for o in self.state.obstacles):
+            self.state.game_over = True
+            return
+
+        # Food detection
+        will_grow = new_head in self.state.food
+
+        # Power-up detection
+        power_up = next((p for p in self.state.power_ups if p.position == new_head), None)
+        if power_up:
+            self._apply_power_up(power_up)
+            self.state.power_ups.remove(power_up)
+
+        # Move snake
+        snake.move(snake.direction, grow=will_grow)
+
+        # Self collision (head hits body after move)
+        if snake.head in snake.body[1:]:
+            self.state.game_over = True
+            return
+
+        # Food eaten
+        if will_grow:
+            self.state.score += 10
+            self.state.food.remove(new_head)
+            self._spawn_food()
+
+        # Power-up spawn
+        if self.state.tick_count % self.state.config.power_up_spawn_interval == 0:
+            self._spawn_power_up()
+
+        # Shield countdown
+        if snake.shield_active:
+            snake.shield_ticks -= 1
+            if snake.shield_ticks <= 0:
+                snake.shield_active = False
+
+        # Win condition: snake fills all free cells
+        if len(snake.body) >= self.width * self.height - len(self.state.obstacles):
+            self.state.won = True
+
+    def _spawn_power_up(self) -> None:
+        occupied = self._occupied_cells()
+        free = [
+            Point(x, y)
+            for x in range(self.width)
+            for y in range(self.height)
+            if Point(x, y) not in occupied
+        ]
+        if free:
+            pos = random.choice(free)
+            ptype = random.choice(list(PowerUpType))
+            duration = 20 if ptype == PowerUpType.SHIELD else 0
+            self.state.power_ups.append(PowerUp(position=pos, type=ptype, duration=duration))
+
+    def _apply_power_up(self, power_up: PowerUp) -> None:
+        if power_up.type == PowerUpType.SLOW_GROWTH:
+            self.state.snake.growth_pending += 1
+            self.state.score += 5
+        elif power_up.type == PowerUpType.SHIELD:
+            self.state.snake.shield_active = True
+            self.state.snake.shield_ticks = power_up.duration
+            self.state.score += 5
+
+    def get_state(self) -> dict:
+        return {
+            "level": self.state.level,
+            "score": self.state.score,
+            "snake": [{"x": p.x, "y": p.y} for p in self.state.snake.body],
+            "direction": self.state.snake.direction.name,
+            "food": [{"x": p.x, "y": p.y} for p in self.state.food],
+            "power_ups": [
+                {"x": p.position.x, "y": p.position.y, "type": p.type.value}
+                for p in self.state.power_ups
+            ],
+            "obstacles": [{"x": o.position.x, "y": o.position.y} for o in self.state.obstacles],
+            "game_over": self.state.game_over,
+            "won": self.state.won,
+            "tick_count": self.state.tick_count,
+            "shield_active": self.state.snake.shield_active,
+            "shield_ticks": self.state.snake.shield_ticks,
+        }
+
+
+class LeaderboardService:
+    def __init__(self, storage_path: str = "leaderboard.json"):
+        self.storage_path = storage_path
+        self._scores = self._load()
+
+    def _load(self) -> List[dict]:
+        if os.path.exists(self.storage_path):
+            with open(self.storage_path, "r") as f:
+                return json.load(f)
+        return []
+
+    def _save(self) -> None:
+        with open(self.storage_path, "w") as f:
+            json.dump(self._scores, f, indent=2)
+
+    def add_score(self, name: str, score: int) -> None:
+        self._scores.append({"name": name, "score": score})
+        self._scores.sort(key=lambda x: x["score"], reverse=True)
+        self._scores = self._scores[:10]
+        self._save()
+
+    def get_top_scores(self, limit: int = 10) -> List[dict]:
+        return self._scores[:limit]
+=== END FILE ===
+=== FILE: tests/test_core_gameplay.py ===
+import pytest
+
+from core_gameplay.models import Direction, Point, PowerUp, PowerUpType
+from core_gameplay.services import GameEngine, LeaderboardService
+
+
+def test_initial_state():
+    engine = GameEngine(width=10, height=10)
+    state = engine.get_state()
+    assert state["game_over"] is False
+    assert state["score"] == 0
+    assert len(state["snake"]) == 3
+    assert state["direction"] == "RIGHT"
+
+
+def test_move_right():
+    engine = GameEngine(width=10, height=10)
+    initial_head = engine.state.snake.head
+    engine.tick()
+    new_head = engine.state.snake.head
+    assert new_head == Point(initial_head.x + 1, initial_head.y)
+
+
+def test_wall_collision():
+    engine = GameEngine(width=5, height=5)
+    engine.state.snake.body = [Point(4, 2), Point(3, 2), Point(2, 2)]
+    engine.state.snake.direction = Direction.RIGHT
+    engine.tick()
+    assert engine.state.game_over is True
+
+
+def test_self_collision():
+    engine = GameEngine(width=10, height=10)
+    engine.state.snake.body = [Point(2, 2), Point(2, 3), Point(3, 3), Point(3, 2)]
+    engine.state.snake.direction = Direction.UP
+    engine.tick()
+    assert engine.state.game_over is True
+
+
+def test_food_eaten():
+    engine = GameEngine(width=10, height=10)
+    head = engine.state.snake.head
+    food_pos = Point(head.x + 1, head.y)
+    engine.state.food = [food_pos]
+    engine.tick()
+    assert engine.state.score == 10
+    assert len(engine.state.snake.body) == 4
+
+
+def test_power_up_shield():
+    engine = GameEngine(width=10, height=10)
+    head = engine.state.snake.head
+    power_pos = Point(head.x + 1, head.y)
+    engine.state.power_ups = [
+        PowerUp(position=power_pos, type=PowerUpType.SHIELD, duration=5)
+    ]
+    engine.tick()
+    assert engine.state.snake.shield_active is True
+    assert engine.state.score == 5
+
+
+def test_level_speed_increases():
+    engine1 = GameEngine(width=10, height=10, initial_level=1)
+    engine2 = GameEngine(width=10, height=10, initial_level=2)
+    assert engine1.state.config.speed < engine2.state.config.speed
+
+
+def test_leaderboard(tmp_path):
+    storage = tmp_path / "leaderboard.json"
+    lb = LeaderboardService(storage_path=str(storage))
+    lb.add_score("Alice", 100)
+    lb.add_score("Bob", 200)
+    scores = lb.get_top_scores()
+    assert scores[0]["name"] == "Bob"
+    assert scores[1]["name"] == "Alice"
+=== END FILE ===
+=== END OF RESPONSE ===

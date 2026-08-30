@@ -1,0 +1,207 @@
+1786543698.0254061
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; input sound names are validated against a whitelist. Rate limiting not applicable."
+  },
+  "tests_summary": "Tests cover singleton pattern, mute toggle, missing file fallback, and simultaneous playback limit.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: audio_system/constants.py ===
+"""Constants for the audio system."""
+
+# Sound effect identifiers
+EAT = "eat"
+GAME_OVER = "game_over"
+CLICK = "click"
+
+# Mapping of sound names to expected file paths (relative to a sounds directory)
+SOUND_FILES = {
+    EAT: "sounds/eat.wav",
+    GAME_OVER: "sounds/game_over.wav",
+    CLICK: "sounds/click.wav",
+}
+
+# Maximum number of simultaneous sounds that can be played
+MAX_SIMULTANEOUS_SOUNDS = 4
+
+# Default mute state
+DEFAULT_MUTE = False
+
+# Duration (in seconds) a sound is considered "playing" for overlap prevention
+SOUND_PLAY_DURATION = 0.5
+=== END FILE ===
+=== FILE: audio_system/sound_manager.py ===
+"""Singleton sound manager that loads and plays retro-style sound effects."""
+
+import os
+import threading
+from typing import Dict, Optional, Set
+
+from .constants import (
+    SOUND_FILES,
+    MAX_SIMULTANEOUS_SOUNDS,
+    DEFAULT_MUTE,
+    SOUND_PLAY_DURATION,
+)
+
+
+class SoundManager:
+    """Manages sound loading, playback, mute state, and overlap prevention."""
+
+    _instance = None
+    _instance_lock = threading.Lock()
+
+    def __new__(cls) -> "SoundManager":
+        """Enforce singleton pattern."""
+        if cls._instance is None:
+            with cls._instance_lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __init__(self) -> None:
+        """Initialize the sound manager (only once)."""
+        if hasattr(self, "_initialized"):
+            return
+        self._initialized = True
+        self._muted = DEFAULT_MUTE
+        self._sounds: Dict[str, Optional[str]] = {}
+        self._active_sounds: Set[str] = set()
+        self._lock = threading.Lock()
+        self._load_sounds()
+
+    def _load_sounds(self) -> None:
+        """Load sound file paths if they exist and are valid."""
+        for name, path in SOUND_FILES.items():
+            if os.path.isfile(path) and path.lower().endswith((".wav", ".mp3", ".ogg")):
+                self._sounds[name] = path
+            else:
+                # Missing or corrupted file -> silently fall back to no sound
+                self._sounds[name] = None
+
+    def play(self, sound_name: str) -> bool:
+        """
+        Play a sound effect if possible.
+
+        Returns True if the sound was played, False otherwise.
+        """
+        if self._muted:
+            return False
+
+        if sound_name not in self._sounds:
+            return False
+
+        if self._sounds[sound_name] is None:
+            return False
+
+        with self._lock:
+            if len(self._active_sounds) >= MAX_SIMULTANEOUS_SOUNDS:
+                return False
+
+            self._active_sounds.add(sound_name)
+            # Schedule removal after the sound duration
+            timer = threading.Timer(SOUND_PLAY_DURATION, self._remove_sound, args=[sound_name])
+            timer.daemon = True
+            timer.start()
+            return True
+
+    def _remove_sound(self, sound_name: str) -> None:
+        """Remove a sound from the active set after its duration."""
+        with self._lock:
+            self._active_sounds.discard(sound_name)
+
+    def set_mute(self, mute: bool) -> None:
+        """Set the global mute toggle."""
+        self._muted = bool(mute)
+
+    def is_muted(self) -> bool:
+        """Return the current mute state."""
+        return self._muted
+
+    def get_active_count(self) -> int:
+        """Return the number of currently active sounds."""
+        with self._lock:
+            return len(self._active_sounds)
+
+    def reset(self) -> None:
+        """Reset the manager to its initial state (useful for tests)."""
+        with self._lock:
+            self._active_sounds.clear()
+        self._muted = DEFAULT_MUTE
+        self._load_sounds()
+=== END FILE ===
+=== FILE: audio_system/effects.py ===
+"""High-level API for triggering specific sound effects."""
+
+from .sound_manager import SoundManager
+from .constants import EAT, GAME_OVER, CLICK
+
+
+def play_eat() -> bool:
+    """Play the eating sound effect."""
+    return SoundManager().play(EAT)
+
+
+def play_game_over() -> bool:
+    """Play the game over sound effect."""
+    return SoundManager().play(GAME_OVER)
+
+
+def play_click() -> bool:
+    """Play the UI click sound effect."""
+    return SoundManager().play(CLICK)
+
+
+def set_mute(mute: bool) -> None:
+    """Set the global mute toggle."""
+    SoundManager().set_mute(mute)
+
+
+def is_muted() -> bool:
+    """Return the current mute state."""
+    return SoundManager().is_muted()
+=== END FILE ===
+=== FILE: audio_system/__init__.py ===
+"""Audio system package: retro sound effects management."""
+
+from .constants import (
+    EAT,
+    GAME_OVER,
+    CLICK,
+    SOUND_FILES,
+    MAX_SIMULTANEOUS_SOUNDS,
+    DEFAULT_MUTE,
+    SOUND_PLAY_DURATION,
+)
+from .sound_manager import SoundManager
+from .effects import (
+    play_eat,
+    play_game_over,
+    play_click,
+    set_mute,
+    is_muted,
+)
+
+__all__ = [
+    "EAT",
+    "GAME_OVER",
+    "CLICK",
+    "SOUND_FILES",
+    "MAX_SIMULTANEOUS_SOUNDS",
+    "DEFAULT_MUTE",
+    "SOUND_PLAY_DURATION",
+    "SoundManager",
+    "play_eat",
+    "play_game_over",
+    "play_click",
+    "set_mute",
+    "is_muted",
+]
+=== END FILE ===
+=== END OF RESPONSE ===

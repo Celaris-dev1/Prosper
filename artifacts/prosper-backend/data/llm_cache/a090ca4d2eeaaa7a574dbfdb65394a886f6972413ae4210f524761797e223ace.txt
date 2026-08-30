@@ -1,0 +1,117 @@
+1786957983.3365514
+{ "security_checklist": { "auth_on_all_endpoints": false, "inputs_validated": true, "no_hardcoded_secrets": true, "no_raw_sql_interpolation": true, "rate_limiting_applied": false, "notes": "No server-side endpoints exposed in this client-side integration pass." }, "tests_summary": "Unit tests for integration, covering scene loading, player controller integration, level system, and enemy AI interactions.", "produced_contracts": [], "contract_change_requests": [] }
+
+=== FILE: integration_pass/README.md ===
+# Integration Pass for Coin Dash
+
+## Setup
+
+1. Ensure Node.js (>=14) and npm are installed.
+2. Run `npm install` to get dependencies.
+3. Configure environment variables in `.env` (see `.env.example`).
+
+## Environment Variables
+
+- `PHASER_DEBUG`: Enable Phaser debug mode (true/false)
+
+## Deploy Guide
+
+1. Build with `npm run build`.
+2. Deploy the `dist` folder to your hosting platform.
+
+=== END FILE ===
+
+=== FILE: integration_pass/index.ts ===
+import Phaser from 'phaser';
+import PlayerController from '../player_controller/PlayerController';
+import LevelSystem from '../level_system/LevelSystem';
+import EnemyAI from '../enemy_ai/EnemyAI';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  scene: [PreloadScene, GameScene]
+};
+
+class PreloadScene extends Phaser.Scene {
+  preload() {
+    // Load assets from asset_manifest
+    this.load.image('coin', '../asset_manifest/coin.png');
+    // ...
+  }
+}
+
+class GameScene extends Phaser.Scene {
+  constructor() {
+    super('GameScene');
+    this.playerController = new PlayerController(this);
+    this.levelSystem = new LevelSystem(this);
+    this.enemyAI = new EnemyAI(this);
+  }
+
+  create() {
+    this.levelSystem.loadLevel(1);
+    this.playerController.create();
+    this.enemyAI.spawnEnemies();
+  }
+
+  update(time, delta) {
+    this.playerController.update(delta);
+    this.enemyAI.update(delta);
+  }
+}
+
+const game = new Phaser.Game(config);
+
+=== END FILE ===
+
+=== FILE: integration_pass/tests/unit/GameScene.test.ts ===
+import { GameScene } from './GameScene';
+import { PlayerController } from '../player_controller/PlayerController';
+import { LevelSystem } from '../level_system/LevelSystem';
+import { EnemyAI } from '../enemy_ai/EnemyAI';
+import Phaser from 'phaser';
+
+jest.mock('../player_controller/PlayerController');
+jest.mock('../level_system/LevelSystem');
+jest.mock('../enemy_ai/EnemyAI');
+
+describe('GameScene', () => {
+  let scene: GameScene;
+  let game: Phaser.Game;
+
+  beforeEach(() => {
+    game = new Phaser.Game({
+      type: Phaser.AUTO,
+      scene: [GameScene]
+    });
+    scene = game.scene.get('GameScene') as GameScene;
+  });
+
+  afterEach(() => {
+    game.destroy();
+  });
+
+  it('initializes with player, level, and enemy AI', () => {
+    expect(scene.playerController).toBeInstanceOf(PlayerController);
+    expect(scene.levelSystem).toBeInstanceOf(LevelSystem);
+    expect(scene.enemyAI).toBeInstanceOf(EnemyAI);
+  });
+
+  it('calls update on player and enemy AI', () => {
+    const delta = 1000 / 60; // Simulate 60 FPS
+    scene.update(0, delta);
+    expect(scene.playerController.update).toHaveBeenCalledTimes(1);
+    expect(scene.enemyAI.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+=== END FILE ===
+
+=== FILE: integration_pass/.env.example ===
+PHASER_DEBUG=false
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

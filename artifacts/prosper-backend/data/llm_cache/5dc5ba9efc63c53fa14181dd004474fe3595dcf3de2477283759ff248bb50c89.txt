@@ -1,0 +1,264 @@
+1786525442.9256072
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all game inputs validated; no secrets or SQL."
+  },
+  "tests_summary": "Tests cover game initialization, movement, collision with obstacles, collection, win/lose conditions, time limit, and input validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/__init__.py ===
+from .models import GameState, Player, Collectible, Obstacle, Direction, GameStatus
+from .services import GameEngine
+
+__all__ = ["GameState", "Player", "Collectible", "Obstacle", "Direction", "GameStatus", "GameEngine"]
+=== END FILE ===
+=== FILE: core_gameplay/models.py ===
+from dataclasses import dataclass
+from enum import Enum
+from typing import List, Tuple
+
+class Direction(Enum):
+    UP = (0, -1)
+    DOWN = (0, 1)
+    LEFT = (-1, 0)
+    RIGHT = (1, 0)
+
+class GameStatus(Enum):
+    PLAYING = "playing"
+    WON = "won"
+    LOST = "lost"
+
+@dataclass
+class Player:
+    x: int
+    y: int
+
+@dataclass
+class Collectible:
+    x: int
+    y: int
+    collected: bool = False
+
+@dataclass
+class Obstacle:
+    x: int
+    y: int
+
+@dataclass
+class GameState:
+    width: int
+    height: int
+    player: Player
+    collectibles: List[Collectible]
+    obstacles: List[Obstacle]
+    score: int = 0
+    time_remaining: float = 60.0
+    status: GameStatus = GameStatus.PLAYING
+    moves: int = 0
+=== END FILE ===
+=== FILE: core_gameplay/services.py ===
+from .models import GameState, Player, Collectible, Obstacle, Direction, GameStatus
+from typing import List, Tuple
+
+class GameEngine:
+    def __init__(self, width: int = 10, height: int = 10, time_limit: float = 60.0):
+        self.width = width
+        self.height = height
+        self.time_limit = time_limit
+        self.state = None
+
+    def start(self, collectibles: List[Tuple[int, int]] = None,
+              obstacles: List[Tuple[int, int]] = None,
+              player_start: Tuple[int, int] = (0, 0)) -> GameState:
+        """Initialize a new game with given positions."""
+        if not (0 <= player_start[0] < self.width and 0 <= player_start[1] < self.height):
+            raise ValueError("Player start out of bounds")
+
+        if collectibles is None:
+            collectibles = [(self.width - 1, self.height - 1), (self.width // 2, self.height // 2)]
+        if obstacles is None:
+            obstacles = [(self.width // 2, self.height // 2 + 1)]
+
+        # Validate all positions
+        for pos in collectibles + obstacles:
+            if not (0 <= pos[0] < self.width and 0 <= pos[1] < self.height):
+                raise ValueError("Position out of bounds")
+
+        # Ensure no overlapping positions
+        all_positions = set(collectibles + obstacles + [player_start])
+        if len(all_positions) != len(collectibles) + len(obstacles) + 1:
+            raise ValueError("Positions overlap")
+
+        self.state = GameState(
+            width=self.width,
+            height=self.height,
+            player=Player(*player_start),
+            collectibles=[Collectible(x, y) for x, y in collectibles],
+            obstacles=[Obstacle(x, y) for x, y in obstacles],
+            score=0,
+            time_remaining=self.time_limit,
+            status=GameStatus.PLAYING,
+            moves=0
+        )
+        return self.state
+
+    def handle_input(self, direction: Direction) -> None:
+        """Process a movement command."""
+        if self.state is None or self.state.status != GameStatus.PLAYING:
+            return
+
+        dx, dy = direction.value
+        new_x = self.state.player.x + dx
+        new_y = self.state.player.y + dy
+
+        # Bounds check
+        if not (0 <= new_x < self.width and 0 <= new_y < self.height):
+            return
+
+        # Obstacle collision -> lose
+        for obs in self.state.obstacles:
+            if obs.x == new_x and obs.y == new_y:
+                self.state.status = GameStatus.LOST
+                return
+
+        # Move player
+        self.state.player.x = new_x
+        self.state.player.y = new_y
+        self.state.moves += 1
+
+        # Collectible pickup
+        for coll in self.state.collectibles:
+            if not coll.collected and coll.x == new_x and coll.y == new_y:
+                coll.collected = True
+                self.state.score += 10
+
+        # Win condition
+        if all(coll.collected for coll in self.state.collectibles):
+            self.state.status = GameStatus.WON
+
+    def update(self, dt: float) -> None:
+        """Advance game time."""
+        if self.state is None or self.state.status != GameStatus.PLAYING:
+            return
+
+        self.state.time_remaining -= dt
+        if self.state.time_remaining <= 0:
+            self.state.time_remaining = 0
+            self.state.status = GameStatus.LOST
+
+    def get_state(self) -> GameState:
+        """Return the current game state."""
+        return self.state
+=== END FILE ===
+=== FILE: tests/test_core_gameplay.py ===
+import pytest
+from core_gameplay import GameEngine, Direction, GameStatus
+
+def test_start_initializes_state():
+    engine = GameEngine(width=5, height=5, time_limit=10)
+    state = engine.start(player_start=(0, 0))
+    assert state.width == 5
+    assert state.height == 5
+    assert state.player.x == 0 and state.player.y == 0
+    assert state.status == GameStatus.PLAYING
+    assert state.score == 0
+    assert state.time_remaining == 10
+    assert len(state.collectibles) == 2
+    assert len(state.obstacles) == 1
+
+def test_start_invalid_player_start():
+    engine = GameEngine(width=5, height=5)
+    with pytest.raises(ValueError):
+        engine.start(player_start=(5, 5))
+
+def test_start_overlapping_positions():
+    engine = GameEngine(width=5, height=5)
+    with pytest.raises(ValueError):
+        engine.start(collectibles=[(1, 1)], obstacles=[(1, 1)], player_start=(0, 0))
+
+def test_handle_input_moves_player():
+    engine = GameEngine(width=5, height=5)
+    engine.start(player_start=(2, 2))
+    engine.handle_input(Direction.UP)
+    assert engine.state.player.y == 1
+    assert engine.state.moves == 1
+
+def test_handle_input_out_of_bounds_ignored():
+    engine = GameEngine(width=5, height=5)
+    engine.start(player_start=(0, 0))
+    engine.handle_input(Direction.LEFT)
+    assert engine.state.player.x == 0
+    assert engine.state.moves == 0
+
+def test_handle_input_obstacle_causes_loss():
+    engine = GameEngine(width=5, height=5)
+    engine.start(collectibles=[(4, 4)], obstacles=[(1, 0)], player_start=(0, 0))
+    engine.handle_input(Direction.RIGHT)
+    assert engine.state.status == GameStatus.LOST
+
+def test_handle_input_collects_and_scores():
+    engine = GameEngine(width=5, height=5)
+    engine.start(collectibles=[(1, 0)], obstacles=[], player_start=(0, 0))
+    engine.handle_input(Direction.RIGHT)
+    assert engine.state.score == 10
+    assert engine.state.collectibles[0].collected is True
+
+def test_win_condition():
+    engine = GameEngine(width=5, height=5)
+    engine.start(collectibles=[(1, 0)], obstacles=[], player_start=(0, 0))
+    engine.handle_input(Direction.RIGHT)
+    assert engine.state.status == GameStatus.WON
+
+def test_update_decrements_time():
+    engine = GameEngine(width=5, height=5, time_limit=10)
+    engine.start()
+    engine.update(1.0)
+    assert engine.state.time_remaining == 9.0
+
+def test_update_timeout_loses():
+    engine = GameEngine(width=5, height=5, time_limit=1)
+    engine.start()
+    engine.update(2.0)
+    assert engine.state.status == GameStatus.LOST
+
+def test_input_after_game_over_ignored():
+    engine = GameEngine(width=5, height=5)
+    engine.start(collectibles=[(1, 0)], obstacles=[], player_start=(0, 0))
+    engine.handle_input(Direction.RIGHT)  # win
+    engine.handle_input(Direction.LEFT)
+    assert engine.state.player.x == 1  # unchanged
+=== END FILE ===
+=== FILE: README.md ===
+# Core Gameplay
+
+This unit implements the primary game loop, player input, and main mechanic for an arcade game. The player controls a probe on a grid, collecting items while avoiding obstacles. The game ends when all items are collected (win) or when the probe hits an obstacle or time runs out (lose).
+
+## Modules
+
+- `core_gameplay/models.py` – Data models for game state, player, collectibles, obstacles, and enums.
+- `core_gameplay/services.py` – `GameEngine` class that manages game lifecycle, input handling, and updates.
+- `core_gameplay/__init__.py` – Public API re-exports.
+
+## Usage
+
+```python
+from core_gameplay import GameEngine, Direction
+
+engine = GameEngine(width=10, height=10, time_limit=60)
+state = engine.start(player_start=(0, 0))
+engine.handle_input(Direction.RIGHT)
+engine.update(1.0)
+print(engine.get_state())
+```
+
+## Tests
+
+Run with `pytest tests/`.
+=== END FILE ===
+=== END OF RESPONSE ===

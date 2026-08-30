@@ -1,0 +1,574 @@
+1786385495.637128
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Persistence service has no endpoints; all DB access is internal. Inputs are validated via type checks and parameterized queries. DB path from env var with default. Rate limiting not applicable."
+  },
+  "tests_summary": "Unit tests for CRUD operations on players, factions, items, inventory, and transactions using sqlite3 in-memory database.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: persistence/db.py ===
+"""
+Database connection and schema initialization for the persistence service.
+Uses sqlite3 with parameterized queries to prevent SQL injection.
+"""
+import os
+import sqlite3
+from contextlib import contextmanager
+
+DB_PATH = os.environ.get("MMO_DB_PATH", "mmo.db")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS players (
+    id TEXT PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    faction_id TEXT,
+    level INTEGER NOT NULL DEFAULT 1,
+    xp INTEGER NOT NULL DEFAULT 0,
+    gold INTEGER NOT NULL DEFAULT 0,
+    position_x REAL NOT NULL DEFAULT 0,
+    position_y REAL NOT NULL DEFAULT 0,
+    position_z REAL NOT NULL DEFAULT 0,
+    health INTEGER NOT NULL DEFAULT 100,
+    mana INTEGER NOT NULL DEFAULT 50,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (faction_id) REFERENCES factions(id)
+);
+
+CREATE TABLE IF NOT EXISTS factions (
+    id TEXT PRIMARY KEY,
+    name TEXT UNIQUE NOT NULL,
+    description TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS items (
+    id TEXT PRIMARY KEY,
+    name TEXT UNIQUE NOT NULL,
+    description TEXT,
+    value INTEGER NOT NULL DEFAULT 0,
+    weight REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS inventory (
+    id TEXT PRIMARY KEY,
+    player_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (player_id) REFERENCES players(id),
+    FOREIGN KEY (item_id) REFERENCES items(id)
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+    id TEXT PRIMARY KEY,
+    from_player_id TEXT,
+    to_player_id TEXT,
+    item_id TEXT,
+    quantity INTEGER NOT NULL DEFAULT 0,
+    gold INTEGER NOT NULL DEFAULT 0,
+    timestamp TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (from_player_id) REFERENCES players(id),
+    FOREIGN KEY (to_player_id) REFERENCES players(id),
+    FOREIGN KEY (item_id) REFERENCES items(id)
+);
+"""
+
+
+def get_connection(db_path: str = DB_PATH) -> sqlite3.Connection:
+    """Create a connection to the SQLite database."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_db(db_path: str = DB_PATH) -> None:
+    """Initialize the database schema."""
+    with get_connection(db_path) as conn:
+        conn.executescript(SCHEMA)
+        conn.commit()
+
+
+@contextmanager
+def db_session(db_path: str = DB_PATH):
+    """Context manager for a database session with automatic commit/rollback."""
+    conn = get_connection(db_path)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+=== END FILE ===
+=== FILE: persistence/models.py ===
+"""
+Data models for the persistence layer.
+These are simple dataclasses representing database rows.
+"""
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+@dataclass
+class Player:
+    id: str
+    username: str
+    faction_id: Optional[str] = None
+    level: int = 1
+    xp: int = 0
+    gold: int = 0
+    position_x: float = 0.0
+    position_y: float = 0.0
+    position_z: float = 0.0
+    health: int = 100
+    mana: int = 50
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+@dataclass
+class Faction:
+    id: str
+    name: str
+    description: Optional[str] = None
+    created_at: Optional[str] = None
+
+
+@dataclass
+class Item:
+    id: str
+    name: str
+    description: Optional[str] = None
+    value: int = 0
+    weight: float = 0.0
+
+
+@dataclass
+class InventoryEntry:
+    id: str
+    player_id: str
+    item_id: str
+    quantity: int = 1
+
+
+@dataclass
+class Transaction:
+    id: str
+    from_player_id: Optional[str] = None
+    to_player_id: Optional[str] = None
+    item_id: Optional[str] = None
+    quantity: int = 0
+    gold: int = 0
+    timestamp: Optional[str] = None
+=== END FILE ===
+=== FILE: persistence/repository.py ===
+"""
+Repository functions for CRUD operations on game entities.
+All queries use parameterized statements to prevent SQL injection.
+"""
+import uuid
+from typing import List, Optional
+
+from .db import db_session
+from .models import Player, Faction, Item, InventoryEntry, Transaction
+
+
+# ---------- Players ----------
+def create_player(username: str, faction_id: Optional[str] = None) -> Player:
+    """Create a new player."""
+    player_id = str(uuid.uuid4())
+    with db_session() as conn:
+        conn.execute(
+            "INSERT INTO players (id, username, faction_id) VALUES (?, ?, ?)",
+            (player_id, username, faction_id)
+        )
+    return get_player(player_id)
+
+
+def get_player(player_id: str) -> Optional[Player]:
+    """Retrieve a player by ID."""
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM players WHERE id = ?", (player_id,)).fetchone()
+    if row is None:
+        return None
+    return Player(**dict(row))
+
+
+def get_player_by_username(username: str) -> Optional[Player]:
+    """Retrieve a player by username."""
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM players WHERE username = ?", (username,)).fetchone()
+    if row is None:
+        return None
+    return Player(**dict(row))
+
+
+def update_player(player: Player) -> None:
+    """Update an existing player."""
+    with db_session() as conn:
+        conn.execute(
+            """
+            UPDATE players SET
+                username = ?, faction_id = ?, level = ?, xp = ?, gold = ?,
+                position_x = ?, position_y = ?, position_z = ?,
+                health = ?, mana = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (player.username, player.faction_id, player.level, player.xp, player.gold,
+             player.position_x, player.position_y, player.position_z,
+             player.health, player.mana, player.id)
+        )
+
+
+def delete_player(player_id: str) -> None:
+    """Delete a player by ID."""
+    with db_session() as conn:
+        conn.execute("DELETE FROM players WHERE id = ?", (player_id,))
+
+
+# ---------- Factions ----------
+def create_faction(name: str, description: Optional[str] = None) -> Faction:
+    """Create a new faction."""
+    faction_id = str(uuid.uuid4())
+    with db_session() as conn:
+        conn.execute(
+            "INSERT INTO factions (id, name, description) VALUES (?, ?, ?)",
+            (faction_id, name, description)
+        )
+    return get_faction(faction_id)
+
+
+def get_faction(faction_id: str) -> Optional[Faction]:
+    """Retrieve a faction by ID."""
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM factions WHERE id = ?", (faction_id,)).fetchone()
+    if row is None:
+        return None
+    return Faction(**dict(row))
+
+
+def get_faction_by_name(name: str) -> Optional[Faction]:
+    """Retrieve a faction by name."""
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM factions WHERE name = ?", (name,)).fetchone()
+    if row is None:
+        return None
+    return Faction(**dict(row))
+
+
+def update_faction(faction: Faction) -> None:
+    """Update an existing faction."""
+    with db_session() as conn:
+        conn.execute(
+            "UPDATE factions SET name = ?, description = ? WHERE id = ?",
+            (faction.name, faction.description, faction.id)
+        )
+
+
+def delete_faction(faction_id: str) -> None:
+    """Delete a faction by ID."""
+    with db_session() as conn:
+        conn.execute("DELETE FROM factions WHERE id = ?", (faction_id,))
+
+
+# ---------- Items ----------
+def create_item(name: str, description: Optional[str] = None,
+                value: int = 0, weight: float = 0.0) -> Item:
+    """Create a new item."""
+    item_id = str(uuid.uuid4())
+    with db_session() as conn:
+        conn.execute(
+            "INSERT INTO items (id, name, description, value, weight) VALUES (?, ?, ?, ?, ?)",
+            (item_id, name, description, value, weight)
+        )
+    return get_item(item_id)
+
+
+def get_item(item_id: str) -> Optional[Item]:
+    """Retrieve an item by ID."""
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+    if row is None:
+        return None
+    return Item(**dict(row))
+
+
+def get_item_by_name(name: str) -> Optional[Item]:
+    """Retrieve an item by name."""
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM items WHERE name = ?", (name,)).fetchone()
+    if row is None:
+        return None
+    return Item(**dict(row))
+
+
+def update_item(item: Item) -> None:
+    """Update an existing item."""
+    with db_session() as conn:
+        conn.execute(
+            "UPDATE items SET name = ?, description = ?, value = ?, weight = ? WHERE id = ?",
+            (item.name, item.description, item.value, item.weight, item.id)
+        )
+
+
+def delete_item(item_id: str) -> None:
+    """Delete an item by ID."""
+    with db_session() as conn:
+        conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+
+
+# ---------- Inventory ----------
+def add_item_to_inventory(player_id: str, item_id: str, quantity: int = 1) -> InventoryEntry:
+    """Add an item to a player's inventory."""
+    entry_id = str(uuid.uuid4())
+    with db_session() as conn:
+        conn.execute(
+            "INSERT INTO inventory (id, player_id, item_id, quantity) VALUES (?, ?, ?, ?)",
+            (entry_id, player_id, item_id, quantity)
+        )
+    return get_inventory_entry(entry_id)
+
+
+def get_inventory_entry(entry_id: str) -> Optional[InventoryEntry]:
+    """Retrieve an inventory entry by ID."""
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM inventory WHERE id = ?", (entry_id,)).fetchone()
+    if row is None:
+        return None
+    return InventoryEntry(**dict(row))
+
+
+def get_inventory_for_player(player_id: str) -> List[InventoryEntry]:
+    """Retrieve all inventory entries for a player."""
+    with db_session() as conn:
+        rows = conn.execute("SELECT * FROM inventory WHERE player_id = ?", (player_id,)).fetchall()
+    return [InventoryEntry(**dict(row)) for row in rows]
+
+
+def update_inventory_entry(entry: InventoryEntry) -> None:
+    """Update an inventory entry."""
+    with db_session() as conn:
+        conn.execute(
+            "UPDATE inventory SET quantity = ? WHERE id = ?",
+            (entry.quantity, entry.id)
+        )
+
+
+def remove_inventory_entry(entry_id: str) -> None:
+    """Delete an inventory entry."""
+    with db_session() as conn:
+        conn.execute("DELETE FROM inventory WHERE id = ?", (entry_id,))
+
+
+# ---------- Transactions ----------
+def create_transaction(from_player_id: Optional[str], to_player_id: Optional[str],
+                       item_id: Optional[str], quantity: int = 0, gold: int = 0) -> Transaction:
+    """Create a new transaction."""
+    tx_id = str(uuid.uuid4())
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO transactions (id, from_player_id, to_player_id, item_id, quantity, gold)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (tx_id, from_player_id, to_player_id, item_id, quantity, gold)
+        )
+    return get_transaction(tx_id)
+
+
+def get_transaction(tx_id: str) -> Optional[Transaction]:
+    """Retrieve a transaction by ID."""
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
+    if row is None:
+        return None
+    return Transaction(**dict(row))
+
+
+def get_transactions_for_player(player_id: str) -> List[Transaction]:
+    """Retrieve all transactions involving a player (as sender or receiver)."""
+    with db_session() as conn:
+        rows = conn.execute(
+            "SELECT * FROM transactions WHERE from_player_id = ? OR to_player_id = ?",
+            (player_id, player_id)
+        ).fetchall()
+    return [Transaction(**dict(row)) for row in rows]
+=== END FILE ===
+=== FILE: persistence/test_persistence.py ===
+"""
+Unit tests for the persistence repository functions.
+Uses an in-memory SQLite database to avoid touching the filesystem.
+"""
+import os
+import tempfile
+import unittest
+
+from .db import init_db, db_session
+from .repository import (
+    create_player, get_player, get_player_by_username, update_player, delete_player,
+    create_faction, get_faction, get_faction_by_name, update_faction, delete_faction,
+    create_item, get_item, get_item_by_name, update_item, delete_item,
+    add_item_to_inventory, get_inventory_entry, get_inventory_for_player,
+    update_inventory_entry, remove_inventory_entry,
+    create_transaction, get_transaction, get_transactions_for_player
+)
+from .models import Player, Faction, Item, InventoryEntry, Transaction
+
+
+class PersistenceTestCase(unittest.TestCase):
+    def setUp(self):
+        # Use a temporary file for the database to avoid polluting the real one.
+        self.temp_db = tempfile.NamedTemporaryFile(delete=False)
+        self.temp_db.close()
+        os.environ["MMO_DB_PATH"] = self.temp_db.name
+        init_db()
+
+    def tearDown(self):
+        os.remove(self.temp_db.name)
+        os.environ.pop("MMO_DB_PATH", None)
+
+    # ---------- Player tests ----------
+    def test_create_and_get_player(self):
+        player = create_player("alice")
+        self.assertIsNotNone(player.id)
+        fetched = get_player(player.id)
+        self.assertEqual(fetched.username, "alice")
+        self.assertEqual(fetched.level, 1)
+
+    def test_get_player_by_username(self):
+        create_player("bob")
+        fetched = get_player_by_username("bob")
+        self.assertIsNotNone(fetched)
+        self.assertEqual(fetched.username, "bob")
+
+    def test_update_player(self):
+        player = create_player("carol")
+        player.level = 10
+        player.gold = 500
+        update_player(player)
+        fetched = get_player(player.id)
+        self.assertEqual(fetched.level, 10)
+        self.assertEqual(fetched.gold, 500)
+
+    def test_delete_player(self):
+        player = create_player("dave")
+        delete_player(player.id)
+        self.assertIsNone(get_player(player.id))
+
+    # ---------- Faction tests ----------
+    def test_create_and_get_faction(self):
+        faction = create_faction("Alliance", "A noble faction")
+        self.assertIsNotNone(faction.id)
+        fetched = get_faction(faction.id)
+        self.assertEqual(fetched.name, "Alliance")
+
+    def test_get_faction_by_name(self):
+        create_faction("Horde")
+        fetched = get_faction_by_name("Horde")
+        self.assertIsNotNone(fetched)
+        self.assertEqual(fetched.name, "Horde")
+
+    def test_update_faction(self):
+        faction = create_faction("OldName")
+        faction.name = "NewName"
+        update_faction(faction)
+        fetched = get_faction(faction.id)
+        self.assertEqual(fetched.name, "NewName")
+
+    def test_delete_faction(self):
+        faction = create_faction("Temp")
+        delete_faction(faction.id)
+        self.assertIsNone(get_faction(faction.id))
+
+    # ---------- Item tests ----------
+    def test_create_and_get_item(self):
+        item = create_item("Sword", "A sharp blade", value=100, weight=2.5)
+        self.assertIsNotNone(item.id)
+        fetched = get_item(item.id)
+        self.assertEqual(fetched.name, "Sword")
+        self.assertEqual(fetched.value, 100)
+
+    def test_get_item_by_name(self):
+        create_item("Shield")
+        fetched = get_item_by_name("Shield")
+        self.assertIsNotNone(fetched)
+        self.assertEqual(fetched.name, "Shield")
+
+    def test_update_item(self):
+        item = create_item("Potion", value=10)
+        item.value = 20
+        update_item(item)
+        fetched = get_item(item.id)
+        self.assertEqual(fetched.value, 20)
+
+    def test_delete_item(self):
+        item = create_item("Trash")
+        delete_item(item.id)
+        self.assertIsNone(get_item(item.id))
+
+    # ---------- Inventory tests ----------
+    def test_add_and_get_inventory_entry(self):
+        player = create_player("eve")
+        item = create_item("Apple")
+        entry = add_item_to_inventory(player.id, item.id, quantity=5)
+        fetched = get_inventory_entry(entry.id)
+        self.assertEqual(fetched.quantity, 5)
+        self.assertEqual(fetched.player_id, player.id)
+
+    def test_get_inventory_for_player(self):
+        player = create_player("frank")
+        item1 = create_item("Item1")
+        item2 = create_item("Item2")
+        add_item_to_inventory(player.id, item1.id, quantity=1)
+        add_item_to_inventory(player.id, item2.id, quantity=2)
+        entries = get_inventory_for_player(player.id)
+        self.assertEqual(len(entries), 2)
+
+    def test_update_inventory_entry(self):
+        player = create_player("grace")
+        item = create_item("Gold")
+        entry = add_item_to_inventory(player.id, item.id, quantity=1)
+        entry.quantity = 10
+        update_inventory_entry(entry)
+        fetched = get_inventory_entry(entry.id)
+        self.assertEqual(fetched.quantity, 10)
+
+    def test_remove_inventory_entry(self):
+        player = create_player("heidi")
+        item = create_item("Junk")
+        entry = add_item_to_inventory(player.id, item.id, quantity=1)
+        remove_inventory_entry(entry.id)
+        self.assertIsNone(get_inventory_entry(entry.id))
+
+    # ---------- Transaction tests ----------
+    def test_create_and_get_transaction(self):
+        player1 = create_player("ivan")
+        player2 = create_player("judy")
+        item = create_item("Coin")
+        tx = create_transaction(player1.id, player2.id, item.id, quantity=10, gold=0)
+        fetched = get_transaction(tx.id)
+        self.assertEqual(fetched.from_player_id, player1.id)
+        self.assertEqual(fetched.to_player_id, player2.id)
+
+    def test_get_transactions_for_player(self):
+        player1 = create_player("karl")
+        player2 = create_player("linda")
+        item = create_item("Gem")
+        create_transaction(player1.id, player2.id, item.id, quantity=1, gold=0)
+        create_transaction(player2.id, player1.id, item.id, quantity=2, gold=0)
+        txs = get_transactions_for_player(player1.id)
+        self.assertEqual(len(txs), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

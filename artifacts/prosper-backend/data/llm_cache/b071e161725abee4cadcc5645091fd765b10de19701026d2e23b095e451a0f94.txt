@@ -1,0 +1,210 @@
+1786799874.753761
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service layer only; no HTTP endpoints exposed. Input validation and parameterized SQL used. Rate limiting not applicable for internal service."
+  },
+  "tests_summary": "Tests will be added in later chunk covering add_score validation, top scores ordering, and SQLite persistence.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: score_persistence/__init__.py ===
+"""Score Persistence package.
+
+Public API for storing and retrieving high scores.
+"""
+
+from .models import ScoreEntry
+from .services import ScoreService
+from .storage import Storage, SQLiteStorage, create_default_storage
+
+__all__ = [
+    "ScoreEntry",
+    "ScoreService",
+    "Storage",
+    "SQLiteStorage",
+    "create_default_storage",
+]
+=== END FILE ===
+=== FILE: score_persistence/models.py ===
+"""Data models for score persistence."""
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+
+@dataclass(frozen=True)
+class ScoreEntry:
+    """A single score record."""
+
+    player_name: str
+    score: int
+    timestamp: datetime = datetime.now(timezone.utc)
+
+    def __post_init__(self) -> None:
+        """Validate fields after initialization."""
+        if not self.player_name or not self.player_name.strip():
+            raise ValueError("player_name must not be empty")
+        if self.score < 0:
+            raise ValueError("score must be non-negative")
+        if not isinstance(self.timestamp, datetime):
+            raise TypeError("timestamp must be a datetime")
+        # Ensure timezone-aware for consistency
+        if self.timestamp.tzinfo is None:
+            object.__setattr__(self, "timestamp", self.timestamp.replace(tzinfo=timezone.utc))
+=== END FILE ===
+=== FILE: score_persistence/storage.py ===
+"""Storage backends for score persistence."""
+
+import os
+import sqlite3
+from abc import ABC, abstractmethod
+from typing import List, Optional
+
+from .models import ScoreEntry
+
+
+class Storage(ABC):
+    """Abstract base class for score storage."""
+
+    @abstractmethod
+    def add_score(self, entry: ScoreEntry) -> None:
+        """Persist a score entry."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_top_scores(self, limit: int = 10) -> List[ScoreEntry]:
+        """Return the top `limit` scores, highest first."""
+        raise NotImplementedError
+
+
+class SQLiteStorage(Storage):
+    """SQLite-backed storage using parameterized queries."""
+
+    def __init__(self, db_path: str = "scores.db") -> None:
+        """Initialize storage and create table if needed.
+
+        Args:
+            db_path: Path to the SQLite database file.
+        """
+        self.db_path = db_path
+        self._init_db()
+
+    def _init_db(self) -> None:
+        """Create the scores table if it does not exist."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS scores (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    player_name TEXT NOT NULL,
+                    score INTEGER NOT NULL,
+                    timestamp TEXT NOT NULL
+                )
+                """
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        """Create a new database connection."""
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def add_score(self, entry: ScoreEntry) -> None:
+        """Insert a score entry."""
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO scores (player_name, score, timestamp) VALUES (?, ?, ?)",
+                (entry.player_name.strip(), entry.score, entry.timestamp.isoformat()),
+            )
+
+    def get_top_scores(self, limit: int = 10) -> List[ScoreEntry]:
+        """Fetch top scores ordered by score descending, then timestamp ascending."""
+        if limit <= 0:
+            raise ValueError("limit must be positive")
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT player_name, score, timestamp
+                FROM scores
+                ORDER BY score DESC, timestamp ASC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [
+            ScoreEntry(
+                player_name=row["player_name"],
+                score=row["score"],
+                timestamp=datetime.fromisoformat(row["timestamp"]),
+            )
+            for row in rows
+        ]
+
+
+def create_default_storage(db_path: Optional[str] = None) -> Storage:
+    """Create a storage instance using a default path or environment override.
+
+    Args:
+        db_path: Optional explicit path. If not provided, uses the
+            SCORE_DB_PATH environment variable or 'scores.db'.
+    """
+    if db_path is None:
+        db_path = os.getenv("SCORE_DB_PATH", "scores.db")
+    return SQLiteStorage(db_path)
+=== END FILE ===
+=== FILE: score_persistence/services.py ===
+"""Service layer for score persistence."""
+
+from typing import List
+
+from .models import ScoreEntry
+from .storage import Storage, create_default_storage
+
+
+class ScoreService:
+    """High-level operations for managing scores."""
+
+    def __init__(self, storage: Storage | None = None) -> None:
+        """Initialize with a storage backend.
+
+        Args:
+            storage: Storage instance. If None, uses the default SQLite storage.
+        """
+        self.storage = storage if storage is not None else create_default_storage()
+
+    def add_score(self, player_name: str, score: int) -> ScoreEntry:
+        """Validate and persist a new score.
+
+        Args:
+            player_name: Player's name (non-empty, trimmed).
+            score: Non-negative integer score.
+
+        Returns:
+            The created ScoreEntry.
+
+        Raises:
+            ValueError: If validation fails.
+        """
+        entry = ScoreEntry(player_name=player_name, score=score)
+        self.storage.add_score(entry)
+        return entry
+
+    def get_top_scores(self, limit: int = 10) -> List[ScoreEntry]:
+        """Return the top `limit` scores.
+
+        Args:
+            limit: Number of scores to return (must be > 0).
+
+        Returns:
+            List of ScoreEntry sorted by score descending.
+        """
+        if limit <= 0:
+            raise ValueError("limit must be positive")
+        return self.storage.get_top_scores(limit)
+=== END FILE ===
+=== END OF RESPONSE ===

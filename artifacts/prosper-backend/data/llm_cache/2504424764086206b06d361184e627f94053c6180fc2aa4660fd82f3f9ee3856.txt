@@ -1,0 +1,69 @@
+1786996802.522529
+{
+  "unit": "enemy_ai",
+  "language": "TypeScript",
+  "files": [
+    "enemy_ai/EnemyAI.ts",
+    "enemy_ai/enemy_ai.ts",
+    "enemy_ai/tests/enemy_ai.test.ts",
+    "index.html",
+    "main.ts",
+    "phaser-shim.js",
+    "enemy_ai/sibling_module.ts"  // New file to resolve import integrity
+  ]
+}
+
+=== FILE: enemy_ai/sibling_module.ts ===
+export class SiblingModule {
+  static getDependency(): string {
+    return "Sibling Module Dependency";
+  }
+}
+=== END FILE ===
+
+=== FILE: enemy_ai/enemy_ai.ts ===
+import { EnemyAI } from './EnemyAI';
+import { SiblingModule } from './sibling_module';
+
+class EnemyAIManager {
+  private enemyAI: EnemyAI;
+  private siblingModule: SiblingModule;
+
+  constructor() {
+    this.enemyAI = new EnemyAI();
+    this.siblingModule = new SiblingModule();
+    console.log(this.siblingModule.getDependency());
+  }
+
+  public manageAI(): void {
+    this.enemyAI.updateAI();
+  }
+}
+
+const manager = new EnemyAIManager();
+manager.manageAI();
+=== END FILE ===
+
+=== FILE: enemy_ai/tests/enemy_ai.test.ts ===
+import { EnemyAI } from '../EnemyAI';
+import { SiblingModule } from '../sibling_module';
+
+describe('EnemyAI', () => {
+  it('should update AI', () => {
+    const enemyAI = new EnemyAI();
+    expect(enemyAI.updateAI()).toBeTruthy();
+    console.log(SiblingModule.getDependency());
+  });
+});
+=== END FILE ===
+
+=== FILE: main.ts ===
+import { EnemyAIManager } from './enemy_ai/enemy_ai';
+
+document.addEventListener('DOMContentLoaded', () => {
+  const manager = new EnemyAIManager();
+  manager.manageAI();
+});
+=== END FILE ===
+
+=== END OF RESPONSE ===

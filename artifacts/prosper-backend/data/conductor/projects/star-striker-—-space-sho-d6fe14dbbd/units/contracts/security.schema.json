@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Schema",
+  "description": "JWT auth model, rate limits, and RBAC roles for Star Striker API.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["issuer", "audience", "expiresIn", "algorithm"],
+      "properties": {
+        "issuer": { "type": "string", "const": "star-striker" },
+        "audience": { "type": "string", "const": "star-striker-client" },
+        "expiresIn": { "type": "string", "pattern": "^\\d+[smhd]$", "default": "1h" },
+        "algorithm": { "type": "string", "enum": ["HS256"] }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["public", "authenticated"],
+      "properties": {
+        "public": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 10 }
+          }
+        },
+        "authenticated": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000, "default": 60000 },
+            "max": { "type": "integer", "minimum": 1, "default": 100 }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"]
+}

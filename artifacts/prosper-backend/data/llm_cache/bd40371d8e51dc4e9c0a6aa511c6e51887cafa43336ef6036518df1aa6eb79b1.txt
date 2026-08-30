@@ -1,0 +1,111 @@
+1787470342.445595
+[
+    {
+        "id": "player_controller",
+        "name": "Player Controller System",
+        "description": "Handles WASD input for ship movement, rotation, and shooting. Validates input to prevent out-of-bounds movement (clamped to screen edges). Implements acceleration/deceleration smoothing. Error handling: ignores invalid input vectors (NaN/Infinity). Edge case: zero-delta frames (no input) skip physics updates.",
+        "depends_on": [],
+        "output_files": ["scenes/player/player.tscn", "scripts/player/player_controller.gd", "scripts/player/player_movement.gd", "scripts/player/player_constants.gd", "scripts/player/player_input_handler.gd"],
+        "platform_layer": "client",
+        "priority": 1
+    },
+    {
+        "id": "enemy_system",
+        "name": "Enemy System",
+        "description": "Manages enemy sprites, AI (basic chase/avoid patterns), and health states. Spawns enemies via signals from wave_manager. Validates enemy positions to avoid overlap with player or other enemies. Error handling: removes null/invalid enemy references. Edge case: handles enemies spawned at screen edges (clamped to bounds).",
+        "depends_on": ["player_controller"],
+        "output_files": ["scenes/enemies/enemy.tscn", "scripts/enemies/enemy.gd", "scripts/enemies/enemy_spawner.gd", "scripts/enemies/enemy_ai.gd", "scripts/enemies/enemy_constants.gd"],
+        "platform_layer": "client",
+        "priority": 2
+    },
+    {
+        "id": "projectile_system",
+        "name": "Projectile System",
+        "description": "Handles projectile spawning (player/enemy), movement, and collision. Uses object pooling for performance. Validates projectile direction/speed to avoid division by zero. Error handling: cleans up stray projectiles after max lifetime (5s). Edge case: simultaneous collisions (prioritizes first hit).",
+        "depends_on": ["player_controller", "enemy_system"],
+        "output_files": ["scenes/projectiles/projectile.tscn", "scripts/projectiles/projectile.gd", "scripts/projectiles/projectile_pool.gd", "scripts/projectiles/projectile_constants.gd", "scripts/projectiles/projectile_collision.gd"],
+        "platform_layer": "client",
+        "priority": 3
+    },
+    {
+        "id": "wave_manager",
+        "name": "Wave Manager System",
+        "description": "Controls enemy wave spawning, timing, and difficulty scaling. Emits signals to enemy_system for spawning. Validates wave data (enemy counts, delays) to prevent softlocks. Error handling: skips invalid waves and logs errors. Edge case: pauses wave timer during boss fights.",
+        "depends_on": ["enemy_system"],
+        "output_files": ["scenes/managers/wave_manager.tscn", "scripts/managers/wave_manager.gd", "scripts/managers/wave_data.gd", "scripts/managers/wave_constants.gd", "scripts/managers/wave_timer.gd"],
+        "platform_layer": "client",
+        "priority": 4
+    },
+    {
+        "id": "collision_system",
+        "name": "Collision System",
+        "description": "Handles hit detection between projectiles, enemies, and player. Uses Godot’s Area2D for precision. Validates collision layers/masks to avoid false positives. Error handling: ignores collisions with deleted objects. Edge case: rapid multi-hits (cooldown per entity pair).",
+        "depends_on": ["player_controller", "enemy_system", "projectile_system"],
+        "output_files": ["scripts/collision/collision_handler.gd", "scripts/collision/hitbox.gd", "scripts/collision/damage_calculator.gd", "scripts/collision/collision_constants.gd", "scripts/collision/collision_layers.gd"],
+        "platform_layer": "shared",
+        "priority": 5
+    },
+    {
+        "id": "scoring_system",
+        "name": "Scoring System",
+        "description": "Tracks score from enemy kills, pickups, and boss defeats. Validates score increments (non-negative). Error handling: clamps score to max int32. Edge case: combo multipliers (resets on missed shots). Persists high scores via ResourceSaver.",
+        "depends_on": ["collision_system"],
+        "output_files": ["scripts/scoring/score_manager.gd", "scripts/scoring/score_display.gd", "scripts/scoring/score_constants.gd", "scripts/scoring/score_saver.gd", "scenes/ui/score_display.tscn"],
+        "platform_layer": "client",
+        "priority": 6
+    },
+    {
+        "id": "hud_system",
+        "name": "HUD System",
+        "description": "Renders the combat_hud overlay with score, wave, health, and boss timer. Validates UI element visibility (e.g., boss timer only during boss waves). Error handling: hides UI if player is null. Edge case: screen resizing (anchors scale with viewport).",
+        "depends_on": ["scoring_system", "wave_manager", "player_controller"],
+        "output_files": ["scenes/ui/hud.tscn", "scripts/ui/hud_controller.gd", "scripts/ui/health_bar.gd", "scripts/ui/wave_display.gd", "scripts/ui/hud_constants.gd"],
+        "platform_layer": "client",
+        "priority": 7
+    },
+    {
+        "id": "fx_system",
+        "name": "Particle FX System",
+        "description": "Manages explosion particles, muzzle flashes, and trail effects. Uses GPUParticles2D for performance. Validates emitter positions to avoid off-screen effects. Error handling: stops emitters if node is freed. Edge case: limits max concurrent particles (1000) to prevent lag.",
+        "depends_on": ["collision_system"],
+        "output_files": ["scenes/fx/explosion.tscn", "scripts/fx/particle_manager.gd", "scripts/fx/explosion.gd", "scripts/fx/particle_constants.gd", "scripts/fx/particle_pool.gd"],
+        "platform_layer": "client",
+        "priority": 8
+    },
+    {
+        "id": "audio_system",
+        "name": "Audio System",
+        "description": "Handles background music, SFX (shooting, explosions), and dynamic volume ducking. Validates audio file paths before loading. Error handling: falls back to silent AudioStream if file missing. Edge case: prevents overlapping SFX (max 3 simultaneous).",
+        "depends_on": [],
+        "output_files": ["scripts/audio/audio_manager.gd", "scripts/audio/sfx_player.gd", "scripts/audio/music_player.gd", "scripts/audio/audio_constants.gd", "resources/audio/theme.tres"],
+        "platform_layer": "client",
+        "priority": 1
+    },
+    {
+        "id": "boss_system",
+        "name": "Boss System",
+        "description": "Implements the boss enemy (spawns after wave 5), with multi-phase attacks and health bars. Validates boss spawn conditions (wave_manager signal). Error handling: resets boss state if player dies mid-fight. Edge case: pauses wave timer during boss intro/outro animations.",
+        "depends_on": ["wave_manager", "enemy_system", "hud_system"],
+        "output_files": ["scenes/boss/boss.tscn", "scripts/boss/boss.gd", "scripts/boss/boss_ai.gd", "scripts/boss/boss_constants.gd", "scripts/boss/boss_health_bar.gd"],
+        "platform_layer": "client",
+        "priority": 9
+    },
+    {
+        "id": "design_subagent",
+        "name": "Design Subagent",
+        "description": "Validates all systems against the game design document. Ensures scene keys (e.g., combat_hud, galaxy_map) match frontend requirements. Checks for missing dependencies, circular imports, and priority conflicts. Error handling: fails build if validation errors exceed threshold.",
+        "depends_on": [],
+        "output_files": ["tools/design_validator.gd", "tools/scene_key_checker.gd", "tools/dependency_graph.gd", "tools/design_report.json", "tools/validation_constants.gd"],
+        "platform_layer": "shared",
+        "priority": 0
+    },
+    {
+        "id": "integration_pass",
+        "name": "Integration Pass",
+        "description": "Final pass to wire all systems together: connects signals (e.g., wave_manager → enemy_system), validates scene trees, and runs smoke tests. Error handling: rolls back to last stable state if integration fails. Edge case: skips optional systems (e.g., audio) if missing.",
+        "depends_on": ["player_controller", "enemy_system", "projectile_system", "wave_manager", "collision_system", "scoring_system", "hud_system", "fx_system", "audio_system", "boss_system", "design_subagent"],
+        "output_files": ["scenes/main_game.tscn", "scripts/integration/integration_manager.gd", "scripts/integration/signal_bus.gd", "tests/integration_test.gd", "resources/integration_config.tres"],
+        "platform_layer": "client",
+        "priority": 99
+    }
+]

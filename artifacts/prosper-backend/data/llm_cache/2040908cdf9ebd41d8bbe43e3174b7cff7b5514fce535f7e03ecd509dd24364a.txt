@@ -1,0 +1,173 @@
+1786612957.9949932
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only; no backend endpoints consumed. Inputs (keyboard) are validated by Phaser. No secrets stored."
+  },
+  "tests_summary": "No tests written in this chunk; will add in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Eater Reborn</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #000;
+            overflow: hidden;
+        }
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+    <!-- Set API base URL before modules load -->
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+
+    <!-- Import map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+
+    <!-- Load game boot file -->
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/main.ts ===
+// Boot file for Snake Eater Reborn UI system
+import Phaser from 'phaser';
+import MenuScene from './scenes/MenuScene.ts';
+import GameOverScene from './scenes/GameOverScene.ts';
+import HUDScene from './scenes/HUDScene.ts';
+// Import core gameplay scene (assumed to exist from core_gameplay unit)
+import GameScene from '../core_gameplay/GameScene.ts';
+
+// Game configuration
+const config = {
+    type: Phaser.AUTO,
+    parent: 'game-container',
+    width: 800,
+    height: 600,
+    backgroundColor: '#1a1a2e',
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [MenuScene, GameScene, HUDScene, GameOverScene]
+};
+
+// Create the game instance
+const game = new Phaser.Game(config);
+
+// Global event bus for UI communication
+export const eventBus = new Phaser.Events.EventEmitter();
+
+// Simple game state manager (could be extended)
+export const gameState = {
+    score: 0,
+    highScore: 0,
+    isGameOver: false
+};
+
+// Listen for score updates from GameScene
+eventBus.on('score-updated', (newScore) => {
+    gameState.score = newScore;
+    if (newScore > gameState.highScore) {
+        gameState.highScore = newScore;
+    }
+});
+
+// Listen for game over
+eventBus.on('game-over', () => {
+    gameState.isGameOver = true;
+    game.scene.start('GameOverScene');
+});
+
+// Listen for game restart
+eventBus.on('restart-game', () => {
+    gameState.isGameOver = false;
+    gameState.score = 0;
+    game.scene.start('GameScene');
+});
+
+export default game;
+=== END FILE ===
+=== FILE: src/scenes/MenuScene.ts ===
+import Phaser from 'phaser';
+import { eventBus } from '../main.ts';
+
+export default class MenuScene extends Phaser.Scene {
+    constructor() {
+        super('MenuScene');
+    }
+
+    create() {
+        // Title
+        this.add.text(400, 200, 'SNAKE EATER REBORN', {
+            fontSize: '48px',
+            fontFamily: 'Arial',
+            color: '#00ff00',
+            fontStyle: 'bold'
+        }).setOrigin(0.5);
+
+        // Instructions
+        this.add.text(400, 300, 'Use arrow keys to move', {
+            fontSize: '20px',
+            fontFamily: 'Arial',
+            color: '#ffffff'
+        }).setOrigin(0.5);
+
+        // Start button
+        const startButton = this.add.text(400, 400, 'PRESS ENTER TO START', {
+            fontSize: '24px',
+            fontFamily: 'Arial',
+            color: '#ffff00'
+        }).setOrigin(0.5);
+
+        // Keyboard input
+        this.input.keyboard.on('keydown-ENTER', () => {
+            eventBus.emit('start-game');
+            this.scene.start('GameScene');
+        });
+
+        // Also allow click/tap
+        startButton.setInteractive({ useHandCursor: true });
+        startButton.on('pointerdown', () => {
+            eventBus.emit('start-game');
+            this.scene.start('GameScene');
+        });
+    }
+}
+=== END FILE ===
+=== FILE: src/phaser-shim.js ===
+// Shim to provide default export for Phaser (which only has named exports)
+export default window.Phaser;
+=== END FILE ===
+=== END OF RESPONSE ===

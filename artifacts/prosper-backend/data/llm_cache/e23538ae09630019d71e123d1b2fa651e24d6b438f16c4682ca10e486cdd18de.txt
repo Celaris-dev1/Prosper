@@ -1,0 +1,66 @@
+1787389306.172757
+[
+  {
+    "id": "core_assets",
+    "name": "Core Assets System",
+    "description": "Centralized asset library for sprites, tilesets, and audio. Handles missing asset fallbacks with placeholder textures/sounds. Validates all file paths at load time. Edge cases: corrupt files, unsupported formats. Security: sanitizes paths to prevent directory traversal.",
+    "depends_on": [],
+    "output_files": ["res://assets/sprites/player.tres", "res://assets/tilesets/castle.tscn", "res://assets/audio/hit.wav", "res://assets/theme.tres", "res://assets/fallbacks.tres"],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller System",
+    "description": "Handles 4-directional movement, attack input, and animation states. Clamps movement to map bounds. Input validation: ignores invalid direction vectors. Edge cases: rapid input toggling, animation interrupts. Security: prevents input injection via action buffer limits.",
+    "depends_on": ["core_assets"],
+    "output_files": ["res://entities/player/player.gd", "res://entities/player/player.tscn", "res://entities/player/animations.tres", "res://entities/player/input_map.tres", "res://tests/player_controller.test.gd"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "enemy_system",
+    "name": "Enemy System",
+    "description": "Manages siege enemy spawning, pathfinding to gate, and attack patterns. Validates spawn points exist in the castle_map scene. Edge cases: no valid path to gate, spawn collisions. Security: prevents enemy count overflow via caps.",
+    "depends_on": ["core_assets"],
+    "output_files": ["res://entities/enemies/enemy.gd", "res://entities/enemies/enemy.tscn", "res://entities/enemies/spawner.gd", "res://entities/enemies/waves.json", "res://tests/enemy_system.test.gd"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "gate_defense_system",
+    "name": "Gate Defense System",
+    "description": "Tracks gate health, damage events from enemies/player, and win/lose conditions. The castle_gate scene (root) renders health visually. Error handling: clamps health between 0-100%. Edge cases: simultaneous damage, zero-damage attacks. Security: validates damage sources.",
+    "depends_on": ["core_assets", "enemy_system"],
+    "output_files": ["res://systems/gate_defense/gate.gd", "res://systems/gate_defense/gate.tscn", "res://systems/gate_defense/health_bar.tscn", "res://systems/gate_defense/constants.tres", "res://tests/gate_defense.test.gd"],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Handles hit detection, damage calculation, and attack cooldowns. The combat_hud scene (overlay) displays cooldowns. Input validation: rejects attacks during cooldown. Edge cases: hitbox overlap, off-screen enemies. Security: server-authoritative damage values.",
+    "depends_on": ["player_controller", "enemy_system", "gate_defense_system"],
+    "output_files": ["res://systems/combat/combat.gd", "res://systems/combat/hitbox.gd", "res://systems/combat/cooldowns.tres", "res://systems/combat/damage_constants.tres", "res://tests/combat.test.gd"],
+    "platform_layer": "shared",
+    "priority": 4
+  },
+  {
+    "id": "design_subagent",
+    "name": "Design Subagent",
+    "description": "Automated design validator for scene composition, asset naming, and system integration. Checks for orphaned nodes, duplicate IDs, and invalid references. Edge cases: circular dependencies, missing assets. Security: read-only filesystem access.",
+    "depends_on": [],
+    "output_files": ["res://tools/design_validator.gd", "res://tools/scene_checker.gd", "res://tools/report_generator.gd"],
+    "platform_layer": "backend",
+    "priority": 0
+  },
+  {
+    "id": "integration_pass",
+    "name": "Integration Pass",
+    "description": "Final integration testing and scene assembly. Validates all systems interact correctly in the main scene (castle_map). Error handling: fails build if critical systems missing. Edge cases: version mismatches, asset corruption. Security: runs in isolated environment.",
+    "depends_on": ["core_assets", "player_controller", "enemy_system", "gate_defense_system", "combat_system", "design_subagent"],
+    "output_files": ["res://integration/main.tscn", "res://integration/test_suite.gd", "res://integration/validation_report.json"],
+    "platform_layer": "backend",
+    "priority": 99
+  }
+]

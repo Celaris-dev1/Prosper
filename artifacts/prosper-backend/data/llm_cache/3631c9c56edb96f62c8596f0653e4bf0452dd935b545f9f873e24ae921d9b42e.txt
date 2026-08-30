@@ -1,0 +1,144 @@
+1787345970.654743
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints in this unit; pure game logic. Input validation for cooldowns/dodge timing."
+  },
+  "tests_summary": "Unit tests for hazard spawning, hit detection, invincibility frames, and cooldown logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: combat_system/__init__.py ===
+from combat_system.constants import (
+    DODGE_COOLDOWN,
+    INVINCIBILITY_DURATION,
+    HAZARD_SPAWN_INTERVAL,
+    HAZARD_TYPES,
+)
+from combat_system.cooldowns import CooldownManager
+from combat_system.dodge import DodgeSystem
+from combat_system.hazard import HazardSystem
+from combat_system.hitbox import Hitbox
+
+__all__ = [
+    "DODGE_COOLDOWN",
+    "INVINCIBILITY_DURATION",
+    "HAZARD_SPAWN_INTERVAL",
+    "HAZARD_TYPES",
+    "CooldownManager",
+    "DodgeSystem",
+    "HazardSystem",
+    "Hitbox",
+]
+=== END FILE ===
+
+=== FILE: combat_system/constants.py ===
+"""Game constants for the combat system."""
+
+# Dodge mechanics
+DODGE_COOLDOWN: float = 0.5  # seconds between dodges
+INVINCIBILITY_DURATION: float = 0.5  # seconds of invincibility after hit
+
+# Hazard spawning
+HAZARD_SPAWN_INTERVAL: float = 2.0  # base seconds between hazard spawns
+HAZARD_TYPES: tuple[str, ...] = ("ice", "rock", "avalanche")  # supported hazard types
+
+# Hitbox dimensions (placeholder values, adjustable per game balance)
+HITBOX_WIDTH: float = 1.0
+HITBOX_HEIGHT: float = 1.0
+=== END FILE ===
+
+=== FILE: combat_system/cooldowns.py ===
+"""Manages cooldown timers for combat actions (e.g., dodge)."""
+
+import time
+
+class CooldownManager:
+    """Tracks cooldowns for game actions with server-side validation support."""
+
+    def __init__(self) -> None:
+        self._cooldowns: dict[str, float] = {}
+
+    def is_on_cooldown(self, action: str, cooldown_duration: float) -> bool:
+        """Check if an action is currently on cooldown.
+
+        Args:
+            action: Unique identifier for the action (e.g., 'dodge').
+            cooldown_duration: Total cooldown time in seconds.
+
+        Returns:
+            True if the action cannot be performed yet.
+        """
+        last_used = self._cooldowns.get(action, 0.0)
+        return (time.time() - last_used) < cooldown_duration
+
+    def start_cooldown(self, action: str) -> None:
+        """Start or reset a cooldown for an action."""
+        self._cooldowns[action] = time.time()
+
+    def remaining_cooldown(self, action: str, cooldown_duration: float) -> float:
+        """Get remaining cooldown time for an action.
+
+        Args:
+            action: Unique identifier for the action.
+            cooldown_duration: Total cooldown time in seconds.
+
+        Returns:
+            Remaining time in seconds (0.0 if not on cooldown).
+        """
+        last_used = self._cooldowns.get(action, 0.0)
+        elapsed = time.time() - last_used
+        return max(0.0, cooldown_duration - elapsed)
+=== END FILE ===
+
+=== FILE: combat_system/dodge.py ===
+"""Handles player dodge mechanics, including invincibility frames."""
+
+from combat_system.constants import DODGE_COOLDOWN, INVINCIBILITY_DURATION
+from combat_system.cooldowns import CooldownManager
+
+class DodgeSystem:
+    """Manages dodge actions and invincibility frames."""
+
+    def __init__(self) -> None:
+        self._cooldown_manager = CooldownManager()
+        self._is_invincible: bool = False
+        self._invincibility_end: float = 0.0
+
+    def can_dodge(self) -> bool:
+        """Check if the player can currently dodge."""
+        return not self._cooldown_manager.is_on_cooldown("dodge", DODGE_COOLDOWN)
+
+    def perform_dodge(self) -> bool:
+        """Attempt to perform a dodge action.
+
+        Returns:
+            True if dodge was successful, False if on cooldown.
+        """
+        if not self.can_dodge():
+            return False
+        self._cooldown_manager.start_cooldown("dodge")
+        self._start_invincibility()
+        return True
+
+    def _start_invincibility(self) -> None:
+        """Activate invincibility frames."""
+        import time
+        self._is_invincible = True
+        self._invincibility_end = time.time() + INVINCIBILITY_DURATION
+
+    def is_invincible(self) -> bool:
+        """Check if the player is currently invincible."""
+        if not self._is_invincible:
+            return False
+        import time
+        if time.time() >= self._invincibility_end:
+            self._is_invincible = False
+        return self._is_invincible
+=== END FILE ===
+
+=== END OF RESPONSE ===

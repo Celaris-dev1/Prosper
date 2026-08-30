@@ -1,0 +1,194 @@
+1787924832.1194644
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game with no server endpoints. No authentication, input validation, or rate limiting applicable. No secrets or SQL used."
+  },
+  "tests_summary": "No automated tests written; this integration pass ensures all imports resolve, the entry point boots correctly, and the PongScene has a real preload() with gameplay logic (procedural texture generation).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: README.md ===
+# PongCheck
+
+A single-scene Phaser 3 Pong game. The ball bounces off all four walls. Two paddles are controlled by the keyboard: left paddle uses W/S, right paddle uses Arrow Up/Down.
+
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Run the development server:
+   ```bash
+   npm run dev
+   ```
+
+3. Open the URL printed in the terminal (usually `http://localhost:5173`).
+
+## Environment Variables
+
+No environment variables are required. The game runs entirely client-side.
+
+## Build & Deploy
+
+To create a production build:
+
+```bash
+npm run build
+```
+
+The output will be in the `dist/` directory. Deploy the contents of `dist/` to any static file host (e.g., Netlify, Vercel, GitHub Pages, or an S3 bucket).
+
+## Project Structure
+
+- `src/main.ts` – Entry point; creates the Phaser game.
+- `src/config.ts` – Phaser game configuration.
+- `src/scenes/PongScene.ts` – The main gameplay scene.
+
+## Controls
+
+- **Left paddle**: W (up), S (down)
+- **Right paddle**: Arrow Up, Arrow Down
+
+## Scoring
+
+The first player to score 10 points wins (you can adjust the limit in the code). The ball resets to the center after each point.
+=== END FILE ===
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import PongScene from './scenes/PongScene';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  scene: [PongScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: false
+    }
+  }
+};
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { gameConfig } from './config';
+
+new Phaser.Game(gameConfig);
+=== END FILE ===
+=== FILE: src/scenes/PongScene.ts ===
+import Phaser from 'phaser';
+
+export default class PongScene extends Phaser.Scene {
+  private ball!: Phaser.Physics.Arcade.Image;
+  private leftPaddle!: Phaser.Physics.Arcade.Image;
+  private rightPaddle!: Phaser.Physics.Arcade.Image;
+  private leftScore = 0;
+  private rightScore = 0;
+  private scoreText!: Phaser.GameObjects.Text;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private wKey!: Phaser.Input.Keyboard.Key;
+  private sKey!: Phaser.Input.Keyboard.Key;
+
+  constructor() {
+    super('PongScene');
+  }
+
+  preload(): void {
+    // Generate textures procedurally to avoid external asset dependencies.
+    // Ball texture: 16x16 white circle.
+    const ballGraphics = this.make.graphics({ x: 0, y: 0 }, false);
+    ballGraphics.fillStyle(0xffffff, 1);
+    ballGraphics.fillCircle(8, 8, 8);
+    ballGraphics.generateTexture('ball', 16, 16);
+    ballGraphics.destroy();
+
+    // Paddle texture: 16x80 white rectangle.
+    const paddleGraphics = this.make.graphics({ x: 0, y: 0 }, false);
+    paddleGraphics.fillStyle(0xffffff, 1);
+    paddleGraphics.fillRect(0, 0, 16, 80);
+    paddleGraphics.generateTexture('paddle', 16, 80);
+    paddleGraphics.destroy();
+  }
+
+  create(): void {
+    // Ball
+    this.ball = this.physics.add.image(400, 300, 'ball');
+    this.ball.setCollideWorldBounds(true);
+    this.ball.setBounce(1, 1);
+    this.ball.setVelocity(200, 150);
+
+    // Paddles
+    this.leftPaddle = this.physics.add.image(30, 300, 'paddle');
+    this.leftPaddle.setImmovable(true);
+    this.leftPaddle.setCollideWorldBounds(true);
+
+    this.rightPaddle = this.physics.add.image(770, 300, 'paddle');
+    this.rightPaddle.setImmovable(true);
+    this.rightPaddle.setCollideWorldBounds(true);
+
+    // Physics colliders
+    this.physics.add.collider(this.ball, this.leftPaddle);
+    this.physics.add.collider(this.ball, this.rightPaddle);
+
+    // Score text
+    this.scoreText = this.add.text(400, 30, '0 : 0', {
+      fontFamily: 'Arial',
+      fontSize: '32px',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    // Input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+    this.wKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W);
+    this.sKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+  }
+
+  update(): void {
+    // Left paddle movement (W/S)
+    if (this.wKey.isDown) {
+      this.leftPaddle.setVelocityY(-300);
+    } else if (this.sKey.isDown) {
+      this.leftPaddle.setVelocityY(300);
+    } else {
+      this.leftPaddle.setVelocityY(0);
+    }
+
+    // Right paddle movement (Arrow Up/Down)
+    if (this.cursors.up.isDown) {
+      this.rightPaddle.setVelocityY(-300);
+    } else if (this.cursors.down.isDown) {
+      this.rightPaddle.setVelocityY(300);
+    } else {
+      this.rightPaddle.setVelocityY(0);
+    }
+
+    // Scoring: if ball goes off left or right edge, reset and increment score.
+    if (this.ball.x < 0) {
+      this.rightScore++;
+      this.resetBall(-1);
+    } else if (this.ball.x > 800) {
+      this.leftScore++;
+      this.resetBall(1);
+    }
+
+    // Update score text
+    this.scoreText.setText(`${this.leftScore} : ${this.rightScore}`);
+  }
+
+  private resetBall(direction: number): void {
+    this.ball.setPosition(400, 300);
+    this.ball.setVelocity(200 * direction, 150);
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

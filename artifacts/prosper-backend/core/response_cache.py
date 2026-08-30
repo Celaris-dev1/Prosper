@@ -43,19 +43,28 @@ def get(model: str, messages: list[dict], mode: str) -> Optional[str]:
     with _lock:
         entry = _store.get(key)
         if entry and time.monotonic() < entry[0]:
-            _hits += 1
-            return entry[1]
-    # Try disk cache
+            resp = entry[1]
+            # Never serve a cached EMPTY/whitespace response — an empty model
+            # reply is a transient anomaly (e.g. Fireworks returning a silent
+            # 200 with empty content on reasoning models); caching it would
+            # poison every retry with the same dead response.
+            if resp and resp.strip():
+                _hits += 1
+                return resp
+            _store.pop(key, None)
+    # Try disk cache (same non-empty guard)
     disk_path = _DISK_CACHE_DIR / f"{key}.txt"
     if disk_path.exists():
         try:
             parts = disk_path.read_text(encoding="utf-8").split("\n", 1)
             if len(parts) == 2 and float(parts[0]) > time.time():
                 response = parts[1]
-                with _lock:
-                    _store[key] = (time.monotonic() + ttl, response)
-                    _hits += 1
-                return response
+                if response and response.strip():
+                    with _lock:
+                        _store[key] = (time.monotonic() + ttl, response)
+                        _hits += 1
+                    return response
+                disk_path.unlink(missing_ok=True)
         except Exception:
             pass
     with _lock:
@@ -64,6 +73,11 @@ def get(model: str, messages: list[dict], mode: str) -> Optional[str]:
 
 
 def set(model: str, messages: list[dict], mode: str, response: str) -> None:
+    if not response or not response.strip():
+        # Never cache an empty response — it is a transient failure, not a value.
+        # Caching it would make every retry of the same prompt immediately
+        # return the dead empty string and fail units that would otherwise pass.
+        return
     ttl = _TTL_BY_MODE.get(mode, _TTL_BY_MODE["default"])
     if ttl == 0:
         return

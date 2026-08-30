@@ -1,0 +1,207 @@
+1786530617.0356905
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service-only unit, no HTTP endpoints. Input validation on genre parameter prevents invalid types and empty strings."
+  },
+  "tests_summary": "Unit tests cover successful design generation for 'fruit_catch', case-insensitive genre handling, rejection of unsupported genres, empty strings, and non-string inputs.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, Typography, HUDLayout, AssetPrompts, DesignSpec
+from .services import DesignService
+
+__all__ = [
+    "ColorPalette",
+    "Typography",
+    "HUDLayout",
+    "AssetPrompts",
+    "DesignSpec",
+    "DesignService",
+]
+=== END FILE ===
+=== FILE: design_subagent/models.py ===
+from dataclasses import dataclass
+from typing import Tuple
+
+@dataclass
+class ColorPalette:
+    background: str
+    primary: str
+    secondary: str
+    accent: str
+    text: str
+    danger: str
+
+@dataclass
+class Typography:
+    font_family: str
+    title_size: int
+    subtitle_size: int
+    body_size: int
+    hud_size: int
+
+@dataclass
+class HUDLayout:
+    score_position: Tuple[float, float]
+    lives_position: Tuple[float, float]
+    timer_position: Tuple[float, float]
+    banner_position: Tuple[float, float]
+
+@dataclass
+class AssetPrompts:
+    basket: str
+    fruit: str
+    bomb: str
+    background: str
+
+@dataclass
+class DesignSpec:
+    genre: str
+    palette: ColorPalette
+    typography: Typography
+    hud_layout: HUDLayout
+    asset_prompts: AssetPrompts
+=== END FILE ===
+=== FILE: design_subagent/services.py ===
+from .models import ColorPalette, Typography, HUDLayout, AssetPrompts, DesignSpec
+
+class DesignService:
+    """Generates design specifications for game genres."""
+
+    _GENRE_PALETTES = {
+        "fruit_catch": ColorPalette(
+            background="#87CEEB",
+            primary="#FFA500",
+            secondary="#32CD32",
+            accent="#FFD700",
+            text="#FFFFFF",
+            danger="#FF0000"
+        ),
+        "space_shooter": ColorPalette(
+            background="#000000",
+            primary="#00FF00",
+            secondary="#00BFFF",
+            accent="#FF00FF",
+            text="#FFFFFF",
+            danger="#FF0000"
+        ),
+    }
+
+    _GENRE_TYPOGRAPHY = {
+        "fruit_catch": Typography(
+            font_family="'Comic Sans MS', cursive, sans-serif",
+            title_size=48,
+            subtitle_size=32,
+            body_size=20,
+            hud_size=24
+        ),
+        "space_shooter": Typography(
+            font_family="'Orbitron', sans-serif",
+            title_size=40,
+            subtitle_size=28,
+            body_size=18,
+            hud_size=22
+        ),
+    }
+
+    _GENRE_HUD = {
+        "fruit_catch": HUDLayout(
+            score_position=(0.05, 0.05),
+            lives_position=(0.95, 0.05),
+            timer_position=(0.5, 0.05),
+            banner_position=(0.5, 0.5)
+        ),
+        "space_shooter": HUDLayout(
+            score_position=(0.05, 0.05),
+            lives_position=(0.95, 0.05),
+            timer_position=(0.5, 0.05),
+            banner_position=(0.5, 0.5)
+        ),
+    }
+
+    _GENRE_ASSETS = {
+        "fruit_catch": AssetPrompts(
+            basket="A woven wicker basket, side view, cartoon style, bright colors",
+            fruit="Assorted fruits (apple, banana, cherry) falling, cartoon style, vibrant",
+            bomb="A black bomb with a lit fuse, cartoon style, warning colors",
+            background="A sunny meadow with trees, cartoon style, bright blue sky"
+        ),
+        "space_shooter": AssetPrompts(
+            basket="A spaceship with a cargo bay, side view, sci-fi style",
+            fruit="Asteroids and crystals, glowing, sci-fi style",
+            bomb="A missile with red warhead, sci-fi style",
+            background="Deep space with stars and nebula, sci-fi style"
+        ),
+    }
+
+    def generate_design(self, genre: str) -> DesignSpec:
+        """Generate a design spec for the given genre."""
+        if not genre or not isinstance(genre, str):
+            raise ValueError("Genre must be a non-empty string")
+        genre = genre.strip().lower()
+        if genre not in self._GENRE_PALETTES:
+            raise ValueError(
+                f"Unsupported genre: {genre}. Supported: {list(self._GENRE_PALETTES.keys())}"
+            )
+        return DesignSpec(
+            genre=genre,
+            palette=self._GENRE_PALETTES[genre],
+            typography=self._GENRE_TYPOGRAPHY[genre],
+            hud_layout=self._GENRE_HUD[genre],
+            asset_prompts=self._GENRE_ASSETS[genre]
+        )
+=== END FILE ===
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent import (
+    DesignService,
+    DesignSpec,
+    ColorPalette,
+    Typography,
+    HUDLayout,
+    AssetPrompts,
+)
+
+class TestDesignService(unittest.TestCase):
+    def setUp(self):
+        self.service = DesignService()
+
+    def test_generate_design_fruit_catch(self):
+        spec = self.service.generate_design("fruit_catch")
+        self.assertIsInstance(spec, DesignSpec)
+        self.assertEqual(spec.genre, "fruit_catch")
+        self.assertIsInstance(spec.palette, ColorPalette)
+        self.assertIsInstance(spec.typography, Typography)
+        self.assertIsInstance(spec.hud_layout, HUDLayout)
+        self.assertIsInstance(spec.asset_prompts, AssetPrompts)
+        self.assertEqual(spec.palette.background, "#87CEEB")
+        self.assertEqual(spec.typography.title_size, 48)
+        self.assertEqual(spec.hud_layout.score_position, (0.05, 0.05))
+        self.assertIn("basket", spec.asset_prompts.basket.lower())
+
+    def test_generate_design_case_insensitive(self):
+        spec = self.service.generate_design("FRUIT_CATCH")
+        self.assertEqual(spec.genre, "fruit_catch")
+
+    def test_generate_design_invalid_genre(self):
+        with self.assertRaises(ValueError):
+            self.service.generate_design("unknown")
+
+    def test_generate_design_empty_genre(self):
+        with self.assertRaises(ValueError):
+            self.service.generate_design("")
+
+    def test_generate_design_non_string(self):
+        with self.assertRaises(ValueError):
+            self.service.generate_design(123)
+
+if __name__ == "__main__":
+    unittest.main()
+=== END FILE ===
+=== END OF RESPONSE ===

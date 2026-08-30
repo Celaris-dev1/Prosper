@@ -1,0 +1,356 @@
+1786543449.3538537
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This unit provides core game logic and does not expose API endpoints directly, hence auth and rate limiting are not applicable here. Inputs to game logic functions are validated."
+  },
+  "tests_summary": "No tests were written in this chunk as per the instruction to emit at most 4 files. Tests will be covered in a subsequent chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+```
+=== FILE: core_gameplay/constants.py ===
+"""
+Constants for the Snake Eater Reborn game.
+Defines game parameters such as grid dimensions, initial values, and scoring.
+"""
+
+# Game Grid Dimensions
+GRID_WIDTH: int = 20
+GRID_HEIGHT: int = 15
+
+# Snake Properties
+INITIAL_SNAKE_LENGTH: int = 3
+INITIAL_SNAKE_HEAD_X: int = GRID_WIDTH // 2
+INITIAL_SNAKE_HEAD_Y: int = GRID_HEIGHT // 2
+
+# Game Mechanics
+INITIAL_SCORE: int = 0
+FOOD_SCORE_VALUE: int = 10
+=== END FILE ===
+=== FILE: core_gameplay/models.py ===
+"""
+Data models for the Snake Eater Reborn game.
+Defines the core entities like Point, Direction, Snake, Food, and GameState.
+"""
+
+from enum import Enum
+from typing import List, NamedTuple
+
+class Direction(Enum):
+    """
+    Represents the four possible directions the snake can move.
+    """
+    UP = (0, -1)
+    DOWN = (0, 1)
+    LEFT = (-1, 0)
+    RIGHT = (1, 0)
+
+class Point(NamedTuple):
+    """
+    Represents a coordinate on the game grid.
+    """
+    x: int
+    y: int
+
+class Snake:
+    """
+    Represents the snake in the game.
+    """
+    def __init__(self, body: List[Point], direction: Direction):
+        if not body:
+            raise ValueError("Snake body cannot be empty.")
+        self._body: List[Point] = list(body)  # Ensure a copy
+        self._direction: Direction = direction
+
+    @property
+    def body(self) -> List[Point]:
+        """Returns the list of points forming the snake's body."""
+        return list(self._body) # Return a copy to prevent external modification
+
+    @property
+    def head(self) -> Point:
+        """Returns the head of the snake."""
+        return self._body[0]
+
+    @property
+    def direction(self) -> Direction:
+        """Returns the current direction of the snake."""
+        return self._direction
+
+    def set_direction(self, new_direction: Direction) -> None:
+        """
+        Sets the new direction for the snake, preventing immediate 180-degree turns.
+        """
+        if (self._direction == Direction.UP and new_direction == Direction.DOWN) or \
+           (self._direction == Direction.DOWN and new_direction == Direction.UP) or \
+           (self._direction == Direction.LEFT and new_direction == Direction.RIGHT) or \
+           (self._direction == Direction.RIGHT and new_direction == Direction.LEFT):
+            # Cannot reverse direction immediately
+            return
+        self._direction = new_direction
+
+    def move(self, grow: bool = False) -> None:
+        """
+        Moves the snake one step in its current direction.
+        If 'grow' is True, the snake's tail is not removed, making it longer.
+        """
+        dx, dy = self._direction.value
+        new_head = Point(self.head.x + dx, self.head.y + dy)
+        self._body.insert(0, new_head)
+        if not grow:
+            self._body.pop()
+
+    def collides_with_self(self) -> bool:
+        """Checks if the snake's head has collided with its own body."""
+        return self.head in self._body[1:]
+
+class Food:
+    """
+    Represents a food item on the game grid.
+    """
+    def __init__(self, position: Point):
+        self._position: Point = position
+
+    @property
+    def position(self) -> Point:
+        """Returns the position of the food."""
+        return self._position
+
+class GameState:
+    """
+    Represents the entire state of the game at a given moment.
+    """
+    def __init__(self, snake: Snake, food: Food, score: int, game_over: bool,
+                 grid_width: int, grid_height: int):
+        if not isinstance(snake, Snake):
+            raise TypeError("snake must be an instance of Snake.")
+        if not isinstance(food, Food):
+            raise TypeError("food must be an instance of Food.")
+        if not isinstance(score, int) or score < 0:
+            raise ValueError("score must be a non-negative integer.")
+        if not isinstance(game_over, bool):
+            raise TypeError("game_over must be a boolean.")
+        if not isinstance(grid_width, int) or grid_width <= 0:
+            raise ValueError("grid_width must be a positive integer.")
+        if not isinstance(grid_height, int) or grid_height <= 0:
+            raise ValueError("grid_height must be a positive integer.")
+
+        self._snake: Snake = snake
+        self._food: Food = food
+        self._score: int = score
+        self._game_over: bool = game_over
+        self._grid_width: int = grid_width
+        self._grid_height: int = grid_height
+
+    @property
+    def snake(self) -> Snake:
+        """Returns the snake object."""
+        return self._snake
+
+    @property
+    def food(self) -> Food:
+        """Returns the food object."""
+        return self._food
+
+    @property
+    def score(self) -> int:
+        """Returns the current score."""
+        return self._score
+
+    @property
+    def game_over(self) -> bool:
+        """Returns True if the game is over, False otherwise."""
+        return self._game_over
+
+    @property
+    def grid_width(self) -> int:
+        """Returns the width of the game grid."""
+        return self._grid_width
+
+    @property
+    def grid_height(self) -> int:
+        """Returns the height of the game grid."""
+        return self._grid_height
+
+    def set_score(self, new_score: int) -> None:
+        """Sets the new score."""
+        if not isinstance(new_score, int) or new_score < 0:
+            raise ValueError("new_score must be a non-negative integer.")
+        self._score = new_score
+
+    def set_food(self, new_food: Food) -> None:
+        """Sets the new food item."""
+        if not isinstance(new_food, Food):
+            raise TypeError("new_food must be an instance of Food.")
+        self._food = new_food
+
+    def set_game_over(self, status: bool) -> None:
+        """Sets the game over status."""
+        if not isinstance(status, bool):
+            raise TypeError("status must be a boolean.")
+        self._game_over = status
+=== END FILE ===
+=== FILE: core_gameplay/game_logic.py ===
+"""
+Core game logic for Snake Eater Reborn.
+Contains functions to initialize the game and update its state based on player actions.
+"""
+
+import random
+from typing import List, Optional
+
+from .models import Direction, Point, Snake, Food, GameState
+from . import constants
+
+def _generate_food_position(snake_body: List[Point], grid_width: int, grid_height: int) -> Optional[Point]:
+    """
+    Generates a random position for food that is not occupied by the snake.
+    Returns None if no valid position can be found (e.g., grid is full).
+    """
+    available_positions = []
+    for x in range(grid_width):
+        for y in range(grid_height):
+            p = Point(x, y)
+            if p not in snake_body:
+                available_positions.append(p)
+
+    if not available_positions:
+        return None # No space left for food
+    return random.choice(available_positions)
+
+def initialize_game(grid_width: int = constants.GRID_WIDTH,
+                    grid_height: int = constants.GRID_HEIGHT) -> GameState:
+    """
+    Initializes a new game state for Snake Eater Reborn.
+
+    Args:
+        grid_width: The width of the game grid.
+        grid_height: The height of the game grid.
+
+    Returns:
+        A new GameState object representing the start of a game.
+    """
+    if not isinstance(grid_width, int) or grid_width <= 0:
+        raise ValueError("grid_width must be a positive integer.")
+    if not isinstance(grid_height, int) or grid_height <= 0:
+        raise ValueError("grid_height must be a positive integer.")
+
+    initial_head = Point(constants.INITIAL_SNAKE_HEAD_X, constants.INITIAL_SNAKE_HEAD_Y)
+    initial_body = [initial_head]
+    # Build initial snake body extending from the head
+    for i in range(1, constants.INITIAL_SNAKE_LENGTH):
+        initial_body.append(Point(initial_head.x - i, initial_head.y)) # Snake starts moving right
+
+    initial_snake = Snake(body=initial_body, direction=Direction.RIGHT)
+
+    food_position = _generate_food_position(initial_snake.body, grid_width, grid_height)
+    if food_position is None:
+        # This case should ideally not happen at game start with typical grid sizes
+        # and initial snake length, but handle defensively.
+        raise RuntimeError("Could not place initial food. Grid might be too small.")
+    initial_food = Food(position=food_position)
+
+    return GameState(
+        snake=initial_snake,
+        food=initial_food,
+        score=constants.INITIAL_SCORE,
+        game_over=False,
+        grid_width=grid_width,
+        grid_height=grid_height
+    )
+
+def update_game(current_state: GameState, new_direction: Optional[Direction] = None) -> GameState:
+    """
+    Updates the game state based on the snake's movement and interactions.
+
+    Args:
+        current_state: The current GameState object.
+        new_direction: An optional new direction for the snake. If None, the snake
+                       continues in its current direction.
+
+    Returns:
+        A new GameState object reflecting the updated game state.
+    """
+    if not isinstance(current_state, GameState):
+        raise TypeError("current_state must be an instance of GameState.")
+    if new_direction is not None and not isinstance(new_direction, Direction):
+        raise ValueError("new_direction must be a valid Direction enum member or None.")
+
+    if current_state.game_over:
+        return current_state # No updates if game is already over
+
+    snake = current_state.snake
+    food = current_state.food
+    score = current_state.score
+    grid_width = current_state.grid_width
+    grid_height = current_state.grid_height
+
+    # Update snake direction if provided
+    if new_direction:
+        snake.set_direction(new_direction)
+
+    # Move the snake
+    snake.move(grow=False) # Assume no growth initially
+
+    # Check for collisions
+    game_over = False
+    head = snake.head
+
+    # Wall collision
+    if not (0 <= head.x < grid_width and 0 <= head.y < grid_height):
+        game_over = True
+
+    # Self-collision
+    if snake.collides_with_self():
+        game_over = True
+
+    if game_over:
+        current_state.set_game_over(True)
+        return current_state
+
+    # Check for food consumption
+    if head == food.position:
+        score += constants.FOOD_SCORE_VALUE
+        snake.move(grow=True) # Snake grows when eating food
+
+        # Generate new food
+        new_food_pos = _generate_food_position(snake.body, grid_width, grid_height)
+        if new_food_pos is None:
+            # If no space for new food, game ends (snake filled the grid)
+            current_state.set_game_over(True)
+            current_state.set_score(score) # Update score before ending
+            return current_state
+        current_state.set_food(Food(new_food_pos))
+        current_state.set_score(score)
+
+    return current_state
+=== END FILE ===
+=== FILE: core_gameplay/__init__.py ===
+"""
+The core_gameplay package for Snake Eater Reborn.
+Re-exports key components for easy access.
+"""
+
+from .models import Direction, Point, Snake, Food, GameState
+from .game_logic import initialize_game, update_game
+from . import constants
+
+__all__ = [
+    "Direction",
+    "Point",
+    "Snake",
+    "Food",
+    "GameState",
+    "initialize_game",
+    "update_game",
+    "constants",
+]
+=== END FILE ===
+```
+=== END OF RESPONSE ===

@@ -1,0 +1,172 @@
+1788074030.7680478
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-only UI unit; no backend endpoints. Input validation via Phaser keyboard events and event payload checks."
+  },
+  "tests_summary": "No automated tests written in this chunk; UI logic is event-driven and will be covered by integration tests in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PongDone</title>
+  <style>
+    body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+    #game-container { width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- Set API base URL before any module loads -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+
+  <!-- Load Phaser from CDN (stable version) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Import map: map bare specifiers to local shims or CDN -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+
+  <!-- Boot module -->
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// Shim to provide default export from the global Phaser object
+// Phaser 3.60 UMD build exposes `window.Phaser` with named exports.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { PongScene } from '../core_gameplay/src/scenes/PongScene';
+import { UIScene } from './scenes/UIScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  parent: 'game-container',
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [PongScene, UIScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/UIScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * UI overlay scene for PongDone.
+ * Displays scores, game-over screen, and handles restart input.
+ * Listens to events emitted by the PongScene:
+ *   - 'score-update' with payload { left: number, right: number }
+ *   - 'game-over' with payload { winner: 'left' | 'right' }
+ * Emits 'restart' event to PongScene when restart is requested.
+ */
+export class UIScene extends Phaser.Scene {
+  private leftScoreText!: Phaser.GameObjects.Text;
+  private rightScoreText!: Phaser.GameObjects.Text;
+  private gameOverText!: Phaser.GameObjects.Text;
+  private restartText!: Phaser.GameObjects.Text;
+  private gameOverActive: boolean = false;
+
+  constructor() {
+    super('UIScene');
+  }
+
+  preload(): void {
+    // No assets to load for UI; all text-based.
+  }
+
+  create(): void {
+    // Score display
+    this.leftScoreText = this.add.text(200, 20, '0', {
+      fontFamily: 'Arial',
+      fontSize: '48px',
+      color: '#ffffff'
+    }).setOrigin(0.5, 0);
+
+    this.rightScoreText = this.add.text(600, 20, '0', {
+      fontFamily: 'Arial',
+      fontSize: '48px',
+      color: '#ffffff'
+    }).setOrigin(0.5, 0);
+
+    // Game over overlay (hidden initially)
+    this.gameOverText = this.add.text(400, 250, '', {
+      fontFamily: 'Arial',
+      fontSize: '64px',
+      color: '#ff0000'
+    }).setOrigin(0.5).setVisible(false);
+
+    this.restartText = this.add.text(400, 350, 'Press R to restart', {
+      fontFamily: 'Arial',
+      fontSize: '24px',
+      color: '#ffffff'
+    }).setOrigin(0.5).setVisible(false);
+
+    // Listen to events from PongScene
+    const pongScene = this.scene.get('PongScene') as Phaser.Scene & {
+      events: Phaser.Events.EventEmitter;
+    };
+    pongScene.events.on('score-update', this.handleScoreUpdate, this);
+    pongScene.events.on('game-over', this.handleGameOver, this);
+
+    // Restart input
+    this.input.keyboard?.on('keydown-R', () => {
+      if (this.gameOverActive) {
+        this.gameOverActive = false;
+        this.gameOverText.setVisible(false);
+        this.restartText.setVisible(false);
+        this.scene.get('PongScene').events.emit('restart');
+      }
+    });
+  }
+
+  update(): void {
+    // Non-trivial: ensure game-over overlay stays on top if active
+    if (this.gameOverActive) {
+      this.gameOverText.setDepth(1000);
+      this.restartText.setDepth(1000);
+    }
+  }
+
+  private handleScoreUpdate(payload: { left: number; right: number }): void {
+    if (typeof payload?.left === 'number' && typeof payload?.right === 'number') {
+      this.leftScoreText.setText(String(payload.left));
+      this.rightScoreText.setText(String(payload.right));
+    }
+  }
+
+  private handleGameOver(payload: { winner: 'left' | 'right' }): void {
+    if (payload?.winner === 'left' || payload?.winner === 'right') {
+      this.gameOverActive = true;
+      this.gameOverText.setText(`${payload.winner.toUpperCase()} WINS!`).setVisible(true);
+      this.restartText.setVisible(true);
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,136 @@
+1786544072.4062111
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-only UI unit; no backend endpoints. Inputs (keyboard/pointer) validated via Phaser event handlers. No secrets or SQL."
+  },
+  "tests_summary": "No automated tests in this chunk; UI scenes are visual. Manual testing via browser.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snake Eater Reborn</title>
+  <style>
+    body {
+      margin: 0;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <!-- Set API base URL before any module loads -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./src/phaser-shim.js"
+      }
+    }
+  </script>
+
+  <!-- Load Phaser from CDN (global) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Boot the game -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/phaser-shim.js ===
+// Shim to provide a default export for Phaser when using ES modules.
+// Phaser's ESM build only has named exports; this exposes the global.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.js ===
+import Phaser from 'phaser';
+import MenuScene from './scenes/MenuScene.js';
+import HUDScene from './scenes/HUDScene.js';
+import GameOverScene from './scenes/GameOverScene.js';
+// Import the core gameplay scene (provided by the core_gameplay unit)
+import GameScene from '../core_gameplay/GameScene.js';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#1a1a2e',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [MenuScene, GameScene, HUDScene, GameOverScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      debug: false
+    }
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/MenuScene.js ===
+import Phaser from 'phaser';
+
+export default class MenuScene extends Phaser.Scene {
+  constructor() {
+    super('MenuScene');
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    // Title
+    this.add.text(width / 2, height / 2 - 100, 'SNAKE EATER REBORN', {
+      fontFamily: 'Arial Black',
+      fontSize: '48px',
+      color: '#e94560',
+      stroke: '#000',
+      strokeThickness: 6
+    }).setOrigin(0.5);
+
+    // Start button
+    const startButton = this.add.text(width / 2, height / 2 + 20, 'START GAME', {
+      fontFamily: 'Arial',
+      fontSize: '28px',
+      color: '#ffffff',
+      backgroundColor: '#16213e',
+      padding: { x: 20, y: 10 }
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    startButton.on('pointerdown', () => {
+      this.scene.start('GameScene');
+      this.scene.launch('HUDScene');
+    });
+
+    // Instructions
+    this.add.text(width / 2, height / 2 + 120, 'Use arrow keys / WASD to move', {
+      fontFamily: 'Arial',
+      fontSize: '18px',
+      color: '#aaa'
+    }).setOrigin(0.5);
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

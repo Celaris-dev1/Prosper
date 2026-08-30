@@ -1,0 +1,426 @@
+1786372991.416165
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; pure simulation service. Inputs validated and sanitized. No secrets or SQL used."
+  },
+  "tests_summary": "Unit tests cover input validation, Monte Carlo simulation correctness, outlier detection, and progression pacing checks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: balance_validator.py ===
+"""
+Balance Validator Service
+
+Performs Monte Carlo combat simulations to detect:
+- Dominant strategies (loadout win rates)
+- Time-to-kill (TTK) outliers
+- Progression pacing issues (e.g., steep difficulty spikes)
+
+This module is self-contained and does not depend on external services.
+All inputs are validated to prevent malformed data from causing errors.
+"""
+
+from __future__ import annotations
+
+import random
+import statistics
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+# ----------------------------------------------------------------------
+# Data Models
+# ----------------------------------------------------------------------
+
+@dataclass
+class WeaponStats:
+    """Weapon characteristics for simulation."""
+    name: str
+    damage_per_shot: float
+    fire_rate: float          # shots per second
+    magazine_size: int
+    reload_time: float        # seconds
+    crit_chance: float        # 0.0 - 1.0
+    crit_multiplier: float
+    accuracy: float           # 0.0 - 1.0 (probability of hit)
+
+    def __post_init__(self) -> None:
+        """Validate weapon stats."""
+        if self.damage_per_shot <= 0:
+            raise ValueError("damage_per_shot must be positive")
+        if self.fire_rate <= 0:
+            raise ValueError("fire_rate must be positive")
+        if self.magazine_size <= 0:
+            raise ValueError("magazine_size must be positive")
+        if self.reload_time < 0:
+            raise ValueError("reload_time cannot be negative")
+        if not 0.0 <= self.crit_chance <= 1.0:
+            raise ValueError("crit_chance must be between 0 and 1")
+        if self.crit_multiplier <= 0:
+            raise ValueError("crit_multiplier must be positive")
+        if not 0.0 <= self.accuracy <= 1.0:
+            raise ValueError("accuracy must be between 0 and 1")
+
+
+@dataclass
+class EnemyStats:
+    """Enemy characteristics for simulation."""
+    name: str
+    health: float
+    damage_per_second: float  # damage dealt to player per second
+    armor: float              # damage reduction (flat or percentage? use flat)
+    dodge_chance: float       # chance to avoid a hit
+
+    def __post_init__(self) -> None:
+        if self.health <= 0:
+            raise ValueError("health must be positive")
+        if self.damage_per_second < 0:
+            raise ValueError("damage_per_second cannot be negative")
+        if self.armor < 0:
+            raise ValueError("armor cannot be negative")
+        if not 0.0 <= self.dodge_chance <= 1.0:
+            raise ValueError("dodge_chance must be between 0 and 1")
+
+
+@dataclass
+class PlayerStats:
+    """Player health and shield for survivability."""
+    health: float = 100.0
+    shield: float = 0.0
+    shield_regen_rate: float = 0.0  # per second
+
+    def __post_init__(self) -> None:
+        if self.health <= 0:
+            raise ValueError("health must be positive")
+        if self.shield < 0:
+            raise ValueError("shield cannot be negative")
+        if self.shield_regen_rate < 0:
+            raise ValueError("shield_regen_rate cannot be negative")
+
+
+@dataclass
+class SimulationResult:
+    """Result of a single combat simulation."""
+    weapon_name: str
+    enemy_name: str
+    ttk: float                # time to kill (seconds)
+    survived: bool            # whether player survived
+    damage_taken: float       # total damage taken by player
+    shots_fired: int
+    shots_hit: int
+    crits: int
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "weapon_name": self.weapon_name,
+            "enemy_name": self.enemy_name,
+            "ttk": self.ttk,
+            "survived": self.survived,
+            "damage_taken": self.damage_taken,
+            "shots_fired": self.shots_fired,
+            "shots_hit": self.shots_hit,
+            "crits": self.crits,
+        }
+
+
+@dataclass
+class BalanceReport:
+    """Aggregated analysis results."""
+    weapon_name: str
+    enemy_name: str
+    iterations: int
+    mean_ttk: float
+    median_ttk: float
+    std_ttk: float
+    min_ttk: float
+    max_ttk: float
+    survival_rate: float
+    percentiles: Dict[str, float]  # e.g., {5: ..., 50: ..., 95: ...}
+    is_outlier: bool
+    outlier_reason: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "weapon_name": self.weapon_name,
+            "enemy_name": self.enemy_name,
+            "iterations": self.iterations,
+            "mean_ttk": self.mean_ttk,
+            "median_ttk": self.median_ttk,
+            "std_ttk": self.std_ttk,
+            "min_ttk": self.min_ttk,
+            "max_ttk": self.max_ttk,
+            "survival_rate": self.survival_rate,
+            "percentiles": self.percentiles,
+            "is_outlier": self.is_outlier,
+            "outlier_reason": self.outlier_reason,
+        }
+
+
+# ----------------------------------------------------------------------
+# Simulation Engine
+# ----------------------------------------------------------------------
+
+class CombatSimulator:
+    """
+    Simulates a single combat encounter between a player wielding a weapon
+    and an enemy. Uses Monte Carlo randomness for hit/miss, crit, dodge.
+    """
+
+    def __init__(self, weapon: WeaponStats, enemy: EnemyStats, player: PlayerStats):
+        self.weapon = weapon
+        self.enemy = enemy
+        self.player = player
+
+    def run(self, rng: random.Random) -> SimulationResult:
+        """
+        Simulate one combat encounter.
+
+        Args:
+            rng: Random instance for reproducibility.
+
+        Returns:
+            SimulationResult with detailed metrics.
+        """
+        # Player state
+        player_health = self.player.health
+        player_shield = self.player.shield
+
+        # Enemy state
+        enemy_health = self.enemy.health
+
+        # Weapon state
+        magazine_remaining = self.weapon.magazine_size
+        reloading = False
+        reload_timer = 0.0
+
+        # Accumulators
+        shots_fired = 0
+        shots_hit = 0
+        crits = 0
+        damage_taken = 0.0
+        time_elapsed = 0.0
+
+        # Simulation loop: until enemy dies or player dies
+        while enemy_health > 0 and player_health > 0:
+            # If reloading, advance reload timer
+            if reloading:
+                reload_timer -= 1.0 / 60.0  # assume 60 FPS tick? Use continuous time
+                if reload_timer <= 0:
+                    reloading = False
+                    magazine_remaining = self.weapon.magazine_size
+                else:
+                    time_elapsed += 1.0 / 60.0
+                    continue
+
+            # Fire a shot
+            shots_fired += 1
+
+            # Accuracy check
+            if rng.random() > self.weapon.accuracy:
+                # Miss
+                pass
+            else:
+                # Enemy dodge check
+                if rng.random() < self.enemy.dodge_chance:
+                    # Dodged
+                    pass
+                else:
+                    shots_hit += 1
+                    # Critical hit?
+                    if rng.random() < self.weapon.crit_chance:
+                        crits += 1
+                        damage = self.weapon.damage_per_shot * self.weapon.crit_multiplier
+                    else:
+                        damage = self.weapon.damage_per_shot
+
+                    # Armor reduction (flat)
+                    damage = max(0.0, damage - self.enemy.armor)
+                    enemy_health -= damage
+
+            # Consume ammo
+            magazine_remaining -= 1
+            if magazine_remaining <= 0:
+                reloading = True
+                reload_timer = self.weapon.reload_time
+
+            # Enemy attacks (damage per second applied over the time interval)
+            # We'll use a fixed time step of 1/60 second per shot cycle
+            time_step = 1.0 / self.weapon.fire_rate  # time between shots
+            enemy_damage = self.enemy.damage_per_second * time_step
+
+            # Apply shield first, then health
+            if player_shield > 0:
+                absorbed = min(player_shield, enemy_damage)
+                player_shield -= absorbed
+                enemy_damage -= absorbed
+                # Shield regen (simplified: only regen when not taking damage? ignore for now)
+            if enemy_damage > 0:
+                player_health -= enemy_damage
+                damage_taken += enemy_damage
+
+            time_elapsed += time_step
+
+            # Simple shield regen (if any) after damage
+            if self.player.shield_regen_rate > 0:
+                player_shield = min(self.player.shield, player_shield + self.player.shield_regen_rate * time_step)
+
+        survived = player_health > 0
+        ttk = time_elapsed if enemy_health <= 0 else float("inf")
+
+        return SimulationResult(
+            weapon_name=self.weapon.name,
+            enemy_name=self.enemy.name,
+            ttk=ttk,
+            survived=survived,
+            damage_taken=damage_taken,
+            shots_fired=shots_fired,
+            shots_hit=shots_hit,
+            crits=crits,
+        )
+
+
+# ----------------------------------------------------------------------
+# Analysis Service
+# ----------------------------------------------------------------------
+
+class BalanceValidator:
+    """
+    Orchestrates Monte Carlo simulations and analyzes results.
+    """
+
+    def __init__(self, config: Optional[Dict[str, Any]] = None):
+        """
+        Initialize with optional configuration.
+
+        Args:
+            config: Dictionary containing 'weapons', 'enemies', 'player', and 'iterations'.
+        """
+        self.config = config or {}
+        self._validate_config()
+        self._weapons = self._parse_weapons()
+        self._enemies = self._parse_enemies()
+        self._player = self._parse_player()
+        self._iterations = self.config.get("iterations", 10000)
+
+    def _validate_config(self) -> None:
+        """Ensure config has required sections and valid types."""
+        if not isinstance(self.config, dict):
+            raise TypeError("config must be a dictionary")
+        if "weapons" not in self.config or not isinstance(self.config["weapons"], list):
+            raise ValueError("config must contain a 'weapons' list")
+        if "enemies" not in self.config or not isinstance(self.config["enemies"], list):
+            raise ValueError("config must contain an 'enemies' list")
+        if "player" not in self.config or not isinstance(self.config["player"], dict):
+            raise ValueError("config must contain a 'player' dictionary")
+        if "iterations" in self.config:
+            if not isinstance(self.config["iterations"], int) or self.config["iterations"] <= 0:
+                raise ValueError("iterations must be a positive integer")
+
+    def _parse_weapons(self) -> List[WeaponStats]:
+        """Convert weapon dicts to WeaponStats objects."""
+        weapons = []
+        for w in self.config["weapons"]:
+            try:
+                weapons.append(WeaponStats(**w))
+            except (TypeError, ValueError) as e:
+                raise ValueError(f"Invalid weapon config: {w} - {e}")
+        return weapons
+
+    def _parse_enemies(self) -> List[EnemyStats]:
+        """Convert enemy dicts to EnemyStats objects."""
+        enemies = []
+        for e in self.config["enemies"]:
+            try:
+                enemies.append(EnemyStats(**e))
+            except (TypeError, ValueError) as e:
+                raise ValueError(f"Invalid enemy config: {e} - {e}")
+        return enemies
+
+    def _parse_player(self) -> PlayerStats:
+        """Convert player dict to PlayerStats object."""
+        try:
+            return PlayerStats(**self.config["player"])
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"Invalid player config: {self.config['player']} - {e}")
+
+    def run_simulations(self, weapon: WeaponStats, enemy: EnemyStats, iterations: Optional[int] = None) -> List[SimulationResult]:
+        """
+        Run Monte Carlo simulations for a weapon-enemy pair.
+
+        Args:
+            weapon: WeaponStats object.
+            enemy: EnemyStats object.
+            iterations: Number of simulations (defaults to self._iterations).
+
+        Returns:
+            List of SimulationResult.
+        """
+        iters = iterations or self._iterations
+        rng = random.Random(42)  # fixed seed for reproducibility
+        results = []
+        simulator = CombatSimulator(weapon, enemy, self._player)
+        for _ in range(iters):
+            results.append(simulator.run(rng))
+        return results
+
+    def analyze_results(self, results: List[SimulationResult]) -> BalanceReport:
+        """
+        Aggregate simulation results into a BalanceReport.
+
+        Args:
+            results: List of SimulationResult.
+
+        Returns:
+            BalanceReport with statistics and outlier detection.
+        """
+        if not results:
+            raise ValueError("results list is empty")
+
+        # Filter out infinite TTK (player died) - we still want survival rate
+        ttk_values = [r.ttk for r in results if r.ttk != float("inf")]
+        survival_rate = sum(1 for r in results if r.survived) / len(results)
+
+        if not ttk_values:
+            # Player never killed enemy
+            mean_ttk = float("inf")
+            median_ttk = float("inf")
+            std_ttk = 0.0
+            min_ttk = float("inf")
+            max_ttk = float("inf")
+            percentiles = {p: float("inf") for p in [5, 50, 95]}
+            is_outlier = True
+            reason = "No successful kills; weapon is ineffective."
+        else:
+            mean_ttk = statistics.mean(ttk_values)
+            median_ttk = statistics.median(ttk_values)
+            std_ttk = statistics.stdev(ttk_values) if len(ttk_values) > 1 else 0.0
+            min_ttk = min(ttk_values)
+            max_ttk = max(ttk_values)
+            percentiles = {
+                p: sorted(ttk_values)[int(len(ttk_values) * p / 100)]
+                for p in [5, 50, 95]
+            }
+
+            # Outlier detection based on TTK spread (e.g., coefficient of variation > 0.5)
+            cv = std_ttk / mean_ttk if mean_ttk > 0 else 0.0
+            is_outlier = cv > 0.5 or survival_rate < 0.2
+            reason = None
+            if cv > 0.5:
+                reason = f"High TTK variance (CV={cv:.2f})"
+            elif survival_rate < 0.2:
+                reason = f"Low survival rate ({survival_rate:.0%})"
+
+        return BalanceReport(
+            weapon_name=results[0].weapon_name,
+            enemy_name=results[0].enemy_name,
+            iterations=len(results),
+            mean_ttk=mean_ttk,
+            median_ttk=median_ttk,
+            std_ttk=std_ttk,
+            min_ttk=min_ttk,
+            max_ttk=max_ttk,
+            survival_rate=survival

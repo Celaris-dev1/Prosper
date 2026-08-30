@@ -1,0 +1,117 @@
+1788007826.5387952
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only; no backend endpoints. Input validation via Phaser text objects and game logic."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be provided in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>PongFinal</title>
+    <style>
+        body { margin: 0; padding: 0; background: #000; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import PongScene from './scenes/PongScene.js';
+
+const config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [PongScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/ui/UIManager.ts ===
+import Phaser from 'phaser';
+
+export class UIManager {
+    constructor(scene) {
+        this.scene = scene;
+        this.leftScoreText = null;
+        this.rightScoreText = null;
+        this.gameOverText = null;
+        this.restartText = null;
+        this.startText = null;
+    }
+
+    createScoreTexts() {
+        this.leftScoreText = this.scene.add.text(100, 20, '0', { fontSize: '32px', fill: '#fff' });
+        this.rightScoreText = this.scene.add.text(700, 20, '0', { fontSize: '32px', fill: '#fff' });
+    }
+
+    updateScore(left, right) {
+        if (this.leftScoreText) {
+            this.leftScoreText.setText(left);
+        }
+        if (this.rightScoreText) {
+            this.rightScoreText.setText(right);
+        }
+    }
+
+    showGameOver(winner) {
+        this.gameOverText = this.scene.add.text(400, 300, `Player ${winner} wins!`, { fontSize: '48px', fill: '#fff' }).setOrigin(0.5);
+        this.restartText = this.scene.add.text(400, 350, 'Press SPACE to restart', { fontSize: '24px', fill: '#fff' }).setOrigin(0.5);
+    }
+
+    hideGameOver() {
+        if (this.gameOverText) {
+            this.gameOverText.destroy();
+            this.gameOverText = null;
+        }
+        if (this.restartText) {
+            this.restartText.destroy();
+            this.restartText = null;
+        }
+    }
+
+    showStartMenu() {
+        this.startText = this.scene.add.text(400, 300, 'Press SPACE to start', { fontSize: '32px', fill: '#fff' }).setOrigin(0.5);
+    }
+
+    hideStartMenu() {
+        if (this.startText) {
+            this.startText.destroy();
+            this.startText = null;
+        }
+    }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

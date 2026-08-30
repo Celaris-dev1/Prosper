@@ -1,0 +1,280 @@
+1786377127.6099727
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints; DB layer only. Input validation on CRUD functions. Parameterized queries used; dynamic column names are from a fixed allowlist."
+  },
+  "tests_summary": "Tests cover CRUD for players, sessions, inventory, and world state, including upsert behavior and validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: persistence/__init__.py ===
+from .db import get_connection, init_db, close_connection
+from . import crud
+
+__all__ = ["get_connection", "init_db", "close_connection", "crud"]
+=== END FILE ===
+=== FILE: persistence/db.py ===
+import sqlite3
+from pathlib import Path
+
+def get_connection(db_path: str = "space_mmo.db") -> sqlite3.Connection:
+    """Create a connection to the SQLite database and enable WAL mode."""
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    return conn
+
+def init_db(conn: sqlite3.Connection) -> None:
+    """Initialize the database schema from schema.sql."""
+    schema_path = Path(__file__).parent / "schema.sql"
+    with open(schema_path, "r") as f:
+        schema_sql = f.read()
+    conn.executescript(schema_sql)
+    conn.commit()
+
+def close_connection(conn: sqlite3.Connection) -> None:
+    """Close the database connection."""
+    if conn:
+        conn.close()
+=== END FILE ===
+=== FILE: persistence/schema.sql ===
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_login TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_type TEXT NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(player_id, item_type)
+);
+
+CREATE TABLE IF NOT EXISTS world_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    state_json TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+=== END FILE ===
+=== FILE: persistence/crud.py ===
+import sqlite3
+from typing import Optional, Dict, List, Any
+
+# Players
+def create_player(conn: sqlite3.Connection, username: str, password_hash: str) -> int:
+    """Insert a new player and return the player id."""
+    if not username or not password_hash:
+        raise ValueError("username and password_hash cannot be empty")
+    cur = conn.execute(
+        "INSERT INTO players (username, password_hash) VALUES (?, ?)",
+        (username, password_hash)
+    )
+    conn.commit()
+    return cur.lastrowid
+
+def get_player_by_username(conn: sqlite3.Connection, username: str) -> Optional[Dict[str, Any]]:
+    """Fetch a player by username."""
+    cur = conn.execute("SELECT * FROM players WHERE username = ?", (username,))
+    row = cur.fetchone()
+    return dict(row) if row else None
+
+def get_player_by_id(conn: sqlite3.Connection, player_id: int) -> Optional[Dict[str, Any]]:
+    """Fetch a player by id."""
+    cur = conn.execute("SELECT * FROM players WHERE id = ?", (player_id,))
+    row = cur.fetchone()
+    return dict(row) if row else None
+
+def update_player(conn: sqlite3.Connection, player_id: int, **fields) -> bool:
+    """Update player fields. Returns True if a row was updated."""
+    allowed = {"username", "password_hash", "last_login"}
+    updates = {k: v for k, v in fields.items() if k in allowed}
+    if not updates:
+        return False
+    set_clause = ", ".join(f"{k} = ?" for k in updates)
+    values = list(updates.values()) + [player_id]
+    cur = conn.execute(f"UPDATE players SET {set_clause} WHERE id = ?", values)
+    conn.commit()
+    return cur.rowcount > 0
+
+def delete_player(conn: sqlite3.Connection, player_id: int) -> bool:
+    """Delete a player. Returns True if a row was deleted."""
+    cur = conn.execute("DELETE FROM players WHERE id = ?", (player_id,))
+    conn.commit()
+    return cur.rowcount > 0
+
+# Sessions
+def create_session(conn: sqlite3.Connection, player_id: int, token: str, expires_at: str) -> int:
+    """Insert a new session and return the session id."""
+    if not token:
+        raise ValueError("token cannot be empty")
+    cur = conn.execute(
+        "INSERT INTO sessions (player_id, token, expires_at) VALUES (?, ?, ?)",
+        (player_id, token, expires_at)
+    )
+    conn.commit()
+    return cur.lastrowid
+
+def get_session(conn: sqlite3.Connection, token: str) -> Optional[Dict[str, Any]]:
+    """Fetch a session by token."""
+    cur = conn.execute("SELECT * FROM sessions WHERE token = ?", (token,))
+    row = cur.fetchone()
+    return dict(row) if row else None
+
+def delete_session(conn: sqlite3.Connection, token: str) -> bool:
+    """Delete a session by token. Returns True if a row was deleted."""
+    cur = conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+    conn.commit()
+    return cur.rowcount > 0
+
+# Inventory
+def add_inventory_item(conn: sqlite3.Connection, player_id: int, item_type: str, quantity: int) -> bool:
+    """Add quantity to an inventory item (upsert). Returns True if inserted or updated."""
+    if quantity < 0:
+        raise ValueError("quantity must be non-negative")
+    # Try update first
+    cur = conn.execute(
+        "UPDATE inventory SET quantity = quantity + ?, updated_at = CURRENT_TIMESTAMP WHERE player_id = ? AND item_type = ?",
+        (quantity, player_id, item_type)
+    )
+    if cur.rowcount == 0:
+        # Insert new row
+        cur = conn.execute(
+            "INSERT INTO inventory (player_id, item_type, quantity) VALUES (?, ?, ?)",
+            (player_id, item_type, quantity)
+        )
+    conn.commit()
+    return True
+
+def get_inventory(conn: sqlite3.Connection, player_id: int) -> List[Dict[str, Any]]:
+    """Fetch all inventory items for a player."""
+    cur = conn.execute("SELECT item_type, quantity FROM inventory WHERE player_id = ?", (player_id,))
+    rows = cur.fetchall()
+    return [dict(row) for row in rows]
+
+def update_inventory_quantity(conn: sqlite3.Connection, player_id: int, item_type: str, quantity: int) -> bool:
+    """Set the exact quantity for an inventory item. Returns True if updated."""
+    if quantity < 0:
+        raise ValueError("quantity must be non-negative")
+    cur = conn.execute(
+        "UPDATE inventory SET quantity = ?, updated_at = CURRENT_TIMESTAMP WHERE player_id = ? AND item_type = ?",
+        (quantity, player_id, item_type)
+    )
+    conn.commit()
+    return cur.rowcount > 0
+
+# World state
+def get_world_state(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
+    """Fetch the world state (single row)."""
+    cur = conn.execute("SELECT state_json, updated_at FROM world_state WHERE id = 1")
+    row = cur.fetchone()
+    return dict(row) if row else None
+
+def set_world_state(conn: sqlite3.Connection, state_json: str) -> bool:
+    """Insert or update the world state. Returns True on success."""
+    cur = conn.execute(
+        "INSERT INTO world_state (id, state_json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state_json = excluded.state_json, updated_at = CURRENT_TIMESTAMP",
+        (state_json,)
+    )
+    conn.commit()
+    return cur.rowcount > 0
+=== END FILE ===
+=== FILE: tests/test_persistence.py ===
+import os
+import tempfile
+import pytest
+from persistence import get_connection, init_db, close_connection, crud
+
+@pytest.fixture
+def db_conn():
+    # Create a temporary database
+    tmpfile = tempfile.NamedTemporaryFile(delete=False)
+    db_path = tmpfile.name
+    tmpfile.close()
+    conn = get_connection(db_path)
+    init_db(conn)
+    yield conn
+    close_connection(conn)
+    os.unlink(db_path)
+
+def test_create_player(db_conn):
+    player_id = crud.create_player(db_conn, "alice", "hash123")
+    assert player_id > 0
+    player = crud.get_player_by_id(db_conn, player_id)
+    assert player["username"] == "alice"
+    assert player["password_hash"] == "hash123"
+
+def test_get_player_by_username(db_conn):
+    crud.create_player(db_conn, "bob", "hash456")
+    player = crud.get_player_by_username(db_conn, "bob")
+    assert player is not None
+    assert player["username"] == "bob"
+
+def test_update_player(db_conn):
+    player_id = crud.create_player(db_conn, "carol", "hash789")
+    updated = crud.update_player(db_conn, player_id, last_login="2023-01-01 00:00:00")
+    assert updated
+    player = crud.get_player_by_id(db_conn, player_id)
+    assert player["last_login"] == "2023-01-01 00:00:00"
+
+def test_delete_player(db_conn):
+    player_id = crud.create_player(db_conn, "dave", "hash000")
+    assert crud.delete_player(db_conn, player_id)
+    assert crud.get_player_by_id(db_conn, player_id) is None
+
+def test_session_crud(db_conn):
+    player_id = crud.create_player(db_conn, "eve", "hash111")
+    session_id = crud.create_session(db_conn, player_id, "token123", "2023-12-31 23:59:59")
+    assert session_id > 0
+    session = crud.get_session(db_conn, "token123")
+    assert session is not None
+    assert session["player_id"] == player_id
+    assert crud.delete_session(db_conn, "token123")
+    assert crud.get_session(db_conn, "token123") is None
+
+def test_inventory_add_and_get(db_conn):
+    player_id = crud.create_player(db_conn, "frank", "hash222")
+    crud.add_inventory_item(db_conn, player_id, "gold", 100)
+    crud.add_inventory_item(db_conn, player_id, "gold", 50)
+    inv = crud.get_inventory(db_conn, player_id)
+    assert len(inv) == 1
+    assert inv[0]["item_type"] == "gold"
+    assert inv[0]["quantity"] == 150
+
+def test_inventory_update_quantity(db_conn):
+    player_id = crud.create_player(db_conn, "grace", "hash333")
+    crud.add_inventory_item(db_conn, player_id, "fuel", 10)
+    assert crud.update_inventory_quantity(db_conn, player_id, "fuel", 5)
+    inv = crud.get_inventory(db_conn, player_id)
+    assert inv[0]["quantity"] == 5
+
+def test_world_state(db_conn):
+    assert crud.set_world_state(db_conn, '{"version": 1}')
+    state = crud.get_world_state(db_conn)
+    assert state is not None
+    assert state["state_json"] == '{"version": 1}'
+    # Update
+    assert crud.set_world_state(db_conn, '{"version": 2}')
+    state = crud.get_world_state(db_conn)
+    assert state["state_json"] == '{"version": 2}'
+=== END FILE ===

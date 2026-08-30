@@ -1,0 +1,182 @@
+1786715475.6226237
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This is a frontend unit. Authentication, input validation, and rate limiting are primarily backend concerns. `API_BASE_URL` is configured via `window.API_BASE_URL` and defaults to localhost, not a hardcoded secret. No direct database interaction or raw SQL."
+  },
+  "tests_summary": "No tests are written in this chunk. This chunk focuses on the basic setup and bootstrapping of the Phaser application. Future chunks will include unit tests for UI components and scenes.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Eater Arcade Deluxe</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a1a1a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        #game-container {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <script type="module">
+        // Set API_BASE_URL before the main module loads
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+        
+        // Load the main game module
+        import './main.js';
+    </script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * This shim provides a default export for Phaser, allowing `import Phaser from 'phaser'`
+ * syntax when using a browser-native module runtime with an import map.
+ * Phaser's ESM build (phaser.esm.js) only provides named exports, so this
+ * bridges the gap by exporting the global `window.Phaser` object as default.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: utils/constants.ts ===
+/**
+ * Defines global constants for the game, such as dimensions, colors, and font styles.
+ * This centralizes configuration for easy modification and consistency across the UI.
+ */
+
+// Game Dimensions
+export const GAME_WIDTH = 800;
+export const GAME_HEIGHT = 600;
+
+// Colors (Hexadecimal)
+export const COLOR_PRIMARY = 0x2c3e50; // Dark Blue/Grey
+export const COLOR_SECONDARY = 0xecf0f1; // Light Grey
+export const COLOR_ACCENT = 0xe74c3c; // Red
+export const COLOR_SUCCESS = 0x2ecc71; // Green
+export const COLOR_WARNING = 0xf1c40f; // Yellow
+export const COLOR_INFO = 0x3498db; // Blue
+
+// Font Styles
+export const FONT_FAMILY = 'Press Start 2P'; // A common retro arcade font
+export const FONT_SIZE_HEADER = 32;
+export const FONT_SIZE_SUBHEADER = 24;
+export const FONT_SIZE_BODY = 16;
+export const FONT_SIZE_SMALL = 12;
+
+// UI Element Padding/Spacing
+export const PADDING_LARGE = 30;
+export const PADDING_MEDIUM = 20;
+export const PADDING_SMALL = 10;
+
+// Z-index for UI layers (conceptual, Phaser uses depth)
+export const DEPTH_BACKGROUND = 0;
+export const DEPTH_GAME_ELEMENTS = 10;
+export const DEPTH_HUD = 100;
+export const DEPTH_MENU = 200;
+export const DEPTH_OVERLAY = 300;
+export const DEPTH_MODAL = 400;
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { GAME_WIDTH, GAME_HEIGHT, COLOR_PRIMARY } from './utils/constants';
+
+/**
+ * Temporary BootScene class. This will be moved to its own file (scenes/BootScene.ts)
+ * in a subsequent chunk. It's included here to make `main.ts` a complete and valid file
+ * for this chunk, satisfying the Phaser game configuration.
+ */
+class BootScene extends Phaser.Scene {
+    constructor() {
+        super('BootScene');
+    }
+
+    preload() {
+        // In a real scenario, this scene would load global assets like fonts,
+        // UI sprites, and then transition to a MenuScene.
+        console.log('BootScene: Preloading assets...');
+        // Example: Load a font (if using webfonts)
+        // this.load.script('webfont', 'https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js');
+    }
+
+    create() {
+        console.log('BootScene: Assets loaded. Starting game...');
+        // In a real scenario, this would transition to the main menu scene.
+        // For now, we just log.
+        // this.scene.start('MenuScene'); // Will be implemented later
+    }
+}
+
+/**
+ * Main game configuration and initialization.
+ * This file sets up the Phaser game instance with global settings
+ * and registers the initial scenes.
+ */
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: GAME_WIDTH,
+    height: GAME_HEIGHT,
+    parent: 'game-container', // ID of the div element to inject the canvas into
+    backgroundColor: COLOR_PRIMARY,
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the screen
+        autoCenter: Phaser.Scale.CENTER_BOTH, // Center the game canvas horizontally and vertically
+    },
+    scene: [
+        BootScene, // The first scene to run, responsible for loading initial assets
+        // Other scenes will be added here in subsequent chunks (e.g., MenuScene, GameScene)
+    ],
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false, // Set to true for physics debugging
+            gravity: { y: 0 }
+        }
+    },
+    render: {
+        pixelArt: true // For retro-style games
+    }
+};
+
+// Create a new Phaser game instance
+new Phaser.Game(config);
+
+console.log('Phaser game initialized.');
+console.log('API Base URL:', window.API_BASE_URL);
+=== END FILE ===
+```
+=== END OF RESPONSE ===

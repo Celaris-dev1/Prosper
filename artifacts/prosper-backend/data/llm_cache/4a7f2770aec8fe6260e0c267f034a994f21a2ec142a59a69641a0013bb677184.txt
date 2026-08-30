@@ -1,0 +1,367 @@
+1786525867.1485505
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for a single-player local game service; input validation and bounds checks are implemented. Rate limiting omitted for simplicity, but can be added via middleware if deployed publicly."
+  },
+  "tests_summary": "Tests will be written in a later chunk covering engine movement, collision, scoring, game over, and API endpoint validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/__init__.py ===
+"""Core gameplay package for Fruit Catch.
+
+Exposes the public API for the game engine and models.
+"""
+
+from .models import Direction, Item, ItemType, GameState
+from .services import GameEngine, GameService
+
+__all__ = [
+    "Direction",
+    "Item",
+    "ItemType",
+    "GameState",
+    "GameEngine",
+    "GameService",
+]
+=== END FILE ===
+=== FILE: core_gameplay/models.py ===
+"""Data models for the Fruit Catch game."""
+
+from __future__ import annotations
+
+import enum
+import uuid
+from dataclasses import dataclass, field
+from typing import List
+
+
+class ItemType(enum.Enum):
+    """Type of falling item."""
+
+    FRUIT = "fruit"
+    BOMB = "bomb"
+
+
+class Direction(enum.Enum):
+    """Player movement direction."""
+
+    LEFT = "left"
+    RIGHT = "right"
+
+
+@dataclass
+class Item:
+    """A falling item (fruit or bomb)."""
+
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    type: ItemType = ItemType.FRUIT
+    x: float = 0.0
+    y: float = 0.0
+    speed: float = 100.0  # pixels per second
+    radius: float = 15.0
+
+
+@dataclass
+class GameState:
+    """Full state of a game session."""
+
+    width: int = 800
+    height: int = 600
+    basket_x: float = 400.0
+    basket_width: int = 100
+    basket_y: int = 550
+    items: List[Item] = field(default_factory=list)
+    score: int = 0
+    lives: int = 3
+    game_over: bool = False
+    game_speed: float = 1.0
+    spawn_interval: float = 1.0  # seconds between spawns
+    time_since_spawn: float = 0.0
+    time_elapsed: float = 0.0
+=== END FILE ===
+=== FILE: core_gameplay/services.py ===
+"""Game engine and service layer for Fruit Catch."""
+
+from __future__ import annotations
+
+import random
+import threading
+from typing import Dict, Optional
+
+from .models import Direction, GameState, Item, ItemType
+
+
+class GameEngine:
+    """Core game logic: movement, spawning, collision, scoring."""
+
+    def __init__(self, width: int = 800, height: int = 600) -> None:
+        self.state = GameState(width=width, height=height)
+        self._lock = threading.Lock()
+        self._rng = random.Random()
+
+    def start(self) -> GameState:
+        """Reset and start a new game."""
+        with self._lock:
+            self.state = GameState(
+                width=self.state.width,
+                height=self.state.height,
+                basket_x=self.state.width / 2,
+            )
+            return self._snapshot()
+
+    def move(self, direction: Direction) -> GameState:
+        """Move the basket left or right by a fixed step."""
+        with self._lock:
+            if self.state.game_over:
+                return self._snapshot()
+            step = 20.0
+            if direction == Direction.LEFT:
+                self.state.basket_x = max(
+                    self.state.basket_width / 2,
+                    self.state.basket_x - step,
+                )
+            elif direction == Direction.RIGHT:
+                self.state.basket_x = min(
+                    self.state.width - self.state.basket_width / 2,
+                    self.state.basket_x + step,
+                )
+            return self._snapshot()
+
+    def tick(self, dt: float) -> GameState:
+        """Advance the game by dt seconds."""
+        if dt <= 0:
+            raise ValueError("dt must be positive")
+        with self._lock:
+            if self.state.game_over:
+                return self._snapshot()
+
+            self.state.time_elapsed += dt
+            self.state.time_since_spawn += dt
+
+            # Increase difficulty over time
+            self.state.game_speed = 1.0 + self.state.time_elapsed / 30.0
+
+            # Spawn new items
+            if self.state.time_since_spawn >= self.state.spawn_interval:
+                self._spawn_item()
+                self.state.time_since_spawn = 0.0
+
+            # Move items and check collisions
+            self._update_items(dt)
+
+            # Remove off-screen items
+            self.state.items = [
+                item for item in self.state.items if item.y - item.radius <= self.state.height
+            ]
+
+            return self._snapshot()
+
+    def get_state(self) -> GameState:
+        """Return a copy of the current state."""
+        with self._lock:
+            return self._snapshot()
+
+    def _spawn_item(self) -> None:
+        """Create a new falling item at a random x position."""
+        # 80% fruit, 20% bomb
+        item_type = (
+            ItemType.FRUIT
+            if self._rng.random() < 0.8
+            else ItemType.BOMB
+        )
+        x = self._rng.uniform(
+            self.state.basket_width / 2,
+            self.state.width - self.state.basket_width / 2,
+        )
+        speed = self._rng.uniform(80, 150) * self.state.game_speed
+        item = Item(
+            type=item_type,
+            x=x,
+            y=0.0,
+            speed=speed,
+            radius=15.0,
+        )
+        self.state.items.append(item)
+
+    def _update_items(self, dt: float) -> None:
+        """Move items downward and handle collisions with the basket."""
+        basket_left = self.state.basket_x - self.state.basket_width / 2
+        basket_right = self.state.basket_x + self.state.basket_width / 2
+        basket_top = self.state.basket_y - 20  # approximate basket height
+
+        for item in self.state.items[:]:
+            item.y += item.speed * dt
+
+            # Collision check
+            if (
+                item.y + item.radius >= basket_top
+                and item.y - item.radius <= self.state.basket_y
+                and basket_left <= item.x <= basket_right
+            ):
+                if item.type == ItemType.FRUIT:
+                    self.state.score += 10
+                else:
+                    self.state.lives -= 1
+                    if self.state.lives <= 0:
+                        self.state.game_over = True
+                self.state.items.remove(item)
+
+    def _snapshot(self) -> GameState:
+        """Return a deep copy of the state to avoid external mutation."""
+        import copy
+
+        return copy.deepcopy(self.state)
+
+
+class GameService:
+    """Manages multiple game sessions (in-memory)."""
+
+    def __init__(self) -> None:
+        self._games: Dict[str, GameEngine] = {}
+        self._lock = threading.Lock()
+
+    def create_game(self) -> str:
+        """Create a new game and return its ID."""
+        import uuid
+
+        game_id = str(uuid.uuid4())
+        engine = GameEngine()
+        engine.start()
+        with self._lock:
+            self._games[game_id] = engine
+        return game_id
+
+    def get_engine(self, game_id: str) -> Optional[GameEngine]:
+        """Retrieve an engine by ID."""
+        with self._lock:
+            return self._games.get(game_id)
+
+    def delete_game(self, game_id: str) -> None:
+        """Remove a game session."""
+        with self._lock:
+            self._games.pop(game_id, None)
+=== END FILE ===
+=== FILE: core_gameplay/api.py ===
+"""HTTP API for the Fruit Catch game using Flask."""
+
+from __future__ import annotations
+
+from flask import Flask, jsonify, request
+
+from .models import Direction
+from .services import GameService
+
+app = Flask(__name__)
+service = GameService()
+
+
+@app.route("/start", methods=["POST"])
+def start_game():
+    """Create a new game and return its initial state."""
+    game_id = service.create_game()
+    engine = service.get_engine(game_id)
+    state = engine.get_state()
+    return jsonify({"game_id": game_id, "state": _state_to_dict(state)}), 201
+
+
+@app.route("/move", methods=["POST"])
+def move():
+    """Move the basket left or right."""
+    data = request.get_json(silent=True) or {}
+    game_id = data.get("game_id")
+    direction_str = data.get("direction")
+
+    if not game_id or not direction_str:
+        return jsonify({"error": "game_id and direction are required"}), 400
+
+    try:
+        direction = Direction(direction_str)
+    except ValueError:
+        return jsonify({"error": "direction must be 'left' or 'right'"}), 400
+
+    engine = service.get_engine(game_id)
+    if not engine:
+        return jsonify({"error": "game not found"}), 404
+
+    state = engine.move(direction)
+    return jsonify({"state": _state_to_dict(state)}), 200
+
+
+@app.route("/tick", methods=["POST"])
+def tick():
+    """Advance the game by a given delta time."""
+    data = request.get_json(silent=True) or {}
+    game_id = data.get("game_id")
+    dt = data.get("dt")
+
+    if not game_id or dt is None:
+        return jsonify({"error": "game_id and dt are required"}), 400
+
+    try:
+        dt = float(dt)
+        if dt <= 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"error": "dt must be a positive number"}), 400
+
+    engine = service.get_engine(game_id)
+    if not engine:
+        return jsonify({"error": "game not found"}), 404
+
+    try:
+        state = engine.tick(dt)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+    return jsonify({"state": _state_to_dict(state)}), 200
+
+
+@app.route("/state/<game_id>", methods=["GET"])
+def get_state(game_id: str):
+    """Get the current state of a game."""
+    engine = service.get_engine(game_id)
+    if not engine:
+        return jsonify({"error": "game not found"}), 404
+    state = engine.get_state()
+    return jsonify({"state": _state_to_dict(state)}), 200
+
+
+def _state_to_dict(state) -> dict:
+    """Convert GameState to a JSON-serializable dict."""
+    return {
+        "width": state.width,
+        "height": state.height,
+        "basket_x": state.basket_x,
+        "basket_width": state.basket_width,
+        "basket_y": state.basket_y,
+        "items": [
+            {
+                "id": item.id,
+                "type": item.type.value,
+                "x": item.x,
+                "y": item.y,
+                "speed": item.speed,
+                "radius": item.radius,
+            }
+            for item in state.items
+        ],
+        "score": state.score,
+        "lives": state.lives,
+        "game_over": state.game_over,
+        "game_speed": state.game_speed,
+        "spawn_interval": state.spawn_interval,
+        "time_since_spawn": state.time_since_spawn,
+        "time_elapsed": state.time_elapsed,
+    }
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+=== END FILE ===
+=== END OF RESPONSE ===

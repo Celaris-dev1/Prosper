@@ -1,0 +1,287 @@
+1787644827.0153315
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require JWT except login/register; inputs validated via JSON schemas; SQL uses parameterized queries; rate limits defined in security schema."
+  },
+  "tests_summary": "No tests written in this unit; contracts are validated by schema validation and OpenAPI linting.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "jsonschema", "body": "security.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "types", "kind": "types", "body": "types.ts"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Small Test Breakout API
+  version: 1.0.0
+  description: API for the Small Test Breakout game – score submission and leaderboard.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      operationId: register
+      tags:
+        - auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/AuthResponse.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /auth/login:
+    post:
+      summary: Log in and receive a JWT
+      operationId: login
+      tags:
+        - auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/AuthResponse.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /score:
+    post:
+      summary: Submit a game score
+      operationId: submitScore
+      tags:
+        - game
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/ScoreSubmission.json'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Score.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+  /leaderboard:
+    get:
+      summary: Get top scores
+      operationId: getLeaderboard
+      tags:
+        - game
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Number of entries to return (default 10, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/LeaderboardEntry.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "JWT authentication model, rate limits, and RBAC roles for the Small Test Breakout API.",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration",
+      "required": ["issuer", "audience", "expiresIn", "algorithm"],
+      "properties": {
+        "issuer": { "type": "string", "const": "small-test-breakout" },
+        "audience": { "type": "string", "const": "small-test-breakout-client" },
+        "expiresIn": { "type": "string", "pattern": "^\\d+[smhd]$", "description": "Token expiry, e.g. 1h" },
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"] }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits (requests per minute per user)",
+      "required": ["auth", "score", "leaderboard"],
+      "properties": {
+        "auth": { "type": "integer", "minimum": 1, "default": 10 },
+        "score": { "type": "integer", "minimum": 1, "default": 30 },
+        "leaderboard": { "type": "integer", "minimum": 1, "default": 60 }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed operations",
+          "required": ["player", "admin"],
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["submit_score", "view_leaderboard"] }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["submit_score", "view_leaderboard", "manage_users"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Small Test Breakout database schema
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores(user_id);
+=== END FILE ===
+=== FILE: types.ts ===
+/**
+ * TypeScript type definitions for the Small Test Breakout API.
+ * These mirror the JSON schemas defined in the contracts unit.
+ */
+
+export interface RegisterRequest {
+  username: string;
+  password: string;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+
+export interface User {
+  id: number;
+  username: string;
+  role: 'player' | 'admin';
+  createdAt: string;
+}
+
+export interface ScoreSubmission {
+  score: number;
+}
+
+export interface Score {
+  id: number;
+  userId: number;
+  score: number;
+  createdAt: string;
+}
+
+export interface LeaderboardEntry {
+  username: string;
+  score: number;
+  rank: number;
+}
+
+export interface Error {
+  message: string;
+  code: string;
+}
+=== END FILE ===
+=== END OF RESPONSE ===

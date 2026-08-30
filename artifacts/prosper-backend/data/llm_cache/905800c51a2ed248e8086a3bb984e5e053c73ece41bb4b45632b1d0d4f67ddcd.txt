@@ -1,0 +1,221 @@
+1786528081.0509796
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "This unit is a frontend client. Security considerations are primarily related to XSS and ensuring proper data handling from the backend. No direct endpoints are exposed by this unit, and no sensitive user input is handled directly. API_BASE_URL is configurable via window.API_BASE_URL."
+  },
+  "tests_summary": "No automated tests are written in this chunk. Manual testing will involve opening `index.html` in a browser to verify the Phaser game initializes, the main scene loads, and basic UI elements (score, game over text) are rendered correctly and respond to simulated game state changes.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Catch v2</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            margin: 0 auto;
+        }
+        #game-container {
+            width: 800px; /* Match Phaser config width */
+            height: 600px; /* Match Phaser config height */
+            background-color: #2d2d2d;
+            border: 2px solid #555;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+        }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+
+    <!-- Set API_BASE_URL before the main module loads -->
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+</head>
+<body>
+    <div id="game-container"></div>
+
+    <!-- Load the game boot file as a module -->
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * Shim to allow `import Phaser from 'phaser'` syntax with CDN-loaded Phaser.
+ * Phaser's UMD build attaches `Phaser` to `window`, but its ESM build uses named exports.
+ * This shim makes the UMD build compatible with default import syntax.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene';
+
+// Define API_BASE_URL, falling back to localhost if not set by index.html
+const API_BASE_URL: string = (window as any).API_BASE_URL || 'http://localhost:8000';
+console.log(`API Base URL: ${API_BASE_URL}`);
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    backgroundColor: '#2d2d2d',
+    parent: 'game-container', // ID of the div where the game canvas will be placed
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false, // Set to true for physics debugging
+            gravity: { y: 0 } // No global gravity, objects will have individual gravity or be controlled
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT, // Scale the game to fit the parent container
+        autoCenter: Phaser.Scale.CENTER_BOTH // Center the game horizontally and vertically
+    },
+    scene: [GameScene] // List of scenes in the game
+};
+
+// Create a new Phaser Game instance
+const game = new Phaser.Game(config);
+
+// Expose the game instance for debugging if needed
+(window as any).game = game;
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * GameScene handles the main gameplay, HUD, and basic game state display.
+ * It simulates interaction with core_gameplay by listening to custom events.
+ */
+export default class GameScene extends Phaser.Scene {
+    private score: number = 0;
+    private bombsMissed: number = 0;
+    private maxBombs: number = 3;
+    private isGameOver: boolean = false;
+
+    private scoreText!: Phaser.GameObjects.Text;
+    private bombsText!: Phaser.GameObjects.Text;
+    private gameOverText!: Phaser.GameObjects.Text;
+
+    constructor() {
+        super('GameScene');
+    }
+
+    preload() {
+        // Load any assets needed for the UI (e.g., fonts, background images)
+        // For this example, we'll just use default Phaser text.
+    }
+
+    create() {
+        // Set up background color (can be overridden by a background image)
+        this.cameras.main.setBackgroundColor('#4a4a4a');
+
+        // Display Score
+        this.scoreText = this.add.text(16, 16, 'Score: 0', {
+            fontSize: '32px',
+            color: '#ffffff',
+            fontFamily: 'Arial'
+        });
+
+        // Display Bombs Missed
+        this.bombsText = this.add.text(16, 50, `Bombs: 0/${this.maxBombs}`, {
+            fontSize: '32px',
+            color: '#ffffff',
+            fontFamily: 'Arial'
+        });
+
+        // Game Over Text (initially hidden)
+        this.gameOverText = this.add.text(this.cameras.main.width / 2, this.cameras.main.height / 2, 'GAME OVER', {
+            fontSize: '64px',
+            color: '#ff0000',
+            fontFamily: 'Arial',
+            stroke: '#000000',
+            strokeThickness: 8
+        }).setOrigin(0.5).setVisible(false);
+
+        // --- Mock Game State Updates (replace with actual core_gameplay events) ---
+        // In a real scenario, core_gameplay would emit events like 'scoreUpdate' or 'bombMissed'.
+        // For this UI unit, we'll simulate them.
+        this.time.addEvent({
+            delay: 2000, // Every 2 seconds
+            callback: this.simulateGameEvent,
+            callbackScope: this,
+            loop: true
+        });
+        // --- End Mock ---
+    }
+
+    update() {
+        // Update UI elements if game state changes (e.g., score, lives)
+        // This method is called every frame.
+        // For text updates, it's more efficient to update only when the value changes,
+        // which is handled by the event listeners in this example.
+    }
+
+    private updateScore(newScore: number) {
+        this.score = newScore;
+        this.scoreText.setText(`Score: ${this.score}`);
+    }
+
+    private updateBombsMissed(count: number) {
+        this.bombsMissed = count;
+        this.bombsText.setText(`Bombs: ${this.bombsMissed}/${this.maxBombs}`);
+        if (this.bombsMissed >= this.maxBombs) {
+            this.setGameOver();
+        }
+    }
+
+    private setGameOver() {
+        this.isGameOver = true;
+        this.gameOverText.setVisible(true);
+        // Optionally, stop game logic, show restart button, etc.
+        console.log('Game Over!');
+        // In a real game, you might transition to a GameOverScene here
+        // this.scene.start('GameOverScene', { score: this.score });
+    }
+
+    // --- Mock Game Event Simulation ---
+    private simulateGameEvent() {
+        if (this.isGameOver) return;
+
+        // Randomly simulate a score increase or a bomb missed
+        if (Math.random() < 0.7) { // 70% chance to catch fruit
+            this.updateScore(this.score + 10);
+        } else { // 30% chance to miss a bomb
+            this.updateBombsMissed(this.bombsMissed + 1);
+        }
+    }
+    // --- End Mock ---
+}
+=== END FILE ===
+```

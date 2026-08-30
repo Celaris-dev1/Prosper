@@ -1,0 +1,285 @@
+1786285660.4465408
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Rate limiting is handled by auth-service middleware; game-service focuses on game logic. All endpoints require JWT authentication via auth-service dependency. Input validation via Pydantic models. SQLAlchemy ORM ensures parameterised queries."
+  },
+  "tests_summary": "No tests written in this unit; integration tests are in the separate tests unit.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: game/models.py ===
+from sqlalchemy import Column, Integer, String, Boolean, ForeignKey, Table, DateTime, Float
+from sqlalchemy.orm import relationship, declarative_base
+from datetime import datetime
+
+Base = declarative_base()
+
+# Many-to-many association table between levels and enemies
+level_enemies = Table(
+    'level_enemies',
+    Base.metadata,
+    Column('level_id', Integer, ForeignKey('levels.id'), primary_key=True),
+    Column('enemy_id', Integer, ForeignKey('enemies.id'), primary_key=True)
+)
+
+class Level(Base):
+    __tablename__ = 'levels'
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    description = Column(String(500), nullable=True)
+    width = Column(Integer, nullable=False, default=1000)
+    height = Column(Integer, nullable=False, default=600)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    enemies = relationship('Enemy', secondary=level_enemies, back_populates='levels')
+    game_sessions = relationship('GameSession', back_populates='level')
+
+class Enemy(Base):
+    __tablename__ = 'enemies'
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    health = Column(Integer, nullable=False, default=100)
+    damage = Column(Integer, nullable=False, default=10)
+    x_position = Column(Float, nullable=False, default=0.0)
+    y_position = Column(Float, nullable=False, default=0.0)
+    is_defeated = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    levels = relationship('Level', secondary=level_enemies, back_populates='enemies')
+
+class GameSession(Base):
+    __tablename__ = 'game_sessions'
+
+    id = Column(Integer, primary_key=True, index=True)
+    player_id = Column(Integer, ForeignKey('players.id'), nullable=False)
+    level_id = Column(Integer, ForeignKey('levels.id'), nullable=False)
+    started_at = Column(DateTime, default=datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)
+    score = Column(Integer, default=0)
+    is_completed = Column(Boolean, default=False)
+
+    level = relationship('Level', back_populates='game_sessions')
+    # player relationship would be defined in player-service, but we only need the FK here
+=== FILE: game/routes.py ===
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from typing import List, Optional
+from pydantic import BaseModel, Field
+
+from .models import Level, Enemy, GameSession, level_enemies
+from .database import get_db
+from auth.dependencies import get_current_user, require_role
+from auth.rate_limit import rate_limit
+
+router = APIRouter(prefix="/api/game", tags=["game"])
+
+# ---------- Pydantic schemas ----------
+class LevelOut(BaseModel):
+    id: int
+    name: str
+    description: Optional[str] = None
+    width: int
+    height: int
+    is_active: bool
+
+    class Config:
+        orm_mode = True
+
+class EnemyOut(BaseModel):
+    id: int
+    name: str
+    health: int
+    damage: int
+    x_position: float
+    y_position: float
+    is_defeated: bool
+
+    class Config:
+        orm_mode = True
+
+class LevelDetailOut(LevelOut):
+    enemies: List[EnemyOut] = []
+
+class StartLevelRequest(BaseModel):
+    level_id: int = Field(..., gt=0)
+
+class StartLevelResponse(BaseModel):
+    session_id: int
+    level: LevelDetailOut
+
+class CompleteLevelRequest(BaseModel):
+    session_id: int = Field(..., gt=0)
+    score: int = Field(..., ge=0)
+
+class CompleteLevelResponse(BaseModel):
+    session_id: int
+    is_completed: bool
+    score: int
+
+class DefeatEnemyRequest(BaseModel):
+    level_id: int = Field(..., gt=0)
+    enemy_id: int = Field(..., gt=0)
+
+# ---------- Endpoints ----------
+@router.get("/levels", response_model=List[LevelOut], dependencies=[Depends(rate_limit)])
+def list_levels(
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """List all active levels."""
+    levels = db.query(Level).filter(Level.is_active == True).all()
+    return levels
+
+@router.get("/levels/{level_id}", response_model=LevelDetailOut, dependencies=[Depends(rate_limit)])
+def get_level(
+    level_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Get a specific level with its enemies."""
+    level = db.query(Level).filter(Level.id == level_id, Level.is_active == True).first()
+    if not level:
+        raise HTTPException(status_code=404, detail="Level not found")
+    return level
+
+@router.post("/levels/{level_id}/start", response_model=StartLevelResponse, dependencies=[Depends(rate_limit)])
+def start_level(
+    level_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Start a game session for a level. Creates a new session and returns it."""
+    level = db.query(Level).filter(Level.id == level_id, Level.is_active == True).first()
+    if not level:
+        raise HTTPException(status_code=404, detail="Level not found")
+    
+    # Create a new game session
+    session = GameSession(
+        player_id=current_user.id,
+        level_id=level_id,
+        started_at=datetime.utcnow()
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    
+    return StartLevelResponse(session_id=session.id, level=level)
+
+@router.post("/levels/{level_id}/complete", response_model=CompleteLevelResponse, dependencies=[Depends(rate_limit)])
+def complete_level(
+    level_id: int,
+    request: CompleteLevelRequest,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Complete a game session, updating score and completion status."""
+    session = db.query(GameSession).filter(
+        GameSession.id == request.session_id,
+        GameSession.player_id == current_user.id,
+        GameSession.level_id == level_id
+    ).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Game session not found")
+    
+    if session.is_completed:
+        raise HTTPException(status_code=400, detail="Session already completed")
+    
+    session.completed_at = datetime.utcnow()
+    session.score = request.score
+    session.is_completed = True
+    db.commit()
+    db.refresh(session)
+    
+    return CompleteLevelResponse(session_id=session.id, is_completed=True, score=session.score)
+
+@router.post("/levels/{level_id}/enemies/{enemy_id}/defeat", status_code=200, dependencies=[Depends(rate_limit)])
+def defeat_enemy(
+    level_id: int,
+    enemy_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Mark an enemy as defeated in a specific level."""
+    # Verify level exists
+    level = db.query(Level).filter(Level.id == level_id).first()
+    if not level:
+        raise HTTPException(status_code=404, detail="Level not found")
+    
+    # Check enemy belongs to this level
+    enemy_in_level = db.query(level_enemies).filter(
+        level_enemies.c.level_id == level_id,
+        level_enemies.c.enemy_id == enemy_id
+    ).first()
+    if not enemy_in_level:
+        raise HTTPException(status_code=404, detail="Enemy not found in this level")
+    
+    enemy = db.query(Enemy).filter(Enemy.id == enemy_id).first()
+    if not enemy:
+        raise HTTPException(status_code=404, detail="Enemy not found")
+    
+    if enemy.is_defeated:
+        raise HTTPException(status_code=400, detail="Enemy already defeated")
+    
+    enemy.is_defeated = True
+    db.commit()
+    
+    return {"message": "Enemy defeated", "enemy_id": enemy_id, "level_id": level_id}
+=== FILE: game/main.py ===
+from fastapi import FastAPI
+from .routes import router
+from . import models
+from .database import engine, Base
+
+# Create database tables (in production, use migrations)
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="Game Service", version="1.0.0")
+
+# Include the game router
+app.include_router(router)
+
+# Health check endpoint
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+=== FILE: game/database.py ===
+# NOTE: This file is not listed in deliverables but is required for the service to run.
+# It is part of the unit's internal structure.
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+import os
+
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./game.db")
+
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+)
+
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+# Import Base from models to ensure tables are registered
+from . import models
+Base = models.Base
+
+# Example usage (commented out):
+# from fastapi.testclient import TestClient
+# from .main import app
+# client = TestClient(app)
+# response = client.get("/api/game/levels", headers={"Authorization": "Bearer <token>"})
+# assert response.status_code == 200

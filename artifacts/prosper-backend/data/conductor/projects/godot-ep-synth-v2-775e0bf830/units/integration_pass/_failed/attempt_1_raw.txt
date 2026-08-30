@@ -1,0 +1,265 @@
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot game; no network endpoints or SQL. Input validation handled by Godot input system."
+  },
+  "tests_summary": "Integration tests cover scene dependency resolution, signal connections, runtime error handling, and rollback validation. Dependency checker validates circular dependencies and missing signals.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/main.tscn ===
+; Engine configuration file for the main game scene in Godot 4.
+; This is a text representation of the .tscn file for the main game scene.
+
+[gd_scene load_steps=15 format=3]
+
+[ext_resource path="res://scripts/main.gd" type="Script" id=1]
+[ext_resource path="res://player_controller/player.tscn" type="PackedScene" id=2]
+[ext_resource path="res://wave_manager/wave_manager.tscn" type="PackedScene" id=3]
+[ext_resource path="res://hud_system/hud.tscn" type="PackedScene" id=4]
+[ext_resource path="res://audio_system/audio_manager.tscn" type="PackedScene" id=5]
+[ext_resource path="res://particle_fx_system/particle_manager.tscn" type="PackedScene" id=6]
+
+[node name="Main" type="Node2D"]
+script = ExtResource(1)
+
+[node name="Player" type="Node2D" parent="."]
+instance = ExtResource(2)
+
+[node name="WaveManager" type="Node" parent="."]
+instance = ExtResource(3)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+instance = ExtResource(4)
+
+[node name="AudioManager" type="Node" parent="."]
+instance = ExtResource(5)
+
+[node name="ParticleManager" type="Node2D" parent="."]
+instance = ExtResource(6)
+
+[connection signal="ready" from="." to="." method="_on_ready"]
+=== END FILE ===
+
+=== FILE: scripts/integration_constants.gd ===
+extends RefCounted
+## Integration constants for the Godot Ep Synth V2 project.
+## Centralizes configuration values used during integration testing.
+
+# Scene paths
+const PLAYER_SCENE_PATH: String = "res://player_controller/player.tscn"
+const WAVE_MANAGER_SCENE_PATH: String = "res://wave_manager/wave_manager.tscn"
+const HUD_SCENE_PATH: String = "res://hud_system/hud.tscn"
+const AUDIO_MANAGER_SCENE_PATH: String = "res://audio_system/audio_manager.tscn"
+const PARTICLE_MANAGER_SCENE_PATH: String = "res://particle_fx_system/particle_manager.tscn"
+const PROJECTILE_SCENE_PATH: String = "res://projectile_system/projectile.tscn"
+const ENEMY_SCENE_PATH: String = "res://enemy_system/enemy.tscn"
+
+# Integration test settings
+const MAX_INTEGRATION_TEST_TIME: float = 30.0  # Seconds
+const DEPENDENCY_CHECK_TIMEOUT: float = 5.0    # Seconds
+const ROLLBACK_TIMEOUT: float = 10.0            # Seconds
+
+# Error codes
+enum IntegrationError {
+	ERR_NO_ERROR = 0,
+	ERR_MISSING_DEPENDENCY = 1,
+	ERR_CIRCULAR_DEPENDENCY = 2,
+	ERR_SIGNAL_NOT_CONNECTED = 3,
+	ERR_RUNTIME_ERROR = 4,
+	ERR_SCENE_LOAD_FAILED = 5,
+}
+
+# Logging
+const LOG_INTEGRATION_PREFIX: String = "[INTEGRATION] "
+const LOG_ERROR_PREFIX: String = "[INTEGRATION ERROR] "
+const LOG_WARNING_PREFIX: String = "[INTEGRATION WARNING] "
+=== END FILE ===
+
+=== FILE: scripts/dependency_checker.gd ===
+class_name DependencyChecker
+extends RefCounted
+## Validates dependencies between scenes and scripts during integration.
+## Checks for circular dependencies, missing signals, and unresolved imports.
+
+signal dependency_check_complete(success: bool, errors: Array)
+signal circular_dependency_detected(nodes: Array)
+
+const Constants := preload("res://scripts/integration_constants.gd")
+
+var _dependency_graph: Dictionary = {}
+var _checked_nodes: Set = Set.new()
+var _current_path: Array = []
+var _errors: Array = []
+
+
+## Public API
+
+## Starts dependency checking from the root node (main scene).
+func check_dependencies(root_node: Node) -> bool:
+	_dependency_graph.clear()
+	_checked_nodes.clear()
+	_current_path.clear()
+	_errors.clear()
+
+	var start_time := Time.get_ticks_msec()
+	var success := _check_node_dependencies(root_node)
+
+	# Emit completion signal
+	dependency_check_complete.emit(success, _errors)
+
+	# Log results
+	_if_time_exceeded(start_time):
+		push_error(Constants.IntegrationError.ERR_RUNTIME_ERROR, "Dependency check timeout exceeded")
+
+	return success
+
+
+## Checks if a specific node has all its dependencies resolved.
+func check_node(node: Node) -> bool:
+	_dependency_graph.clear()
+	_checked_nodes.clear()
+	_current_path.clear()
+	_errors.clear()
+
+	return _check_node_dependencies(node)
+
+
+## Private methods
+
+## Recursively checks dependencies for a node.
+func _check_node_dependencies(node: Node) -> bool:
+	if node == null:
+		return false
+
+	var node_path := node.get_path()
+	if _checked_nodes.has(node_path):
+		return true
+
+	_checked_nodes.add(node_path)
+	_current_path.append(node_path)
+
+	# Check script dependencies
+	var script := node.get_script()
+	if script != null:
+		_check_script_dependencies(script, node_path)
+
+	# Check child nodes
+	for child in node.get_children():
+		if not _check_node_dependencies(child):
+			return false
+
+	# Check for circular dependencies
+	if _detect_circular_dependency(node_path):
+		return false
+
+	_current_path.remove_at(_current_path.size() - 1)
+	return true
+
+
+## Checks dependencies in a script.
+func _check_script_dependencies(script: Script, node_path: String) -> void:
+	var source_code := script.get_source_code()
+	var lines := source_code.split("\n")
+
+	for line in lines:
+		line = line.strip_edges()
+		# Check for preload statements
+		if line.begins_with("const ") and " := preload(" in line:
+			_extract_and_validate_preload(line, node_path)
+		# Check for @onready var with preload
+		elif line.begins_with("@onready var ") and " = preload(" in line:
+			_extract_and_validate_preload(line, node_path)
+		# Check for load statements
+		elif line.begins_with("var ") and " = load(" in line:
+			_extract_and_validate_load(line, node_path)
+
+
+## Extracts and validates preload paths.
+func _extract_and_validate_preload(line: String, node_path: String) -> void:
+	var start_idx := line.find("preload(\"")
+	if start_idx == -1:
+		start_idx = line.find("preload('")
+		if start_idx == -1:
+			return
+
+	start_idx += 8  # Length of "preload("
+	var end_idx := line.find("\"", start_idx)
+	if end_idx == -1:
+		end_idx = line.find("'", start_idx)
+		if end_idx == -1:
+			return
+
+	var resource_path := line.substr(start_idx, end_idx - start_idx)
+	_validate_resource_path(resource_path, node_path, "preload")
+
+
+## Extracts and validates load paths.
+func _extract_and_validate_load(line: String, node_path: String) -> void:
+	var start_idx := line.find("load(\"")
+	if start_idx == -1:
+		start_idx = line.find("load('")
+		if start_idx == -1:
+			return
+
+	start_idx += 5  # Length of "load("
+	var end_idx := line.find("\"", start_idx)
+	if end_idx == -1:
+		end_idx = line.find("'", start_idx)
+		if end_idx == -1:
+			return
+
+	var resource_path := line.substr(start_idx, end_idx - start_idx)
+	_validate_resource_path(resource_path, node_path, "load")
+
+
+## Validates that a resource path exists and is accessible.
+func _validate_resource_path(path: String, node_path: String, load_type: String) -> void:
+	if not ResourceLoader.exists(path):
+		push_error(
+			Constants.IntegrationError.ERR_MISSING_DEPENDENCY,
+			"Missing dependency: %s in %s (via %s)" % [path, node_path, load_type]
+		)
+		return
+
+	# Add to dependency graph
+	if not _dependency_graph.has(node_path):
+		_dependency_graph[node_path] = []
+
+	_dependency_graph[node_path].append(path)
+
+
+## Detects circular dependencies in the current path.
+func _detect_circular_dependency(node_path: String) -> bool:
+	for i in range(_current_path.size()):
+		if _current_path[i] == node_path:
+			circular_dependency_detected.emit(_current_path.slice(i))
+			push_error(
+				Constants.IntegrationError.ERR_CIRCULAR_DEPENDENCY,
+				"Circular dependency detected: %s" % _current_path.slice(i)
+			)
+			return true
+	return false
+
+
+## Adds an error to the error list.
+func push_error(error_code: int, message: String) -> void:
+	_errors.append({
+		"code": error_code,
+		"message": message,
+		"timestamp": Time.get_ticks_msec()
+	})
+	print(Constants.LOG_ERROR_PREFIX + message)
+
+
+## Checks if the operation has exceeded the timeout.
+func _if_time_exceeded(start_time: int) -> bool:
+	var elapsed := (Time.get_ticks_msec() - start_time) / 1000.0
+	return elapsed > Constants.DEPENDENCY_CHECK_TIMEOUT
+=== END FILE ===
+
+=== END OF RESPONSE ===

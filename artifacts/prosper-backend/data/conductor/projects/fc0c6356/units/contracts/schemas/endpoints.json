@@ -1,0 +1,128 @@
+{
+  "LoginRequest": {
+    "type": "object",
+    "required": ["username", "password"],
+    "properties": {
+      "username": { "type": "string", "minLength": 3, "maxLength": 32 },
+      "password": { "type": "string", "minLength": 8, "maxLength": 64 }
+    }
+  },
+  "LoginResponse": {
+    "type": "object",
+    "required": ["accessToken", "refreshToken", "player"],
+    "properties": {
+      "accessToken": { "type": "string" },
+      "refreshToken": { "type": "string" },
+      "player": { "$ref": "#/definitions/Player" }
+    }
+  },
+  "RefreshRequest": {
+    "type": "object",
+    "required": ["refreshToken"],
+    "properties": {
+      "refreshToken": { "type": "string" }
+    }
+  },
+  "RefreshResponse": {
+    "type": "object",
+    "required": ["accessToken"],
+    "properties": {
+      "accessToken": { "type": "string" }
+    }
+  },
+  "Player": {
+    "type": "object",
+    "required": ["id", "username", "level", "experience", "createdAt"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "username": { "type": "string" },
+      "level": { "type": "integer", "minimum": 1 },
+      "experience": { "type": "integer", "minimum": 0 },
+      "createdAt": { "type": "string", "format": "date-time" }
+    }
+  },
+  "PlayerUpdate": {
+    "type": "object",
+    "properties": {
+      "username": { "type": "string", "minLength": 3, "maxLength": 32 },
+      "level": { "type": "integer", "minimum": 1 },
+      "experience": { "type": "integer", "minimum": 0 }
+    }
+  },
+  "Inventory": {
+    "type": "object",
+    "required": ["playerId", "items"],
+    "properties": {
+      "playerId": { "type": "string", "format": "uuid" },
+      "items": {
+        "type": "array",
+        "items": { "$ref": "#/definitions/InventoryItem" }
+      }
+    }
+  },
+  "InventoryItem": {
+    "type": "object",
+    "required": ["id", "type", "quantity"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "type": { "type": "string", "enum": ["turret", "ammo", "upgrade", "cosmetic"] },
+      "quantity": { "type": "integer", "minimum": 1 }
+    }
+  },
+  "InventoryItemAdd": {
+    "type": "object",
+    "required": ["type", "quantity"],
+    "properties": {
+      "type": { "type": "string", "enum": ["turret", "ammo", "upgrade", "cosmetic"] },
+      "quantity": { "type": "integer", "minimum": 1 }
+    }
+  },
+  "MatchSummary": {
+    "type": "object",
+    "required": ["id", "status", "playerCount", "maxPlayers"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "status": { "type": "string", "enum": ["waiting", "active", "finished"] },
+      "playerCount": { "type": "integer", "minimum": 0 },
+      "maxPlayers": { "type": "integer", "minimum": 1 }
+    }
+  },
+  "MatchCreate": {
+    "type": "object",
+    "required": ["maxPlayers"],
+    "properties": {
+      "maxPlayers": { "type": "integer", "minimum": 2, "maximum": 8 }
+    }
+  },
+  "Match": {
+    "type": "object",
+    "required": ["id", "status", "maxPlayers", "players", "createdAt"],
+    "properties": {
+      "id": { "type": "string", "format": "uuid" },
+      "status": { "type": "string", "enum": ["waiting", "active", "finished"] },
+      "maxPlayers": { "type": "integer", "minimum": 2, "maximum": 8 },
+      "players": {
+        "type": "array",
+        "items": { "$ref": "#/definitions/Player" }
+      },
+      "createdAt": { "type": "string", "format": "date-time" }
+    }
+  },
+  "LeaderboardEntry": {
+    "type": "object",
+    "required": ["playerId", "username", "score"],
+    "properties": {
+      "playerId": { "type": "string", "format": "uuid" },
+      "username": { "type": "string" },
+      "score": { "type": "integer", "minimum": 0 }
+    }
+  },
+  "Error": {
+    "type": "object",
+    "required": ["code", "message"],
+    "properties": {
+      "code": { "type": "string" },
+      "message": { "type": "string" }
+    }
+  }
+}

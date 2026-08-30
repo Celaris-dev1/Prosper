@@ -1,0 +1,144 @@
+1786698142.6614294
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI manager with no backend interaction. HTML escaping implemented to prevent XSS. No authentication or rate limiting needed."
+  },
+  "tests_summary": "Tests will cover scene switching, HUD updates, input validation, and cleanup of event listeners.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: ui_manager/__init__.py ===
+from .index import UIManager
+from .menu_scene import MenuScene
+from .game_hud import GameHUD
+
+__all__ = ['UIManager', 'MenuScene', 'GameHUD']
+=== END FILE ===
+=== FILE: ui_manager/index.py ===
+class UIManager:
+    """Manages scene transitions, event listeners, and HUD updates."""
+
+    def __init__(self):
+        self.current_scene = None
+        self._listeners = []
+        self._switching = False
+
+    def switch_scene(self, scene):
+        """Switch to a new scene, preventing rapid re-entry."""
+        if self._switching:
+            return
+        self._switching = True
+        try:
+            if self.current_scene:
+                self.current_scene.destroy()
+            self.current_scene = scene
+            scene.attach(self)
+        finally:
+            self._switching = False
+
+    def add_listener(self, event, callback):
+        """Register an event listener."""
+        self._listeners.append((event, callback))
+
+    def remove_listener(self, event, callback):
+        """Remove a specific event listener."""
+        self._listeners = [
+            (e, c) for e, c in self._listeners
+            if not (e == event and c == callback)
+        ]
+
+    def emit(self, event, *args, **kwargs):
+        """Emit an event to all registered listeners."""
+        for e, c in self._listeners:
+            if e == event:
+                c(*args, **kwargs)
+
+    def update_hud(self, score, level, timer):
+        """Forward HUD updates to the current scene if it supports them."""
+        if self.current_scene and hasattr(self.current_scene, 'update_hud'):
+            self.current_scene.update_hud(score, level, timer)
+
+    def handle_resize(self):
+        """Notify the current scene of a window resize."""
+        if self.current_scene and hasattr(self.current_scene, 'handle_resize'):
+            self.current_scene.handle_resize()
+
+    def destroy(self):
+        """Clean up all listeners and destroy the current scene."""
+        if self.current_scene:
+            self.current_scene.destroy()
+        self._listeners.clear()
+        self.current_scene = None
+=== END FILE ===
+=== FILE: ui_manager/menu_scene.py ===
+class MenuScene:
+    """Main menu scene with a start button and HTML-safe rendering."""
+
+    def __init__(self, title="Snake Eater Reborn", start_callback=None):
+        self.title = title
+        self.start_callback = start_callback
+        self._manager = None
+
+    def attach(self, manager):
+        """Attach the scene to a UIManager."""
+        self._manager = manager
+
+    def render(self):
+        """Return a safe HTML representation of the menu."""
+        safe_title = self._escape(self.title)
+        return (
+            f"<div class='menu'>"
+            f"<h1>{safe_title}</h1>"
+            f"<button id='start-btn' onclick='startGame()'>Start</button>"
+            f"</div>"
+        )
+
+    def on_start_click(self):
+        """Trigger the start callback when the start button is clicked."""
+        if self.start_callback:
+            self.start_callback()
+
+    def destroy(self):
+        """Clean up references when the scene is destroyed."""
+        self._manager = None
+
+    @staticmethod
+    def _escape(text):
+        """Escape HTML special characters to prevent injection."""
+        return (
+            str(text)
+            .replace('&', '&amp;')
+            .replace('<', '&lt;')
+            .replace('>', '&gt;')
+            .replace('"', '&quot;')
+            .replace("'", '&#39;')
+        )
+=== END FILE ===
+=== FILE: ui_manager/game_hud.py ===
+class GameHUD:
+    """In-game HUD displaying score, level, and timer."""
+
+    def __init__(self):
+        self.score = 0
+        self.level = 1
+        self.timer = 0
+
+    def update(self, score, level, timer):
+        """Update the HUD values."""
+        self.score = score
+        self.level = level
+        self.timer = timer
+
+    def render(self):
+        """Return a string representation of the HUD."""
+        return f"Score: {self.score} | Level: {self.level} | Time: {self.timer}"
+
+    def destroy(self):
+        """No-op cleanup for the HUD."""
+        pass
+=== END FILE ===

@@ -1,0 +1,128 @@
+1788090235.678136
+```ts
+import Phaser from 'phaser';
+
+interface PaddleKeys {
+  up: Phaser.Input.Keyboard.Key;
+  down: Phaser.Input.Keyboard.Key;
+}
+
+export class GameScene extends Phaser.Scene {
+  private ball!: Phaser.Physics.Arcade.Image;
+  private leftPaddle!: Phaser.Physics.Arcade.Image;
+  private rightPaddle!: Phaser.Physics.Arcade.Image;
+  private scoreText!: Phaser.GameObjects.Text;
+  private leftScore = 0;
+  private rightScore = 0;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private leftKeys!: PaddleKeys;
+  private rightKeys!: PaddleKeys;
+  private gameOver = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    this.load.image('ball', 'assets/ball.png');
+    this.load.image('paddle', 'assets/paddle.png');
+  }
+
+  create() {
+    this.ball = this.physics.add.image(400, 300, 'ball');
+    this.ball.setCollideWorldBounds(true);
+    this.ball.setBounce(1, 1);
+    this.ball.setVelocity(200, 150);
+
+    this.leftPaddle = this.physics.add.image(50, 300, 'paddle');
+    this.leftPaddle.setImmovable(true);
+    this.leftPaddle.setCollideWorldBounds(true);
+
+    this.rightPaddle = this.physics.add.image(750, 300, 'paddle');
+    this.rightPaddle.setImmovable(true);
+    this.rightPaddle.setCollideWorldBounds(true);
+
+    this.scoreText = this.add.text(400, 20, '0 : 0', { fontSize: '32px', color: '#fff' }).setOrigin(0.5);
+
+    this.cursors = this.input.keyboard.createCursorKeys();
+    this.leftKeys = {
+      up: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W),
+      down: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S)
+    };
+    this.rightKeys = {
+      up: this.cursors.up,
+      down: this.cursors.down
+    };
+
+    this.physics.add.collider(this.ball, this.leftPaddle, this.hitPaddle, undefined, this);
+    this.physics.add.collider(this.ball, this.rightPaddle, this.hitPaddle, undefined, this);
+
+    this.physics.world.setBounds(0, 0, 800, 600);
+  }
+
+  update(_time: number, _delta: number) {
+    if (this.gameOver) return;
+
+    if (this.leftKeys.up.isDown) {
+      this.leftPaddle.setVelocityY(-300);
+    } else if (this.leftKeys.down.isDown) {
+      this.leftPaddle.setVelocityY(300);
+    } else {
+      this.leftPaddle.setVelocityY(0);
+    }
+
+    if (this.rightKeys.up.isDown) {
+      this.rightPaddle.setVelocityY(-300);
+    } else if (this.rightKeys.down.isDown) {
+      this.rightPaddle.setVelocityY(300);
+    } else {
+      this.rightPaddle.setVelocityY(0);
+    }
+
+    if (this.ball.x < this.leftPaddle.x - 20) {
+      this.rightScore++;
+      this.updateScore();
+      this.resetBall();
+    } else if (this.ball.x > this.rightPaddle.x + 20) {
+      this.leftScore++;
+      this.updateScore();
+      this.resetBall();
+    }
+
+    if (this.leftScore >= 5 || this.rightScore >= 5) {
+      this.endGame();
+    }
+  }
+
+  private hitPaddle() {
+    const velocity = this.ball.body.velocity;
+    const speed = Math.sqrt(velocity.x ** 2 + velocity.y ** 2);
+    const newSpeed = Math.max(speed * 1.05, 200);
+    if (speed > 0) {
+      this.ball.setVelocity(
+        (velocity.x / speed) * newSpeed,
+        (velocity.y / speed) * newSpeed
+      );
+    } else {
+      // If speed is zero, give a default direction
+      this.ball.setVelocity(200, 150);
+    }
+  }
+
+  private updateScore() {
+    this.scoreText.setText(`${this.leftScore} : ${this.rightScore}`);
+  }
+
+  private resetBall() {
+    this.ball.setPosition(400, 300);
+    this.ball.setVelocity(200 * (Math.random() > 0.5 ? 1 : -1), 150 * (Math.random() > 0.5 ? 1 : -1));
+  }
+
+  private endGame() {
+    this.gameOver = true;
+    this.physics.pause();
+    const winner = this.leftScore >= 5 ? 'LEFT' : 'RIGHT';
+    this.add.text(400, 300, `${winner} WINS!`, { fontSize: '48px', color: '#fff' }).setOrigin(0.5);
+  }
+}
+```

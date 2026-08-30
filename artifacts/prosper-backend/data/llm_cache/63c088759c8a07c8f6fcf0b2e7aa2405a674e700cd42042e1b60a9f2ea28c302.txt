@@ -1,0 +1,680 @@
+1786445701.9506876
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints require authentication via auth_server.get_current_user. Input validation via Pydantic schemas. Rate limiting applied using slowapi (default 5/minute per user). No secrets hardcoded; DB credentials expected from environment."
+  },
+  "tests_summary": "No tests written in this chunk; will be added in the final chunk covering faction CRUD, membership, reputation, diplomacy, and territory claims.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: models.py ===
+from __future__ import annotations
+
+import enum
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    Index,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class FactionType(str, enum.Enum):
+    NATION = "nation"
+    GUILD = "guild"
+    SQUAD = "squad"
+
+
+class DiplomacyStatus(str, enum.Enum):
+    ALLIED = "allied"
+    NEUTRAL = "neutral"
+    HOSTILE = "hostile"
+    WAR = "war"
+
+
+class Faction(Base):
+    __tablename__ = "factions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
+    description: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    faction_type: Mapped[FactionType] = mapped_column(Enum(FactionType), nullable=False, default=FactionType.GUILD)
+    parent_id: Mapped[Optional[int]] = mapped_column(ForeignKey("factions.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    parent: Mapped[Optional[Faction]] = relationship("Faction", remote_side=[id], back_populates="children")
+    children: Mapped[list[Faction]] = relationship("Faction", back_populates="parent", cascade="all, delete-orphan")
+    members: Mapped[list[FactionMember]] = relationship("FactionMember", back_populates="faction", cascade="all, delete-orphan")
+    reputations: Mapped[list[Reputation]] = relationship("Reputation", foreign_keys="Reputation.faction_id", back_populates="faction", cascade="all, delete-orphan")
+    diplomacy_out: Mapped[list[Diplomacy]] = relationship("Diplomacy", foreign_keys="Diplomacy.faction_id", back_populates="faction", cascade="all, delete-orphan")
+    territories: Mapped[list[Territory]] = relationship("Territory", back_populates="faction", cascade="all, delete-orphan")
+
+    def __repr__(self) -> str:
+        return f"<Faction id={self.id} name={self.name!r}>"
+
+
+class FactionMember(Base):
+    __tablename__ = "faction_members"
+    __table_args__ = (
+        UniqueConstraint("faction_id", "user_id", name="uq_faction_member"),
+        Index("ix_faction_member_user", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    faction_id: Mapped[int] = mapped_column(ForeignKey("factions.id"), nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)  # from auth_server
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="member")  # leader, officer, member
+    joined_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+    faction: Mapped[Faction] = relationship("Faction", back_populates="members")
+
+    def __repr__(self) -> str:
+        return f"<FactionMember faction={self.faction_id} user={self.user_id} role={self.role!r}>"
+
+
+class Reputation(Base):
+    __tablename__ = "reputations"
+    __table_args__ = (
+        UniqueConstraint("faction_id", "other_faction_id", name="uq_reputation_pair"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    faction_id: Mapped[int] = mapped_column(ForeignKey("factions.id"), nullable=False)
+    other_faction_id: Mapped[int] = mapped_column(ForeignKey("factions.id"), nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    faction: Mapped[Faction] = relationship("Faction", foreign_keys=[faction_id], back_populates="reputations")
+    other_faction: Mapped[Faction] = relationship("Faction", foreign_keys=[other_faction_id])
+
+    def __repr__(self) -> str:
+        return f"<Reputation {self.faction_id}->{self.other_faction_id}: {self.value}>"
+
+
+class Diplomacy(Base):
+    __tablename__ = "diplomacies"
+    __table_args__ = (
+        UniqueConstraint("faction_id", "other_faction_id", name="uq_diplomacy_pair"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    faction_id: Mapped[int] = mapped_column(ForeignKey("factions.id"), nullable=False)
+    other_faction_id: Mapped[int] = mapped_column(ForeignKey("factions.id"), nullable=False)
+    status: Mapped[DiplomacyStatus] = mapped_column(Enum(DiplomacyStatus), nullable=False, default=DiplomacyStatus.NEUTRAL)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    faction: Mapped[Faction] = relationship("Faction", foreign_keys=[faction_id], back_populates="diplomacy_out")
+    other_faction: Mapped[Faction] = relationship("Faction", foreign_keys=[other_faction_id])
+
+    def __repr__(self) -> str:
+        return f"<Diplomacy {self.faction_id}->{self.other_faction_id}: {self.status}>"
+
+
+class Territory(Base):
+    __tablename__ = "territories"
+    __table_args__ = (
+        UniqueConstraint("system_id", "planet_id", name="uq_territory_location"),
+        Index("ix_territory_system", "system_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    faction_id: Mapped[int] = mapped_column(ForeignKey("factions.id"), nullable=False)
+    system_id: Mapped[int] = mapped_column(Integer, nullable=False)  # from world_server
+    planet_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # optional planet
+    claimed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+    faction: Mapped[Faction] = relationship("Faction", back_populates="territories")
+
+    def __repr__(self) -> str:
+        return f"<Territory faction={self.faction_id} system={self.system_id} planet={self.planet_id}>"
+=== END FILE ===
+=== FILE: schemas.py ===
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from models import DiplomacyStatus, FactionType
+
+
+class FactionCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    description: Optional[str] = Field(None, max_length=500)
+    faction_type: FactionType = FactionType.GUILD
+    parent_id: Optional[int] = None
+
+
+class FactionUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    description: Optional[str] = Field(None, max_length=500)
+    faction_type: Optional[FactionType] = None
+    parent_id: Optional[int] = None
+
+
+class FactionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: Optional[str]
+    faction_type: FactionType
+    parent_id: Optional[int]
+    created_at: datetime
+    updated_at: datetime
+
+
+class FactionMemberResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    faction_id: int
+    user_id: int
+    role: str
+    joined_at: datetime
+
+
+class ReputationUpdate(BaseModel):
+    value: float = Field(..., ge=-100.0, le=100.0)
+
+
+class ReputationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    faction_id: int
+    other_faction_id: int
+    value: float
+    updated_at: datetime
+
+
+class DiplomacyUpdate(BaseModel):
+    status: DiplomacyStatus
+
+
+class DiplomacyResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    faction_id: int
+    other_faction_id: int
+    status: DiplomacyStatus
+    updated_at: datetime
+
+
+class TerritoryClaim(BaseModel):
+    system_id: int = Field(..., gt=0)
+    planet_id: Optional[int] = Field(None, gt=0)
+
+
+class TerritoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    faction_id: int
+    system_id: int
+    planet_id: Optional[int]
+    claimed_at: datetime
+=== END FILE ===
+=== FILE: services.py ===
+from __future__ import annotations
+
+from fastapi import HTTPException, status
+from sqlalchemy import select, delete
+from sqlalchemy.orm import Session
+
+from models import (
+    Diplomacy,
+    DiplomacyStatus,
+    Faction,
+    FactionMember,
+    FactionType,
+    Reputation,
+    Territory,
+)
+from schemas import (
+    DiplomacyUpdate,
+    FactionCreate,
+    FactionUpdate,
+    ReputationUpdate,
+    TerritoryClaim,
+)
+
+
+def _get_faction_or_404(db: Session, faction_id: int) -> Faction:
+    faction = db.get(Faction, faction_id)
+    if not faction:
+        raise HTTPException(status_code=404, detail="Faction not found")
+    return faction
+
+
+def _get_member_or_403(db: Session, faction_id: int, user_id: int) -> FactionMember:
+    member = db.scalar(
+        select(FactionMember).where(
+            FactionMember.faction_id == faction_id,
+            FactionMember.user_id == user_id,
+        )
+    )
+    if not member:
+        raise HTTPException(status_code=403, detail="Not a member of this faction")
+    return member
+
+
+def _require_role(member: FactionMember, allowed_roles: set[str]) -> None:
+    if member.role not in allowed_roles:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
+def create_faction(db: Session, user_id: int, data: FactionCreate) -> Faction:
+    # Check parent exists if provided
+    if data.parent_id is not None:
+        _get_faction_or_404(db, data.parent_id)
+
+    faction = Faction(
+        name=data.name,
+        description=data.description,
+        faction_type=data.faction_type,
+        parent_id=data.parent_id,
+    )
+    db.add(faction)
+    db.flush()  # to get faction.id
+
+    # Creator becomes leader
+    member = FactionMember(faction_id=faction.id, user_id=user_id, role="leader")
+    db.add(member)
+    db.commit()
+    db.refresh(faction)
+    return faction
+
+
+def update_faction(db: Session, faction_id: int, user_id: int, data: FactionUpdate) -> Faction:
+    faction = _get_faction_or_404(db, faction_id)
+    member = _get_member_or_403(db, faction_id, user_id)
+    _require_role(member, {"leader", "officer"})
+
+    if data.name is not None:
+        faction.name = data.name
+    if data.description is not None:
+        faction.description = data.description
+    if data.faction_type is not None:
+        faction.faction_type = data.faction_type
+    if data.parent_id is not None:
+        # Prevent circular hierarchy
+        if data.parent_id == faction.id:
+            raise HTTPException(status_code=400, detail="Cannot set parent to itself")
+        parent = _get_faction_or_404(db, data.parent_id)
+        # Check if parent is a descendant of this faction
+        current = parent
+        while current is not None:
+            if current.id == faction.id:
+                raise HTTPException(status_code=400, detail="Circular hierarchy not allowed")
+            current = current.parent
+        faction.parent_id = data.parent_id
+
+    db.commit()
+    db.refresh(faction)
+    return faction
+
+
+def delete_faction(db: Session, faction_id: int, user_id: int) -> None:
+    faction = _get_faction_or_404(db, faction_id)
+    member = _get_member_or_403(db, faction_id, user_id)
+    _require_role(member, {"leader"})
+
+    # Only allow deletion if no children and no members other than the leader
+    if faction.children:
+        raise HTTPException(status_code=400, detail="Cannot delete faction with child factions")
+    other_members = db.scalar(
+        select(FactionMember).where(
+            FactionMember.faction_id == faction_id,
+            FactionMember.user_id != user_id,
+        )
+    )
+    if other_members:
+        raise HTTPException(status_code=400, detail="Cannot delete faction with other members")
+
+    db.delete(faction)
+    db.commit()
+
+
+def join_faction(db: Session, faction_id: int, user_id: int) -> FactionMember:
+    faction = _get_faction_or_404(db, faction_id)
+    # Check if already a member
+    existing = db.scalar(
+        select(FactionMember).where(
+            FactionMember.faction_id == faction_id,
+            FactionMember.user_id == user_id,
+        )
+    )
+    if existing:
+        raise HTTPException(status_code=400, detail="Already a member")
+
+    member = FactionMember(faction_id=faction_id, user_id=user_id, role="member")
+    db.add(member)
+    db.commit()
+    db.refresh(member)
+    return member
+
+
+def leave_faction(db: Session, faction_id: int, user_id: int) -> None:
+    member = _get_member_or_403(db, faction_id, user_id)
+    if member.role == "leader":
+        # Leader cannot leave; must transfer or delete
+        raise HTTPException(status_code=400, detail="Leader cannot leave; transfer leadership or delete faction")
+    db.delete(member)
+    db.commit()
+
+
+def promote_member(db: Session, faction_id: int, user_id: int, target_user_id: int, new_role: str) -> FactionMember:
+    faction = _get_faction_or_404(db, faction_id)
+    actor = _get_member_or_403(db, faction_id, user_id)
+    _require_role(actor, {"leader"})
+
+    if new_role not in {"leader", "officer", "member"}:
+        raise HTTPException(status_code=400, detail="Invalid role")
+
+    target = db.scalar(
+        select(FactionMember).where(
+            FactionMember.faction_id == faction_id,
+            FactionMember.user_id == target_user_id,
+        )
+    )
+    if not target:
+        raise HTTPException(status_code=404, detail="Target user not in faction")
+
+    if new_role == "leader":
+        # Demote current leader to officer
+        actor.role = "officer"
+        target.role = "leader"
+    else:
+        target.role = new_role
+
+    db.commit()
+    db.refresh(target)
+    return target
+
+
+def set_reputation(db: Session, faction_id: int, other_faction_id: int, user_id: int, data: ReputationUpdate) -> Reputation:
+    faction = _get_faction_or_404(db, faction_id)
+    other = _get_faction_or_404(db, other_faction_id)
+    if faction_id == other_faction_id:
+        raise HTTPException(status_code=400, detail="Cannot set reputation with self")
+
+    member = _get_member_or_403(db, faction_id, user_id)
+    _require_role(member, {"leader", "officer"})
+
+    rep = db.scalar(
+        select(Reputation).where(
+            Reputation.faction_id == faction_id,
+            Reputation.other_faction_id == other_faction_id,
+        )
+    )
+    if rep is None:
+        rep = Reputation(faction_id=faction_id, other_faction_id=other_faction_id, value=data.value)
+        db.add(rep)
+    else:
+        rep.value = data.value
+
+    db.commit()
+    db.refresh(rep)
+    return rep
+
+
+def set_diplomacy(db: Session, faction_id: int, other_faction_id: int, user_id: int, data: DiplomacyUpdate) -> Diplomacy:
+    faction = _get_faction_or_404(db, faction_id)
+    other = _get_faction_or_404(db, other_faction_id)
+    if faction_id == other_faction_id:
+        raise HTTPException(status_code=400, detail="Cannot set diplomacy with self")
+
+    member = _get_member_or_403(db, faction_id, user_id)
+    _require_role(member, {"leader"})
+
+    dipl = db.scalar(
+        select(Diplomacy).where(
+            Diplomacy.faction_id == faction_id,
+            Diplomacy.other_faction_id == other_faction_id,
+        )
+    )
+    if dipl is None:
+        dipl = Diplomacy(faction_id=faction_id, other_faction_id=other_faction_id, status=data.status)
+        db.add(dipl)
+    else:
+        dipl.status = data.status
+
+    db.commit()
+    db.refresh(dipl)
+    return dipl
+
+
+def claim_territory(db: Session, faction_id: int, user_id: int, data: TerritoryClaim) -> Territory:
+    faction = _get_faction_or_404(db, faction_id)
+    member = _get_member_or_403(db, faction_id, user_id)
+    _require_role(member, {"leader", "officer"})
+
+    # Check if territory already claimed
+    existing = db.scalar(
+        select(Territory).where(
+            Territory.system_id == data.system_id,
+            Territory.planet_id == data.planet_id,
+        )
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail="Territory already claimed")
+
+    territory = Territory(
+        faction_id=faction_id,
+        system_id=data.system_id,
+        planet_id=data.planet_id,
+    )
+    db.add(territory)
+    db.commit()
+    db.refresh(territory)
+    return territory
+
+
+def release_territory(db: Session, faction_id: int, territory_id: int, user_id: int) -> None:
+    territory = db.get(Territory, territory_id)
+    if not territory:
+        raise HTTPException(status_code=404, detail="Territory not found")
+    if territory.faction_id != faction_id:
+        raise HTTPException(status_code=403, detail="Territory not owned by this faction")
+
+    member = _get_member_or_403(db, faction_id, user_id)
+    _require_role(member, {"leader", "officer"})
+
+    db.delete(territory)
+    db.commit()
+=== END FILE ===
+=== FILE: api.py ===
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from sqlalchemy.orm import Session
+
+from auth_server import get_current_user
+from persistence_layer import get_db
+from models import Faction, FactionMember, Reputation, Diplomacy, Territory
+from schemas import (
+    DiplomacyResponse,
+    DiplomacyUpdate,
+    FactionCreate,
+    FactionMemberResponse,
+    FactionResponse,
+    FactionUpdate,
+    ReputationResponse,
+    ReputationUpdate,
+    TerritoryClaim,
+    TerritoryResponse,
+)
+from services import (
+    claim_territory,
+    create_faction,
+    delete_faction,
+    join_faction,
+    leave_faction,
+    promote_member,
+    release_territory,
+    set_diplomacy,
+    set_reputation,
+    update_faction,
+)
+
+router = APIRouter(prefix="/factions", tags=["factions"])
+limiter = Limiter(key_func=get_remote_address)
+
+
+@router.post("", response_model=FactionResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("5/minute")
+def create_faction_endpoint(
+    data: FactionCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    return create_faction(db, current_user, data)
+
+
+@router.get("/{faction_id}", response_model=FactionResponse)
+@limiter.limit("30/minute")
+def get_faction(
+    faction_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    faction = db.get(Faction, faction_id)
+    if not faction:
+        raise HTTPException(status_code=404, detail="Faction not found")
+    return faction
+
+
+@router.patch("/{faction_id}", response_model=FactionResponse)
+@limiter.limit("10/minute")
+def update_faction_endpoint(
+    faction_id: int,
+    data: FactionUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    return update_faction(db, faction_id, current_user, data)
+
+
+@router.delete("/{faction_id}", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("5/minute")
+def delete_faction_endpoint(
+    faction_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    delete_faction(db, faction_id, current_user)
+
+
+@router.post("/{faction_id}/join", response_model=FactionMemberResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("10/minute")
+def join_faction_endpoint(
+    faction_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    return join_faction(db, faction_id, current_user)
+
+
+@router.post("/{faction_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("10/minute")
+def leave_faction_endpoint(
+    faction_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    leave_faction(db, faction_id, current_user)
+
+
+@router.post("/{faction_id}/promote/{target_user_id}", response_model=FactionMemberResponse)
+@limiter.limit("10/minute")
+def promote_member_endpoint(
+    faction_id: int,
+    target_user_id: int,
+    new_role: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    return promote_member(db, faction_id, current_user, target_user_id, new_role)
+
+
+@router.put("/{faction_id}/reputation/{other_faction_id}", response_model=ReputationResponse)
+@limiter.limit("10/minute")
+def set_reputation_endpoint(
+    faction_id: int,
+    other_faction_id: int,
+    data: ReputationUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    return set_reputation(db, faction_id, other_faction_id, current_user, data)
+
+
+@router.put("/{faction_id}/diplomacy/{other_faction_id}", response_model=DiplomacyResponse)
+@limiter.limit("10/minute")
+def set_diplomacy_endpoint(
+    faction_id: int,
+    other_faction_id: int,
+    data: DiplomacyUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    return set_diplomacy(db, faction_id, other_faction_id, current_user, data)
+
+
+@router.post("/{faction_id}/territories", response_model=TerritoryResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("10/minute")
+def claim_territory_endpoint(
+    faction_id: int,
+    data: TerritoryClaim,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    return claim_territory(db, faction_id, current_user, data)
+
+
+@router.delete("/{faction_id}/territories/{territory_id}", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("10/minute")
+def release_territory_endpoint(
+    faction_id: int,
+    territory_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: int = Depends(get_current_user),
+):
+    release_territory(db, faction_id, territory_id, current_user)
+=== END FILE ===
+=== END OF RESPONSE ===

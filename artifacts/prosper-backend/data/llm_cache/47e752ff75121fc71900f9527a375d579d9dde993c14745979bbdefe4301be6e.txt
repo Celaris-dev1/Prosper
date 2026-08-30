@@ -1,0 +1,131 @@
+1786434166.9810848
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is a library, not an API; no endpoints exposed. Input validation implemented for all public functions."
+  },
+  "tests_summary": "No tests written in this chunk; planned for next chunk covering palette, HUD layout, and typography functions.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""Design Subagent service package."""
+
+from .palette import get_palette
+from .hud import get_hud_layout
+from .typography import get_typography
+
+__all__ = ["get_palette", "get_hud_layout", "get_typography"]
+=== END FILE ===
+=== FILE: design_subagent/palette.py ===
+"""Genre-aware color palette generation."""
+
+from typing import Dict, List
+
+# Define palettes for each genre
+PALETTES: Dict[str, List[str]] = {
+    "fantasy": ["#2E1A47", "#4B2E83", "#7B5EA7", "#B8A9C9", "#E8D5F5"],
+    "sci-fi": ["#0D1B2A", "#1B263B", "#415A77", "#778DA9", "#E0E1DD"],
+    "horror": ["#1A1A1A", "#3A0D0D", "#6B1D1D", "#A64B4B", "#D9B3B3"],
+    "casual": ["#FF6B6B", "#FFD93D", "#6BCB77", "#4D96FF", "#FF9F1C"],
+    "retro": ["#2D2D2D", "#FF2E63", "#08D9D6", "#252A34", "#EAEAEA"],
+}
+
+DEFAULT_PALETTE = ["#333333", "#666666", "#999999", "#CCCCCC", "#FFFFFF"]
+
+def get_palette(genre: str) -> List[str]:
+    """Return a color palette for the given genre."""
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string")
+    genre_key = genre.strip().lower()
+    return PALETTES.get(genre_key, DEFAULT_PALETTE)
+=== END FILE ===
+=== FILE: design_subagent/hud.py ===
+"""HUD layout definitions."""
+
+from typing import Dict, Any
+
+def get_hud_layout(genre: str, screen_width: int, screen_height: int) -> Dict[str, Any]:
+    """Return HUD layout parameters for the given genre and screen size."""
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string")
+    if not isinstance(screen_width, int) or screen_width <= 0:
+        raise ValueError("screen_width must be a positive integer")
+    if not isinstance(screen_height, int) or screen_height <= 0:
+        raise ValueError("screen_height must be a positive integer")
+
+    # Base layout with relative positions (0-1 scale)
+    base = {
+        "health_bar": {"x": 0.02, "y": 0.02, "width": 0.2, "height": 0.05},
+        "score": {"x": 0.8, "y": 0.02, "width": 0.18, "height": 0.05},
+        "minimap": {"x": 0.8, "y": 0.7, "width": 0.18, "height": 0.28},
+        "inventory": {"x": 0.02, "y": 0.7, "width": 0.2, "height": 0.28},
+    }
+
+    # Adjust for genre-specific tweaks
+    genre_tweaks = {
+        "fantasy": {"health_bar": {"x": 0.02, "y": 0.02, "width": 0.25, "height": 0.04}},
+        "sci-fi": {"score": {"x": 0.75, "y": 0.02, "width": 0.23, "height": 0.06}},
+        "horror": {"minimap": {"x": 0.02, "y": 0.7, "width": 0.2, "height": 0.28}},
+        "casual": {"inventory": {"x": 0.02, "y": 0.75, "width": 0.25, "height": 0.2}},
+        "retro": {"health_bar": {"x": 0.02, "y": 0.02, "width": 0.15, "height": 0.03}},
+    }
+
+    layout = base.copy()
+    if genre.lower() in genre_tweaks:
+        for key, value in genre_tweaks[genre.lower()].items():
+            layout[key].update(value)
+
+    # Convert relative to absolute pixel coordinates
+    absolute_layout = {}
+    for element, rel in layout.items():
+        absolute_layout[element] = {
+            "x": int(rel["x"] * screen_width),
+            "y": int(rel["y"] * screen_height),
+            "width": int(rel["width"] * screen_width),
+            "height": int(rel["height"] * screen_height),
+        }
+    return absolute_layout
+=== END FILE ===
+=== FILE: design_subagent/typography.py ===
+"""Typography settings for UI elements."""
+
+from typing import Dict, Any
+
+def get_typography(genre: str) -> Dict[str, Any]:
+    """Return typography settings for the given genre."""
+    if not isinstance(genre, str) or not genre.strip():
+        raise ValueError("Genre must be a non-empty string")
+
+    # Base typography
+    base = {
+        "font_family": "Arial, sans-serif",
+        "title": {"font_size": 32, "font_weight": "bold"},
+        "subtitle": {"font_size": 24, "font_weight": "normal"},
+        "body": {"font_size": 16, "font_weight": "normal"},
+        "button": {"font_size": 18, "font_weight": "bold"},
+    }
+
+    genre_fonts = {
+        "fantasy": {"font_family": "Georgia, serif", "title": {"font_size": 36, "font_weight": "bold"}},
+        "sci-fi": {"font_family": "Courier New, monospace", "body": {"font_size": 14, "font_weight": "normal"}},
+        "horror": {"font_family": "Impact, sans-serif", "title": {"font_size": 40, "font_weight": "bold"}},
+        "casual": {"font_family": "Comic Sans MS, cursive", "button": {"font_size": 20, "font_weight": "bold"}},
+        "retro": {"font_family": "Press Start 2P, cursive", "title": {"font_size": 28, "font_weight": "normal"}},
+    }
+
+    typography = base.copy()
+    if genre.lower() in genre_fonts:
+        genre_style = genre_fonts[genre.lower()]
+        typography.update(genre_style)
+        # Merge nested dicts
+        for key in ["title", "subtitle", "body", "button"]:
+            if key in genre_style:
+                typography[key].update(genre_style[key])
+    return typography
+=== END FILE ===
+=== END OF RESPONSE ===

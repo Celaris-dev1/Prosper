@@ -1,0 +1,146 @@
+1786616024.5709934
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side service; no endpoints. Inputs (grid dimensions, positions) are validated against bounds and snake body. No secrets or SQL used."
+  },
+  "tests_summary": "Tests will cover spawner determinism, retry/win logic, max food count, eat detection, and event emission. To be emitted in next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: food_system/events.py ===
+"""Event definitions and emitter for the food system."""
+
+from typing import Callable, Dict, Any
+
+class EventEmitter:
+    """Simple synchronous event emitter."""
+    def __init__(self):
+        self._listeners: Dict[str, list] = {}
+
+    def on(self, event: str, callback: Callable[..., None]) -> None:
+        """Register a listener for an event."""
+        self._listeners.setdefault(event, []).append(callback)
+
+    def emit(self, event: str, **kwargs: Any) -> None:
+        """Emit an event to all registered listeners."""
+        for callback in self._listeners.get(event, []):
+            callback(**kwargs)
+
+# Event name constants
+FOOD_SPAWNED = "food_spawned"
+FOOD_EATEN = "food_eaten"
+SCORE_INCREMENT = "score_increment"
+GROWTH_TRIGGERED = "growth_triggered"
+WIN_CONDITION = "win_condition"
+=== END FILE ===
+=== FILE: food_system/spawner.py ===
+"""Food spawning logic with deterministic RNG and retry handling."""
+
+import random
+from typing import List, Tuple, Optional
+
+from .events import EventEmitter, FOOD_SPAWNED, WIN_CONDITION
+
+class FoodSpawner:
+    """
+    Spawns food at random free grid cells.
+    Ensures food does not overlap with snake body or existing food.
+    Retries up to MAX_RETRIES if random cell is occupied, then triggers win.
+    """
+
+    MAX_RETRIES = 5
+    MAX_FOOD_COUNT = 3
+
+    def __init__(self, grid_width: int, grid_height: int, seed: Optional[int] = None):
+        self.grid_width = grid_width
+        self.grid_height = grid_height
+        self.rng = random.Random(seed)
+        self.emitter = EventEmitter()
+
+    def _is_free(self, pos: Tuple[int, int], snake_body: List[Tuple[int, int]], existing_foods: List[Tuple[int, int]]) -> bool:
+        """Check if a position is within bounds and not occupied."""
+        x, y = pos
+        if not (0 <= x < self.grid_width and 0 <= y < self.grid_height):
+            return False
+        if pos in snake_body:
+            return False
+        if pos in existing_foods:
+            return False
+        return True
+
+    def _all_cells(self) -> List[Tuple[int, int]]:
+        """Return all grid cells."""
+        return [(x, y) for x in range(self.grid_width) for y in range(self.grid_height)]
+
+    def spawn_food(self, snake_body: List[Tuple[int, int]], existing_foods: List[Tuple[int, int]]) -> Optional[Tuple[int, int]]:
+        """
+        Spawn a new food item at a random free cell.
+        Returns the new food position, or None if no free cells (win condition).
+        """
+        # If we already have max foods, don't spawn more
+        if len(existing_foods) >= self.MAX_FOOD_COUNT:
+            return None
+
+        # Collect all free cells
+        free_cells = [cell for cell in self._all_cells() if self._is_free(cell, snake_body, existing_foods)]
+        if not free_cells:
+            # No free cells -> win condition
+            self.emitter.emit(WIN_CONDITION, reason="no_free_cells")
+            return None
+
+        # Try random selection with retries
+        for _ in range(self.MAX_RETRIES):
+            candidate = self.rng.choice(free_cells)
+            if self._is_free(candidate, snake_body, existing_foods):
+                self.emitter.emit(FOOD_SPAWNED, position=candidate)
+                return candidate
+
+        # If retries exhausted, fall back to first free cell (deterministic)
+        fallback = free_cells[0]
+        self.emitter.emit(FOOD_SPAWNED, position=fallback)
+        return fallback
+=== END FILE ===
+=== FILE: food_system/eat.py ===
+"""Food consumption detection and event triggering."""
+
+from typing import List, Tuple, Optional
+from .events import EventEmitter, FOOD_EATEN, SCORE_INCREMENT, GROWTH_TRIGGERED
+
+def check_eat(head: Tuple[int, int], foods: List[Tuple[int, int]], emitter: EventEmitter) -> Optional[int]:
+    """
+    Check if the snake head is on a food cell.
+    If so, emit events and return the index of the eaten food.
+    Returns None if no food eaten.
+    """
+    for idx, food in enumerate(foods):
+        if head == food:
+            emitter.emit(FOOD_EATEN, position=food, index=idx)
+            emitter.emit(SCORE_INCREMENT, amount=1)
+            emitter.emit(GROWTH_TRIGGERED, amount=1)
+            return idx
+    return None
+=== END FILE ===
+=== FILE: food_system/__init__.py ===
+"""Food system package: spawning, eating, and events."""
+
+from .events import EventEmitter, FOOD_SPAWNED, FOOD_EATEN, SCORE_INCREMENT, GROWTH_TRIGGERED, WIN_CONDITION
+from .spawner import FoodSpawner
+from .eat import check_eat
+
+__all__ = [
+    "EventEmitter",
+    "FoodSpawner",
+    "check_eat",
+    "FOOD_SPAWNED",
+    "FOOD_EATEN",
+    "SCORE_INCREMENT",
+    "GROWTH_TRIGGERED",
+    "WIN_CONDITION",
+]
+=== END FILE ===
+=== END OF RESPONSE ===

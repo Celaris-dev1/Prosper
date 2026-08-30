@@ -1,0 +1,143 @@
+1787648671.8770642
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Client-side game, no direct API endpoints or sensitive inputs in this unit. API_BASE_URL is set but not used here. All inputs are user key presses, handled by Phaser."
+  },
+  "tests_summary": "No tests were written in this chunk as per the prompt's deliverables. The generated files are designed to be syntactically correct and runnable within a browser environment.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Small Test Breakout v2</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #000; }
+        canvas { display: block; margin: 0 auto; }
+    </style>
+</head>
+<body>
+    <!-- 1. Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+    <!-- 2. Load the Phaser shim for default import -->
+    <script type="module" src="./phaser-shim.ts"></script>
+
+    <!-- 3. Declare import map -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.ts"
+            }
+        }
+    </script>
+
+    <!-- 4. Set window.API_BASE_URL -->
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+
+    <!-- 5. Load the game boot file as a module -->
+    <script type="module" src="./main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * Shim to allow `import Phaser from 'phaser'` when Phaser is loaded via a CDN script
+ * that exposes `window.Phaser`. This is necessary because the UMD build of Phaser
+ * does not have a default export, but the import map expects one for a bare specifier.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: utils/constants.ts ===
+/**
+ * Defines constants for the game, such as dimensions, speeds, and game mechanics.
+ */
+
+// Game dimensions
+export const GAME_WIDTH = 800;
+export const GAME_HEIGHT = 600;
+
+// Paddle properties
+export const PADDLE_WIDTH = 120;
+export const PADDLE_HEIGHT = 20;
+export const PADDLE_SPEED = 400; // pixels per second
+
+// Ball properties
+export const BALL_RADIUS = 10;
+export const BALL_SPEED = 300; // pixels per second
+
+// Brick properties
+export const BRICK_ROWS = 5;
+export const BRICK_COLS = 10;
+export const BRICK_WIDTH = 70;
+export const BRICK_HEIGHT = 20;
+export const BRICK_PADDING = 10;
+export const BRICK_OFFSET_TOP = 50;
+export const BRICK_OFFSET_LEFT = (GAME_WIDTH - (BRICK_COLS * (BRICK_WIDTH + BRICK_PADDING) - BRICK_PADDING)) / 2;
+
+// Game mechanics
+export const INITIAL_LIVES = 3;
+export const SCORE_PER_BRICK = 10;
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { GAME_WIDTH, GAME_HEIGHT } from './utils/constants';
+
+/**
+ * A temporary dummy scene to ensure the game can launch and display something
+ * while the main GameScene is being developed in subsequent chunks.
+ * This will be replaced by the actual GameScene later.
+ */
+class DummyScene extends Phaser.Scene {
+    constructor() {
+        super('DummyScene');
+    }
+
+    create() {
+        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2, 'Game Loading...', {
+            fontSize: '32px',
+            color: '#fff',
+            align: 'center'
+        }).setOrigin(0.5);
+        this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 40, 'More content coming soon!', {
+            fontSize: '18px',
+            color: '#aaa',
+            align: 'center'
+        }).setOrigin(0.5);
+    }
+}
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: GAME_WIDTH,
+    height: GAME_HEIGHT,
+    backgroundColor: '#1a1a1a',
+    physics: {
+        default: 'arcade',
+        arcade: {
+            debug: false // Set to true for physics debug visuals
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH,
+        parent: 'game-container' // Optional: if you have a specific div for the game
+    },
+    scene: [DummyScene] // Use the temporary dummy scene
+};
+
+// Initialize the Phaser game
+new Phaser.Game(config);
+=== END FILE ===
+=== END OF RESPONSE ===

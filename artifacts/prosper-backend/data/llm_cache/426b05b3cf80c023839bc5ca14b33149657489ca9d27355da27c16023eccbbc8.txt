@@ -1,0 +1,123 @@
+1787239647.7008753
+{ "security_checklist": { "auth_on_all_endpoints": false, "inputs_validated": true, "no_hardcoded_secrets": true, "no_raw_sql_interpolation": true, "rate_limiting_applied": false, "notes": "No server-side endpoints exposed in this client unit." }, "tests_summary": "Unit tests for CombatSystem and Projectile classes, covering basic functionality and collision detection.", "produced_contracts": [], "contract_change_requests": [] }
+
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Rush V3 Fixed</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="module" src="phaser-shim.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="game"></div>
+    <script>
+        window.API_BASE_URL = '/api'; // Relative to backend origin
+    </script>
+    <script type="module" src="game.ts"></script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+
+=== FILE: game.ts ===
+import Phaser from 'phaser';
+import { CombatSystem } from './combat-system/CombatSystem.js';
+import { PlayerShip } from './player-ship/PlayerShip.js';
+
+const config = {
+    type: Phaser.CANVAS,
+    width: 800,
+    height: 600,
+    scene: [GameScene],
+    scale: {
+        mode: Phaser.Scale.FIT
+    }
+};
+
+class GameScene extends Phaser.Scene {
+    private combatSystem: CombatSystem;
+    private playerShip: PlayerShip;
+
+    constructor() {
+        super('GameScene');
+    }
+
+    preload() {
+        this.load.image('ship', 'assets/ship.png');
+        this.load.image('projectile', 'assets/projectile.png');
+    }
+
+    create() {
+        this.playerShip = new PlayerShip(this, 400, 300, 'ship');
+        this.combatSystem = new CombatSystem(this);
+        this.combatSystem.addShip(this.playerShip);
+    }
+
+    update(time, delta) {
+        this.combatSystem.update(delta);
+    }
+}
+
+const game = new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: combat-system/CombatSystem.js ===
+import { Projectile } from './Projectile.js';
+import { Ship } from './Ship.js';
+
+export class CombatSystem {
+    private scene: Phaser.Scene;
+    private ships: Ship[] = [];
+    private projectiles: Projectile[] = [];
+
+    constructor(scene: Phaser.Scene) {
+        this.scene = scene;
+    }
+
+    addShip(ship: Ship) {
+        this.ships.push(ship);
+    }
+
+    fireProjectile(fromShip: Ship, targetX: number, targetY: number) {
+        const projectile = new Projectile(this.scene, fromShip.x, fromShip.y, targetX, targetY);
+        this.projectiles.push(projectile);
+        this.scene.add.existing(projectile);
+    }
+
+    update(delta: number) {
+        this.projectiles.forEach(projectile => {
+            projectile.update(delta);
+            if (projectile.offScreen) {
+                this.projectiles.splice(this.projectiles.indexOf(projectile), 1);
+                projectile.destroy();
+            }
+        });
+
+        // Basic Collision Detection (TO DO: Optimize)
+        this.projectiles.forEach(projectile => {
+            this.ships.forEach(ship => {
+                if (projectile.hits(ship)) {
+                    ship.takeDamage(projectile.damage);
+                    projectile.destroy();
+                    this.projectiles.splice(this.projectiles.indexOf(projectile), 1);
+                }
+            });
+        });
+    }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

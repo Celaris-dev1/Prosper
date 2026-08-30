@@ -1,0 +1,265 @@
+1786435409.0324314
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; design tokens are static data. Input validation on genre parameter."
+  },
+  "tests_summary": "No tests written yet; will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/__init__.py ===
+"""
+Design Subagent - provides genre-aware design tokens for the game.
+"""
+
+from .palette import get_palette
+from .typography import get_typography
+from .hud_layout import get_hud_layout
+
+class DesignSystem:
+    """
+    Aggregates all design tokens for a given genre.
+    """
+
+    def __init__(self, genre: str = "cyberpunk", screen_width: int = 1920, screen_height: int = 1080):
+        self.genre = genre
+        self.screen_width = screen_width
+        self.screen_height = screen_height
+        self.palette = get_palette(genre)
+        self.typography = get_typography(genre)
+        self.hud_layout = get_hud_layout(screen_width, screen_height)
+
+    def to_dict(self) -> dict:
+        """Return the full design system as a dictionary."""
+        return {
+            "genre": self.genre,
+            "palette": self.palette,
+            "typography": self.typography,
+            "hud_layout": self.hud_layout,
+        }
+
+__all__ = ["DesignSystem", "get_palette", "get_typography", "get_hud_layout"]
+=== END FILE ===
+=== FILE: design_subagent/palette.py ===
+"""
+Genre-aware color palette definitions for the game.
+"""
+
+from typing import Dict, Any
+
+# Base palette structure
+BASE_PALETTE = {
+    "background": "#0a0a0f",
+    "primary": "#00e5ff",
+    "secondary": "#ff00e5",
+    "accent": "#ffd700",
+    "text": "#ffffff",
+    "text_dim": "#aaaaaa",
+    "danger": "#ff4444",
+    "success": "#44ff44",
+    "warning": "#ffaa00",
+}
+
+# Genre-specific overrides
+GENRE_PALETTES = {
+    "cyberpunk": {
+        "background": "#0d0d1a",
+        "primary": "#00f0ff",
+        "secondary": "#ff00aa",
+        "accent": "#ffcc00",
+        "text": "#e0e0ff",
+        "text_dim": "#8888aa",
+        "danger": "#ff3366",
+        "success": "#00ff88",
+        "warning": "#ffaa00",
+    },
+    "fantasy": {
+        "background": "#1a1a2e",
+        "primary": "#c9a86a",
+        "secondary": "#6a5acd",
+        "accent": "#ffd700",
+        "text": "#f0e6d2",
+        "text_dim": "#a09080",
+        "danger": "#b22222",
+        "success": "#228b22",
+        "warning": "#daa520",
+    },
+    "sci-fi": {
+        "background": "#0a0a0f",
+        "primary": "#00bfff",
+        "secondary": "#7fffd4",
+        "accent": "#ff4500",
+        "text": "#f0f8ff",
+        "text_dim": "#a9a9a9",
+        "danger": "#ff0000",
+        "success": "#00ff7f",
+        "warning": "#ffa500",
+    },
+    "post-apocalyptic": {
+        "background": "#1a1a1a",
+        "primary": "#c0c0c0",
+        "secondary": "#8b4513",
+        "accent": "#ff6600",
+        "text": "#e0e0e0",
+        "text_dim": "#808080",
+        "danger": "#cc0000",
+        "success": "#00cc00",
+        "warning": "#ff9900",
+    },
+}
+
+def get_palette(genre: str = "cyberpunk") -> Dict[str, str]:
+    """
+    Return the color palette for the given genre.
+    Falls back to base palette if genre is unknown.
+    """
+    genre = genre.lower()
+    if genre in GENRE_PALETTES:
+        return GENRE_PALETTES[genre]
+    return BASE_PALETTE.copy()
+=== END FILE ===
+=== FILE: design_subagent/typography.py ===
+"""
+Typography definitions for the game HUD and UI.
+"""
+
+from typing import Dict, Any
+
+# Base typography
+BASE_TYPOGRAPHY = {
+    "font_family_heading": "'Orbitron', sans-serif",
+    "font_family_body": "'Roboto', sans-serif",
+    "font_family_mono": "'Courier New', monospace",
+    "sizes": {
+        "hud_title": 24,
+        "hud_subtitle": 18,
+        "hud_body": 14,
+        "hud_small": 12,
+        "menu_title": 32,
+        "menu_button": 20,
+        "chat": 14,
+        "damage_numbers": 16,
+    },
+    "weights": {
+        "normal": 400,
+        "bold": 700,
+    },
+    "line_heights": {
+        "tight": 1.2,
+        "normal": 1.5,
+        "loose": 1.8,
+    },
+}
+
+# Genre-specific adjustments
+GENRE_TYPOGRAPHY = {
+    "cyberpunk": {
+        "font_family_heading": "'Orbitron', sans-serif",
+        "font_family_body": "'Rajdhani', sans-serif",
+        "font_family_mono": "'Share Tech Mono', monospace",
+    },
+    "fantasy": {
+        "font_family_heading": "'Cinzel', serif",
+        "font_family_body": "'Lora', serif",
+        "font_family_mono": "'Courier New', monospace",
+    },
+    "sci-fi": {
+        "font_family_heading": "'Exo 2', sans-serif",
+        "font_family_body": "'Titillium Web', sans-serif",
+        "font_family_mono": "'Space Mono', monospace",
+    },
+    "post-apocalyptic": {
+        "font_family_heading": "'Rye', cursive",
+        "font_family_body": "'Special Elite', cursive",
+        "font_family_mono": "'Courier New', monospace",
+    },
+}
+
+def get_typography(genre: str = "cyberpunk") -> Dict[str, Any]:
+    """
+    Return typography settings for the given genre.
+    Merges base with genre-specific overrides.
+    """
+    genre = genre.lower()
+    typography = BASE_TYPOGRAPHY.copy()
+    if genre in GENRE_TYPOGRAPHY:
+        typography.update(GENRE_TYPOGRAPHY[genre])
+    return typography
+=== END FILE ===
+=== FILE: design_subagent/hud_layout.py ===
+"""
+HUD layout definitions for the game.
+"""
+
+from typing import Dict, Any
+
+def get_hud_layout(screen_width: int = 1920, screen_height: int = 1080) -> Dict[str, Any]:
+    """
+    Return HUD element positions based on screen dimensions.
+    Positions are given as (x, y) coordinates (top-left origin).
+    """
+    margin = 20
+    hud_width = 300
+    hud_height = 80
+
+    return {
+        "health_bar": {
+            "x": margin,
+            "y": margin,
+            "width": 200,
+            "height": 20,
+        },
+        "ammo_counter": {
+            "x": margin,
+            "y": margin + 30,
+            "width": 100,
+            "height": 20,
+        },
+        "minimap": {
+            "x": screen_width - margin - 200,
+            "y": margin,
+            "width": 200,
+            "height": 200,
+        },
+        "chat": {
+            "x": margin,
+            "y": screen_height - margin - 150,
+            "width": 400,
+            "height": 150,
+        },
+        "scoreboard": {
+            "x": screen_width - margin - 300,
+            "y": screen_height - margin - 200,
+            "width": 300,
+            "height": 200,
+        },
+        "crosshair": {
+            "x": screen_width // 2,
+            "y": screen_height // 2,
+            "size": 20,
+        },
+        "interaction_prompt": {
+            "x": screen_width // 2,
+            "y": screen_height // 2 + 50,
+            "width": 200,
+            "height": 30,
+        },
+        "kill_feed": {
+            "x": screen_width // 2 - 150,
+            "y": margin,
+            "width": 300,
+            "height": 100,
+        },
+        "objective_marker": {
+            "x": screen_width // 2,
+            "y": screen_height // 2 - 100,
+            "size": 30,
+        },
+    }
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,101 @@
+1787584091.6471777
+{"action": "patch", "unit": "player_controller", "files": ["scripts/player/constants.gd", "scripts/player/input_handler.gd", "scripts/player/state_machine.gd"]}
+
+=== FILE: scripts/player/constants.gd ===
+extends RefCounted
+
+# Movement constants
+const SPEED := 300.0
+const JUMP_VELOCITY := -400.0
+const GRAVITY := 1200.0
+const ACCELERATION := 20.0
+const FRICTION := 20.0
+const AIR_CONTROL := 0.8
+
+# Input constants
+const INPUT_BUFFER_TIME := 0.1
+const COYOTE_TIME := 0.1
+const JUMP_BUFFER_TIME := 0.1
+
+# State constants
+const IDLE := "idle"
+const RUN := "run"
+const JUMP := "jump"
+const FALL := "fall"
+const ATTACK := "attack"
+const HURT := "hurt"
+=== END FILE ===
+
+=== FILE: scripts/player/input_handler.gd ===
+extends Node
+
+const Constants = preload("res://scripts/player/constants.gd")
+
+var input_buffer := {}
+var current_input := Vector2.ZERO
+var jump_pressed := false
+var jump_released := false
+
+func _ready():
+	for state in Constants:
+		input_buffer[state] = false
+
+func _process(delta):
+	current_input = Vector2.ZERO
+	jump_pressed = false
+	jump_released = false
+
+	current_input.x = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
+	current_input.y = Input.get_action_strength("move_down") - Input.get_action_strength("move_up")
+
+	if Input.is_action_just_pressed("jump"):
+		jump_pressed = true
+	if Input.is_action_just_released("jump"):
+		jump_released = true
+
+func get_current_input():
+	return current_input
+
+func is_jump_pressed():
+	return jump_pressed
+
+func is_jump_released():
+	return jump_released
+=== END FILE ===
+
+=== FILE: scripts/player/state_machine.gd ===
+extends Node
+
+const Constants = preload("res://scripts/player/constants.gd")
+
+var current_state := null
+var states := {}
+var previous_state := null
+
+func _ready():
+	initialize_states()
+
+func initialize_states():
+	states[Constants.IDLE] = $IdleState
+	states[Constants.RUN] = $RunState
+	states[Constants.JUMP] = $JumpState
+	states[Constants.FALL] = $FallState
+	states[Constants.ATTACK] = $AttackState
+	states[Constants.HURT] = $HurtState
+
+	current_state = states[Constants.IDLE]
+	current_state.enter()
+
+func change_state(new_state_name):
+	if current_state:
+		current_state.exit()
+	previous_state = current_state
+	current_state = states[new_state_name]
+	current_state.enter()
+
+func _process(delta):
+	if current_state:
+		current_state.update(delta)
+=== END FILE ===
+
+=== END OF RESPONSE ===

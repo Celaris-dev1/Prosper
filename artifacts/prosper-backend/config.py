@@ -65,10 +65,10 @@ class LLMConfig:
     groq_api_key_speech: Optional[str] = os.getenv("GROQ_API_KEY_SPEECH")
     groq_api_key_vision: Optional[str] = os.getenv("GROQ_API_KEY_VISION")
 
-    groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    groq_model: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     groq_model_text: str = os.getenv("GROQ_MODEL_TEXT", "openai/gpt-oss-120b")
-    groq_model_function: str = os.getenv("GROQ_MODEL_FUNCTION", "meta-llama/llama-4-scout-17b-16e-instruct")
-    groq_model_reasoning: str = os.getenv("GROQ_MODEL_REASONING", "qwen/qwen3-32b")
+    groq_model_function: str = os.getenv("GROQ_MODEL_FUNCTION", "openai/gpt-oss-120b")
+    groq_model_reasoning: str = os.getenv("GROQ_MODEL_REASONING", "qwen/qwen3.6-27b")
     groq_model_safety: str = os.getenv("GROQ_MODEL_SAFETY", "openai/gpt-oss-safeguard-20b")
     groq_model_vision: str = os.getenv("GROQ_MODEL_VISION", "meta-llama/llama-4-maverick-17b-128e-instruct")
     groq_model_speech: str = os.getenv("GROQ_MODEL_SPEECH", "whisper-large-v3-turbo")

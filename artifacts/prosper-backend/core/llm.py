@@ -26,11 +26,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from typing import AsyncGenerator, Dict, List, Optional, Union
 
 import httpx
 
-from core.retry import retry_with_backoff, get_circuit_breaker
+from core.retry import retry_with_backoff, get_circuit_breaker, LLMTransientError
 from core import response_cache, cost_router, prompt_compressor
 
 SYSTEM_PROMPT = """You are Prosper — a private, unrestricted, and highly capable AI agent with personality.
@@ -59,6 +60,64 @@ MODE_ROUTING: Dict[str, Dict] = {
 
 TIMEOUT = int(os.getenv("LLM_TIMEOUT", "180"))
 
+# Hard upper bound on one provider's ENTIRE retry_with_backoff cycle (all
+# attempts + backoff sleeps + the hung-read case). httpx's per-byte read
+# timeout can be defeated by a provider connection that ESTABLISHED but never
+# streams (keeps the socket alive with no bytes), which silently deadlocks a
+# build forever. This cap guarantees a stuck provider raises TimeoutError and
+# the build fails forward to the next provider / next attempt instead of
+# hanging. Generous (5 min) so healthy large completions are never cut off.
+_PROVIDER_WALL_CLOCK_CAP = float(os.getenv("PROVIDER_WALL_CLOCK_CAP", "300"))
+
+# Provider call retry budget. "Retry every error, 5 times, 5s apart" — these are
+# the within-call retries (vs. the between-unit BUG-019 retries in queue.py).
+max_retries_provider = int(os.getenv("PROSPER_RETRY_COUNT", "5"))
+base_delay_provider = float(os.getenv("PROSPER_RETRY_DELAY", "5.0"))
+
+# Payload-413 skip, MODULE-LEVEL and persistent. A 413 proves this provider can
+# never serve a request THIS large. It must stick across the eager chunk's
+# attempt loop, which calls llm_call() fresh on each attempt — a per-call set
+# reset on every iteration and re-offered the 413'd provider (Groq) on the next
+# attempt, re-entering the hung-request deadlock that froze every build. So the
+# skip persists here for _PAYLOAD_SKIP_TTL seconds: once Groq 413s a chunk, it's
+# excluded for the rest of the build's submissions until the TTL lapses.
+_PAYLOAD_413_SKIP: dict[str, float] = {}
+_PAYLOAD_SKIP_TTL = float(os.getenv("PAYLOAD_SKIP_TTL", "600"))
+
+def _is_413_skipped(provider: str) -> bool:
+    expires = _PAYLOAD_413_SKIP.get(provider)
+    if expires is None:
+        return False
+    # TTL means the only writes come from an async single-threaded loop, and a
+    # stale entry is harmless (idempotent prune on sight). Keep it simple.
+    if expires < time.monotonic():
+        _PAYLOAD_413_SKIP.pop(provider, None)
+        return False
+    return True
+
+def _mark_413_skipped(provider: str) -> None:
+    _PAYLOAD_413_SKIP[provider] = time.monotonic() + _PAYLOAD_SKIP_TTL
+    print(f"[LLM] payload-413 skip armed for {provider} ({_PAYLOAD_SKIP_TTL:.0f}s)")
+
+# Rate-limit / hang skip — same pattern as the 413 skip. A sustained 429 storm
+# (or a provider whose connections establish but never answer) must not cost
+# every subsequent call its full retry cycle: once a provider proves unhealthy,
+# park it for RATE_LIMIT_SKIP_TTL seconds and let healthy fallbacks serve.
+_RATE_LIMIT_SKIP: dict[str, float] = {}
+_RATE_LIMIT_SKIP_TTL = float(os.getenv("RATE_LIMIT_SKIP_TTL", "900"))
+
+def _is_rate_limited_skipped(provider: str) -> bool:
+    expires = _RATE_LIMIT_SKIP.get(provider)
+    if expires is None:
+        return False
+    if expires < time.monotonic():
+        _RATE_LIMIT_SKIP.pop(provider, None)
+        return False
+    return True
+
+def _mark_rate_limited_skipped(provider: str) -> None:
+    _RATE_LIMIT_SKIP[provider] = time.monotonic() + _RATE_LIMIT_SKIP_TTL
+    print(f"[LLM] rate-limited/unhealthy skip armed for {provider} ({_RATE_LIMIT_SKIP_TTL:.0f}s)")
 
 def _auth_headers(key: str) -> Dict[str, str]:
     headers: Dict[str, str] = {"Content-Type": "application/json"}
@@ -103,10 +162,30 @@ async def _try_call(
         err = data.get("error", {})
         raise RuntimeError(f"puter error: {err.get('message', str(err))}")
 
-    choice  = data["choices"][0]
-    content = choice["message"]["content"]
+    try:
+        choices = data["choices"]
+        if not choices or not choices[0]:
+            raise KeyError("no choices")
+        choice  = choices[0]
+    except (KeyError, IndexError, TypeError) as e:
+        raise LLMTransientError(
+            "provider returned malformed response (no choices)"
+        ) from e
+
+    try:
+        content = choice["message"]["content"]
+    except (KeyError, TypeError) as e:
+        raise LLMTransientError(
+            "provider returned malformed message (no content)"
+        ) from e
+
     if isinstance(content, list):
         content = " ".join(p["text"] for p in content if "text" in p)
+    if not content or not content.strip():
+        # Providers under load sometimes return 200 with an empty body.
+        # Treat as transient so the caller retries instead of caching/marking
+        # a hard failure on the first empty response.
+        raise LLMTransientError("provider returned empty content")
 
     usage  = data.get("usage", {})
     tokens = usage.get("total_tokens") or usage.get("completion_tokens", 0)
@@ -151,7 +230,15 @@ async def llm_call(
             pass
 
     # ── Build attempt list (puter first, tokenmix fallback) ──
-    attempt_list = cost_router.build_attempt_list(mode, pressure)
+    # Pass an estimate of the request size so the low-context fallback guard
+    # (BUG-020) can allow OpenRouter/Groq/OpenAI when the request fits them —
+    # instead of excluding them for the whole build whenever Fireworks is up.
+    try:
+        _est = sum(len(str(m.get("content", ""))) for m in messages)
+        _prompt_tokens = max(1, _est // 4)
+    except Exception:
+        _prompt_tokens = 0
+    attempt_list = cost_router.build_attempt_list(mode, pressure, _prompt_tokens)
 
     # ── Cache check ──────────────────────────────────────────
     if attempt_list:
@@ -177,26 +264,40 @@ async def llm_call(
     last_error: Exception = RuntimeError("No LLM providers available.")
     tokens_used = 0
 
+    # Payload-413 skip: providers that fatal-413 on THIS oversized payload are
+    # marked too-small for the rest of the call, so we never burn a (possibly
+    # hung) retry on a backend proven incapable of serving this prompt. Without
+    # this, Groq 413 → re-try Groq → 413 → … a fresh hung request each cycle
+    # deadlocks the build. Once Groq rejects one chunk, try the others first.
     for provider, base_url, model, keys in attempt_list:
+        if _is_413_skipped(provider):
+            print(f"[LLM] skipping {provider}: payload-413 on this build")
+            continue
+        if _is_rate_limited_skipped(provider):
+            print(f"[LLM] skipping {provider}: rate-limited/unhealthy cooldown")
+            continue
         for key in keys:
             cb_key  = f"{provider}:{model}"
             circuit = get_circuit_breaker(cb_key)
             print(f"[LLM] provider={provider} model={model}")
             try:
-                content, tokens_used = await retry_with_backoff(
-                    _try_call,
-                    key=key,
-                    base_url=base_url,
-                    model=model,
-                    messages=messages,
-                    temperature=temp,
-                    max_tokens=tok,
-                    json_mode=json_mode,
-                    timeout=TIMEOUT,
-                    max_retries=2,
-                    base_delay=1.0,
-                    max_delay=10.0,
-                    circuit_breaker=circuit,
+                content, tokens_used = await asyncio.wait_for(
+                    retry_with_backoff(
+                        _try_call,
+                        key=key,
+                        base_url=base_url,
+                        model=model,
+                        messages=messages,
+                        temperature=temp,
+                        max_tokens=tok,
+                        json_mode=json_mode,
+                        timeout=TIMEOUT,
+                        max_retries=max_retries_provider,
+                        base_delay=base_delay_provider,
+                        max_delay=10.0,
+                        circuit_breaker=circuit,
+                    ),
+                    timeout=_PROVIDER_WALL_CLOCK_CAP,
                 )
                 if circuit:
                     circuit.record_success()
@@ -233,8 +334,22 @@ async def llm_call(
 
             except Exception as e:
                 print(f"[LLM] {provider}:{model} failed: {e}")
+                # A 413 (payload too large) proves this provider can NEVER serve
+                # this request size. Record it so the rest of this call skips it
+                # (see _payload_413_skip) instead of retrying a dead end — which
+                # was the Groq → hung-request build wedge.
+                if "413" in str(e) or "payload too large" in str(e).lower() \
+                        or "request too large" in str(e).lower() \
+                        or "request body too large" in str(e).lower():
+                    _mark_413_skipped(provider)
+                # 429 / sustained timeouts → cooldown so the next call skips
+                # this provider entirely instead of re-burning its retry cycle.
+                err_l = str(e).lower()
+                if "429" in str(e) or "rate limit" in err_l or "timed out" in err_l \
+                        or "timeout" in err_l:
+                    _mark_rate_limited_skipped(provider)
                 if circuit:
-                    circuit.record_failure()
+                    circuit.rearm(e)
                 last_error = e
                 continue
 

@@ -1,0 +1,222 @@
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side input handler; no endpoints or secrets. Inputs are validated against a whitelist and bounds-checked for touch coordinates."
+  },
+  "tests_summary": "Tests will cover key mapping, swipe detection, direction validation, debouncing, reversal prevention, and blur handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: input_handler/keys.py ===
+"""Keyboard mapping for direction commands."""
+
+from typing import Optional
+
+# Mapping of key codes to direction commands.
+# Supports arrow keys and WASD.
+KEY_MAP = {
+    "ArrowUp": "up",
+    "ArrowDown": "down",
+    "ArrowLeft": "left",
+    "ArrowRight": "right",
+    "KeyW": "up",
+    "KeyS": "down",
+    "KeyA": "left",
+    "KeyD": "right",
+}
+
+def direction_from_key(key_code: str) -> Optional[str]:
+    """Return the direction command for a given key code, or None if unknown."""
+    return KEY_MAP.get(key_code)
+=== END FILE ===
+=== FILE: input_handler/swipe.py ===
+"""Touch swipe detection for direction commands."""
+
+from typing import Optional
+
+# Minimum swipe distance in pixels to register a direction.
+DEFAULT_SWIPE_THRESHOLD = 30
+
+def direction_from_swipe(
+    start_x: float,
+    start_y: float,
+    end_x: float,
+    end_y: float,
+    threshold: float = DEFAULT_SWIPE_THRESHOLD,
+) -> Optional[str]:
+    """Determine swipe direction from start and end coordinates.
+
+    Returns one of 'up', 'down', 'left', 'right' if the swipe distance
+    exceeds the threshold, otherwise None.
+    """
+    dx = end_x - start_x
+    dy = end_y - start_y
+    abs_dx = abs(dx)
+    abs_dy = abs(dy)
+
+    if max(abs_dx, abs_dy) < threshold:
+        return None
+
+    if abs_dx > abs_dy:
+        return "right" if dx > 0 else "left"
+    else:
+        return "down" if dy > 0 else "up"
+=== END FILE ===
+=== FILE: input_handler/handlers.py ===
+"""Core input handling logic: validation, debouncing, and state management."""
+
+from typing import Dict, Optional
+import time
+
+from .keys import direction_from_key
+from .swipe import direction_from_swipe
+
+# Whitelist of valid direction commands.
+VALID_DIRECTIONS = {"up", "down", "left", "right"}
+
+# Opposite direction mapping to prevent 180-degree reversals.
+OPPOSITE_DIRECTION = {
+    "up": "down",
+    "down": "up",
+    "left": "right",
+    "right": "left",
+}
+
+class DirectionValidator:
+    """Validates direction commands against a whitelist."""
+
+    @staticmethod
+    def is_valid(direction: str) -> bool:
+        return direction in VALID_DIRECTIONS
+
+class Debouncer:
+    """Debounces rapid direction changes."""
+
+    def __init__(self, cooldown_ms: float = 50.0):
+        self.cooldown_ms = cooldown_ms
+        self._last_time: Optional[float] = None
+
+    def should_accept(self, direction: str) -> bool:
+        """Return True if the direction change should be accepted."""
+        now = time.time() * 1000  # milliseconds
+        if self._last_time is None:
+            self._last_time = now
+            return True
+        if now - self._last_time >= self.cooldown_ms:
+            self._last_time = now
+            return True
+        return False
+
+    def reset(self) -> None:
+        self._last_time = None
+
+class InputHandler:
+    """Handles keyboard and touch input, converting to direction commands.
+
+    Attributes:
+        current_direction: The last accepted direction.
+        held_keys: Mapping of key code to timestamp (ms) for currently held keys.
+        touch_start: Optional (x, y) of touch start.
+        canvas_bounds: Optional (width, height) of the game canvas.
+    """
+
+    def __init__(
+        self,
+        debounce_cooldown_ms: float = 50.0,
+        swipe_threshold: float = 30.0,
+        canvas_width: Optional[float] = None,
+        canvas_height: Optional[float] = None,
+    ):
+        self.debouncer = Debouncer(debounce_cooldown_ms)
+        self.swipe_threshold = swipe_threshold
+        self.canvas_width = canvas_width
+        self.canvas_height = canvas_height
+
+        self.current_direction: Optional[str] = None
+        self.held_keys: Dict[str, float] = {}
+        self.touch_start: Optional[tuple] = None
+
+    def handle_key_down(self, key_code: str) -> Optional[str]:
+        """Process a keydown event. Returns the new direction if accepted."""
+        direction = direction_from_key(key_code)
+        if direction is None:
+            return None
+        # Record the key press time (ms)
+        self.held_keys[key_code] = time.time() * 1000
+        return self._update_direction(direction)
+
+    def handle_key_up(self, key_code: str) -> None:
+        """Process a keyup event by removing the key from held keys."""
+        self.held_keys.pop(key_code, None)
+
+    def handle_touch_start(self, x: float, y: float) -> None:
+        """Record the start of a touch if within canvas bounds."""
+        if self._is_within_canvas(x, y):
+            self.touch_start = (x, y)
+
+    def handle_touch_end(self, x: float, y: float) -> Optional[str]:
+        """Process touch end, compute swipe direction, and update state."""
+        if self.touch_start is None:
+            return None
+        start_x, start_y = self.touch_start
+        self.touch_start = None
+        if not self._is_within_canvas(x, y):
+            return None
+        direction = direction_from_swipe(
+            start_x, start_y, x, y, threshold=self.swipe_threshold
+        )
+        if direction is None:
+            return None
+        return self._update_direction(direction)
+
+    def handle_blur(self) -> None:
+        """Clear all held keys and touch state on window blur."""
+        self.held_keys.clear()
+        self.touch_start = None
+        self.debouncer.reset()
+
+    def get_direction(self) -> Optional[str]:
+        """Return the current direction based on the most recently pressed held key."""
+        if not self.held_keys:
+            return self.current_direction
+        # Find the key with the latest timestamp
+        latest_key = max(self.held_keys, key=self.held_keys.get)
+        direction = direction_from_key(latest_key)
+        if direction is None:
+            return self.current_direction
+        return self._update_direction(direction)
+
+    def _update_direction(self, new_direction: str) -> Optional[str]:
+        """Validate, debounce, and prevent reversals before updating current_direction."""
+        if not DirectionValidator.is_valid(new_direction):
+            return None
+        # Prevent 180-degree reversal
+        if self.current_direction is not None and new_direction == OPPOSITE_DIRECTION.get(self.current_direction):
+            return None
+        # Debounce rapid changes
+        if not self.debouncer.should_accept(new_direction):
+            return None
+        self.current_direction = new_direction
+        return new_direction
+
+    def _is_within_canvas(self, x: float, y: float) -> bool:
+        """Check if coordinates are within the canvas bounds (if set)."""
+        if self.canvas_width is None or self.canvas_height is None:
+            return True
+        return 0 <= x <= self.canvas_width and 0 <= y <= self.canvas_height
+=== END FILE ===
+=== FILE: input_handler/index.py ===
+"""Public API for the input handler service."""
+
+from .handlers import InputHandler, DirectionValidator, Debouncer
+
+def create_input_handler(**kwargs) -> InputHandler:
+    """Factory function to create an InputHandler instance."""
+    return InputHandler(**kwargs)
+
+__all__ = ["InputHandler", "DirectionValidator", "Debouncer", "create_input_handler"]
+=== END FILE ===

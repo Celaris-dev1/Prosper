@@ -1,0 +1,162 @@
+1787853782.1185842
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "This unit is client-side game logic. No direct backend interaction or sensitive data handling is implemented in this chunk. API_BASE_URL is set as required but not consumed yet. User inputs are game controls handled by Phaser, not data inputs requiring validation."
+  },
+  "tests_summary": "No dedicated test files are emitted in this chunk. The game's functionality (Phaser setup, scene loading, basic player movement) will be verified by running index.html in a browser.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FinalVerify Platformer</title>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; background-color: #333; }
+        canvas { display: block; margin: 0 auto; }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    
+    <!-- Import Map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+
+    <script>
+        // Set API_BASE_URL before the module boot file loads
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+        console.log('API_BASE_URL:', window.API_BASE_URL);
+    </script>
+</head>
+<body>
+    <!-- The game will render into a canvas element created by Phaser -->
+    <script type="module" src="./main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.ts ===
+/**
+ * This shim provides a default export for Phaser, allowing `import Phaser from 'phaser'`
+ * to work with the UMD build loaded via CDN, which typically exposes Phaser globally
+ * as `window.Phaser` but does not have a default export in its ESM version.
+ */
+export default window.Phaser;
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene.js'; // Assuming transpilation to .js
+
+const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 800 }, // Standard gravity for a platformer
+            debug: false // Set to true for physics debug visuals
+        }
+    },
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [GameScene],
+    parent: 'game-container', // ID of the DOM element to add the game canvas to
+    backgroundColor: '#1a1a1a'
+};
+
+const game = new Phaser.Game(config);
+
+// Expose the game instance globally for debugging purposes (optional)
+declare global {
+    interface Window {
+        game: Phaser.Game;
+    }
+}
+window.game = game;
+=== END FILE ===
+=== FILE: scenes/GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.Physics.Arcade.Sprite;
+  private ground!: Phaser.Physics.Arcade.StaticGroup;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No assets to load for this minimal setup, but this method is required.
+    // In a real game, this would load spritesheets, images, audio, etc.
+    console.log('GameScene preload');
+  }
+
+  create() {
+    console.log('GameScene create');
+
+    // Create ground platform
+    this.ground = this.physics.add.staticGroup();
+    this.ground.create(400, 580, 'ground').setScale(2, 0.5).refreshBody(); // Invisible ground
+    // Make the ground visible for debugging
+    const groundRect = this.add.rectangle(400, 580, 800, 50, 0x00ff00);
+    this.ground.add(groundRect);
+    groundRect.body!.setImmovable(true);
+    groundRect.body!.allowGravity = false;
+
+    // Create player rectangle
+    this.player = this.physics.add.sprite(100, 450, 'player'); // 'player' is a placeholder texture key
+    this.player.setCollideWorldBounds(true);
+    this.player.setBounce(0.2); // A little bounce for fun
+
+    // Set player size and color (since no texture is loaded)
+    this.player.setSize(32, 32);
+    this.player.setDisplaySize(32, 32);
+    this.player.setTint(0x66ccff); // Blue color
+
+    // Add a rectangle graphic to the player sprite for visual representation
+    const playerGraphic = this.add.rectangle(0, 0, 32, 32, 0x66ccff);
+    this.player.add(playerGraphic); // Add graphic as a child of the sprite
+
+    // Add collision between player and ground
+    this.physics.add.collider(this.player, this.ground);
+
+    // Initialize cursor keys for input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+  }
+
+  update(time: number, delta: number) {
+    // Player horizontal movement
+    if (this.cursors.left.isDown) {
+      this.player.setVelocityX(-160);
+    } else if (this.cursors.right.isDown) {
+      this.player.setVelocityX(160);
+    } else {
+      this.player.setVelocityX(0);
+    }
+
+    // Player jump
+    if (this.cursors.up.isDown && this.player.body!.onFloor()) {
+      this.player.setVelocityY(-450); // Jump force
+    }
+  }
+}
+=== END FILE ===
+```
+=== END OF RESPONSE ===

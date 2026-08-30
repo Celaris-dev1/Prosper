@@ -83,6 +83,29 @@ const FPS_INJECTOR = `
 const JS_TEST_HOOK = `
   if (!window.__PROSPER_TEST__) {
     window.__PROSPER_TEST__ = {};
+    // Record network requests so the "scene's api_deps were hit" evidence works.
+    window.__PROSPER_REQ__ = window.__PROSPER_REQ__ || [];
+    const origOpen = window.XMLHttpRequest && XMLHttpRequest.prototype.open;
+    if (origOpen && !window.__PROSPER_REQ_PATCHED__) {
+      window.__PROSPER_REQ_PATCHED__ = true;
+      XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+        window.__PROSPER_REQ__.push(String(url));
+        return origOpen.call(this, method, url, ...rest);
+      };
+      const origSend = window.XMLHttpRequest && XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function(...args) {
+        window.__PROSPER_REQ__.push('xhr:send');
+        return origSend.apply(this, args);
+      };
+    }
+    const origFetch = window.fetch;
+    if (origFetch && !window.__PROSPER_FETCH_PATCHED__) {
+      window.__PROSPER_FETCH_PATCHED__ = true;
+      window.fetch = (...args) => {
+        window.__PROSPER_REQ__.push(String(args[0] && args[0].url || args[0]));
+        return origFetch.apply(window, args);
+      };
+    }
     // Try to hook into Phaser game instance
     const watchForPhaser = setInterval(() => {
       if (window.game && window.game.scene) {
@@ -98,6 +121,21 @@ const JS_TEST_HOOK = `
         }
       }
     }, 500);
+    // Scene-graph helpers (walk the declared DAG like a player)
+    window.__PROSPER_TEST__.getActiveScenes = () => {
+      const g = window.game || window.focusGame;
+      if (!g || !g.scene || !g.scene.getScenes) return [];
+      const out = [];
+      for (const s of g.scene.getScenes(true)) {
+        const key = s.scene && s.scene.key;
+        if (key) out.push(key);
+      }
+      return out;
+    };
+    window.__PROSPER_TEST__.countNetworkCalls = (substr) => {
+      const reqs = window.__PROSPER_REQ__ || [];
+      return !substr ? reqs.length : reqs.filter(r => r.indexOf(substr) !== -1).length;
+    };
   }
 `;
 
@@ -221,6 +259,23 @@ async function executeAction(page, action, viewport) {
     case 'keyup':
       await page.keyboard.up(action.key || 'ArrowRight');
       break;
+
+    case 'input_and_expect_scene': {
+      // A "real player" move: send input, let the game react, and REQUIRE that
+      // the declared next scene (frontend_plan.transitions_to) becomes active.
+      if (action.key) {
+        await page.keyboard.press(action.key);
+      } else if (action.region) {
+        const coords = regionToCoords(action.region, w, h);
+        await page.keyboard.press('Enter');   // menus usually continue on Enter
+        await page.mouse.click(coords.x, coords.y);
+      } else {
+        await page.keyboard.press(action.key || 'Enter');
+      }
+      const waitFor = Math.min(action.wait_ms || 2500, 6000);
+      await new Promise(r => setTimeout(r, waitFor));
+      break;
+    }
 
     case 'click': {
       const coords = regionToCoords(action.region || 'center', w, h);
@@ -351,9 +406,91 @@ async function runAssertion(page, assertion, currentShotPath, previousShotPath, 
       }
     }
 
+    // Scene-graph assertions (frontend_plan walk — "plays like a normal person")
+    case 'scene_reached': {
+      // Requires a DECLARED scene key (from scenes.json transitions_to) to be active.
+      const expected = assertion.expected?.scene_key || assertion.expected?.key;
+      if (!expected) {
+        return { passed: false, detail: 'scene_reached needs expected.scene_key' };
+      }
+      try {
+        const active = await page.evaluate(() => window.__PROSPER_TEST__?.getActiveScenes() || []);
+        const passed = active.includes(expected);
+        return { passed, detail: `expected active scene "${expected}"; active=[${active.join(',')}]` };
+      } catch (e) {
+        return { passed: false, detail: `scene_reached evaluate error: ${e.message}` };
+      }
+    }
+
+    case 'api_dep_called': {
+      // A scene's declared api_dep endpoint must have been requested while playing.
+      const substr = assertion.expected?.url || assertion.expected?.substring;
+      if (!substr) {
+        return { passed: false, detail: 'api_dep_called needs expected.url|expected.substring' };
+      }
+      try {
+        const count = await page.evaluate((s) => window.__PROSPER_TEST__?.countNetworkCalls(s) || 0, substr);
+        return { passed: count > 0, detail: `network calls matching "${substr}": ${count}` };
+      } catch (e) {
+        return { passed: false, detail: `api_dep_called evaluate error: ${e.message}` };
+      }
+    }
+
     default:
       return { passed: true, detail: `unknown assertion type "${type}" — skipped` };
   }
+}
+
+// ── Scene-graph walk report (Task 37 / capstone) ─────────────────────────────
+// Given the declared frontend_plan and the executed test steps, report which
+// declared scenes were reached and whether their api_deps were exercised.
+function buildSceneWalkReport(frontendPlan, results) {
+  const base = {
+    contract: false,
+    boot: null,
+    scenes: [],
+    reached: {},
+    api_deps: {},
+    overall: 'not-run',
+  };
+  if (!frontendPlan || !Array.isArray(frontendPlan.scenes || frontendPlan.scene_keys || [])) {
+    // Accept either {scenes:[{key,...}]} or a flat {scene_keys:[...]} shape.
+    const keys = frontendPlan && Array.isArray(frontendPlan.scene_keys) ? frontendPlan.scene_keys : null;
+    if (!keys) return base;
+    base.contract = true;
+    base.boot = frontendPlan.boot || null;
+    base.scenes = keys.map((k, i) => ({ key: k, transitions_to: (frontendPlan.scene_transitions || []), api_deps: [] }));
+  } else {
+    base.contract = true;
+    base.boot = frontendPlan.boot || null;
+    base.scenes = frontendPlan.scenes.map(s => ({
+      key: s.key || s,
+      transitions_to: (s.transitions_to || []),
+      api_deps: (s.api_deps || []),
+    }));
+  }
+
+  // Reached = any scene_reached assertion that passed for that key.
+  for (const r of results) {
+    if (r.assertion_detail && r.status === 'pass' && /active scene "([^"]+)"/.test(r.assertion_detail)) {
+      const m = r.assertion_detail.match(/active scene "([^"]+)"/);
+      if (m) base.reached[m[1]] = true;
+    }
+  }
+  // api_dep evidence = api_dep_called steps that passed (counts > 0).
+  for (const r of results) {
+    if (r.assertion_detail && /network calls matching "([^"]+)"[:] (\d+)/.test(r.assertion_detail)) {
+      const m = r.assertion_detail.match(/network calls matching "([^"]+)"[:] (\d+)/);
+      if (m && parseInt(m[2], 10) > 0) {
+        base.api_deps[m[1]] = true;
+      }
+    }
+  }
+
+  const total = base.scenes.length;
+  const reachedCount = Object.keys(base.reached).length;
+  base.overall = total === 0 ? 'not-run' : (reachedCount === total ? 'complete' : 'partial');
+  return base;
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -463,6 +600,7 @@ function registerGameRoutes(app, requireSecret, getBrowser) {
       viewport_width = 800,
       viewport_height = 600,
       session_timeout_ms = 90000,
+      frontend_plan = null,   // optional scene-DAG contract: {boot, scenes:[{key, transitions_to, api_deps}]}
     } = req.body;
 
     if (!test_plan.length) {
@@ -594,6 +732,11 @@ function registerGameRoutes(app, requireSecret, getBrowser) {
       const warned  = results.filter(r => r.status === 'warn').length;
       const skipped = results.filter(r => r.status === 'skipped').length;
 
+      // Scene-graph walk report — evidence that the agent PLAYED the frontend
+      // like a normal person: boot → transition → declared scenes reached → the
+      // api_deps behind them were called.
+      const sceneWalk = buildSceneWalkReport(frontend_plan, results);
+
       res.json({
         url: gameUrl,
         duration_ms: Date.now() - sessionStart,
@@ -601,6 +744,7 @@ function registerGameRoutes(app, requireSecret, getBrowser) {
         overall: failed > 0 ? 'fail' : warned > 0 ? 'warn' : 'pass',
         results,
         all_console_errors: allConsoleErrors,
+        scene_walk: sceneWalk,
         status: 'SESSION_COMPLETE',
       });
 

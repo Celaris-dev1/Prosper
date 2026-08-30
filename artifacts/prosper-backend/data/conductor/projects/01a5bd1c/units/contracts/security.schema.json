@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MMO v10 Security Configuration",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["issuer", "audience", "expiresIn", "algorithm"],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "const": "mmo-v10-auth"
+        },
+        "audience": {
+          "type": "string",
+          "const": "mmo-v10-client"
+        },
+        "expiresIn": {
+          "type": "string",
+          "pattern": "^\\d+[smhd]$",
+          "description": "Token lifetime, e.g. 15m, 1h"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"]
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["global", "endpoints"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "minimum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["windowMs", "max"],
+            "properties": {
+              "windowMs": {
+                "type": "integer",
+                "minimum": 1000
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "moderator", "player"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

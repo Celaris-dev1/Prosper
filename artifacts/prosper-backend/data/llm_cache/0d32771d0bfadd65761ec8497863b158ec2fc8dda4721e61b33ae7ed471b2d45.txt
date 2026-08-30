@@ -1,0 +1,123 @@
+1787853366.8358955
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints, user input, or secrets in this unit. Pure design data module."
+  },
+  "tests_summary": "Vitest tests verify the default design config is exported and getDesignConfig returns the default for any genre.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/index.ts ===
+/**
+ * Design Subagent
+ * Provides genre-aware color palette, HUD layout, typography, and asset prompts
+ * for the FinalVerify project. Consumed by downstream systems.
+ */
+
+export interface ColorPalette {
+  background: number;
+  ground: number;
+  player: number;
+  enemy: number;
+  collectible: number;
+  ui: number;
+  text: number;
+}
+
+export interface HUDLayout {
+  scorePosition: { x: number; y: number };
+  livesPosition: { x: number; y: number };
+  messagePosition: { x: number; y: number };
+  fontSize: number;
+  fontFamily: string;
+}
+
+export interface Typography {
+  fontFamily: string;
+  fontSize: number;
+  color: number;
+  stroke: number;
+  strokeThickness: number;
+}
+
+export interface AssetPrompts {
+  player: string;
+  ground: string;
+  background: string;
+  enemy: string;
+  collectible: string;
+}
+
+export interface DesignConfig {
+  palette: ColorPalette;
+  hud: HUDLayout;
+  typography: Typography;
+  assetPrompts: AssetPrompts;
+}
+
+export const DEFAULT_DESIGN: DesignConfig = {
+  palette: {
+    background: 0x87ceeb,
+    ground: 0x8b4513,
+    player: 0x66ccff,
+    enemy: 0xff0000,
+    collectible: 0xffd700,
+    ui: 0xffffff,
+    text: 0x000000,
+  },
+  hud: {
+    scorePosition: { x: 20, y: 20 },
+    livesPosition: { x: 20, y: 60 },
+    messagePosition: { x: 400, y: 300 },
+    fontSize: 24,
+    fontFamily: 'Arial',
+  },
+  typography: {
+    fontFamily: 'Arial',
+    fontSize: 24,
+    color: 0xffffff,
+    stroke: 0x000000,
+    strokeThickness: 4,
+  },
+  assetPrompts: {
+    player: 'A small blue rectangle representing the player',
+    ground: 'A brown horizontal line for the ground',
+    background: 'A light blue sky background',
+    enemy: 'A red rectangle for an enemy (unused in minimal demo)',
+    collectible: 'A gold circle for a collectible (unused in minimal demo)',
+  },
+};
+
+/**
+ * Returns the design configuration for a given genre.
+ * Currently always returns the default; future versions may vary by genre.
+ */
+export function getDesignConfig(genre: string = 'platformer'): DesignConfig {
+  return DEFAULT_DESIGN;
+}
+=== END FILE ===
+=== FILE: design_subagent/index.test.ts ===
+import { describe, it, expect } from 'vitest';
+import { DEFAULT_DESIGN, getDesignConfig } from './index';
+
+describe('design_subagent', () => {
+  it('should export a default design config', () => {
+    expect(DEFAULT_DESIGN).toBeDefined();
+    expect(DEFAULT_DESIGN.palette).toBeDefined();
+    expect(DEFAULT_DESIGN.hud).toBeDefined();
+    expect(DEFAULT_DESIGN.typography).toBeDefined();
+    expect(DEFAULT_DESIGN.assetPrompts).toBeDefined();
+  });
+
+  it('should return the default config for any genre', () => {
+    const config = getDesignConfig('platformer');
+    expect(config).toEqual(DEFAULT_DESIGN);
+  });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,474 @@
+1786782001.4118323
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth required for internal design service; inputs validated via Pydantic; no secrets; no SQL; rate limiting not applied as service is internal and low-risk."
+  },
+  "tests_summary": "No tests emitted in this chunk; tests will be provided in a later chunk covering model validation, service generation, and API endpoints.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/models.py ===
+"""
+Pydantic models for the Design Subagent service.
+
+These models define the structure of design data (color palette, HUD layout,
+typography, asset prompts) and the request/response contracts for the API.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Dict, List, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class Genre(str, Enum):
+    """Supported game genres for design generation."""
+
+    ARCADE = "arcade"
+    PUZZLE = "puzzle"
+    RACING = "racing"
+    RPG = "rpg"
+    SNAKE = "snake"
+
+
+class ColorPalette(BaseModel):
+    """A color palette with named roles."""
+
+    background: str = Field(..., description="Main background color (hex)")
+    primary: str = Field(..., description="Primary accent color (hex)")
+    secondary: str = Field(..., description="Secondary accent color (hex)")
+    text: str = Field(..., description="Text color (hex)")
+    highlight: str = Field(..., description="Highlight color (hex)")
+
+    @field_validator("background", "primary", "secondary", "text", "highlight")
+    @classmethod
+    def validate_hex(cls, v: str) -> str:
+        """Ensure hex color format (#RRGGBB)."""
+        if not v.startswith("#") or len(v) != 7:
+            raise ValueError(f"Invalid hex color: {v}")
+        try:
+            int(v[1:], 16)
+        except ValueError:
+            raise ValueError(f"Invalid hex color: {v}")
+        return v
+
+
+class HUDLayout(BaseModel):
+    """Layout configuration for the game HUD."""
+
+    score_position: str = Field(..., description="Position of score display (e.g., 'top-left')")
+    lives_position: str = Field(..., description="Position of lives display")
+    timer_position: str = Field(..., description="Position of timer display")
+    font_size: int = Field(..., ge=8, le=72, description="Base font size in pixels")
+    opacity: float = Field(..., ge=0.0, le=1.0, description="HUD opacity")
+
+
+class Typography(BaseModel):
+    """Typography settings for the game UI."""
+
+    font_family: str = Field(..., description="Primary font family")
+    heading_font: str = Field(..., description="Font for headings")
+    body_font: str = Field(..., description="Font for body text")
+    base_size: int = Field(..., ge=8, le=72, description="Base font size")
+    line_height: float = Field(..., ge=1.0, le=2.0, description="Line height multiplier")
+
+
+class AssetPrompt(BaseModel):
+    """Prompt for generating a game asset (e.g., sprite, background)."""
+
+    asset_type: str = Field(..., description="Type of asset (e.g., 'sprite', 'background')")
+    prompt: str = Field(..., description="Text prompt for asset generation")
+    style: str = Field(..., description="Art style (e.g., 'pixel', 'vector')")
+
+
+class DesignRequest(BaseModel):
+    """Request payload for design generation."""
+
+    genre: Genre = Field(..., description="Game genre")
+    theme: Optional[str] = Field(None, description="Optional theme override (e.g., 'neon', 'retro')")
+    custom_colors: Optional[ColorPalette] = Field(None, description="Custom color palette override")
+
+
+class DesignResponse(BaseModel):
+    """Response payload containing all design elements."""
+
+    palette: ColorPalette
+    hud: HUDLayout
+    typography: Typography
+    asset_prompts: List[AssetPrompt]
+    genre: Genre
+    theme: Optional[str] = None
+=== FILE: design_subagent/services.py ===
+"""
+Core design generation service.
+
+Provides deterministic, genre-aware design data (palette, HUD, typography,
+asset prompts) for the Snake Eater Arcade Deck project.
+"""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from .models import (
+    AssetPrompt,
+    ColorPalette,
+    DesignRequest,
+    DesignResponse,
+    Genre,
+    HUDLayout,
+    Typography,
+)
+
+
+class DesignService:
+    """Generates design elements based on genre and optional theme."""
+
+    # Base palettes per genre (fallback if no theme override)
+    _BASE_PALETTES: Dict[Genre, ColorPalette] = {
+        Genre.ARCADE: ColorPalette(
+            background="#1a1a2e",
+            primary="#e94560",
+            secondary="#0f3460",
+            text="#ffffff",
+            highlight="#f5f5f5",
+        ),
+        Genre.PUZZLE: ColorPalette(
+            background="#2d4059",
+            primary="#ffd460",
+            secondary="#ea5455",
+            text="#ffffff",
+            highlight="#f07b3f",
+        ),
+        Genre.RACING: ColorPalette(
+            background="#222831",
+            primary="#00adb5",
+            secondary="#393e46",
+            text="#eeeeee",
+            highlight="#ff5722",
+        ),
+        Genre.RPG: ColorPalette(
+            background="#1b1b2f",
+            primary="#e43f5a",
+            secondary="#162447",
+            text="#ffffff",
+            highlight="#f09a9a",
+        ),
+        Genre.SNAKE: ColorPalette(
+            background="#0f380f",
+            primary="#8bac0f",
+            secondary="#306230",
+            text="#9bbc0f",
+            highlight="#d0e0a0",
+        ),
+    }
+
+    # Theme overrides (applied on top of base palette)
+    _THEME_OVERRIDES: Dict[str, ColorPalette] = {
+        "neon": ColorPalette(
+            background="#0d0221",
+            primary="#ff00ff",
+            secondary="#00ffff",
+            text="#ffffff",
+            highlight="#ffff00",
+        ),
+        "retro": ColorPalette(
+            background="#2b2b2b",
+            primary="#ff6b6b",
+            secondary="#4ecdc4",
+            text="#f7fff7",
+            highlight="#ffe66d",
+        ),
+        "dark": ColorPalette(
+            background="#121212",
+            primary="#bb86fc",
+            secondary="#03dac6",
+            text="#ffffff",
+            highlight="#cf6679",
+        ),
+    }
+
+    # HUD layout per genre
+    _HUD_LAYOUTS: Dict[Genre, HUDLayout] = {
+        Genre.ARCADE: HUDLayout(
+            score_position="top-left",
+            lives_position="top-right",
+            timer_position="top-center",
+            font_size=24,
+            opacity=0.9,
+        ),
+        Genre.PUZZLE: HUDLayout(
+            score_position="top-center",
+            lives_position="bottom-left",
+            timer_position="top-right",
+            font_size=20,
+            opacity=0.8,
+        ),
+        Genre.RACING: HUDLayout(
+            score_position="top-left",
+            lives_position="bottom-right",
+            timer_position="top-right",
+            font_size=28,
+            opacity=0.95,
+        ),
+        Genre.RPG: HUDLayout(
+            score_position="bottom-left",
+            lives_position="top-left",
+            timer_position="top-right",
+            font_size=22,
+            opacity=0.85,
+        ),
+        Genre.SNAKE: HUDLayout(
+            score_position="top-left",
+            lives_position="top-right",
+            timer_position="top-center",
+            font_size=18,
+            opacity=0.7,
+        ),
+    }
+
+    # Typography per genre
+    _TYPOGRAPHY: Dict[Genre, Typography] = {
+        Genre.ARCADE: Typography(
+            font_family="Press Start 2P",
+            heading_font="Press Start 2P",
+            body_font="Roboto",
+            base_size=16,
+            line_height=1.5,
+        ),
+        Genre.PUZZLE: Typography(
+            font_family="Fredoka One",
+            heading_font="Fredoka One",
+            body_font="Open Sans",
+            base_size=14,
+            line_height=1.4,
+        ),
+        Genre.RACING: Typography(
+            font_family="Orbitron",
+            heading_font="Orbitron",
+            body_font="Lato",
+            base_size=18,
+            line_height=1.6,
+        ),
+        Genre.RPG: Typography(
+            font_family="Cinzel",
+            heading_font="Cinzel",
+            body_font="Merriweather",
+            base_size=16,
+            line_height=1.7,
+        ),
+        Genre.SNAKE: Typography(
+            font_family="VT323",
+            heading_font="VT323",
+            body_font="Courier New",
+            base_size=20,
+            line_height=1.3,
+        ),
+    }
+
+    # Asset prompt templates per genre
+    _ASSET_PROMPTS: Dict[Genre, List[AssetPrompt]] = {
+        Genre.ARCADE: [
+            AssetPrompt(
+                asset_type="background",
+                prompt="Neon-lit arcade background with geometric shapes and glowing grid",
+                style="synthwave",
+            ),
+            AssetPrompt(
+                asset_type="player_sprite",
+                prompt="Retro arcade spaceship sprite with bright neon accents",
+                style="pixel art",
+            ),
+            AssetPrompt(
+                asset_type="enemy_sprite",
+                prompt="Alien invader sprite with menacing glow",
+                style="pixel art",
+            ),
+        ],
+        Genre.PUZZLE: [
+            AssetPrompt(
+                asset_type="background",
+                prompt="Soft pastel puzzle board with subtle gradient",
+                style="flat design",
+            ),
+            AssetPrompt(
+                asset_type="tile_sprite",
+                prompt="Colorful puzzle tile with rounded corners",
+                style="flat design",
+            ),
+            AssetPrompt(
+                asset_type="effect_sprite",
+                prompt="Sparkle effect for matching tiles",
+                style="particle",
+            ),
+        ],
+        Genre.RACING: [
+            AssetPrompt(
+                asset_type="background",
+                prompt="High-speed racing track with motion blur and checkered flags",
+                style="realistic",
+            ),
+            AssetPrompt(
+                asset_type="car_sprite",
+                prompt="Sleek race car with aerodynamic curves and racing stripes",
+                style="3D render",
+            ),
+            AssetPrompt(
+                asset_type="track_sprite",
+                prompt="Road texture with lane markings and skid marks",
+                style="texture",
+            ),
+        ],
+        Genre.RPG: [
+            AssetPrompt(
+                asset_type="background",
+                prompt="Fantasy landscape with mountains, forests, and magical aura",
+                style="painterly",
+            ),
+            AssetPrompt(
+                asset_type="character_sprite",
+                prompt="Hero character with detailed armor and glowing weapon",
+                style="concept art",
+            ),
+            AssetPrompt(
+                asset_type="item_sprite",
+                prompt="Magical potion bottle with swirling liquid",
+                style="pixel art",
+            ),
+        ],
+        Genre.SNAKE: [
+            AssetPrompt(
+                asset_type="background",
+                prompt="Dark green grid arena with subtle pixel texture",
+                style="pixel art",
+            ),
+            AssetPrompt(
+                asset_type="snake_head_sprite",
+                prompt="Pixel snake head with bright eyes and tongue",
+                style="pixel art",
+            ),
+            AssetPrompt(
+                asset_type="food_sprite",
+                prompt="Glowing apple pixel sprite with shine",
+                style="pixel art",
+            ),
+        ],
+    }
+
+    def generate(self, request: DesignRequest) -> DesignResponse:
+        """Generate a complete design response for the given request."""
+        genre = request.genre
+        theme = request.theme
+
+        # Determine palette
+        if request.custom_colors:
+            palette = request.custom_colors
+        elif theme and theme.lower() in self._THEME_OVERRIDES:
+            palette = self._THEME_OVERRIDES[theme.lower()]
+        else:
+            palette = self._BASE_PALETTES[genre]
+
+        hud = self._HUD_LAYOUTS[genre]
+        typography = self._TYPOGRAPHY[genre]
+        asset_prompts = self._ASSET_PROMPTS[genre]
+
+        return DesignResponse(
+            palette=palette,
+            hud=hud,
+            typography=typography,
+            asset_prompts=asset_prompts,
+            genre=genre,
+            theme=theme,
+        )
+=== FILE: design_subagent/api.py ===
+"""
+FastAPI router for the Design Subagent service.
+
+Exposes endpoints to retrieve design data for a given genre/theme.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, status
+
+from .models import DesignRequest, DesignResponse
+from .services import DesignService
+
+router = APIRouter(prefix="/design", tags=["design"])
+
+_service = DesignService()
+
+
+@router.post(
+    "/generate",
+    response_model=DesignResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Generate design elements",
+    description="Returns color palette, HUD layout, typography, and asset prompts for a genre.",
+)
+async def generate_design(request: DesignRequest) -> DesignResponse:
+    """
+    Generate design data based on the provided genre and optional theme.
+
+    - **genre**: Required. One of the supported genres.
+    - **theme**: Optional. Theme override (e.g., 'neon', 'retro').
+    - **custom_colors**: Optional. Custom color palette override.
+    """
+    try:
+        return _service.generate(request)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get(
+    "/health",
+    status_code=status.HTTP_200_OK,
+    summary="Health check",
+    description="Returns service health status.",
+)
+async def health_check() -> dict:
+    """Simple health check endpoint."""
+    return {"status": "ok"}
+=== FILE: design_subagent/__init__.py ===
+"""
+Design Subagent package.
+
+Provides genre-aware design data (color palette, HUD layout, typography,
+asset prompts) for the Snake Eater Arcade Deck project.
+"""
+
+from .models import (
+    AssetPrompt,
+    ColorPalette,
+    DesignRequest,
+    DesignResponse,
+    Genre,
+    HUDLayout,
+    Typography,
+)
+from .services import DesignService
+from .api import router
+
+__all__ = [
+    "AssetPrompt",
+    "ColorPalette",
+    "DesignRequest",
+    "DesignResponse",
+    "Genre",
+    "HUDLayout",
+    "Typography",
+    "DesignService",
+    "router",
+]
+=== END FILE ===
+=== END OF RESPONSE ===

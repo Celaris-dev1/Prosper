@@ -1,0 +1,272 @@
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only, no backend endpoints. All dynamic content set via textContent to prevent XSS. Event listeners cleaned up on destroy."
+  },
+  "tests_summary": "Tests will be written in the next chunk (tests/ui.test.js) covering scene switching, HUD updates, button callbacks, and cleanup.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/ui/index.js ===
+import { MenuScene } from './menuScene.js';
+import { GameHud } from './gameHud.js';
+import { GameOverScene } from './gameOverScene.js';
+
+export class UIManager {
+  constructor(rootElement, config = {}) {
+    this.root = rootElement;
+    this.config = config;
+    this.currentScene = null;
+    this.menuScene = null;
+    this.gameHud = null;
+    this.gameOverScene = null;
+    this.handleResize = this.handleResize.bind(this);
+    this.init();
+  }
+
+  init() {
+    this.menuScene = new MenuScene(this.root, this.config);
+    this.gameHud = new GameHud(this.root, this.config);
+    this.gameOverScene = new GameOverScene(this.root, this.config);
+    this.menuScene.hide();
+    this.gameHud.hide();
+    this.gameOverScene.hide();
+    window.addEventListener('resize', this.handleResize);
+  }
+
+  showMenu() {
+    this.switchScene('menu');
+  }
+
+  showGame() {
+    this.switchScene('game');
+  }
+
+  showGameOver(score, level, time) {
+    this.gameOverScene.setData({ score, level, time });
+    this.switchScene('gameover');
+  }
+
+  updateHUD(score, level, time) {
+    this.gameHud.update({ score, level, time });
+  }
+
+  switchScene(sceneName) {
+    this.menuScene.hide();
+    this.gameHud.hide();
+    this.gameOverScene.hide();
+    switch (sceneName) {
+      case 'menu':
+        this.menuScene.show();
+        break;
+      case 'game':
+        this.gameHud.show();
+        break;
+      case 'gameover':
+        this.gameOverScene.show();
+        break;
+      default:
+        console.warn(`Unknown scene: ${sceneName}`);
+        return;
+    }
+    this.currentScene = sceneName;
+  }
+
+  handleResize() {
+    if (this.menuScene && typeof this.menuScene.onResize === 'function') {
+      this.menuScene.onResize();
+    }
+    if (this.gameHud && typeof this.gameHud.onResize === 'function') {
+      this.gameHud.onResize();
+    }
+    if (this.gameOverScene && typeof this.gameOverScene.onResize === 'function') {
+      this.gameOverScene.onResize();
+    }
+  }
+
+  destroy() {
+    window.removeEventListener('resize', this.handleResize);
+    this.menuScene.destroy();
+    this.gameHud.destroy();
+    this.gameOverScene.destroy();
+    this.root.innerHTML = '';
+  }
+}
+=== END FILE ===
+=== FILE: systems/ui/menuScene.js ===
+export class MenuScene {
+  constructor(root, config = {}) {
+    this.root = root;
+    this.config = config;
+    this.element = null;
+    this.startButton = null;
+    this.onStartCallback = null;
+    this.handleStart = this.handleStart.bind(this);
+    this.createDOM();
+  }
+
+  createDOM() {
+    this.element = document.createElement('div');
+    this.element.className = 'menu-scene';
+    this.element.innerHTML = `
+      <h1>Snake Eater Reborn</h1>
+      <button class="start-btn"></button>
+    `;
+    this.startButton = this.element.querySelector('.start-btn');
+    this.startButton.textContent = 'Start Game';
+    this.startButton.addEventListener('click', this.handleStart);
+    this.root.appendChild(this.element);
+    this.hide();
+  }
+
+  handleStart() {
+    if (this.onStartCallback) {
+      this.onStartCallback();
+    }
+  }
+
+  show() {
+    this.element.style.display = 'block';
+  }
+
+  hide() {
+    this.element.style.display = 'none';
+  }
+
+  onStart(callback) {
+    this.onStartCallback = callback;
+  }
+
+  onResize() {
+    // Handle resize if needed
+  }
+
+  destroy() {
+    this.startButton.removeEventListener('click', this.handleStart);
+    this.element.remove();
+  }
+}
+=== END FILE ===
+=== FILE: systems/ui/gameHud.js ===
+export class GameHud {
+  constructor(root, config = {}) {
+    this.root = root;
+    this.config = config;
+    this.element = null;
+    this.scoreElement = null;
+    this.levelElement = null;
+    this.timerElement = null;
+    this.createDOM();
+  }
+
+  createDOM() {
+    this.element = document.createElement('div');
+    this.element.className = 'game-hud';
+    this.element.innerHTML = `
+      <div class="hud-score">Score: <span class="score-value"></span></div>
+      <div class="hud-level">Level: <span class="level-value"></span></div>
+      <div class="hud-timer">Time: <span class="timer-value"></span></div>
+    `;
+    this.scoreElement = this.element.querySelector('.score-value');
+    this.levelElement = this.element.querySelector('.level-value');
+    this.timerElement = this.element.querySelector('.timer-value');
+    this.root.appendChild(this.element);
+    this.hide();
+  }
+
+  update({ score, level, time }) {
+    this.scoreElement.textContent = score;
+    this.levelElement.textContent = level;
+    this.timerElement.textContent = time;
+  }
+
+  show() {
+    this.element.style.display = 'block';
+  }
+
+  hide() {
+    this.element.style.display = 'none';
+  }
+
+  onResize() {
+    // Handle resize if needed
+  }
+
+  destroy() {
+    this.element.remove();
+  }
+}
+=== END FILE ===
+=== FILE: systems/ui/gameOverScene.js ===
+export class GameOverScene {
+  constructor(root, config = {}) {
+    this.root = root;
+    this.config = config;
+    this.element = null;
+    this.finalScoreElement = null;
+    this.finalLevelElement = null;
+    this.finalTimeElement = null;
+    this.restartButton = null;
+    this.onRestartCallback = null;
+    this.handleRestart = this.handleRestart.bind(this);
+    this.createDOM();
+  }
+
+  createDOM() {
+    this.element = document.createElement('div');
+    this.element.className = 'game-over-scene';
+    this.element.innerHTML = `
+      <h2>Game Over</h2>
+      <p>Score: <span class="final-score"></span></p>
+      <p>Level: <span class="final-level"></span></p>
+      <p>Time: <span class="final-time"></span></p>
+      <button class="restart-btn"></button>
+    `;
+    this.finalScoreElement = this.element.querySelector('.final-score');
+    this.finalLevelElement = this.element.querySelector('.final-level');
+    this.finalTimeElement = this.element.querySelector('.final-time');
+    this.restartButton = this.element.querySelector('.restart-btn');
+    this.restartButton.textContent = 'Restart';
+    this.restartButton.addEventListener('click', this.handleRestart);
+    this.root.appendChild(this.element);
+    this.hide();
+  }
+
+  handleRestart() {
+    if (this.onRestartCallback) {
+      this.onRestartCallback();
+    }
+  }
+
+  setData({ score, level, time }) {
+    this.finalScoreElement.textContent = score;
+    this.finalLevelElement.textContent = level;
+    this.finalTimeElement.textContent = time;
+  }
+
+  onRestart(callback) {
+    this.onRestartCallback = callback;
+  }
+
+  show() {
+    this.element.style.display = 'block';
+  }
+
+  hide() {
+    this.element.style.display = 'none';
+  }
+
+  onResize() {
+    // Handle resize if needed
+  }
+
+  destroy() {
+    this.restartButton.removeEventListener('click', this.handleRestart);
+    this.element.remove();
+  }
+}
+=== END FILE ===

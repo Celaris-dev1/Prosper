@@ -1,0 +1,195 @@
+1787851107.2348628
+=== FILE: phaser-shim.ts ===
+export default class Phaser {
+  static AUTO = 0;
+  static CANVAS = 1;
+  static WEBGL = 2;
+
+  static Game = class {
+    constructor(config: any) {
+      this.config = config;
+    }
+    config: any;
+  };
+
+  static Scene = class {
+    constructor() {
+      this.add = {
+        image: () => {},
+        text: () => {},
+        sprite: () => {},
+        existing: () => {},
+      };
+      this.input = {
+        keyboard: {
+          addKeys: () => ({}),
+        },
+      };
+      this.physics = {
+        add: {
+          existing: () => {},
+        },
+      };
+    }
+    add: any;
+    input: any;
+    physics: any;
+    create() {}
+    update() {}
+  };
+}
+=== END FILE ===
+
+=== FILE: main.ts ===
+import Phaser from './phaser-shim';
+import GameScene from './scenes/GameScene';
+
+const config: any = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  scene: [GameScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false,
+    },
+  },
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: player-controller.ts ===
+import Phaser from './phaser-shim';
+
+export default class PlayerController {
+  private scene: Phaser.Scene;
+  private sprite: any;
+  private cursors: any;
+
+  constructor(scene: Phaser.Scene, sprite: any) {
+    this.scene = scene;
+    this.sprite = sprite;
+    this.cursors = scene.input.keyboard.addKeys('W,A,S,D');
+  }
+
+  update() {
+    const speed = 200;
+    if (this.cursors.A.isDown) {
+      this.sprite.x -= speed * 0.016;
+    }
+    if (this.cursors.D.isDown) {
+      this.sprite.x += speed * 0.016;
+    }
+    if (this.cursors.W.isDown) {
+      this.sprite.y -= speed * 0.016;
+    }
+    if (this.cursors.S.isDown) {
+      this.sprite.y += speed * 0.016;
+    }
+  }
+}
+=== END FILE ===
+
+=== FILE: scenes/GameScene.ts ===
+import Phaser from '../phaser-shim';
+import PlayerController from '../player-controller';
+
+export default class GameScene extends Phaser.Scene {
+  private player: any;
+  private controller: PlayerController;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  create() {
+    this.player = this.add.image(400, 300, 'player');
+    this.controller = new PlayerController(this, this.player);
+  }
+
+  update() {
+    this.controller.update();
+  }
+}
+=== END FILE ===
+
+=== FILE: src/main.ts ===
+import Phaser from '../phaser-shim';
+import GameScene from './scenes/GameScene';
+
+const config: any = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  scene: [GameScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false,
+    },
+  },
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+
+=== FILE: src/player-controller.ts ===
+import Phaser from '../phaser-shim';
+
+export default class PlayerController {
+  private scene: Phaser.Scene;
+  private sprite: any;
+  private cursors: any;
+
+  constructor(scene: Phaser.Scene, sprite: any) {
+    this.scene = scene;
+    this.sprite = sprite;
+    this.cursors = scene.input.keyboard.addKeys('W,A,S,D');
+  }
+
+  update() {
+    const speed = 200;
+    if (this.cursors.A.isDown) {
+      this.sprite.x -= speed * 0.016;
+    }
+    if (this.cursors.D.isDown) {
+      this.sprite.x += speed * 0.016;
+    }
+    if (this.cursors.W.isDown) {
+      this.sprite.y -= speed * 0.016;
+    }
+    if (this.cursors.S.isDown) {
+      this.sprite.y += speed * 0.016;
+    }
+  }
+}
+=== END FILE ===
+
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from '../../phaser-shim';
+import PlayerController from '../player-controller';
+
+export default class GameScene extends Phaser.Scene {
+  private player: any;
+  private controller: PlayerController;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  create() {
+    this.player = this.add.image(400, 300, 'player');
+    this.controller = new PlayerController(this, this.player);
+  }
+
+  update() {
+    this.controller.update();
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

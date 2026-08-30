@@ -1,0 +1,420 @@
+1786378271.7495658
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "API key auth via environment variable, Pydantic validation, slowapi rate limiting."
+  },
+  "tests_summary": "Unit tests for Monte Carlo simulation (currency conservation, inflation trend, upgrade price sensitivity) and API validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: economy_simulator/__init__.py ===
+"""Economy Simulator package."""
+
+__version__ = "0.1.0"
+=== END FILE ===
+
+=== FILE: economy_simulator/config.py ===
+"""Configuration for the economy simulator."""
+from dataclasses import dataclass, field
+from typing import List
+
+
+@dataclass(frozen=True)
+class SimConfig:
+    """Parameters controlling the Monte Carlo simulation."""
+
+    num_players: int = 1000
+    initial_money: float = 1000.0
+    ticks: int = 365
+    upgrade_base_cost: float = 100.0
+    upgrade_cost_growth: float = 1.1  # multiplicative per upgrade
+    upgrade_income_multiplier: float = 0.05  # % of base income per upgrade level
+    base_income: float = 10.0
+    spending_rate: float = 0.3  # fraction of money spent on goods per tick
+    inflation_anchor: float = 0.02  # target inflation per tick
+    random_seed: int = 42
+    # Optional: list of events that modify economy (e.g., market crashes)
+    events: List[dict] = field(default_factory=list)
+
+    def validate(self):
+        """Sanity checks for config values."""
+        if self.num_players <= 0:
+            raise ValueError("num_players must be positive")
+        if self.initial_money < 0:
+            raise ValueError("initial_money cannot be negative")
+        if self.ticks <= 0:
+            raise ValueError("ticks must be positive")
+        if self.upgrade_base_cost <= 0:
+            raise ValueError("upgrade_base_cost must be positive")
+        if self.upgrade_cost_growth <= 1.0:
+            raise ValueError("upgrade_cost_growth must be > 1.0")
+        if not (0 <= self.spending_rate <= 1):
+            raise ValueError("spending_rate must be between 0 and 1")
+        if self.inflation_anchor < 0:
+            raise ValueError("inflation_anchor cannot be negative")
+        if self.random_seed < 0:
+            raise ValueError("random_seed must be non-negative")
+        return True
+=== END FILE ===
+
+=== FILE: economy_simulator/models.py ===
+"""Data models for simulation results."""
+from dataclasses import dataclass, field
+from typing import List
+
+
+@dataclass
+class PlayerSnapshot:
+    """Snapshot of a single player's state at a tick."""
+    money: float
+    upgrade_level: int
+    income: float
+
+
+@dataclass
+class SimulationResult:
+    """Aggregate results from a Monte Carlo run."""
+    config: dict
+    total_money_series: List[float] = field(default_factory=list)
+    avg_money_series: List[float] = field(default_factory=list)
+    inflation_series: List[float] = field(default_factory=list)
+    upgrade_price_series: List[float] = field(default_factory=list)
+    total_upgrades_purchased: int = 0
+    final_currency_in_circulation: float = 0.0
+
+    def to_dict(self) -> dict:
+        return {
+            "config": self.config,
+            "total_money_series": self.total_money_series,
+            "avg_money_series": self.avg_money_series,
+            "inflation_series": self.inflation_series,
+            "upgrade_price_series": self.upgrade_price_series,
+            "total_upgrades_purchased": self.total_upgrades_purchased,
+            "final_currency_in_circulation": self.final_currency_in_circulation,
+        }
+=== END FILE ===
+
+=== FILE: economy_simulator/simulator.py ===
+"""Core Monte Carlo simulation engine."""
+import random
+from typing import List, Dict
+from .config import SimConfig
+from .models import SimulationResult, PlayerSnapshot
+
+
+class EconomySimulator:
+    """Runs the economy simulation.
+
+    The simulation models a population of players earning base income,
+    spending money on goods, and optionally purchasing upgrades that
+    increase income but cost money (sinking currency). The total money
+    in circulation is tracked to detect inflation/deflation.
+    """
+
+    def __init__(self, config: SimConfig):
+        config.validate()
+        self.config = config
+        self.random = random.Random(config.random_seed)
+        self.players: List[PlayerSnapshot] = []
+
+    def _initialize_players(self):
+        self.players = [
+            PlayerSnapshot(
+                money=self.config.initial_money,
+                upgrade_level=0,
+                income=self.config.base_income,
+            )
+            for _ in range(self.config.num_players)
+        ]
+
+    def _apply_event(self, tick: int):
+        """Apply any configured events at specific ticks."""
+        for event in self.config.events:
+            if event.get("tick") == tick:
+                event_type = event.get("type")
+                if event_type == "market_crash":
+                    # Reduce all players' money by a percentage
+                    reduction = event.get("factor", 0.5)
+                    for p in self.players:
+                        p.money *= (1.0 - reduction)
+                elif event_type == "stimulus":
+                    # Give everyone a fixed amount
+                    amount = event.get("amount", 100)
+                    for p in self.players:
+                        p.money += amount
+                # Add more event types as needed
+
+    def _upgrade_price(self, level: int) -> float:
+        """Compute the price of the next upgrade for a given level."""
+        return self.config.upgrade_base_cost * (self.config.upgrade_cost_growth ** level)
+
+    def _tick(self, tick: int):
+        """Advance the simulation by one tick."""
+        # Apply events first
+        self._apply_event(tick)
+
+        total_money = 0.0
+        total_income = 0.0
+        upgrades_purchased = 0
+
+        for player in self.players:
+            # Earn income
+            player.money += player.income
+
+            # Spend money on goods (currency sink)
+            spend = player.money * self.config.spending_rate
+            player.money -= spend
+            total_money += player.money
+
+            # Attempt to purchase an upgrade if affordable
+            price = self._upgrade_price(player.upgrade_level)
+            if player.money >= price:
+                # Purchase upgrade
+                player.money -= price
+                player.upgrade_level += 1
+                player.income = self.config.base_income * (
+                    1 + self.config.upgrade_income_multiplier * player.upgrade_level
+                )
+                upgrades_purchased += 1
+
+            total_income += player.income
+
+        # Record metrics
+        avg_money = total_money / len(self.players)
+        # Inflation: change in average money relative to previous tick
+        if len(self.total_money_series) > 0:
+            prev_total = self.total_money_series[-1]
+            if prev_total > 0:
+                inflation = (total_money - prev_total) / prev_total
+            else:
+                inflation = 0.0
+        else:
+            inflation = 0.0
+
+        # Store series
+        self.total_money_series.append(total_money)
+        self.avg_money_series.append(avg_money)
+        self.inflation_series.append(inflation)
+        # Upgrade price series (based on average upgrade level)
+        avg_level = sum(p.upgrade_level for p in self.players) / len(self.players)
+        self.upgrade_price_series.append(self._upgrade_price(int(avg_level)))
+
+        self.total_upgrades_purchased += upgrades_purchased
+
+    def run(self) -> SimulationResult:
+        """Execute the simulation and return the result."""
+        self._initialize_players()
+        self.total_money_series: List[float] = []
+        self.avg_money_series: List[float] = []
+        self.inflation_series: List[float] = []
+        self.upgrade_price_series: List[float] = []
+        self.total_upgrades_purchased = 0
+
+        for tick in range(self.config.ticks):
+            self._tick(tick)
+
+        result = SimulationResult(
+            config=self.config.__dict__,
+            total_money_series=self.total_money_series,
+            avg_money_series=self.avg_money_series,
+            inflation_series=self.inflation_series,
+            upgrade_price_series=self.upgrade_price_series,
+            total_upgrades_purchased=self.total_upgrades_purchased,
+            final_currency_in_circulation=self.total_money_series[-1] if self.total_money_series else 0,
+        )
+        return result
+
+    def run_monte_carlo(self, runs: int = 100) -> List[SimulationResult]:
+        """Run multiple simulations with different seeds to estimate variance."""
+        results = []
+        base_seed = self.config.random_seed
+        for i in range(runs):
+            # Vary seed for each run
+            config = SimConfig(**{**self.config.__dict__, "random_seed": base_seed + i})
+            sim = EconomySimulator(config)
+            results.append(sim.run())
+        return results
+=== END FILE ===
+
+=== FILE: economy_simulator/security.py ===
+"""Security utilities for API authentication."""
+import os
+import secrets
+from fastapi import Header, HTTPException, status
+
+
+def verify_api_key(x_api_key: str = Header(...)):
+    """Check API key against environment variable."""
+    expected_key = os.getenv("ECONOMY_SIM_API_KEY")
+    if not expected_key:
+        # In production, this should be set; for dev we fail closed
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="API key not configured on server",
+        )
+    if not secrets.compare_digest(x_api_key, expected_key):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid API key",
+        )
+    return True
+=== END FILE ===
+
+=== FILE: economy_simulator/rate_limit.py ===
+"""Rate limiting using slowapi."""
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+
+limiter = Limiter(key_func=get_remote_address)
+=== END FILE ===
+
+=== FILE: economy_simulator/api.py ===
+"""FastAPI routes for the economy simulator."""
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, validator
+from typing import Optional, List
+
+from .config import SimConfig
+from .simulator import EconomySimulator
+from .security import verify_api_key
+from .rate_limit import limiter
+
+router = APIRouter(prefix="/api/v1/economy", dependencies=[Depends(verify_api_key)])
+
+
+class SimulationRequest(BaseModel):
+    """Request body for running a simulation."""
+    num_players: int = Field(1000, ge=1, le=100000)
+    initial_money: float = Field(1000.0, ge=0)
+    ticks: int = Field(365, ge=1, le=10000)
+    upgrade_base_cost: float = Field(100.0, gt=0)
+    upgrade_cost_growth: float = Field(1.1, gt=1.0)
+    upgrade_income_multiplier: float = Field(0.05, ge=0, le=1)
+    base_income: float = Field(10.0, ge=0)
+    spending_rate: float = Field(0.3, ge=0, le=1)
+    inflation_anchor: float = Field(0.02, ge=0)
+    random_seed: int = Field(42, ge=0)
+    events: Optional[List[dict]] = None
+
+    @validator("events")
+    def validate_events(cls, v):
+        if v is None:
+            return []
+        for event in v:
+            if "tick" not in event:
+                raise ValueError("Each event must have a 'tick'")
+            if "type" not in event:
+                raise ValueError("Each event must have a 'type'")
+            allowed_types = {"market_crash", "stimulus"}
+            if event["type"] not in allowed_types:
+                raise ValueError(f"Event type must be one of {allowed_types}")
+        return v
+
+
+class SimulationResponse(BaseModel):
+    """Response schema."""
+    result: dict
+
+
+@router.post("/simulate", response_model=SimulationResponse)
+@limiter.limit("10/minute")
+async def run_simulation(request: SimulationRequest):
+    """Run a single Monte Carlo simulation with given parameters."""
+    try:
+        config = SimConfig(
+            num_players=request.num_players,
+            initial_money=request.initial_money,
+            ticks=request.ticks,
+            upgrade_base_cost=request.upgrade_base_cost,
+            upgrade_cost_growth=request.upgrade_cost_growth,
+            upgrade_income_multiplier=request.upgrade_income_multiplier,
+            base_income=request.base_income,
+            spending_rate=request.spending_rate,
+            inflation_anchor=request.inflation_anchor,
+            random_seed=request.random_seed,
+            events=request.events,
+        )
+        sim = EconomySimulator(config)
+        result = sim.run()
+        return SimulationResponse(result=result.to_dict())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/simulate/monte-carlo", response_model=List[SimulationResponse])
+@limiter.limit("5/minute")
+async def run_monte_carlo(request: SimulationRequest, runs: int = 10):
+    """Run multiple simulations with varying seeds."""
+    if not 1 <= runs <= 100:
+        raise HTTPException(status_code=422, detail="runs must be between 1 and 100")
+    try:
+        config = SimConfig(
+            num_players=request.num_players,
+            initial_money=request.initial_money,
+            ticks=request.ticks,
+            upgrade_base_cost=request.upgrade_base_cost,
+            upgrade_cost_growth=request.upgrade_cost_growth,
+            upgrade_income_multiplier=request.upgrade_income_multiplier,
+            base_income=request.base_income,
+            spending_rate=request.spending_rate,
+            inflation_anchor=request.inflation_anchor,
+            random_seed=request.random_seed,
+            events=request.events,
+        )
+        sim = EconomySimulator(config)
+        results = sim.run_monte_carlo(runs)
+        return [SimulationResponse(result=r.to_dict()) for r in results]
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+=== END FILE ===
+
+=== FILE: economy_simulator/main.py ===
+"""FastAPI application entry point."""
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+from slowapi import _rate_limit_exceeded_handler
+
+from .api import router
+from .rate_limit import limiter
+
+app = FastAPI(title="Economy Simulator", version="0.1.0")
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# Include API routes
+app.include_router(router)
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+=== END FILE ===
+
+=== FILE: tests/test_simulator.py ===
+"""Unit tests for the economy simulator."""
+import pytest
+from economy_simulator.config import SimConfig
+from economy_simulator.simulator import EconomySimulator
+from economy_simulator.models import SimulationResult
+
+
+def test_basic_simulation():
+    config = SimConfig(num_players=100, ticks=10, random_seed=1)
+    sim = EconomySimulator(config)
+    result = sim.run()
+    assert isinstance(result, SimulationResult)
+    assert len(result.total_money_series) == 10
+    assert all(m >= 0 for m in result.total_money_series)
+    assert result.total_upgrades_purchased >= 0
+
+
+def test_currency_conservation():
+    """Total money should never increase without external injection (no inflation)."""
+    config = SimConfig(num_players=50, ticks=20, random_seed=2, spending_rate=0.1)
+    sim = EconomySimulator

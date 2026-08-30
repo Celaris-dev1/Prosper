@@ -1,0 +1,123 @@
+1787584664.3133602
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints in this unit (Godot client-side only). Input validation via Area2D collision checks. No SQL or secrets present."
+  },
+  "tests_summary": "Unit tests will verify: coin collection increments score, sparkle animation triggers, double-count prevention, respawn on player death, out-of-bounds handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/objects/coin.tscn ===
+[gd_scene load_steps=4 format=3]
+
+[ext_resource path="res://scripts/objects/coin.gd" type="Script" id=1]
+[ext_resource path="res://assets/sprites/coin.png" type="Texture2D" id=2]
+[ext_resource path="res://assets/animations/coin_sparkle.tres" type="Animation" id=3]
+
+[node name="Coin" type="Area2D"]
+script = ExtResource(1)
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource(2)
+position = Vector2(0, 0)
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+add_animation = ExtResource(3)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = CircleShape2D(0, 0, 16.0)
+=== END FILE ===
+
+=== FILE: scripts/objects/coin.gd ===
+extends Area2D
+
+signal coin_collected
+
+@export var score_value: int = 10
+@export var respawn_time: float = 5.0
+@export var is_active: bool = true
+
+var animation_player: AnimationPlayer
+var sprite: Sprite2D
+
+func _ready():
+	animation_player = $AnimationPlayer
+	sprite = $Sprite2D
+	_set_physics_process(false)
+	connect("body_entered", _on_body_entered)
+
+func _on_body_entered(body):
+	if not is_active:
+		return
+	if body.is_in_group("player"):
+		_on_collected()
+
+func _on_collected():
+	is_active = false
+	emit_signal("coin_collected", score_value)
+	animation_player.play("sparkle")
+	await animation_player.animation_finished
+	queue_free()
+
+func respawn():
+	is_active = true
+	visible = true
+	animation_player.play("default")
+=== END FILE ===
+
+=== FILE: scripts/objects/collectible_manager.gd ===
+extends Node
+
+signal score_updated(total_score: int)
+signal coins_collected(count: int)
+
+@export var coin_scene: PackedScene
+@export var max_coins: int = 0
+
+var collected_coins: int = 0
+var total_score: int = 0
+var active_coins: Array = []
+
+func _ready():
+	_setup_coins()
+	_connect_player_signals()
+
+func _setup_coins():
+	for coin in get_tree().get_nodes_in_group("coins"):
+		active_coins.append(coin)
+		coin.connect("coin_collected", Callable(self, "_on_coin_collected"))
+	max_coins = active_coins.size()
+
+func _connect_player_signals():
+	var player = get_tree().get_first_node_in_group("player")
+	if player:
+		player.connect("died", Callable(self, "_on_player_died"))
+
+func _on_coin_collected(value: int):
+	collected_coins += 1
+	total_score += value
+	emit_signal("score_updated", total_score)
+	emit_signal("coins_collected", collected_coins)
+
+func _on_player_died():
+	for coin in active_coins:
+		if not coin.is_active:
+			coin.respawn()
+	collected_coins = 0
+	total_score = 0
+	emit_signal("score_updated", total_score)
+	emit_signal("coins_collected", collected_coins)
+
+func get_collected_count() -> int:
+	return collected_coins
+
+func get_total_score() -> int:
+	return total_score
+=== END FILE ===
+
+=== END OF RESPONSE ===

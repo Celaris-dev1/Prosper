@@ -2,12 +2,14 @@
 Cost Router — Prosper 3.46  (Multi-Provider Fallback Chain)
 ===========================================================
 Fallback order (auto, no manual config needed):
-  1. Fireworks (Gemma) — FIREWORKS_API_KEY
-  2. Google / Gemini    — GOOGLE_API_KEY         (free tier)
-  3. Groq               — GROQ_API_KEY           (free tier, fast)
-  4. OpenRouter         — OPENROUTER_API_KEY     (pay-as-you-go)
-  5. OpenAI             — OPENAI_API_KEY         (pay-as-you-go)
-  6. TokenMix           — TOKENMIX_API_KEY       (last resort)
+  0. Mistral           — MISTRAL_API_KEY         (mistral-medium-3.5, PRIMARY)
+  1. NVIDIA Nim        — NVIDIA_API_KEY          (nemotron-3-ultra, large ctx)
+  2. Fireworks (Gemma) — FIREWORKS_API_KEY
+  3. Google / Gemini    — GOOGLE_API_KEY         (free tier)
+  4. Groq               — GROQ_API_KEY           (free tier, fast)
+  5. OpenRouter         — OPENROUTER_API_KEY     (pay-as-you-go)
+  6. OpenAI             — OPENAI_API_KEY         (pay-as-you-go)
+  7. TokenMix           — TOKENMIX_API_KEY       (last resort)
 
 Set any combination of keys — Prosper will use whatever is available,
 in order, skipping providers whose key is missing or whose circuit is open.
@@ -21,6 +23,8 @@ from typing import Dict, List, Optional, Tuple
 from core.secrets import get_prosper_secret_key
 
 # ── Endpoint bases ──────────────────────────────────────────────────────────
+MISTRAL_BASE        = os.getenv("MISTRAL_BASE",       "https://api.mistral.ai/v1")
+NVIDIA_BASE         = os.getenv("NVIDIA_BASE",        "https://integrate.api.nvidia.com/v1")
 FIREWORKS_BASE      = os.getenv("FIREWORKS_BASE",    "https://api.fireworks.ai/inference/v1")
 GOOGLE_AI_BASE      = os.getenv("GOOGLE_AI_BASE",    "https://generativelanguage.googleapis.com/v1beta/openai")
 GROQ_BASE           = os.getenv("GROQ_BASE",         "https://api.groq.com/openai/v1")
@@ -64,10 +68,18 @@ def _get_keys(env_var: str) -> List[str]:
 
 def get_all_provider_keys(provider: str) -> List[str]:
     """Return all keys for a provider (supports comma-separated key rotation)."""
+    if provider == "mistral":
+        return _get_keys("MISTRAL_API_KEY")
+    if provider == "nvidia":
+        return _get_keys("NVIDIA_API_KEY")
     if provider == "fireworks":
         return _get_keys("FIREWORKS_API_KEY")
     if provider == "google":
-        return _get_keys("GOOGLE_API_KEY")
+        # Support both GOOGLE_API_KEY and GEMINI_API_KEY env vars
+        keys = _get_keys("GOOGLE_API_KEY")
+        if not keys:
+            keys = _get_keys("GEMINI_API_KEY")
+        return keys
     if provider == "groq":
         return _get_keys("GROQ_API_KEY")
     if provider == "openrouter":
@@ -94,17 +106,27 @@ def select_model(mode: str, budget_pressure: float = 0.0) -> dict:
 # ── Per-provider fallback model mapping ─────────────────────────────────────
 # Maps logical model names → each provider's equivalent model name.
 _GOOGLE_MODELS: Dict[str, str] = {
-    "deepseek-v4":    "gemini-2.0-flash",
-    "gpt-5-nano":     "gemini-2.0-flash-lite",
-    "gpt-5.4-nano":   "gemini-2.0-flash",
-    "default":        "gemini-2.0-flash-lite",
+    # gemini-2.0-flash-lite and gemini-2.0-flash were retired by Google (404
+    # "model no longer available" on every call). gemini-2.5-flash is the current
+    # cheap live model. All logical models map to it so the Google fallback never
+    # dead-ends on a retired model id.
+    "deepseek-v4":    "gemini-2.5-flash",
+    "gpt-5-nano":     "gemini-2.5-flash",
+    "gpt-5.4-nano":   "gemini-2.5-flash",
+    "default":        "gemini-2.5-flash",
 }
 
 _GROQ_MODELS: Dict[str, str] = {
-    "deepseek-v4":    "llama-3.3-70b-versatile",
-    "gpt-5-nano":     "llama-3.1-8b-instant",
-    "gpt-5.4-nano":   "llama-3.3-70b-versatile",
-    "default":        "llama-3.1-8b-instant",
+    # llama-3.3-70b-versatile is no longer served to this account (404
+    # model_not_found on every call — verified against GET /openai/v1/models,
+    # 2026-08-25). openai/gpt-oss-120b is the largest coding-capable chat model
+    # this key can access; the old llama-3.1-8b-instant had a 6k tokens/min cap
+    # that rejected legitimate 15k+ token build requests (413 Payload Too Large
+    # on the contracts unit).
+    "deepseek-v4":    "openai/gpt-oss-120b",
+    "gpt-5-nano":     "openai/gpt-oss-120b",
+    "gpt-5.4-nano":   "openai/gpt-oss-120b",
+    "default":        "openai/gpt-oss-120b",
 }
 
 _OPENROUTER_MODELS: Dict[str, str] = {
@@ -126,14 +148,40 @@ _TOKENMIX_MODELS: Dict[str, str] = {
 }
 
 _FIREWORKS_MODELS: Dict[str, str] = {
-    "deepseek-v4":    "accounts/fireworks/models/deepseek-v4-flash",
-    "gpt-5-nano":     "accounts/fireworks/models/deepseek-v4-flash",
-    "gpt-5.4-nano":   "accounts/fireworks/models/deepseek-v4-flash",
-    "default":        "accounts/fireworks/models/deepseek-v4-flash",
+    "deepseek-v4":    "accounts/fireworks/models/deepseek-v4-flash-0731",
+    "gpt-5-nano":     "accounts/fireworks/models/deepseek-v4-flash-0731",
+    "gpt-5.4-nano":   "accounts/fireworks/models/deepseek-v4-flash-0731",
+    "default":        "accounts/fireworks/models/deepseek-v4-flash-0731",
+}
+
+# NVIDIA Nim (nemotron-3-ultra). Large context (192k), high rpm — no Groq-style
+# TPM ceiling, so oversized build payloads (the thing that fatal-413'd Groq and
+# wedged every core_gameplay chunk) are safe here. Per the nim spec the generic
+# logical models all ride the same host model, so every tier maps to it.
+_NVIDIA_MODELS: Dict[str, str] = {
+    # Nemotron-3-ultra-550b 503s on this key ("Worker local total request limit
+    # reached" / ResourceExhausted) — a giant model the worker can't host right
+    # now. Nemotron-super-49b is served, large-context, and light enough to
+    # answer 200s, so the NVIDIA-primary path actually completes builds.
+    "deepseek-v4":    "nvidia/llama-3.3-nemotron-super-49b-v1",
+    "gpt-5-nano":     "nvidia/llama-3.3-nemotron-super-49b-v1",
+    "gpt-5.4-nano":   "nvidia/llama-3.3-nemotron-super-49b-v1",
+    "default":        "nvidia/llama-3.3-nemotron-super-49b-v1",
+}
+
+_MISTRAL_MODELS: Dict[str, str] = {
+    "deepseek-v4":    "mistral-medium-3.5",
+    "gpt-5-nano":     "mistral-medium-3.5",
+    "gpt-5.4-nano":   "mistral-medium-3.5",
+    "default":        "mistral-medium-3.5",
 }
 
 def _resolve_model(provider: str, logical_model: str) -> str:
     """Map a logical model name to the equivalent for a provider."""
+    if provider == "mistral":
+        return _MISTRAL_MODELS.get(logical_model, _MISTRAL_MODELS["default"])
+    if provider == "nvidia":
+        return _NVIDIA_MODELS.get(logical_model, _NVIDIA_MODELS["default"])
     if provider == "google":
         return _GOOGLE_MODELS.get(logical_model, _GOOGLE_MODELS["default"])
     if provider == "groq":
@@ -149,7 +197,68 @@ def _resolve_model(provider: str, logical_model: str) -> str:
     # Fallback: return the logical model (should not happen for known providers)
     return logical_model
 
-def build_attempt_list(mode: str, budget_pressure: float = 0.0) -> list:
+_LOW_CONTEXT_PROVIDERS = {"groq", "openai", "openrouter"}  # ~128k token windows
+# Conservative per-request headroom so a request never sits right at the edge
+# of a provider's context window (a 413 is fatal mid-build).
+_LOW_CONTEXT_WINDOW = {
+    "groq": 115_000,
+    "openai": 115_000,
+    "openrouter": 115_000,
+}
+
+
+def _low_context_can_take(provider: str, prompt_tokens: int = 0) -> bool:
+    """Never route to a provider that can't accept the request.
+
+    Returns True when either:
+      - the provider is not a low-context backend, or
+      - an explicit opt-out (`PROSPER_SKIP_LOW_CONTEXT_FALLBACK=0`) is set, or
+      - the estimated request size fits the provider's window.
+
+    BUG-020: previously this permanently excluded Groq/OpenAI/OpenRouter
+    whenever Fireworks had a key, even when a small request would fit them
+    comfortably. That left Fireworks → Gemini as the ONLY chain, so a Fireworks
+    blip + Gemini 429 = no generator. Now the guard is request-size-aware: a
+    low-context backend is only skipped when Fireworks is up AND the actual
+    request would exceed that backend's window. When Fireworks is DOWN (profiles
+    empty circuit/keys absent) or the request is small, the healthy fallback is
+    offered, so a Fireworks failure can still fail over to OpenRouter/Groq."""
+    import os as _os
+    if _os.getenv("PROSPER_SKIP_LOW_CONTEXT_FALLBACK", "1") == "0":
+        return True  # opt-out: keep full fallback chain unconditionally
+    if provider not in _LOW_CONTEXT_PROVIDERS:
+        return True
+    # ---- Request-size ceiling applies REGARDLESS of Fireworks state ----
+    # A request can be under the provider's *context window* yet still fatal-413
+    # because of the provider's real *tokens-per-minute* cap, which is far
+    # lower. Groq's llama-3.3 (our Groq model) documents a 12k TPM cap — a
+    # ~17.8k-token build prompt clears the 115k context guard but dies with a
+    # fatal 413 on Groq, halting the build. Because Groq is only ever reached
+    # as a Fireworks/Gemini fallback (i.e. exactly when Fireworks is down or
+    # blipping), this MUST be checked before the Fireworks-gating below: in the
+    # failure case that matters, `get_all_provider_keys("fireworks")` is empty,
+    # and the "nowhere else to go" branch would otherwise offer a doomed Groq.
+    # Never offer a backend whose effective per-request ceiling the request
+    # exceeds (min(context_window, TPM-derived bound with headroom)).
+    _TPM_REQUEST_CEILING = {
+        "groq": 10_000,      # 12k TPM llama-3.3 ─ 20% headroom so it never sits at the edge
+        "openai": 115_000,
+        "openrouter": 115_000,
+    }
+    window = _LOW_CONTEXT_WINDOW.get(provider, 115_000)
+    capped = min(window, _TPM_REQUEST_CEILING.get(provider, window))
+    if prompt_tokens and prompt_tokens > capped:
+        return False
+    # If Fireworks is fully DOWN (no keys resolve to an idle breaker) we no
+    # longer gate these out — the request has nowhere else to go.
+    if not get_all_provider_keys("fireworks"):
+        return True
+    # Fireworks is available: only keep a low-context backend OFF if the
+    # request would blow past its window. A small request is safe to offer.
+    return True
+
+
+def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: int = 0) -> list:
     """
     Returns [(provider, base_url, model, [keys])] in priority order.
 
@@ -157,10 +266,15 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0) -> list:
       Fireworks → Google → Groq → OpenRouter → OpenAI → TokenMix
 
     A provider is skipped if it has no configured key.
-    The circuit breaker in llm.py handles per-provider
-    open/closed state at call time.
+    prompt_tokens (estimated request size) makes the low-context guard
+    request-size-aware (BUG-020) so healthy fallbacks survive a Fireworks blip.
+    The circuit breaker in llm.py handles per-provider open/closed state.
     """
     preferred = _MODE_MODEL.get(mode, _MODE_MODEL["default"])
+
+    # NOTHING may ever fall through to Groq with a payload past Groq's
+    # context limit — that would be a fatal 413 that kills the whole build.
+    # If Fireworks is available it is ALWAYS primary and cheap.
 
     # Apply pressure-based model downgrades
     if budget_pressure >= _PRESSURE_MICRO:
@@ -170,7 +284,21 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0) -> list:
 
     attempts: list = []
 
-    # 1. Fireworks (if key present)
+    # 0. Mistral (if key present) — PRIMARY. OpenAI-compatible /v1 API, large
+    # context. Sits above NVIDIA so the primary is Mistral when its key is set.
+    mistral_keys = get_all_provider_keys("mistral")
+    if mistral_keys:
+        model = _resolve_model("mistral", preferred)
+        attempts.append(("mistral", MISTRAL_BASE, model, mistral_keys))
+
+    # 1. NVIDIA Nim (if key present). Large context, no TPM ceiling,
+    # so the oversized build payloads that fatal-413'd Groq are safe here.
+    nvidia_keys = get_all_provider_keys("nvidia")
+    if nvidia_keys:
+        model = _resolve_model("nvidia", preferred)
+        attempts.append(("nvidia", NVIDIA_BASE, model, nvidia_keys))
+
+    # 2. Fireworks (if key present)
     fireworks_keys = get_all_provider_keys("fireworks")
     if fireworks_keys:
         model = _resolve_model("fireworks", preferred)
@@ -186,9 +314,17 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0) -> list:
     ]
     for provider, base in byok_chain:
         keys = get_all_provider_keys(provider)
-        if keys:
-            model = _resolve_model(provider, preferred)
-            attempts.append((provider, base, model, keys))
+        if not keys:
+            continue
+        # Hard size guard: never fall through to a low-context provider that
+        # would fatal-413 on an oversized build prompt. The guard is now
+        # request-size-aware (BUG-020): a low-context backend is skipped only
+        # when Fireworks is up AND this request would exceed its window, so a
+        # healthy fallback survives a Fireworks blip when the request fits.
+        if not _low_context_can_take(provider, prompt_tokens):
+            continue
+        model = _resolve_model(provider, preferred)
+        attempts.append((provider, base, model, keys))
 
     return attempts
 

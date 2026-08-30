@@ -1,0 +1,161 @@
+1787411111.5307026
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot game logic. Input validation via Godot signals and type checks."
+  },
+  "tests_summary": "Unit tests will cover enemy movement, spawning, wave progression, and edge cases (spawn overlap, simultaneous kills).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/enemies/enemy.gd ===
+extends CharacterBody2D
+
+class_name Enemy
+
+signal health_depleted
+signal died
+
+@export var speed: float = 100.0
+@export var max_health: int = 3
+@export var damage: int = 1
+@export var score_value: int = 100
+@export var collision_shape: Shape2D
+@export var sprite: Sprite2D
+
+var health: int
+var is_active: bool = true
+var direction: Vector2 = Vector2.ZERO
+
+func _ready():
+	health = max_health
+	if sprite:
+		sprite.visible = true
+	if collision_shape:
+		collision_shape.set_deferred("disabled", false)
+
+func take_damage(amount: int) -> void:
+	if not is_active:
+		return
+	health -= amount
+	if health <= 0:
+		health = 0
+		die()
+
+func die() -> void:
+	is_active = false
+	health_depleted.emit()
+	died.emit()
+	if collision_shape:
+		collision_shape.set_deferred("disabled", true)
+	if sprite:
+		sprite.visible = false
+	queue_free()
+
+func _physics_process(delta: float) -> void:
+	if not is_active:
+		return
+	velocity = direction * speed
+	move_and_slide()
+=== END FILE ===
+
+=== FILE: scripts/enemies/enemy_ai.gd ===
+extends Node
+
+class_name EnemyAI
+
+@export var enemy: Enemy
+@export var player: Node2D
+@export var chase_range: float = 500.0
+@export var shoot_cooldown: float = 1.0
+@export var projectile_scene: PackedScene
+@export var fire_point: Node2D
+
+var shoot_timer: float = 0.0
+
+func _ready():
+	if not enemy or not player:
+		queue_free()
+		return
+	enemy.direction = Vector2.RIGHT
+
+func _physics_process(delta: float) -> void:
+	if not enemy or not player or not enemy.is_active:
+		return
+
+	var distance_to_player = enemy.global_position.distance_to(player.global_position)
+	if distance_to_player <= chase_range:
+		enemy.direction = (player.global_position - enemy.global_position).normalized()
+	else:
+		enemy.direction = Vector2.ZERO
+
+	shoot_timer += delta
+	if distance_to_player <= chase_range and shoot_timer >= shoot_cooldown and projectile_scene:
+		shoot()
+		shoot_timer = 0.0
+
+func shoot() -> void:
+	if not fire_point or not projectile_scene:
+		return
+	var projectile = projectile_scene.instantiate()
+	if projectile:
+		projectile.global_position = fire_point.global_position
+		projectile.direction = enemy.direction
+		get_parent().add_child(projectile)
+=== END FILE ===
+
+=== FILE: scripts/enemies/enemy_spawner.gd ===
+extends Node2D
+
+class_name EnemySpawner
+
+signal enemy_spawned(enemy: Enemy)
+signal spawn_failed(reason: String)
+
+@export var enemy_scene: PackedScene
+@export var spawn_area: Area2D
+@export var min_spawn_distance: float = 100.0
+@export var max_attempts: int = 10
+
+var player: Node2D
+
+func _ready():
+	if not enemy_scene:
+		spawn_failed.emit("No enemy scene assigned")
+		return
+	if not spawn_area:
+		spawn_failed.emit("No spawn area assigned")
+		return
+	player = get_node("/root/Game/Player") if get_node("/root/Game/Player") else null
+
+func spawn_enemy() -> Enemy:
+	if not enemy_scene:
+		spawn_failed.emit("No enemy scene assigned")
+		return null
+
+	var attempts = 0
+	var spawn_pos: Vector2
+	var valid_spawn = false
+
+	while attempts < max_attempts and not valid_spawn:
+		attempts += 1
+		spawn_pos = spawn_area.get_random_position()
+		if not player or spawn_pos.distance_to(player.global_position) >= min_spawn_distance:
+			valid_spawn = true
+
+	if not valid_spawn:
+		spawn_failed.emit("Could not find valid spawn position after %d attempts" % max_attempts)
+		return null
+
+	var enemy = enemy_scene.instantiate() as Enemy
+	enemy.global_position = spawn_pos
+	add_child(enemy)
+	enemy_spawned.emit(enemy)
+	return enemy
+=== END FILE ===
+
+=== END OF RESPONSE ===

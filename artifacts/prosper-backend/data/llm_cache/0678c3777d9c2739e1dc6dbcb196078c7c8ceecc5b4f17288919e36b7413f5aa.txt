@@ -1,0 +1,279 @@
+1786376905.7820039
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": false,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Dev default secret key in config.py should be overridden via environment variable in production."
+  },
+  "tests_summary": "Tests cover registration, login, refresh, logout, rate limiting, input validation, duplicate email.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: auth_server/__init__.py ===
+# Auth Server package
+=== END FILE ===
+=== FILE: auth_server/config.py ===
+import os
+from datetime import timedelta
+
+class Config:
+    SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-secret-key-change-in-production')
+    JWT_SECRET_KEY = os.environ.get('JWT_SECRET_KEY', SECRET_KEY)
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=15)
+    JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
+    JWT_BLOCKLIST_ENABLED = True
+    JWT_BLOCKLIST_TOKEN_CHECKS = ['access', 'refresh']
+    SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL', 'sqlite:///auth.db')
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    RATELIMIT_DEFAULT = "100/hour"
+    RATELIMIT_STORAGE_URI = os.environ.get('RATELIMIT_STORAGE_URI', 'memory://')
+    BCRYPT_LOG_ROUNDS = 12
+=== END FILE ===
+=== FILE: auth_server/models.py ===
+from flask_sqlalchemy import SQLAlchemy
+from datetime import datetime
+
+db = SQLAlchemy()
+
+class User(db.Model):
+    __tablename__ = 'users'
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120), unique=True, nullable=False, index=True)
+    password_hash = db.Column(db.String(128), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class TokenBlocklist(db.Model):
+    __tablename__ = 'token_blocklist'
+    id = db.Column(db.Integer, primary_key=True)
+    jti = db.Column(db.String(36), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+=== END FILE ===
+=== FILE: auth_server/utils.py ===
+import re
+
+def validate_email(email):
+    pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+    return re.match(pattern, email) is not None
+
+def validate_password(password):
+    if len(password) < 8:
+        return False
+    if not re.search(r'[A-Z]', password):
+        return False
+    if not re.search(r'[a-z]', password):
+        return False
+    if not re.search(r'\d', password):
+        return False
+    return True
+=== END FILE ===
+=== FILE: auth_server/auth.py ===
+from flask import Blueprint, request, jsonify
+from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required, get_jwt_identity, get_jwt
+from flask_bcrypt import Bcrypt
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from .models import db, User, TokenBlocklist
+from .utils import validate_email, validate_password
+
+auth_bp = Blueprint('auth', __name__)
+bcrypt = Bcrypt()
+limiter = Limiter(key_func=get_remote_address)
+
+@auth_bp.route('/register', methods=['POST'])
+@limiter.limit("10 per minute")
+def register():
+    data = request.get_json(silent=True)
+    if not data:
+        return jsonify({"msg": "Missing JSON in request"}), 400
+    email = data.get('email', '').strip().lower()
+    password = data.get('password', '')
+    if not email or not password:
+        return jsonify({"msg": "Email and password required"}), 400
+    if not validate_email(email):
+        return jsonify({"msg": "Invalid email format"}), 400
+    if not validate_password(password):
+        return jsonify({"msg": "Password must be at least 8 characters and contain uppercase, lowercase, digit"}), 400
+    if User.query.filter_by(email=email).first():
+        return jsonify({"msg": "Email already registered"}), 409
+    user = User(email=email)
+    user.password_hash = bcrypt.generate_password_hash(password).decode('utf-8')
+    db.session.add(user)
+    db.session.commit()
+    return jsonify({"msg": "User created"}), 201
+
+@auth_bp.route('/login', methods=['POST'])
+@limiter.limit("5 per minute")
+def login():
+    data = request.get_json(silent=True)
+    if not data:
+        return jsonify({"msg": "Missing JSON in request"}), 400
+    email = data.get('email', '').strip().lower()
+    password = data.get('password', '')
+    if not email or not password:
+        return jsonify({"msg": "Email and password required"}), 400
+    user = User.query.filter_by(email=email).first()
+    if not user or not bcrypt.check_password_hash(user.password_hash, password):
+        return jsonify({"msg": "Invalid credentials"}), 401
+    access_token = create_access_token(identity=str(user.id))
+    refresh_token = create_refresh_token(identity=str(user.id))
+    return jsonify(access_token=access_token, refresh_token=refresh_token), 200
+
+@auth_bp.route('/refresh', methods=['POST'])
+@jwt_required(refresh=True)
+@limiter.limit("10 per minute")
+def refresh():
+    identity = get_jwt_identity()
+    new_access_token = create_access_token(identity=identity)
+    return jsonify(access_token=new_access_token), 200
+
+@auth_bp.route('/logout', methods=['POST'])
+@jwt_required()
+@limiter.limit("10 per minute")
+def logout():
+    jti = get_jwt()['jti']
+    block = TokenBlocklist(jti=jti)
+    db.session.add(block)
+    db.session.commit()
+    return jsonify({"msg": "Successfully logged out"}), 200
+=== END FILE ===
+=== FILE: auth_server/app.py ===
+from flask import Flask, jsonify
+from flask_jwt_extended import JWTManager
+from flask_bcrypt import Bcrypt
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from .config import Config
+from .models import db, TokenBlocklist
+from .auth import auth_bp, bcrypt, limiter
+
+def create_app(config_class=Config):
+    app = Flask(__name__)
+    app.config.from_object(config_class)
+
+    db.init_app(app)
+    bcrypt.init_app(app)
+    limiter.init_app(app)
+
+    jwt = JWTManager(app)
+
+    @jwt.token_in_blocklist_loader
+    def check_if_token_revoked(jwt_header, jwt_payload):
+        jti = jwt_payload['jti']
+        token = TokenBlocklist.query.filter_by(jti=jti).first()
+        return token is not None
+
+    @jwt.unauthorized_loader
+    def unauthorized_response(callback):
+        return jsonify({"msg": "Missing or invalid token"}), 401
+
+    @jwt.invalid_token_loader
+    def invalid_token_response(callback):
+        return jsonify({"msg": "Invalid token"}), 401
+
+    @jwt.expired_token_loader
+    def expired_token_response(jwt_header, jwt_payload):
+        return jsonify({"msg": "Token has expired"}), 401
+
+    @jwt.revoked_token_loader
+    def revoked_token_response(jwt_header, jwt_payload):
+        return jsonify({"msg": "Token has been revoked"}), 401
+
+    @app.errorhandler(429)
+    def ratelimit_handler(e):
+        return jsonify({"msg": "Rate limit exceeded"}), 429
+
+    @app.route('/health', methods=['GET'])
+    def health():
+        return jsonify({"status": "ok"}), 200
+
+    app.register_blueprint(auth_bp, url_prefix='/auth')
+
+    with app.app_context():
+        db.create_all()
+
+    return app
+
+if __name__ == '__main__':
+    app = create_app()
+    app.run(debug=True)
+=== END FILE ===
+=== FILE: auth_server/tests/__init__.py ===
+# Tests package
+=== END FILE ===
+=== FILE: auth_server/tests/test_auth.py ===
+import pytest
+from app import create_app
+from models import db, User, TokenBlocklist
+
+@pytest.fixture
+def app():
+    app = create_app()
+    app.config['TESTING'] = True
+    app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
+    with app.app_context():
+        db.create_all()
+    yield app
+
+@pytest.fixture
+def client(app):
+    return app.test_client()
+
+def test_register_success(client):
+    response = client.post('/auth/register', json={'email': 'test@example.com', 'password': 'Password1'})
+    assert response.status_code == 201
+    assert response.get_json()['msg'] == 'User created'
+
+def test_register_invalid_email(client):
+    response = client.post('/auth/register', json={'email': 'invalid', 'password': 'Password1'})
+    assert response.status_code == 400
+
+def test_register_weak_password(client):
+    response = client.post('/auth/register', json={'email': 'test@example.com', 'password': 'weak'})
+    assert response.status_code == 400
+
+def test_register_duplicate_email(client):
+    client.post('/auth/register', json={'email': 'test@example.com', 'password': 'Password1'})
+    response = client.post('/auth/register', json={'email': 'test@example.com', 'password': 'Password1'})
+    assert response.status_code == 409
+
+def test_login_success(client):
+    client.post('/auth/register', json={'email': 'test@example.com', 'password': 'Password1'})
+    response = client.post('/auth/login', json={'email': 'test@example.com', 'password': 'Password1'})
+    assert response.status_code == 200
+    assert 'access_token' in response.get_json()
+    assert 'refresh_token' in response.get_json()
+
+def test_login_invalid_credentials(client):
+    response = client.post('/auth/login', json={'email': 'test@example.com', 'password': 'wrong'})
+    assert response.status_code == 401
+
+def test_refresh(client):
+    client.post('/auth/register', json={'email': 'test@example.com', 'password': 'Password1'})
+    login_resp = client.post('/auth/login', json={'email': 'test@example.com', 'password': 'Password1'})
+    refresh_token = login_resp.get_json()['refresh_token']
+    response = client.post('/auth/refresh', headers={'Authorization': f'Bearer {refresh_token}'})
+    assert response.status_code == 200
+    assert 'access_token' in response.get_json()
+
+def test_logout(client):
+    client.post('/auth/register', json={'email': 'test@example.com', 'password': 'Password1'})
+    login_resp = client.post('/auth/login', json={'email': 'test@example.com', 'password': 'Password1'})
+    access_token = login_resp.get_json()['access_token']
+    response = client.post('/auth/logout', headers={'Authorization': f'Bearer {access_token}'})
+    assert response.status_code == 200
+    # After logout, the access token should be revoked
+    response2 = client.post('/auth/logout', headers={'Authorization': f'Bearer {access_token}'})
+    assert response2.status_code == 401
+
+def test_rate_limit(client):
+    # Register a user first
+    client.post('/auth/register', json={'email': 'test@example.com', 'password': 'Password1'})
+    # Attempt login 6 times (limit is 5 per minute)
+    for _ in range(5):
+        client.post('/auth/login', json={'email': 'test@example.com', 'password': 'Password1'})
+    response = client.post('/auth/login', json={'email': 'test@example.com', 'password': 'Password1'})
+    assert response.status_code == 429
+=== END FILE ===

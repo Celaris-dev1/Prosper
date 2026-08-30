@@ -1,0 +1,57 @@
+1786717879.6446981
+[
+  {
+    "id": "snake_core",
+    "name": "Snake Core Movement & Collision",
+    "description": "Implements the core snake logic in the game scene (game): movement grid, growth, self-collision, wall collision, and input handling. Handles edge cases like rapid key presses (queueing), snake length 1, and game over on wall/self hit. Input validation prevents invalid directions (e.g., reversing). All constants from constants.js, never hardcoded. Collision detection uses Phaser Arcade Physics for obstacles/powerups but self/wall checks are manual via grid coordinates.",
+    "depends_on": [],
+    "output_files": [
+      "systems/snake_core/index.js",
+      "systems/snake_core/constants.js",
+      "systems/snake_core/input.js",
+      "systems/snake_core/collision.js",
+      "tests/snake_core.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "settings_menu",
+    "name": "Settings Menu System",
+    "description": "Builds the settings scene (settings) with options for volume (music/sfx sliders), toggles for screen shake, and a back button. Persists settings to localStorage with JSON schema validation; on parse error resets to defaults. Handles slider drag events and keyboard navigation. Security: sanitizes all input to prevent prototype pollution; only whitelisted keys are saved.",
+    "depends_on": [],
+    "output_files": [
+      "systems/settings_menu/index.js",
+      "systems/settings_menu/scene.js",
+      "systems/settings_menu/ui.js",
+      "systems/settings_menu/storage.js",
+      "tests/settings_menu.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "audio_sfx",
+    "name": "Audio & Sound Effects System",
+    "description": "Manages all retro sound effects and background music across scenes (boot, menu, game, settings, pause). Uses Phaser Audio API with preloaded assets. Volume levels read from settings_menu; if missing, defaults to 0.5. Handles audio context unlock on first user gesture (mobile). Edge cases: missing audio files fallback to silent no-op; rapid fire sounds throttled. No external network calls.",
+    "depends_on": ["settings_menu"],
+    "output_files": [
+      "systems/audio_sfx/index.js",
+      "systems/audio_sfx/manager.js",
+      "systems/audio_sfx/sfx.js",
+      "systems/audio_sfx/music.js",
+      "tests/audio_sfx.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "obstacles",
+    "name": "Obstacle & Maze System",
+    "description": "Generates and renders maze obstacles in the game scene (game). Obstacles are static rectangles placed on a grid, with positions defined per level (by levels_progression). Provides collision detection via Arcade Physics static group. Handles edge cases: obstacles never spawn on snake head, never overlap powerups, and are cleared on level reset. Security: level data validated to prevent out-of-bounds placement.",
+    "depends_on": ["snake_core"],
+    "output_files": [
+      "systems/obstacles/index.js",
+      "systems/obstacles/generator.js",
+      "systems/obstacles/renderer.js",
+      "systems

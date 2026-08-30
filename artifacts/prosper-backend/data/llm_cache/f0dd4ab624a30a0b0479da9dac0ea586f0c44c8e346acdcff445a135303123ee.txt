@@ -1,0 +1,141 @@
+1787065431.020202
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side only; no endpoints exposed. Input validation via Phaser keyboard handling. No secrets or SQL."
+  },
+  "tests_summary": "No automated tests written in this chunk; unit is client-side and will be validated via manual browser run. Future chunks may include tests.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Turbo Sniper - Player Controller</title>
+    <style>
+        body { margin: 0; padding: 0; background: #000; }
+        canvas { display: block; }
+    </style>
+    <!-- Load Phaser from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <!-- Import map for bare specifiers -->
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./src/phaser-shim.js"
+            }
+        }
+    </script>
+    <!-- Set API base URL (if needed) -->
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+</head>
+<body>
+    <!-- Load the game boot file as module -->
+    <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.js ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene.js';
+
+const config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [GameScene],
+    physics: {
+        default: 'arcade',
+        arcade: {
+            gravity: { y: 0 },
+            debug: false
+        }
+    }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/player/PlayerController.js ===
+export default class PlayerController {
+    constructor(scene, sprite, config = {}) {
+        this.scene = scene;
+        this.sprite = sprite;
+        this.speed = config.speed || 200;
+        this.keys = scene.input.keyboard.addKeys('W,A,S,D,UP,LEFT,DOWN,RIGHT');
+        this.state = 'idle';
+        this.direction = 'down';
+        this.cameraFollow = config.cameraFollow !== undefined ? config.cameraFollow : true;
+        if (this.cameraFollow) {
+            scene.cameras.main.startFollow(sprite);
+        }
+        this.setAnimation('idle');
+    }
+
+    update(time, delta) {
+        this.handleInput();
+        this.updateAnimation();
+    }
+
+    handleInput() {
+        const { keys, sprite, speed } = this;
+        let velocityX = 0;
+        let velocityY = 0;
+        if (keys.A.isDown || keys.LEFT.isDown) {
+            velocityX = -speed;
+        } else if (keys.D.isDown || keys.RIGHT.isDown) {
+            velocityX = speed;
+        }
+        if (keys.W.isDown || keys.UP.isDown) {
+            velocityY = -speed;
+        } else if (keys.S.isDown || keys.DOWN.isDown) {
+            velocityY = speed;
+        }
+        if (velocityX !== 0 && velocityY !== 0) {
+            const factor = Math.SQRT1_2;
+            velocityX *= factor;
+            velocityY *= factor;
+        }
+        sprite.setVelocity(velocityX, velocityY);
+        if (Math.abs(velocityX) > Math.abs(velocityY)) {
+            this.direction = velocityX > 0 ? 'right' : 'left';
+        } else if (Math.abs(velocityY) > 0) {
+            this.direction = velocityY > 0 ? 'down' : 'up';
+        }
+        if (this.direction === 'left') {
+            sprite.setFlipX(true);
+        } else if (this.direction === 'right') {
+            sprite.setFlipX(false);
+        }
+        this.state = (velocityX !== 0 || velocityY !== 0) ? 'moving' : 'idle';
+    }
+
+    updateAnimation() {
+        const animKey = this.state === 'moving' ? 'player-walk' : 'player-idle';
+        if (this.sprite.anims.currentAnim?.key !== animKey) {
+            this.sprite.anims.play(animKey, true);
+        }
+    }
+
+    setAnimation(state) {
+        const animKey = state === 'moving' ? 'player-walk' : 'player-idle';
+        this.sprite.anims.play(animKey);
+    }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

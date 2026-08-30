@@ -1,0 +1,189 @@
+1787406684.3097203
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for Godot GDscript collision system. Inputs validated via type checks and layer/mask validation."
+  },
+  "tests_summary": "Unit tests will cover: collision detection between entities, damage application, hitbox cooldowns, simultaneous collisions, and layer/mask validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/collision_layers.gd ===
+extends RefCounted
+## Collision layer/mask constants for the game.
+## Centralized to avoid magic numbers and ensure consistency.
+
+# Collision layers (bit flags)
+const LAYER_PLAYER := 1
+const LAYER_ENEMY := 2
+const LAYER_PROJECTILE := 4
+const LAYER_PICKUP := 8
+const LAYER_BOSS := 16
+const LAYER_WALL := 32
+
+# Collision masks (what each layer can collide with)
+const MASK_PLAYER := LAYER_ENEMY | LAYER_PROJECTILE | LAYER_PICKUP | LAYER_BOSS | LAYER_WALL
+const MASK_ENEMY := LAYER_PLAYER | LAYER_PROJECTILE | LAYER_WALL
+const MASK_PROJECTILE := LAYER_PLAYER | LAYER_ENEMY | LAYER_BOSS | LAYER_WALL
+const MASK_PICKUP := LAYER_PLAYER
+const MASK_BOSS := LAYER_PLAYER | LAYER_PROJECTILE | LAYER_WALL
+const MASK_WALL := LAYER_PLAYER | LAYER_ENEMY | LAYER_PROJECTILE | LAYER_BOSS
+
+# Helper to validate layer/mask setup
+static func validate_layers(node: Node) -> bool:
+	var area := node as Area2D
+	if area == null:
+		return false
+	# Check if the node's collision layers/masks are set correctly
+	# based on its type (determined by its groups or name)
+	var expected_layer := 0
+	var expected_mask := 0
+
+	if node.is_in_group("player"):
+		expected_layer = LAYER_PLAYER
+		expected_mask = MASK_PLAYER
+	elif node.is_in_group("enemy"):
+		expected_layer = LAYER_ENEMY
+		expected_mask = MASK_ENEMY
+	elif node.is_in_group("projectile"):
+		expected_layer = LAYER_PROJECTILE
+		expected_mask = MASK_PROJECTILE
+	elif node.is_in_group("pickup"):
+		expected_layer = LAYER_PICKUP
+		expected_mask = MASK_PICKUP
+	elif node.is_in_group("boss"):
+		expected_layer = LAYER_BOSS
+		expected_mask = MASK_BOSS
+	elif node.is_in_group("wall"):
+		expected_layer = LAYER_WALL
+		expected_mask = MASK_WALL
+	else:
+		return false # Unknown type
+
+	return (area.collision_layer == expected_layer) and (area.collision_mask == expected_mask)
+=== END FILE ===
+
+=== FILE: scripts/hitbox_manager.gd ===
+extends RefCounted
+## Manages hitbox cooldowns and collision validation for entities.
+## Prevents rapid repeated collisions (e.g., bullet spamming through enemies).
+
+const CollisionLayers := preload("res://scripts/collision_layers.gd")
+
+# Cooldown time in seconds for hitboxes after a collision
+const DEFAULT_HITBOX_COOLDOWN := 0.1
+
+var hitbox_cooldowns: Dictionary = {}
+
+## Register a hitbox for an entity. Must be called when the entity is initialized.
+func register_hitbox(entity: Node, cooldown: float = DEFAULT_HITBOX_COOLDOWN) -> void:
+	if entity == null:
+		return
+	hitbox_cooldowns[entity.get_instance_id()] = {
+		"entity": entity,
+		"cooldown": cooldown,
+		"last_hit_time": 0.0
+	}
+
+## Check if an entity's hitbox is on cooldown.
+func is_on_cooldown(entity: Node) -> bool:
+	var instance_id := entity.get_instance_id()
+	if not hitbox_cooldowns.has(instance_id):
+		return false
+	var data := hitbox_cooldowns[instance_id]
+	return Time.get_ticks_msec() - data["last_hit_time"] < data["cooldown"] * 1000
+
+## Mark an entity's hitbox as hit (starts cooldown).
+func mark_hit(entity: Node) -> void:
+	var instance_id := entity.get_instance_id()
+	if hitbox_cooldowns.has(instance_id):
+		hitbox_cooldowns[instance_id]["last_hit_time"] = Time.get_ticks_msec()
+
+## Unregister a hitbox (e.g., when entity is freed).
+func unregister_hitbox(entity: Node) -> void:
+	var instance_id := entity.get_instance_id()
+	if hitbox_cooldowns.has(instance_id):
+		hitbox_cooldowns.erase(instance_id)
+
+## Validate that a collision is allowed (not on cooldown and layers/masks are correct).
+func validate_collision(entity_a: Node, entity_b: Node) -> bool:
+	if entity_a == null or entity_b == null:
+		return false
+	# Check cooldowns
+	if is_on_cooldown(entity_a) or is_on_cooldown(entity_b):
+		return false
+	# Check layer/mask setup
+	if not CollisionLayers.validate_layers(entity_a) or not CollisionLayers.validate_layers(entity_b):
+		return false
+	return true
+=== END FILE ===
+
+=== FILE: scripts/damage_system.gd ===
+extends RefCounted
+## Handles damage application between entities (player, enemies, projectiles).
+## Centralized to ensure consistent damage calculations and effects.
+
+const CollisionLayers := preload("res://scripts/collision_layers.gd")
+
+# Damage types (for potential future expansions like fire/ice damage)
+enum DamageType { NORMAL, PIERCING, EXPLOSIVE }
+
+# Damage result structure
+class_name DamageResult
+extends RefCounted
+var damage_dealt: float
+var was_critical: bool
+var was_blocked: bool
+
+## Apply damage from a projectile to a target.
+## Returns a DamageResult with details about the damage applied.
+func apply_projectile_damage(
+	projectile: Node,
+	target: Node,
+	base_damage: float,
+	damage_type: DamageType = DamageType.NORMAL
+) -> DamageResult:
+	var result := DamageResult.new()
+	result.damage_dealt = base_damage
+	result.was_critical = false
+	result.was_blocked = false
+
+	# Check if target is invulnerable (e.g., during spawn/despawn animations)
+	if target.has_method("is_invulnerable") and target.is_invulnerable():
+		result.damage_dealt = 0.0
+		result.was_blocked = true
+		return result
+
+	# Apply damage modifiers (e.g., player upgrades, enemy weaknesses)
+	if target.has_method("get_damage_modifier"):
+		var modifier := target.get_damage_modifier(damage_type)
+		result.damage_dealt *= modifier
+
+	# Clamp damage to avoid negative values
+	result.damage_dealt = max(0.0, result.damage_dealt)
+
+	# Apply the damage to the target
+	if target.has_method("take_damage"):
+		target.take_damage(result.damage_dealt)
+
+	# Check for critical hits (10% chance for now)
+	if randf() < 0.1:
+		result.was_critical = true
+		result.damage_dealt *= 1.5
+
+	return result
+
+## Apply damage from the player to an enemy (e.g., direct collision).
+func apply_player_damage(player: Node, enemy: Node, base_damage: float) -> DamageResult:
+	return apply_projectile_damage(player, enemy, base_damage, DamageType.NORMAL)
+
+## Apply damage from an enemy to the player.
+func apply_enemy_damage(enemy: Node, player: Node, base_damage: float) -> DamageResult:
+	return apply_projectile_damage(enemy, player, base_damage, DamageType.NORMAL)
+=== END FILE ===
+
+=== END OF RESPONSE ===

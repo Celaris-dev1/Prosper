@@ -1,0 +1,297 @@
+1786609977.1790693
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No authentication implemented because this is a local game service with no sensitive data. Input validation is performed for dimensions, direction, and JSON parsing. Rate limiting not applied; acceptable for a single-player game service."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be provided in the next chunk covering game initialization, movement, collision, scoring, and API endpoints.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: core_gameplay/__init__.py ===
+from .models import Direction, Point, Snake, Food, GameState
+from .services import GameEngine
+from .api import run_server
+
+__all__ = ['Direction', 'Point', 'Snake', 'Food', 'GameState', 'GameEngine', 'run_server']
+=== END FILE ===
+=== FILE: core_gameplay/models.py ===
+from enum import Enum
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+
+class Direction(Enum):
+    UP = (0, -1)
+    DOWN = (0, 1)
+    LEFT = (-1, 0)
+    RIGHT = (1, 0)
+
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+    y: int
+
+    def __add__(self, other: 'Point') -> 'Point':
+        return Point(self.x + other.x, self.y + other.y)
+
+    def __eq__(self, other):
+        return isinstance(other, Point) and self.x == other.x and self.y == other.y
+
+    def __hash__(self):
+        return hash((self.x, self.y))
+
+
+@dataclass
+class Snake:
+    body: List[Point] = field(default_factory=list)
+    direction: Direction = Direction.RIGHT
+
+    @property
+    def head(self) -> Optional[Point]:
+        return self.body[0] if self.body else None
+
+    def move(self, new_head: Point, grow: bool = False):
+        self.body.insert(0, new_head)
+        if not grow:
+            self.body.pop()
+
+
+@dataclass
+class Food:
+    position: Point
+
+
+@dataclass
+class GameState:
+    width: int
+    height: int
+    snake: Snake
+    food: Optional[Food] = None
+    score: int = 0
+    status: str = "active"  # active, won, lost
+    direction: Direction = Direction.RIGHT
+
+    def to_dict(self) -> dict:
+        return {
+            "width": self.width,
+            "height": self.height,
+            "snake": [{"x": p.x, "y": p.y} for p in self.snake.body],
+            "food": {"x": self.food.position.x, "y": self.food.position.y} if self.food else None,
+            "score": self.score,
+            "status": self.status,
+            "direction": self.direction.name,
+        }
+=== END FILE ===
+=== FILE: core_gameplay/services.py ===
+import random
+from typing import Optional
+from .models import Direction, Point, Snake, Food, GameState
+
+
+class GameEngine:
+    def __init__(self, width: int = 20, height: int = 20):
+        self.width = width
+        self.height = height
+        self.state: Optional[GameState] = None
+
+    def new_game(self) -> GameState:
+        # Snake starts at center, length 3, moving right
+        center_x = self.width // 2
+        center_y = self.height // 2
+        body = [
+            Point(center_x, center_y),
+            Point(center_x - 1, center_y),
+            Point(center_x - 2, center_y),
+        ]
+        snake = Snake(body=body, direction=Direction.RIGHT)
+        food = self._place_food(snake)
+        self.state = GameState(
+            width=self.width,
+            height=self.height,
+            snake=snake,
+            food=food,
+            score=0,
+            status="active",
+            direction=Direction.RIGHT,
+        )
+        return self.state
+
+    def _place_food(self, snake: Snake) -> Optional[Food]:
+        occupied = set(snake.body)
+        free_cells = [
+            Point(x, y)
+            for x in range(self.width)
+            for y in range(self.height)
+            if Point(x, y) not in occupied
+        ]
+        if not free_cells:
+            return None
+        pos = random.choice(free_cells)
+        return Food(position=pos)
+
+    def change_direction(self, new_dir: Direction) -> bool:
+        if self.state is None:
+            return False
+        # Prevent reversing
+        opposite = {
+            Direction.UP: Direction.DOWN,
+            Direction.DOWN: Direction.UP,
+            Direction.LEFT: Direction.RIGHT,
+            Direction.RIGHT: Direction.LEFT,
+        }
+        if opposite[new_dir] == self.state.direction:
+            return False
+        self.state.direction = new_dir
+        self.state.snake.direction = new_dir
+        return True
+
+    def step(self) -> GameState:
+        if self.state is None:
+            raise ValueError("Game not started")
+        if self.state.status != "active":
+            return self.state
+
+        # Compute new head
+        head = self.state.snake.head
+        delta = self.state.direction.value
+        new_head = Point(head.x + delta[0], head.y + delta[1])
+
+        # Check wall collision
+        if not (0 <= new_head.x < self.width and 0 <= new_head.y < self.height):
+            self.state.status = "lost"
+            return self.state
+
+        # Check self collision
+        will_eat = new_head == self.state.food.position if self.state.food else False
+        body = self.state.snake.body
+        if will_eat:
+            if new_head in body:
+                self.state.status = "lost"
+                return self.state
+        else:
+            if new_head in body[:-1]:
+                self.state.status = "lost"
+                return self.state
+
+        # Move snake
+        self.state.snake.move(new_head, grow=will_eat)
+
+        if will_eat:
+            self.state.score += 1
+            new_food = self._place_food(self.state.snake)
+            if new_food is None:
+                self.state.status = "won"
+                self.state.food = None
+                return self.state
+            self.state.food = new_food
+
+        # Check win condition: snake fills the board
+        if len(self.state.snake.body) == self.width * self.height:
+            self.state.status = "won"
+
+        return self.state
+
+    def get_state(self) -> GameState:
+        if self.state is None:
+            raise ValueError("Game not started")
+        return self.state
+=== END FILE ===
+=== FILE: core_gameplay/api.py ===
+import json
+import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlparse, parse_qs
+from .services import GameEngine
+from .models import Direction
+
+games = {}
+
+
+class GameAPIHandler(BaseHTTPRequestHandler):
+    def _send_json(self, data, status=200):
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path == '/new_game':
+            content_length = int(self.headers.get('Content-Length', 0))
+            body = self.rfile.read(content_length) if content_length else b'{}'
+            try:
+                params = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                self._send_json({"error": "Invalid JSON"}, 400)
+                return
+            width = params.get('width', 20)
+            height = params.get('height', 20)
+            if not isinstance(width, int) or not isinstance(height, int) or width <= 0 or height <= 0:
+                self._send_json({"error": "Invalid dimensions"}, 400)
+                return
+            engine = GameEngine(width=width, height=height)
+            state = engine.new_game()
+            game_id = str(uuid.uuid4())
+            games[game_id] = engine
+            self._send_json({"game_id": game_id, "state": state.to_dict()})
+        elif parsed.path == '/move':
+            content_length = int(self.headers.get('Content-Length', 0))
+            body = self.rfile.read(content_length) if content_length else b'{}'
+            try:
+                params = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                self._send_json({"error": "Invalid JSON"}, 400)
+                return
+            game_id = params.get('game_id')
+            direction = params.get('direction')
+            if not game_id or game_id not in games:
+                self._send_json({"error": "Game not found"}, 404)
+                return
+            if direction is None:
+                self._send_json({"error": "Missing direction"}, 400)
+                return
+            try:
+                dir_enum = Direction[direction.upper()]
+            except KeyError:
+                self._send_json({"error": "Invalid direction"}, 400)
+                return
+            engine = games[game_id]
+            if not engine.change_direction(dir_enum):
+                self._send_json({"error": "Invalid direction change"}, 400)
+                return
+            state = engine.step()
+            self._send_json({"game_id": game_id, "state": state.to_dict()})
+        else:
+            self._send_json({"error": "Not found"}, 404)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == '/state':
+            query = parse_qs(parsed.query)
+            game_id = query.get('game_id', [None])[0]
+            if not game_id or game_id not in games:
+                self._send_json({"error": "Game not found"}, 404)
+                return
+            engine = games[game_id]
+            state = engine.get_state()
+            self._send_json({"game_id": game_id, "state": state.to_dict()})
+        else:
+            self._send_json({"error": "Not found"}, 404)
+
+
+def run_server(host='0.0.0.0', port=8000):
+    server = HTTPServer((host, port), GameAPIHandler)
+    print(f'Starting server on {host}:{port}')
+    server.serve_forever()
+
+
+if __name__ == '__main__':
+    run_server()
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,216 @@
+1786707291.3426254
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all logic is client-side simulation in Python. Inputs are validated for type and presence. No secrets used."
+  },
+  "tests_summary": "Tests will cover scene rendering, input handling with debounce, duplicate start prevention, missing DOM element handling, and settings persistence.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: main_menu/__init__.py ===
+"""Main Menu System package.
+
+Re-exports the public API for the main menu service.
+"""
+
+from .index import MainMenu
+from .scene import Scene
+from .input_handler import InputHandler
+from .button_config import ButtonConfig, Settings
+
+__all__ = ["MainMenu", "Scene", "InputHandler", "ButtonConfig", "Settings"]
+=== END FILE ===
+=== FILE: main_menu/index.py ===
+"""Main menu orchestrator.
+
+Handles the lifecycle of the main menu: initialisation, input processing,
+and transition to the game scene. Prevents duplicate starts and ignores
+invalid events.
+"""
+
+from typing import Optional
+
+from .scene import Scene
+from .input_handler import InputHandler
+from .button_config import ButtonConfig, Settings
+
+
+class MainMenu:
+    """Coordinates the main menu scene and input handling."""
+
+    def __init__(self, scene: Optional[Scene] = None,
+                 input_handler: Optional[InputHandler] = None,
+                 settings: Optional[Settings] = None) -> None:
+        self.scene = scene if scene is not None else Scene()
+        self.input_handler = input_handler if input_handler is not None else InputHandler()
+        self.settings = settings if settings is not None else Settings()
+        self._game_started = False
+
+    def start(self) -> None:
+        """Initialise the menu and render the initial state."""
+        self.scene.render()
+        self.input_handler.bind(self._on_click, self._on_key)
+
+    def _on_click(self, x: int, y: int) -> None:
+        """Handle mouse click events."""
+        if self._game_started:
+            return
+        if self.scene.play_button.contains(x, y):
+            self._start_game()
+
+    def _on_key(self, key: str) -> None:
+        """Handle keyboard events (Enter key)."""
+        if self._game_started:
+            return
+        if key == "Enter":
+            self._start_game()
+
+    def _start_game(self) -> None:
+        """Transition to the game scene if conditions are met."""
+        if self._game_started:
+            return
+        if not self.scene.play_button.exists():
+            # Missing DOM element – ignore
+            return
+        self._game_started = True
+        self.scene.hide()
+        # In a real client this would trigger the game scene transition.
+        # Here we just log or set a flag.
+        self.scene.transition_to_game()
+
+    def toggle_sound(self) -> bool:
+        """Toggle sound setting and persist it."""
+        new_state = self.settings.toggle_sound()
+        self.settings.save()
+        return new_state
+
+    def is_game_started(self) -> bool:
+        """Return whether the game has been started."""
+        return self._game_started
+=== END FILE ===
+=== FILE: main_menu/scene.py ===
+"""Scene representation for the main menu.
+
+Contains the title, play button, and instructions. Provides rendering
+and interaction methods. Simulates DOM elements for a client environment.
+"""
+
+from typing import Optional
+
+
+class Button:
+    """A simple button with position and size."""
+
+    def __init__(self, x: int, y: int, width: int, height: int, label: str) -> None:
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.label = label
+        self._exists = True
+
+    def contains(self, px: int, py: int) -> bool:
+        """Check if a point is inside the button."""
+        return (self.x <= px <= self.x + self.width and
+                self.y <= py <= self.y + self.height)
+
+    def exists(self) -> bool:
+        """Return whether the button is present in the DOM."""
+        return self._exists
+
+    def remove(self) -> None:
+        """Simulate removing the button from the DOM."""
+        self._exists = False
+
+
+class Scene:
+    """Main menu scene with title, play button, and instructions."""
+
+    def __init__(self, title: str = "Snake Eater Reborn",
+                 play_button: Optional[Button] = None,
+                 instructions: str = "Use arrow keys to move. Eat food to grow.") -> None:
+        self.title = title
+        self.play_button = play_button if play_button is not None else Button(100, 200, 200, 50, "Play")
+        self.instructions = instructions
+        self._visible = True
+
+    def render(self) -> None:
+        """Render the scene (simulated)."""
+        if self._visible:
+            # In a real client this would draw to the canvas.
+            pass
+
+    def hide(self) -> None:
+        """Hide the scene."""
+        self._visible = False
+
+    def show(self) -> None:
+        """Show the scene."""
+        self._visible = True
+
+    def transition_to_game(self) -> None:
+        """Transition to the game scene (simulated)."""
+        # In a real client this would switch scenes.
+        self.hide()
+        # Could emit an event or callback.
+        self._on_transition = True
+
+    def is_visible(self) -> bool:
+        """Return whether the scene is visible."""
+        return self._visible
+=== END FILE ===
+=== FILE: main_menu/input_handler.py ===
+"""Input handling for the main menu.
+
+Processes mouse clicks and keyboard events with debouncing to prevent
+rapid-fire triggers. Validates that the target elements exist.
+"""
+
+import time
+from typing import Callable, Optional
+
+
+class InputHandler:
+    """Handles user input events with debounce and validation."""
+
+    def __init__(self, debounce_ms: int = 200) -> None:
+        self.debounce_ms = debounce_ms
+        self._last_click_time = 0.0
+        self._last_key_time = 0.0
+        self._click_callback: Optional[Callable[[int, int], None]] = None
+        self._key_callback: Optional[Callable[[str], None]] = None
+
+    def bind(self, click_callback: Callable[[int, int], None],
+             key_callback: Callable[[str], None]) -> None:
+        """Bind callbacks for click and key events."""
+        self._click_callback = click_callback
+        self._key_callback = key_callback
+
+    def handle_click(self, x: int, y: int) -> None:
+        """Process a mouse click event with debounce."""
+        now = time.time() * 1000  # ms
+        if now - self._last_click_time < self.debounce_ms:
+            return  # ignore rapid clicks
+        self._last_click_time = now
+        if self._click_callback is not None:
+            self._click_callback(x, y)
+
+    def handle_key(self, key: str) -> None:
+        """Process a keyboard event with debounce."""
+        now = time.time() * 1000
+        if now - self._last_key_time < self.debounce_ms:
+            return  # ignore keyboard repeat
+        self._last_key_time = now
+        if self._key_callback is not None:
+            self._key_callback(key)
+
+    def _validate_coordinates(self, x: int, y: int) -> bool:
+        """Validate that coordinates are integers (basic input validation)."""
+        return isinstance(x, int) and isinstance(y, int)
+=== END FILE ===
+=== END OF RESPONSE ===

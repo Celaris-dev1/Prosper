@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { prosperFetch } from "@/lib/prosper";
 import { usePersist } from "@/lib/usePersist";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Play, GitBranch, Package, CheckCircle, XCircle, Clock, Download, Trash2, RefreshCw, ChevronRight, AlertTriangle, Shield, FileText, Terminal, Settings } from "lucide-react";
+import { Play, GitBranch, Package, CheckCircle, XCircle, Clock, Download, Trash2, RefreshCw, ChevronRight, AlertTriangle, Shield, FileText, Terminal, Settings, Activity, Gamepad2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface Unit {
@@ -69,6 +69,20 @@ const KIND_ICONS: Record<string, any> = {
   tests: CheckCircle,
 };
 
+interface UnitResult {
+  state: string;
+  verdicts?: Record<string, string>;
+  notes?: string[];
+  failed?: string[];
+}
+interface ServerEvent {
+  id: number;
+  kind: string;
+  unit_id?: string | null;
+  created_at?: string | null;
+  payload?: Record<string, any>;
+}
+
 export function ConductorPage() {
   const [goal, setGoal] = usePersist("conductor_goal", "");
   const [constraints, setConstraints] = usePersist<string[]>("conductor_constraints", []);
@@ -84,6 +98,90 @@ export function ConductorPage() {
   const [genre, setGenre] = useState("rpg");
   const [multiplayer, setMultiplayer] = useState(false);
   const [autoApprove, setAutoApprove] = useState(false);
+  const [unitResults, setUnitResults] = useState<Record<string, UnitResult>>({});
+  const [events, setEvents] = useState<ServerEvent[]>([]);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [playOpen, setPlayOpen] = useState(false);
+
+  // Resolve the true playable index.html path for a build output.
+  // The build output layout is nested (e.g. …/units/game-frontend/frontend/index.html)
+  // rather than a single root index.html, so we probe a few known candidates.
+  const candidatePlayPaths = (id: string) => [
+    `/builds/${id}/units/game-frontend/frontend/index.html`,
+    `/builds/${id}/units/frontend-game/frontend/index.html`,
+    `/builds/${id}/units/frontend-game/frontend/game.html`,
+    `/builds/${id}/index.html`,
+  ];
+  const [playUrl, setPlayUrl] = useState<string | null>(null);
+
+  const findPlayable = async () => {
+    if (!plan) return;
+    for (const p of candidatePlayPaths(plan.spec.id)) {
+      try {
+        const r = await fetch(p, { method: "HEAD" });
+        if (r.ok) { setPlayUrl(p); setPlayOpen(true); return; }
+      } catch { /* keep probing */ }
+    }
+    toast.error("No playable HTML found in this build output");
+  };
+
+  const refreshVerification = async () => {
+    if (!plan) return;
+    setRefreshing(true);
+    try {
+      const [res, ev] = await Promise.all([
+        prosperFetch(`/api/conductor/results/${plan.spec.id}`),
+        prosperFetch(`/api/conductor/events/${plan.spec.id}?limit=100`),
+      ]);
+      setUnitResults(res.units || {});
+      setEvents(ev.events || []);
+    } catch (e: any) {
+      console.warn("refreshVerification failed", e);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === "events") refreshVerification();
+  }, [activeTab, plan?.spec.id]);
+
+  const rebuildFresh = async () => {
+    if (!plan) return;
+    setRebuilding(true);
+    try {
+      const res = await prosperFetch("/api/conductor/rebuild", {
+        method: "POST",
+        body: JSON.stringify({ project_id: plan.spec.id }),
+      });
+      const status = await prosperFetch(`/api/conductor/status/${res.project_id}`);
+      const freshPlan: Plan = {
+        spec: {
+          id: res.project_id,
+          title: status.title,
+          one_liner: "",
+          description: "",
+          constraints: [],
+          target_stack: {}
+        },
+        units: status.units,
+        rationale: ""
+      };
+      setPlan(freshPlan);
+      const statesFromServer: Record<string, string> = {};
+      for (const u of status.units) statesFromServer[u.id] = u.status || "PENDING";
+      setUnitStates(statesFromServer);
+      setUnitErrors({});
+      setUnitResults({});
+      setEvents([]);
+      toast.success(`Fresh rebuild queued — ${res.project_id.slice(0, 12)}…`);
+    } catch (e: any) {
+      toast.error(e.message || "Failed to start fresh rebuild");
+    } finally {
+      setRebuilding(false);
+    }
+  };
 
   const planProject = async () => {
     if (!goal.trim()) return;
@@ -252,6 +350,32 @@ export function ConductorPage() {
 
   const getStatusColor = (status: string) => STATUS_COLORS[status] || "bg-muted text-muted-foreground";
 
+  const verificationChips = (res?: UnitResult, unitId?: string) => {
+    if (!res || !res.verdicts || Object.keys(res.verdicts).length === 0) return null;
+    const notes = res.notes?.join(" · ") || (unitId ? `Unit ${unitId}: build result` : "");
+    return (
+      <div className="flex flex-wrap gap-1 mt-1.5" title={notes}>
+        {Object.entries(res.verdicts).map(([stage, verdict]) => {
+          let cls = "bg-slate-500/20 text-slate-400";
+          if (verdict === "APPROVED" || verdict === "AUTO_APPROVED") cls = "bg-green-500/20 text-green-400";
+          else if (verdict === "PARKED") cls = "bg-amber-500/20 text-amber-400";
+          else if (verdict === "REJECTED" || verdict === "FAILED" || verdict === "HARD") cls = "bg-red-500/20 text-red-400";
+          else if (verdict === "SOFT") cls = "bg-yellow-500/20 text-yellow-400";
+          return (
+            <span key={stage} className={`text-[9px] px-1.5 py-0.5 rounded-full font-mono uppercase ${cls}`}>
+              {stage} {verdict}
+            </span>
+          );
+        })}
+        {res.failed && res.failed.length > 0 && (
+          <span className="text-[9px] px-1.5 py-0.5 rounded-full font-mono uppercase bg-red-500/20 text-red-400">
+            failed: {res.failed.join(",")}
+          </span>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="flex h-full gap-4">
       {/* Left Sidebar - Project Config */}
@@ -367,6 +491,11 @@ export function ConductorPage() {
               </div>
             )}
 
+            <Button size="sm" variant="outline" className="w-full text-xs gap-1.5" onClick={refreshVerification} disabled={refreshing || !plan}>
+              <Activity className={`w-3 h-3 ${refreshing ? "animate-spin" : ""}`} />
+              {refreshing ? "Refreshing…" : "Refresh Verification"}
+            </Button>
+
             <div className="flex gap-2">
               <Button size="sm" variant="outline" className="flex-1 text-xs gap-1" onClick={buildAll} disabled={!!buildingUnit}>
                 <Play className="w-3 h-3" />
@@ -377,6 +506,16 @@ export function ConductorPage() {
                 Export ZIP
               </Button>
             </div>
+
+            <Button size="sm" variant="outline" className="w-full text-xs gap-1.5" onClick={() => playOpen ? setPlayOpen(false) : findPlayable()} disabled={doneCount === 0}>
+              <Gamepad2 className={`w-3 h-3 ${playOpen ? "text-green-400" : ""}`} />
+              {playOpen ? "Close Game Preview" : "Play in Browser"}
+            </Button>
+
+            <Button size="sm" variant="outline" className="w-full text-xs gap-1 text-amber-400/90" onClick={rebuildFresh} disabled={rebuilding || !plan}>
+              <RefreshCw className={`w-3 h-3 ${rebuilding ? "animate-spin" : ""}`} />
+              {rebuilding ? "Queuing fresh rebuild…" : "Rebuild Fresh (new project)"}
+            </Button>
 
             <Button
               size="sm"
@@ -465,6 +604,7 @@ export function ConductorPage() {
                             {unitErrors[unit.id] && (
                               <p className="text-xs text-red-400 font-mono mt-1 truncate">{unitErrors[unit.id]}</p>
                             )}
+                            {verificationChips(unitResults[unit.id], unit.id)}
                           </div>
                           <div className="flex flex-col items-end gap-1 shrink-0">
                             {state === "PENDING" || state === "READY" ? (
@@ -564,39 +704,72 @@ export function ConductorPage() {
 
           {/* Events Tab */}
           <TabsContent value="events" className="flex-1 min-h-0 mt-0 border rounded-xl bg-card overflow-hidden">
+            <div className="flex items-center justify-between px-4 pt-3">
+              <span className="text-xs text-muted-foreground">Live build + verification event stream (newest first)</span>
+              <Button size="sm" variant="ghost" className="text-xs gap-1" onClick={refreshVerification} disabled={refreshing}>
+                <Activity className={`w-3 h-3 ${refreshing ? "animate-spin" : ""}`} />
+                Refresh
+              </Button>
+            </div>
             <ScrollArea className="h-full p-4">
               {!plan ? (
                 <div className="text-center text-muted-foreground text-sm py-20 opacity-40">Generate a plan to see events</div>
+              ) : events.length === 0 ? (
+                <div className="text-center text-muted-foreground text-sm py-20 opacity-40">No events yet — build units to see the stream</div>
               ) : (
-                <div className="space-y-2">
-                  {plan.units.map(unit => {
-                    const hasEvents = unitStates[unit.id];
-                    if (!hasEvents) return null;
-                    const state = unitStates[unit.id];
+                <div className="space-y-1.5">
+                  {events.map(ev => {
+                    const kind = ev.kind;
+                    const t = ev.created_at ? new Date(ev.created_at).toLocaleTimeString() : "";
+                    const payload = ev.payload ? JSON.stringify(ev.payload) : "";
+                    let dotCls = "bg-slate-400";
+                    if (kind.includes("fail") || kind.includes("security_fail") || kind.includes("reject")) dotCls = "bg-red-400";
+                    else if (kind.includes("start") || kind.includes("stale")) dotCls = "bg-blue-400";
+                    else if (kind.includes("approve") || kind.includes("built") || kind.includes("complete")) dotCls = "bg-green-400";
+                    else if (kind.includes("review") || kind.includes("quarantin") || kind.includes("contract")) dotCls = "bg-amber-400";
+                    let label = kind.replace(/\./g, " · ");
+                    if (ev.unit_id) label += ` · ${ev.unit_id}`;
                     return (
-                      <div key={unit.id} className="border rounded-xl p-4 bg-card">
-                        <div className="flex items-center gap-2 mb-2">
-                          <span className="font-medium text-sm">{unit.title}</span>
-                          <Badge variant="outline" className="text-[10px]">{unit.kind}</Badge>
-                          <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${getStatusColor(state)}`}>{state}</span>
-                        </div>
-                        <div className="flex flex-col gap-1 ml-5 text-xs">
-                          {unitErrors[unit.id] && <p className="text-red-400 font-mono">{unitErrors[unit.id]}</p>}
-                          {unit.depends_on.length > 0 && <p className="text-muted-foreground">Depends on: {unit.depends_on.join(", ")}</p>}
-                          {unit.contracts_out.length > 0 && <p className="text-muted-foreground">Contracts: {unit.contracts_out.join(", ")}</p>}
-                          <p className="text-muted-foreground">Platform: {unit.platform} · Genre: {unit.genre} · Layer: {unit.platform_layer}</p>
+                      <div key={ev.id} className="flex items-start gap-2.5 border rounded-lg px-3 py-2 bg-card/60">
+                        <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${dotCls}`} />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] text-foreground/90 shrink-0">{label}</span>
+                            {t && <span className="text-[10px] text-muted-foreground ml-auto shrink-0">{t}</span>}
+                          </div>
+                          {payload && payload !== "{}" && (
+                            <pre className="text-[10px] font-mono text-muted-foreground mt-1 whitespace-pre-wrap break-words">{payload}</pre>
+                          )}
                         </div>
                       </div>
                     );
                   })}
-                  {plan.units.every(u => !unitStates[u.id]) && (
-                    <div className="text-center text-muted-foreground text-sm py-20 opacity-40">Build units to see event stream</div>
-                  )}
                 </div>
               )}
             </ScrollArea>
           </TabsContent>
         </Tabs>
+
+        {/* In-browser game player (Phaser/Godot exports) */}
+        {playOpen && playUrl && (
+          <div className="mt-3 border rounded-xl overflow-hidden bg-card flex flex-col">
+            <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
+              <span className="text-xs font-mono text-muted-foreground truncate">▶ {playUrl.split("/").slice(-2).join("/")}</span>
+              <Button size="sm" variant="ghost" className="text-xs gap-1" onClick={() => setPlayOpen(false)}>
+                <XCircle className="w-3 h-3" /> Close
+              </Button>
+            </div>
+            <iframe
+              src={playUrl}
+              width="100%"
+              height="600px"
+              sandbox="allow-scripts allow-same-origin allow-modals"
+              title="Game Preview"
+              style={{ border: "none", borderRadius: 0, background: "#000" }}
+            />
+            <p className="text-[10px] text-muted-foreground px-3 py-1.5 border-t">Loaded from {playUrl}</p>
+          </div>
+        )}
       </div>
     </div>
   );

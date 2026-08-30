@@ -1,0 +1,345 @@
+openapi: 3.0.3
+info:
+  title: Celaris API
+  version: 1.0.0
+  description: Space MMO with faction warfare, ship building, and persistent universe.
+servers:
+  - url: https://api.celaris.game/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/user.json#/definitions/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/user.json#/definitions/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /auth/login:
+    post:
+      summary: Login and receive JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/user.json#/definitions/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/user.json#/definitions/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /users/me:
+    get:
+      summary: Get current user profile
+      tags: [Users]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/user.json#/definitions/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /ships:
+    get:
+      summary: List ships (filterable)
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of ships
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/ship.json#/definitions/Ship'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Create a new ship
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/ship.json#/definitions/ShipCreate'
+      responses:
+        '201':
+          description: Ship created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/ship.json#/definitions/Ship'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /ships/{shipId}:
+    get:
+      summary: Get ship by ID
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: shipId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ship details
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/ship.json#/definitions/Ship'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      summary: Update ship
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: shipId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/ship.json#/definitions/ShipUpdate'
+      responses:
+        '200':
+          description: Updated ship
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/ship.json#/definitions/Ship'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      summary: Delete ship
+      tags: [Ships]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: shipId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Ship deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /factions:
+    get:
+      summary: List factions
+      tags: [Factions]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of factions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'schemas/faction.json#/definitions/Faction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Create a new faction
+      tags: [Factions]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/faction.json#/definitions/FactionCreate'
+      responses:
+        '201':
+          description: Faction created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/faction.json#/definitions/Faction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /factions/{factionId}:
+    get:
+      summary: Get faction by ID
+      tags: [Factions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Faction details
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/faction.json#/definitions/Faction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      summary: Update faction
+      tags: [Factions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/faction.json#/definitions/FactionUpdate'
+      responses:
+        '200':
+          description: Updated faction
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/faction.json#/definitions/Faction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      summary: Delete faction
+      tags: [Factions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: factionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Faction deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/definitions/Error'
+    Unauthorized:
+      description: Authentication required or failed
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/definitions/Error'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/definitions/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/definitions/Error'
+    Conflict:
+      description: Resource already exists
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/common.json#/definitions/Error'

@@ -1,0 +1,219 @@
+1787586395.6963315
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for internal design subagent. All inputs validated via schemas."
+  },
+  "tests_summary": "Unit tests for validator, balancer, themes, and agent integration. Covers validation logic, balance adjustments, theme switching, and rollback mechanisms.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/design/themes.ts ===
+export interface Theme {
+  id: string;
+  primaryColor: number;
+  secondaryColor: number;
+  backgroundColor: number;
+  trackColor: number;
+  obstacleColor: number;
+  neonGlow: number;
+  particleColor: number;
+}
+
+export const DEFAULT_THEME: Theme = {
+  id: 'synthwave',
+  primaryColor: 0xff00ff,
+  secondaryColor: 0x00ffff,
+  backgroundColor: 0x0a0a1a,
+  trackColor: 0x1a1a2a,
+  obstacleColor: 0xff4444,
+  neonGlow: 0xff00ff,
+  particleColor: 0xffffff,
+};
+
+export const THEMES: Record<string, Theme> = {
+  synthwave: DEFAULT_THEME,
+  cyberpunk: {
+    id: 'cyberpunk',
+    primaryColor: 0x00ffaa,
+    secondaryColor: 0xff00aa,
+    backgroundColor: 0x000000,
+    trackColor: 0x111111,
+    obstacleColor: 0xff0000,
+    neonGlow: 0x00ffff,
+    particleColor: 0x00ff00,
+  },
+  retro: {
+    id: 'retro',
+    primaryColor: 0xff0044,
+    secondaryColor: 0x4400ff,
+    backgroundColor: 0x220044,
+    trackColor: 0x330066,
+    obstacleColor: 0xffff00,
+    neonGlow: 0xff0088,
+    particleColor: 0xff8800,
+  },
+};
+
+export function getTheme(themeId: string): Theme {
+  return THEMES[themeId] || DEFAULT_THEME;
+}
+
+export function setTheme(themeId: string, theme: Theme): void {
+  if (THEMES[themeId]) {
+    throw new Error(`Theme with id ${themeId} already exists`);
+  }
+  THEMES[themeId] = theme;
+}
+
+export function deleteTheme(themeId: string): void {
+  if (themeId === DEFAULT_THEME.id) {
+    throw new Error('Cannot delete default theme');
+  }
+  delete THEMES[themeId];
+}
+=== END FILE ===
+
+=== FILE: src/design/validator.ts ===
+import { Theme, THEMES } from './themes';
+
+export interface BalanceConfig {
+  baseSpeed: number;
+  maxSpeed: number;
+  acceleration: number;
+  driftMultiplier: number;
+  boostMultiplier: number;
+  obstacleSlowdown: number;
+  boostMeterGainRate: number;
+  boostMeterDrainRate: number;
+}
+
+export interface TrackLayout {
+  id: string;
+  segments: Array<{
+    type: 'straight' | 'curve' | 'chicane';
+    length: number;
+    curveRadius?: number;
+    obstacles: Array<{ position: number; type: string }>;
+  }>;
+}
+
+export interface DesignConfig {
+  balance: BalanceConfig;
+  track: TrackLayout;
+  theme: Theme;
+}
+
+export const DEFAULT_BALANCE: BalanceConfig = {
+  baseSpeed: 300,
+  maxSpeed: 600,
+  acceleration: 200,
+  driftMultiplier: 1.5,
+  boostMultiplier: 2.0,
+  obstacleSlowdown: 0.5,
+  boostMeterGainRate: 0.1,
+  boostMeterDrainRate: 0.05,
+};
+
+export const DEFAULT_TRACK: TrackLayout = {
+  id: 'default',
+  segments: [
+    { type: 'straight', length: 500, obstacles: [] },
+    { type: 'curve', length: 300, curveRadius: 200, obstacles: [{ position: 150, type: 'static' }] },
+    { type: 'straight', length: 400, obstacles: [] },
+    { type: 'chicane', length: 200, obstacles: [{ position: 100, type: 'moving' }] },
+  ],
+};
+
+export function validateBalance(config: BalanceConfig): boolean {
+  return (
+    config.baseSpeed > 0 &&
+    config.maxSpeed > config.baseSpeed &&
+    config.acceleration > 0 &&
+    config.driftMultiplier > 1 &&
+    config.boostMultiplier > config.driftMultiplier &&
+    config.obstacleSlowdown >= 0 && config.obstacleSlowdown < 1 &&
+    config.boostMeterGainRate > 0 &&
+    config.boostMeterDrainRate > 0
+  );
+}
+
+export function validateTrack(layout: TrackLayout): boolean {
+  if (!layout.id || layout.segments.length === 0) return false;
+  for (const segment of layout.segments) {
+    if (segment.length <= 0) return false;
+    if (segment.type === 'curve' && (!segment.curveRadius || segment.curveRadius <= 0)) return false;
+    for (const obstacle of segment.obstacles) {
+      if (obstacle.position < 0 || obstacle.position > segment.length) return false;
+    }
+  }
+  return true;
+}
+
+export function validateTheme(theme: Theme): boolean {
+  return (
+    theme.id &&
+    theme.primaryColor >= 0 &&
+    theme.secondaryColor >= 0 &&
+    theme.backgroundColor >= 0 &&
+    theme.trackColor >= 0 &&
+    theme.obstacleColor >= 0 &&
+    theme.neonGlow >= 0 &&
+    theme.particleColor >= 0
+  );
+}
+
+export function validateDesign(config: DesignConfig): boolean {
+  return validateBalance(config.balance) && validateTrack(config.track) && validateTheme(config.theme);
+}
+=== END FILE ===
+
+=== FILE: src/design/balancer.ts ===
+import { BalanceConfig, DEFAULT_BALANCE } from './validator';
+
+export class Balancer {
+  private currentConfig: BalanceConfig;
+  private history: BalanceConfig[] = [];
+
+  constructor(initialConfig: BalanceConfig = { ...DEFAULT_BALANCE }) {
+    this.currentConfig = { ...initialConfig };
+    this.history.push({ ...this.currentConfig });
+  }
+
+  getConfig(): BalanceConfig {
+    return { ...this.currentConfig };
+  }
+
+  adjustBalance(updates: Partial<BalanceConfig>): BalanceConfig {
+    const newConfig = { ...this.currentConfig, ...updates };
+    this.history.push({ ...this.currentConfig });
+    this.currentConfig = newConfig;
+    return { ...this.currentConfig };
+  }
+
+  rollback(): BalanceConfig | null {
+    if (this.history.length <= 1) return null;
+    this.history.pop(); // Remove current
+    const previous = this.history.pop()!;
+    this.currentConfig = { ...previous };
+    this.history.push({ ...previous }); // Keep in history
+    return { ...this.currentConfig };
+  }
+
+  resetToDefault(): BalanceConfig {
+    this.history.push({ ...this.currentConfig });
+    this.currentConfig = { ...DEFAULT_BALANCE };
+    return { ...this.currentConfig };
+  }
+
+  getHistory(): BalanceConfig[] {
+    return [...this.history];
+  }
+}
+=== END FILE ===
+
+=== END OF RESPONSE ===

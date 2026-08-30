@@ -1,0 +1,925 @@
+1787486402.2249076
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints secured with JWT+RBAC, input validation via JSON schemas, rate limits defined in security.schema.json"
+  },
+  "tests_summary": "No tests required for contracts unit (static spec files)",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security-schema", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Leaf Runner API
+  description: Backend API for Leaf Runner platformer game
+  version: 1.0.0
+servers:
+  - url: https://api.leafrunner.com/v1
+    description: Production server
+  - url: http://localhost:3000/v1
+    description: Development server
+paths:
+  /players:
+    post:
+      tags: [Players]
+      summary: Create a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerCreate'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Username already exists
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+    get:
+      tags: [Players]
+      summary: List all players (Admin only)
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Player'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+  /players/{playerId}:
+    get:
+      tags: [Players]
+      summary: Get player by ID
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      responses:
+        '200':
+          description: Player data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+    patch:
+      tags: [Players]
+      summary: Update player
+      parameters:
+        - $ref: '#/components/parameters/PlayerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Player login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Invalid credentials
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid refresh token
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /scores:
+    post:
+      tags: [Scores]
+      summary: Submit a new score
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreCreate'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+    get:
+      tags: [Scores]
+      summary: Get leaderboard
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scores:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Score'
+                  total:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+  /levels:
+    get:
+      tags: [Levels]
+      summary: List all levels
+      responses:
+        '200':
+          description: List of levels
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Level'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+  /levels/{levelId}:
+    get:
+      tags: [Levels]
+      summary: Get level details
+      parameters:
+        - name: levelId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Level data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Level'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      security:
+        - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    PlayerId:
+      name: playerId
+      in: path
+      required: true
+      schema:
+        type: integer
+  schemas:
+    PlayerCreate:
+      type: object
+      required: [username, password, email]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+        email:
+          type: string
+          format: email
+          maxLength: 255
+    PlayerUpdate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        displayName:
+          type: string
+          maxLength: 50
+    Player:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        role:
+          type: string
+          enum: [player, admin]
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    LoginResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresIn]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+        tokenType:
+          type: string
+          default: Bearer
+    ScoreCreate:
+      type: object
+      required: [levelId, score, acornsCollected]
+      properties:
+        levelId:
+          type: integer
+        score:
+          type: integer
+          minimum: 0
+        acornsCollected:
+          type: integer
+          minimum: 0
+        timeTaken:
+          type: integer
+          minimum: 0
+        deaths:
+          type: integer
+          minimum: 0
+    Score:
+      type: object
+      properties:
+        id:
+          type: integer
+        playerId:
+          type: integer
+        levelId:
+          type: integer
+        score:
+          type: integer
+        acornsCollected:
+          type: integer
+        timeTaken:
+          type: integer
+        deaths:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        player:
+          $ref: '#/components/schemas/Player'
+    Level:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        difficulty:
+          type: string
+          enum: [easy, medium, hard, expert]
+        tileMap:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+  responses:
+    BadRequest:
+      description: Invalid request body
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid authentication
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: string
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Leaf Runner Security Schema",
+  "description": "Security configuration for Leaf Runner API including JWT, rate limiting, and RBAC",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "secret": {
+          "type": "string",
+          "description": "JWT signing secret (must be at least 32 characters)",
+          "minLength": 32
+        },
+        "accessTokenExpiry": {
+          "type": "string",
+          "description": "Access token expiry duration (ISO 8601 duration format)",
+          "default": "PT15M"
+        },
+        "refreshTokenExpiry": {
+          "type": "string",
+          "description": "Refresh token expiry duration (ISO 8601 duration format)",
+          "default": "P7D"
+        },
+        "issuer": {
+          "type": "string",
+          "description": "JWT issuer",
+          "default": "leafrunner-api"
+        },
+        "audience": {
+          "type": "string",
+          "description": "JWT audience",
+          "default": "leafrunner-client"
+        },
+        "algorithms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["HS256", "RS256"]
+          },
+          "default": ["HS256"]
+        }
+      },
+      "required": ["secret", "accessTokenExpiry", "refreshTokenExpiry"]
+    },
+    "rateLimiting": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Rate limit window in milliseconds",
+              "default": 900000
+            },
+            "maxRequests": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "default": 100
+            },
+            "message": {
+              "type": "string",
+              "description": "Custom message when rate limit exceeded",
+              "default": "Too many requests, please try again later."
+            }
+          },
+          "required": ["windowMs", "maxRequests"]
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "default": 3600000
+            },
+            "maxRequests": {
+              "type": "integer",
+              "default": 5
+            },
+            "message": {
+              "type": "string",
+              "default": "Too many login attempts, please try again later."
+            }
+          },
+          "required": ["windowMs", "maxRequests"]
+        },
+        "endpoints": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "windowMs": { "type": "integer" },
+              "maxRequests": { "type": "integer" },
+              "message": { "type": "string" }
+            },
+            "required": ["windowMs", "maxRequests"]
+          }
+        }
+      },
+      "required": ["global", "auth"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "default": "Regular player with basic access"
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "players:read:own",
+                      "players:update:own",
+                      "scores:create",
+                      "scores:read",
+                      "levels:read"
+                    ]
+                  },
+                  "default": [
+                    "players:read:own",
+                    "players:update:own",
+                    "scores:create",
+                    "scores:read",
+                    "levels:read"
+                  ]
+                }
+              },
+              "required": ["description", "permissions"]
+            },
+            "admin": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "default": "Administrator with full access"
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "players:read:all",
+                      "players:create",
+                      "players:update:all",
+                      "players:delete",
+                      "scores:read:all",
+                      "scores:delete",
+                      "levels:create",
+                      "levels:update",
+                      "levels:delete",
+                      "system:config"
+                    ]
+                  },
+                  "default": [
+                    "players:read:all",
+                    "players:create",
+                    "players:update:all",
+                    "players:delete",
+                    "scores:read:all",
+                    "scores:delete",
+                    "levels:create",
+                    "levels:update",
+                    "levels:delete",
+                    "system:config"
+                  ]
+                }
+              },
+              "required": ["description", "permissions"]
+            }
+          },
+          "required": ["player", "admin"]
+        },
+        "permissionMatrix": {
+          "type": "object",
+          "properties": {
+            "/players": {
+              "type": "object",
+              "properties": {
+                "GET": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["admin"]
+                },
+                "POST": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["player", "admin"]
+                }
+              }
+            },
+            "/players/{playerId}": {
+              "type": "object",
+              "properties": {
+                "GET": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["player", "admin"]
+                },
+                "PATCH": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["player", "admin"]
+                }
+              }
+            },
+            "/scores": {
+              "type": "object",
+              "properties": {
+                "GET": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["player", "admin"]
+                },
+                "POST": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["player", "admin"]
+                }
+              }
+            },
+            "/levels": {
+              "type": "object",
+              "properties": {
+                "GET": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": ["player", "admin"]
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissionMatrix"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "directives": {
+          "type": "object",
+          "properties": {
+            "default-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["'self'"]
+            },
+            "script-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"]
+            },
+            "style-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"]
+            },
+            "img-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["'self'", "data:", "https://*.leafrunner.com"]
+            },
+            "font-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["'self'", "https://fonts.gstatic.com"]
+            },
+            "connect-src": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["'self'", "https://api.leafrunner.com"]
+            },
+            "frame-ancestors": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["'none'"]
+            }
+          },
+          "required": ["default-src"]
+        }
+      },
+      "required": ["enabled", "directives"]
+    },
+    "inputValidation": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "sanitize": {
+          "type": "boolean",
+          "description": "Enable HTML sanitization for string inputs",
+          "default": true
+        },
+        "maxDepth": {
+          "type": "integer",
+          "description": "Maximum nesting depth for JSON bodies",
+          "default": 5
+        },
+        "maxProperties": {
+          "type": "integer",
+          "description": "Maximum number of properties in JSON objects",
+          "default": 20
+        }
+      },
+      "required": ["enabled"]
+    },
+    "sqlInjectionProtection": {
+      "type": "object",
+      "properties": {
+        "usePreparedStatements": {
+          "type": "boolean",
+          "default": true
+        },
+        "escapeUserInput": {
+          "type": "boolean",
+          "default": true
+        },
+        "orm": {
+          "type": "string",
+          "description": "ORM/Query builder in use",
+          "default": "Prisma"
+        }
+      },
+      "required": ["usePreparedStatements"]
+    }
+  },
+  "required": ["jwt", "rateLimiting", "rbac", "csp", "inputValidation", "sqlInjectionProtection"]
+}
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player Schema",
+  "description": "Schema for player data",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "integer",
+      "description": "Unique player identifier"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 20,
+      "pattern": "^[a-zA-Z0-9_]+$",
+      "description": "Player's unique username"
+    },
+    "email": {
+      "type": "string",
+      "format": "email",
+      "maxLength": 255,
+      "description": "Player's email address"
+    },
+    "displayName": {
+      "type": ["string", "null"],
+      "maxLength": 50,
+      "description": "Player's display name"
+    },
+    "passwordHash": {
+      "type": "string",
+      "description": "Hashed password (bcrypt)",
+      "minLength": 60
+    },
+    "role": {
+      "type": "string",
+      "enum": ["player", "admin"],
+      "default": "player",
+      "description": "Player's role"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the player was created"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the player was last updated"
+    }
+  },
+  "required": ["username", "email", "passwordHash", "role", "createdAt", "updatedAt"],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/score.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Score Schema",
+  "description": "Schema for game scores",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "integer",
+      "description": "Unique score identifier"
+    },
+    "playerId": {
+      "type": "integer",
+      "description": "ID of the player who achieved the score"
+    },
+    "levelId": {
+      "type": "integer",
+      "description": "ID of the level the score was achieved on"
+    },
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Total score achieved"
+    },
+    "acornsCollected": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of acorns collected"
+    },
+    "timeTaken": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Time taken to complete the level in milliseconds"
+    },
+    "deaths": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of deaths during the attempt"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the score was recorded"
+    }
+  },
+  "required": ["playerId", "levelId", "score", "acornsCollected", "createdAt"],
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

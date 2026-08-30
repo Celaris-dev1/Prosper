@@ -1,0 +1,181 @@
+1786715296.1800673
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; service is a pure Python library. Input validation on level list and food count."
+  },
+  "tests_summary": "No tests in this chunk; tests will be added in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: levels_progression/__init__.py ===
+"""Levels progression package for Snake Eater Arcade Deluxe."""
+
+from .models import Level, ProgressionState
+from .services import LevelProgressionService
+from .api import get_progression_service, create_default_levels
+
+__all__ = [
+    "Level",
+    "ProgressionState",
+    "LevelProgressionService",
+    "get_progression_service",
+    "create_default_levels",
+]
+=== END FILE ===
+=== FILE: levels_progression/models.py ===
+"""Data models for level progression."""
+
+from dataclasses import dataclass, field
+from typing import List, Tuple
+
+
+@dataclass(frozen=True)
+class Level:
+    """Represents a single game level.
+
+    Attributes:
+        number: Level number (1-based).
+        speed: Snake movement speed in tiles per second.
+        food_required: Number of food items to eat to complete the level.
+        obstacles: List of (x, y) grid positions that are blocked.
+        power_up_spawn_rate: Probability (0.0 to 1.0) that a power-up spawns
+            after eating food.
+    """
+
+    number: int
+    speed: float
+    food_required: int
+    obstacles: List[Tuple[int, int]] = field(default_factory=list)
+    power_up_spawn_rate: float = 0.1
+
+    def __post_init__(self) -> None:
+        if self.number <= 0:
+            raise ValueError("Level number must be positive")
+        if self.speed <= 0:
+            raise ValueError("Speed must be positive")
+        if self.food_required <= 0:
+            raise ValueError("food_required must be positive")
+        if not 0.0 <= self.power_up_spawn_rate <= 1.0:
+            raise ValueError("power_up_spawn_rate must be between 0 and 1")
+
+
+@dataclass
+class ProgressionState:
+    """Tracks the current progression state of the game.
+
+    Attributes:
+        current_level: The active level.
+        food_eaten: Number of food items eaten in the current level.
+        level_completed: Whether the current level has been completed.
+    """
+
+    current_level: Level
+    food_eaten: int = 0
+    level_completed: bool = False
+=== END FILE ===
+=== FILE: levels_progression/services.py ===
+"""Business logic for level progression."""
+
+from typing import List
+
+from .models import Level, ProgressionState
+
+
+class LevelProgressionService:
+    """Manages level progression for the game.
+
+    The service holds an ordered list of levels and tracks the current state.
+    It provides methods to register food consumption, check completion, and
+    advance to the next level.
+    """
+
+    def __init__(self, levels: List[Level]) -> None:
+        if not levels:
+            raise ValueError("At least one level is required")
+        # Sort by level number to ensure correct order
+        self.levels = sorted(levels, key=lambda lvl: lvl.number)
+        self.current_index = 0
+        self.state = ProgressionState(current_level=self.levels[0])
+
+    def get_current_level(self) -> Level:
+        """Return the currently active level."""
+        return self.state.current_level
+
+    def register_food_eaten(self, count: int = 1) -> bool:
+        """Register that food has been eaten.
+
+        Args:
+            count: Number of food items eaten (default 1).
+
+        Returns:
+            True if the level was completed and the game advanced to the next
+            level, False otherwise.
+        """
+        if count <= 0:
+            raise ValueError("count must be positive")
+        self.state.food_eaten += count
+        if self.state.food_eaten >= self.state.current_level.food_required:
+            self.state.level_completed = True
+            return self.advance_level()
+        return False
+
+    def advance_level(self) -> bool:
+        """Advance to the next level if one exists.
+
+        Returns:
+            True if advanced to a new level, False if already at the last level.
+        """
+        if self.current_index < len(self.levels) - 1:
+            self.current_index += 1
+            self.state = ProgressionState(current_level=self.levels[self.current_index])
+            return True
+        return False
+
+    def reset(self) -> None:
+        """Reset progression to the first level."""
+        self.current_index = 0
+        self.state = ProgressionState(current_level=self.levels[0])
+=== END FILE ===
+=== FILE: levels_progression/api.py ===
+"""Public API for the levels progression service."""
+
+from typing import List
+
+from .models import Level
+from .services import LevelProgressionService
+
+
+def create_default_levels() -> List[Level]:
+    """Create a default set of levels for the game.
+
+    Returns:
+        A list of Level objects with increasing difficulty.
+    """
+    return [
+        Level(number=1, speed=5.0, food_required=5, obstacles=[], power_up_spawn_rate=0.1),
+        Level(number=2, speed=6.5, food_required=8, obstacles=[(5, 5), (6, 5)], power_up_spawn_rate=0.15),
+        Level(number=3, speed=8.0, food_required=12, obstacles=[(3, 3), (4, 3), (5, 3)], power_up_spawn_rate=0.2),
+        Level(number=4, speed=9.5, food_required=15, obstacles=[(2, 2), (3, 2), (4, 2), (5, 2)], power_up_spawn_rate=0.25),
+        Level(number=5, speed=11.0, food_required=20, obstacles=[(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)], power_up_spawn_rate=0.3),
+    ]
+
+
+def get_progression_service(levels: List[Level] | None = None) -> LevelProgressionService:
+    """Create a LevelProgressionService.
+
+    Args:
+        levels: Optional list of levels. If None, default levels are used.
+
+    Returns:
+        A configured LevelProgressionService instance.
+    """
+    if levels is None:
+        levels = create_default_levels()
+    return LevelProgressionService(levels)
+=== END FILE ===
+=== END OF RESPONSE ===

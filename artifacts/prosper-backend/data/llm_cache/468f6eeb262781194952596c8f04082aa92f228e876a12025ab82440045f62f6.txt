@@ -1,0 +1,204 @@
+1787409682.3983777
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints or backend in this design-only unit. All files are static design documents."
+  },
+  "tests_summary": "No executable tests in this design unit. Validation is manual via design review.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design/balance_constants.gd ===
+## Balance Constants for Godot Ep Synth V2
+## All values are tuned for a 10-minute arena session with 5 waves + boss.
+
+# Player Base Stats
+const PLAYER_BASE_HEALTH: float = 100.0
+const PLAYER_BASE_SPEED: float = 200.0
+const PLAYER_BASE_DAMAGE: float = 10.0
+const PLAYER_BASE_FIRE_RATE: float = 0.2  # seconds between shots
+const PLAYER_BASE_SHOT_SPEED: float = 300.0
+const PLAYER_BASE_SHOT_LIFETIME: float = 2.0
+
+# Player Upgrade Scaling (multiplicative)
+const PLAYER_HEALTH_UPGRADE_MULT: float = 1.2
+const PLAYER_SPEED_UPGRADE_MULT: float = 1.15
+const PLAYER_DAMAGE_UPGRADE_MULT: float = 1.25
+const PLAYER_FIRE_RATE_UPGRADE_MULT: float = 0.9  # lower = faster
+const PLAYER_SHOT_SPEED_UPGRADE_MULT: float = 1.1
+
+# Enemy Base Stats
+const ENEMY_BASE_HEALTH: float = 30.0
+const ENEMY_BASE_SPEED: float = 100.0
+const ENEMY_BASE_DAMAGE: float = 5.0
+const ENEMY_BASE_FIRE_RATE: float = 1.0
+const ENEMY_BASE_SHOT_SPEED: float = 200.0
+
+# Enemy Scaling per Wave (additive)
+const ENEMY_HEALTH_SCALE_PER_WAVE: float = 8.0
+const ENEMY_SPEED_SCALE_PER_WAVE: float = 5.0
+const ENEMY_DAMAGE_SCALE_PER_WAVE: float = 1.0
+
+# Wave Configuration
+const WAVE_ENEMY_COUNT_BASE: int = 5
+const WAVE_ENEMY_COUNT_SCALE: float = 1.5  # multiplicative per wave
+const WAVE_SPAWN_INTERVAL: float = 1.5  # seconds between enemy spawns
+const WAVE_PREP_TIME: float = 3.0  # seconds before wave starts
+const WAVE_CLEAR_BONUS: float = 50.0  # score bonus for clearing wave
+
+# Boss Configuration
+const BOSS_HEALTH: float = 500.0
+const BOSS_SPEED: float = 80.0
+const BOSS_DAMAGE: float = 15.0
+const BOSS_FIRE_RATE: float = 0.5
+const BOSS_SHOT_SPEED: float = 250.0
+const BOSS_SPAWN_TIME: float = 300.0  # 5 minutes into game
+const BOSS_DEFEAT_BONUS: float = 500.0
+
+# Pickup Configuration
+const PICKUP_SPAWN_CHANCE: float = 0.3  # chance per enemy death
+const PICKUP_TYPES: Array = ["health", "speed", "damage", "fire_rate", "shot_speed"]
+const PICKUP_VALUE_BASE: float = 10.0
+const PICKUP_LIFETIME: float = 10.0  # seconds before despawn
+
+# Economy
+const SCORE_PER_KILL: float = 10.0
+const SCORE_PER_PICKUP: float = 5.0
+
+# Difficulty Modifiers
+const EASY_MULTIPLIER: float = 0.8
+const NORMAL_MULTIPLIER: float = 1.0
+const HARD_MULTIPLIER: float = 1.3
+const INSANE_MULTIPLIER: float = 1.7
+=== END FILE ===
+
+=== FILE: design/difficulty_curve.gd ===
+## Difficulty Curve for Godot Ep Synth V2
+## Implements scaling functions for all game elements based on wave number.
+
+class_name DifficultyCurve
+
+# Current wave number (1-based)
+var current_wave: int = 1
+var difficulty_multiplier: float = 1.0  # Set by game mode (easy/normal/hard)
+
+## Calculate enemy health for current wave
+func get_enemy_health() -> float:
+	return (balance_constants.ENEMY_BASE_HEALTH +
+		(balance_constants.ENEMY_HEALTH_SCALE_PER_WAVE * (current_wave - 1))) * difficulty_multiplier
+
+## Calculate enemy speed for current wave
+func get_enemy_speed() -> float:
+	return (balance_constants.ENEMY_BASE_SPEED +
+		(balance_constants.ENEMY_SPEED_SCALE_PER_WAVE * (current_wave - 1))) * difficulty_multiplier
+
+## Calculate enemy damage for current wave
+func get_enemy_damage() -> float:
+	return (balance_constants.ENEMY_BASE_DAMAGE +
+		(balance_constants.ENEMY_DAMAGE_SCALE_PER_WAVE * (current_wave - 1))) * difficulty_multiplier
+
+## Calculate number of enemies in current wave
+func get_wave_enemy_count() -> int:
+	return int(balance_constants.WAVE_ENEMY_COUNT_BASE *
+		(pow(balance_constants.WAVE_ENEMY_COUNT_SCALE, current_wave - 1)))
+
+## Calculate boss health scaling based on wave (if boss appears at wave N)
+func get_boss_health(wave_number: int) -> float:
+	var base: float = balance_constants.BOSS_HEALTH
+	var wave_scale: float = 1.0 + (0.1 * (wave_number - 1))  # 10% more per wave
+	return base * wave_scale * difficulty_multiplier
+
+## Calculate player stat upgrades (called when player collects pickup)
+func get_upgraded_health(current_health: float, upgrade_level: int) -> float:
+	return current_health * pow(balance_constants.PLAYER_HEALTH_UPGRADE_MULT, upgrade_level)
+
+func get_upgraded_speed(current_speed: float, upgrade_level: int) -> float:
+	return current_speed * pow(balance_constants.PLAYER_SPEED_UPGRADE_MULT, upgrade_level)
+
+func get_upgraded_damage(current_damage: float, upgrade_level: int) -> float:
+	return current_damage * pow(balance_constants.PLAYER_DAMAGE_UPGRADE_MULT, upgrade_level)
+
+func get_upgraded_fire_rate(current_fire_rate: float, upgrade_level: int) -> float:
+	return current_fire_rate * pow(balance_constants.PLAYER_FIRE_RATE_UPGRADE_MULT, upgrade_level)
+
+func get_upgraded_shot_speed(current_shot_speed: float, upgrade_level: int) -> float:
+	return current_shot_speed * pow(balance_constants.PLAYER_SHOT_SPEED_UPGRADE_MULT, upgrade_level)
+
+## Set the current wave (called by game manager)
+func set_wave(wave: int) -> void:
+	current_wave = wave
+
+## Set difficulty multiplier (called at game start)
+func set_difficulty(multiplier: float) -> void:
+	difficulty_multiplier = multiplier
+=== END FILE ===
+
+=== FILE: design/visual_style_guide.md ===
+# Visual Style Guide - Godot Ep Synth V2
+
+## Color Palette
+- **Primary Background**: `#0a0a1a` (Deep space blue)
+- **Secondary Background**: `#1a1a3a` (Nebula purple)
+- **Player Ship**: `#00ffaa` (Cyan/teal)
+- **Player Engine Trail**: `#00aaff` (Light blue)
+- **Enemy Ships**: `#ff4444` (Red)
+- **Enemy Projectiles**: `#ff6600` (Orange)
+- **Player Projectiles**: `#00ffaa` (Cyan)
+- **Pickups**: `#ffff00` (Yellow)
+- **Boss**: `#aa00ff` (Purple)
+- **UI Background**: `#1a1a1a80` (Semi-transparent dark)
+- **UI Text**: `#ffffff` (White)
+- **UI Accent**: `#00ffaa` (Cyan)
+- **Health Bar (Full)**: `#00ff00` (Green)
+- **Health Bar (Low)**: `#ff0000` (Red)
+- **Wave Counter**: `#ffff00` (Yellow)
+
+## Typography
+- **Font**: `Monospace` (Godot's default monospace)
+- **UI Scale**: 1.2x for better readability
+- **Score Font Size**: 24px
+- **Wave Counter Font Size**: 32px
+- **Health Bar Font Size**: 16px
+
+## Sprite Sizes
+- **Player Ship**: 32x32 pixels
+- **Enemy Ships**: 24x24 pixels
+- **Boss**: 64x64 pixels
+- **Projectiles**: 8x8 pixels
+- **Pickups**: 16x16 pixels
+- **Explosion Particles**: 16x16 to 32x32 pixels
+
+## Animation Standards
+- **Player Ship**: Smooth rotation, no animation states
+- **Enemy Ships**: Pulsing glow effect (0.5s cycle)
+- **Boss**: Rotating outer ring (2s full rotation)
+- **Projectiles**: Simple linear movement with trail
+- **Pickups**: Bobbing up/down (1s cycle)
+- **Explosions**: 0.5s particle burst with fade
+
+## Camera Settings
+- **Zoom**: 0.5x (shows more of the arena)
+- **Drag Margins**: 0.1 (screen edges)
+- **Drag Speed**: 5.0
+- **Background**: Starfield parallax (2 layers)
+
+## UI Layout
+- **Health Bar**: Top-left, horizontal
+- **Score**: Top-right
+- **Wave Counter**: Center-top
+- **Upgrade Notifications**: Bottom-center, temporary (3s)
+- **Game Over Screen**: Centered with restart button
+
+## Accessibility Considerations
+- All UI elements have minimum size of 24x24 pixels
+- Text has high contrast against backgrounds
+- Colorblind-friendly: Avoid red-green only indicators
+- Screen shake can be disabled in options
+- All interactive elements have visual feedback
+=== END FILE ===
+
+=== END OF RESPONSE ===

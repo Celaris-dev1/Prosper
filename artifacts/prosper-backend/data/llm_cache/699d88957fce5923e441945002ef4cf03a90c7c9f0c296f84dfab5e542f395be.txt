@@ -1,0 +1,101 @@
+1786956173.7759771
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints exposed in this unit."
+  },
+  "tests_summary": "Unit tests for color palette, HUD layout, and typography validation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+
+=== FILE: design_subagent/__init__.py ===
+from .models import ColorPalette, HUDLayout, Typography
+from .services import generate_asset_prompt
+
+__all__ = ["ColorPalette", "HUDLayout", "Typography", "generate_asset_prompt"]
+
+=== END FILE ===
+
+=== FILE: design_subagent/models.py ===
+class ColorPalette:
+    def __init__(self, primary, secondary, background):
+        self.primary = primary
+        self.secondary = secondary
+        self.background = background
+
+    @classmethod
+    def default_cdp(cls):
+        return cls("#FFD700", "#008000", "#FFFFFF")
+
+class HUDLayout:
+    def __init__(self, font_size, margin):
+        self.font_size = font_size
+        self.margin = margin
+
+    @classmethod
+    def standard_hud(cls):
+        return cls(24, 10)
+
+class Typography:
+    def __init__(self, font_family, font_color):
+        self.font_family = font_family
+        self.font_color = font_color
+
+    @classmethod
+    def game_typo(cls):
+        return cls("Arial", "#000000")
+
+=== END FILE ===
+
+=== FILE: design_subagent/services.py ===
+from .models import Typography, HUDLayout, ColorPalette
+
+def generate_asset_prompt(level_theme: str, hud_layout: HUDLayout, typography: Typography, color_palette: ColorPalette) -> str:
+    return f"Create assets for {level_theme} with {hud_layout.font_size}px {typography.font_family}, colors: {color_palette.primary}, {color_palette.secondary}, on {color_palette.background}."
+
+=== END FILE ===
+
+=== FILE: tests/test_design_subagent.py ===
+import unittest
+from design_subagent import ColorPalette, HUDLayout, Typography, generate_asset_prompt
+
+class TestDesignSubagent(unittest.TestCase):
+
+    def test_color_palette_default(self):
+        cp = ColorPalette.default_cdp()
+        self.assertEqual(cp.primary, "#FFD700")
+        self.assertEqual(cp.secondary, "#008000")
+        self.assertEqual(cp.background, "#FFFFFF")
+
+    def test_hud_layout_standard(self):
+        hud = HUDLayout.standard_hud()
+        self.assertEqual(hud.font_size, 24)
+        self.assertEqual(hud.margin, 10)
+
+    def test_typography_game(self):
+        typo = Typography.game_typo()
+        self.assertEqual(typo.font_family, "Arial")
+        self.assertEqual(typo.font_color, "#000000")
+
+    def test_generate_asset_prompt(self):
+        hud = HUDLayout.standard_hud()
+        typo = Typography.game_typo()
+        cp = ColorPalette.default_cdp()
+        prompt = generate_asset_prompt("Forest", hud, typo, cp)
+        self.assertIn("Forest", prompt)
+        self.assertIn("24px Arial", prompt)
+        self.assertIn("#FFD700", prompt)
+        self.assertIn("#008000", prompt)
+        self.assertIn("#FFFFFF", prompt)
+
+if __name__ == '__main__':
+    unittest.main()
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

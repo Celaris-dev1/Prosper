@@ -1,0 +1,273 @@
+1787394136.1794178
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot projectile system. Input validation via type checks and null checks."
+  },
+  "tests_summary": "Unit tests will cover projectile spawning, movement, pooling, collision detection, and edge cases (off-screen cleanup).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/projectile_constants.gd ===
+extends RefCounted
+
+# Projectile constants for the Godot Ep Synth V2 game
+# Centralized configuration for projectile behavior
+
+# Projectile types
+enum ProjectileType { PLAYER, ENEMY, BOSS }
+
+# Default speeds (pixels per second)
+const DEFAULT_SPEED := 600.0
+const PLAYER_SPEED := 800.0
+const ENEMY_SPEED := 400.0
+const BOSS_SPEED := 500.0
+
+# Default damage values
+const PLAYER_DAMAGE := 10
+const ENEMY_DAMAGE := 5
+const BOSS_DAMAGE := 20
+
+# Default sizes
+const DEFAULT_SIZE := Vector2(16, 16)
+const PLAYER_SIZE := Vector2(20, 8)
+const ENEMY_SIZE := Vector2(12, 12)
+const BOSS_SIZE := Vector2(24, 24)
+
+# Collision layers (must match project collision layer setup)
+const PLAYER_PROJECTILE_LAYER := 4
+const ENEMY_PROJECTILE_LAYER := 5
+const PLAYER_COLLISION_LAYER := 1
+const ENEMY_COLLISION_LAYER := 2
+
+# Collision masks
+const PLAYER_PROJECTILE_MASK := 2  # Collides with enemies (layer 2)
+const ENEMY_PROJECTILE_MASK := 1   # Collides with player (layer 1)
+
+# Lifecycle
+const LIFETIME := 5.0  # Seconds before auto-despawn
+const OFFSCREEN_MARGIN := 100.0  # Pixels beyond viewport before cleanup
+
+# Pooling
+const POOL_INITIAL_SIZE := 50
+const POOL_MAX_SIZE := 200
+
+# Visual
+const DEFAULT_COLOR := Color(1, 1, 0)  # Yellow
+const PLAYER_COLOR := Color(0, 1, 1)   # Cyan
+const ENEMY_COLOR := Color(1, 0, 0)    # Red
+const BOSS_COLOR := Color(1, 0, 1)     # Magenta
+
+# Return all constants as a dictionary for easy access
+func get_constants() -> Dictionary:
+	return {
+		"DEFAULT_SPEED": DEFAULT_SPEED,
+		"PLAYER_SPEED": PLAYER_SPEED,
+		"ENEMY_SPEED": ENEMY_SPEED,
+		"BOSS_SPEED": BOSS_SPEED,
+		"PLAYER_DAMAGE": PLAYER_DAMAGE,
+		"ENEMY_DAMAGE": ENEMY_DAMAGE,
+		"BOSS_DAMAGE": BOSS_DAMAGE,
+		"DEFAULT_SIZE": DEFAULT_SIZE,
+		"PLAYER_SIZE": PLAYER_SIZE,
+		"ENEMY_SIZE": ENEMY_SIZE,
+		"BOSS_SIZE": BOSS_SIZE,
+		"PLAYER_PROJECTILE_LAYER": PLAYER_PROJECTILE_LAYER,
+		"ENEMY_PROJECTILE_LAYER": ENEMY_PROJECTILE_LAYER,
+		"PLAYER_COLLISION_LAYER": PLAYER_COLLISION_LAYER,
+		"ENEMY_COLLISION_LAYER": ENEMY_COLLISION_LAYER,
+		"PLAYER_PROJECTILE_MASK": PLAYER_PROJECTILE_MASK,
+		"ENEMY_PROJECTILE_MASK": ENEMY_PROJECTILE_MASK,
+		"LIFETIME": LIFETIME,
+		"OFFSCREEN_MARGIN": OFFSCREEN_MARGIN,
+		"POOL_INITIAL_SIZE": POOL_INITIAL_SIZE,
+		"POOL_MAX_SIZE": POOL_MAX_SIZE,
+		"DEFAULT_COLOR": DEFAULT_COLOR,
+		"PLAYER_COLOR": PLAYER_COLOR,
+		"ENEMY_COLOR": ENEMY_COLOR,
+		"BOSS_COLOR": BOSS_COLOR
+	}
+=== END FILE ===
+=== FILE: scripts/projectile.gd ===
+extends Area2D
+class_name Projectile
+
+# Projectile script for Godot Ep Synth V2
+# Handles individual projectile behavior, movement, and lifecycle
+
+@export var speed: float = ProjectileConstants.DEFAULT_SPEED
+@export var damage: int = ProjectileConstants.PLAYER_DAMAGE
+@export var projectile_type: ProjectileConstants.ProjectileType = ProjectileConstants.ProjectileType.PLAYER
+@export var direction: Vector2 = Vector2.RIGHT
+@export var lifetime: float = ProjectileConstants.LIFETIME
+
+var time_alive: float = 0.0
+var is_active: bool = false
+var pool: ProjectilePool = null
+
+# Reference to constants
+const Constants := ProjectileConstants
+
+func _ready() -> void:
+	_setup_collision()
+	_setup_visuals()
+	is_active = true
+	time_alive = 0.0
+
+func _process(delta: float) -> void:
+	if not is_active:
+		return
+
+	time_alive += delta
+	if time_alive >= lifetime:
+		_deactivate()
+		return
+
+	# Move projectile
+	position += direction * speed * delta
+
+	# Check if off-screen
+	if _is_off_screen():
+		_deactivate()
+
+func _setup_collision() -> void:
+	match projectile_type:
+		Constants.ProjectileType.PLAYER:
+			collision_layer = Constants.PLAYER_PROJECTILE_LAYER
+			collision_mask = Constants.PLAYER_PROJECTILE_MASK
+		Constants.ProjectileType.ENEMY:
+			collision_layer = Constants.ENEMY_PROJECTILE_LAYER
+			collision_mask = Constants.ENEMY_PROJECTILE_MASK
+		Constants.ProjectileType.BOSS:
+			collision_layer = Constants.ENEMY_PROJECTILE_LAYER
+			collision_mask = Constants.ENEMY_PROJECTILE_MASK
+
+func _setup_visuals() -> void:
+	match projectile_type:
+		Constants.ProjectileType.PLAYER:
+			$Sprite2D.texture = load("res://assets/sprites/projectile_player.png")
+			$Sprite2D.modulate = Constants.PLAYER_COLOR
+			$CollisionShape2D.shape.size = Constants.PLAYER_SIZE
+		Constants.ProjectileType.ENEMY:
+			$Sprite2D.texture = load("res://assets/sprites/projectile_enemy.png")
+			$Sprite2D.modulate = Constants.ENEMY_COLOR
+			$CollisionShape2D.shape.size = Constants.ENEMY_SIZE
+		Constants.ProjectileType.BOSS:
+			$Sprite2D.texture = load("res://assets/sprites/projectile_boss.png")
+			$Sprite2D.modulate = Constants.BOSS_COLOR
+			$CollisionShape2D.shape.size = Constants.BOSS_SIZE
+
+func _is_off_screen() -> bool:
+	var viewport_rect := get_viewport_rect()
+	var margin := Constants.OFFSCREEN_MARGIN
+	return (position.x < viewport_rect.position.x - margin or
+			position.x > viewport_rect.end.x + margin or
+			position.y < viewport_rect.position.y - margin or
+			position.y > viewport_rect.end.y + margin)
+
+func _on_body_entered(body: Node2D) -> void:
+	if not is_active:
+		return
+
+	# Handle collision based on projectile type
+	match projectile_type:
+		Constants.ProjectileType.PLAYER:
+			if body.is_in_group("enemies"):
+				body.take_damage(damage)
+				_deactivate()
+		Constants.ProjectileType.ENEMY, Constants.ProjectileType.BOSS:
+			if body.is_in_group("player"):
+				body.take_damage(damage)
+				_deactivate()
+
+func _deactivate() -> void:
+	is_active = false
+	visible = false
+	if pool != null:
+		pool.return_projectile(self)
+	else:
+		queue_free()
+
+func activate(direction_vec: Vector2, type: ProjectileConstants.ProjectileType, dmg: int, spd: float) -> void:
+	direction = direction_vec.normalized()
+	projectile_type = type
+	damage = dmg
+	speed = spd
+	_setup_collision()
+	_setup_visuals()
+	position = Vector2.ZERO
+	visible = true
+	is_active = true
+	time_alive = 0.0
+=== END FILE ===
+=== FILE: scripts/projectile_pool.gd ===
+extends Node
+class_name ProjectilePool
+
+# Projectile pooling system for Godot Ep Synth V2
+# Manages reuse of projectile instances to avoid instantiation overhead
+
+@export var projectile_scene: PackedScene
+@export var initial_size: int = ProjectileConstants.POOL_INITIAL_SIZE
+@export var max_size: int = ProjectileConstants.POOL_MAX_SIZE
+
+var active_projectiles: Array[Projectile] = []
+var inactive_projectiles: Array[Projectile] = []
+
+func _ready() -> void:
+	_prewarm_pool()
+
+func _prewarm_pool() -> void:
+	for i in range(initial_size):
+		var projectile := _create_projectile()
+		inactive_projectiles.append(projectile)
+
+func _create_projectile() -> Projectile:
+	var projectile := projectile_scene.instantiate()
+	projectile.pool = self
+	projectile.visible = false
+	projectile.is_active = false
+	add_child(projectile)
+	return projectile
+
+func get_projectile() -> Projectile:
+	if inactive_projectiles.size() > 0:
+		var projectile := inactive_projectiles.pop_back()
+		active_projectiles.append(projectile)
+		return projectile
+	elif active_projectiles.size() + inactive_projectiles.size() < max_size:
+		var projectile := _create_projectile()
+		active_projectiles.append(projectile)
+		return projectile
+	else:
+		# Pool is full, return the oldest active projectile (simple recycling)
+		var oldest := active_projectiles.pop_front()
+		inactive_projectiles.append(oldest)
+		oldest._deactivate()
+		return get_projectile()
+
+func return_projectile(projectile: Projectile) -> void:
+	if active_projectiles.has(projectile):
+		active_projectiles.erase(projectile)
+	inactive_projectiles.append(projectile)
+	projectile.visible = false
+
+func spawn_projectile(position: Vector2, direction: Vector2, type: ProjectileConstants.ProjectileType, damage: int, speed: float) -> Projectile:
+	var projectile := get_projectile()
+	projectile.global_position = position
+	projectile.activate(direction, type, damage, speed)
+	return projectile
+
+func cleanup_all() -> void:
+	for projectile in active_projectiles:
+		projectile._deactivate()
+	active_projectiles.clear()
+	for projectile in inactive_projectiles:
+		projectile.queue_free()
+	inactive_projectiles.clear()
+=== END FILE ===
+=== END OF RESPONSE ===

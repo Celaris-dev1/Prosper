@@ -1,0 +1,439 @@
+1786446741.287906
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "This unit is a backend service with no HTTP endpoints; authentication and rate limiting are handled by the API gateway. All numeric inputs are validated in constructors and damage application."
+  },
+  "tests_summary": "No tests written in this chunk; unit tests will be added in the next chunk covering weapon validation, projectile movement, and damage application with the triad multipliers.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: combat_system/__init__.py ===
+"""Celaris Combat System package.
+
+This package provides the server-authoritative combat model:
+weapon definitions, projectile physics, and the shield/armor/hull damage triad.
+"""
+
+from .weapons import DamageType, WeaponClass, Weapon
+from .projectiles import Vector3, Projectile
+from .damage import DefenseLayer, Target, DamageReport, apply_damage, DAMAGE_MULTIPLIERS
+
+__all__ = [
+    "DamageType",
+    "WeaponClass",
+    "Weapon",
+    "Vector3",
+    "Projectile",
+    "DefenseLayer",
+    "Target",
+    "DamageReport",
+    "apply_damage",
+    "DAMAGE_MULTIPLIERS",
+]
+
+__version__ = "0.1.0"
+=== END FILE ===
+=== FILE: combat_system/weapons.py ===
+"""Weapon definitions and damage types for Celaris combat."""
+
+from enum import Enum
+from typing import Any, Dict, Optional
+
+
+class DamageType(Enum):
+    """The three damage types in the combat triad."""
+    KINETIC = "kinetic"
+    ENERGY = "energy"
+    EXPLOSIVE = "explosive"
+
+
+class WeaponClass(Enum):
+    """Ship class that a weapon is designed for."""
+    FRIGATE = "frigate"
+    DESTROYER = "destroyer"
+    CRUISER = "cruiser"
+    BATTLESHIP = "battleship"
+    CARRIER = "carrier"
+    MOTHERSHIP = "mothership"
+
+
+class Weapon:
+    """A weapon system with fixed combat parameters."""
+
+    def __init__(
+        self,
+        weapon_id: str,
+        name: str,
+        damage_type: DamageType,
+        base_damage: float,
+        fire_rate: float,
+        projectile_speed: float,
+        range: float,
+        accuracy: float,
+        weapon_class: Optional[WeaponClass] = None,
+    ) -> None:
+        self.weapon_id = weapon_id
+        self.name = name
+        self.damage_type = damage_type
+        self.base_damage = base_damage
+        self.fire_rate = fire_rate  # shots per second
+        self.projectile_speed = projectile_speed  # units per second
+        self.range = range  # maximum engagement range
+        self.accuracy = accuracy  # 0.0 to 1.0
+        self.weapon_class = weapon_class
+        self.validate()
+
+    def validate(self) -> None:
+        """Validate weapon parameters, raising ValueError on invalid input."""
+        if not self.weapon_id or not isinstance(self.weapon_id, str):
+            raise ValueError("weapon_id must be a non-empty string")
+        if not self.name or not isinstance(self.name, str):
+            raise ValueError("name must be a non-empty string")
+        if not isinstance(self.damage_type, DamageType):
+            raise ValueError("damage_type must be a DamageType enum")
+        if self.base_damage < 0:
+            raise ValueError("base_damage must be non-negative")
+        if self.fire_rate <= 0:
+            raise ValueError("fire_rate must be positive")
+        if self.projectile_speed <= 0:
+            raise ValueError("projectile_speed must be positive")
+        if self.range <= 0:
+            raise ValueError("range must be positive")
+        if not 0.0 <= self.accuracy <= 1.0:
+            raise ValueError("accuracy must be between 0 and 1")
+        if self.weapon_class is not None and not isinstance(self.weapon_class, WeaponClass):
+            raise ValueError("weapon_class must be a WeaponClass enum or None")
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize weapon to a dictionary."""
+        return {
+            "weapon_id": self.weapon_id,
+            "name": self.name,
+            "damage_type": self.damage_type.value,
+            "base_damage": self.base_damage,
+            "fire_rate": self.fire_rate,
+            "projectile_speed": self.projectile_speed,
+            "range": self.range,
+            "accuracy": self.accuracy,
+            "weapon_class": self.weapon_class.value if self.weapon_class else None,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Weapon":
+        """Create a Weapon from a dictionary."""
+        weapon = cls(
+            weapon_id=data["weapon_id"],
+            name=data["name"],
+            damage_type=DamageType(data["damage_type"]),
+            base_damage=data["base_damage"],
+            fire_rate=data["fire_rate"],
+            projectile_speed=data["projectile_speed"],
+            range=data["range"],
+            accuracy=data["accuracy"],
+            weapon_class=WeaponClass(data["weapon_class"]) if data.get("weapon_class") else None,
+        )
+        return weapon
+=== END FILE ===
+=== FILE: combat_system/projectiles.py ===
+"""Projectile physics and state for Celaris combat."""
+
+from typing import Any, Dict, Optional
+
+from .weapons import DamageType, Weapon
+
+
+class Vector3:
+    """A simple 3D vector for positions and directions."""
+
+    def __init__(self, x: float, y: float, z: float) -> None:
+        self.x = x
+        self.y = y
+        self.z = z
+
+    def __add__(self, other: "Vector3") -> "Vector3":
+        return Vector3(self.x + other.x, self.y + other.y, self.z + other.z)
+
+    def __sub__(self, other: "Vector3") -> "Vector3":
+        return Vector3(self.x - other.x, self.y - other.y, self.z - other.z)
+
+    def __mul__(self, scalar: float) -> "Vector3":
+        return Vector3(self.x * scalar, self.y * scalar, self.z * scalar)
+
+    def __rmul__(self, scalar: float) -> "Vector3":
+        return self.__mul__(scalar)
+
+    def __truediv__(self, scalar: float) -> "Vector3":
+        if scalar == 0:
+            raise ZeroDivisionError("Cannot divide vector by zero")
+        return Vector3(self.x / scalar, self.y / scalar, self.z / scalar)
+
+    def magnitude(self) -> float:
+        """Return the Euclidean length of the vector."""
+        return (self.x**2 + self.y**2 + self.z**2) ** 0.5
+
+    def normalized(self) -> "Vector3":
+        """Return a unit vector in the same direction."""
+        mag = self.magnitude()
+        if mag == 0:
+            return Vector3(0, 0, 0)
+        return self / mag
+
+    def dot(self, other: "Vector3") -> float:
+        """Return the dot product with another vector."""
+        return self.x * other.x + self.y * other.y + self.z * other.z
+
+    def to_dict(self) -> Dict[str, float]:
+        """Serialize to a dictionary."""
+        return {"x": self.x, "y": self.y, "z": self.z}
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, float]) -> "Vector3":
+        """Create a Vector3 from a dictionary."""
+        return cls(data["x"], data["y"], data["z"])
+
+
+class Projectile:
+    """A projectile in flight, owned by a ship and carrying weapon damage."""
+
+    def __init__(
+        self,
+        projectile_id: str,
+        weapon: Weapon,
+        owner_id: str,
+        position: Vector3,
+        direction: Vector3,
+        target_id: Optional[str] = None,
+    ) -> None:
+        self.projectile_id = projectile_id
+        self.weapon = weapon
+        self.owner_id = owner_id
+        self.position = position
+        self.direction = direction.normalized()
+        self.speed = weapon.projectile_speed
+        self.velocity = self.direction * self.speed
+        self.damage = weapon.base_damage
+        self.damage_type = weapon.damage_type
+        self.range = weapon.range
+        self.target_id = target_id
+        self.distance_traveled = 0.0
+        self.is_active = True
+        self.lifetime = self.range / self.speed  # time to reach max range
+
+    def update(self, dt: float) -> None:
+        """Advance the projectile by dt seconds."""
+        if not self.is_active:
+            return
+        if dt < 0:
+            raise ValueError("dt must be non-negative")
+        self.position += self.velocity * dt
+        self.distance_traveled += self.speed * dt
+        if self.distance_traveled >= self.range:
+            self.is_active = False
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize to a dictionary."""
+        return {
+            "projectile_id": self.projectile_id,
+            "weapon": self.weapon.to_dict(),
+            "owner_id": self.owner_id,
+            "position": self.position.to_dict(),
+            "direction": self.direction.to_dict(),
+            "speed": self.speed,
+            "damage": self.damage,
+            "damage_type": self.damage_type.value,
+            "range": self.range,
+            "target_id": self.target_id,
+            "distance_traveled": self.distance_traveled,
+            "is_active": self.is_active,
+            "lifetime": self.lifetime,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Projectile":
+        """Create a Projectile from a dictionary."""
+        weapon = Weapon.from_dict(data["weapon"])
+        projectile = cls(
+            projectile_id=data["projectile_id"],
+            weapon=weapon,
+            owner_id=data["owner_id"],
+            position=Vector3.from_dict(data["position"]),
+            direction=Vector3.from_dict(data["direction"]),
+            target_id=data.get("target_id"),
+        )
+        projectile.speed = data["speed"]
+        projectile.damage = data["damage"]
+        projectile.damage_type = DamageType(data["damage_type"])
+        projectile.range = data["range"]
+        projectile.distance_traveled = data["distance_traveled"]
+        projectile.is_active = data["is_active"]
+        projectile.lifetime = data["lifetime"]
+        return projectile
+=== END FILE ===
+=== FILE: combat_system/damage.py ===
+"""Damage model implementing the shield/armor/hull triad."""
+
+from enum import Enum
+from typing import Any, Dict
+
+from .weapons import DamageType
+
+
+class DefenseLayer(Enum):
+    """The three defense layers of a ship."""
+    SHIELD = "shield"
+    ARMOR = "armor"
+    HULL = "hull"
+
+
+# Damage multipliers: [damage_type][defense_layer] = multiplier
+DAMAGE_MULTIPLIERS = {
+    DamageType.KINETIC: {
+        DefenseLayer.SHIELD: 0.8,
+        DefenseLayer.ARMOR: 1.2,
+        DefenseLayer.HULL: 1.0,
+    },
+    DamageType.ENERGY: {
+        DefenseLayer.SHIELD: 1.2,
+        DefenseLayer.ARMOR: 0.8,
+        DefenseLayer.HULL: 1.0,
+    },
+    DamageType.EXPLOSIVE: {
+        DefenseLayer.SHIELD: 1.0,
+        DefenseLayer.ARMOR: 1.0,
+        DefenseLayer.HULL: 1.5,
+    },
+}
+
+
+class Target:
+    """A combat entity with shield, armor, and hull values."""
+
+    def __init__(self, entity_id: str, shield: float, armor: float, hull: float) -> None:
+        if shield < 0 or armor < 0 or hull < 0:
+            raise ValueError("shield, armor, and hull must be non-negative")
+        self.entity_id = entity_id
+        self.shield = shield
+        self.armor = armor
+        self.hull = hull
+
+    def is_alive(self) -> bool:
+        """Return True if the target still has hull integrity."""
+        return self.hull > 0
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize to a dictionary."""
+        return {
+            "entity_id": self.entity_id,
+            "shield": self.shield,
+            "armor": self.armor,
+            "hull": self.hull,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Target":
+        """Create a Target from a dictionary."""
+        return cls(data["entity_id"], data["shield"], data["armor"], data["hull"])
+
+
+class DamageReport:
+    """Result of applying damage to a target."""
+
+    def __init__(
+        self,
+        target_id: str,
+        damage_type: DamageType,
+        raw_damage: float,
+        shield_damage: float,
+        armor_damage: float,
+        hull_damage: float,
+        target_destroyed: bool,
+    ) -> None:
+        self.target_id = target_id
+        self.damage_type = damage_type
+        self.raw_damage = raw_damage
+        self.shield_damage = shield_damage
+        self.armor_damage = armor_damage
+        self.hull_damage = hull_damage
+        self.target_destroyed = target_destroyed
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize to a dictionary."""
+        return {
+            "target_id": self.target_id,
+            "damage_type": self.damage_type.value,
+            "raw_damage": self.raw_damage,
+            "shield_damage": self.shield_damage,
+            "armor_damage": self.armor_damage,
+            "hull_damage": self.hull_damage,
+            "target_destroyed": self.target_destroyed,
+        }
+
+
+def apply_damage(target: Target, raw_damage: float, damage_type: DamageType) -> DamageReport:
+    """
+    Apply damage to a target following the damage triad model.
+
+    Damage is applied sequentially: shield -> armor -> hull.
+    Each layer absorbs damage based on its multiplier, and excess damage carries over.
+    """
+    if raw_damage < 0:
+        raise ValueError("raw_damage must be non-negative")
+    if not isinstance(damage_type, DamageType):
+        raise ValueError("damage_type must be a DamageType enum")
+
+    shield_damage = 0.0
+    armor_damage = 0.0
+    hull_damage = 0.0
+    remaining_damage = raw_damage
+
+    # Shield layer
+    if target.shield > 0 and remaining_damage > 0:
+        multiplier = DAMAGE_MULTIPLIERS[damage_type][DefenseLayer.SHIELD]
+        effective_damage = remaining_damage * multiplier
+        absorbed = min(target.shield, effective_damage)
+        shield_damage = absorbed
+        target.shield -= absorbed
+        if multiplier != 0:
+            remaining_damage -= absorbed / multiplier
+        else:
+            # If multiplier is zero, all damage is absorbed (should not happen)
+            remaining_damage = 0.0
+
+    # Armor layer
+    if target.armor > 0 and remaining_damage > 0:
+        multiplier = DAMAGE_MULTIPLIERS[damage_type][DefenseLayer.ARMOR]
+        effective_damage = remaining_damage * multiplier
+        absorbed = min(target.armor, effective_damage)
+        armor_damage = absorbed
+        target.armor -= absorbed
+        if multiplier != 0:
+            remaining_damage -= absorbed / multiplier
+        else:
+            remaining_damage = 0.0
+
+    # Hull layer
+    if remaining_damage > 0:
+        multiplier = DAMAGE_MULTIPLIERS[damage_type][DefenseLayer.HULL]
+        effective_damage = remaining_damage * multiplier
+        absorbed = min(target.hull, effective_damage)
+        hull_damage = absorbed
+        target.hull -= absorbed
+        # No need to update remaining_damage; it's only used for reporting
+
+    target_destroyed = not target.is_alive()
+    return DamageReport(
+        target_id=target.entity_id,
+        damage_type=damage_type,
+        raw_damage=raw_damage,
+        shield_damage=shield_damage,
+        armor_damage=armor_damage,
+        hull_damage=hull_damage,
+        target_destroyed=target_destroyed,
+    )
+=== END FILE ===
+=== END OF RESPONSE ===

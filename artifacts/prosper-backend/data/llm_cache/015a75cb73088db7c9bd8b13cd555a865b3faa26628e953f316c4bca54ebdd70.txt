@@ -1,0 +1,229 @@
+1787406701.2418518
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "Client-side HUD system with no endpoints or SQL. Inputs validated for HUD updates."
+  },
+  "tests_summary": "Tests will cover HUD element visibility, dynamic scaling, and error handling for missing resources.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/hud.tscn ===
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/hud_controller.gd" id="1"]
+[ext_resource type="Font" path="res://font.tres" id="2"]
+[ext_resource type="Texture2D" path="res://assets/hud/health_bar_bg.png" id="3"]
+[ext_resource type="Texture2D" path="res://assets/hud/health_bar_fg.png" id="4"]
+
+[node name="CombatHUD" type="CanvasLayer"]
+script = ExtResource(1)
+
+[node name="ScoreDisplay" type="Label" parent="."]
+anchor_right = 1.0
+anchor_top = 0.0
+margin_right = -20.0
+margin_top = 20.0
+theme_override_fonts/font = ExtResource(2)
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+text = "Score: 0"
+
+[node name="HealthBar" type="Control" parent="."]
+anchor_left = 0.5
+anchor_top = 0.0
+position = Vector2(0, 20)
+custom_constants/separation = 0
+script = SubResource(2)
+
+[node name="HealthBarBG" type="TextureRect" parent="HealthBar"]
+texture = ExtResource(3)
+stretch_mode = "keep_aspect_covered"
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+margin_left = -100
+margin_top = -10
+margin_right = 100
+margin_bottom = 10
+
+[node name="HealthBarFG" type="TextureRect" parent="HealthBar"]
+texture = ExtResource(4)
+stretch_mode = "keep_aspect_covered"
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+margin_left = -100
+margin_top = -10
+margin_right = 100
+margin_bottom = 10
+
+[node name="WaveTimerDisplay" type="Label" parent="."]
+anchor_left = 0.5
+anchor_top = 0.0
+margin_left = -50
+margin_top = 60
+theme_override_fonts/font = ExtResource(2)
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+text = "Wave: 1 | Time: 00:00"
+
+[subresource type="Script" id="2"]
+script_path = "res://scripts/health_bar.gd"
+
+=== END FILE ===
+=== FILE: scripts/hud_controller.gd ===
+extends CanvasLayer
+
+# HUD Controller - Manages all HUD elements and their visibility
+signal hud_ready
+signal health_updated(new_health: float)
+signal score_updated(new_score: int)
+signal wave_updated(new_wave: int)
+signal timer_updated(new_time: String)
+
+@onready var score_display: Label = $ScoreDisplay
+@onready var health_bar: Control = $HealthBar
+@onready var wave_timer_display: Label = $WaveTimerDisplay
+
+@export var max_health: float = 100.0
+@export var current_health: float = 100.0
+@export var current_score: int = 0
+@export var current_wave: int = 1
+@export var time_remaining: String = "00:00"
+
+var health_bar_script: HealthBar
+var is_initialized: bool = false
+
+func _ready() -> void:
+	# Initialize HUD elements
+	health_bar_script = health_bar.get_script_instance()
+	if health_bar_script == null:
+		printerr("HealthBar script not found!")
+		return
+
+	# Validate resources
+	_validate_resources()
+	_update_all_displays()
+	is_initialized = true
+	hud_ready.emit()
+
+func _validate_resources() -> void:
+	# Check for missing fonts
+	if score_display.theme_override_fonts.font == null:
+		printerr("ScoreDisplay font is missing!")
+	if wave_timer_display.theme_override_fonts.font == null:
+		printerr("WaveTimerDisplay font is missing!")
+
+	# Check for missing textures in health bar
+	if health_bar.get_node_or_null("HealthBarBG") == null or \
+	   health_bar.get_node_or_null("HealthBarFG") == null:
+		printerr("HealthBar textures are missing!")
+
+func _update_all_displays() -> void:
+	update_score(current_score)
+	update_health(current_health)
+	update_wave(current_wave)
+	update_timer(time_remaining)
+
+func update_score(new_score: int) -> void:
+	current_score = new_score
+	score_display.text = "Score: %d" % new_score
+	score_updated.emit(new_score)
+
+func update_health(new_health: float) -> void:
+	current_health = clamp(new_health, 0.0, max_health)
+	var health_percent: float = current_health / max_health
+	health_bar_script.update_health_bar(health_percent)
+	health_updated.emit(new_health)
+
+func update_wave(new_wave: int) -> void:
+	current_wave = new_wave
+	var parts: PackedStringArray = wave_timer_display.text.split(" | ")
+	wave_timer_display.text = "Wave: %d | %s" % [new_wave, parts[1]]
+	wave_updated.emit(new_wave)
+
+func update_timer(new_time: String) -> void:
+	time_remaining = new_time
+	var parts: PackedStringArray = wave_timer_display.text.split(" | ")
+	wave_timer_display.text = "%s | Time: %s" % [parts[0], new_time]
+	timer_updated.emit(new_time)
+
+func _process(_delta: float) -> void:
+	# Handle dynamic scaling on screen resize
+	if not is_initialized:
+		return
+	_adjust_for_screen_size()
+
+func _adjust_for_screen_size() -> void:
+	var viewport_size: Vector2 = get_viewport_rect().size
+	# Scale HUD elements proportionally
+	var scale_factor: float = min(viewport_size.x / 1920.0, viewport_size.y / 1080.0)
+	score_display.scale = Vector2(scale_factor, scale_factor)
+	wave_timer_display.scale = Vector2(scale_factor, scale_factor)
+	health_bar.scale = Vector2(scale_factor, scale_factor)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_SIZE_CHANGED:
+		_adjust_for_screen_size()
+
+=== END FILE ===
+=== FILE: scripts/score_display.gd ===
+extends Label
+
+# Score Display - Handles score rendering and animations
+@export var score: int = 0:
+	set(new_score):
+		score = new_score
+		_update_display()
+		_animate_score_change()
+
+func _ready() -> void:
+	_update_display()
+
+func _update_display() -> void:
+	text = "Score: %d" % score
+
+func _animate_score_change() -> void:
+	# Simple pulse animation when score changes
+	var tween: Tween = create_tween()
+	tween.tween_property(self, "scale", Vector2(1.2, 1.2), 0.1)
+	tween.tween_property(self, "scale", Vector2(1.0, 1.0), 0.1)
+
+func set_score(new_score: int) -> void:
+	score = new_score
+
+=== END FILE ===
+=== FILE: scripts/health_bar.gd ===
+extends Control
+
+# Health Bar - Manages health bar rendering and updates
+@onready var bg_texture: TextureRect = $HealthBarBG
+@onready var fg_texture: TextureRect = $HealthBarFG
+
+@export var max_width: float = 200.0
+@export var height: float = 20.0
+
+func _ready() -> void:
+	# Initialize health bar dimensions
+	bg_texture.size = Vector2(max_width, height)
+	fg_texture.size = Vector2(max_width, height)
+
+func update_health_bar(percent: float) -> void:
+	# Update health bar fill percentage
+	var new_width: float = max_width * percent
+	fg_texture.size = Vector2(new_width, height)
+
+	# Change color based on health percentage
+	if percent > 0.6:
+		fg_texture.modulate = Color(0, 1, 0, 1)  # Green
+	elif percent > 0.3:
+		fg_texture.modulate = Color(1, 1, 0, 1)  # Yellow
+	else:
+		fg_texture.modulate = Color(1, 0, 0, 1)  # Red
+
+=== END FILE ===

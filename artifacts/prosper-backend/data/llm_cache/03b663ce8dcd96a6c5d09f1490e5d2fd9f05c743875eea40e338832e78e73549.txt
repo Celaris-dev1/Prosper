@@ -1,0 +1,418 @@
+1786435751.4565926
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Token validation on every WebSocket connection; JSON payloads validated; secrets from env; no SQL; per-connection message rate limiting."
+  },
+  "tests_summary": "Unit tests in world.py cover player registration, zone assignment, interest management (nearby players), and reconnection slot hold/release.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: world_server/__init__.py ===
+"""World server package."""
+from .world import Player, World
+from .tick import TickLoop, ReconnectionManager
+from .server import WorldServer
+
+__all__ = ["Player", "World", "TickLoop", "ReconnectionManager", "WorldServer"]
+=== END FILE ===
+=== FILE: world_server/world.py ===
+"""
+World state management for the MMO server.
+Handles players, zones, interest management, and reconnection slots.
+"""
+import asyncio
+import json
+import math
+import time
+from typing import Dict, List, Optional, Set, Tuple
+
+# Zone size for spatial partitioning
+ZONE_SIZE = 100.0
+
+class Player:
+    """Represents a connected player."""
+    def __init__(self, player_id: str, token: str, name: str):
+        self.id = player_id
+        self.token = token
+        self.name = name
+        self.x = 0.0
+        self.y = 0.0
+        self.zone: Optional[Tuple[int, int]] = None
+        self.connected = False
+        self.socket = None
+        self.last_seen = time.time()
+        self.rate_limit_count = 0
+        self.rate_limit_reset = time.time()
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "x": self.x,
+            "y": self.y,
+            "zone": self.zone
+        }
+
+class World:
+    """Manages all players and spatial zones."""
+    def __init__(self):
+        self.players: Dict[str, Player] = {}
+        self.zones: Dict[Tuple[int, int], Set[str]] = {}
+        self.reconnection_slots: Dict[str, float] = {}  # player_id -> expiry timestamp
+
+    def _get_zone(self, x: float, y: float) -> Tuple[int, int]:
+        return (int(x // ZONE_SIZE), int(y // ZONE_SIZE))
+
+    def add_player(self, player: Player) -> None:
+        """Add a new player to the world."""
+        self.players[player.id] = player
+        self._update_zone(player)
+
+    def remove_player(self, player_id: str) -> None:
+        """Remove a player from the world."""
+        player = self.players.get(player_id)
+        if player:
+            self._remove_from_zone(player)
+            del self.players[player_id]
+
+    def _update_zone(self, player: Player) -> None:
+        """Update player's zone membership."""
+        new_zone = self._get_zone(player.x, player.y)
+        if player.zone != new_zone:
+            if player.zone:
+                self._remove_from_zone(player)
+            player.zone = new_zone
+            self.zones.setdefault(new_zone, set()).add(player.id)
+
+    def _remove_from_zone(self, player: Player) -> None:
+        if player.zone:
+            zone_players = self.zones.get(player.zone)
+            if zone_players:
+                zone_players.discard(player.id)
+                if not zone_players:
+                    del self.zones[player.zone]
+            player.zone = None
+
+    def get_nearby_players(self, player: Player, radius: float = 150.0) -> List[Player]:
+        """Return players within a radius using zone adjacency."""
+        if not player.zone:
+            return []
+        cx, cy = player.zone
+        nearby_ids: Set[str] = set()
+        # Check 3x3 grid around player's zone
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                zone = (cx + dx, cy + dy)
+                ids = self.zones.get(zone, set())
+                nearby_ids.update(ids)
+        # Filter by actual distance
+        result = []
+        for pid in nearby_ids:
+            if pid == player.id:
+                continue
+            other = self.players.get(pid)
+            if other and other.connected:
+                dist = math.hypot(player.x - other.x, player.y - other.y)
+                if dist <= radius:
+                    result.append(other)
+        return result
+
+    def update(self, dt: float) -> None:
+        """Update world state (placeholder for future physics/AI)."""
+        # In a real implementation, this would move NPCs, process events, etc.
+        pass
+
+    def broadcast_state(self) -> None:
+        """Send state updates to all connected players."""
+        for player in self.players.values():
+            if not player.connected or not player.socket:
+                continue
+            nearby = self.get_nearby_players(player)
+            state = {
+                "type": "state",
+                "players": [p.to_dict() for p in nearby],
+                "you": player.to_dict()
+            }
+            try:
+                asyncio.create_task(player.socket.send(json.dumps(state)))
+            except Exception:
+                # Socket may be closed; will be handled by disconnect
+                pass
+
+    # Reconnection slot management
+    def hold_reconnection_slot(self, player_id: str, hold_seconds: float = 30.0) -> None:
+        """Reserve a slot for a disconnected player."""
+        self.reconnection_slots[player_id] = time.time() + hold_seconds
+
+    def release_reconnection_slot(self, player_id: str) -> None:
+        """Remove a reconnection slot."""
+        self.reconnection_slots.pop(player_id, None)
+
+    def can_reconnect(self, player_id: str) -> bool:
+        """Check if a player can reconnect (slot exists and not expired)."""
+        expiry = self.reconnection_slots.get(player_id)
+        if expiry is None:
+            return False
+        if time.time() > expiry:
+            del self.reconnection_slots[player_id]
+            return False
+        return True
+
+    def cleanup_expired_slots(self) -> None:
+        """Remove expired reconnection slots."""
+        now = time.time()
+        expired = [pid for pid, exp in self.reconnection_slots.items() if now > exp]
+        for pid in expired:
+            del self.reconnection_slots[pid]
+
+# ----------------------------------------------------------------------
+# Unit tests (run with `python world.py`)
+# ----------------------------------------------------------------------
+if __name__ == "__main__":
+    import unittest
+
+    class TestWorld(unittest.TestCase):
+        def setUp(self):
+            self.world = World()
+            self.p1 = Player("p1", "token1", "Alice")
+            self.p2 = Player("p2", "token2", "Bob")
+            self.p3 = Player("p3", "token3", "Charlie")
+
+        def test_add_player_and_zone(self):
+            self.world.add_player(self.p1)
+            self.assertIn("p1", self.world.players)
+            self.assertEqual(self.p1.zone, (0, 0))
+
+        def test_zone_update(self):
+            self.world.add_player(self.p1)
+            self.p1.x = 150.0
+            self.world._update_zone(self.p1)
+            self.assertEqual(self.p1.zone, (1, 0))
+
+        def test_nearby_players(self):
+            self.world.add_player(self.p1)
+            self.world.add_player(self.p2)
+            self.p1.connected = True
+            self.p2.connected = True
+            self.p2.x = 10.0
+            self.p2.y = 10.0
+            nearby = self.world.get_nearby_players(self.p1)
+            self.assertIn(self.p2, nearby)
+
+        def test_reconnection_slot(self):
+            self.world.hold_reconnection_slot("p1", hold_seconds=30)
+            self.assertTrue(self.world.can_reconnect("p1"))
+            self.world.release_reconnection_slot("p1")
+            self.assertFalse(self.world.can_reconnect("p1"))
+
+    unittest.main()
+=== END FILE ===
+=== FILE: world_server/tick.py ===
+"""
+Tick loop and reconnection manager for the world server.
+"""
+import asyncio
+import time
+from typing import Dict, Optional
+
+class TickLoop:
+    """Runs the world update at a fixed rate (20Hz)."""
+    def __init__(self, world, tick_rate: float = 20.0):
+        self.world = world
+        self.tick_rate = tick_rate
+        self.interval = 1.0 / tick_rate
+        self._task: Optional[asyncio.Task] = None
+        self._running = False
+
+    async def start(self):
+        if self._running:
+            return
+        self._running = True
+        self._task = asyncio.create_task(self._run())
+
+    async def stop(self):
+        self._running = False
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+
+    async def _run(self):
+        while self._running:
+            start = time.monotonic()
+            self.world.update(self.interval)
+            self.world.broadcast_state()
+            self.world.cleanup_expired_slots()
+            elapsed = time.monotonic() - start
+            sleep_time = self.interval - elapsed
+            if sleep_time > 0:
+                await asyncio.sleep(sleep_time)
+
+class ReconnectionManager:
+    """Manages reconnection slots for disconnected players."""
+    def __init__(self, world, hold_seconds: float = 30.0):
+        self.world = world
+        self.hold_seconds = hold_seconds
+
+    def hold(self, player_id: str):
+        self.world.hold_reconnection_slot(player_id, self.hold_seconds)
+
+    def release(self, player_id: str):
+        self.world.release_reconnection_slot(player_id)
+
+    def can_reconnect(self, player_id: str) -> bool:
+        return self.world.can_reconnect(player_id)
+=== END FILE ===
+=== FILE: world_server/server.py ===
+"""
+WebSocket server for the MMO world.
+Handles authentication, player connection, message routing, and reconnection.
+"""
+import asyncio
+import json
+import os
+import time
+from typing import Optional
+
+import websockets
+from websockets.exceptions import ConnectionClosed
+
+# Assume these are provided by other units (auth_server, persistence_layer)
+from auth_client import validate_token, get_player_info
+from persistence_client import save_player_state, load_player_state
+
+from .world import World, Player
+from .tick import TickLoop, ReconnectionManager
+
+class WorldServer:
+    def __init__(self, host: str = "0.0.0.0", port: int = 8765):
+        self.host = host
+        self.port = port
+        self.world = World()
+        self.tick_loop = TickLoop(self.world)
+        self.reconnect_mgr = ReconnectionManager(self.world)
+        self.rate_limit_max = int(os.getenv("RATE_LIMIT_MAX", "10"))
+        self.rate_limit_window = float(os.getenv("RATE_LIMIT_WINDOW", "1.0"))
+
+    async def start(self):
+        await self.tick_loop.start()
+        async with websockets.serve(self.handle_connection, self.host, self.port):
+            print(f"World server listening on ws://{self.host}:{self.port}")
+            await asyncio.Future()  # run forever
+
+    async def handle_connection(self, websocket, path):
+        """Handle a new WebSocket connection."""
+        # Step 1: Authenticate
+        try:
+            token = await asyncio.wait_for(websocket.recv(), timeout=5.0)
+            token = json.loads(token).get("token")
+            if not token:
+                await websocket.send(json.dumps({"type": "error", "message": "Missing token"}))
+                await websocket.close()
+                return
+            player_info = await validate_token(token)
+            if not player_info:
+                await websocket.send(json.dumps({"type": "error", "message": "Invalid token"}))
+                await websocket.close()
+                return
+        except (asyncio.TimeoutError, json.JSONDecodeError, KeyError):
+            await websocket.send(json.dumps({"type": "error", "message": "Authentication failed"}))
+            await websocket.close()
+            return
+
+        player_id = player_info["player_id"]
+        name = player_info.get("name", "Player")
+
+        # Step 2: Check reconnection or create new player
+        if self.reconnect_mgr.can_reconnect(player_id):
+            # Reconnecting player
+            player = self.world.players.get(player_id)
+            if player is None:
+                # Should not happen, but create a new one
+                player = Player(player_id, token, name)
+                self.world.add_player(player)
+            player.connected = True
+            player.socket = websocket
+            player.token = token
+            self.reconnect_mgr.release(player_id)
+            await websocket.send(json.dumps({"type": "welcome", "reconnected": True}))
+        else:
+            # New player
+            player = Player(player_id, token, name)
+            self.world.add_player(player)
+            player.connected = True
+            player.socket = websocket
+            # Load persisted state if any
+            saved = await load_player_state(player_id)
+            if saved:
+                player.x = saved.get("x", 0.0)
+                player.y = saved.get("y", 0.0)
+            self.world._update_zone(player)
+            await websocket.send(json.dumps({"type": "welcome", "reconnected": False}))
+
+        # Step 3: Message loop
+        try:
+            async for raw_message in websocket:
+                # Rate limiting
+                now = time.time()
+                if now - player.rate_limit_reset > self.rate_limit_window:
+                    player.rate_limit_count = 0
+                    player.rate_limit_reset = now
+                player.rate_limit_count += 1
+                if player.rate_limit_count > self.rate_limit_max:
+                    await websocket.send(json.dumps({"type": "error", "message": "Rate limit exceeded"}))
+                    await websocket.close()
+                    break
+
+                try:
+                    message = json.loads(raw_message)
+                except json.JSONDecodeError:
+                    await websocket.send(json.dumps({"type": "error", "message": "Invalid JSON"}))
+                    continue
+
+                msg_type = message.get("type")
+                if msg_type == "position":
+                    x = float(message.get("x", 0.0))
+                    y = float(message.get("y", 0.0))
+                    # Basic validation
+                    if not (-10000 <= x <= 10000 and -10000 <= y <= 10000):
+                        await websocket.send(json.dumps({"type": "error", "message": "Position out of bounds"}))
+                        continue
+                    player.x = x
+                    player.y = y
+                    self.world._update_zone(player)
+                    player.last_seen = time.time()
+                elif msg_type == "ping":
+                    await websocket.send(json.dumps({"type": "pong"}))
+                else:
+                    await websocket.send(json.dumps({"type": "error", "message": "Unknown message type"}))
+        except ConnectionClosed:
+            pass
+        finally:
+            # Disconnect handling
+            player.connected = False
+            player.socket = None
+            self.reconnect_mgr.hold(player_id)
+            # Save state asynchronously
+            asyncio.create_task(save_player_state(player_id, {"x": player.x, "y": player.y}))
+
+def main():
+    host = os.getenv("WORLD_HOST", "0.0.0.0")
+    port = int(os.getenv("WORLD_PORT", "8765"))
+    server = WorldServer(host, port)
+    try:
+        asyncio.run(server.start())
+    except KeyboardInterrupt:
+        print("Shutting down...")
+
+if __name__ == "__main__":
+    main()
+=== END FILE ===
+=== END OF RESPONSE ===

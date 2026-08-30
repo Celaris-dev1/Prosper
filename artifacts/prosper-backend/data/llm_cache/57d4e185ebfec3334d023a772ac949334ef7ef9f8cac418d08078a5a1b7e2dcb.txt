@@ -1,0 +1,235 @@
+1786614829.5043302
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; all inputs validated via state validation and direction checks. No secrets or SQL used."
+  },
+  "tests_summary": "Tests will cover movement tick, direction queue overflow, growth application, boundary collisions, self-collision, state reset on invalid data, and speed changes mid-move.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: snake_logic/__init__.py ===
+"""Snake Logic package - movement, growth, and state management for Snake Eater Reborn."""
+from .state import SnakeState, DIRECTION_MAP, OPPOSITE_DIRECTION
+from .movement import get_next_head_position, is_valid_move, update_direction_queue, move_snake
+from .growth import apply_growth, set_growth
+
+__all__ = [
+    "SnakeState",
+    "DIRECTION_MAP",
+    "OPPOSITE_DIRECTION",
+    "get_next_head_position",
+    "is_valid_move",
+    "update_direction_queue",
+    "move_snake",
+    "apply_growth",
+    "set_growth",
+]
+=== END FILE ===
+=== FILE: snake_logic/state.py ===
+"""Snake state management."""
+from dataclasses import dataclass, field
+from typing import List, Tuple, Optional
+
+# Direction vectors
+UP = (0, -1)
+DOWN = (0, 1)
+LEFT = (-1, 0)
+RIGHT = (1, 0)
+
+DIRECTION_MAP = {
+    "up": UP,
+    "down": DOWN,
+    "left": LEFT,
+    "right": RIGHT,
+}
+
+OPPOSITE_DIRECTION = {
+    "up": "down",
+    "down": "up",
+    "left": "right",
+    "right": "left",
+}
+
+MAX_QUEUE_SIZE = 3
+
+
+@dataclass
+class SnakeState:
+    """Represents the full state of the snake at any moment."""
+    body: List[Tuple[int, int]] = field(default_factory=list)
+    direction: str = "right"
+    direction_queue: List[str] = field(default_factory=list)
+    growth_counter: int = 0
+    grid_width: int = 20
+    grid_height: int = 20
+    speed: int = 1  # ticks per second (or arbitrary speed multiplier)
+
+    def reset(
+        self,
+        start_body: Optional[List[Tuple[int, int]]] = None,
+        start_direction: str = "right",
+        grid_width: int = 20,
+        grid_height: int = 20,
+    ) -> None:
+        """Reset the snake to a valid initial state."""
+        if start_body is None:
+            # Default: length 3 in the middle of the grid
+            mid_x = grid_width // 2
+            mid_y = grid_height // 2
+            start_body = [(mid_x, mid_y), (mid_x - 1, mid_y), (mid_x - 2, mid_y)]
+        self.body = list(start_body)
+        self.direction = start_direction
+        self.direction_queue = []
+        self.growth_counter = 0
+        self.grid_width = grid_width
+        self.grid_height = grid_height
+        self.speed = 1
+
+    def validate(self) -> bool:
+        """Validate the state: non‑empty body, integer positions within grid, valid directions."""
+        if not self.body:
+            return False
+        for x, y in self.body:
+            if not isinstance(x, int) or not isinstance(y, int):
+                return False
+            if x < 0 or x >= self.grid_width or y < 0 or y >= self.grid_height:
+                return False
+        if self.direction not in DIRECTION_MAP:
+            return False
+        if len(self.direction_queue) > MAX_QUEUE_SIZE:
+            return False
+        for d in self.direction_queue:
+            if d not in DIRECTION_MAP:
+                return False
+        return True
+
+    @property
+    def head(self) -> Tuple[int, int]:
+        """Return the head position."""
+        return self.body[0]
+
+    @property
+    def length(self) -> int:
+        """Return the current length of the snake."""
+        return len(self.body)
+=== END FILE ===
+=== FILE: snake_logic/movement.py ===
+"""Movement logic for the snake."""
+from typing import Optional, Tuple
+from .state import SnakeState, DIRECTION_MAP, OPPOSITE_DIRECTION, MAX_QUEUE_SIZE
+
+
+def get_next_head_position(state: SnakeState) -> Tuple[int, int]:
+    """Return the position the head would move to given the current direction."""
+    dx, dy = DIRECTION_MAP[state.direction]
+    head_x, head_y = state.head
+    return (head_x + dx, head_y + dy)
+
+
+def is_valid_move(state: SnakeState, direction: Optional[str] = None) -> bool:
+    """
+    Check if moving in the given direction (or current direction) is valid.
+    Valid means: direction exists, not a 180° reversal, and the next head
+    position is within grid boundaries and does not collide with the body
+    (excluding the tail if not growing).
+    """
+    if direction is None:
+        direction = state.direction
+    if direction not in DIRECTION_MAP:
+        return False
+    # Prevent reversing into itself (unless length 1, but we disallow anyway)
+    if len(state.body) > 1 and direction == OPPOSITE_DIRECTION[state.direction]:
+        return False
+    # Compute next head position with the candidate direction
+    dx, dy = DIRECTION_MAP[direction]
+    head_x, head_y = state.head
+    next_pos = (head_x + dx, head_y + dy)
+    # Boundary check
+    if next_pos[0] < 0 or next_pos[0] >= state.grid_width or next_pos[1] < 0 or next_pos[1] >= state.grid_height:
+        return False
+    # Collision check (tail moves if not growing)
+    body_to_check = state.body if state.growth_counter > 0 else state.body[:-1]
+    if next_pos in body_to_check:
+        return False
+    return True
+
+
+def update_direction_queue(state: SnakeState, direction: str) -> bool:
+    """
+    Add a direction to the queue if valid and not exceeding MAX_QUEUE_SIZE.
+    Returns True if added, False otherwise.
+    """
+    if direction not in DIRECTION_MAP:
+        return False
+    # Prevent reversing relative to the last queued direction or current direction
+    last_dir = state.direction_queue[-1] if state.direction_queue else state.direction
+    if direction == OPPOSITE_DIRECTION[last_dir]:
+        return False
+    if len(state.direction_queue) >= MAX_QUEUE_SIZE:
+        return False  # overflow: ignore
+    state.direction_queue.append(direction)
+    return True
+
+
+def move_snake(state: SnakeState) -> bool:
+    """
+    Perform one movement tick.
+    Returns True if the move was successful, False if it resulted in a collision
+    (wall or self). On collision, the state is reset to a valid default.
+    """
+    # Validate state; reset if corrupted
+    if not state.validate():
+        state.reset()
+        return False
+
+    # Pop next direction from queue if any
+    if state.direction_queue:
+        state.direction = state.direction_queue.pop(0)
+
+    # Compute next head position
+    dx, dy = DIRECTION_MAP[state.direction]
+    head_x, head_y = state.head
+    next_head = (head_x + dx, head_y + dy)
+
+    # Boundary check
+    if next_head[0] < 0 or next_head[0] >= state.grid_width or next_head[1] < 0 or next_head[1] >= state.grid_height:
+        state.reset()
+        return False
+
+    # Self‑collision check (tail moves if not growing)
+    body_to_check = state.body if state.growth_counter > 0 else state.body[:-1]
+    if next_head in body_to_check:
+        state.reset()
+        return False
+
+    # Move: insert new head, remove tail if not growing
+    state.body.insert(0, next_head)
+    if state.growth_counter > 0:
+        state.growth_counter -= 1
+    else:
+        state.body.pop()
+    return True
+=== END FILE ===
+=== FILE: snake_logic/growth.py ===
+"""Growth logic for the snake."""
+from .state import SnakeState
+
+
+def apply_growth(state: SnakeState, amount: int = 1) -> None:
+    """Increase the growth counter, causing the snake to grow on subsequent moves."""
+    if amount < 0:
+        raise ValueError("Growth amount must be non-negative")
+    state.growth_counter += amount
+
+
+def set_growth(state: SnakeState, amount: int) -> None:
+    """Set the growth counter to a specific value."""
+    if amount < 0:
+        raise ValueError("Growth amount must be non-negative")
+    state.growth_counter = amount
+=== END FILE ===

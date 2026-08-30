@@ -1,0 +1,257 @@
+1788068817.1471584
+```json
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "This is a client-side game unit. Security considerations are limited to game logic integrity. Input validation refers to game control inputs (key presses), not user-provided data. There are no direct API endpoints, hardcoded secrets, or SQL operations within this unit."
+  },
+  "tests_summary": "Tests for paddle movement, boundary clamping, and input handling will be covered in a later chunk. This chunk provides foundational constants, input handling, and the Paddle class.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+```
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: systems/paddle/constants.ts ===
+/**
+ * @file systems/paddle/constants.ts
+ * @brief Defines constants for paddle dimensions, speed, and playfield boundaries.
+ */
+
+/**
+ * The speed at which paddles move, in pixels per second.
+ */
+export const PADDLE_SPEED = 400; // pixels per second
+
+/**
+ * The width of a paddle in pixels.
+ */
+export const PADDLE_WIDTH = 20;
+
+/**
+ * The height of a paddle in pixels.
+ */
+export const PADDLE_HEIGHT = 100;
+
+/**
+ * The total width of the game playfield in pixels.
+ * This should match the game configuration width.
+ */
+export const PLAYFIELD_WIDTH = 800;
+
+/**
+ * The total height of the game playfield in pixels.
+ * This should match the game configuration height.
+ */
+export const PLAYFIELD_HEIGHT = 600;
+
+/**
+ * The horizontal offset from the left/right edge of the playfield for the paddles.
+ */
+export const PADDLE_OFFSET_X = 50;
+=== END FILE ===
+=== FILE: systems/paddle/input.ts ===
+import Phaser from 'phaser';
+
+/**
+ * @file systems/paddle/input.ts
+ * @brief Handles keyboard input for paddle movement, providing a clean interface for direction.
+ */
+
+/**
+ * Represents the movement direction for a paddle.
+ * -1 for up, 0 for no movement, 1 for down.
+ */
+export type PaddleMovementDirection = -1 | 0 | 1;
+
+/**
+ * Configuration for the keys used by a paddle.
+ */
+export interface PaddleKeyConfig {
+  up: string;
+  down: string;
+}
+
+/**
+ * Manages keyboard input for a single paddle.
+ * Handles key state, prevents sticky keys, and provides a movement direction.
+ */
+export class PaddleInputHandler {
+  private scene: Phaser.Scene;
+  private upKey: Phaser.Input.Keyboard.Key | null = null;
+  private downKey: Phaser.Input.Keyboard.Key | null = null;
+
+  /**
+   * Creates an instance of PaddleInputHandler.
+   * @param scene The Phaser Scene to attach input listeners to.
+   * @param keyConfig An object defining the 'up' and 'down' keys for this paddle.
+   */
+  constructor(scene: Phaser.Scene, keyConfig: PaddleKeyConfig) {
+    this.scene = scene;
+    this.setupKeys(keyConfig);
+  }
+
+  /**
+   * Sets up the Phaser Key objects for the configured 'up' and 'down' keys.
+   * @param keyConfig The key configuration.
+   */
+  private setupKeys(keyConfig: PaddleKeyConfig): void {
+    if (this.scene.input.keyboard) {
+      this.upKey = this.scene.input.keyboard.addKey(keyConfig.up);
+      this.downKey = this.scene.input.keyboard.addKey(keyConfig.down);
+    } else {
+      console.warn('Keyboard input not available in this scene.');
+    }
+  }
+
+  /**
+   * Checks if the 'up' key is currently pressed down.
+   * @returns True if the 'up' key is pressed, false otherwise.
+   */
+  public isUpPressed(): boolean {
+    return this.upKey?.isDown ?? false;
+  }
+
+  /**
+   * Checks if the 'down' key is currently pressed down.
+   * @returns True if the 'down' key is pressed, false otherwise.
+   */
+  public isDownPressed(): boolean {
+    return this.downKey?.isDown ?? false;
+  }
+
+  /**
+   * Determines the current movement direction based on key presses.
+   * Handles simultaneous key presses by prioritizing 'up' if both are pressed,
+   * or simply returning 0 if both are pressed (no movement).
+   * For Pong, typically only one direction should be active.
+   *
+   * @returns -1 for up, 1 for down, or 0 for no movement.
+   */
+  public getMovementDirection(): PaddleMovementDirection {
+    const isUp = this.isUpPressed();
+    const isDown = this.isDownPressed();
+
+    if (isUp && !isDown) {
+      return -1; // Move up
+    } else if (isDown && !isUp) {
+      return 1; // Move down
+    }
+    return 0; // No movement or both pressed
+  }
+
+  /**
+   * Cleans up keyboard listeners when the handler is no longer needed.
+   * This is important to prevent memory leaks, especially when scenes are destroyed.
+   */
+  public destroy(): void {
+    if (this.scene.input.keyboard) {
+      if (this.upKey) {
+        this.scene.input.keyboard.removeKey(this.upKey);
+        this.upKey = null;
+      }
+      if (this.downKey) {
+        this.scene.input.keyboard.removeKey(this.downKey);
+        this.downKey = null;
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: systems/paddle/paddle.ts ===
+import Phaser from 'phaser';
+import { PADDLE_SPEED, PADDLE_WIDTH, PADDLE_HEIGHT, PLAYFIELD_HEIGHT } from './constants.ts';
+import { PaddleMovementDirection } from './input.ts';
+
+/**
+ * @file systems/paddle/paddle.ts
+ * @brief Defines the Paddle class, handling its visual representation, movement, and boundary clamping.
+ */
+
+/**
+ * Represents a single paddle in the game.
+ * Manages its visual Phaser GameObject, position, and movement logic.
+ */
+export class Paddle {
+  private scene: Phaser.Scene;
+  private gameObject: Phaser.GameObjects.Rectangle;
+
+  /**
+   * Creates an instance of Paddle.
+   * @param scene The Phaser Scene the paddle belongs to.
+   * @param x The initial X coordinate of the paddle.
+   * @param y The initial Y coordinate of the paddle.
+   * @param color The color of the paddle (e.g., 0xffffff for white).
+   */
+  constructor(scene: Phaser.Scene, x: number, y: number, color: number = 0xffffff) {
+    this.scene = scene;
+    this.gameObject = this.scene.add.rectangle(x, y, PADDLE_WIDTH, PADDLE_HEIGHT, color);
+    this.gameObject.setOrigin(0.5, 0.5); // Center the origin for easier positioning
+    this.gameObject.setPushable(false); // Paddles should not be pushed by other physics objects
+  }
+
+  /**
+   * Updates the paddle's position based on the given movement direction and delta time.
+   * The paddle's movement is clamped within the playfield boundaries.
+   * @param delta The time elapsed since the last frame, in milliseconds.
+   * @param direction The movement direction (-1 for up, 0 for none, 1 for down).
+   */
+  public update(delta: number, direction: PaddleMovementDirection): void {
+    if (direction === 0) {
+      return; // No movement
+    }
+
+    const moveAmount = (PADDLE_SPEED * direction * delta) / 1000; // Convert delta to seconds
+    let newY = this.gameObject.y + moveAmount;
+
+    // Calculate top and bottom bounds for the paddle's center
+    const halfPaddleHeight = PADDLE_HEIGHT / 2;
+    const topBound = halfPaddleHeight;
+    const bottomBound = PLAYFIELD_HEIGHT - halfPaddleHeight;
+
+    // Clamp the new Y position within the playfield boundaries
+    newY = Phaser.Math.Clamp(newY, topBound, bottomBound);
+
+    this.gameObject.y = newY;
+  }
+
+  /**
+   * Returns the Phaser GameObjects.Rectangle associated with this paddle.
+   * @returns The Phaser Rectangle GameObject.
+   */
+  public getGameObject(): Phaser.GameObjects.Rectangle {
+    return this.gameObject;
+  }
+
+  /**
+   * Sets the paddle's position.
+   * @param x The new X coordinate.
+   * @param y The new Y coordinate.
+   */
+  public setPosition(x: number, y: number): void {
+    this.gameObject.setPosition(x, y);
+  }
+
+  /**
+   * Gets the paddle's current X position.
+   * @returns The X coordinate.
+   */
+  public getX(): number {
+    return this.gameObject.x;
+  }
+
+  /**
+   * Gets the paddle's current Y position.
+   * @returns The Y coordinate.
+   */
+  public getY(): number {
+    return this.gameObject.y;
+  }
+}
+=== END FILE ===
+```

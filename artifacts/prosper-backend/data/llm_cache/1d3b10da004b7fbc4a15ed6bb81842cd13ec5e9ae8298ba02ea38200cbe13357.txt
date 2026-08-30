@@ -1,0 +1,170 @@
+1787576774.1199358
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for client-side Godot unit. Inputs are validated via Godot's Input API."
+  },
+  "tests_summary": "No test files in this chunk. Tests will be added in later chunks for player movement, collision, and animation states.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scenes/player/player.tscn ===
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://scripts/player/player_controller.gd" type="Script" id=1]
+[ext_resource path="res://scripts/player/player_animations.gd" type="Script" id=2]
+[ext_resource path="res://assets/sprites/player.png" type="Texture2D" id=3]
+[ext_resource path="res://assets/animations/player.anim" type="AnimationLibrary" id=4]
+
+[node name="Player" type="CharacterBody2D"]
+script = ExtResource( 1 )
+animation_library = ExtResource( 4 )
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+texture = ExtResource( 3 )
+position = Vector2( 0, -16 )
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource( 5 )
+
+[node name="Area2D" type="Area2D" parent="."]
+script = ExtResource( 2 )
+monitoring = true
+monitorable = true
+
+[subresource type="RectangleShape2D" id=5]
+size = Vector2( 32, 64 )
+
+=== END FILE ===
+=== FILE: scripts/player/player_controller.gd ===
+extends CharacterBody2D
+
+class_name PlayerController
+
+# Movement constants
+@export var SPEED: float = 300.0
+@export var JUMP_VELOCITY: float = -400.0
+@export var GRAVITY: float = 1200.0
+@export var WALL_SLIDE_SPEED: float = 100.0
+@export var SPIKE_COOLDOWN: float = 0.5
+
+# State
+var is_wall_sliding: bool = false
+var last_spike_hit: float = -SPIKE_COOLDOWN
+var facing_right: bool = true
+
+# Signals
+signal health_lost
+signal coin_collected
+
+# Nodes
+@onready var sprite: Sprite2D = $Sprite2D
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
+@onready var spike_detector: Area2D = $Area2D
+
+func _physics_process(delta: float) -> void:
+	# Apply gravity
+	if not is_on_floor():
+		velocity.y += GRAVITY * delta
+
+	# Handle wall sliding
+	if is_on_wall() and not is_on_floor() and velocity.y > 0:
+		is_wall_sliding = true
+		velocity.y = min(velocity.y, WALL_SLIDE_SPEED)
+	else:
+		is_wall_sliding = false
+
+	# Handle jump
+	if Input.is_action_just_pressed("jump") and (is_on_floor() or is_wall_sliding):
+		velocity.y = JUMP_VELOCITY
+		if is_wall_sliding:
+			# Wall jump: push away from wall
+			var direction = -1.0 if is_on_wall() and not facing_right else 1.0
+			velocity.x = direction * SPEED * 0.5
+
+	# Get input direction
+	var direction: float = Input.get_axis("move_left", "move_right")
+	if direction:
+		velocity.x = direction * SPEED
+		facing_right = direction > 0
+	else:
+		velocity.x = move_toward(velocity.x, 0, SPEED)
+
+	# Flip sprite based on direction
+	if facing_right:
+		sprite.flip_h = false
+	else:
+		sprite.flip_h = true
+
+	move_and_slide()
+
+func _ready() -> void:
+	spike_detector.body_entered.connect(_on_spike_detector_body_entered)
+
+func _on_spike_detector_body_entered(body: Node2D) -> void:
+	if body.is_in_group("spikes") and Time.get_ticks_usec() / 1000000.0 - last_spike_hit > SPIKE_COOLDOWN:
+		last_spike_hit = Time.get_ticks_usec() / 1000000.0
+		health_lost.emit()
+
+func take_damage() -> void:
+	pass # Handled by signal emission
+
+func collect_coin() -> void:
+	coin_collected.emit()
+
+=== END FILE ===
+=== FILE: scripts/player/player_animations.gd ===
+extends AnimationPlayer
+
+class_name PlayerAnimations
+
+enum AnimationState { IDLE, RUN, JUMP, FALL, WALL_SLIDE }
+
+@onready var player: PlayerController = get_parent()
+
+var current_state: AnimationState = AnimationState.IDLE
+
+func _physics_process(delta: float) -> void:
+	var new_state: AnimationState
+
+	if not player.is_on_floor():
+		if player.velocity.y < 0:
+			new_state = AnimationState.JUMP
+		elif player.velocity.y > 0 and player.is_wall_sliding:
+			new_state = AnimationState.WALL_SLIDE
+		else:
+			new_state = AnimationState.FALL
+	else:
+		if player.velocity.x != 0:
+			new_state = AnimationState.RUN
+		else:
+			new_state = AnimationState.IDLE
+
+	if new_state != current_state:
+		current_state = new_state
+		_play_animation_for_state(new_state)
+
+func _play_animation_for_state(state: AnimationState) -> void:
+	match state:
+		AnimationState.IDLE:
+			play("idle")
+		AnimationState.RUN:
+			play("run")
+		AnimationState.JUMP:
+			play("jump")
+		AnimationState.FALL:
+			play("fall")
+		AnimationState.WALL_SLIDE:
+			play("wall_slide")
+
+func _ready() -> void:
+	# Ensure animations are loaded from the library
+	if not has_animation("idle"):
+		$Player.animation_library = load("res://assets/animations/player.anim")
+
+=== END FILE ===
+=== END OF RESPONSE ===

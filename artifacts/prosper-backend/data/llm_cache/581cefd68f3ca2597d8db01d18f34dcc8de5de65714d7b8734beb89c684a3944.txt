@@ -1,0 +1,168 @@
+1787390996.8670046
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Backend is internal service layer; auth/rate limiting handled at API gateway per project conventions. Input validation via type hints and runtime checks."
+  },
+  "tests_summary": "Unit tests for collision detection, hitbox precision, damage calculation, and edge cases (simultaneous collisions, missing shapes).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: collision_system/__init__.py ===
+from collision_system.constants import CollisionLayers, CollisionMasks, DamageTypes
+from collision_system.hitbox import Hitbox
+from collision_system.damage_calculator import DamageCalculator
+from collision_system.collision_handler import CollisionHandler
+
+__all__ = [
+    "CollisionLayers",
+    "CollisionMasks",
+    "DamageTypes",
+    "Hitbox",
+    "DamageCalculator",
+    "CollisionHandler",
+]
+=== END FILE ===
+
+=== FILE: collision_system/constants.py ===
+from enum import Enum, auto
+from typing import Final
+
+class CollisionLayers(Enum):
+    PLAYER = auto()
+    ENEMY = auto()
+    PROJECTILE = auto()
+    PICKUP = auto()
+    BOSS = auto()
+
+class CollisionMasks(Enum):
+    PLAYER_MASK = 0b00010  # Detects PROJECTILE and PICKUP
+    ENEMY_MASK = 0b00101   # Detects PLAYER and PROJECTILE
+    PROJECTILE_MASK = 0b01010  # Detects PLAYER and ENEMY
+    PICKUP_MASK = 0b00010   # Detects PLAYER
+    BOSS_MASK = 0b10010    # Detects PLAYER and PROJECTILE
+
+class DamageTypes(Enum):
+    KINETIC = auto()
+    ENERGY = auto()
+    EXPLOSIVE = auto()
+
+# Layer bit flags (Godot-style bitmask)
+LAYER_PLAYER: Final[int] = 1 << 0
+LAYER_ENEMY: Final[int] = 1 << 1
+LAYER_PROJECTILE: Final[int] = 1 << 2
+LAYER_PICKUP: Final[int] = 1 << 3
+LAYER_BOSS: Final[int] = 1 << 4
+=== END FILE ===
+
+=== FILE: collision_system/hitbox.py ===
+from dataclasses import dataclass
+from typing import Optional, Tuple
+import math
+
+@dataclass
+class Hitbox:
+    """Represents a collision hitbox with position, size, and metadata."""
+    x: float
+    y: float
+    width: float
+    height: float
+    layer: int
+    mask: int
+    entity_id: str
+    is_active: bool = True
+
+    def overlaps(self, other: 'Hitbox') -> bool:
+        """Check if this hitbox overlaps with another using AABB collision."""
+        if not self.is_active or not other.is_active:
+            return False
+        if (self.mask & other.layer) == 0 or (other.mask & self.layer) == 0:
+            return False
+        return (
+            self.x < other.x + other.width and
+            self.x + self.width > other.x and
+            self.y < other.y + other.height and
+            self.y + self.height > other.y
+        )
+
+    def distance_to(self, other: 'Hitbox') -> float:
+        """Calculate the minimum distance between this hitbox and another."""
+        dx = max(0, other.x - (self.x + self.width), self.x - (other.x + other.width))
+        dy = max(0, other.y - (self.y + self.height), self.y - (other.y + other.height))
+        return math.sqrt(dx**2 + dy**2)
+
+    def contains_point(self, point: Tuple[float, float]) -> bool:
+        """Check if a point (x, y) is inside the hitbox."""
+        px, py = point
+        return (
+            self.x <= px <= self.x + self.width and
+            self.y <= py <= self.y + self.height
+        )
+=== END FILE ===
+
+=== FILE: collision_system/damage_calculator.py ===
+from dataclasses import dataclass
+from enum import Enum
+from typing import Dict, Optional
+from collision_system.constants import DamageTypes
+
+@dataclass
+class DamageResult:
+    amount: float
+    damage_type: DamageTypes
+    is_critical: bool = False
+    is_blocked: bool = False
+
+class DamageCalculator:
+    """Calculates damage based on attacker stats, defender resistances, and damage type."""
+
+    BASE_DAMAGE: float = 10.0
+    CRITICAL_MULTIPLIER: float = 1.5
+    RESISTANCE_REDUCTION: float = 0.5  # 50% reduction if resistant
+
+    def __init__(self):
+        self._type_modifiers: Dict[DamageTypes, float] = {
+            DamageTypes.KINETIC: 1.0,
+            DamageTypes.ENERGY: 1.0,
+            DamageTypes.EXPLOSIVE: 1.25,
+        }
+
+    def calculate_damage(
+        self,
+        base_damage: float,
+        damage_type: DamageTypes,
+        attacker_power: float = 1.0,
+        defender_resistance: Optional[Dict[DamageTypes, float]] = None,
+        critical_chance: float = 0.0,
+    ) -> DamageResult:
+        """Calculate final damage with type modifiers, resistances, and critical hits."""
+        if base_damage <= 0:
+            return DamageResult(amount=0, damage_type=damage_type, is_blocked=True)
+
+        # Apply attacker power
+        damage = base_damage * attacker_power
+
+        # Apply type modifier
+        damage *= self._type_modifiers.get(damage_type, 1.0)
+
+        # Apply defender resistance
+        if defender_resistance and damage_type in defender_resistance:
+            resistance = defender_resistance[damage_type]
+            damage *= max(0, 1.0 - resistance * self.RESISTANCE_REDUCTION)
+
+        # Critical hit check
+        import random
+        is_critical = random.random() < critical_chance
+        if is_critical:
+            damage *= self.CRITICAL_MULTIPLIER
+
+        return DamageResult(
+            amount=round(damage, 2),
+            damage_type=damage_type,
+            is_critical=is_critical,
+        )
+=== END FILE ===

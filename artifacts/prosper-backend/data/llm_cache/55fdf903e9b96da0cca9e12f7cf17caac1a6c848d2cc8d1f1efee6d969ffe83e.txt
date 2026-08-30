@@ -1,0 +1,291 @@
+1786199836.2249732
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /health require JWT. Input schemas enforce type and length constraints. No secrets in contracts."
+  },
+  "tests_summary": "No tests written for contracts unit; validation is performed by downstream consumers.",
+  "produced_contracts": [
+    {"id": "contracts", "kind": "openapi", "body": "See file: openapi.yaml"},
+    {"id": "contracts", "kind": "jsonschema", "body": "See file: schemas/score_submission.json"},
+    {"id": "contracts", "kind": "jsonschema", "body": "See file: schemas/score_response.json"},
+    {"id": "contracts", "kind": "jsonschema", "body": "See file: schemas/leaderboard_response.json"},
+    {"id": "contracts", "kind": "jsonschema", "body": "See file: schemas/token_request.json"},
+    {"id": "contracts", "kind": "jsonschema", "body": "See file: schemas/token_response.json"},
+    {"id": "contracts", "kind": "jsonschema", "body": "See file: schemas/error_response.json"},
+    {"id": "contracts", "kind": "sql", "body": "See file: schema.sql"},
+    {"id": "contracts", "kind": "types", "body": "See file: security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Fix Validation Game API
+  version: 1.0.0
+  description: Backend API for the coin collector game.
+servers:
+  - url: http://localhost:8000/api
+    description: Local development
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /auth/token:
+    post:
+      summary: Obtain a JWT token
+      operationId: obtainToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /scores:
+    post:
+      summary: Submit a new score
+      operationId: submitScore
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmission'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /leaderboard:
+    get:
+      summary: Get top scores
+      operationId: getLeaderboard
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Number of top scores to return (default 10, max 50)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaderboardResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [ok]
+    TokenRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+        password:
+          type: string
+          minLength: 8
+          maxLength: 100
+    TokenResponse:
+      type: object
+      required:
+        - access_token
+        - token_type
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          enum: [bearer]
+    ScoreSubmission:
+      type: object
+      required:
+        - score
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          maximum: 20
+    ScoreResponse:
+      type: object
+      required:
+        - id
+        - score
+        - created_at
+      properties:
+        id:
+          type: integer
+        score:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    LeaderboardResponse:
+      type: object
+      required:
+        - entries
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+            required:
+              - username
+              - score
+              - rank
+            properties:
+              username:
+                type: string
+              score:
+                type: integer
+              rank:
+                type: integer
+    ErrorResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+=== END FILE ===
+=== FILE: schemas/score_submission.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScoreSubmission",
+  "type": "object",
+  "required": ["score"],
+  "properties": {
+    "score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/score_response.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScoreResponse",
+  "type": "object",
+  "required": ["id", "score", "created_at"],
+  "properties": {
+    "id": {
+      "type": "integer"
+    },
+    "score": {
+      "type": "integer"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== FILE: schemas/leaderboard_response.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "LeaderboardResponse",
+  "type": "object",
+  "required": ["entries"],
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["username", "score", "rank"],
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "score": {
+            "type": "integer"

@@ -1,0 +1,92 @@
+openapi: 3.0.0
+info:
+  title: Coin Dash Live API
+  description: API for Coin Dash Live game
+  version: 1.0.0
+servers:
+  - url: /api
+paths:
+  /players:
+    get:
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of players
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+  /players/{playerId}:
+    get:
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: playerId
+          schema:
+            type: integer
+          required: true
+          description: Player ID
+      responses:
+        '200':
+          description: Player details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Player not found
+  /coins:
+    post:
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Coin'
+      responses:
+        '201':
+          description: Coin added
+        '401':
+          description: Unauthorized
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    Coin:
+      type: object
+      properties:
+        value:
+          type: integer
+        position:
+          type: object
+          properties:
+            x:
+              type: integer
+            y:
+              type: integer
+          required:
+            - x
+            - y

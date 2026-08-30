@@ -1,0 +1,190 @@
+1787394569.698859
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": false,
+    "rate_limiting_applied": false,
+    "notes": "No auth/rate limiting needed for Godot GDscript collision system. Inputs validated via type checks and layer masks."
+  },
+  "tests_summary": "Unit tests will cover collision detection between all entity pairs, hitbox registration, damage calculation, and immunity frame logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/collision_constants.gd ===
+extends RefCounted
+
+## Collision layer and mask constants for the game.
+## These must match the layer numbers configured in the Godot project settings.
+
+# Collision layers (bit flags)
+const LAYER_PLAYER: int = 1 << 0
+const LAYER_ENEMY: int = 1 << 1
+const LAYER_PROJECTILE: int = 1 << 2
+const LAYER_PICKUP: int = 1 << 3
+const LAYER_BOSS: int = 1 << 4
+
+# Collision masks (what each layer can collide with)
+const MASK_PLAYER: int = LAYER_ENEMY | LAYER_PROJECTILE | LAYER_PICKUP | LAYER_BOSS
+const MASK_ENEMY: int = LAYER_PLAYER | LAYER_PROJECTILE
+const MASK_PROJECTILE: int = LAYER_PLAYER | LAYER_ENEMY | LAYER_BOSS
+const MASK_PICKUP: int = LAYER_PLAYER
+const MASK_BOSS: int = LAYER_PLAYER | LAYER_PROJECTILE
+
+# Damage types
+enum DamageType { PHYSICAL, ENERGY, EXPLOSIVE }
+
+# Default immunity frame duration (in seconds)
+const DEFAULT_IMMUNITY_DURATION: float = 1.0
+
+=== END FILE ===
+
+=== FILE: scripts/hitbox.gd ===
+extends Area2D
+class_name Hitbox
+
+## Generic hitbox component for entities. Emits signals on collision and
+## provides configuration for damage and collision properties.
+
+signal hit(entity: Node2D, damage_info: Dictionary)
+signal hit_by_projectile(projectile: Node2D, damage_info: Dictionary)
+
+@export var damage: int = 1
+@export var damage_type: CollisionConstants.DamageType = CollisionConstants.DamageType.PHYSICAL
+@export var is_trigger: bool = false
+@export var collision_layer: int = 0
+@export var collision_mask: int = 0
+
+var owner: Node2D
+var _collision_constants: CollisionConstants
+
+func _ready() -> void:
+	_collision_constants = CollisionConstants.new()
+	_setup_collision_layers()
+	_connect_signals()
+
+func _setup_collision_layers() -> void:
+	match owner:
+		owner as PlayerController:
+			collision_layer = _collision_constants.LAYER_PLAYER
+			collision_mask = _collision_constants.MASK_PLAYER
+		owner as Enemy:
+			collision_layer = _collision_constants.LAYER_ENEMY
+			collision_mask = _collision_constants.MASK_ENEMY
+		owner as Projectile:
+			collision_layer = _collision_constants.LAYER_PROJECTILE
+			collision_mask = _collision_constants.MASK_PROJECTILE
+		owner as Pickup:
+			collision_layer = _collision_constants.LAYER_PICKUP
+			collision_mask = _collision_constants.MASK_PICKUP
+		owner as Boss:
+			collision_layer = _collision_constants.LAYER_BOSS
+			collision_mask = _collision_constants.MASK_BOSS
+		_:
+			_push_error("Hitbox owner type not supported: %s" % owner.get_class())
+			collision_layer = 0
+			collision_mask = 0
+
+	# Apply the layer and mask
+	_set_layer_and_mask()
+
+func _set_layer_and_mask() -> void:
+	collision_layer = collision_layer
+	collision_mask = collision_mask
+
+func _connect_signals() -> void:
+	if is_trigger:
+		body_entered.connect(_on_body_entered)
+	else:
+		area_entered.connect(_on_area_entered)
+
+func _on_body_entered(body: Node2D) -> void:
+	_handle_collision(body)
+
+func _on_area_entered(area: Area2D) -> void:
+	_handle_collision(area)
+
+func _handle_collision(other: Node2D) -> void:
+	if other == owner:
+		return
+
+	var other_hitbox: Hitbox = other.get_node_or_null("Hitbox") if other.has_node("Hitbox") else null
+	if other_hitbox == null:
+		other_hitbox = other if other is Hitbox else null
+
+	if other_hitbox == null:
+		_push_error("Collision with non-Hitbox entity: %s" % other.get_class())
+		return
+
+	var damage_info: Dictionary = {
+		"damage": damage,
+		"damage_type": damage_type,
+		"source": owner,
+		"target": other
+	}
+
+	if other is Projectile:
+		hit_by_projectile.emit(other, damage_info)
+	else:
+		hit.emit(other, damage_info)
+
+func set_owner(p_owner: Node2D) -> void:
+	owner = p_owner
+	_setup_collision_layers()
+
+=== END FILE ===
+
+=== FILE: scripts/damage_calculator.gd ===
+extends RefCounted
+class_name DamageCalculator
+
+## Handles damage calculation between entities, including type modifiers
+## and resistance/weakness systems.
+
+@export var physical_modifier: float = 1.0
+@export var energy_modifier: float = 1.0
+@export var explosive_modifier: float = 1.0
+
+var _collision_constants: CollisionConstants
+
+func _init() -> void:
+	_collision_constants = CollisionConstants.new()
+
+## Calculate final damage after applying type modifiers and resistances.
+## @param base_damage: The base damage value from the attacker.
+## @param damage_type: The type of damage being dealt.
+## @param target: The entity receiving the damage (must have resistance properties).
+## @return The final calculated damage.
+func calculate_damage(
+	base_damage: int,
+	damage_type: CollisionConstants.DamageType,
+	target: Node2D
+) -> int:
+	var modifier: float = _get_damage_modifier(damage_type)
+	var resistance: float = _get_target_resistance(target, damage_type)
+	var final_damage: float = base_damage * modifier * resistance
+	return max(1, int(final_damage))
+
+## Get the damage modifier for a specific damage type.
+func _get_damage_modifier(damage_type: CollisionConstants.DamageType) -> float:
+	match damage_type:
+		CollisionConstants.DamageType.PHYSICAL:
+			return physical_modifier
+		CollisionConstants.DamageType.ENERGY:
+			return energy_modifier
+		CollisionConstants.DamageType.EXPLOSIVE:
+			return explosive_modifier
+		_:
+			return 1.0
+
+## Get the target's resistance to a specific damage type.
+## Defaults to 1.0 (no resistance) if not specified.
+func _get_target_resistance(target: Node2D, damage_type: CollisionConstants.DamageType) -> float:
+	if target.has_method("get_damage_resistance"):
+		return target.get_damage_resistance(damage_type)
+	return 1.0
+
+=== END FILE ===
+
+=== END OF RESPONSE ===

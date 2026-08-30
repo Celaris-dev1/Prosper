@@ -1,0 +1,246 @@
+1786445404.5300167
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Authentication is delegated to upstream auth_server; this service assumes an authenticated user_id is passed in. Input validation covers channel type, channel id, message length, and history limits. No SQL is used; storage is in-memory."
+  },
+  "tests_summary": "No tests written yet; planned tests will cover profanity filtering, rate limiting, and message store behavior.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: profanity_filter.py ===
+import re
+from typing import List, Tuple
+
+class ProfanityFilter:
+    """
+    Filters profanity from text using a configurable list of bad words.
+    Replaces each occurrence with asterisks of the same length.
+    """
+
+    def __init__(self, bad_words: List[str] = None):
+        """
+        Initialize the filter with a list of bad words.
+        If no list is provided, a small default list is used.
+        """
+        self.bad_words = bad_words or [
+            "badword1",
+            "badword2",
+            "badword3",
+            "profanity",
+            "curse"
+        ]
+        # Build a regex pattern that matches whole words, case-insensitive.
+        escaped = [re.escape(word) for word in self.bad_words]
+        self.pattern = re.compile(r'\b(' + '|'.join(escaped) + r')\b', re.IGNORECASE)
+
+    def filter(self, text: str) -> Tuple[str, bool]:
+        """
+        Filter the given text.
+        Returns a tuple (filtered_text, contains_profanity).
+        """
+        if not text:
+            return text, False
+        contains = bool(self.pattern.search(text))
+        filtered = self.pattern.sub(lambda m: '*' * len(m.group(0)), text)
+        return filtered, contains
+=== END FILE ===
+=== FILE: rate_limiter.py ===
+import threading
+import time
+from typing import Dict, Tuple
+
+class RateLimiter:
+    """
+    Token-bucket rate limiter per (user_id, channel_type) pair.
+    Allows a burst of up to max_tokens, then refills at refill_rate tokens per second.
+    """
+
+    def __init__(self, max_tokens: int = 10, refill_rate: float = 1.0):
+        """
+        Initialize the rate limiter.
+        :param max_tokens: Maximum tokens a bucket can hold.
+        :param refill_rate: Tokens added per second.
+        """
+        self.max_tokens = max_tokens
+        self.refill_rate = refill_rate
+        self._buckets: Dict[Tuple[str, str], Dict[str, float]] = {}
+        self._lock = threading.Lock()
+
+    def _get_bucket(self, key: Tuple[str, str]) -> Dict[str, float]:
+        with self._lock:
+            if key not in self._buckets:
+                self._buckets[key] = {
+                    'tokens': float(self.max_tokens),
+                    'last_refill': time.time()
+                }
+            return self._buckets[key]
+
+    def allow(self, user_id: str, channel_type: str) -> bool:
+        """
+        Check if a request from the given user on the given channel type is allowed.
+        Consumes one token if allowed.
+        """
+        key = (user_id, channel_type)
+        bucket = self._get_bucket(key)
+        with self._lock:
+            now = time.time()
+            elapsed = now - bucket['last_refill']
+            bucket['tokens'] = min(
+                self.max_tokens,
+                bucket['tokens'] + elapsed * self.refill_rate
+            )
+            bucket['last_refill'] = now
+            if bucket['tokens'] >= 1:
+                bucket['tokens'] -= 1
+                return True
+            return False
+=== END FILE ===
+=== FILE: storage.py ===
+import threading
+import time
+from typing import List, Optional, Dict, Any
+
+class MessageStore:
+    """
+    In-memory message store for chat history.
+    Thread-safe, supports adding and retrieving messages per channel.
+    """
+
+    def __init__(self):
+        self._channels: Dict[str, List[Dict[str, Any]]] = {}
+        self._lock = threading.Lock()
+        self._next_id = 1
+
+    def _channel_key(self, channel_type: str, channel_id: str) -> str:
+        return f"{channel_type}:{channel_id}"
+
+    def add_message(self, channel_type: str, channel_id: str, user_id: str, text: str) -> Dict[str, Any]:
+        """
+        Add a message to the specified channel and return the stored message.
+        """
+        with self._lock:
+            key = self._channel_key(channel_type, channel_id)
+            if key not in self._channels:
+                self._channels[key] = []
+            message = {
+                'id': self._next_id,
+                'user_id': user_id,
+                'text': text,
+                'timestamp': time.time()
+            }
+            self._next_id += 1
+            self._channels[key].append(message)
+            return message
+
+    def get_messages(
+        self,
+        channel_type: str,
+        channel_id: str,
+        limit: int = 50,
+        before_id: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Retrieve messages from a channel, newest first.
+        If before_id is given, only messages with id < before_id are returned.
+        """
+        with self._lock:
+            key = self._channel_key(channel_type, channel_id)
+            if key not in self._channels:
+                return []
+            messages = self._channels[key]
+            if before_id is not None:
+                messages = [m for m in messages if m['id'] < before_id]
+            # Sort by id descending (newest first)
+            messages = sorted(messages, key=lambda m: m['id'], reverse=True)
+            return messages[:limit]
+=== END FILE ===
+=== FILE: chat_service.py ===
+from typing import List, Dict, Any, Optional
+
+from profanity_filter import ProfanityFilter
+from rate_limiter import RateLimiter
+from storage import MessageStore
+
+class ChatError(Exception):
+    """Base exception for chat service errors."""
+    pass
+
+class RateLimitExceeded(ChatError):
+    """Raised when a user exceeds the rate limit for a channel type."""
+    pass
+
+class ChatService:
+    """
+    Core chat service handling message sending and history retrieval.
+    Applies profanity filtering and rate limiting.
+    """
+
+    VALID_CHANNEL_TYPES = {'zone', 'party', 'global'}
+    MAX_MESSAGE_LENGTH = 1000
+    MAX_HISTORY_LIMIT = 100
+
+    def __init__(
+        self,
+        profanity_filter: Optional[ProfanityFilter] = None,
+        rate_limiter: Optional[RateLimiter] = None,
+        message_store: Optional[MessageStore] = None
+    ):
+        self.profanity_filter = profanity_filter or ProfanityFilter()
+        self.rate_limiter = rate_limiter or RateLimiter()
+        self.message_store = message_store or MessageStore()
+
+    def send_message(
+        self,
+        user_id: str,
+        channel_type: str,
+        channel_id: str,
+        text: str
+    ) -> Dict[str, Any]:
+        """
+        Send a message to a channel.
+        Validates inputs, applies rate limiting and profanity filtering, then stores.
+        Returns the stored message.
+        """
+        self._validate_channel(channel_type, channel_id)
+        if not text or not text.strip():
+            raise ValueError("Message text cannot be empty")
+        if len(text) > self.MAX_MESSAGE_LENGTH:
+            raise ValueError(f"Message too long (max {self.MAX_MESSAGE_LENGTH} characters)")
+
+        if not self.rate_limiter.allow(user_id, channel_type):
+            raise RateLimitExceeded("Rate limit exceeded for this channel type")
+
+        filtered_text, _ = self.profanity_filter.filter(text)
+        return self.message_store.add_message(channel_type, channel_id, user_id, filtered_text)
+
+    def get_history(
+        self,
+        user_id: str,
+        channel_type: str,
+        channel_id: str,
+        limit: int = 50,
+        before_id: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Retrieve message history for a channel.
+        Returns up to 'limit' messages, newest first.
+        """
+        self._validate_channel(channel_type, channel_id)
+        if limit < 1 or limit > self.MAX_HISTORY_LIMIT:
+            raise ValueError(f"Limit must be between 1 and {self.MAX_HISTORY_LIMIT}")
+        return self.message_store.get_messages(channel_type, channel_id, limit, before_id)
+
+    def _validate_channel(self, channel_type: str, channel_id: str) -> None:
+        if channel_type not in self.VALID_CHANNEL_TYPES:
+            raise ValueError(f"Invalid channel type: {channel_type}")
+        if channel_type == 'global' and channel_id != 'global':
+            raise ValueError("Global channel must have channel_id 'global'")
+        if not channel_id or not channel_id.strip():
+            raise ValueError("Channel ID cannot be empty")
+=== END FILE ===
+=== END OF RESPONSE ===
