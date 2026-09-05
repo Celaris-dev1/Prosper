@@ -1,0 +1,141 @@
+1788596081.7371347
+=== FILE: GameScene.ts ===
+import { Phaser } from './phaser-shim';
+import { CombatSystem } from './src/systems/CombatSystem';
+import { Combatant } from './src/systems/CombatTypes';
+
+export class GameScene extends Phaser.Scene {
+  private combatSystem: CombatSystem;
+
+  constructor() {
+    super('GameScene');
+    this.combatSystem = new CombatSystem();
+  }
+
+  create() {
+    const hero: Combatant = { id: 'hero', name: 'Hero', hp: 100, maxHp: 100, attack: 10, defense: 5, speed: 7 };
+    const enemy: Combatant = { id: 'enemy', name: 'Enemy', hp: 80, maxHp: 80, attack: 8, defense: 3, speed: 5 };
+    this.combatSystem.addCombatant(hero);
+    this.combatSystem.addCombatant(enemy);
+    this.combatSystem.executeTurn({ type: 'attack', targetId: 'hero' });
+    const result = this.combatSystem.getResult();
+    console.log(result.log);
+  }
+}
+=== END FILE ===
+=== FILE: boot.ts ===
+import { gameConfig } from './src/config';
+import { Phaser } from './phaser-shim';
+
+export function boot() {
+  const game = new Phaser.Game(gameConfig);
+  return game;
+}
+=== END FILE ===
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Combat System</title>
+</head>
+<body>
+  <script type="module" src="./boot.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// phaser-shim.js
+// Re-export from src for convenience
+export * from './src/phaser-shim.js';
+=== END FILE ===
+=== FILE: src/config.ts ===
+export const gameConfig = {
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  scene: [],
+};
+=== END FILE ===
+=== FILE: src/phaser-shim.js ===
+// src/phaser-shim.js
+// Minimal Phaser shim for testing
+export const Phaser = {
+  Scene: class Scene {
+    constructor() {}
+    add() { return { sprite: () => {}, text: () => {} }; }
+    input: { keyboard: { on: () => {} } }
+  },
+  Game: class Game {
+    constructor(config) { this.config = config; }
+  },
+  AUTO: 0,
+};
+=== END FILE ===
+=== FILE: src/systems/CombatSystem.ts ===
+import { Combatant, CombatAction, CombatResult } from './CombatTypes';
+import { calculateDamage, isAlive } from './CombatUtils';
+
+export class CombatSystem {
+  private combatants: Combatant[] = [];
+  private log: string[] = [];
+
+  addCombatant(combatant: Combatant): void {
+    this.combatants.push(combatant);
+  }
+
+  executeTurn(action: CombatAction): void {
+    const actor = this.combatants.find(c => c.id === action.targetId);
+    if (!actor) return;
+    // Simple logic: if attack, damage first enemy
+    if (action.type === 'attack') {
+      const target = this.combatants.find(c => c.id !== actor.id && isAlive(c));
+      if (target) {
+        const dmg = calculateDamage(actor, target);
+        target.hp -= dmg;
+        this.log.push(`${actor.name} attacks ${target.name} for ${dmg} damage.`);
+      }
+    }
+  }
+
+  getResult(): CombatResult {
+    const alive = this.combatants.filter(isAlive);
+    const winnerId = alive.length === 1 ? alive[0].id : null;
+    return { winnerId, log: this.log };
+  }
+}
+=== END FILE ===
+=== FILE: src/systems/CombatTypes.ts ===
+export interface Combatant {
+  id: string;
+  name: string;
+  hp: number;
+  maxHp: number;
+  attack: number;
+  defense: number;
+  speed: number;
+}
+
+export interface CombatAction {
+  type: 'attack' | 'defend' | 'skill';
+  targetId?: string;
+  skillId?: string;
+}
+
+export interface CombatResult {
+  winnerId: string | null;
+  log: string[];
+}
+=== END FILE ===
+=== FILE: src/systems/CombatUtils.ts ===
+import { Combatant } from './CombatTypes';
+
+export function calculateDamage(attacker: Combatant, defender: Combatant): number {
+  const base = attacker.attack * 2 - defender.defense;
+  return Math.max(1, base);
+}
+
+export function isAlive(combatant: Combatant): boolean {
+  return combatant.hp > 0;
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,1 @@
+export { GameScene } from './faction_system/scenes/GameScene';

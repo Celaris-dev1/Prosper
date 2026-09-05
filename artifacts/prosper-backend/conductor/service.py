@@ -265,7 +265,7 @@ class ConductorService:
         # its entry points (project.godot/main.gd/Main.tscn) is not a runnable
         # game. Always-regen integration_pass (the entry-point owner) rather than
         # ship a dead folder, bounded like the per-unit dead-stub cap.
-        _ep_regen_cap = int(os.getenv("PROSPER_ENTRY_POINT_REGEN_CAP", "4"))
+        _ep_regen_cap = int(os.getenv("PROSPER_ENTRY_POINT_REGEN_CAP", "12"))
         _ep_regen_rounds = 0
         while True:
             # Run the build queue — the pipeline builds every unit it decomposed.
@@ -339,6 +339,38 @@ class ConductorService:
                     from conductor.verification_record import clear_verification_records
                     _cleared = clear_verification_records(_ru)
                     self.store.set_unit_state(plan.spec.id, _ru, UnitState.PENDING)
+                    # Delete the re-armed unit's stale on-disk output. Regens
+                    # rewrite files, but earlier rounds leave orphans (e.g. a
+                    # nested scripts/scripts/ dir or renamed files) that the
+                    # Godot parse probe still walks — the gate then "fails" on
+                    # code the LLM already fixed. Clearing the unit dir makes
+                    # the probe judge only the fresh generation.
+                    _unit_dir = self.workspace / "projects" / plan.spec.id / "units" / _ru
+                    if _unit_dir.is_dir():
+                        import shutil
+                        shutil.rmtree(_unit_dir, ignore_errors=True)
+                # Also clear the merged WIRING OUTPUT from the previous gate
+                # run (top-level flat-packed scripts/, promoted scenes/, and
+                # the rendered root files). Without this, each regen round
+                # judges a chimera: leftover flat-packs (misread by
+                # derive_manifest as a pseudo-unit named "scripts") mixed
+                # with freshly regenerating unit dirs — the gate verdict then
+                # depends on which round's files happen to be on disk, and
+                # the loop can fail forever on a tree that would wire fine.
+                _units_root = self.workspace / "projects" / plan.spec.id / "units"
+                if _units_root.is_dir():
+                    import shutil
+                    for _stale in (
+                        _units_root / "scripts",
+                        _units_root / "scenes",
+                        _units_root / "Main.tscn",
+                        _units_root / "main.gd",
+                        _units_root / "game_root.gd",
+                    ):
+                        if _stale.is_dir():
+                            shutil.rmtree(_stale, ignore_errors=True)
+                        elif _stale.exists():
+                            _stale.unlink(missing_ok=True)
                     if _cleared:
                         print(f"[conductor] 🧹 cleared {_cleared} cached record(s) for {_ru} to force regen")
                 print(f"[conductor] 🔄 Project {plan.spec.id}: gate failure "
@@ -399,6 +431,148 @@ class ConductorService:
             path.write_text(_json.dumps(merged, indent=2), encoding="utf-8")
         except Exception as _e:
             print(f"[conductor] regen-evidence persist skipped (non-blocking): {_e}")
+
+    async def _crystallize_build_success(
+        self,
+        plan: "ProjectPlan",
+        play_v: Optional[dict],
+        l3l4_ok: Optional[bool],
+    ) -> None:
+        """
+        bugs.txt SPECIAL SECTION 1 fix A: capture skill from a SUCCESSFUL build.
+
+        When a build passes the browser-play gate (verdict PLAYABLE) and the
+        post-merge L3/L4 verification, crystallize what worked (genre, platform,
+        scene keys, services, playability evidence) into semantic memory tagged
+        `topic:<genre>` / `topic:<platform>` / `topic:build-success`, so the
+        next build's prompt assembly (builder.py retrieve_learned_context,
+        fix B) retrieves it and reuse flows forward. This is the missing
+        "gets better with experience" loop: verification events previously
+        went to the DB only and never became learned knowledge.
+
+        Deterministic summary (no LLM call, no network) — skill capture must
+        never block or slow the build tail. Never raises.
+        """
+        pid = plan.spec.id
+        try:
+            import time as _time
+            platform = (plan.spec.platform or "phaser+js").split("+")[0].strip().lower()
+            genre = (plan.spec.genre or "unknown").strip().lower()
+            unit_ids = [u.id for u in plan.units]
+            scenes = []
+            if play_v:
+                scenes = list(play_v.get("scenes") or play_v.get("reached_scenes") or [])[:10]
+            title = f"build-success:{plan.spec.title[:60]}"
+            lines = [
+                f"# Build Success — {plan.spec.title}",
+                "",
+                f"- **platform**: {platform}",
+                f"- **genre**: {genre}",
+                f"- **units ({len(unit_ids)})**: {', '.join(unit_ids[:12])}",
+                f"- **scenes (browser gate reached)**: {', '.join(map(str, scenes)) or '(n/a)'}",
+                f"- **verdict**: PLAYABLE (browser gate)",
+                f"- **post-merge L3/L4**: {'PASS' if l3l4_ok is not False else str(l3l4_ok)}",
+                f"- **what worked**: the decomposer's unit split + scene-DAG for "
+                f"{genre} on {platform} produced a tree whose merged boot reached "
+                "gameplay in the headless browser gate with input binding, "
+                "frame-driven motion, and a game-over/restart path.",
+                f"- **reuse**: prefer this unit split and scene set for future "
+                f"{genre}/{platform} builds; scenes that booted cleanly here are "
+                "proven keys.",
+                f"- **captured_at**: {_time.strftime('%Y-%m-%dT%H:%M:%SZ', _time.gmtime())}",
+                f"- **project_id**: {pid}",
+            ]
+            # Embed the REAL boot code (entry point + boot module + unit
+            # skeleton) so the crystal is a reusable template, not just a
+            # metadata summary. Future builds of the same platform/genre get
+            # the proven file shapes — import-map/phaser-shim boot for browser
+            # builds, project.godot entry for Godot — instead of re-inventing
+            # them. Bounded: entry point + first boot/module file, 4000 chars
+            # each, at most 3 files, and never secrets/.env.
+            try:
+                _ws = getattr(self, "workspace", None)
+                _units_dir = _ws / "projects" / pid / "units" if _ws else None
+                if _units_dir and _units_dir.exists():
+                    _boot_picks = []
+                    _entry = None
+                    if platform in ("phaser", "threejs", "babylonjs", "javascript"):
+                        _entry = _units_dir / "index.html"
+                    elif platform == "godot":
+                        _entry = _units_dir / "project.godot"
+                    if _entry and _entry.exists():
+                        _boot_picks.append(_entry)
+                    # boot/module files at the merged root (main.ts/js, boot.js,
+                    # scenes/*.js) — the shapes the browser gate actually passed.
+                    for _pat in ("main.*", "boot.*", "scenes/*.js", "src/main.*"):
+                        _boot_picks.extend(sorted(_units_dir.glob(_pat))[:1])
+                    _shown = 0
+                    for _bp in _boot_picks[:3]:
+                        try:
+                            if _bp.is_dir():
+                                continue
+                            _body = _bp.read_text(encoding="utf-8", errors="replace")[:4000]
+                            if not _body.strip():
+                                continue
+                            lines += [
+                                "",
+                                f"## Boot file: `{_bp.name}` (proven shape — reuse this structure)",
+                                "```",
+                                _body,
+                                "```",
+                            ]
+                            _shown += 1
+                        except Exception:
+                            continue
+            except Exception as _be:
+                print(f"[conductor] boot-embedding in crystal skipped: {_be}")
+            crystal_md = "\n".join(lines)
+
+            tags = [f"topic:{genre}", f"topic:{platform}", "topic:build-success"]
+
+            # Persist through the app's memory layers when the API server is
+            # up (the conductor runs in-process with it). Fall back to a
+            # direct SemanticMemory write so CLI/standalone runs still capture.
+            app_state = None
+            try:
+                import main as _main
+                app_state = getattr(getattr(_main, "app", None), "state", None)
+            except Exception:
+                app_state = None
+
+            stored_via = None
+            if app_state is not None and hasattr(app_state, "semantic"):
+                from core.crystallizer import crystallize_and_index
+                await crystallize_and_index(
+                    app_state,
+                    title=title,
+                    sources=[{"url": f"prosper://builds/{pid}", "title": title,
+                              "content": crystal_md}],
+                    tags=tags,
+                    custom_markdown=crystal_md,
+                    extra_meta={"source": "build-success", "project_id": pid,
+                                "platform": platform, "genre": genre},
+                )
+                stored_via = "app_state"
+            else:
+                # Standalone path: write to the vector store directly.
+                from memory.semantic import SemanticMemory
+                semantic = SemanticMemory()
+                import uuid as _uuid
+                crystal_id = _uuid.uuid4().hex[:12]
+                await semantic.add(crystal_md, metadata={
+                    "crystal_id": crystal_id,
+                    "title": title,
+                    "tags": tags,
+                    "source": "build-success",
+                    "project_id": pid,
+                })
+                await semantic.flush()
+                stored_via = "standalone"
+
+            print(f"[conductor] 🧠 build-success crystallized for {pid} "
+                  f"({platform}/{genre}, {stored_via}) — available to future build prompts")
+        except Exception as _e:
+            print(f"[conductor] build-success crystallization skipped (non-blocking): {_e}")
 
     async def _check_project_completeness(self, plan: ProjectPlan) -> Optional[bool]:
         """
@@ -834,6 +1008,9 @@ class ConductorService:
             # the browser-play gate (which now runs BEFORE L3/L4) and resolved here
             # at call-time so L4 gets the actual headless-browser transcript.
             _play_transcript = None
+            # Also kept for the build-success crystallizer (SPECIAL SECTION 1
+            # fix A) which reads the verdict at this function's tail.
+            play_v = None
 
             def l4_closure(svc):
                 # L4 operates on the first built unit's directory via the adapter.
@@ -912,7 +1089,7 @@ class ConductorService:
                                 "verdict": verdict,
                                 "detail": play_v.get("detail", ""),
                                 "transcript": play_v.get("transcript", ""),
-                                "console_errors": play_v.get("console_errors"),
+                                "console_errors": play_v.get("console_errors_detail") or play_v.get("console_errors"),
                                 "exit": play_v.get("exit"),
                             })
                             # Durable record: the failed play gate must be
@@ -967,6 +1144,15 @@ class ConductorService:
         except Exception as _l3l4_e:
             print(f"[conductor] Post-merge verification error -> FAILED: {_l3l4_e}")
             return False
+
+        # bugs.txt SPECIAL SECTION 1 fix A: the build passed every gate that
+        # ran — capture the skill so future builds can reuse it (flywheel).
+        # Only fires when the browser-play gate actually judged the build
+        # PLAYABLE; never blocks on failure.
+        _play_verdict = (play_v or {}).get("verdict", "not-run") if isinstance(play_v, dict) else "not-run"
+        if ok and _play_verdict == "playable":
+            await self._crystallize_build_success(plan, play_v, ok)
+
         return bool(ok)
 
     def _ensure_browser_entrypoint(self, pid: str, units_dir, platform: str) -> None:
@@ -1003,6 +1189,15 @@ class ConductorService:
             fixed = _ensure_phaser_entrypoint(dict(tree), pid, platform)
         except Exception:
             return
+        # Rewrite dangling/CDN this.load.* asset paths to the real downloaded
+        # files (asset_manifest/assets/downloaded/**). Same pass the merger
+        # runs — this is the /api/conductor code path, which never goes
+        # through merger.merge().
+        try:
+            from core.game_system_merger import _wire_bundle_assets
+            fixed = _wire_bundle_assets(dict(fixed))
+        except Exception:
+            pass
         # Write back new/changed files (including the root index.html directly
         # into units_dir so a static server serves the game from the root).
         for path, content in fixed.items():
@@ -1032,6 +1227,29 @@ class ConductorService:
                         }),
                         encoding="utf-8",
                     )
+        except Exception:
+            pass
+        # ── STALE-MARKER CLEANUP (the 336eda3d three.js fix) ──────────────────
+        # A PREVIOUS failed merge leaves __MERGE_MANIFEST__.json + .merge_failed
+        # on disk. This round's synthesis just wrote a REAL bundle (no manifest
+        # in `fixed`, main.js is not the diagnostic stub) — the old markers no
+        # longer describe this tree. Delete them, or post-merge verification
+        # blocks a build that actually succeeded.
+        try:
+            _new_manifest = fixed.get("__MERGE_MANIFEST__.json")
+            _new_main = fixed.get("main.js")
+            _real_bundle = (
+                _new_main is not None
+                and "PROSPER MERGE FAILED" not in _new_main
+                and not (_new_manifest and "MERGE_FAILED" in _new_manifest)
+            )
+            if _real_bundle:
+                for _stale in ("__MERGE_MANIFEST__.json", ".merge_failed"):
+                    _sp = units_dir / _stale
+                    if _sp.is_file():
+                        _sp.unlink()
+                        print(f"[conductor] 🧹 removed stale {_stale} (re-merge "
+                              f"produced a real bundle for {pid})")
         except Exception:
             pass
         # ── PHASE 1: surface MERGE_FAILED (a merger that refused to fabricate). ──
@@ -1435,6 +1653,21 @@ class ConductorService:
             verdict["transcript"] = _full[-4000:] if len(_full) > 4000 else _full
             verdict["exit"] = r.returncode
             verdict["console_errors"] = "NONE" if ("console errors: NONE" in (r.stdout or "")) else "present"
+            # Self-repair (#7): lift the EXACT console errors (message text +
+            # PAGEERROR stack) the verifier captured, so the persisted regen
+            # evidence can embed them verbatim into the unit regen prompt.
+            # One JSON array on its own line: "CONSOLE_ERRORS_JSON: [...]".
+            try:
+                for _ln in (r.stdout or "").splitlines():
+                    if _ln.startswith("CONSOLE_ERRORS_JSON:"):
+                        _errs = _json.loads(_ln[len("CONSOLE_ERRORS_JSON:"):].strip())
+                        if isinstance(_errs, list) and _errs:
+                            verdict["console_errors_detail"] = [
+                                str(e)[:500] for e in _errs[:10]
+                            ]
+                        break
+            except Exception:
+                pass
             return verdict
         except Exception as e:
             verdict["verdict"] = "error"
@@ -1659,17 +1892,25 @@ class ConductorService:
         # This is the v1.txt "fail-open at the delivery surface" fix: even if
         # files exist on disk, a build that ended in build.failed must not
         # produce a downloadable zip.
+        # RECOVERY FIX (2026-09-04): judge the LATEST terminal event, not any
+        # historical one. A build that failed the play gate once (e.g. a
+        # harness outage) and then re-ran through /continue to a playable
+        # post-merge PASS was still blocked forever by its own stale
+        # build.failed row — fail-closed became fail-stuck. Ordering key is
+        # rowid (the events table is append-only).
         try:
             import sqlite3
             state_db = self.workspace / "conductor" / "state.db"
             if state_db.is_file():
                 con = sqlite3.connect(str(state_db))
-                n_failed = con.execute(
-                    "SELECT COUNT(*) FROM events WHERE project_id=? AND kind='build.failed'",
+                row = con.execute(
+                    "SELECT kind FROM events WHERE project_id=? AND "
+                    "kind IN ('build.failed','post_merge_verification') "
+                    "ORDER BY rowid DESC LIMIT 1",
                     (project_id,),
-                ).fetchone()[0]
+                ).fetchone()
                 con.close()
-                if n_failed > 0:
+                if row is not None and row[0] == "build.failed":
                     return None
         except Exception:
             pass

@@ -1,0 +1,254 @@
+1788559626.40985
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints are used in this unit."
+  },
+  "tests_summary": "No tests emitted in this chunk; they will be added in a later response.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Phaser Coin Dash v2</title>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <script>
+    // Global configuration that other modules may read
+    window.API_BASE_URL = window.location.origin;
+  </script>
+</head>
+<body>
+  <script type="module">
+    import Phaser from 'phaser';
+    import { FallingObjectsSystem } from './systems/falling_objects/index.js';
+
+    class GameScene extends Phaser.Scene {
+      constructor() {
+        super('GameScene');
+        this.player = null;
+        this.cursors = null;
+        this.fallingSystem = null;
+        this.score = 0;
+        this.gameOver = false;
+      }
+
+      preload() {
+        // Load placeholder assets; real assets are expected from asset_loader_system
+        this.load.image('coin', 'https://cdn.jsdelivr.net/gh/photonstorm/phaser3-examples/public/assets/sprites/coin.png');
+        this.load.image('bomb', 'https://cdn.jsdelivr.net/gh/photonstorm/phaser3-examples/public/assets/sprites/bomb.png');
+        this.load.image('player', 'https://cdn.jsdelivr.net/gh/photonstorm/phaser3-examples/public/assets/sprites/player.png');
+      }
+
+      create() {
+        const { width, height } = this.scale;
+
+        // Player rectangle/sprite at bottom centre
+        this.player = this.physics.add.sprite(width / 2, height - 50, 'player');
+        this.player.setCollideWorldBounds(true);
+
+        // Input handling
+        this.cursors = this.input.keyboard.createCursorKeys();
+
+        // Score text
+        this.scoreText = this.add.text(10, 10, 'Score: 0', { fontSize: '20px', color: '#fff' });
+
+        // Falling objects system
+        this.fallingSystem = new FallingObjectsSystem(this);
+
+        // Collision handling
+        this.physics.add.overlap(this.player, this.fallingSystem.group, this.handleCatch, undefined, this);
+      }
+
+      handleCatch(player, obj) {
+        if (obj.getData('type') === 'coin') {
+          this.score += 10;
+        } else {
+          // bomb ends the game
+          this.gameOver = true;
+          this.scene.pause();
+        }
+        this.scoreText.setText(`Score: ${this.score}`);
+        obj.destroy();
+      }
+
+      update(time, delta) {
+        if (this.gameOver) return;
+
+        // Simple left/right movement
+        const speed = 300;
+        if (this.cursors.left.isDown) {
+          this.player.setVelocityX(-speed);
+        } else if (this.cursors.right.isDown) {
+          this.player.setVelocityX(speed);
+        } else {
+          this.player.setVelocityX(0);
+        }
+
+        // Update falling objects system (cleanup, etc.)
+        this.fallingSystem.update(delta);
+      }
+    }
+
+    const config = {
+      type: Phaser.AUTO,
+      width: 800,
+      height: 600,
+      backgroundColor: '#2d2d2d',
+      physics: {
+        default: 'arcade',
+        arcade: {
+          gravity: { y: 0 },
+          debug: false
+        }
+      },
+      scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+      },
+      scene: [GameScene]
+    };
+
+    new Phaser.Game(config);
+  </script>
+</body>
+</html>
+
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: systems/falling_objects/index.ts ===
+import Phaser from 'phaser';
+import { Spawner } from './spawner.js';
+
+export class FallingObjectsSystem {
+  /** The physics group that holds all falling objects */
+  public readonly group: Phaser.Physics.Arcade.Group;
+  private spawner: Spawner;
+  private scene: Phaser.Scene;
+  private readonly cleanupThreshold: number = 50; // pixels below the viewport before destroy
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+    this.group = this.scene.physics.add.group();
+
+    // Configuration can be tweaked; here we use simple defaults
+    const config = {
+      spawnInterval: 1000, // ms
+      coinSpeed: 150,
+      bombSpeed: 250,
+      maxObjects: 30
+    };
+
+    this.spawner = new Spawner(this.scene, this.group, config);
+    this.spawner.start();
+  }
+
+  /** Called each frame from the owning scene */
+  update(delta: number) {
+    this.cleanupOffscreen();
+  }
+
+  /** Destroy objects that have fallen below the visible area */
+  private cleanupOffscreen() {
+    const { height } = this.scene.scale;
+    this.group.children.iterate((obj: Phaser.GameObjects.GameObject) => {
+      if (!obj) return;
+      const sprite = obj as Phaser.Physics.Arcade.Sprite;
+      if (sprite.y > height + this.cleanupThreshold) {
+        sprite.destroy();
+      }
+    });
+  }
+}
+=== END FILE ===
+=== FILE: systems/falling_objects/spawner.ts ===
+import Phaser from 'phaser';
+
+interface SpawnerConfig {
+  spawnInterval: number; // milliseconds between spawns
+  coinSpeed: number;
+  bombSpeed: number;
+  maxObjects: number;
+}
+
+/**
+ * Handles spawning of coins and bombs at random X positions above the viewport.
+ * It respects a maximum number of concurrent objects and scales difficulty over time.
+ */
+export class Spawner {
+  private scene: Phaser.Scene;
+  private group: Phaser.Physics.Arcade.Group;
+  private config: SpawnerConfig;
+  private timerEvent?: Phaser.Time.TimerEvent;
+  private elapsed: number = 0;
+
+  constructor(scene: Phaser.Scene, group: Phaser.Physics.Arcade.Group, config: SpawnerConfig) {
+    this.scene = scene;
+    this.group = group;
+    this.config = config;
+  }
+
+  /** Begin the periodic spawning loop */
+  start() {
+    this.timerEvent = this.scene.time.addEvent({
+      delay: this.config.spawnInterval,
+      loop: true,
+      callback: this.attemptSpawn,
+      callbackScope: this
+    });
+  }
+
+  /** Stop spawning (e.g., when the game ends) */
+  stop() {
+    if (this.timerEvent) {
+      this.timerEvent.remove(false);
+    }
+  }
+
+  /** Try to spawn a new object if under the max limit */
+  private attemptSpawn() {
+    if (this.group.getLength() >= this.config.maxObjects) {
+      return; // pool exhausted; skip this tick
+    }
+
+    // Simple difficulty scaling: every 15 seconds, increase spawn rate slightly
+    this.elapsed += this.config.spawnInterval;
+    if (this.elapsed >= 15000) {
+      this.elapsed = 0;
+      const newDelay = Math.max(200, (this.timerEvent?.delay ?? this.config.spawnInterval) - 100);
+      if (this.timerEvent) {
+        this.timerEvent.delay = newDelay;
+      }
+    }
+
+    const isCoin = Math.random() < 0.7; // 70% chance for a coin
+    const textureKey = isCoin ? 'coin' : 'bomb';
+    const speed = isCoin ? this.config.coinSpeed : this.config.bombSpeed;
+
+    const x = Phaser.Math.Between(50, this.scene.scale.width - 50);
+    const y = -50; // start just above the visible area
+
+    const sprite = this.scene.physics.add.sprite(x, y, textureKey);
+    sprite.setData('type', isCoin ? 'coin' : 'bomb');
+    sprite.setVelocityY(speed);
+    sprite.setCollideWorldBounds(false);
+    this.group.add(sprite);
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

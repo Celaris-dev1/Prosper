@@ -1,0 +1,93 @@
+1788595093.0073748
+[
+  {
+    "id": "player_controller",
+    "name": "Player Controller System",
+    "description": "Handles auto-run movement, jumping (single and double), sliding, and collision with terrain and obstacles. Input is validated via Phaser keyboard events with debouncing to prevent unintended triggers. Edge cases include input during game over, sliding under low obstacles, and fall detection beyond screen bottom. All physics constants (gravity, jump velocity, slide duration) are defined in constants.js and validated against performance targets.",
+    "depends_on": [],
+    "output_files": [
+      "systems/player_controller/index.js",
+      "systems/player_controller/constants.js",
+      "systems/player_controller/input_handler.js",
+      "systems/player_controller/movement.js",
+      "systems/player_controller/collision.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "level_system",
+    "name": "Procedural Level Generation System",
+    "description": "Generates endless terrain with gaps, platforms, and obstacles based on a seeded random pattern. Reads player speed from player_controller to adjust difficulty and spawn new segments ahead. Handles edge cases like impossible gaps, overlapping platforms, and cleanup of off-screen segments to prevent memory bloat. All generation parameters are validated to ensure playable difficulty curves and no soft-locks.",
+    "depends_on": ["player_controller"],
+    "output_files": [
+      "systems/level_system/index.js",
+      "systems/level_system/generator.js",
+      "systems/level_system/segments.js",
+      "systems/level_system/constants.js",
+      "systems/level_system/cleanup.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "coin_system",
+    "name": "Coin Collection & Scoring System",
+    "description": "Places coins on platforms and in the air, manages collection triggers, and updates the score. Uses overlap detection from Phaser and validates that coins are only collected once. Handles edge cases like coins placed inside obstacles (filtered during generation) and concurrent collection events. Score is stored in a singleton store and exposed to UI and game over scenes.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": [
+      "systems/coin_system/index.js",
+      "systems/coin_system/coin_spawner.js",
+      "systems/coin_system/collector.js",
+      "systems/coin_system/score_store.js",
+      "systems/coin_system/constants.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "combat_system",
+    "name": "Hazard & Obstacle Combat System",
+    "description": "Manages collision with hazardous obstacles (spikes, barriers) and triggers game over. Different obstacle types have distinct hitboxes and damage effects, all defined in constants. Validates collision events to prevent false positives and ensures the player cannot be hit during invulnerability frames after a near-miss. On fatal hit, emits a game over event with distance and coin count to the UI system.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": [
+      "systems/combat_system/index.js",
+      "systems/combat_system/obstacle_types.js",
+      "systems/combat_system/collision_handler.js",
+      "systems/combat_system/game_over.js",
+      "systems/combat_system/constants.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "ui_system",
+    "name": "UI & Game Over System",
+    "description": "Renders HUD (score, coins, distance) and the game over screen. Listens to events from coin_system and combat_system to update live stats and handle final results. Validates that all UI updates occur on the main thread to avoid race conditions. Handles edge cases like multiple game over triggers and ensures the game over scene (gameover) receives correct data.",
+    "depends_on": ["player_controller", "coin_system", "combat_system"],
+    "output_files": [
+      "systems/ui_system/index.js",
+      "systems/ui_system/hud.js",
+      "systems/ui_system/game_over_screen.js",
+      "systems/ui_system/event_bus.js",
+      "systems/ui_system/constants.js"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "background_system",
+    "name": "Parallax Scrolling Background System",
+    "description": "Creates layered background sprites that scroll at different speeds based on player velocity. Uses camera position from Phaser to offset layers, giving depth perception. Handles edge cases like screen resize and low frame rate by interpolating scroll offsets. All layer speeds and assets are defined in constants to allow easy tuning.",
+    "depends_on": ["level_system"],
+    "output_files": [
+      "systems/background_system/index.js",
+      "systems/background_system/layers.js",
+      "systems/background_system/scroll_controller.js",
+      "systems/background_system/constants.js",
+      "systems/background_system/asset_loader.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  }
+]

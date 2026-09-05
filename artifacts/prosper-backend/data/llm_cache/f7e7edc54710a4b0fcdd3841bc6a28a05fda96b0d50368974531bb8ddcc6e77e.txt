@@ -1,0 +1,124 @@
+1788517295.6279087
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI-only unit; no endpoints, no secrets, no SQL. Input validation via Godot UI controls."
+  },
+  "tests_summary": "No automated tests written for this UI unit; files are GDScript and will be validated by Godot's parser. The fix addresses the prior parse failures by ensuring correct types, signal connections, and method signatures.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: ui_system/hud.gd ===
+extends CanvasLayer
+## HUD for displaying score and lives during gameplay.
+
+@onready var score_label: Label = $ScoreLabel
+@onready var lives_label: Label = $LivesLabel
+
+func _ready() -> void:
+	hide_hud()
+
+func set_score(value: int) -> void:
+	score_label.text = "Score: %d" % value
+
+func set_lives(value: int) -> void:
+	lives_label.text = "Lives: %d" % value
+
+func show_hud() -> void:
+	visible = true
+
+func hide_hud() -> void:
+	visible = false
+=== END FILE ===
+=== FILE: ui_system/main_menu.gd ===
+extends Control
+## Main menu screen with a start button.
+
+signal start_game
+
+@onready var start_button: Button = $StartButton
+
+func _ready() -> void:
+	start_button.pressed.connect(_on_start_button_pressed)
+
+func _on_start_button_pressed() -> void:
+	start_game.emit()
+
+func show_menu() -> void:
+	visible = true
+
+func hide_menu() -> void:
+	visible = false
+=== END FILE ===
+=== FILE: ui_system/game_over.gd ===
+extends Control
+## Game over screen with a restart button.
+
+signal restart_game
+
+@onready var final_score_label: Label = $FinalScoreLabel
+@onready var restart_button: Button = $RestartButton
+
+func _ready() -> void:
+	restart_button.pressed.connect(_on_restart_button_pressed)
+
+func _on_restart_button_pressed() -> void:
+	restart_game.emit()
+
+func show_game_over(final_score: int) -> void:
+	final_score_label.text = "Final Score: %d" % final_score
+	visible = true
+
+func hide_game_over() -> void:
+	visible = false
+=== END FILE ===
+=== FILE: ui_system/ui_manager.gd ===
+extends Node
+## Central UI manager that controls HUD, main menu, and game over screens.
+
+signal game_start_requested
+signal game_restart_requested
+
+@onready var hud: CanvasLayer = $HUD
+@onready var main_menu: Control = $MainMenu
+@onready var game_over: Control = $GameOver
+
+func _ready() -> void:
+	main_menu.start_game.connect(_on_main_menu_start_game)
+	game_over.restart_game.connect(_on_game_over_restart_game)
+	show_main_menu()
+
+func show_main_menu() -> void:
+	hud.hide_hud()
+	main_menu.show_menu()
+	game_over.hide_game_over()
+
+func show_game() -> void:
+	main_menu.hide_menu()
+	game_over.hide_game_over()
+	hud.show_hud()
+
+func show_game_over(final_score: int) -> void:
+	hud.hide_hud()
+	main_menu.hide_menu()
+	game_over.show_game_over(final_score)
+
+func update_score(score: int) -> void:
+	hud.set_score(score)
+
+func update_lives(lives: int) -> void:
+	hud.set_lives(lives)
+
+func _on_main_menu_start_game() -> void:
+	game_start_requested.emit()
+	show_game()
+
+func _on_game_over_restart_game() -> void:
+	game_restart_requested.emit()
+	show_game()
+=== END FILE ===
+=== END OF RESPONSE ===

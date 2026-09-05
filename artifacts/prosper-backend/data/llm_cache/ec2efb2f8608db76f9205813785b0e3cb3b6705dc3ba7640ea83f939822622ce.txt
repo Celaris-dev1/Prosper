@@ -1,0 +1,168 @@
+1788594659.7604978
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI layer does not perform network requests; security concerns minimal."
+  },
+  "tests_summary": "No unit tests are required for the UI system at this stage.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Brick Blaster — Neon Breakout</title>
+  <style>
+    body, html { margin:0; padding:0; height:100%; overflow:hidden; background:#000; }
+    #game-container { width:100%; height:100%; }
+  </style>
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+  <!-- Set API base URL before modules load -->
+  <script>
+    window.API_BASE_URL = window.location.origin + '/api';
+  </script>
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <!-- Load the game boot module -->
+  <script type="module" src="./src/main.ts"></script>
+</head>
+<body>
+  <div id="game-container"></div>
+</body>
+</html>
+
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/GameUI.ts ===
+import Phaser from 'phaser';
+
+export class GameUI extends Phaser.Scene {
+  private scoreText!: Phaser.GameObjects.Text;
+  private livesText!: Phaser.GameObjects.Text;
+  private gameOverText!: Phaser.GameObjects.Text;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameUI');
+  }
+
+  preload() {
+    // Load any UI assets (fonts, images) if needed.
+    // Example: this.load.image('heart', 'assets/heart.png');
+  }
+
+  create() {
+    // Initialize score and lives from the registry (set by core gameplay)
+    const initialScore = this.registry.get('score') ?? 0;
+    const initialLives = this.registry.get('lives') ?? 3;
+
+    this.scoreText = this.add.text(10, 10, `Score: ${initialScore}`, {
+      fontFamily: 'Arial',
+      fontSize: '20px',
+      color: '#ffffff'
+    }).setDepth(10);
+
+    this.livesText = this.add.text(10, 40, `Lives: ${initialLives}`, {
+      fontFamily: 'Arial',
+      fontSize: '20px',
+      color: '#ffaaaa'
+    }).setDepth(10);
+
+    this.gameOverText = this.add.text(this.cameras.main.centerX, this.cameras.main.centerY,
+      'GAME OVER\nPress SPACE to Restart', {
+        fontFamily: 'Arial',
+        fontSize: '32px',
+        color: '#ff4444',
+        align: 'center'
+      }).setOrigin(0.5).setDepth(20).setVisible(false);
+
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Listen for core gameplay updates via the registry
+    this.registry.events.on('changedata', (parent: any, key: string, data: any) => {
+      if (key === 'score') {
+        this.scoreText.setText(`Score: ${data}`);
+      } else if (key === 'lives') {
+        this.livesText.setText(`Lives: ${data}`);
+      } else if (key === 'gameOver') {
+        this.gameOver = !!data;
+        this.gameOverText.setVisible(this.gameOver);
+      }
+    });
+  }
+
+  update(time: number, delta: number) {
+    // Simple UI poll: if game over, allow restart with SPACE
+    if (this.gameOver) {
+      if (Phaser.Input.Keyboard.JustDown(this.cursors.space!)) {
+        // Reset registry flags and restart the main gameplay scene
+        this.registry.set('score', 0);
+        this.registry.set('lives', 3);
+        this.registry.set('gameOver', false);
+        this.scene.stop('GameUI');
+        this.scene.start('GameUI'); // restart UI; core gameplay will be restarted elsewhere
+      }
+      return;
+    }
+
+    // Example: flash lives text when low
+    const lives = this.registry.get('lives') ?? 3;
+    if (lives <= 1) {
+      const t = Math.sin(time / 200) * 0.5 + 0.5;
+      this.livesText.setAlpha(t);
+    } else {
+      this.livesText.setAlpha(1);
+    }
+  }
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameUI } from './GameUI.js';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#111111',
+  parent: 'game-container',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameUI],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      debug: false
+    }
+  }
+};
+
+window.addEventListener('load', () => {
+  // Create the game instance
+  const game = new Phaser.Game(config);
+
+  // Initialize shared registry values for UI
+  game.registry.set('score', 0);
+  game.registry.set('lives', 3);
+  game.registry.set('gameOver', false);
+});
+=== END FILE ===
+=== END OF RESPONSE ===

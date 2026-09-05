@@ -1,0 +1,150 @@
+1788512872.2146735
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only; no external endpoints or user input beyond button presses. All data is internal."
+  },
+  "tests_summary": "No tests written in this chunk; will be added in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: hud.gd ===
+extends CanvasLayer
+# HUD script for displaying score and health.
+# Expects child nodes: ScoreLabel (Label), HealthBar (ProgressBar or similar).
+
+signal score_updated(new_score: int)
+signal health_updated(new_health: float)
+
+@onready var score_label: Label = $ScoreLabel
+@onready var health_bar: ProgressBar = $HealthBar
+
+func _ready() -> void:
+	# Set initial values.
+	set_score(0)
+	set_health(100.0)
+
+func set_score(new_score: int) -> void:
+	score_label.text = "Score: %d" % new_score
+	score_updated.emit(new_score)
+
+func set_health(new_health: float) -> void:
+	health_bar.value = new_health
+	health_updated.emit(new_health)
+
+func connect_to_game(game_node: Node) -> void:
+	# Connect to game signals if they exist.
+	if game_node.has_signal("score_changed"):
+		game_node.score_changed.connect(set_score)
+	if game_node.has_signal("health_changed"):
+		game_node.health_changed.connect(set_health)
+=== END FILE ===
+=== FILE: main_menu.gd ===
+extends Control
+# Main menu UI.
+# Expects child nodes: StartButton (Button), QuitButton (Button).
+
+signal start_game
+signal quit_game
+
+@onready var start_button: Button = $StartButton
+@onready var quit_button: Button = $QuitButton
+
+func _ready() -> void:
+	start_button.pressed.connect(_on_start_pressed)
+	quit_button.pressed.connect(_on_quit_pressed)
+
+func _on_start_pressed() -> void:
+	start_game.emit()
+
+func _on_quit_pressed() -> void:
+	quit_game.emit()
+=== END FILE ===
+=== FILE: game_over.gd ===
+extends Control
+# Game over screen.
+# Expects child nodes: FinalScoreLabel (Label), RestartButton (Button), MainMenuButton (Button).
+
+signal restart_game
+signal main_menu
+
+@onready var final_score_label: Label = $FinalScoreLabel
+@onready var restart_button: Button = $RestartButton
+@onready var main_menu_button: Button = $MainMenuButton
+
+func _ready() -> void:
+	restart_button.pressed.connect(_on_restart_pressed)
+	main_menu_button.pressed.connect(_on_main_menu_pressed)
+
+func set_final_score(score: int) -> void:
+	final_score_label.text = "Final Score: %d" % score
+
+func _on_restart_pressed() -> void:
+	restart_game.emit()
+
+func _on_main_menu_pressed() -> void:
+	main_menu.emit()
+=== END FILE ===
+=== FILE: ui_manager.gd ===
+extends Node
+# Manages UI screens: main menu, HUD, game over.
+# Expects child nodes: MainMenu (Control), HUD (CanvasLayer), GameOver (Control).
+
+signal game_start_requested
+signal game_restart_requested
+
+@onready var main_menu: Control = $MainMenu
+@onready var hud: CanvasLayer = $HUD
+@onready var game_over: Control = $GameOver
+
+func _ready() -> void:
+	# Connect signals from menu and game over.
+	main_menu.start_game.connect(_on_start_game)
+	main_menu.quit_game.connect(_on_quit_game)
+	game_over.restart_game.connect(_on_restart_game)
+	game_over.main_menu.connect(_on_main_menu)
+	# Start with main menu visible.
+	show_main_menu()
+
+func show_main_menu() -> void:
+	main_menu.visible = true
+	hud.visible = false
+	game_over.visible = false
+
+func show_hud() -> void:
+	main_menu.visible = false
+	hud.visible = true
+	game_over.visible = false
+
+func show_game_over(final_score: int) -> void:
+	main_menu.visible = false
+	hud.visible = false
+	game_over.visible = true
+	game_over.set_final_score(final_score)
+
+func connect_to_game(game_node: Node) -> void:
+	# Connect HUD to game signals.
+	hud.connect_to_game(game_node)
+	# Connect game over signal.
+	if game_node.has_signal("game_over"):
+		game_node.game_over.connect(show_game_over)
+
+func _on_start_game() -> void:
+	show_hud()
+	game_start_requested.emit()
+
+func _on_quit_game() -> void:
+	get_tree().quit()
+
+func _on_restart_game() -> void:
+	show_hud()
+	game_restart_requested.emit()
+
+func _on_main_menu() -> void:
+	show_main_menu()
+=== END FILE ===
+=== END OF RESPONSE ===

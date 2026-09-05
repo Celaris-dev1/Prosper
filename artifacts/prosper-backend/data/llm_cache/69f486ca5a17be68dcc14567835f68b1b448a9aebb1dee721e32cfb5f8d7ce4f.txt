@@ -1,0 +1,189 @@
+1788605607.9816735
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; internal simulation only. Input validation on trade quantities and prices."
+  },
+  "tests_summary": "Unit tests would cover market buy/sell, price updates, harvester yields, and simulator tick behavior. Not emitted in this chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: economy_engine/index.ts ===
+export * from './market';
+export * from './resources';
+export * from './priceSimulator';
+
+import { Market } from './market';
+import { ResourceHarvester } from './resources';
+import { PriceSimulator } from './priceSimulator';
+
+export interface EconomyConfig {
+  initialPrices: Record<string, number>;
+  volatility: number;
+  harvestYield: Record<string, [number, number]>;
+}
+
+export class EconomyEngine {
+  readonly market: Market;
+  readonly harvester: ResourceHarvester;
+  readonly priceSimulator: PriceSimulator;
+
+  constructor(config: EconomyConfig) {
+    this.market = new Market(config.initialPrices);
+    this.harvester = new ResourceHarvester(config.harvestYield);
+    this.priceSimulator = new PriceSimulator(this.market, config.volatility, Object.keys(config.initialPrices));
+  }
+
+  start() {
+    this.priceSimulator.start();
+  }
+
+  stop() {
+    this.priceSimulator.stop();
+  }
+}
+=== END FILE ===
+=== FILE: economy_engine/market.ts ===
+export type ResourceType = string;
+
+export interface TradeResult {
+  success: boolean;
+  resource: ResourceType;
+  quantity: number;
+  unitPrice: number;
+  totalCost: number;
+  balance: number;
+  message?: string;
+}
+
+export class Market {
+  private prices: Map<ResourceType, number>;
+  private supplies: Map<ResourceType, number>;
+  private demands: Map<ResourceType, number>;
+  private playerBalance: number;
+
+  constructor(initialPrices: Record<string, number>, initialBalance = 1000) {
+    this.prices = new Map(Object.entries(initialPrices));
+    this.supplies = new Map(Object.keys(initialPrices).map(k => [k, 100]));
+    this.demands = new Map(Object.keys(initialPrices).map(k => [k, 100]));
+    this.playerBalance = initialBalance;
+  }
+
+  getPrice(resource: ResourceType): number {
+    return this.prices.get(resource) ?? 0;
+  }
+
+  getBalance(): number {
+    return this.playerBalance;
+  }
+
+  buy(resource: ResourceType, quantity: number): TradeResult {
+    if (quantity <= 0) {
+      return { success: false, resource, quantity, unitPrice: 0, totalCost: 0, balance: this.playerBalance, message: 'Quantity must be positive' };
+    }
+    const price = this.getPrice(resource);
+    const totalCost = price * quantity;
+    if (totalCost > this.playerBalance) {
+      return { success: false, resource, quantity, unitPrice: price, totalCost, balance: this.playerBalance, message: 'Insufficient funds' };
+    }
+    this.playerBalance -= totalCost;
+    this.supplies.set(resource, (this.supplies.get(resource) ?? 0) - quantity);
+    this.demands.set(resource, (this.demands.get(resource) ?? 0) + quantity);
+    return { success: true, resource, quantity, unitPrice: price, totalCost, balance: this.playerBalance };
+  }
+
+  sell(resource: ResourceType, quantity: number): TradeResult {
+    if (quantity <= 0) {
+      return { success: false, resource, quantity, unitPrice: 0, totalCost: 0, balance: this.playerBalance, message: 'Quantity must be positive' };
+    }
+    const price = this.getPrice(resource);
+    const totalGain = price * quantity;
+    this.playerBalance += totalGain;
+    this.supplies.set(resource, (this.supplies.get(resource) ?? 0) + quantity);
+    this.demands.set(resource, (this.demands.get(resource) ?? 0) - quantity);
+    return { success: true, resource, quantity, unitPrice: price, totalCost: totalGain, balance: this.playerBalance };
+  }
+
+  updatePrice(resource: ResourceType, newPrice: number) {
+    if (newPrice <= 0) throw new Error('Price must be positive');
+    this.prices.set(resource, newPrice);
+  }
+
+  getSupply(resource: ResourceType): number {
+    return this.supplies.get(resource) ?? 0;
+  }
+
+  getDemand(resource: ResourceType): number {
+    return this.demands.get(resource) ?? 0;
+  }
+}
+=== END FILE ===
+=== FILE: economy_engine/resources.ts ===
+import { ResourceType } from './market';
+
+export interface HarvestResult {
+  resource: ResourceType;
+  quantity: number;
+}
+
+export class ResourceHarvester {
+  private yieldRanges: Record<string, [number, number]>;
+
+  constructor(yieldRanges: Record<string, [number, number]>) {
+    this.yieldRanges = yieldRanges;
+  }
+
+  harvest(resource: ResourceType): HarvestResult {
+    const range = this.yieldRanges[resource];
+    if (!range) throw new Error(`No yield range for resource ${resource}`);
+    const [min, max] = range;
+    const quantity = Math.floor(Math.random() * (max - min + 1)) + min;
+    return { resource, quantity };
+  }
+}
+=== END FILE ===
+=== FILE: economy_engine/priceSimulator.ts ===
+import { Market, ResourceType } from './market';
+
+export class PriceSimulator {
+  private market: Market;
+  private volatility: number;
+  private resources: ResourceType[];
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(market: Market, volatility: number, resources: ResourceType[]) {
+    this.market = market;
+    this.volatility = volatility;
+    this.resources = resources;
+  }
+
+  start(intervalMs = 1000) {
+    if (this.timer) return;
+    this.timer = setInterval(() => this.tick(), intervalMs);
+  }
+
+  stop() {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private tick() {
+    for (const res of this.resources) {
+      const supply = this.market.getSupply(res);
+      const demand = this.market.getDemand(res);
+      const currentPrice = this.market.getPrice(res);
+      const imbalance = (demand - supply) / (supply + demand || 1);
+      const randomFactor = (Math.random() - 0.5) * this.volatility;
+      const newPrice = Math.max(0.01, currentPrice * (1 + imbalance * 0.1 + randomFactor));
+      this.market.updatePrice(res, newPrice);
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

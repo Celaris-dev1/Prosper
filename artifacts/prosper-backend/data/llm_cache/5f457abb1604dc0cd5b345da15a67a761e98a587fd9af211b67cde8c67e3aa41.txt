@@ -1,0 +1,107 @@
+1788511231.1134396
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI layer does not handle network endpoints; no user‑provided data is processed."
+  },
+  "tests_summary": "No unit tests are included in this chunk; UI scripts will be exercised by integration tests in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: ui_system/hud.gd ===
+extends Control
+
+# HUD script for displaying score and energy.
+
+@onready var score_label: Label = $ScoreLabel
+@onready var energy_label: Label = $EnergyLabel
+
+func set_score(value: int) -> void:
+    score_label.text = "Score: %d" % value
+
+func set_energy(value: int) -> void:
+    energy_label.text = "Energy: %d" % value
+
+=== END FILE ===
+=== FILE: ui_system/main_menu.gd ===
+extends Control
+
+signal start_game
+
+func _ready() -> void:
+    var start_button = $StartButton
+    if start_button:
+        start_button.pressed.connect(_on_start_pressed)
+
+func _on_start_pressed() -> void:
+    emit_signal("start_game")
+
+=== END FILE ===
+=== FILE: ui_system/game_over_screen.gd ===
+extends Control
+
+signal restart_game
+
+@onready var final_score_label: Label = $FinalScoreLabel
+@onready var restart_button: Button = $RestartButton
+
+func _ready() -> void:
+    if restart_button:
+        restart_button.pressed.connect(_on_restart_pressed)
+
+func show_final_score(score: int) -> void:
+    final_score_label.text = "Final Score: %d" % score
+    visible = true
+
+func _on_restart_pressed() -> void:
+    emit_signal("restart_game")
+
+=== END FILE ===
+=== FILE: ui_system/ui_manager.gd ===
+extends Node
+
+# UIManager coordinates HUD, MainMenu, and GameOverScreen.
+
+@onready var hud: Control = $HUD
+@onready var main_menu: Control = $MainMenu
+@onready var game_over: Control = $GameOverScreen
+
+func _ready() -> void:
+    # Connect menu signals
+    if main_menu.has_signal("start_game"):
+        main_menu.connect("start_game", Callable(self, "_on_start_game"))
+    if game_over.has_signal("restart_game"):
+        game_over.connect("restart_game", Callable(self, "_on_restart_game"))
+    show_main_menu()
+
+func show_hud() -> void:
+    hud.visible = true
+    main_menu.visible = false
+    game_over.visible = false
+
+func show_main_menu() -> void:
+    hud.visible = false
+    main_menu.visible = true
+    game_over.visible = false
+
+func show_game_over(final_score: int) -> void:
+    hud.visible = false
+    main_menu.visible = false
+    game_over.visible = true
+    if game_over.has_method("show_final_score"):
+        game_over.call("show_final_score", final_score)
+
+func _on_start_game() -> void:
+    show_hud()
+    # Additional gameplay start logic can be handled by the core gameplay unit.
+
+func _on_restart_game() -> void:
+    show_main_menu()
+    # Additional gameplay reset logic can be handled by the core gameplay unit.
+
+=== END FILE ===
+=== END OF RESPONSE ===

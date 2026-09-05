@@ -1,6 +1,6 @@
 # Running the Prosper Conductor — Step-by-Step
 
-**Date:** 2026-08-08
+**Date:** 2026-08-08 (updated 2026-09-04)
 **Purpose:** Document exactly how the Prosper Conductor backend is run, how a build is submitted, how to monitor it, and where the output lands. Companion to `MDs/report.md`.
 **Environment note:** all paths are **relative to the backend directory**, `artifacts/prosper-backend/`, not the repo root.
 
@@ -8,17 +8,26 @@
 
 ## 1. Starting the server
 
+> **2026-09-04 update — the start command below is accurate but only with the venv
+> interpreter.** The system `python3` (3.14, user site-packages) is **missing
+> `sqlalchemy`** and exits immediately with a traceback inside uvicorn's
+> `config.load_app()`; it also emits `Stabilization init warning: No module named
+> 'sqlalchemy'`. Use the project venv, and note that **plain `nohup ... &` from a
+> subshell can fail silently** (no output, exit 1, nothing appended to
+> `server.log`) — verify the process with `pgrep -af uvicorn` and a `curl
+> /health` after starting.
+
 The Conductor HTTP API is served by uvicorn from the backend directory. From `artifacts/prosper-backend/`:
 
 ```bash
-cd /home/prosper/Desktop/Prosper/artifacts/prosper-backend
+cd /home/prosper/Prosper/artifacts/prosper-backend
 
 # Fresh start (kill any old instance first):
 pkill -9 -f "uvicorn main:app"
 sleep 2
 
-# Start in background:
-nohup python3 -m uvicorn main:app --host 0.0.0.0 --port 8000 > server.log 2>&1 &
+# Start in background (venv interpreter — REQUIRED):
+nohup ./venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8000 > server.log 2>&1 &
 ```
 
 Health check:
@@ -27,6 +36,12 @@ Health check:
 curl -s localhost:8000/health
 # -> {"status":"healthy","version":"3.2.0",...}
 ```
+
+> **Version drift (2026-09-04):** `/health` now reports `"version":"5.5.0"`,
+> not 3.2.0. The health payload also includes `setup_required`, `cpu`, `ram`,
+> `uptime_seconds`, and a `checks` map (sqlite / redis / per-provider LLM key
+> presence). On this machine `llm_groq` is the only LLM key present; builds
+> route through Fireworks (`deepseek-v4-flash-0731`) per `server.log`.
 
 Every API request must carry the secret header:
 
@@ -89,6 +104,22 @@ Response has `progress` (`done`, `total`, `pct`) and one entry per unit with its
 ```
 
 A unit that fails verification (L1/L2 patch budget exhausted) is now **parked in `awaiting_review`** rather than auto-approved — that is the intentional behavior of the verification-gating fix.
+
+---
+
+## 3.1 Programmatic polling (2026-09-04 addition)
+
+`status` returns `units[].status` (not `state`) with values including
+`pending`, `building`, `awaiting_review`, `approved` (terminal-good),
+`failed`/`error` (terminal-bad). `progress` counts only *approved* units, so
+`pct` lags — a unit at `building` shows nothing in `progress.done`.
+
+The `ss -ltn` port check below matters for polling too: after `pkill -9`, an
+old worker can keep serving `/health` and `/api/conductor/status` from the
+*old* in-memory state, so a fresh submit can appear to vanish.
+
+A robust completion check is "all units approved" (or any failed), not just
+`pct == 100`.
 
 ---
 
@@ -178,3 +209,15 @@ Confirm the port is actually free before starting (an old worker can hold it and
 ```bash
 ss -ltn | grep 8000   # wants to be empty before starting
 ```
+
+> **2026-09-04:** confirmed this still bites — after `pkill -9` a stale worker
+> kept answering `/health` until the port check was honored. Also note the
+> repo-root `start_prosper.sh` exists as an alternative launcher, but it
+> re-installs deps into the venv on every run and overrides several
+> `PROSPER_*` env paths; the direct uvicorn commands above remain the
+> minimal, documented path.
+
+Also verified working 2026-09-04, end to end: venv start → `/health` 200 →
+`POST /api/conductor/start` (three.js 3D-arcade spec) → job `4fb48d91`
+decomposed into 6 systems with `depends_on` DAG, `platform` propagated
+correctly.

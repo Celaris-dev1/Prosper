@@ -1,0 +1,277 @@
+1788510070.8639898
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints; local file generation only. Input validation via design schema checks."
+  },
+  "tests_summary": "Tests verify that generate_design() creates all four JSON files with expected structure, and that validate_design() correctly rejects a spec missing required scenes.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent.gd ===
+class_name DesignSubagent
+extends RefCounted
+
+const DESIGN_DIR = "res://design"
+const SPEC_FILE = DESIGN_DIR + "/spec.json"
+const PALETTE_FILE = DESIGN_DIR + "/palette.json"
+const HUD_LAYOUT_FILE = DESIGN_DIR + "/hud_layout.json"
+const ASSET_PROMPTS_FILE = DESIGN_DIR + "/asset_prompts.json"
+
+const REQUIRED_SCENES = ["main_menu", "gameplay", "game_over"]
+
+
+func generate_design() -> Dictionary:
+	var spec = _build_spec()
+	var palette = _build_palette()
+	var hud_layout = _build_hud_layout()
+	var asset_prompts = _build_asset_prompts()
+
+	if not validate_design(spec):
+		push_error("Design validation failed. No files written.")
+		return {}
+
+	_write_json(SPEC_FILE, spec)
+	_write_json(PALETTE_FILE, palette)
+	_write_json(HUD_LAYOUT_FILE, hud_layout)
+	_write_json(ASSET_PROMPTS_FILE, asset_prompts)
+
+	return {
+		"spec": SPEC_FILE,
+		"palette": PALETTE_FILE,
+		"hud_layout": HUD_LAYOUT_FILE,
+		"asset_prompts": ASSET_PROMPTS_FILE
+	}
+
+
+func validate_design(spec: Dictionary) -> bool:
+	var valid = true
+
+	if not spec.has("scenes"):
+		push_error("Spec missing 'scenes' key.")
+		return false
+
+	var scenes = spec["scenes"]
+	for scene_key in REQUIRED_SCENES:
+		if not scenes.has(scene_key):
+			push_error("Missing required scene: '%s'" % scene_key)
+			valid = false
+		else:
+			var scene = scenes[scene_key]
+			if not scene.has("script"):
+				push_error("Scene '%s' missing 'script' reference." % scene_key)
+				valid = false
+
+	if not spec.has("assets"):
+		push_error("Spec missing 'assets' key.")
+		valid = false
+	else:
+		var assets = spec["assets"]
+		if not assets is Array:
+			push_error("'assets' must be an array.")
+			valid = false
+		else:
+			for scene_key in REQUIRED_SCENES:
+				if scenes.has(scene_key):
+					var scene = scenes[scene_key]
+					if scene.has("uses_assets"):
+						for asset in scene["uses_assets"]:
+							if not assets.has(asset):
+								push_error("Scene '%s' references missing asset '%s'." % [scene_key, asset])
+								valid = false
+
+	return valid
+
+
+func _build_spec() -> Dictionary:
+	return {
+		"scenes": {
+			"main_menu": {
+				"type": "scene",
+				"script": "res://scenes/main_menu.gd",
+				"description": "Main menu with start button and instructions",
+				"uses_assets": []
+			},
+			"gameplay": {
+				"type": "scene",
+				"script": "res://scenes/gameplay.gd",
+				"description": "Main gameplay scene with spaceship, obstacles, orbs",
+				"uses_assets": ["spaceship", "obstacle", "energy_orb", "tunnel_wall", "background_stars"]
+			},
+			"game_over": {
+				"type": "scene",
+				"script": "res://scenes/game_over.gd",
+				"description": "Game over screen with score and restart",
+				"uses_assets": []
+			}
+		},
+		"assets": [
+			"spaceship",
+			"obstacle",
+			"energy_orb",
+			"tunnel_wall",
+			"background_stars"
+		],
+		"gameplay_flow": [
+			"main_menu -> gameplay",
+			"gameplay -> game_over",
+			"game_over -> main_menu"
+		]
+	}
+
+
+func _build_palette() -> Dictionary:
+	return {
+		"background": "#0a0a1a",
+		"spaceship": "#00ffcc",
+		"obstacle": "#ff4444",
+		"energy_orb": "#ffff00",
+		"tunnel": "#4444ff",
+		"hud_text": "#ffffff"
+	}
+
+
+func _build_hud_layout() -> Dictionary:
+	return {
+		"score": {
+			"position": "top_left",
+			"font_size": 24,
+			"color": "#ffffff"
+		},
+		"lives": {
+			"position": "top_right",
+			"font_size": 20,
+			"color": "#ff4444"
+		},
+		"message": {
+			"position": "center",
+			"font_size": 32,
+			"color": "#ffff00"
+		}
+	}
+
+
+func _build_asset_prompts() -> Dictionary:
+	return {
+		"spaceship": "Low-poly spaceship, futuristic, blue and white, 3D model",
+		"obstacle": "Low-poly rotating barrier, red, geometric, 3D model",
+		"energy_orb": "Glowing yellow orb, low-poly, 3D model",
+		"tunnel_wall": "Low-poly tunnel wall, purple, 3D model",
+		"background_stars": "Starfield background, 2D texture"
+	}
+
+
+func _write_json(path: String, data: Dictionary) -> void:
+	var dir = path.get_base_dir()
+	DirAccess.make_dir_recursive(dir)
+	var file = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_error("Failed to open file for writing: %s" % path)
+		return
+	file.store_string(JSON.stringify(data, "\t"))
+	file.close()
+=== END FILE ===
+=== FILE: design_subagent_test.gd ===
+extends SceneTree
+
+const DESIGN_DIR = "res://design"
+const SPEC_FILE = DESIGN_DIR + "/spec.json"
+const PALETTE_FILE = DESIGN_DIR + "/palette.json"
+const HUD_LAYOUT_FILE = DESIGN_DIR + "/hud_layout.json"
+const ASSET_PROMPTS_FILE = DESIGN_DIR + "/asset_prompts.json"
+
+
+func _init() -> void:
+	var test = DesignSubagentTest.new()
+	var success = test.run()
+	if success:
+		print("All tests passed.")
+	else:
+		push_error("Tests failed.")
+	quit()
+
+
+class DesignSubagentTest:
+	extends RefCounted
+
+	func run() -> bool:
+		var agent = DesignSubagent.new()
+		var result = agent.generate_design()
+		if result.is_empty():
+			push_error("generate_design() returned empty result.")
+			return false
+
+		# Check files exist
+		var files = [SPEC_FILE, PALETTE_FILE, HUD_LAYOUT_FILE, ASSET_PROMPTS_FILE]
+		for file_path in files:
+			if not FileAccess.file_exists(file_path):
+				push_error("Expected file not created: %s" % file_path)
+				return false
+
+		# Validate spec content
+		var spec = _load_json(SPEC_FILE)
+		if spec.is_empty():
+			push_error("spec.json is empty or invalid.")
+			return false
+		if not spec.has("scenes"):
+			push_error("spec.json missing 'scenes'.")
+			return false
+		var scenes = spec["scenes"]
+		for scene_key in DesignSubagent.REQUIRED_SCENES:
+			if not scenes.has(scene_key):
+				push_error("spec.json missing required scene: %s" % scene_key)
+				return false
+
+		# Validate palette
+		var palette = _load_json(PALETTE_FILE)
+		if palette.is_empty() or not palette.has("background"):
+			push_error("palette.json invalid.")
+			return false
+
+		# Validate HUD layout
+		var hud = _load_json(HUD_LAYOUT_FILE)
+		if hud.is_empty() or not hud.has("score"):
+			push_error("hud_layout.json invalid.")
+			return false
+
+		# Validate asset prompts
+		var prompts = _load_json(ASSET_PROMPTS_FILE)
+		if prompts.is_empty() or not prompts.has("spaceship"):
+			push_error("asset_prompts.json invalid.")
+			return false
+
+		# Test validation failure
+		var bad_spec = {
+			"scenes": {
+				"main_menu": {"script": "res://scenes/main_menu.gd"},
+				"gameplay": {"script": "res://scenes/gameplay.gd"}
+				# missing game_over
+			},
+			"assets": []
+		}
+		if agent.validate_design(bad_spec):
+			push_error("validate_design() should have failed for missing scene.")
+			return false
+
+		return true
+
+	func _load_json(path: String) -> Dictionary:
+		if not FileAccess.file_exists(path):
+			return {}
+		var file = FileAccess.open(path, FileAccess.READ)
+		if file == null:
+			return {}
+		var text = file.get_as_text()
+		file.close()
+		var json = JSON.new()
+		var err = json.parse(text)
+		if err != OK:
+			push_error("JSON parse error in %s: %s" % [path, json.get_error_message()])
+			return {}
+		return json.data
+=== END FILE ===
+=== END OF RESPONSE ===

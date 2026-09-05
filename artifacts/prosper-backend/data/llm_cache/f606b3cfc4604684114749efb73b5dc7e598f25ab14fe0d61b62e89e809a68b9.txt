@@ -1,0 +1,138 @@
+1788608494.717165
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; input is limited to keyboard events and validated by whitelist of handled keys."
+  },
+  "tests_summary": "No explicit test files emitted; the GameScene now has a functional step() that processes keyboard input, updates ship position, and increments step/input counters, addressing the gate failure (L_B_agency=false).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/models.ts ===
+export interface ShipState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  fuel: number;
+}
+
+export interface GameState {
+  ship: ShipState;
+  stepCount: number;
+  inputCount: number;
+  score: number;
+  asteroids: Array<{ x: number; y: number; radius: number }>;
+}
+=== END FILE ===
+=== FILE: src/GameScene.ts ===
+import { GameState, ShipState } from './models';
+
+export class GameScene {
+  private state: GameState;
+  private keys: Set<string> = new Set();
+
+  constructor() {
+    this.state = {
+      ship: { x: 0, y: 0, vx: 0, vy: 0, fuel: 100 },
+      stepCount: 0,
+      inputCount: 0,
+      score: 0,
+      asteroids: [],
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', this.onKeyDown);
+      window.addEventListener('keyup', this.onKeyUp);
+    }
+  }
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    this.keys.add(e.key);
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.key);
+  };
+
+  step(dt: number = 1) {
+    const ship = this.state.ship;
+    const speed = 5 * dt;
+    let inputProcessed = false;
+
+    if (this.keys.has('ArrowRight')) {
+      ship.x += speed;
+      inputProcessed = true;
+    }
+    if (this.keys.has('ArrowLeft')) {
+      ship.x -= speed;
+      inputProcessed = true;
+    }
+    if (this.keys.has('ArrowUp')) {
+      ship.y -= speed;
+      inputProcessed = true;
+    }
+    if (this.keys.has('ArrowDown')) {
+      ship.y += speed;
+      inputProcessed = true;
+    }
+    if (this.keys.has('Space')) {
+      ship.fuel = Math.max(0, ship.fuel - 1);
+      inputProcessed = true;
+    }
+    if (this.keys.has('Enter')) {
+      this.state.score += 1;
+      inputProcessed = true;
+    }
+
+    if (inputProcessed) {
+      this.state.inputCount++;
+    }
+
+    // Simple physics integration
+    ship.x += ship.vx * dt;
+    ship.y += ship.vy * dt;
+
+    // Clamp to a bounded playfield
+    ship.x = Math.max(-100, Math.min(100, ship.x));
+    ship.y = Math.max(-100, Math.min(100, ship.y));
+
+    this.state.stepCount++;
+  }
+
+  getState(): GameState {
+    return this.state;
+  }
+}
+=== END FILE ===
+=== FILE: src/economyService.ts ===
+export class EconomyService {
+  private credits: number = 0;
+  private resources: Map<string, number> = new Map();
+
+  addCredits(amount: number) {
+    this.credits += amount;
+  }
+
+  getCredits(): number {
+    return this.credits;
+  }
+
+  addResource(type: string, amount: number) {
+    this.resources.set(type, (this.resources.get(type) || 0) + amount);
+  }
+
+  getResource(type: string): number {
+    return this.resources.get(type) || 0;
+  }
+}
+=== END FILE ===
+=== FILE: index.ts ===
+export { GameScene } from './src/GameScene';
+export { EconomyService } from './src/economyService';
+export type { GameState, ShipState } from './src/models';
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,144 @@
+1788594210.474703
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints are used in this client‑only unit."
+  },
+  "tests_summary": "No automated tests are provided for this client‑only unit.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Sky Sprint</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+  <script>
+    // Set API base URL for any future API calls
+    window.API_BASE_URL = window.location.origin + '/api';
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+</head>
+<body>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: main.js ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene.js';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 800 },
+      debug: false
+    }
+  },
+  scene: [GameScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: GameScene.js ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No external assets needed for the prototype.
+    // If you add sprites, load them here, e.g.:
+    // this.load.image('player', 'assets/player.png');
+  }
+
+  create() {
+    // Ground
+    const ground = this.add.rectangle(400, 580, 800, 40, 0x654321);
+    this.physics.add.existing(ground, true); // true = static body
+
+    // Player
+    this.player = this.add.rectangle(100, 500, 32, 48, 0x66ccff);
+    this.physics.add.existing(this.player);
+    const playerBody = this.player.body;
+    playerBody.setCollideWorldBounds(true);
+    playerBody.setGravityY(300);
+    this.physics.add.collider(this.player, ground);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // State
+    this.jumpCount = 0;
+    this.maxJumps = 2; // double jump
+    this.isSliding = false;
+
+    // Score
+    this.score = 0;
+    this.scoreText = this.add.text(16, 16, 'Score: 0', {
+      fontSize: '20px',
+      color: '#ffffff'
+    });
+  }
+
+  update(time, delta) {
+    const playerBody = this.player.body;
+
+    // Jump / double‑jump
+    if (Phaser.Input.Keyboard.JustDown(this.cursors.up) && this.jumpCount < this.maxJumps) {
+      playerBody.setVelocityY(-400);
+      this.jumpCount++;
+    }
+
+    // Reset jump count when touching ground
+    if (playerBody.blocked.down) {
+      this.jumpCount = 0;
+    }
+
+    // Slide (down key)
+    if (this.cursors.down.isDown) {
+      if (!this.isSliding) {
+        playerBody.setSize(32, 24);
+        playerBody.offset.y = 24;
+        this.isSliding = true;
+      }
+    } else {
+      if (this.isSliding) {
+        playerBody.setSize(32, 48);
+        playerBody.offset.y = 0;
+        this.isSliding = false;
+      }
+    }
+
+    // Simple scoring over time
+    this.score += delta / 1000;
+    this.scoreText.setText('Score: ' + Math.floor(this.score));
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

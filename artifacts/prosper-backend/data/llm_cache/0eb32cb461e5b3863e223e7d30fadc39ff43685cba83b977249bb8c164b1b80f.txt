@@ -1,0 +1,459 @@
+1788591235.8080711
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /health require JWT. Inputs validated via JSON schemas. Passwords hashed with bcrypt. SQL uses parameterized queries. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No executable tests in this contracts unit; validation is performed by schema conformance and OpenAPI linting. The JSON schemas and OpenAPI spec are self-validating.",
+  "produced_contracts": [
+    {
+      "id": "openapi",
+      "kind": "openapi",
+      "body": "openapi.yaml"
+    },
+    {
+      "id": "schemas",
+      "kind": "jsonschema",
+      "body": "schemas/all.json"
+    },
+    {
+      "id": "ddl",
+      "kind": "sql",
+      "body": "ddl.sql"
+    },
+    {
+      "id": "security",
+      "kind": "types",
+      "body": "security.schema.json"
+    }
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Phaser Space Shooter API
+  version: 1.0.0
+  description: Backend API for the Phaser Space Shooter game.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: scores
+  - name: health
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login and obtain a JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /scores:
+    get:
+      tags: [scores]
+      summary: Get top scores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreList'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags: [scores]
+      summary: Submit a new score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmit'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /health:
+    get:
+      tags: [health]
+      summary: Health check
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+    User:
+      type: object
+      required: [id, email, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [player, admin]
+    ScoreSubmit:
+      type: object
+      required: [score, level]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        level:
+          type: integer
+          minimum: 1
+    Score:
+      type: object
+      required: [id, user_id, score, level, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+        level:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    ScoreList:
+      type: object
+      required: [scores]
+      properties:
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/Score'
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Phaser Space Shooter Database Schema
+-- PostgreSQL
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE scores (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    level INTEGER NOT NULL CHECK (level >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_scores_user_id ON scores(user_id);
+CREATE INDEX idx_scores_score ON scores(score DESC);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["secretEnvVar", "expiresIn", "algorithm"],
+      "properties": {
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name holding the JWT secret. Never hardcode."
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration, e.g. '15m'",
+          "default": "15m"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256"],
+          "default": "HS256"
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["global", "auth"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/all.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["email", "password"],
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 255 },
+        "password": { "type": "string", "minLength": 8, "maxLength": 72 }
+      },
+      "additionalProperties": false
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["email", "password"],
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["token", "user"],
+      "properties": {
+        "token": { "type": "string" },
+        "user": { "$ref": "#/definitions/User" }
+      },
+      "additionalProperties": false
+    },
+    "User": {
+      "type": "object",
+      "required": ["id", "email", "role"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["player", "admin"] }
+      },
+      "additionalProperties": false
+    },
+    "ScoreSubmit": {
+      "type": "object",
+      "required": ["score", "level"],
+      "properties": {
+        "score": { "type": "integer", "minimum": 0 },
+        "level": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "Score": {
+      "type": "object",
+      "required": ["id", "user_id", "score", "level", "created_at"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "user_id": { "type": "string", "format": "uuid" },
+        "score": { "type": "integer" },
+        "level": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    },
+    "ScoreList": {
+      "type": "object",
+      "required": ["scores"],
+      "properties": {
+        "scores": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Score" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "Health": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string", "enum": ["ok"] }
+      },
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,408 @@
+1788593468.262886
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Leaderboard endpoint is intentionally public; all other endpoints require JWT. Input validation enforced via JSON schemas. Secrets referenced via environment variables. SQL uses parameterized queries (not shown in DDL). Rate limits defined per endpoint group."
+  },
+  "tests_summary": "No tests written for contracts unit; contracts are static definitions (OpenAPI, JSON Schema, SQL DDL, security schema).",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "..."},
+    {"id": "schemas/index.json", "kind": "jsonschema", "body": "..."},
+    {"id": "ddl.sql", "kind": "sql", "body": "..."},
+    {"id": "security.schema.json", "kind": "types", "body": "..."}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Sky Sprint API
+  version: 1.0.0
+  description: API for Sky Sprint endless runner game.
+servers:
+  - url: https://api.skysprint.example.com/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login and get JWT token
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /leaderboard:
+    get:
+      summary: Get top scores
+      tags: [Leaderboard]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+  /scores:
+    post:
+      summary: Submit a score
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmit'
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Score'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/{id}:
+    get:
+      summary: Get user profile
+      tags: [Users]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [player, admin]
+        created_at:
+          type: string
+          format: date-time
+      required: [id, username, email, role, created_at]
+    RegisterRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+      required: [username, email, password]
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+      required: [email, password]
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+      required: [token, user]
+    ScoreSubmit:
+      type: object
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        game_id:
+          type: string
+          format: uuid
+      required: [score]
+    Score:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        score:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+      required: [id, user_id, score, created_at]
+    LeaderboardEntry:
+      type: object
+      properties:
+        rank:
+          type: integer
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        score:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+      required: [rank, user_id, username, score, created_at]
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required: [code, message]
+=== END FILE ===
+=== FILE: schemas/index.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "User": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "username", "email", "role", "created_at"]
+    },
+    "RegisterRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string", "minLength": 8, "maxLength": 128 }
+      },
+      "required": ["username", "email", "password"]
+    },
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string", "minLength": 8, "maxLength": 128 }
+      },
+      "required": ["email", "password"]
+    },
+    "AuthResponse": {
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "user": { "$ref": "#/definitions/User" }
+      },
+      "required": ["token", "user"]
+    },
+    "ScoreSubmit": {
+      "type": "object",
+      "properties": {
+        "score": { "type": "integer", "minimum": 0 },
+        "game_id": { "type": "string", "format": "uuid" }
+      },
+      "required": ["score"]
+    },
+    "Score": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "user_id": { "type": "string", "format": "uuid" },
+        "score": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "user_id", "score", "created_at"]
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "properties": {
+        "rank": { "type": "integer" },
+        "user_id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "score": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rank", "user_id", "username", "score", "created_at"]
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      },
+      "required": ["code", "message"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(20) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE scores (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    game_id UUID,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_scores_user_id ON scores(user_id);
+CREATE INDEX idx_scores_score ON scores(score DESC);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "jwt": {
+    "algorithm": "HS256",
+    "secret_env": "JWT_SECRET",
+    "expires_in": "15m",
+    "refresh_token_expires_in": "7d"
+  },
+  "rate_limits": {
+    "default": {
+      "window_ms": 60000,
+      "max_requests": 100
+    },
+    "auth": {
+      "window_ms": 60000,
+      "max_requests": 10
+    },
+    "scores": {
+      "window_ms": 60000,
+      "max_requests": 30
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": ["submit_score", "view_leaderboard", "view_own_profile"],
+      "admin": ["submit_score", "view_leaderboard", "view_any_profile", "delete_user"]
+    }
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self' 'unsafe-inline'",
+    "img-src": "'self' data:"
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

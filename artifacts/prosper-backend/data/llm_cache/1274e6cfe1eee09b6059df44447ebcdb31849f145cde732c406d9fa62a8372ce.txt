@@ -1,0 +1,457 @@
+1788556273.46291
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /health require JWT. Inputs validated via JSON schemas. Passwords hashed with bcrypt. SQL uses parameterized queries. Rate limits defined per IP and per user."
+  },
+  "tests_summary": "No executable tests written; this unit defines static contracts (OpenAPI, JSON schemas, SQL DDL, security schema).",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas", "kind": "jsonschema", "body": "schemas/schemas.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Phaser Coin Dash Mini API
+  version: 1.0.0
+  description: Backend API for score submission and leaderboard for the Phaser Coin Dash Mini game.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - system
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /auth/register:
+    post:
+      summary: Register a new user
+      operationId: register
+      tags:
+        - auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/login:
+    post:
+      summary: Login and get a JWT token
+      operationId: login
+      tags:
+        - auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /scores:
+    post:
+      summary: Submit a game score
+      operationId: submitScore
+      tags:
+        - scores
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmission'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /leaderboard:
+    get:
+      summary: Get top scores
+      operationId: getLeaderboard
+      tags:
+        - scores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok]
+      required: [status]
+    RegisterRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: '^[a-zA-Z0-9_]+$'
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+      required: [username, password]
+    LoginRequest:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+      required: [username, password]
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+      required: [token, user]
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+          nullable: true
+        role:
+          type: string
+          enum: [user, admin]
+      required: [id, username, role]
+    ScoreSubmission:
+      type: object
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+      required: [score]
+    ScoreResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        score:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+      required: [id, score, created_at]
+    LeaderboardEntry:
+      type: object
+      properties:
+        username:
+          type: string
+        score:
+          type: integer
+        rank:
+          type: integer
+      required: [username, score, rank]
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      required: [error, message]
+=== END FILE ===
+=== FILE: schemas/schemas.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "HealthResponse": {
+      "type": "object",
+      "properties": {
+        "status": { "type": "string", "enum": ["ok"] }
+      },
+      "required": ["status"]
+    },
+    "RegisterRequest": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 30,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string", "minLength": 8, "maxLength": 128 }
+      },
+      "required": ["username", "password"]
+    },
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      },
+      "required": ["username", "password"]
+    },
+    "AuthResponse": {
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "user": { "$ref": "#/definitions/User" }
+      },
+      "required": ["token", "user"]
+    },
+    "User": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "username": { "type": "string" },
+        "email": { "type": ["string", "null"] },
+        "role": { "type": "string", "enum": ["user", "admin"] }
+      },
+      "required": ["id", "username", "role"]
+    },
+    "ScoreSubmission": {
+      "type": "object",
+      "properties": {
+        "score": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      },
+      "required": ["score"]
+    },
+    "ScoreResponse": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "score": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "score", "created_at"]
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "score": { "type": "integer" },
+        "rank": { "type": "integer" }
+      },
+      "required": ["username", "score", "rank"]
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": { "type": "string" },
+        "message": { "type": "string" }
+      },
+      "required": ["error", "message"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Phaser Coin Dash Mini Database Schema
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(30) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'user',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores(user_id);
+
+-- Optional refresh tokens table (if using refresh token rotation)
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "JWT auth model, rate limits, and RBAC roles for the Phaser Coin Dash Mini API.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "algorithm": { "type": "string", "enum": ["HS256"] },
+        "secret_env_var": { "type": "string", "description": "Name of environment variable holding the JWT secret" },
+        "access_token_ttl_seconds": { "type": "integer", "minimum": 300, "maximum": 86400 },
+        "refresh_token_ttl_seconds": { "type": "integer", "minimum": 86400, "maximum": 2592000 }
+      },
+      "required": ["algorithm", "secret_env_var", "access_token_ttl_seconds", "refresh_token_ttl_seconds"]
+    },
+    "rate_limits": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "properties": {
+            "requests_per_minute": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["requests_per_minute"]
+        },
+        "per_user": {
+          "type": "object",
+          "properties": {
+            "requests_per_minute": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["requests_per_minute"]
+        },
+        "auth_endpoints": {
+          "type": "object",
+          "properties": {
+            "requests_per_minute": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["requests_per_minute"]
+        }
+      },
+      "required": ["global", "per_user", "auth_endpoints"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["user", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "submit_score": { "type": "array", "items": { "type": "string", "enum": ["user", "admin"] } },
+            "view_leaderboard": { "type": "array", "items": { "type": "string", "enum": ["user", "admin"] } },
+            "delete_score": { "type": "array", "items": { "type": "string", "enum": ["admin"] } }
+          },
+          "required": ["submit_score", "view_leaderboard", "delete_score"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy header configuration",
+      "properties": {
+        "default-src": { "type": "string" },
+        "script-src": { "type": "string" },
+        "style-src": { "type": "string" },
+        "img-src": { "type": "string" }
+      },
+      "required": ["default-src", "script-src", "style-src", "img-src"]
+    }
+  },
+  "required": ["jwt", "rate_limits", "rbac", "csp"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

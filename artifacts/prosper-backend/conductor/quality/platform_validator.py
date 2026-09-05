@@ -223,6 +223,17 @@ _PLATFORM_NORMALIZE = {
     "unity": "unity",
     "pygame+python": "pygame",
     "pygame": "pygame",
+    # three.js: previously detectable from a description (PLATFORM_KEYWORDS)
+    # but NOT normalizable — spec.platform="three.js" fell through unchanged,
+    # decomposer templates didn't recognize it, and builds silently shipped
+    # Phaser. Normalize both spellings to the canonical "threejs" slug used
+    # by PLATFORM_KEYWORDS/compatible-groups/game_genre_profile.
+    "three.js": "threejs",
+    "threejs": "threejs",
+    "threejs+js": "threejs",
+    "three.js+js": "threejs",
+    "babylon.js": "babylonjs",
+    "babylonjs": "babylonjs",
 }
 
 

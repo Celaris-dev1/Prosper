@@ -1,0 +1,128 @@
+1788516110.7607124
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot game; no endpoints. Inputs are randomized within bounds; no secrets."
+  },
+  "tests_summary": "No automated tests emitted in this chunk; fixes target parse errors and missing preloads. Full test coverage will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/core_gameplay/obstacle.gd ===
+extends Node3D
+
+@export var rotation_speed := 1.0
+
+func _process(delta: float) -> void:
+	rotate_y(delta * rotation_speed)
+=== END FILE ===
+=== FILE: scripts/core_gameplay/orb.gd ===
+extends Node3D
+
+@export var rotation_speed := 2.0
+
+func _process(delta: float) -> void:
+	rotate_y(delta * rotation_speed)
+=== END FILE ===
+=== FILE: scripts/core_gameplay/obstacle_manager.gd ===
+extends Node3D
+
+@export var spawn_interval := 2.0
+@export var obstacle_speed := 10.0
+@export var orb_speed := 8.0
+
+var _spawn_timer: Timer
+var _obstacles: Array[Node3D] = []
+var _orbs: Array[Node3D] = []
+
+func _ready() -> void:
+	_spawn_timer = Timer.new()
+	_spawn_timer.wait_time = spawn_interval
+	_spawn_timer.timeout.connect(_on_spawn_timer_timeout)
+	add_child(_spawn_timer)
+	_spawn_timer.start()
+
+func _process(delta: float) -> void:
+	for obstacle in _obstacles:
+		obstacle.position.z += obstacle_speed * delta
+		if obstacle.position.z > 20.0:
+			obstacle.queue_free()
+			_obstacles.erase(obstacle)
+	for orb in _orbs:
+		orb.position.z += orb_speed * delta
+		if orb.position.z > 20.0:
+			orb.queue_free()
+			_orbs.erase(orb)
+
+func _on_spawn_timer_timeout() -> void:
+	if randf() < 0.7:
+		_spawn_obstacle()
+	else:
+		_spawn_orb()
+
+func _spawn_obstacle() -> void:
+	var obstacle := Node3D.new()
+	obstacle.set_script(preload("res://scripts/core_gameplay/obstacle.gd"))
+	var mesh_instance := MeshInstance3D.new()
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = Vector3(2, 2, 2)
+	mesh_instance.mesh = box_mesh
+	obstacle.add_child(mesh_instance)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(2, 2, 2)
+	collision.shape = shape
+	obstacle.add_child(collision)
+	obstacle.position = Vector3(randf_range(-5, 5), randf_range(-3, 3), -20.0)
+	add_child(obstacle)
+	_obstacles.append(obstacle)
+
+func _spawn_orb() -> void:
+	var orb := Node3D.new()
+	orb.set_script(preload("res://scripts/core_gameplay/orb.gd"))
+	var mesh_instance := MeshInstance3D.new()
+	var sphere_mesh := SphereMesh.new()
+	sphere_mesh.radius = 0.5
+	sphere_mesh.height = 1.0
+	mesh_instance.mesh = sphere_mesh
+	orb.add_child(mesh_instance)
+	var collision := CollisionShape3D.new()
+	var shape := SphereShape3D.new()
+	shape.radius = 0.5
+	collision.shape = shape
+	orb.add_child(collision)
+	orb.position = Vector3(randf_range(-5, 5), randf_range(-3, 3), -20.0)
+	add_child(orb)
+	_orbs.append(orb)
+=== END FILE ===
+=== FILE: scripts/core_gameplay/game_manager.gd ===
+extends Node
+
+signal score_changed(new_score: int)
+signal game_over
+
+var score: int = 0
+var is_game_over: bool = false
+
+func start_game() -> void:
+	score = 0
+	is_game_over = false
+	score_changed.emit(score)
+
+func add_score(points: int) -> void:
+	if is_game_over:
+		return
+	score += points
+	score_changed.emit(score)
+
+func end_game() -> void:
+	if is_game_over:
+		return
+	is_game_over = true
+	game_over.emit()
+=== END FILE ===
+=== END OF RESPONSE ===

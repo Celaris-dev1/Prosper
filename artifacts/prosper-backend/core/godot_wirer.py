@@ -135,8 +135,13 @@ def derive_manifest(units_dir: Path) -> Dict[str, Any]:
         if not sub.is_dir() or sub.name == "__pycache__":
             continue
         script_dir = sub / "scripts"
+        # LLM-emitted units ship scripts FLAT in the unit root (e.g.
+        # core_gameplay/player.gd) about as often as under scripts/. The
+        # previous scripts/-only read made those units invisible to the
+        # manifest -> "no units" -> NOT_PLAYABLE -> endless regen loop.
+        # Accept the scripts/ dir when present, else the unit root itself.
         if not script_dir.is_dir():
-            continue
+            script_dir = sub
         unit_scripts: List[_Script] = []
         for gd in sorted(script_dir.rglob("*.gd")):
             try:
@@ -289,6 +294,7 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True) -> Dict[str,
     _flat_pack(scripts_root, units)
     _satisfy_dangling(scripts_root, units)
     _promote_assets(units_dir)
+    _promote_scenes(units_dir)
     _ensure_constant_classes(scripts_root)
     class_map = _build_class_map_from_disk(scripts_root)
     _inject_const_bindings(scripts_root, class_map)
@@ -512,6 +518,57 @@ def _inside_quoted(body: str, pos: int) -> bool:
 # ──────────────────────────────────────────────────────────────────────────────
 # Asset promotion: satisfy res://assets/... references from unit sibling assets.
 # ──────────────────────────────────────────────────────────────────────────────
+
+def _promote_scenes(units_dir: Path) -> None:
+    """Lift unit-owned .tscn scenes into a root res://scenes/ and rewrite
+    script preload/load paths to match.
+
+    Why: _flat_pack relocates SCRIPTS to res://scripts/<unit>/ and rewrites
+    .gd references, but .tscn scenes stay at units/<unit>/scenes/*.tscn while
+    authored scripts preload them at res://scenes/<name>.tscn. Every such
+    preload dangles -> headless PARSE_FAIL -> regen loop that can never
+    converge (the regen "fixes" units whose code was already correct).
+    Promote scenes/ dirs to the root (same contract as _promote_assets) and
+    rewrite .tscn res:// references to the promoted path. Collision policy:
+    first unit wins; a name-collision across units is a real design defect
+    the parse probe will still surface (ext_resource path mismatch).
+    """
+    scenes_root = units_dir / "scenes"
+    for sub in sorted(units_dir.iterdir()):
+        if not sub.is_dir() or sub.name == "__pycache__":
+            continue
+        unit_scenes = sub / "scenes"
+        if not unit_scenes.is_dir():
+            continue
+        for p in sorted(unit_scenes.rglob("*.tscn")):
+            dst = scenes_root / p.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists():
+                dst.write_text(p.read_text(encoding="utf-8", errors="replace"))
+
+    # Rewrite res:// scene references in the flat-packed scripts to the
+    # promoted location. Same _RES_RE capture as _flat_pack; only .tscn refs.
+    scripts_root = units_dir / "scripts"
+    if not scripts_root.is_dir():
+        return
+    for gd in scripts_root.rglob("*.gd"):
+        try:
+            src = gd.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        def _tsub(m):
+            res = m.group(1)
+            if not res.endswith(".tscn"):
+                return m.group(0)
+            name = res.rsplit("/", 1)[-1]
+            if (scenes_root / name).is_file():
+                kind = "preload" if m.group(0).startswith("preload") else "load"
+                return f'{kind}("res://scenes/{name}")'
+            return m.group(0)
+        rewritten = _RES_RE.sub(_tsub, src)
+        if rewritten != src:
+            gd.write_text(rewritten, encoding="utf-8")
+
 
 def _promote_assets(units_dir: Path) -> None:
     """Lift unit-owned assets (fonts, sprites, audio) into a root res://assets/.

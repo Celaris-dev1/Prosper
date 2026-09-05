@@ -1,0 +1,203 @@
+1788508621.2117755
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI unit does not communicate with a backend; no authentication or rate‑limiting needed."
+  },
+  "tests_summary": "No automated tests are provided for this UI unit; visual verification of HUD, score, lives and game‑over screen is expected.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Doc Verification Build</title>
+  <script>
+    // Base URL for any future API calls (not used by this UI unit)
+    window.API_BASE_URL = window.location.origin + '/api';
+  </script>
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <!-- Boot the game -->
+  <script type="module" src="./main.ts"></script>
+</head>
+<body>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene.js';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000022',
+  parent: document.body,
+  scene: [GameScene],
+  physics: {
+    default: 'arcade',
+    arcade: {
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: GameScene.js ===
+import Phaser from 'phaser';
+
+/**
+ * Main gameplay scene with HUD, score, lives and simple obstacle logic.
+ */
+export class GameScene extends Phaser.Scene {
+  /** @type {Phaser.GameObjects.Rectangle} */
+  player;
+  /** @type {Phaser.Types.Input.Keyboard.CursorKeys} */
+  cursors;
+  /** @type {Phaser.GameObjects.Group} */
+  obstacles;
+  /** @type {number} */
+  score = 0;
+  /** @type {number} */
+  lives = 3;
+  /** @type {Phaser.GameObjects.Text} */
+  scoreText;
+  /** @type {Phaser.GameObjects.Text} */
+  livesText;
+  /** @type {Phaser.GameObjects.Text} */
+  gameOverText;
+  /** @type {boolean} */
+  isGameOver = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No external assets; using simple graphics generated at runtime.
+  }
+
+  create() {
+    // Player ship – a simple rectangle.
+    this.player = this.add.rectangle(400, 550, 40, 20, 0x66ccff);
+    this.physics.add.existing(this.player);
+    /** @type {Phaser.Physics.Arcade.Body} */
+    this.player.body.setCollideWorldBounds(true);
+
+    // Input handling.
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // HUD text.
+    this.scoreText = this.add.text(10, 10, 'Score: 0', { fontSize: '20px', color: '#ffffff' });
+    this.livesText = this.add.text(10, 35, 'Lives: 3', { fontSize: '20px', color: '#ffffff' });
+
+    // Group for obstacles.
+    this.obstacles = this.physics.add.group();
+
+    // Spawn obstacles periodically.
+    this.time.addEvent({
+      delay: 1500,
+      callback: this.spawnObstacle,
+      callbackScope: this,
+      loop: true
+    });
+
+    // Collision detection between player and obstacles.
+    this.physics.add.overlap(this.player, this.obstacles, this.handleCollision, undefined, this);
+  }
+
+  /**
+   * Spawns a single obstacle that moves downward.
+   */
+  spawnObstacle() {
+    if (this.isGameOver) return;
+
+    const x = Phaser.Math.Between(50, 750);
+    const obstacle = this.add.rectangle(x, -20, 50, 20, 0xff4444);
+    this.physics.add.existing(obstacle);
+    /** @type {Phaser.Physics.Arcade.Body} */
+    obstacle.body.setVelocityY(200);
+    obstacle.body.setImmovable(true);
+    this.obstacles.add(obstacle);
+  }
+
+  /**
+   * Handles collision between the player and an obstacle.
+   * @param {Phaser.GameObjects.GameObject} player
+   * @param {Phaser.GameObjects.GameObject} obstacle
+   */
+  handleCollision(player, obstacle) {
+    if (this.isGameOver) return;
+
+    obstacle.destroy();
+    this.lives -= 1;
+    this.livesText.setText('Lives: ' + this.lives);
+
+    if (this.lives <= 0) {
+      this.gameOver();
+    }
+  }
+
+  /**
+   * Triggers the game‑over state.
+   */
+  gameOver() {
+    this.isGameOver = true;
+    this.physics.pause();
+    this.gameOverText = this.add.text(400, 300, 'GAME OVER', {
+      fontSize: '48px',
+      color: '#ff0000'
+    }).setOrigin(0.5);
+  }
+
+  update(time, delta) {
+    if (this.isGameOver) return;
+
+    // Player movement.
+    const speed = 300;
+    const body = /** @type {Phaser.Physics.Arcade.Body} */ (this.player.body);
+    body.setVelocityX(0);
+
+    if (this.cursors.left.isDown) {
+      body.setVelocityX(-speed);
+    } else if (this.cursors.right.isDown) {
+      body.setVelocityX(speed);
+    }
+
+    // Increment score based on time survived.
+    this.score += delta * 0.01;
+    this.scoreText.setText('Score: ' + Math.floor(this.score));
+
+    // Remove obstacles that have left the screen.
+    this.obstacles.getChildren().forEach(ob => {
+      if (ob.y > 620) {
+        ob.destroy();
+      }
+    });
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,57 @@
+1788559505.0147636
+[
+  {
+    "id": "asset_loader_system",
+    "name": "Asset Loader System",
+    "description": "Loads player, coin, and bomb textures from the asset catalog in the game scene's preload phase. Uses real file paths as specified in constants. Handles load failures by falling back to generated placeholder textures and logs warnings. Validates that all required assets are present before starting the game; aborts with a clear error if critical assets are missing. Edge cases: network timeouts, missing files, duplicate keys, and texture atlas conflicts are caught and resolved.",
+    "depends_on": [],
+    "output_files": ["systems/asset_loader/index.js", "systems/asset_loader/constants.js", "systems/asset_loader/loaders.js", "systems/asset_loader/error_handlers.js", "tests/asset_loader.test.js"],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller_system",
+    "name": "Player Controller System",
+    "description": "Implements left/right movement for the player sprite using arrow keys in the game scene. Reads keyboard input, applies velocity, and clamps player position to screen bounds. Validates input to ignore undefined keys and prevents movement when game is over. Handles edge cases: key repeat, player sprite missing, and scene pause/resume. Ensures player cannot move off-screen or during game over.",
+    "depends_on": ["asset_loader_system"],
+    "output_files": ["systems/player_controller/index.js", "systems/player_controller/input.js", "systems/player_controller/movement.js", "systems/player_controller/bounds.js", "tests/player_controller.test.js"],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "falling_objects_system",
+    "name": "Falling Objects System",
+    "description": "Spawns coins and bombs at random x positions above the screen and moves them downward in the game scene. Manages object lifecycle by destroying them when they exit the viewport. Uses configurable spawn rates and fall speeds, with difficulty scaling over time. Validates spawn positions to avoid overlapping existing objects and ensures objects are created only when the game is active. Handles edge cases: object pool exhaustion, rapid spawns, and off-screen cleanup.",
+    "depends_on": ["asset_loader_system"],
+    "output_files": ["systems/falling_objects/index.js", "systems/falling_objects/spawner.js", "systems/falling_objects/motion.js", "systems/falling_objects/cleanup.js", "tests/falling_objects.test.js"],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "collision_system",
+    "name": "Collision System",
+    "description": "Detects overlaps between the player and falling objects using Phaser's physics engine in the game scene. On coin collision, increments score and removes the coin; on bomb collision, triggers game over. Handles simultaneous collisions by processing events sequentially and ensures no double-counting. Edge cases: player invulnerability window after bomb hit (0.5s), object removal during collision, and null references are managed.",
+    "depends_on": ["player_controller_system", "falling_objects_system"],
+    "output_files": ["systems/collision/index.js", "systems/collision/detector.js", "systems/collision/handlers.js", "systems/collision/events.js", "tests/collision.test.js"],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "game_state_system",
+    "name": "Game State System",
+    "description": "Tracks the current score, remaining time (60 seconds), and game-over flag for the game scene. Provides methods to add points, decrement timer, and reset state. Validates all inputs to prevent negative scores or time. Handles edge cases: timer reaching zero triggers game over, score overflow, and multiple game-over calls. Exposes a central state object that UI and other systems subscribe to.",
+    "depends_on": ["collision_system"],
+    "output_files": ["systems/game_state/index.js", "systems/game_state/score.js", "systems/game_state/timer.js", "systems/game_state/state.js", "tests/game_state.test.js"],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "ui_system",
+    "name": "UI System",
+    "description": "Renders the score display, timer text, and game-over overlay in the game scene. Listens to game state changes and updates text objects accordingly. Validates that all UI elements exist before manipulation and handles missing DOM nodes gracefully. Edge cases: rapid state updates causing flicker, game-over overlay overlapping other UI, and restart button event binding.",
+    "depends_on": ["game_state_system"],
+    "output_files": ["systems/ui/index.js", "systems/ui/score_display.js", "systems/ui/timer_display.js", "systems/ui/game_over.js", "tests/ui.test.js"],
+    "platform_layer": "client",
+    "priority": 6
+  }
+]

@@ -1,0 +1,166 @@
+1788510651.4821384
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints or external inputs; all design data is static and validated via key lookups."
+  },
+  "tests_summary": "design_subagent_test.gd verifies that all palette, HUD, typography, and asset prompt constants exist and have the correct types (Color, Vector2, int, String).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent.gd ===
+class_name DesignSubagent
+extends RefCounted
+## Design Subagent
+## Provides genre-aware color palette, HUD layout, typography, and asset prompts
+## for the Godot 3D Build v2 Fixed project. Consumed by all downstream systems.
+
+# -----------------------------------------------------------------------------
+# Color Palette (space / neon arcade theme)
+# -----------------------------------------------------------------------------
+const PALETTE := {
+	"background": Color("#0a0a1a"),
+	"primary": Color("#00e5ff"),
+	"secondary": Color("#ff6ec7"),
+	"accent": Color("#ffd700"),
+	"danger": Color("#ff3b30"),
+	"success": Color("#32cd32"),
+	"text": Color("#ffffff"),
+	"text_dim": Color("#b0b0b0"),
+	"panel": Color("#1a1a2e"),
+	"panel_border": Color("#3a3a5e"),
+}
+
+# -----------------------------------------------------------------------------
+# HUD Layout (screen-space positions and sizes, 1920x1080 reference)
+# -----------------------------------------------------------------------------
+const HUD_LAYOUT := {
+	"score_position": Vector2(40, 40),
+	"score_size": Vector2(300, 60),
+	"health_position": Vector2(40, 120),
+	"health_size": Vector2(300, 30),
+	"combo_position": Vector2(40, 180),
+	"combo_size": Vector2(300, 40),
+	"message_position": Vector2(960, 540),
+	"message_size": Vector2(600, 80),
+	"minimap_position": Vector2(1600, 40),
+	"minimap_size": Vector2(280, 280),
+}
+
+# -----------------------------------------------------------------------------
+# Typography (font sizes and weights)
+# -----------------------------------------------------------------------------
+const TYPOGRAPHY := {
+	"title_size": 64,
+	"subtitle_size": 40,
+	"body_size": 24,
+	"small_size": 16,
+	"score_size": 48,
+	"health_size": 28,
+	"combo_size": 32,
+	"font_name": "default",  # Godot's built-in font
+	"bold": true,
+}
+
+# -----------------------------------------------------------------------------
+# Asset Prompts (for procedural generation or external asset pipelines)
+# -----------------------------------------------------------------------------
+const ASSET_PROMPTS := {
+	"spaceship": "Low-poly spaceship, sleek, neon cyan and magenta accents, dark space background, 3D model, game asset",
+	"obstacle": "Rotating geometric obstacle, low-poly, glowing edges, purple and orange, 3D model, game asset",
+	"energy_orb": "Glowing energy orb, translucent, cyan core, particle effects, 3D model, game asset",
+	"tunnel": "Space tunnel, neon grid, dark blue and purple, low-poly, 3D environment, game asset",
+	"explosion": "Explosion effect, particle system, orange and yellow, low-poly, game asset",
+}
+
+# -----------------------------------------------------------------------------
+# Public API
+# -----------------------------------------------------------------------------
+static func get_color(key: String) -> Color:
+	if not PALETTE.has(key):
+		push_error("DesignSubagent: Unknown color key '%s'" % key)
+		return Color.MAGENTA
+	return PALETTE[key]
+
+static func get_hud_element(key: String) -> Vector2:
+	if not HUD_LAYOUT.has(key):
+		push_error("DesignSubagent: Unknown HUD key '%s'" % key)
+		return Vector2.ZERO
+	return HUD_LAYOUT[key]
+
+static func get_typography(key: String) -> Variant:
+	if not TYPOGRAPHY.has(key):
+		push_error("DesignSubagent: Unknown typography key '%s'" % key)
+		return null
+	return TYPOGRAPHY[key]
+
+static func get_asset_prompt(key: String) -> String:
+	if not ASSET_PROMPTS.has(key):
+		push_error("DesignSubagent: Unknown asset prompt key '%s'" % key)
+		return ""
+	return ASSET_PROMPTS[key]
+
+static func get_full_palette() -> Dictionary:
+	return PALETTE.duplicate()
+
+static func get_full_hud_layout() -> Dictionary:
+	return HUD_LAYOUT.duplicate()
+
+static func get_full_typography() -> Dictionary:
+	return TYPOGRAPHY.duplicate()
+
+static func get_full_asset_prompts() -> Dictionary:
+	return ASSET_PROMPTS.duplicate()
+=== END FILE ===
+=== FILE: design_subagent_test.gd ===
+extends SceneTree
+## Design Subagent Unit Test
+## Verifies that all design constants exist and have correct types.
+
+func _init() -> void:
+	_test_palette()
+	_test_hud_layout()
+	_test_typography()
+	_test_asset_prompts()
+	print("All design_subagent tests passed.")
+	quit()
+
+func _test_palette() -> void:
+	var palette := DesignSubagent.get_full_palette()
+	assert(palette.size() > 0, "Palette should not be empty")
+	for key in palette:
+		var value: Variant = palette[key]
+		assert(value is Color, "Palette key '%s' should be Color, got %s" % [key, typeof(value)])
+	# Spot-check a few known keys
+	assert(DesignSubagent.get_color("background") == Color("#0a0a1a"), "Background color mismatch")
+	assert(DesignSubagent.get_color("primary") == Color("#00e5ff"), "Primary color mismatch")
+
+func _test_hud_layout() -> void:
+	var layout := DesignSubagent.get_full_hud_layout()
+	assert(layout.size() > 0, "HUD layout should not be empty")
+	for key in layout:
+		var value: Variant = layout[key]
+		assert(value is Vector2, "HUD key '%s' should be Vector2, got %s" % [key, typeof(value)])
+	assert(DesignSubagent.get_hud_element("score_position") == Vector2(40, 40), "Score position mismatch")
+
+func _test_typography() -> void:
+	var typography := DesignSubagent.get_full_typography()
+	assert(typography.size() > 0, "Typography should not be empty")
+	for key in typography:
+		var value: Variant = typography[key]
+		assert(value is int or value is bool or value is String, "Typography key '%s' has unexpected type %s" % [key, typeof(value)])
+	assert(DesignSubagent.get_typography("title_size") == 64, "Title size mismatch")
+
+func _test_asset_prompts() -> void:
+	var prompts := DesignSubagent.get_full_asset_prompts()
+	assert(prompts.size() > 0, "Asset prompts should not be empty")
+	for key in prompts:
+		var value: Variant = prompts[key]
+		assert(value is String, "Asset prompt key '%s' should be String, got %s" % [key, typeof(value)])
+	assert(DesignSubagent.get_asset_prompt("spaceship").length() > 0, "Spaceship prompt should not be empty")
+=== END FILE ===
+=== END OF RESPONSE ===

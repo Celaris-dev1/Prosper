@@ -1,0 +1,519 @@
+1788600748.9937575
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Auth endpoints (register/login) are public; all other endpoints require JWT. Input validation via JSON schemas. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written for this contracts unit; the contracts are static definitions validated by consumers.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi"},
+    {"id": "schemas", "kind": "jsonschema"},
+    {"id": "ddl", "kind": "sql"},
+    {"id": "security", "kind": "jsonschema"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Depths of Avermore API
+  version: 1.0.0
+  description: REST API for the action RPG dungeon crawler.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: player
+  - name: game
+  - name: leaderboard
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Player created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Login and obtain JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /player:
+    get:
+      tags: [player]
+      summary: Get current player profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags: [player]
+      summary: Update player profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /game/state:
+    get:
+      tags: [game]
+      summary: Get saved game state
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Game state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameState'
+        '404':
+          description: No saved state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags: [game]
+      summary: Save game state
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameState'
+      responses:
+        '200':
+          description: State saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameState'
+        '400':
+          description: Invalid state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /leaderboard:
+    get:
+      tags: [leaderboard]
+      summary: Get top scores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaderboardEntry'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, player]
+      properties:
+        token:
+          type: string
+        player:
+          $ref: '#/components/schemas/Player'
+    Player:
+      type: object
+      required: [id, username, level, experience, gold]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        level:
+          type: integer
+          minimum: 1
+        experience:
+          type: integer
+          minimum: 0
+        gold:
+          type: integer
+          minimum: 0
+    PlayerUpdate:
+      type: object
+      properties:
+        level:
+          type: integer
+          minimum: 1
+        experience:
+          type: integer
+          minimum: 0
+        gold:
+          type: integer
+          minimum: 0
+    GameState:
+      type: object
+      required: [playerId, roomId, health, inventory]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+        health:
+          type: integer
+          minimum: 0
+        inventory:
+          type: array
+          items:
+            type: string
+        timestamp:
+          type: string
+          format: date-time
+    LeaderboardEntry:
+      type: object
+      required: [username, score]
+      properties:
+        username:
+          type: string
+        score:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+=== END FILE ===
+=== FILE: schemas/all.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        }
+      },
+      "additionalProperties": false
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["token", "player"],
+      "properties": {
+        "token": { "type": "string" },
+        "player": { "$ref": "#/definitions/Player" }
+      },
+      "additionalProperties": false
+    },
+    "Player": {
+      "type": "object",
+      "required": ["id", "username", "level", "experience", "gold"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "username": { "type": "string" },
+        "level": { "type": "integer", "minimum": 1 },
+        "experience": { "type": "integer", "minimum": 0 },
+        "gold": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "PlayerUpdate": {
+      "type": "object",
+      "properties": {
+        "level": { "type": "integer", "minimum": 1 },
+        "experience": { "type": "integer", "minimum": 0 },
+        "gold": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "GameState": {
+      "type": "object",
+      "required": ["playerId", "roomId", "health", "inventory"],
+      "properties": {
+        "playerId": { "type": "string", "format": "uuid" },
+        "roomId": { "type": "string" },
+        "health": { "type": "integer", "minimum": 0 },
+        "inventory": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "required": ["username", "score"],
+      "properties": {
+        "username": { "type": "string" },
+        "score": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Depths of Avermore database schema
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(20) UNIQUE NOT NULL CHECK (username ~ '^[a-zA-Z0-9_]+$'),
+    password_hash TEXT NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
+    experience INTEGER NOT NULL DEFAULT 0 CHECK (experience >= 0),
+    gold INTEGER NOT NULL DEFAULT 0 CHECK (gold >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE game_states (
+    player_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    room_id TEXT NOT NULL,
+    health INTEGER NOT NULL CHECK (health >= 0),
+    inventory JSONB NOT NULL DEFAULT '[]',
+    saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE leaderboard (
+    player_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL DEFAULT 0 CHECK (score >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_leaderboard_score ON leaderboard (score DESC);
+CREATE INDEX idx_users_username ON users (username);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["algorithm", "expiresIn", "issuer", "audience"],
+      "properties": {
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"] },
+        "expiresIn": { "type": "string", "pattern": "^\\d+[smhd]$" },
+        "issuer": { "type": "string" },
+        "audience": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["public", "authenticated"],
+      "properties": {
+        "public": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "additionalProperties": false
+        },
+        "authenticated": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "patternProperties": {
+            "^[a-z_]+$": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["read", "write", "delete"] },
+              "uniqueItems": true
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

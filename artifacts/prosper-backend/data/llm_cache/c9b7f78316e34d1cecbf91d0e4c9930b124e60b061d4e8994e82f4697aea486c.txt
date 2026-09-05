@@ -1,0 +1,183 @@
+1788594960.9077816
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no server endpoints. Input validation handled via Phaser's keyboard events and internal state checks."
+  },
+  "tests_summary": "No tests written in this chunk; integration tests will be added in later chunks covering scene lifecycle, system wiring, and input handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { config } from './config';
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene';
+
+export const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 300 },
+      debug: false
+    }
+  },
+  scene: [GameScene]
+};
+=== END FILE ===
+=== FILE: src/GameScene.ts ===
+import Phaser from 'phaser';
+import { PlayerController } from '../player_controller/PlayerController';
+import { LevelSystem } from '../level_system/LevelSystem';
+import { EnemyAI } from '../enemy_ai/EnemyAI';
+import { CoinSystem } from '../coin_system/CoinSystem';
+import { CombatSystem } from '../combat_system/CombatSystem';
+import { UISystem } from '../ui_system/UISystem';
+import { BackgroundSystem } from '../background_system/BackgroundSystem';
+
+export class GameScene extends Phaser.Scene {
+  private player!: PlayerController;
+  private levelSystem!: LevelSystem;
+  private enemyAI!: EnemyAI;
+  private coinSystem!: CoinSystem;
+  private combatSystem!: CombatSystem;
+  private uiSystem!: UISystem;
+  private backgroundSystem!: BackgroundSystem;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private score: number = 0;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Load assets from asset manifest (simplified)
+    this.load.image('player', 'assets/player.png');
+    this.load.image('enemy', 'assets/enemy.png');
+    this.load.image('coin', 'assets/coin.png');
+    this.load.image('platform', 'assets/platform.png');
+    this.load.image('background', 'assets/background.png');
+    this.load.audio('jump', 'assets/jump.wav');
+    this.load.audio('coin', 'assets/coin.wav');
+    this.load.audio('hit', 'assets/hit.wav');
+  }
+
+  create() {
+    // Initialize systems
+    this.backgroundSystem = new BackgroundSystem(this);
+    this.levelSystem = new LevelSystem(this);
+    this.player = new PlayerController(this);
+    this.enemyAI = new EnemyAI(this);
+    this.coinSystem = new CoinSystem(this);
+    this.combatSystem = new CombatSystem(this);
+    this.uiSystem = new UISystem(this);
+
+    // Set up input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Initialize score and game state
+    this.score = 0;
+    this.gameOver = false;
+
+    // Start level generation
+    this.levelSystem.start();
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) {
+      return;
+    }
+
+    // Update background
+    this.backgroundSystem.update(delta);
+
+    // Update level (platforms, gaps)
+    this.levelSystem.update(delta);
+
+    // Update player (movement, jumping, sliding)
+    this.player.update(this.cursors, delta);
+
+    // Update enemies
+    this.enemyAI.update(delta);
+
+    // Update coins
+    this.coinSystem.update(delta);
+
+    // Update combat (collisions, attacks)
+    this.combatSystem.update(this.player, this.enemyAI, delta);
+
+    // Update UI (score, health)
+    this.uiSystem.update(this.score, this.player.getHealth(), delta);
+
+    // Check for game over condition
+    if (this.player.isDead()) {
+      this.gameOver = true;
+      this.uiSystem.showGameOver();
+    }
+  }
+}
+=== END FILE ===
+=== FILE: README.md ===
+# Sky Sprint — Integration Pass
+
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Build the project:
+   ```bash
+   npm run build
+   ```
+
+3. Run the development server:
+   ```bash
+   npm run dev
+   ```
+
+## Environment Variables
+
+The game is client-side and does not require environment variables. If you later add a backend, set the following:
+
+- `API_BASE_URL` — base URL for any server endpoints (optional).
+
+## Deploy Guide
+
+1. Build the production bundle:
+   ```bash
+   npm run build:prod
+   ```
+
+2. Deploy the `dist/` folder to any static hosting service (e.g., Netlify, Vercel, AWS S3).
+
+3. Ensure all asset paths in `assets/` are correctly referenced relative to the deployed root.
+
+## Architecture
+
+The game integrates the following systems:
+
+- **PlayerController** — handles movement, jumping, and sliding.
+- **LevelSystem** — procedurally generates platforms and gaps.
+- **EnemyAI** — controls enemy behavior.
+- **CoinSystem** — manages coin spawning and collection.
+- **CombatSystem** — resolves collisions and attacks.
+- **UISystem** — displays score, health, and game-over screen.
+- **BackgroundSystem** — renders parallax background.
+
+All systems are wired in `GameScene` and updated each frame.
+=== END FILE ===
+=== END OF RESPONSE ===

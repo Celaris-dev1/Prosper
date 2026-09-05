@@ -15,7 +15,7 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import urlparse
 
-_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/home/prosper/Desktop/Prosper/artifacts/prosper-backend/data")) / "memory_meta.db"
+_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", str(Path(__file__).resolve().parents[1] / "data"))) / "memory_meta.db"
 _LOCK    = Lock()
 
 # TLD base scores

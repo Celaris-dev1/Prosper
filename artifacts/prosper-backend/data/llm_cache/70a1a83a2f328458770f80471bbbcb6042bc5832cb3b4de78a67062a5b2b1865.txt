@@ -1,0 +1,146 @@
+1788517903.4076478
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints; input via Godot actions validated. No secrets or SQL."
+  },
+  "tests_summary": "No tests written; unit is GDScript service layer with no test harness specified.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player.gd ===
+extends CharacterBody3D
+
+signal hit_obstacle
+signal collected_orb
+
+@export var forward_speed: float = 10.0
+@export var move_speed: float = 5.0
+
+var horizontal_input: float = 0.0
+
+func _physics_process(delta):
+    if not is_on_floor():
+        pass  # No gravity for simplicity; track is flat
+    horizontal_input = Input.get_axis("move_left", "move_right")
+    velocity.x = horizontal_input * move_speed
+    velocity.z = -forward_speed  # Move forward in -Z
+    move_and_slide()
+=== END FILE ===
+=== FILE: scripts/obstacle.gd ===
+extends Area3D
+
+func _ready():
+    # Collision shape should be set in the scene
+    pass
+=== END FILE ===
+=== FILE: scripts/orb.gd ===
+extends Area3D
+
+func _ready():
+    # Collision shape should be set in the scene
+    pass
+=== END FILE ===
+=== FILE: scripts/game_manager.gd ===
+extends Node
+
+signal score_changed(new_score: int)
+signal game_over
+
+@export var player: CharacterBody3D
+@export var obstacle_scene: PackedScene
+@export var orb_scene: PackedScene
+@export var spawn_interval: float = 2.0
+@export var obstacle_spawn_chance: float = 0.7
+@export var orb_spawn_chance: float = 0.3
+@export var score_per_second: int = 1
+
+var score: int = 0
+var is_game_over: bool = false
+var spawn_timer: Timer
+var score_timer: Timer
+
+func _ready():
+    if player == null:
+        push_error("Player not assigned in game_manager")
+        return
+    spawn_timer = Timer.new()
+    spawn_timer.wait_time = spawn_interval
+    spawn_timer.timeout.connect(_on_spawn_timer_timeout)
+    add_child(spawn_timer)
+    spawn_timer.start()
+    
+    score_timer = Timer.new()
+    score_timer.wait_time = 1.0
+    score_timer.timeout.connect(_on_score_timer_timeout)
+    add_child(score_timer)
+    score_timer.start()
+
+func _on_spawn_timer_timeout():
+    if is_game_over:
+        return
+    var rand = randf()
+    if rand < obstacle_spawn_chance:
+        _spawn_obstacle()
+    else:
+        _spawn_orb()
+
+func _spawn_obstacle():
+    if obstacle_scene == null:
+        return
+    var obstacle = obstacle_scene.instantiate()
+    var spawn_z = player.global_position.z - 50.0
+    obstacle.global_position = Vector3(randf_range(-5.0, 5.0), 0.0, spawn_z)
+    obstacle.body_entered.connect(_on_obstacle_body_entered)
+    add_child(obstacle)
+
+func _spawn_orb():
+    if orb_scene == null:
+        return
+    var orb = orb_scene.instantiate()
+    var spawn_z = player.global_position.z - 50.0
+    orb.global_position = Vector3(randf_range(-5.0, 5.0), 1.0, spawn_z)
+    orb.body_entered.connect(_on_orb_body_entered.bind(orb))
+    add_child(orb)
+
+func _on_obstacle_body_entered(body):
+    if body == player:
+        _game_over()
+
+func _on_orb_body_entered(body, orb):
+    if body == player:
+        score += 10
+        score_changed.emit(score)
+        orb.queue_free()
+
+func _on_score_timer_timeout():
+    if is_game_over:
+        return
+    score += score_per_second
+    score_changed.emit(score)
+
+func _game_over():
+    is_game_over = true
+    spawn_timer.stop()
+    score_timer.stop()
+    player.set_physics_process(false)
+    game_over.emit()
+
+func reset_game():
+    score = 0
+    is_game_over = false
+    score_changed.emit(score)
+    player.set_physics_process(true)
+    player.global_position = Vector3(0, 0, 0)
+    spawn_timer.start()
+    score_timer.start()
+    # Remove all spawned obstacles/orbs
+    for child in get_children():
+        if child is Area3D:
+            child.queue_free()
+=== END FILE ===
+=== END OF RESPONSE ===

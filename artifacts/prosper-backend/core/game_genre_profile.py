@@ -20,6 +20,18 @@ GameGenre = Literal[
     "card_game",
     "survival",
     "racing",
+    # ── Single-player / session-based browser-game genres ──
+    # Canonical targets of the conductor pipeline (see games/ outputs).
+    # Without profiles here, get_profile() falls back to the empty default
+    # whose 'main_menu'-only scene floor contradicts what the builder
+    # scaffolds (MainMenu + Game + GameOver), so the L1 scene_flow check
+    # FAILs every frontend unit and parks the build.
+    "platformer",
+    "shooter",
+    "rpg",
+    "maze",
+    "breakout",
+    "snake",
     "unknown",
 ]
 
@@ -350,42 +362,131 @@ PROFILES: dict[GameGenre, GameGenreProfile] = {
         uses_matchmaking=True,
         simulation_tick_ms=0,
     ),
+
+    # ── Single-player / session-based browser-game genres ────────────────────
+    # These are the canonical targets of the conductor's platformer/shooter/
+    # etc. builds. The scene floor (main_menu -> game -> game_over) mirrors
+    # what the Phaser scaffolder actually generates, so the L1 scene_flow
+    # check and the builder agree on the declared scene inventory.
+
+    "platformer": GameGenreProfile(
+        genre="platformer",
+        world_persistence=False,
+        has_pve=True,
+        combat_style="realtime",
+        server_arch="session_based",
+        frontend_engine="phaser",
+        num_backend_services=0,
+        backend_services=[],
+        ui_screens=["main_menu", "game", "game_over"],
+        frontend_plan=plan_from_screens(
+            ["main_menu", "game", "game_over"],
+            engine="phaser", boot="main_menu", scale="small"),
+        max_concurrent_players=1,
+        uses_websocket=False,
+        uses_matchmaking=False,
+        simulation_tick_ms=0,
+    ),
+
+    "shooter": GameGenreProfile(
+        genre="shooter",
+        world_persistence=False,
+        has_pve=True,
+        combat_style="realtime",
+        server_arch="session_based",
+        frontend_engine="phaser",
+        num_backend_services=0,
+        backend_services=[],
+        ui_screens=["main_menu", "game", "game_over"],
+        frontend_plan=plan_from_screens(
+            ["main_menu", "game", "game_over"],
+            engine="phaser", boot="main_menu", scale="small"),
+        max_concurrent_players=1,
+        uses_websocket=False,
+        uses_matchmaking=False,
+        simulation_tick_ms=0,
+    ),
+
+    "rpg": GameGenreProfile(
+        genre="rpg",
+        world_persistence=False,
+        has_pve=True,
+        combat_style="realtime",
+        server_arch="session_based",
+        frontend_engine="phaser",
+        num_backend_services=0,
+        backend_services=[],
+        ui_screens=["main_menu", "game", "game_over", "inventory"],
+        frontend_plan=plan_from_screens(
+            ["main_menu", "game", "game_over", "inventory"],
+            engine="phaser", boot="main_menu", scale="small"),
+        max_concurrent_players=1,
+        uses_websocket=False,
+        uses_matchmaking=False,
+        simulation_tick_ms=0,
+    ),
+
+    "maze": GameGenreProfile(
+        genre="maze",
+        world_persistence=False,
+        has_pve=True,
+        combat_style="realtime",
+        server_arch="session_based",
+        frontend_engine="phaser",
+        num_backend_services=0,
+        backend_services=[],
+        ui_screens=["main_menu", "game", "game_over"],
+        frontend_plan=plan_from_screens(
+            ["main_menu", "game", "game_over"],
+            engine="phaser", boot="main_menu", scale="small"),
+        max_concurrent_players=1,
+        uses_websocket=False,
+        uses_matchmaking=False,
+        simulation_tick_ms=0,
+    ),
+
+    "breakout": GameGenreProfile(
+        genre="breakout",
+        world_persistence=False,
+        has_pve=True,
+        combat_style="realtime",
+        server_arch="session_based",
+        frontend_engine="phaser",
+        num_backend_services=0,
+        backend_services=[],
+        ui_screens=["main_menu", "game", "game_over"],
+        frontend_plan=plan_from_screens(
+            ["main_menu", "game", "game_over"],
+            engine="phaser", boot="main_menu", scale="small"),
+        max_concurrent_players=1,
+        uses_websocket=False,
+        uses_matchmaking=False,
+        simulation_tick_ms=0,
+    ),
+
+    "snake": GameGenreProfile(
+        genre="snake",
+        world_persistence=False,
+        has_pve=True,
+        combat_style="realtime",
+        server_arch="session_based",
+        frontend_engine="phaser",
+        num_backend_services=0,
+        backend_services=[],
+        ui_screens=["main_menu", "game", "game_over"],
+        frontend_plan=plan_from_screens(
+            ["main_menu", "game", "game_over"],
+            engine="phaser", boot="main_menu", scale="small"),
+        max_concurrent_players=1,
+        uses_websocket=False,
+        uses_matchmaking=False,
+        simulation_tick_ms=0,
+    ),
 }
 
 
 def get_profile(genre: GameGenre) -> GameGenreProfile:
     return PROFILES.get(genre, GameGenreProfile(genre=genre))
-
-
-# Overlay names commonly always-visible (vs a scene you navigate INTO).
-_OVERLAY_HINTS = ("hud", "chat", "minimap", "hotbar", "abilities", "inventory_hud",
-                  "combat_hud", "stats_hud", "event_log", "timer", "leaderboard")
-
-
-def _classify_screens(screens: list[str]) -> tuple[list[str], list[str]]:
-    """Split ui_screens into navigable scenes vs persistent overlays."""
-    scenes, overlays = [], []
-    for s in screens:
-        (overlays if any(h in s for h in _OVERLAY_HINTS) else scenes).append(s)
-    return scenes, overlays
-
-
-def plan_from_screens(screens: list[str], engine: str, boot: str = "main_menu",
-                      scale: str = "small") -> FrontendPlan:
-    """Build a sensible default FrontendPlan from a profile's ui_screens list.
-
-    Scenes are wired as a simple graph: boot scene -> each headless gameplay
-    scene, gameplay scenes interconnectable; overlays stay persistent above.
-    The decomposer refines this from the actual spec text; this is only the
-    deterministic baseline (so a game can never fall below the genre floor).
-    """
-    scenes, overlays = _classify_screens(screens)
-    if not scenes:
-        scenes = ["main_menu"]
-    if boot not in scenes and scenes:
-        boot = scenes[0]
-
-    return FrontendPlan(scenes=plan_scenes, boot=boot, engine=engine, scale=scale)
 
 
 # ── Keyword-based auto-detection ─────────────────────────────────────────────

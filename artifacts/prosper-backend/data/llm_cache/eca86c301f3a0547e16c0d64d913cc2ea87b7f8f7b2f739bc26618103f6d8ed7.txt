@@ -1,0 +1,154 @@
+1788557793.6616142
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Static design module; no endpoints, inputs, or secrets."
+  },
+  "tests_summary": "Tests for palette, typography, HUD layout, asset prompts, and getDesignConfig.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/design.ts ===
+// design_subagent/design.ts
+// Genre-aware design system for Phaser Coin Dash v2.
+
+export interface Palette {
+  background: number;
+  player: number;
+  coin: number;
+  bomb: number;
+  text: number;
+  hudBackground: number;
+  gameOverBackground: number;
+}
+
+export interface Typography {
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: string;
+  color: number;
+}
+
+export interface HudLayout {
+  score: { x: number; y: number; align: string };
+  timer: { x: number; y: number; align: string };
+  gameOver: { x: number; y: number; align: string };
+}
+
+export interface AssetPrompt {
+  key: string;
+  description: string;
+  suggestedSize: { width: number; height: number };
+}
+
+export interface DesignConfig {
+  palette: Palette;
+  typography: Typography;
+  hudLayout: HudLayout;
+  assetPrompts: AssetPrompt[];
+}
+
+export const palette: Palette = {
+  background: 0x1a1a2e,
+  player: 0x66ccff,
+  coin: 0xffd700,
+  bomb: 0xff4444,
+  text: 0xffffff,
+  hudBackground: 0x000000,
+  gameOverBackground: 0x000000,
+};
+
+export const typography: Typography = {
+  fontFamily: 'Arial, sans-serif',
+  fontSize: 24,
+  fontWeight: 'bold',
+  color: 0xffffff,
+};
+
+export const hudLayout: HudLayout = {
+  score: { x: 20, y: 20, align: 'left' },
+  timer: { x: 20, y: 60, align: 'left' },
+  gameOver: { x: 400, y: 300, align: 'center' },
+};
+
+export const assetPrompts: AssetPrompt[] = [
+  {
+    key: 'player',
+    description: 'A small spaceship or character, side view, bright cyan, pixel art style',
+    suggestedSize: { width: 32, height: 32 },
+  },
+  {
+    key: 'coin',
+    description: 'A golden coin, circular, with a dollar sign, pixel art style',
+    suggestedSize: { width: 24, height: 24 },
+  },
+  {
+    key: 'bomb',
+    description: 'A black bomb with a lit fuse, pixel art style',
+    suggestedSize: { width: 24, height: 24 },
+  },
+];
+
+export const designConfig: DesignConfig = {
+  palette,
+  typography,
+  hudLayout,
+  assetPrompts,
+};
+
+export function getDesignConfig(): DesignConfig {
+  return designConfig;
+}
+=== END FILE ===
+=== FILE: design_subagent/index.ts ===
+// design_subagent/index.ts
+export * from './design';
+=== END FILE ===
+=== FILE: design_subagent/design.test.ts ===
+// design_subagent/design.test.ts
+import { describe, it, expect } from 'vitest';
+import { palette, typography, hudLayout, assetPrompts, getDesignConfig } from './design';
+
+describe('Design System', () => {
+  it('palette has all required colors', () => {
+    expect(palette.background).toBeDefined();
+    expect(palette.player).toBeDefined();
+    expect(palette.coin).toBeDefined();
+    expect(palette.bomb).toBeDefined();
+    expect(palette.text).toBeDefined();
+    expect(palette.hudBackground).toBeDefined();
+    expect(palette.gameOverBackground).toBeDefined();
+  });
+
+  it('typography has font family and size', () => {
+    expect(typography.fontFamily).toContain('Arial');
+    expect(typography.fontSize).toBeGreaterThan(0);
+  });
+
+  it('hud layout has score, timer, gameOver positions', () => {
+    expect(hudLayout.score).toBeDefined();
+    expect(hudLayout.timer).toBeDefined();
+    expect(hudLayout.gameOver).toBeDefined();
+  });
+
+  it('asset prompts include player, coin, bomb', () => {
+    const keys = assetPrompts.map(a => a.key);
+    expect(keys).toContain('player');
+    expect(keys).toContain('coin');
+    expect(keys).toContain('bomb');
+  });
+
+  it('getDesignConfig returns the full config', () => {
+    const config = getDesignConfig();
+    expect(config.palette).toEqual(palette);
+    expect(config.typography).toEqual(typography);
+    expect(config.hudLayout).toEqual(hudLayout);
+    expect(config.assetPrompts).toEqual(assetPrompts);
+  });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

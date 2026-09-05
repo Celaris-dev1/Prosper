@@ -1,0 +1,132 @@
+1788517770.7132938
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints; design data only. JSON files are validated on load."
+  },
+  "tests_summary": "No automated tests; JSON files are manually verified and the GDScript loader includes basic error handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design/palette.json ===
+{
+  "background": "#1a1a2e",
+  "track": "#2d2d44",
+  "player": "#00d2ff",
+  "obstacle": "#ff4d4d",
+  "orb": "#ffd700",
+  "ui_primary": "#ffffff",
+  "ui_secondary": "#cccccc",
+  "accent": "#ff8c00",
+  "danger": "#ff0000",
+  "success": "#00ff00"
+}
+=== END FILE ===
+=== FILE: design/spec.json ===
+{
+  "screen": {
+    "width": 1920,
+    "height": 1080
+  },
+  "hud": {
+    "score": {
+      "position": "top_left",
+      "margin": 20,
+      "font_size": 48,
+      "color": "ui_primary"
+    },
+    "high_score": {
+      "position": "top_right",
+      "margin": 20,
+      "font_size": 36,
+      "color": "ui_secondary"
+    },
+    "menu_overlay": {
+      "position": "center",
+      "title_font_size": 72,
+      "subtitle_font_size": 36,
+      "button_font_size": 28
+    },
+    "game_over_overlay": {
+      "position": "center",
+      "title_font_size": 64,
+      "score_font_size": 48,
+      "button_font_size": 28
+    }
+  },
+  "typography": {
+    "font_family": "default",
+    "title": {
+      "size": 72,
+      "weight": "bold",
+      "color": "ui_primary"
+    },
+    "subtitle": {
+      "size": 36,
+      "weight": "normal",
+      "color": "ui_secondary"
+    },
+    "body": {
+      "size": 24,
+      "weight": "normal",
+      "color": "ui_primary"
+    }
+  }
+}
+=== END FILE ===
+=== FILE: design/asset_prompts.json ===
+{
+  "player": "Low-poly 3D model of a futuristic runner character, cyan neon glow, side view, endless runner game, stylized, clean background",
+  "obstacle": "Low-poly 3D model of a spiked obstacle, red neon glow, endless runner game, stylized, clean background",
+  "orb": "Low-poly 3D model of a glowing orb, yellow, collectible, endless runner game, stylized, clean background",
+  "track": "Low-poly 3D track with neon edges, dark background, endless runner game, stylized, clean background"
+}
+=== END FILE ===
+=== FILE: design.gd ===
+class_name Design
+extends RefCounted
+
+# Cached data
+static var _palette: Dictionary = {}
+static var _spec: Dictionary = {}
+static var _asset_prompts: Dictionary = {}
+
+static func get_palette() -> Dictionary:
+	if _palette.is_empty():
+		_palette = _load_json("res://design/palette.json")
+	return _palette
+
+static func get_spec() -> Dictionary:
+	if _spec.is_empty():
+		_spec = _load_json("res://design/spec.json")
+	return _spec
+
+static func get_asset_prompts() -> Dictionary:
+	if _asset_prompts.is_empty():
+		_asset_prompts = _load_json("res://design/asset_prompts.json")
+	return _asset_prompts
+
+static func get_color(color_name: String) -> Color:
+	var palette := get_palette()
+	if palette.has(color_name):
+		return Color(palette[color_name])
+	return Color.WHITE
+
+static func _load_json(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_error("Failed to open design file: " + path)
+		return {}
+	var text := file.get_as_text()
+	var json := JSON.new()
+	var err := json.parse(text)
+	if err != OK:
+		push_error("Failed to parse JSON at " + path + ": " + json.get_error_message())
+		return {}
+	return json.data
+=== END FILE ===
+=== END OF RESPONSE ===

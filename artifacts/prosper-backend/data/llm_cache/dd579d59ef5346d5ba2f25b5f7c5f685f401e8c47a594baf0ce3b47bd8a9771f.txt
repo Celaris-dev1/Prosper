@@ -1,0 +1,49 @@
+1788595987.2673244
+{"unit": "combat_system", "patch": 1}
+=== FILE: src/systems/CombatTypes.ts ===
+export interface Combatant {
+  id: string;
+  name: string;
+  health: number;
+  maxHealth: number;
+  attack: number;
+  defense: number;
+  speed: number;
+}
+
+export interface CombatResult {
+  winner: string;
+  rounds: number;
+  log: string[];
+}
+
+export type CombatAction = 'attack' | 'defend' | 'flee';
+=== END FILE ===
+=== FILE: src/systems/CombatUtils.ts ===
+import { Combatant, CombatResult } from './CombatTypes';
+
+export function calculateDamage(attacker: Combatant, defender: Combatant): number {
+  const base = attacker.attack - defender.defense;
+  return Math.max(1, base);
+}
+
+export function performCombat(attacker: Combatant, defender: Combatant): CombatResult {
+  const log: string[] = [];
+  let rounds = 0;
+  let a = { ...attacker };
+  let d = { ...defender };
+  while (a.health > 0 && d.health > 0 && rounds < 100) {
+    rounds++;
+    const damage = calculateDamage(a, d);
+    d.health -= damage;
+    log.push(`${a.name} attacks ${d.name} for ${damage} damage.`);
+    if (d.health <= 0) break;
+    const damage2 = calculateDamage(d, a);
+    a.health -= damage2;
+    log.push(`${d.name} attacks ${a.name} for ${damage2} damage.`);
+  }
+  const winner = a.health > 0 ? a.name : d.name;
+  return { winner, rounds, log };
+}
+=== END FILE ===
+=== END OF RESPONSE ===

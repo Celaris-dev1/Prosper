@@ -1,0 +1,244 @@
+1788509006.0538616
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; client-side audio service. Inputs (asset manifest) validated. Mute state persisted via localStorage (no sensitive data)."
+  },
+  "tests_summary": "Tests will be written in the next chunk covering asset validation, mute persistence, and sound playback prevention.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Doc Verification Build - Audio System</title>
+  <style>
+    body { margin: 0; padding: 0; background: #1a1a2e; overflow: hidden; }
+    #game-container { width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- Load Phaser from CDN (global) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Import map: map bare specifiers to local shims / CDN -->
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+
+  <!-- Set API base URL before boot -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+
+  <!-- Boot module -->
+  <script type="module" src="./boot.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: systems/audio/audio_assets.ts ===
+/**
+ * Audio asset definitions and manifest validation.
+ * Centralizes all audio keys and ensures required assets exist.
+ */
+
+export interface AudioAssetManifest {
+  music: { [key: string]: string };
+  sfx: { [key: string]: string };
+}
+
+export const AUDIO_KEYS = {
+  MUSIC_BG: 'bg-music',
+  SFX_JUMP: 'sfx-jump',
+  SFX_COIN: 'sfx-coin',
+  SFX_DAMAGE: 'sfx-damage',
+} as const;
+
+const REQUIRED_MUSIC_KEYS: readonly string[] = [AUDIO_KEYS.MUSIC_BG];
+const REQUIRED_SFX_KEYS: readonly string[] = [
+  AUDIO_KEYS.SFX_JUMP,
+  AUDIO_KEYS.SFX_COIN,
+  AUDIO_KEYS.SFX_DAMAGE,
+];
+
+/**
+ * Validates that all required audio assets are present in the manifest.
+ * Logs warnings for missing entries and returns false if any are missing.
+ */
+export function validateAudioAssets(manifest: AudioAssetManifest): boolean {
+  let valid = true;
+
+  for (const key of REQUIRED_MUSIC_KEYS) {
+    if (!manifest.music[key]) {
+      console.warn(`[AudioAssets] Missing music asset: ${key}`);
+      valid = false;
+    }
+  }
+
+  for (const key of REQUIRED_SFX_KEYS) {
+    if (!manifest.sfx[key]) {
+      console.warn(`[AudioAssets] Missing sfx asset: ${key}`);
+      valid = false;
+    }
+  }
+
+  return valid;
+}
+=== END FILE ===
+=== FILE: systems/audio/audio_manager.ts ===
+import Phaser from 'phaser';
+import { AUDIO_KEYS, validateAudioAssets, AudioAssetManifest } from './audio_assets';
+
+/**
+ * Central audio manager.
+ * Handles preloading, playback, mute state, and overlap prevention.
+ * Persists mute state across scenes via localStorage.
+ */
+export class AudioManager {
+  private scene: Phaser.Scene;
+  private soundEffects: Phaser.Sound.BaseSound[] = [];
+  private music: Phaser.Sound.BaseSound | null = null;
+  private muted: boolean;
+  private static MUTE_STORAGE_KEY = 'audio_muted';
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+    this.muted = localStorage.getItem(AudioManager.MUTE_STORAGE_KEY) === 'true';
+  }
+
+  /**
+   * Preloads all audio assets defined in the manifest.
+   * Validates the manifest first; aborts if invalid.
+   */
+  preload(manifest: AudioAssetManifest): void {
+    if (!validateAudioAssets(manifest)) {
+      console.error('[AudioManager] Invalid audio manifest, aborting preload.');
+      return;
+    }
+
+    // Music
+    this.scene.load.audio(AUDIO_KEYS.MUSIC_BG, manifest.music[AUDIO_KEYS.MUSIC_BG]);
+
+    // Sound effects
+    this.scene.load.audio(AUDIO_KEYS.SFX_JUMP, manifest.sfx[AUDIO_KEYS.SFX_JUMP]);
+    this.scene.load.audio(AUDIO_KEYS.SFX_COIN, manifest.sfx[AUDIO_KEYS.SFX_COIN]);
+    this.scene.load.audio(AUDIO_KEYS.SFX_DAMAGE, manifest.sfx[AUDIO_KEYS.SFX_DAMAGE]);
+  }
+
+  /**
+   * Called after scene.create(). Resumes audio context on first user gesture
+   * (autoplay policy) and applies persisted mute state.
+   */
+  create(): void {
+    // Resume audio context on first pointer down (autoplay restriction)
+    this.scene.input.once('pointerdown', () => {
+      if (this.scene.sound.context.state === 'suspended') {
+        this.scene.sound.context.resume();
+      }
+    });
+
+    // Apply mute state
+    this.scene.sound.mute = this.muted;
+  }
+
+  /**
+   * Plays a sound effect, stopping any previous instance of the same key
+   * to prevent overlapping.
+   */
+  playSound(key: string): void {
+    if (this.muted) return;
+
+    // Stop existing sound with same key
+    const existing = this.soundEffects.find(s => s.key === key);
+    if (existing) {
+      existing.stop();
+    }
+
+    const sound = this.scene.sound.add(key);
+    sound.play();
+    this.soundEffects.push(sound);
+
+    // Remove from tracking when finished
+    sound.once('complete', () => {
+      const idx = this.soundEffects.indexOf(sound);
+      if (idx !== -1) this.soundEffects.splice(idx, 1);
+    });
+  }
+
+  /**
+   * Plays background music (looping). Stops any previous music first.
+   */
+  playMusic(key: string): void {
+    if (this.music) {
+      this.music.stop();
+    }
+    this.music = this.scene.sound.add(key, { loop: true });
+    this.music.play();
+    this.music.setMute(this.muted);
+  }
+
+  stopMusic(): void {
+    if (this.music) {
+      this.music.stop();
+      this.music = null;
+    }
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.scene.sound.mute = muted;
+    localStorage.setItem(AudioManager.MUTE_STORAGE_KEY, String(muted));
+  }
+
+  toggleMute(): boolean {
+    this.setMuted(!this.muted);
+    return this.muted;
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+}
+=== END FILE ===
+=== FILE: systems/audio/sound_effects.ts ===
+import { AudioManager } from './audio_manager';
+import { AUDIO_KEYS } from './audio_assets';
+
+/**
+ * High-level sound effect wrappers for game events.
+ * Uses AudioManager to play sounds with overlap prevention.
+ */
+export class SoundEffects {
+  private audioManager: AudioManager;
+
+  constructor(audioManager: AudioManager) {
+    this.audioManager = audioManager;
+  }
+
+  playJump(): void {
+    this.audioManager.playSound(AUDIO_KEYS.SFX_JUMP);
+  }
+
+  playCoin(): void {
+    this.audioManager.playSound(AUDIO_KEYS.SFX_COIN);
+  }
+
+  playDamage(): void {
+    this.audioManager.playSound(AUDIO_KEYS.SFX_DAMAGE);
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

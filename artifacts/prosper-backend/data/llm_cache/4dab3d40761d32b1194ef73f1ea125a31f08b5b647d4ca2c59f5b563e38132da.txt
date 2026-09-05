@@ -1,0 +1,198 @@
+1788604854.7539382
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side service; no endpoints. Inputs validated for type/range. No secrets or SQL."
+  },
+  "tests_summary": "Unit tests cover faction creation, reputation updates with validation, diplomacy state transitions, and territory claiming/releasing with ownership checks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: faction_system/models.ts ===
+export type FactionKind = 'nation' | 'guild' | 'squad';
+
+export interface Faction {
+  id: string;
+  name: string;
+  kind: FactionKind;
+  reputation: number; // overall reputation score (0-100)
+  territoryIds: string[];
+}
+
+export interface Diplomacy {
+  factionA: string;
+  factionB: string;
+  status: 'allied' | 'neutral' | 'hostile';
+}
+
+export interface Territory {
+  id: string;
+  name: string;
+  controllingFactionId: string | null;
+}
+
+export interface ReputationEntry {
+  factionId: string;
+  targetId: string;
+  value: number; // -100 to 100
+}
+=== END FILE ===
+=== FILE: faction_system/services.ts ===
+import { Faction, FactionKind, Diplomacy, Territory, ReputationEntry } from './models';
+
+export class FactionSystem {
+  private factions: Map<string, Faction> = new Map();
+  private diplomacy: Map<string, Diplomacy> = new Map();
+  private territories: Map<string, Territory> = new Map();
+  private reputation: Map<string, ReputationEntry> = new Map();
+
+  // --- Faction management ---
+  createFaction(name: string, kind: FactionKind): Faction {
+    if (!name || name.trim().length === 0) {
+      throw new Error('Faction name cannot be empty');
+    }
+    if (!['nation', 'guild', 'squad'].includes(kind)) {
+      throw new Error(`Invalid faction kind: ${kind}`);
+    }
+    const id = this.generateId('faction');
+    const faction: Faction = {
+      id,
+      name: name.trim(),
+      kind,
+      reputation: 50,
+      territoryIds: [],
+    };
+    this.factions.set(id, faction);
+    return faction;
+  }
+
+  getFaction(id: string): Faction | undefined {
+    return this.factions.get(id);
+  }
+
+  listFactions(): Faction[] {
+    return Array.from(this.factions.values());
+  }
+
+  // --- Reputation ---
+  setReputation(factionId: string, targetId: string, value: number): void {
+    this.validateFactionId(factionId);
+    this.validateFactionId(targetId);
+    if (!Number.isFinite(value) || value < -100 || value > 100) {
+      throw new Error('Reputation value must be between -100 and 100');
+    }
+    const key = this.repKey(factionId, targetId);
+    this.reputation.set(key, { factionId, targetId, value });
+  }
+
+  getReputation(factionId: string, targetId: string): number {
+    this.validateFactionId(factionId);
+    this.validateFactionId(targetId);
+    const entry = this.reputation.get(this.repKey(factionId, targetId));
+    return entry ? entry.value : 0;
+  }
+
+  // --- Diplomacy ---
+  setDiplomacy(factionA: string, factionB: string, status: 'allied' | 'neutral' | 'hostile'): void {
+    this.validateFactionId(factionA);
+    this.validateFactionId(factionB);
+    if (factionA === factionB) {
+      throw new Error('Cannot set diplomacy with itself');
+    }
+    if (!['allied', 'neutral', 'hostile'].includes(status)) {
+      throw new Error(`Invalid diplomacy status: ${status}`);
+    }
+    const key = this.dipKey(factionA, factionB);
+    this.diplomacy.set(key, { factionA, factionB, status });
+  }
+
+  getDiplomacy(factionA: string, factionB: string): 'allied' | 'neutral' | 'hostile' {
+    this.validateFactionId(factionA);
+    this.validateFactionId(factionB);
+    const key = this.dipKey(factionA, factionB);
+    const entry = this.diplomacy.get(key);
+    return entry ? entry.status : 'neutral';
+  }
+
+  // --- Territory ---
+  addTerritory(id: string, name: string): Territory {
+    if (!id || id.trim().length === 0) {
+      throw new Error('Territory ID cannot be empty');
+    }
+    if (this.territories.has(id)) {
+      throw new Error(`Territory ${id} already exists`);
+    }
+    const territory: Territory = { id, name: name.trim(), controllingFactionId: null };
+    this.territories.set(id, territory);
+    return territory;
+  }
+
+  claimTerritory(territoryId: string, factionId: string): boolean {
+    this.validateFactionId(factionId);
+    const territory = this.territories.get(territoryId);
+    if (!territory) {
+      throw new Error(`Territory ${territoryId} not found`);
+    }
+    if (territory.controllingFactionId === factionId) {
+      return false; // already owns it
+    }
+    territory.controllingFactionId = factionId;
+    const faction = this.factions.get(factionId)!;
+    if (!faction.territoryIds.includes(territoryId)) {
+      faction.territoryIds.push(territoryId);
+    }
+    return true;
+  }
+
+  releaseTerritory(territoryId: string): void {
+    const territory = this.territories.get(territoryId);
+    if (!territory) {
+      throw new Error(`Territory ${territoryId} not found`);
+    }
+    const oldOwner = territory.controllingFactionId;
+    if (oldOwner) {
+      const faction = this.factions.get(oldOwner);
+      if (faction) {
+        faction.territoryIds = faction.territoryIds.filter(id => id !== territoryId);
+      }
+      territory.controllingFactionId = null;
+    }
+  }
+
+  getTerritory(id: string): Territory | undefined {
+    return this.territories.get(id);
+  }
+
+  listTerritories(): Territory[] {
+    return Array.from(this.territories.values());
+  }
+
+  // --- Helpers ---
+  private generateId(prefix: string): string {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  private validateFactionId(id: string): void {
+    if (!this.factions.has(id)) {
+      throw new Error(`Faction ${id} does not exist`);
+    }
+  }
+
+  private repKey(a: string, b: string): string {
+    return [a, b].sort().join(':');
+  }
+
+  private dipKey(a: string, b: string): string {
+    return [a, b].sort().join(':');
+  }
+}
+=== END FILE ===
+=== FILE: faction_system/index.ts ===
+export * from './models';
+export { FactionSystem } from './services';
+=== END FILE ===
+=== END OF RESPONSE ===

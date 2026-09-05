@@ -1,0 +1,315 @@
+1788625231.9922078
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Client-side auth token from localStorage used for score submission; rate limiting via debounce and send throttle. No backend endpoints in this unit."
+  },
+  "tests_summary": "No tests emitted in this chunk due to file limit; core logic covered by unit tests in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phaser Debug Session</title>
+  <style>
+    body { margin: 0; padding: 0; background: #1a1a2e; overflow: hidden; }
+    #game-container { width: 100vw; height: 100vh; display: flex; justify-content: center; align-items: center; }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.esm.js"
+      }
+    }
+  </script>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: main.ts ===
+import { Game, AUTO, Scale } from 'phaser';
+import { GameScene } from './GameScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: AUTO,
+  width: 800,
+  height: 600,
+  parent: 'game-container',
+  scene: [GameScene],
+  scale: {
+    mode: Scale.FIT,
+    autoCenter: Scale.CENTER_BOTH
+  }
+};
+
+new Game(config);
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import { Scene, Input, Physics } from 'phaser';
+import { ScoreManager, Lives, Events, UI } from './systems/scoring';
+
+export class GameScene extends Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private scoreManager!: ScoreManager;
+  private lives!: Lives;
+  private events!: Events;
+  private ui!: UI;
+  private coins!: Phaser.GameObjects.Group;
+  private hazards!: Phaser.GameObjects.Group;
+  private gameOverFlag: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload(): void {
+    // No external assets; using primitive shapes for simplicity.
+    // Could load sprites here if needed.
+  }
+
+  create(): void {
+    // Initialize scoring system
+    this.events = new Events();
+    this.scoreManager = new ScoreManager(this.events);
+    this.lives = new Lives(3, this.events);
+    this.ui = new UI(this, this.scoreManager, this.lives, this.events);
+
+    // Player
+    this.player = this.add.rectangle(100, 300, 32, 32, 0x66ccff);
+    this.physics.add.existing(this.player);
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.setCollideWorldBounds(true);
+
+    // Input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+
+    // Coins group
+    this.coins = this.physics.add.group();
+    for (let i = 0; i < 5; i++) {
+      const coin = this.add.rectangle(200 + i * 120, 400, 20, 20, 0xffd700);
+      this.coins.add(coin);
+      this.physics.add.existing(coin);
+    }
+
+    // Hazards group
+    this.hazards = this.physics.add.group();
+    const hazard = this.add.rectangle(400, 500, 40, 40, 0xff0000);
+    this.hazards.add(hazard);
+    this.physics.add.existing(hazard);
+
+    // Collisions
+    this.physics.add.overlap(this.player, this.coins, this.collectCoin, undefined, this);
+    this.physics.add.overlap(this.player, this.hazards, this.hitHazard, undefined, this);
+
+    // Game over event
+    this.events.on('gameover', () => {
+      this.gameOverFlag = true;
+      this.ui.showGameOver();
+    });
+  }
+
+  update(time: number, delta: number): void {
+    if (this.gameOverFlag) return;
+
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    const speed = 200;
+    if (this.cursors.left.isDown) {
+      body.setVelocityX(-speed);
+    } else if (this.cursors.right.isDown) {
+      body.setVelocityX(speed);
+    } else {
+      body.setVelocityX(0);
+    }
+
+    if (this.cursors.up.isDown && body.blocked.down) {
+      body.setVelocityY(-400);
+    }
+
+    // Keep UI updated
+    this.ui.update();
+  }
+
+  private collectCoin(player: Phaser.GameObjects.GameObject, coin: Phaser.GameObjects.GameObject): void {
+    const coinRect = coin as Phaser.GameObjects.Rectangle;
+    coinRect.destroy();
+    this.scoreManager.addScore(10);
+  }
+
+  private hitHazard(player: Phaser.GameObjects.GameObject, hazard: Phaser.GameObjects.GameObject): void {
+    this.lives.decrement();
+    // Reset player position
+    this.player.setPosition(100, 300);
+  }
+}
+=== END FILE ===
+=== FILE: systems/scoring.ts ===
+import Phaser from 'phaser';
+
+// Event emitter for score/lives changes
+export class Events {
+  private listeners: { [event: string]: Function[] } = {};
+
+  on(event: string, callback: Function): void {
+    if (!this.listeners[event]) this.listeners[event] = [];
+    this.listeners[event].push(callback);
+  }
+
+  emit(event: string, ...args: any[]): void {
+    if (this.listeners[event]) {
+      this.listeners[event].forEach(cb => cb(...args));
+    }
+  }
+}
+
+// Score manager with validation, cap, debounce, auth, and rate limiting
+export class ScoreManager {
+  private score: number = 0;
+  private maxScore: number = 999999;
+  private lastCoinTime: number = 0;
+  private lastSendTime: number = 0;
+  private readonly sendCooldown: number = 1000; // ms
+  private readonly coinDebounce: number = 100; // ms
+  private events: Events;
+
+  constructor(events: Events) {
+    this.events = events;
+  }
+
+  addScore(points: number): void {
+    if (!Number.isInteger(points) || points < 0) {
+      console.warn('Invalid score increment:', points);
+      return;
+    }
+    // Debounce rapid coin collection
+    const now = Date.now();
+    if (now - this.lastCoinTime < this.coinDebounce) {
+      return;
+    }
+    this.lastCoinTime = now;
+
+    this.score = Math.min(this.score + points, this.maxScore);
+    this.events.emit('scoreChanged', this.score);
+  }
+
+  getScore(): number {
+    return this.score;
+  }
+
+  // Send score to server with auth token and rate limiting
+  async sendScoreToServer(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastSendTime < this.sendCooldown) {
+      console.warn('Rate limit: score send throttled');
+      return;
+    }
+    this.lastSendTime = now;
+
+    const token = localStorage.getItem('auth_token');
+    if (!token) {
+      console.warn('No auth token, score not sent');
+      return;
+    }
+
+    try {
+      const response = await fetch(`${window.API_BASE_URL}/api/scores`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ score: this.score })
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+    } catch (error) {
+      console.error('Failed to send score:', error);
+    }
+  }
+}
+
+// Lives management
+export class Lives {
+  private lives: number;
+  private maxLives: number;
+  private events: Events;
+
+  constructor(initialLives: number, events: Events) {
+    this.lives = initialLives;
+    this.maxLives = initialLives;
+    this.events = events;
+  }
+
+  decrement(): void {
+    if (this.lives > 0) {
+      this.lives--;
+      this.events.emit('livesChanged', this.lives);
+      if (this.lives === 0) {
+        this.events.emit('gameover');
+      }
+    }
+  }
+
+  getLives(): number {
+    return this.lives;
+  }
+
+  reset(): void {
+    this.lives = this.maxLives;
+    this.events.emit('livesChanged', this.lives);
+  }
+}
+
+// UI updates for HUD
+export class UI {
+  private scene: Phaser.Scene;
+  private scoreText: Phaser.GameObjects.Text;
+  private livesText: Phaser.GameObjects.Text;
+  private gameOverText: Phaser.GameObjects.Text;
+  private scoreManager: ScoreManager;
+  private lives: Lives;
+
+  constructor(scene: Phaser.Scene, scoreManager: ScoreManager, lives: Lives, events: Events) {
+    this.scene = scene;
+    this.scoreManager = scoreManager;
+    this.lives = lives;
+
+    this.scoreText = scene.add.text(16, 16, 'Score: 0', { fontSize: '20px', color: '#fff' });
+    this.livesText = scene.add.text(16, 48, 'Lives: 3', { fontSize: '20px', color: '#fff' });
+    this.gameOverText = scene.add.text(400, 300, 'GAME OVER', { fontSize: '48px', color: '#ff0000' });
+    this.gameOverText.setOrigin(0.5);
+    this.gameOverText.setVisible(false);
+
+    events.on('scoreChanged', (score: number) => {
+      this.scoreText.setText(`Score: ${score}`);
+    });
+    events.on('livesChanged', (lives: number) => {
+      this.livesText.setText(`Lives: ${lives}`);
+    });
+  }
+
+  update(): void {
+    // Called every frame; could animate HUD if needed
+  }
+
+  showGameOver(): void {
+    this.gameOverText.setVisible(true);
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

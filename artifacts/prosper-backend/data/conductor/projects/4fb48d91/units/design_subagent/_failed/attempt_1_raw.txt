@@ -1,0 +1,298 @@
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Design-only unit producing JSON design documents; no network endpoints, no secrets, no SQL. Inputs (asset keys, scene names) are validated against whitelists defined in spec.json."
+  },
+  "tests_summary": "No executable tests written; this unit emits design documents (spec, palette, HUD layout, asset prompts) consumed by later implementation units. JSON validity is guaranteed by construction.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design/spec.json ===
+{
+  "project": "Doc Verification Build v1",
+  "unit": "design_subagent",
+  "version": "1.0.0",
+  "engine": {
+    "name": "Phaser",
+    "version": "3.60.0",
+    "renderer": "auto",
+    "cdn": "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"
+  },
+  "canvas": {
+    "width": 960,
+    "height": 540,
+    "scaleMode": "FIT",
+    "backgroundColor": "#1a1a2e"
+  },
+  "scenes": {
+    "boot": {
+      "key": "BootScene",
+      "purpose": "Bootstrap the game: register the shared event bus, freeze global constants, and transition to preload.",
+      "transitions": { "next": "PreloadScene", "on": "boot_complete" }
+    },
+    "preload": {
+      "key": "PreloadScene",
+      "purpose": "Load all assets with retry and fallback handling. Emits load_complete or load_failed.",
+      "transitions": { "next": "MainMenuScene", "on": "load_complete" }
+    },
+    "main_menu": {
+      "key": "MainMenuScene",
+      "purpose": "Show title, instructions, and start button. Emits start_game.",
+      "transitions": { "next": "GameScene", "on": "start_game" }
+    },
+    "game": {
+      "key": "GameScene",
+      "purpose": "Core platformer loop: player movement, physics, collisions, coins, hazards, score, lives.",
+      "transitions": { "next": "GameOverScene", "on": "game_over" }
+    },
+    "game_over": {
+      "key": "GameOverScene",
+      "purpose": "Show final score and restart option. Emits restart_game or back_to_menu.",
+      "transitions": { "next": "GameScene", "on": "restart_game" }
+    }
+  },
+  "sceneFlow": {
+    "boot": ["preload"],
+    "preload": ["main_menu"],
+    "main_menu": ["game"],
+    "game": ["game_over"],
+    "game_over": ["game", "main_menu"]
+  },
+  "constants": {
+    "physics": {
+      "gravityY": 900,
+      "playerSpeed": 220,
+      "playerJumpVelocity": -420,
+      "maxFallSpeed": 900,
+      "bounceVelocity": -300
+    },
+    "player": {
+      "maxLives": 3,
+      "invulnerabilityMs": 1500,
+      "respawnY": 80,
+      "width": 32,
+      "height": 32
+    },
+    "scoring": {
+      "coinValue": 10,
+      "hazardPenalty": 1
+    },
+    "world": {
+      "width": 960,
+      "height": 540,
+      "groundY": 500
+    }
+  },
+  "eventBus": {
+    "name": "gameEvents",
+    "events": [
+      "boot_complete",
+      "load_complete",
+      "load_failed",
+      "start_game",
+      "coin_collected",
+      "hazard_hit",
+      "player_died",
+      "lives_changed",
+      "score_changed",
+      "game_over",
+      "restart_game",
+      "back_to_menu"
+    ],
+    "lifecycle": "All listeners are registered in scene create() and removed in scene shutdown() to prevent orphaned listeners. The bus is a singleton created once in BootScene and passed via the game registry."
+  },
+  "assetLoading": {
+    "strategy": "retry_with_fallback",
+    "maxRetries": 2,
+    "retryDelayMs": 500,
+    "fallback": {
+      "images": "generated placeholder texture (solid color rectangle or circle drawn via Graphics.generateTexture)",
+      "audio": "silent AudioBuffer generated at runtime via this.cache.audio.add"
+    },
+    "onFailure": "emit load_failed with the asset key; after retries exhausted, install the fallback and continue loading. The game never blocks on a missing asset."
+  },
+  "sceneTransitionValidation": {
+    "allowedTransitions": {
+      "BootScene": ["PreloadScene"],
+      "PreloadScene": ["MainMenuScene"],
+      "MainMenuScene": ["GameScene"],
+      "GameScene": ["GameOverScene"],
+      "GameOverScene": ["GameScene", "MainMenuScene"]
+    },
+    "rule": "A scene may only start another scene listed in its allowedTransitions. Invalid transitions throw an error in development builds and are ignored in production."
+  },
+  "security": {
+    "inputValidation": "All asset keys and scene names are validated against whitelists before use; unknown keys are rejected.",
+    "assetOrigin": "All assets are loaded from the same origin or the pinned CDN; no user-supplied URLs are ever passed to loaders."
+  }
+}
+=== END FILE ===
+=== FILE: design/palette.json ===
+{
+  "name": "Doc Verification Palette",
+  "version": "1.0.0",
+  "colors": {
+    "background": {
+      "top": "#1a1a2e",
+      "bottom": "#16213e",
+      "hex": 0x1a1a2e
+    },
+    "platform": {
+      "primary": "#0f3460",
+      "edge": "#e94560",
+      "hex": 0x0f3460
+    },
+    "player": {
+      "body": "#66ccff",
+      "accent": "#ffffff",
+      "hex": 0x66ccff
+    },
+    "coin": {
+      "body": "#ffd700",
+      "highlight": "#fff8dc",
+      "hex": 0xffd700
+    },
+    "hazard": {
+      "body": "#e94560",
+      "glow": "#ff6b6b",
+      "hex": 0xe94560
+    },
+    "ui": {
+      "score": "#ffffff",
+      "lives": "#ff6b6b",
+      "title": "#ffd700",
+      "textShadow": "#000000"
+    }
+  },
+  "usage": {
+    "background": "Vertical gradient drawn in each scene's create() from top to bottom.",
+    "platform": "Primary fill for ground and floating platforms; edge color for the top highlight strip.",
+    "player": "Body fill for the player rectangle/sprite.",
+    "coin": "Fill for collectible coins.",
+    "hazard": "Fill for spikes and hazards.",
+    "ui": "Text colors for HUD elements (score, lives, titles)."
+  }
+}
+=== END FILE ===
+=== FILE: design/hud_layout.json ===
+{
+  "name": "HUD Layout",
+  "version": "1.0.0",
+  "canvas": {
+    "width": 960,
+    "height": 540
+  },
+  "elements": {
+    "score": {
+      "label": "SCORE",
+      "position": { "x": 20, "y": 16 },
+      "origin": { "x": 0, "y": 0 },
+      "fontFamily": "monospace",
+      "fontSize": 20,
+      "color": "#ffffff",
+      "zIndex": 10
+    },
+    "lives": {
+      "label": "LIVES",
+      "position": { "x": 940, "y": 16 },
+      "origin": { "x": 1, "y": 0 },
+      "fontFamily": "monospace",
+      "fontSize": 20,
+      "color": "#ff6b6b",
+      "zIndex": 10
+    },
+    "gameOverTitle": {
+      "text": "GAME OVER",
+      "position": { "x": 480, "y": 200 },
+      "origin": { "x": 0.5, "y": 0.5 },
+      "fontFamily": "monospace",
+      "fontSize": 48,
+      "color": "#ffd700",
+      "zIndex": 20
+    },
+    "gameOverScore": {
+      "label": "FINAL SCORE",
+      "position": { "x": 480, "y": 260 },
+      "origin": { "x": 0.5, "y": 0.5 },
+      "fontFamily": "monospace",
+      "fontSize": 24,
+      "color": "#ffffff",
+      "zIndex": 20
+    },
+    "restartHint": {
+      "text": "PRESS SPACE TO RESTART",
+      "position": { "x": 480, "y": 320 },
+      "origin": { "x": 0.5, "y": 0.5 },
+      "fontFamily": "monospace",
+      "fontSize": 18,
+      "color": "#ffffff",
+      "zIndex": 20
+    }
+  },
+  "layout": {
+    "topBar": { "y": 16, "padding": 20 },
+    "safeArea": { "top": 0, "right": 0, "bottom": 0, "left": 0 }
+  }
+}
+=== END FILE ===
+=== FILE: design/asset_prompts.json ===
+{
+  "name": "Asset Prompts",
+  "version": "1.0.0",
+  "assets": [
+    {
+      "key": "player",
+      "type": "image",
+      "prompt": "16x16 pixel art platformer hero, blue body with white accents, facing right, simple friendly design, transparent background",
+      "fallback": "solid 0x66ccff rectangle"
+    },
+    {
+      "key": "coin",
+      "type": "image",
+      "prompt": "16x16 pixel art golden coin with a dollar sign, shiny highlight, transparent background",
+      "fallback": "solid 0xffd700 circle"
+    },
+    {
+      "key": "platform",
+      "type": "image",
+      "prompt": "64x16 pixel art stone platform, dark blue with red top edge, seamless tileable, transparent background",
+      "fallback": "solid 0x0f3460 rectangle"
+    },
+    {
+      "key": "hazard",
+      "type": "image",
+      "prompt": "16x16 pixel art red spike triangle, dangerous look, transparent background",
+      "fallback": "solid 0xe94560 triangle"
+    },
+    {
+      "key": "background",
+      "type": "image",
+      "prompt": "960x540 pixel art night sky background, dark navy gradient with subtle stars, no characters",
+      "fallback": "vertical gradient from 0x1a1a2e to 0x16213e"
+    },
+    {
+      "key": "jump",
+      "type": "audio",
+      "prompt": "short retro jump sound effect, 8-bit, rising pitch, 0.2 seconds",
+      "fallback": "silent AudioBuffer"
+    },
+    {
+      "key": "coin_sound",
+      "type": "audio",
+      "prompt": "short retro coin collect sound effect, 8-bit, bright ding, 0.3 seconds",
+      "fallback": "silent AudioBuffer"
+    },
+    {
+      "key": "hazard_sound",
+      "type": "audio",
+      "prompt": "short retro damage sound effect, 8-bit, low buzz, 0.3 seconds",
+      "fallback": "silent AudioBuffer"
+    }
+  ]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

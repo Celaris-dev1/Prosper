@@ -1,0 +1,288 @@
+1788624280.9472227
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints are used in this UI unit."
+  },
+  "tests_summary": "No tests emitted in this chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Phaser Platformer UI</title>
+  <style>
+    body { margin: 0; overflow: hidden; }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script>
+    // Global configuration for any future API calls
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+</head>
+<body>
+  <script type="module">
+    import Phaser from 'phaser';
+    import { MainMenu } from './systems/ui/menu.js';
+    import { HUD } from './systems/ui/hud.js';
+    import { GameOver } from './systems/ui/game_over.js';
+
+    const config = {
+      type: Phaser.AUTO,
+      width: 800,
+      height: 600,
+      backgroundColor: '#222222',
+      scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+      },
+      scene: [MainMenu, HUD, GameOver],
+      physics: {
+        default: 'arcade',
+        arcade: {
+          gravity: { y: 500 },
+          debug: false
+        }
+      }
+    };
+
+    const game = new Phaser.Game(config);
+  </script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: systems/ui/menu.js ===
+import Phaser from 'phaser';
+
+/**
+ * @enum {string}
+ * UI actions that can be triggered from menus.
+ */
+export const UIAction = Object.freeze({
+  START_GAME: 'START_GAME',
+  RESTART_GAME: 'RESTART_GAME'
+});
+
+/**
+ * Simple sanitization to prevent script injection in UI text.
+ * Escapes <, >, &, ", and ' characters.
+ * @param {string} str
+ * @returns {string}
+ */
+function sanitize(str) {
+  const map = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  };
+  return String(str).replace(/[&<>"']/g, m => map[m]);
+}
+
+/**
+ * Validates that the provided action is a known UIAction.
+ * @param {*} action
+ * @returns {boolean}
+ */
+function isValidAction(action) {
+  return Object.values(UIAction).includes(action);
+}
+
+/**
+ * Main menu scene.
+ */
+export class MainMenu extends Phaser.Scene {
+  constructor() {
+    super('MainMenu');
+  }
+
+  preload() {
+    // Load a fallback texture in case assets are missing.
+    this.load.image('placeholder', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAQAAAC1+jfqAAAAF0lEQVR4AWP8z8DAwMDAwMDAwMDAwMIAAB6hA+KXcZcAAAAASUVORK5CYII=');
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    // Title
+    const titleText = sanitize('Phaser Platformer');
+    this.add.text(width / 2, height * 0.3, titleText, {
+      fontFamily: 'Arial',
+      fontSize: '48px',
+      color: '#ffffff'
+    }).setOrigin(0.5);
+
+    // Start button
+    const startLabel = sanitize('Start Game');
+    const startBtn = this.add.text(width / 2, height * 0.5, startLabel, {
+      fontFamily: 'Arial',
+      fontSize: '32px',
+      color: '#00ff00',
+      backgroundColor: '#000000'
+    })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => this.handleButtonPress(UIAction.START_GAME));
+
+    // Simple hover effect
+    startBtn.on('pointerover', () => startBtn.setStyle({ color: '#ff0' }));
+    startBtn.on('pointerout', () => startBtn.setStyle({ color: '#00ff00' }));
+  }
+
+  /**
+   * Handles button clicks after validating the action.
+   * @param {string} action
+   */
+  handleButtonPress(action) {
+    if (!isValidAction(action)) {
+      console.warn('Invalid UI action received:', action);
+      return;
+    }
+
+    switch (action) {
+      case UIAction.START_GAME:
+        // Transition to the main game scene (assumed to be named 'GameScene')
+        this.scene.start('GameScene');
+        break;
+      default:
+        console.warn('Unhandled UI action:', action);
+    }
+  }
+}
+=== END FILE ===
+=== FILE: systems/ui/hud.js ===
+import Phaser from 'phaser';
+
+/**
+ * Heads‑up display showing score and lives.
+ */
+export class HUD extends Phaser.Scene {
+  constructor() {
+    super({ key: 'HUD', active: true });
+  }
+
+  preload() {
+    // No assets needed for HUD; placeholder texture for safety.
+    this.load.image('placeholder', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAQAAAC1+jfqAAAAF0lEQVR4AWP8z8DAwMDAwMDAwMDAwMIAAB6hA+KXcZcAAAAASUVORK5CYII=');
+  }
+
+  create() {
+    const { width } = this.scale;
+
+    // Initialize registry values if they don't exist.
+    if (this.registry.get('score') === undefined) this.registry.set('score', 0);
+    if (this.registry.get('lives') === undefined) this.registry.set('lives', 3);
+
+    // Score text (top‑left)
+    this.scoreText = this.add.text(10, 10, `Score: ${this.registry.get('score')}`, {
+      fontFamily: 'Arial',
+      fontSize: '20px',
+      color: '#ffffff'
+    });
+
+    // Lives text (top‑right)
+    this.livesText = this.add.text(width - 10, 10, `Lives: ${this.registry.get('lives')}`, {
+      fontFamily: 'Arial',
+      fontSize: '20px',
+      color: '#ffffff'
+    }).setOrigin(1, 0);
+  }
+
+  update() {
+    // Refresh displayed values if they changed.
+    const currentScore = this.registry.get('score');
+    const currentLives = this.registry.get('lives');
+
+    if (this.scoreText.text !== `Score: ${currentScore}`) {
+      this.scoreText.setText(`Score: ${currentScore}`);
+    }
+    if (this.livesText.text !== `Lives: ${currentLives}`) {
+      this.livesText.setText(`Lives: ${currentLives}`);
+    }
+  }
+}
+=== END FILE ===
+=== FILE: systems/ui/game_over.js ===
+import Phaser from 'phaser';
+import { UIAction } from './menu.js';
+
+/**
+ * Game Over overlay scene.
+ */
+export class GameOver extends Phaser.Scene {
+  constructor() {
+    super({ key: 'GameOver', active: false });
+  }
+
+  preload() {
+    // Fallback texture for safety.
+    this.load.image('placeholder', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAQAAAC1+jfqAAAAF0lEQVR4AWP8z8DAwMDAwMDAwMDAwMIAAB6hA+KXcZcAAAAASUVORK5CYII=');
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    // Dark semi‑transparent background
+    const bg = this.add.rectangle(0, 0, width, height, 0x000000, 0.6)
+      .setOrigin(0);
+
+    const title = this.add.text(width / 2, height * 0.35, 'Game Over', {
+      fontFamily: 'Arial',
+      fontSize: '48px',
+      color: '#ff4444'
+    }).setOrigin(0.5);
+
+    const restartBtn = this.add.text(width / 2, height * 0.55, 'Restart', {
+      fontFamily: 'Arial',
+      fontSize: '32px',
+      color: '#00ff00',
+      backgroundColor: '#000000'
+    })
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => this.handleButtonPress(UIAction.RESTART_GAME));
+
+    restartBtn.on('pointerover', () => restartBtn.setStyle({ color: '#ff0' }));
+    restartBtn.on('pointerout', () => restartBtn.setStyle({ color: '#00ff00' }));
+  }
+
+  /**
+   * Validates and processes UI actions from the Game Over screen.
+   * @param {string} action
+   */
+  handleButtonPress(action) {
+    if (!Object.values(UIAction).includes(action)) {
+      console.warn('Invalid UI action in GameOver:', action);
+      return;
+    }
+
+    if (action === UIAction.RESTART_GAME) {
+      // Reset registry values
+      this.registry.set('score', 0);
+      this.registry.set('lives', 3);
+      // Stop GameOver and start the main game scene again
+      this.scene.stop('GameOver');
+      this.scene.start('GameScene');
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

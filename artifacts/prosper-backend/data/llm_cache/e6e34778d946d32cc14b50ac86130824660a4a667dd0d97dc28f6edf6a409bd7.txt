@@ -1,0 +1,403 @@
+1788591016.66625
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except public auth/leaderboard require JWT. Inputs validated via JSON schemas. SQL uses parameterized queries. Rate limits defined in security schema."
+  },
+  "tests_summary": "No executable tests; contracts are static definitions validated by schema linters.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas", "kind": "jsonschema", "body": "schemas/schemas.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Phaser Space Shooter API
+  version: 1.0.0
+  description: Backend API for score submission and leaderboard.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Login and receive JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /leaderboard:
+    get:
+      summary: Get top 10 scores
+      tags: [Leaderboard]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ScoreEntry'
+        '400':
+          description: Invalid limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /scores:
+    post:
+      summary: Submit a new score (requires JWT)
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmit'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreEntry'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+    User:
+      type: object
+      required: [id, username, role]
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        role:
+          type: string
+          enum: [player, admin]
+    ScoreSubmit:
+      type: object
+      required: [score, wave]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+        wave:
+          type: integer
+          minimum: 1
+    ScoreEntry:
+      type: object
+      required: [id, username, score, wave, created_at]
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        score:
+          type: integer
+        wave:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+=== END FILE ===
+=== FILE: schemas/schemas.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        }
+      },
+      "additionalProperties": false
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["token", "user"],
+      "properties": {
+        "token": { "type": "string" },
+        "user": { "$ref": "#/definitions/User" }
+      },
+      "additionalProperties": false
+    },
+    "User": {
+      "type": "object",
+      "required": ["id", "username", "role"],
+      "properties": {
+        "id": { "type": "integer" },
+        "username": { "type": "string" },
+        "role": { "type": "string", "enum": ["player", "admin"] }
+      },
+      "additionalProperties": false
+    },
+    "ScoreSubmit": {
+      "type": "object",
+      "required": ["score", "wave"],
+      "properties": {
+        "score": { "type": "integer", "minimum": 0 },
+        "wave": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "ScoreEntry": {
+      "type": "object",
+      "required": ["id", "username", "score", "wave", "created_at"],
+      "properties": {
+        "id": { "type": "integer" },
+        "username": { "type": "string" },
+        "score": { "type": "integer" },
+        "wave": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "required": ["message"],
+      "properties": {
+        "message": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Phaser Space Shooter Database Schema
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(20) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    wave INTEGER NOT NULL CHECK (wave >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores (user_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "required": ["jwt", "rbac", "rateLimits", "csp"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["secretEnvVar", "expiresIn", "algorithm"],
+      "properties": {
+        "secretEnvVar": { "type": "string", "description": "Environment variable holding JWT secret" },
+        "expiresIn": { "type": "string", "description": "Token expiration, e.g. '1h'" },
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"] }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["submit_score", "view_leaderboard"] }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["submit_score", "view_leaderboard", "manage_users"] }
+            }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["auth", "scores", "leaderboard"],
+      "properties": {
+        "auth": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "description": "Window in milliseconds" },
+            "max": { "type": "integer", "description": "Max requests per window" }
+          }
+        },
+        "scores": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer" },
+            "max": { "type": "integer" }
+          }
+        },
+        "leaderboard": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer" },
+            "max": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "required": ["defaultSrc", "scriptSrc", "styleSrc"],
+      "properties": {
+        "defaultSrc": { "type": "array", "items": { "type": "string" } },
+        "scriptSrc": { "type": "array", "items": { "type": "string" } },
+        "styleSrc": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

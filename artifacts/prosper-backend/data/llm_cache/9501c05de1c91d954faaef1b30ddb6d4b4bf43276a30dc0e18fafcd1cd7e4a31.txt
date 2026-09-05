@@ -1,0 +1,117 @@
+1788611069.223062
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game; no endpoints. Input handling is minimal and sanitized by browser."
+  },
+  "tests_summary": "No tests written in this chunk; will add in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/index.ts ===
+import { startGame } from './main';
+
+startGame();
+=== END FILE ===
+=== FILE: src/main.ts ===
+import * as THREE from 'three';
+import { GameScene } from './GameScene';
+
+export function startGame(): void {
+  // Create a fresh canvas element to avoid context conflicts
+  const canvas = document.createElement('canvas');
+  canvas.id = 'game-canvas';
+  document.body.appendChild(canvas);
+
+  // Create renderer with the canvas
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  } catch (e) {
+    console.error('WebGL not supported:', e);
+    return;
+  }
+
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(window.devicePixelRatio);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+  camera.position.set(0, 0, 5);
+
+  const game = new GameScene(scene, camera, renderer);
+
+  // Handle window resize
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // Start the game loop
+  game.start();
+}
+=== END FILE ===
+=== FILE: src/GameScene.ts ===
+import * as THREE from 'three';
+
+export class GameScene {
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private renderer: THREE.WebGLRenderer;
+  private clock: THREE.Clock;
+  private running: boolean = false;
+
+  constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, renderer: THREE.WebGLRenderer) {
+    this.scene = scene;
+    this.camera = camera;
+    this.renderer = renderer;
+    this.clock = new THREE.Clock();
+    this.init();
+  }
+
+  private init(): void {
+    // Add a simple object to make the scene visible
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    const material = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+    const cube = new THREE.Mesh(geometry, material);
+    this.scene.add(cube);
+  }
+
+  public start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.animate();
+  }
+
+  public stop(): void {
+    this.running = false;
+  }
+
+  private animate = (): void => {
+    if (!this.running) return;
+    requestAnimationFrame(this.animate);
+
+    const delta = this.clock.getDelta();
+    this.update(delta);
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private update(delta: number): void {
+    // Rotate the cube for visual feedback
+    const cube = this.scene.children[0] as THREE.Mesh;
+    if (cube) {
+      cube.rotation.x += delta;
+      cube.rotation.y += delta * 0.5;
+    }
+  }
+}
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+export { GameScene } from '../GameScene';
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,94 @@
+1788511598.3266718
+[
+  {
+    "id": "player_controller_system",
+    "name": "Player Controller System",
+    "description": "Implements the spaceship as a CharacterBody3D with 3D physics movement, collision detection, and life management. Handles input mapping for thrust, steering, and braking, with clamping to screen bounds and tunnel walls. Includes respawn logic with 2-second invulnerability, out-of-bounds auto-respawn, and collision filtering to ignore non-obstacle layers. Validates input axes to prevent NaN or extreme values, and exposes signals for score, lives, and damage events. References the game scene (game) and HUD overlay (hud) for state updates.",
+    "depends_on": [],
+    "output_files": [
+      "systems/player/player.gd",
+      "systems/player/player.tscn",
+      "systems/player/player_input.gd",
+      "systems/player/player_respawn.gd",
+      "tests/player_controller_test.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "obstacle_system",
+    "name": "Obstacle System",
+    "description": "Generates and manages the tunnel environment with rotating obstacle rings and static barriers. Spawns obstacles at intervals based on difficulty curve, moves them toward the player, and rotates them continuously. Handles collision detection with the player, triggers damage events, and cleans up off-screen obstacles to prevent memory leaks. Implements random seed variation for replayability and validates spawn positions to avoid overlapping. References the game scene (game) and provides obstacle data to the game_manager.",
+    "depends_on": ["player_controller_system"],
+    "output_files": [
+      "systems/obstacles/obstacle_manager.gd",
+      "systems/obstacles/obstacle_ring.gd",
+      "systems/obstacles/obstacle_barrier.gd",
+      "systems/obstacles/obstacle_spawner.gd",
+      "tests/obstacle_system_test.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "collectible_system",
+    "name": "Collectible System",
+    "description": "Spawns energy orbs along the tunnel path and detects player collection via area triggers. Increments the score on collection, plays a visual/audio effect, and despawns the orb. Handles concurrent collections gracefully with a mutex, prevents duplicate scoring via a collected flag, and cleans up orbs that exit the play area. Validates orb placement to avoid spawning inside obstacles. References the game scene (game) and HUD overlay (hud) for score updates.",
+    "depends_on": ["player_controller_system", "obstacle_system"],
+    "output_files": [
+      "systems/collectibles/collectible.gd",
+      "systems/collectibles/collectible_spawner.gd",
+      "systems/collectibles/collectible_area.gd",
+      "systems/collectibles/collectible_effect.gd",
+      "tests/collectible_system_test.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "game_manager_system",
+    "name": "Game Manager System",
+    "description": "Central game state controller managing score, lives, speed progression, and game-over conditions. Listens to signals from player, obstacle, and collectible systems to update state and broadcast to UI. Implements difficulty scaling by increasing speed over time, caps speed to avoid physics instability, and handles pause/resume. Validates state transitions (menu->game->gameover) and provides restart functionality. References the main_menu, game, game_over scenes and the hud overlay.",
+    "depends_on": ["player_controller_system", "obstacle_system", "collectible_system"],
+    "output_files": [
+      "systems/game_manager/game_manager.gd",
+      "systems/game_manager/game_state.gd",
+      "systems/game_manager/difficulty_curve.gd",
+      "systems/game_manager/score_service.gd",
+      "tests/game_manager_test.gd"
+    ],
+    "platform_layer": "shared",
+    "priority": 4
+  },
+  {
+    "id": "ui_system",
+    "name": "UI System",
+    "description": "Builds and manages all user interface screens: main menu, HUD overlay, and game-over screen. Handles button presses, input events, and screen transitions, ensuring no duplicate scene instances. Displays score, lives, and speed in real-time, and animates UI elements for feedback. Implements focus management for keyboard/gamepad navigation and validates all UI text to prevent injection in debug builds. References the main_menu scene, hud overlay, and game_over scene.",
+    "depends_on": ["game_manager_system"],
+    "output_files": [
+      "systems/ui/main_menu.gd",
+      "systems/ui/main_menu.tscn",
+      "systems/ui/hud.gd",
+      "systems/ui/hud.tscn",
+      "systems/ui/game_over.gd",
+      "systems/ui/game_over.tscn"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "audio_system",
+    "name": "Audio System",
+    "description": "Manages sound effects and background music for the game. Initializes audio buses, loads resources, and triggers playback on game events (collection, damage, game over). Handles audio device changes gracefully and clamps volume to safe levels. Implements a simple object pool for sound instances to avoid performance spikes. Validates audio file paths and provides fallback silence if files are missing. References the game scene (game) and game_over scene for contextual audio.",
+    "depends_on": ["game_manager_system"],
+    "output_files": [
+      "systems/audio/audio_manager.gd",
+      "systems/audio/audio_bus.gd",
+      "systems/audio/sound_effects.gd",
+      "systems/audio/music_controller.gd",
+      "tests/audio_system_test.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 6
+  }
+]

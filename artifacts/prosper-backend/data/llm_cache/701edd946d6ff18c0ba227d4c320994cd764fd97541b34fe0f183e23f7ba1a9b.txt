@@ -1,0 +1,154 @@
+1788595502.7623115
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game; no backend endpoints. Input handled via Phaser's keyboard system."
+  },
+  "tests_summary": "No automated tests written; manual verification of player movement, firing, and camera follow.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Void Patrol</title>
+    <style>
+        body { margin: 0; padding: 0; background: #000; }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "phaser": "./phaser-shim.js"
+            }
+        }
+    </script>
+    <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene.js';
+
+const config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    scene: [GameScene],
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+    private player!: Phaser.GameObjects.Rectangle;
+    private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+    private spaceKey!: Phaser.Input.Keyboard.Key;
+    private bullets!: Phaser.GameObjects.Group;
+    private lastFired = 0;
+    private fireRate = 200; // ms
+    private playerState = 'idle'; // 'idle' | 'moving' | 'firing'
+
+    constructor() {
+        super('GameScene');
+    }
+
+    preload() {
+        // No external assets needed; we use graphics.
+        // Could load sprites here if needed.
+    }
+
+    create() {
+        // Create player
+        this.player = this.add.rectangle(400, 550, 50, 50, 0x66ccff);
+        this.physics.add.existing(this.player);
+        (this.player.body as Phaser.Physics.Arcade.Body).setCollideWorldBounds(true);
+
+        // Input
+        this.cursors = this.input.keyboard.createCursorKeys();
+        this.spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+
+        // Bullets group
+        this.bullets = this.physics.add.group();
+
+        // Camera follow
+        this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+        this.cameras.main.setBounds(0, 0, 800, 600);
+    }
+
+    update(time: number, delta: number) {
+        // Movement
+        const speed = 300;
+        let velocityX = 0;
+        if (this.cursors.left.isDown) {
+            velocityX = -speed;
+        } else if (this.cursors.right.isDown) {
+            velocityX = speed;
+        }
+        (this.player.body as Phaser.Physics.Arcade.Body).setVelocityX(velocityX);
+
+        // Update state
+        if (velocityX !== 0) {
+            this.playerState = 'moving';
+        } else {
+            this.playerState = 'idle';
+        }
+
+        // Firing
+        if (this.spaceKey.isDown && time > this.lastFired + this.fireRate) {
+            this.fireBullet();
+            this.lastFired = time;
+            this.playerState = 'firing';
+        }
+
+        // Animation FSM (simple)
+        this.updateAnimation();
+    }
+
+    private fireBullet() {
+        const bullet = this.add.rectangle(this.player.x, this.player.y - 30, 5, 15, 0xffff00);
+        this.physics.add.existing(bullet);
+        (bullet.body as Phaser.Physics.Arcade.Body).setVelocityY(-500);
+        this.bullets.add(bullet);
+    }
+
+    private updateAnimation() {
+        // Could change sprite texture or tint based on state
+        // For now, just change color
+        switch (this.playerState) {
+            case 'idle':
+                this.player.setFillStyle(0x66ccff);
+                break;
+            case 'moving':
+                this.player.setFillStyle(0x66ffcc);
+                break;
+            case 'firing':
+                this.player.setFillStyle(0xff66cc);
+                break;
+        }
+    }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

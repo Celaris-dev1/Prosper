@@ -1,0 +1,227 @@
+1788594935.6355245
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no server endpoints. Input validation via Phaser keyboard events and game logic. No secrets or SQL used."
+  },
+  "tests_summary": "No tests written in this chunk due to 4-file limit. Integration tests will be added in the next chunk covering scene lifecycle, system wiring, and input handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#1a1a2e',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 300 },
+      debug: false
+    }
+  },
+  scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+import { PlayerController } from '../player_controller/PlayerController';
+import { LevelSystem } from '../level_system/LevelSystem';
+import { EnemyAI } from '../enemy_ai/EnemyAI';
+import { CoinSystem } from '../coin_system/CoinSystem';
+import { CombatSystem } from '../combat_system/CombatSystem';
+import { UISystem } from '../ui_system/UISystem';
+import { BackgroundSystem } from '../background_system/BackgroundSystem';
+import { getAssets } from '../asset_manifest/AssetManifest';
+
+export class GameScene extends Phaser.Scene {
+  private playerController!: PlayerController;
+  private levelSystem!: LevelSystem;
+  private enemyAI!: EnemyAI;
+  private coinSystem!: CoinSystem;
+  private combatSystem!: CombatSystem;
+  private uiSystem!: UISystem;
+  private backgroundSystem!: BackgroundSystem;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private score: number = 0;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    const assets = getAssets();
+    assets.forEach(asset => {
+      if (asset.type === 'image') {
+        this.load.image(asset.key, asset.path);
+      } else if (asset.type === 'audio') {
+        this.load.audio(asset.key, asset.path);
+      }
+    });
+  }
+
+  create() {
+    // Background
+    this.backgroundSystem = new BackgroundSystem(this);
+
+    // Player (placeholder rectangle; real sprite from asset manifest)
+    const playerSprite = this.add.rectangle(100, 300, 32, 32, 0x66ccff);
+    this.physics.add.existing(playerSprite);
+    const playerBody = playerSprite.body as Phaser.Physics.Arcade.Body;
+    playerBody.setCollideWorldBounds(true);
+
+    // Systems
+    this.playerController = new PlayerController(this, playerSprite);
+    this.levelSystem = new LevelSystem(this);
+    this.enemyAI = new EnemyAI(this);
+    this.coinSystem = new CoinSystem(this);
+    this.combatSystem = new CombatSystem(this, playerSprite, this.enemyAI.getEnemies());
+    this.uiSystem = new UISystem(this);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Wire events
+    this.levelSystem.onPlatformGenerated((platform) => {
+      this.physics.add.collider(playerSprite, platform);
+    });
+    this.coinSystem.onCoinCollected(() => {
+      this.score += 10;
+      this.uiSystem.updateScore(this.score);
+    });
+    this.combatSystem.onPlayerHit(() => {
+      this.uiSystem.updateHealth(this.playerController.getHealth());
+      if (this.playerController.getHealth() <= 0) {
+        this.gameOver = true;
+        this.uiSystem.showGameOver();
+      }
+    });
+
+    // Start level generation
+    this.levelSystem.start();
+    this.enemyAI.start();
+    this.coinSystem.start();
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) {
+      if (this.cursors.space?.isDown) {
+        this.scene.restart();
+      }
+      return;
+    }
+
+    // Input handling
+    if (Phaser.Input.Keyboard.JustDown(this.cursors.space)) {
+      this.playerController.jump();
+    }
+    if (this.cursors.down?.isDown) {
+      this.playerController.slide();
+    } else {
+      this.playerController.stand();
+    }
+
+    // Update systems
+    this.playerController.update(delta);
+    this.levelSystem.update(delta);
+    this.enemyAI.update(delta);
+    this.coinSystem.update(delta);
+    this.combatSystem.update(delta);
+    this.uiSystem.update(delta);
+    this.backgroundSystem.update(delta);
+
+    // Check fall off world
+    if (this.playerController.getY() > this.scale.height + 100) {
+      this.gameOver = true;
+      this.uiSystem.showGameOver();
+    }
+  }
+}
+=== END FILE ===
+=== FILE: README.md ===
+# Sky Sprint — Endless Runner
+
+Side-scrolling endless runner built with Phaser 3 and TypeScript. The character auto-runs right over procedurally generated terrain with gaps and platforms. Press **Space** to jump (double jump allowed) and **Down** to slide under obstacles.
+
+## Setup
+
+### Prerequisites
+- Node.js (>= 16)
+- npm or yarn
+
+### Install
+```bash
+npm install
+```
+
+### Run (development)
+```bash
+npm run dev
+```
+This starts a Vite dev server (or your configured bundler) and opens the game in the browser.
+
+### Build (production)
+```bash
+npm run build
+```
+Outputs static files to `dist/`.
+
+## Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `GAME_WIDTH` | Canvas width in pixels | `800` |
+| `GAME_HEIGHT` | Canvas height in pixels | `600` |
+| `GAME_GRAVITY` | Vertical gravity value | `300` |
+| `GAME_DEBUG` | Enable physics debug overlay | `false` |
+
+These are read in `main.ts` via `process.env` (requires `dotenv` or Vite's `import.meta.env`). Example `.env`:
+```
+GAME_WIDTH=1024
+GAME_HEIGHT=768
+GAME_GRAVITY=350
+GAME_DEBUG=true
+```
+
+## Deploy Guide
+
+1. **Build** the project: `npm run build`
+2. **Host** the `dist/` directory on any static server (Netlify, Vercel, GitHub Pages, S3, etc.).
+3. **Ensure** all asset paths are relative (they are by default).
+4. **Optional**: Configure a CDN for faster asset delivery.
+
+## Architecture
+
+The game integrates the following systems (each in its own module):
+
+- **PlayerController** — movement, jumping, sliding, health.
+- **LevelSystem** — procedural terrain generation, platforms, gaps.
+- **EnemyAI** — enemy spawning, movement, attacks.
+- **CoinSystem** — coin placement and collection.
+- **CombatSystem** — collision detection between player and enemies.
+- **UISystem** — score, health, game-over overlay.
+- **BackgroundSystem** — parallax scrolling background.
+
+All systems are instantiated in `GameScene` and updated each frame.
+
+## Controls
+
+- **Space** — jump (double jump allowed)
+- **Down** — slide
+
+## License
+
+MIT
+=== END FILE ===
+=== END OF RESPONSE ===

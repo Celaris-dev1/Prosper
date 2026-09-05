@@ -1,0 +1,267 @@
+1788606441.8658118
+[
+  {
+    "id": "core_infrastructure",
+    "name": "Core Infrastructure",
+    "description": "Shared types, constants, utility functions, and error handling for all systems. Defines global game constants (ship speed, asteroid density, crystal values), error classes, logging, and validation helpers. Handles runtime errors gracefully with fallback defaults, prevents NaN propagation, and validates all numeric inputs. Security: sanitizes any external data before use, avoids prototype pollution, and ensures no sensitive data is logged.",
+    "depends_on": [],
+    "output_files": [
+      "src/systems/core/index.ts",
+      "src/systems/core/constants.ts",
+      "src/systems/core/types.ts",
+      "src/systems/core/errors.ts",
+      "src/systems/core/logger.ts",
+      "src/systems/core/validators.ts",
+      "src/systems/core/utils.ts",
+      "src/systems/core/config.ts",
+      "src/systems/core/events.ts",
+      "src/systems/core/state.ts",
+      "src/systems/core/security.ts"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "world_server",
+    "name": "World Server",
+    "description": "Authoritative server simulation of the game world. Manages asteroid clusters, crystal spawning, and player positions. Runs a fixed-tick simulation (20 Hz) and broadcasts world state to clients. Handles out-of-bounds objects, cleanup of inactive entities, and server-side collision validation. Security: validates all client inputs, uses monotonic timestamps to prevent time cheating, and limits entity counts to prevent resource exhaustion.",
+    "depends_on": ["core_infrastructure"],
+    "output_files": [
+      "src/systems/world_server/index.ts",
+      "src/systems/world_server/tick.ts",
+      "src/systems/world_server/entities.ts",
+      "src/systems/world_server/spawner.ts",
+      "src/systems/world_server/broadcast.ts",
+      "src/systems/world_server/cleanup.ts",
+      "src/systems/world_server/validation.ts",
+      "src/systems/world_server/constants.ts",
+      "src/systems/world_server/schema.ts",
+      "src/systems/world_server/security.ts"
+    ],
+    "platform_layer": "backend",
+    "priority": 2
+  },
+  {
+    "id": "input_system",
+    "name": "Input System",
+    "description": "Captures keyboard (WASD/arrows) and touch input, normalizes to movement vectors, and handles key debouncing. Supports multiple simultaneous keys, clamps input magnitude, and ignores stale input after game state changes. Handles input focus loss (alt-tab) by resetting state. Security: no raw input passes to game logic; all input is sanitized and rate-limited.",
+    "depends_on": ["core_infrastructure"],
+    "output_files": [
+      "src/systems/input/index.ts",
+      "src/systems/input/keyboard.ts",
+      "src/systems/input/touch.ts",
+      "src/systems/input/mouse.ts",
+      "src/systems/input/gesture.ts",
+      "src/systems/input/state.ts",
+      "src/systems/input/constants.ts",
+      "src/systems/input/events.ts",
+      "src/systems/input/validation.ts",
+      "src/systems/input/debug.ts"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles ship movement, banking, and camera-follow logic. Uses input_system to compute acceleration and velocity, applies inertia and speed limits, and syncs position with world_server. Implements smooth camera follow with banking on turns, including roll and pitch offsets. Handles edge cases: zero-input drift, collision with asteroids (slows movement), and network latency compensation. Security: client-side prediction is validated server-side; no authoritative movement on client.",
+    "depends_on": ["core_infrastructure", "input_system", "world_server"],
+    "output_files": [
+      "src/systems/player_controller/index.ts",
+      "src/systems/player_controller/movement.ts",
+      "src/systems/player_controller/camera.ts",
+      "src/systems/player_controller/banking.ts",
+      "src/systems/player_controller/network.ts",
+      "src/systems/player_controller/prediction.ts",
+      "src/systems/player_controller/constants.ts",
+      "src/systems/player_controller/events.ts",
+      "src/systems/player_controller/validation.ts",
+      "src/systems/player_controller/debug.ts"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Handles ship damage, hull integrity, shields, and collision effects. Server-side validation prevents client-side cheating. Applies damage on asteroid collision, tracks shield regen after 5s without hit, and triggers particle explosions. Handles edge cases: simultaneous collisions, invulnerability frames after respawn, and out-of-bounds damage nullification. All damage values from constants.js — never hardcoded. Security: rate-limits damage events and validates collision positions.",
+    "depends_on": ["player_controller", "world_server", "core_infrastructure"],
+    "output_files": [
+      "src/systems/combat/index.ts",
+      "src/systems/combat/damage.ts",
+      "src/systems/combat/shields.ts",
+      "src/systems/combat/hull.ts",
+      "src/systems/combat/collision.ts",
+      "src/systems/combat/explosions.ts",
+      "src/systems/combat/constants.ts",
+      "src/systems/combat/events.ts",
+      "src/systems/combat/validation.ts",
+      "src/systems/combat/security.ts"
+    ],
+    "platform_layer": "shared",
+    "priority": 5
+  },
+  {
+    "id": "economy_engine",
+    "name": "Economy Engine",
+    "description": "Manages crystal collection, score accumulation, and in-game currency. Validates collection events server-side to prevent duplication or cheating. Calculates score based on crystal value and distance traveled. Handles edge cases: concurrent crystal pickups, server-client score desync, and offline progression. Security: all transactions are idempotent and logged; no client-side scoring authority.",
+    "depends_on": ["world_server", "core_infrastructure"],
+    "output_files": [
+      "src/systems/economy/index.ts",
+      "src/systems/economy/score.ts",
+      "src/systems/economy/currency.ts",
+      "src/systems/economy/crystals.ts",
+      "src/systems/economy/transactions.ts",
+      "src/systems/economy/constants.ts",
+      "src/systems/economy/events.ts",
+      "src/systems/economy/validation.ts",
+      "src/systems/economy/security.ts",
+      "src/systems/economy/persistence.ts"
+    ],
+    "platform_layer": "shared",
+    "priority": 6
+  },
+  {
+    "id": "rendering_system",
+    "name": "Rendering System",
+    "description": "Three.js scene setup, mesh creation, materials, starfield background, and engine trail. Renders the game_scene with player ship, asteroids, crystals, and particles. Handles LOD for distant objects, frustum culling, and texture loading. Edge cases: WebGL context loss, low-performance devices (reduces particle count), and memory cleanup on scene transitions. Security: validates all 3D model data to prevent malicious file injection.",
+    "depends_on": ["core_infrastructure", "player_controller", "world_server"],
+    "output_files": [
+      "src/systems/rendering/index.ts",
+      "src/systems/rendering/scene.ts",
+      "src/systems/rendering/meshes.ts",
+      "src/systems/rendering/materials.ts",
+      "src/systems/rendering/starfield.ts",
+      "src/systems/rendering/engine_trail.ts",
+      "src/systems/rendering/lod.ts",
+      "src/systems/rendering/constants.ts",
+      "src/systems/rendering/events.ts",
+      "src/systems/rendering/security.ts"
+    ],
+    "platform_layer": "client",
+    "priority": 7
+  },
+  {
+    "id": "camera_system",
+    "name": "Camera System",
+    "description": "Manages the third-person camera follow, banking, and transitions. Implements smooth interpolation, look-ahead, and collision avoidance with world geometry. Handles edge cases: camera clipping through asteroids, sudden player teleports, and state transitions (menu to game). Security: no direct camera manipulation from client; server sends authoritative positions.",
+    "depends_on": ["player_controller", "rendering_system"],
+    "output_files": [
+      "src/systems/camera/index.ts",
+      "src/systems/camera/follow.ts",
+      "src/systems/camera/banking.ts",
+      "src/systems/camera/collision.ts",
+      "src/systems/camera/transition.ts",
+      "src/systems/camera/constants.ts",
+      "src/systems/camera/events.ts",
+      "src/systems/camera/validation.ts",
+      "src/systems/camera/debug.ts",
+      "src/systems/camera/security.ts"
+    ],
+    "platform_layer": "client",
+    "priority": 8
+  },
+  {
+    "id": "hud_system",
+    "name": "HUD System",
+    "description": "Renders the HUD overlay (hud_overlay) with score, hull bar, and speed readout. Updates in real-time from economy and combat events. Handles responsive scaling, low-resolution support, and accessibility (color-blind modes). Edge cases: HUD element occlusion, rapid value changes, and screen resizing. Security: no user input directly to HUD; all data is read-only.",
+    "depends_on": ["player_controller", "economy_engine", "combat_system"],
+    "output_files": [
+      "src/systems/hud/index.ts",
+      "src/systems/hud/score.ts",
+      "src/systems/hud/hull.ts",
+      "src/systems/hud/speed.ts",
+      "src/systems/hud/layout.ts",
+      "src/systems/hud/constants.ts",
+      "src/systems/hud/events.ts",
+      "src/systems/hud/validation.ts",
+      "src/systems/hud/accessibility.ts",
+      "src/systems/hud/security.ts"
+    ],
+    "platform_layer": "client",
+    "priority": 9
+  },
+  {
+    "id": "game_state_machine",
+    "name": "Game State Machine",
+    "description": "Manages game states: menu, playing, paused, game over. Transitions are triggered by user input or game events. Handles state persistence, cleanup on exit, and prevents invalid transitions. Edge cases: rapid state changes, network disconnects during play, and save/load integrity. Security: state changes are server-authorized for multiplayer; client cannot force game over.",
+    "depends_on": ["core_infrastructure", "input_system"],
+    "output_files": [
+      "src/systems/game_state/index.ts",
+      "src/systems/game_state/states.ts",
+      "src/systems/game_state/transitions.ts",
+      "src/systems/game_state/events.ts",
+      "src/systems/game_state/constants.ts",
+      "src/systems/game_state/validation.ts",
+      "src/systems/game_state/security.ts",
+      "src/systems/game_state/persistence.ts",
+      "src/systems/game_state/debug.ts",
+      "src/systems/game_state/accessibility.ts"
+    ],
+    "platform_layer": "shared",
+    "priority": 10
+  },
+  {
+    "id": "networking_system",
+    "name": "Networking System",
+    "description": "WebSocket/WebRTC transport, message serialization, and latency compensation. Handles reconnection, heartbeat, and packet loss. Implements client-side prediction and server reconciliation. Edge cases: high latency spikes, packet reordering, and connection drops mid-game. Security: end-to-end encryption, message signing, and rate-limiting to prevent DDoS.",
+    "depends_on": ["core_infrastructure", "world_server"],
+    "output_files": [
+      "src/systems/networking/index.ts",
+      "src/systems/networking/transport.ts",
+      "src/systems/networking/protocol.ts",
+      "src/systems/networking/serialization.ts",
+      "src/systems/networking/latency.ts",
+      "src/systems/networking/reconnect.ts",
+      "src/systems/networking/constants.ts",
+      "src/systems/networking/events.ts",
+      "src/systems/networking/security.ts",
+      "src/systems/networking/validation.ts"
+    ],
+    "platform_layer": "shared",
+    "priority": 11
+  },
+  {
+    "id": "persistence_system",
+    "name": "Persistence System",
+    "description": "Stores player profiles, scores, inventory, and settings in a database. Provides CRUD operations with atomic updates and rollback. Handles concurrent writes, data corruption, and schema migrations. Edge cases: offline save, server crash recovery, and GDPR data deletion. Security: encrypts sensitive data, uses parameterized queries to prevent SQL injection, and enforces access control.",
+    "depends_on": ["core_infrastructure"],
+    "output_files": [
+      "src/systems/persistence/index.ts",
+      "src/systems/persistence/database.ts",
+      "src/systems/persistence/models.ts",
+      "src/systems/persistence/queries.ts",
+      "src/systems/persistence/migrations.ts",
+      "src/systems/persistence/transactions.ts",
+      "src/systems/persistence/constants.ts",
+      "src/systems/persistence/events.ts",
+      "src/systems/persistence/security.ts",
+      "src/systems/persistence/validation.ts"
+    ],
+    "platform_layer": "backend",
+    "priority": 12
+  },
+  {
+    "id": "authentication_system",
+    "name": "Authentication System",
+    "description": "Handles user login, registration, token issuance, and session management. Uses OAuth2/JWT with refresh tokens. Validates credentials, enforces password policies, and prevents brute force attacks. Edge cases: expired tokens, multi-device sessions, and account recovery. Security: bcrypt hashing, rate-limited login attempts, and secure token storage.",
+    "depends_on": ["core_infrastructure", "persistence_system"],
+    "output_files": [
+      "src/systems/auth/index.ts",
+      "src/systems/auth/login.ts",
+      "src/systems/auth/register.ts",
+      "src/systems/auth/session.ts",
+      "src/systems/auth/tokens.ts",
+      "src/systems/auth/constants.ts",
+      "src/systems/auth/events.ts",
+      "src/systems/auth/validation.ts",
+      "src/systems/auth/security.ts",
+      "src/systems/auth/password.ts"
+    ],
+    "platform_layer": "backend",
+    "priority": 13
+  },
+  {
+    "id": "matchmaking_system",
+    "name": "Matchmaking System",
+    "description": "Matches players into game instances based on skill, latency, and region. Uses a queue with priority and timeout. Handles player dropouts, instance capacity, and rebalancing. Edge cases: queue overflow, player disconnect during match, and server instance crashes. Security: validates

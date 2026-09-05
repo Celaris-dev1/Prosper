@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Model for Depths of Avermore",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "JWT" },
+        "algorithm": { "const": "HS256" },
+        "expiry": { "type": "integer", "minimum": 300, "description": "Token expiry in seconds" },
+        "secretEnvVar": { "type": "string", "description": "Environment variable name for JWT secret" }
+      },
+      "required": ["type", "algorithm", "expiry", "secretEnvVar"]
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "enum": ["player", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": { "enum": ["game:start", "game:state", "game:action"] }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "enum": ["game:start", "game:state", "game:action", "admin:all"] }
+            }
+          },
+          "required": ["player", "admin"]
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["windowMs", "max"]
+        },
+        "auth": {
+          "type": "object",
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["windowMs", "max"]
+        }
+      },
+      "required": ["default", "auth"]
+    },
+    "csp": {
+      "type": "object",
+      "properties": {
+        "defaultSrc": { "type": "string" },
+        "scriptSrc": { "type": "string" },
+        "styleSrc": { "type": "string" }
+      },
+      "required": ["defaultSrc", "scriptSrc", "styleSrc"]
+    }
+  },
+  "required": ["auth", "rbac", "rateLimits", "csp"]
+}

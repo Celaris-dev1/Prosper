@@ -1,0 +1,176 @@
+1788594315.444326
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; client-side only. Coin placement validated against obstacles."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in subsequent chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/coin_system/constants.ts ===
+export const COIN_VALUE = 10;
+export const COIN_SPAWN_INTERVAL = 1000; // ms
+export const COIN_SPAWN_CHANCE = 0.5;
+export const COIN_RADIUS = 8;
+export const COIN_COLOR = 0xffd700;
+export const MAX_COINS_PER_PLATFORM = 3;
+export const AIR_COIN_HEIGHT = 50;
+=== END FILE ===
+=== FILE: systems/coin_system/score_store.ts ===
+export class ScoreStore {
+  private static instance: ScoreStore;
+  private score: number = 0;
+  private listeners: Array<(score: number) => void> = [];
+
+  private constructor() {}
+
+  static getInstance(): ScoreStore {
+    if (!ScoreStore.instance) {
+      ScoreStore.instance = new ScoreStore();
+    }
+    return ScoreStore.instance;
+  }
+
+  add(points: number): void {
+    this.score += points;
+    this.emit();
+  }
+
+  getScore(): number {
+    return this.score;
+  }
+
+  reset(): void {
+    this.score = 0;
+    this.emit();
+  }
+
+  subscribe(listener: (score: number) => void): () => void {
+    this.listeners.push(listener);
+    return () => {
+      this.listeners = this.listeners.filter(l => l !== listener);
+    };
+  }
+
+  private emit(): void {
+    this.listeners.forEach(l => l(this.score));
+  }
+}
+=== END FILE ===
+=== FILE: systems/coin_system/coin_spawner.ts ===
+import Phaser from 'phaser';
+import { COIN_VALUE, COIN_RADIUS, COIN_COLOR, MAX_COINS_PER_PLATFORM, AIR_COIN_HEIGHT } from './constants';
+
+export interface Platform {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Obstacle {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export class CoinSpawner {
+  private scene: Phaser.Scene;
+  private coins: Phaser.GameObjects.Arc[] = [];
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+  }
+
+  spawnCoinsForPlatform(platform: Platform, obstacles: Obstacle[] = []): void {
+    const count = Math.floor(Math.random() * (MAX_COINS_PER_PLATFORM + 1));
+    for (let i = 0; i < count; i++) {
+      const x = platform.x + (Math.random() - 0.5) * (platform.width - 2 * COIN_RADIUS);
+      const y = platform.y - COIN_RADIUS - 2; // on top
+      if (!this.isCoinInsideObstacle(x, y, obstacles)) {
+        this.spawnCoin(x, y);
+      }
+    }
+  }
+
+  spawnAirCoins(levelWidth: number, groundY: number, obstacles: Obstacle[] = []): void {
+    const count = 3;
+    for (let i = 0; i < count; i++) {
+      const x = Math.random() * levelWidth;
+      const y = groundY - AIR_COIN_HEIGHT - Math.random() * 100;
+      if (!this.isCoinInsideObstacle(x, y, obstacles)) {
+        this.spawnCoin(x, y);
+      }
+    }
+  }
+
+  private isCoinInsideObstacle(x: number, y: number, obstacles: Obstacle[]): boolean {
+    return obstacles.some(obs => {
+      return x >= obs.x - obs.width/2 && x <= obs.x + obs.width/2 &&
+             y >= obs.y - obs.height/2 && y <= obs.y + obs.height/2;
+    });
+  }
+
+  private spawnCoin(x: number, y: number): void {
+    const coin = this.scene.add.circle(x, y, COIN_RADIUS, COIN_COLOR);
+    this.scene.physics.add.existing(coin);
+    const body = coin.body as Phaser.Physics.Arcade.Body;
+    body.setAllowGravity(false);
+    body.setImmovable(true);
+    this.coins.push(coin);
+  }
+
+  getCoins(): Phaser.GameObjects.Arc[] {
+    return this.coins;
+  }
+
+  clearCoins(): void {
+    this.coins.forEach(coin => coin.destroy());
+    this.coins = [];
+  }
+}
+=== END FILE ===
+=== FILE: systems/coin_system/collector.ts ===
+import Phaser from 'phaser';
+import { ScoreStore } from './score_store';
+import { CoinSpawner } from './coin_spawner';
+import { COIN_VALUE } from './constants';
+
+export class Collector {
+  private scene: Phaser.Scene;
+  private player: Phaser.GameObjects.GameObject;
+  private coinSpawner: CoinSpawner;
+  private scoreStore: ScoreStore;
+  private collectedCoins: Set<Phaser.GameObjects.Arc> = new Set();
+
+  constructor(scene: Phaser.Scene, player: Phaser.GameObjects.GameObject, coinSpawner: CoinSpawner) {
+    this.scene = scene;
+    this.player = player;
+    this.coinSpawner = coinSpawner;
+    this.scoreStore = ScoreStore.getInstance();
+    this.setupOverlap();
+  }
+
+  private setupOverlap(): void {
+    this.scene.physics.add.overlap(this.player, this.coinSpawner.getCoins(), this.onCollect, undefined, this);
+  }
+
+  private onCollect(player: Phaser.GameObjects.GameObject, coin: Phaser.GameObjects.Arc): void {
+    if (this.collectedCoins.has(coin)) return;
+    this.collectedCoins.add(coin);
+    this.scoreStore.add(COIN_VALUE);
+    coin.destroy();
+  }
+
+  reset(): void {
+    this.collectedCoins.clear();
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

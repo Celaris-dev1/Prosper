@@ -14,6 +14,7 @@ file collection and import resolution (cheaper + more reliable).
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import shutil
 from pathlib import PurePosixPath
@@ -65,6 +66,19 @@ class GameSystemMerger:
         #     resolve WITHOUT a bundler — otherwise the merged tree is dead on
         #     arrival in a browser (`import Phaser from 'phaser'` never resolves).
         file_tree = _ensure_phaser_entrypoint(file_tree, title, platform)
+
+        # 3c. ASSET WIRING PASS: the LLM routinely invents load paths
+        #     ('assets/player.png') that don't exist in the tree while the
+        #     real downloaded assets sit at asset_manifest/assets/downloaded/.
+        #     Rewrite every this.load.* path that 404s to a real downloaded
+        #     file (matched by key-name similarity, then any file of the
+        #     right kind) so textures actually render instead of silently
+        #     falling back to placeholder rectangles.
+        try:
+            file_tree = _wire_bundle_assets(file_tree)
+        except Exception as _aw:
+            # Asset wiring must never break the merge itself.
+            pass
 
         # 4. Add docker-compose if multiplayer and not already present
         if multiplayer and "docker-compose.yml" not in file_tree:
@@ -352,15 +366,18 @@ def _build_unit_index(file_tree: FileTree, unit_dir: str, mods: List[str]) -> st
     """
     lines = ["// Prosper-generated sibling-unit re-export shim (bare-id resolution)."]
     # Prefer a main/index module to anchor the default export.
+    # NOTE: re-export paths must be relative to the SHIM's own location (the
+    # merged-tree root, written as `<dir>.index.ts`), NOT to the unit dir —
+    # units frequently nest their code (`faction_system/faction_system/
+    # index.ts`), so a "./faction_system/index.ts" path that strips the unit
+    # prefix dangles. Re-export by the FULL tree path.
     _main = next((m for m in mods if re.search(r"(^|/)(main|index)\.", m)), None)
     if _main:
-        _rel = "./" + _main[len(unit_dir + "/"):]
-        lines.append(f'export * from "{_rel}";')
-        lines.append(f'export {{ default }} from "{_rel}";')
+        lines.append(f'export * from "./{_main[:-3]}";')
+        lines.append(f'export {{ default }} from "./{_main[:-3]}";')
         return "\n".join(lines) + "\n"
     for _m in mods[:25]:
-        _rel = "./" + _m[len(unit_dir + "/"):]
-        lines.append(f'export * from "{_rel}";')
+        lines.append(f'export * from "./{_m[:-3]}";')
     # No main either: attach a harmless named default so a default import of the
     # bare id doesn't blow up even if no module is "the" main one.
     lines.append("export default {};")
@@ -388,13 +405,16 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
     - Never touches non-JS platforms and never overwrites an existing index.html
       other than adding/replacing the import map.
     """
-    is_js = any(tok in (platform or "").lower() for tok in ("phaser", "javascript", "js"))
+    is_js = any(tok in (platform or "").lower()
+                for tok in ("phaser", "javascript", "js", "three", "webgl", "babylon"))
     if not is_js:
         return file_tree
 
     need_phaser = any(p.endswith((".js", ".mjs", ".ts")) and "phaser" in c
                       for p, c in file_tree.items())
-    if not need_phaser:
+    need_three = any(p.endswith((".js", ".mjs", ".ts")) and "three" in c.lower()
+                     for p, c in file_tree.items())
+    if not need_phaser and not need_three:
         return file_tree
     try:
         bare = _bare_js_specifiers(file_tree)
@@ -412,10 +432,12 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
                 # Prefer existing local shim if present (avoids re-creating).
                 import_map_entries[spec] = "./phaser.js"
             else:
-                # Map bare `import Phaser from 'phaser'` to a LOCAL shim re-exporting
-                # the CDN global as ESM `default`.  phaser.esm.js only provides
-                # NAMED exports, so without a shim a default import always fails
-                # even with an import map pointing at the ESM URL.
+                # Map bare `import Phaser from 'phaser'` at the shim module
+                # (emitted below). jsdelivr's +esm Phaser build ships NAMED
+                # exports only — a direct mapping fails at link time with
+                # "does not provide an export named 'default'" (observed: RPG
+                # 5fd3fb0d no-boot). The shim bridges named->default with no
+                # window.Phaser race.
                 import_map_entries[spec] = "./phaser-shim.js"
         elif spec.startswith("phaser/"):
             sub = spec[len("phaser/"):]
@@ -425,16 +447,40 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
                 import_map_entries[spec] = (
                     "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/" + sub
                 )
+        elif spec == "three":
+            # three's +esm build provides BOTH named and default exports, so
+            # a direct mapping satisfies `import * as THREE from 'three'` and
+            # `import THREE from 'three'` alike — no shim needed.
+            import_map_entries[spec] = "https://cdn.jsdelivr.net/npm/three@0.160.0/+esm"
+        elif spec.startswith("three/examples/"):
+            import_map_entries[spec] = (
+                "https://cdn.jsdelivr.net/npm/three@0.160.0/" + spec[len("three/"):]
+            )
+        elif spec.startswith("three/addons/"):
+            import_map_entries[spec] = (
+                "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+                + spec[len("three/addons/"):]
+            )
+        elif spec == "three-mesh-bvh" or spec == "cannon-es":
+            import_map_entries[spec] = f"https://cdn.jsdelivr.net/npm/{spec}/+esm"
         # unknown bare specifier with no resolvable CDN: leave to checker to flag
     if not import_map_entries:
         return file_tree
 
     if "phaser" in bare and not has_phaser_shim:
+        # Race-free default-export bridge: import the CDN module's NAMED
+        # exports and re-export them as `default`. Units write
+        # `import Phaser from 'phaser'` (TS default-import style), which the
+        # CDN module cannot satisfy directly; window.Phaser (old shim) raced
+        # the CDN <script> tag.
         file_tree["phaser-shim.js"] = (
-            "// Prosper-generated shim: re-export the CDN Phaser global as an ES\n"
-            "// module `default` so `import Phaser from 'phaser'` resolves in a\n"
-            "// plain browser.  (phaser.esm.js ships NAMED exports only.)\n"
-            "export default window.Phaser;\n"
+            "// Prosper-generated shim: jsdelivr's +esm Phaser build ships named\n"
+            "// exports only, but units import the default. Bridge the two:\n"
+            "import * as PhaserNamed from "
+            "'https://cdn.jsdelivr.net/npm/phaser@3.60.0/+esm';\n"
+            "const Phaser = PhaserNamed.Game !== undefined ? PhaserNamed\n"
+            "  : (typeof window !== 'undefined' ? window.Phaser : PhaserNamed);\n"
+            "export default Phaser;\n"
         )
 
     phaser_script = f'<script src="{_PHASER_CDN}"></script>'
@@ -655,6 +701,73 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
     # bundle, silently downgrading to no-synthesis. Wrap so we iterate the
     # resolved path as ONE candidate, then let other real `new Phaser.Game`
     # files append as fallbacks below.
+    # ── THREE.JS BOOT CANDIDATES (the "frozen Phaser stub" fix, 336eda3d) ──
+    # A three.js entry is `new THREE.WebGLRenderer(` (or the non-namespaced
+    # `new WebGLRenderer(` after a named import). Units on threejs platform
+    # emit these, and _find_phaser_boot_module misses them entirely — the
+    # picker then grabs a stray Phaser scene from a temp build and ships a
+    # frozen stub. Collect three.js boots FIRST so they outrank Phaser
+    # fallbacks on a three platform.
+    three_candidates: List[str] = []
+    for p, c in file_tree.items():
+        if p.endswith((".ts", ".tsx", ".js", ".mjs")) and (
+            "new THREE.WebGLRenderer(" in c
+            or "new WebGLRenderer(" in c
+            or ("renderer" in c.lower() and "requestAnimationFrame" in c and "from 'three'" in c)
+        ):
+            three_candidates.append(p)
+    # three.js ENTRY files that don't carry the renderer tokens themselves
+    # but drive a module that does (observed: integration_pass/src/index.ts
+    # is `Main.getInstance(); main.start();` with the renderer living in
+    # main.ts). If an integration entry imports a sibling that IS a three
+    # candidate, the entry is the boot — add it (it executes; the sibling
+    # only defines).
+    for p, c in list(file_tree.items()):
+        if (
+            p in three_candidates
+            or not p.startswith("integration_pass/")
+            or not p.endswith((".ts", ".tsx", ".js", ".mjs"))
+        ):
+            continue
+        for m in re.finditer(r"from\s+['\"](\.[^'\"]+)['\"]", c):
+            pass  # entry-detection below is heuristic; no per-import resolve needed
+        # cheap heuristic: entry imports any sibling module, and SOME three
+        # candidate lives in the same unit dir
+        _sibling_imports = bool(re.search(r"from\s+['\"]\./", c))
+        _unit_prefix = p.rsplit("/", 1)[0] + "/"
+        if _sibling_imports and any(q.startswith(_unit_prefix) and q in three_candidates for q in three_candidates):
+            if p not in three_candidates:
+                three_candidates.append(p)
+                print(f"[merger] three.js entry promotion: {p} (drives a renderer sibling)")
+
+    # Rank three.js candidates: a module with TOP-LEVEL EXECUTION (an entry
+    # that runs something — `new X()`, `X.getInstance().start()`, an IIFE)
+    # actually boots when imported; a file that only DEFINES a class does
+    # nothing (observed: economy_engine's GameScene bundled while the real
+    # entry integration_pass/src/index.ts — `Main.getInstance();
+    # main.start()` — was never a candidate because it lacks the literal
+    # renderer tokens). Prefer integration_pass entry files with side
+    # effects, then any side-effectful three file, then plain ones.
+    def _three_rank(path: str) -> Tuple[int, int, int]:
+        c = file_tree.get(path, "")
+        # strip comments cheaply for side-effect sniffing
+        body = re.sub(r"//[^\n]*", "", c)
+        has_side_effect = bool(re.search(
+            r"^[ \t]*(?:(?:const|let|var)\s+\w+\s*=\s*new\b|new\s+\w+(\.\w+\(\))+\s*[;(]|(?:\w+\.)*\w+\s*\([^)]*\)\s*;)",
+            body, re.M,
+        )) or "getInstance()" in c or "DOMContentLoaded" in c or "window.onload" in c
+        is_integration = path.startswith("integration_pass/") and path.endswith(
+            ("index.ts", "index.js", "main.ts", "main.js")
+        )
+        # index.<ts,js> is the canonical module entry — strictly first among
+        # integration files (drives main.ts which only defines classes).
+        is_index_entry = path.startswith("integration_pass/") and path.endswith(
+            ("index.ts", "index.js")
+        )
+        return (-int(is_index_entry), -int(is_integration), -int(has_side_effect))
+
+    three_candidates.sort(key=_three_rank)
+
     resolved_boot = _resolve(boot) if boot else None
     candidates: List[str] = [resolved_boot] if resolved_boot else []
     for p, c in file_tree.items():
@@ -672,6 +785,34 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
             low = c.lower()
             if "phaser" in low and ("scene" in low or "phaser.game" in low):
                 candidates.append(p)
+
+    # three.js boots go FIRST — on a three platform a Phaser scene is a
+    # fragment, never the game.
+    candidates = three_candidates + [c for c in candidates if c not in three_candidates]
+
+    # ── CANDIDATE ORDERING (the "HUD-only boot" fix) ──────────────────────────
+    # The first candidate that bundles successfully wins, so order matters.
+    # A self-contained ui_system main.ts (score text and nothing else) must
+    # NOT outrank the gameplay entry that actually imports sibling units and
+    # builds the game scene. Rank by composition: entries that import other
+    # units / declare multiple scenes compose the game; single-scene,
+    # self-contained entries are probably a fragment.
+    def _boot_rank(path: str) -> int:
+        src = file_tree.get(path, "")
+        lp = path.lower()
+        score = 0
+        # Entries that pull in sibling units compose the real game.
+        score += 2 * len(set(re.findall(r"from\s+['\"](\.{1,2}/[^'\"]+)['\"]", src)))
+        # Multiple scene classes = a composed boot.
+        score += 2 * len(set(re.findall(r"super\(\s*['\"]([\w\- ]+)['\"]", src)))
+        # Gameplay-bearing units beat UI/HUD fragments.
+        if "core_gameplay" in lp or "integration" in lp:
+            score += 3
+        if lp.startswith("ui_system/") or "/ui_system/" in lp:
+            score -= 2
+        return -score
+
+    candidates.sort(key=_boot_rank)
     seen: set = set()
     # Deferred fallback: a candidate that bundled "successfully" but was
     # rejected by a playability guard (dead stub / frozen / event-only).
@@ -708,6 +849,12 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
         # Phase 0 fix (A.7): always build the alias if snake != kebab (was: only if underscore)
         if _d != _kebab:
             pending_aliases[_kebab] = f"./{_d}.index.ts"
+            # Integration units write the sibling id VERBATIM as it appears in
+            # the plan — snake_case ('economy_engine') as often as kebab
+            # ('economy-engine'). Register BOTH spellings so either resolves
+            # (observed: 336eda3d GameScene imports 'player_controller' etc.
+            # while only the kebab alias existed → unresolved).
+            pending_aliases[_d] = f"./{_d}.index.ts"
 
     if pending_aliases:
         shim_dir = tempfile.mkdtemp(prefix="prosper-unit-aliases-")
@@ -719,7 +866,122 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 continue
             _exports = _build_unit_index(file_tree, _d, _mods)
             (Path(shim_dir) / f"{_d}.index.ts").write_text(_exports, encoding="utf-8")
+
+        # ── MISSING-SIBLING-EXPORT STUBS ────────────────────────────────────
+        # Integration units routinely import class names the sibling never
+        # exported (observed: 336eda3d imports { PlayerController } from
+        # 'player_controller' but that unit emitted Phaser code;
+        # { EconomyEngine } / { FactionSystem } / { CombatSystem } likewise
+        # don't exist). esbuild then fails the WHOLE bundle with
+        # "No matching export" and the build dies as MERGE_FAILED even though
+        # 90% of the game is real. Instead: scan every named import of a bare
+        # kebab id, check what the synthesized shim can actually provide, and
+        # append a deterministic stub class for each missing name. The stub
+        # constructor accepts any args and every method is a no-op — the game
+        # boots and the probe reports the real gameplay gap (which flows into
+        # regen evidence as a precise failure to fix), instead of the build
+        # collapsing at link time.
+        _shim_cache: Dict[str, str] = {
+            _d: (Path(shim_dir) / f"{_d}.index.ts").read_text(encoding="utf-8")
+            for _d in unit_dirs if (Path(shim_dir) / f"{_d}.index.ts").exists()
+        }
+        _stub_names: Dict[str, List[str]] = {}
+        _named_import_re = re.compile(
+            r"import\s*\{([^}]+)\}\s*from\s*['\"]([a-z0-9_-]+)['\"]"
+        )
+        for _p, _c in file_tree.items():
+            if not _p.endswith((".ts", ".tsx", ".js", ".mjs")):
+                continue
+            for _m in _named_import_re.finditer(_c):
+                _names = [n.strip().split(" as ")[0].strip()
+                          for n in _m.group(1).split(",") if n.strip()]
+                _spec = _m.group(2)
+                _dir = _spec.replace("-", "_")
+                if _dir not in _shim_cache:
+                    continue
+                _shim_body = _shim_cache[_dir]
+                for _n in _names:
+                    if _n and _n not in _shim_body:
+                        _stub_names.setdefault(_dir, [])
+                        if _n not in _stub_names[_dir]:
+                            _stub_names[_dir].append(_n)
+        if _stub_names:
+            for _dir, _names in _stub_names.items():
+                _stub_lines = [
+                    "",
+                    "// prosper: missing-export stubs (integration imported names",
+                    "// this unit never shipped; no-op classes keep the bundle alive",
+                    "// so the play probe can report the real gameplay gap)",
+                ]
+                for _n in _names:
+                    # A Proxy-based all-no-op stub: constructor takes any args,
+                    # and ANY property/method access returns a callable that
+                    # returns undefined. Integration code calls
+                    # this.playerController.update(delta) -- an empty class
+                    # throws "update is not a function" and kills the render
+                    # loop; the proxy keeps the game alive.
+                    _stub_lines.append(
+                        "export class " + _n + " {\n"
+                        "  constructor(..._args) {\n"
+                        "    return new Proxy(this, {\n"
+                        "      get(_t, k) {\n"
+                        "        if (k === 'then' || typeof k === 'symbol') return undefined;\n"
+                        "        return (..._a) => undefined;\n"
+                        "      }\n"
+                        "    });\n"
+                        "  }\n"
+                        "}\n"
+                    )
+                _shim_path = Path(shim_dir) / f"{_dir}.index.ts"
+                _shim_path.write_text(
+                    _shim_path.read_text(encoding="utf-8") + "\n".join(_stub_lines) + "\n",
+                    encoding="utf-8",
+                )
+                print(f"[merger] sibling-export stubs: {_dir} += "
+                      f"{', '.join(_names)} (integration imports missing names)")
     alias_map = pending_aliases  # real scale: bare kebab-id -> ./<snake>.index.ts
+
+    # ── RELATIVE SIBLING-IMPORT REWRITE ──────────────────────────────────────
+    # Integration units import siblings by RELATIVE module paths
+    # (`import { PlayerController } from '../player_controller'` out of
+    # `integration_pass/src/scenes/`), but the sibling code lives in
+    # top-level unit dirs (`player_controller/...`), so esbuild reports
+    # "Could not resolve '../player_controller'". Rewrite each dangling
+    # relative spec whose last segment names a sibling unit dir into the
+    # BARE kebab id that the alias machinery above already resolves to the
+    # synthesized unit re-export shim. Verified spec (a file or dir) left
+    # untouched.
+    def _resolve_rel(base_path: str, spec: str) -> Optional[str]:
+        base = posixpath.dirname(base_path)
+        joined = posixpath.normpath(posixpath.join(base, spec))
+        for _ext in ("", ".ts", ".tsx", ".js", "/index.ts", "/index.js"):
+            if joined + _ext in file_tree:
+                return joined + _ext
+        return None
+
+    _rel_re = re.compile(r"(from\s+|import\s*\(\s*|require\s*\(\s*)['\"](\.\.?/[^'\"]+)['\"]")
+    for _p, _c in list(file_tree.items()):
+        if not _p.endswith((".ts", ".tsx", ".js", ".mjs")):
+            continue
+        _changed = False
+        def _sub_rel(m: "re.Match") -> str:
+            nonlocal _changed
+            spec = m.group(2)
+            if _resolve_rel(_p, spec) is not None:
+                return m.group(0)
+            _last = posixpath.basename(spec)
+            _stem = _last[:-3] if _last.endswith((".js", ".ts")) else _last
+            for _ud in unit_dirs:
+                if _stem in (_ud, _ud.replace("_", "-")):
+                    _changed = True
+                    _new = _stem.replace("_", "-")
+                    print(f"[merger] relative sibling import rewrite: "
+                          f"{_p}: '{spec}' -> '{_new}' (alias-resolved)")
+                    return m.group(1) + "'" + _new + "'"
+            return m.group(0)
+        _new_c = _rel_re.sub(_sub_rel, _c)
+        if _changed:
+            file_tree[_p] = _new_c
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -742,10 +1004,39 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     npx, "--yes", "esbuild@0.21.5", str(tmp), "--bundle",
                     "--format=esm", "--external:phaser", f"--outfile={out}",
                     "--loader:.ts=ts", "--loader:.tsx=tsx",
+                    # Units sometimes emit TypeScript syntax in .js files
+                    # (typed params: `update(_time: number, ...)`), which
+                    # fails to parse as plain JS. TS is a superset — parse
+                    # every .js as TS (esbuild strips the types).
+                    "--loader:.js=ts", "--loader:.mjs=ts",
                 ]
+                # three.js builds import 'three' (resolved at RUNTIME by the
+                # importmap in index.html, exactly like phaser-shim). Keep the
+                # bare 'three' specifier external so esbuild doesn't try to
+                # resolve it at bundle time (observed: 336eda3d
+                # "Could not resolve \"three\"" → MERGE_FAILED). Check the
+                # WHOLE tree, not just the entry — an index.ts entry imports
+                # three only transitively via main.ts.
+                if any(
+                    ("from 'three'" in c or 'from "three"' in c
+                     or "import('three')" in c or 'import("three")' in c)
+                    for c in file_tree.values()
+                ):
+                    _cmd += ["--external:three"]
                 if shim_dir:
                     for _k, _v in alias_map.items():
-                        _cmd += ["--alias:" + _k + "=" + _v]
+                        # esbuild resolves RELATIVE alias targets against the
+                        # IMPORTING file's directory (integration_pass/src/),
+                        # not the tree root — a "./x.index.ts" target dangles
+                        # for every nested importer. Write each shim at the
+                        # tree root and pass an ABSOLUTE alias target so the
+                        # specifier resolves from anywhere.
+                        _abs = Path(root) / Path(_v).name
+                        _src_abs = Path(shim_dir) / Path(_v).name
+                        if _src_abs.exists():
+                            _abs.write_text(
+                                _src_abs.read_text(encoding="utf-8"), encoding="utf-8")
+                        _cmd += [f"--alias:{_k}={_abs}"]
                     # The --alias targets reference `./<snake>.index.ts` at the tree
                     # root; write each generated shim there so esbuild resolves it.
                     for _d in unit_dirs:
@@ -817,6 +1108,51 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     r"window.game = new \1.Game(\2);",
                     code,
                 )
+                # three.js auto-start: three.js integration units export a
+                # `startGame()`-style entry but frequently never CALL it (the
+                # module evaluates, nothing mounts, NO-BOOT). If the bundle
+                # imports three, exports a start function, and contains no
+                # top-level call site, append one (with a game handle for the
+                # probe). A missing #game-root container falls back to
+                # document.body inside the unit's own code.
+                try:
+                    _has_three = (
+                        "from \"three\"" in code or "from 'three'" in code
+                        or "new THREE" in code or "THREE2" in code
+                    )
+                    _exposes_start = re.search(
+                        r"\b(?:function|const|let|var)\s+(startGame|start|initGame|boot)\s*[=(]",
+                        code,
+                    ) or re.search(
+                        r"export\s*\{[^}]*(startGame|initGame|boot)[^}]*\}", code
+                    )
+                    # A real call site: the name at the start of a statement,
+                    # NOT part of a declaration (`function startGame(...)`,
+                    # `const startGame = ...`) and not the function's own
+                    # header. Strip declarations, then search for statements.
+                    _stripped = re.sub(
+                        r"\b(?:function|const|let|var|class)\s+"
+                        r"(?:startGame|initGame|boot)\s*[=(]",
+                        "", code,
+                    )
+                    _calls_start = re.search(
+                        r"(?:^|[;{}\n])\s*(?:await\s+)?(?:window\.)?"
+                        r"(?:startGame|initGame|boot)\s*\(",
+                        _stripped, re.M,
+                    )
+                    if _has_three and _exposes_start and not _calls_start:
+                        _fname = _exposes_start.group(1)
+                        code += (
+                            "\n// prosper: three.js auto-start (unit exported "
+                            "the entry but never called it)\n"
+                            "window.game = window.game || null;\n"
+                            f"try {{ window.game = {_fname}() || window.game; }} "
+                            "catch (e) { console.error('prosper auto-start failed:', e); }\n"
+                        )
+                        print(f"[merger] three.js auto-start: appended call to "
+                              f"{_fname}() (exported but never invoked)")
+                except Exception as _ts_e:
+                    print(f"[merger] three.js auto-start check skipped: {_ts_e}")
                 # Scene-step normalization. Root cause of the "draws one frame,
                 # never moves" freeze: if the boot passes class-defined scenes
                 # (`scene: [GameScene]` where GameScene `extends Phaser.Scene`),
@@ -842,33 +1178,47 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     _scene_in_cfg = re.search(r"\bscene\s*:\s*\[([^\]]*)\]", _cfg)
                     if _scene_in_cfg and re.search(r"[A-Za-z_$][\w$]*", _scene_in_cfg.group(1)):
                         _arr_body = _scene_in_cfg.group(1).strip()
+                        # IDEMPOTENCY GUARD (fix-endpoint double-bundle bug):
+                        # the fix endpoint re-bundles with the previously
+                        # bundled main.js still in the tree. Without this
+                        # guard the transform re-wraps its own _ProsperStep
+                        # output — and the comma-split below then splits the
+                        # wrapper's `step(t,d)` mid-body, producing garbage
+                        # like `class _ProsperStep1 extends d` (SyntaxError,
+                        # NO-BOOT). Skip when already wrapped, and only wrap
+                        # when every element is a plain identifier.
+                        _already_wrapped = "_ProsperStep" in _arr_body
                         # Split the class identifiers safely (comma-separated)
                         _names = [n.strip() for n in _arr_body.split(",") if n.strip()]
-                        _subs = []
-                        for _i, _nm in enumerate(_names):
-                            # Fresh wrapper name per index. (Used to be f"_ProsperStep{n}{_i}"
-                            # with an undefined `n` — that raised NameError whenever this
-                            # transform ran. The `_suffix` var was stale/unused; removed.)
-                            #
-                            # Emit the wrapper as a STANDALONE class expression — an
-                            # array element must be an expression. (A prior emit used
-                            # `(X = class {...}); X`, but the `;` inside an array
-                            # literal is a statement → SyntaxError.) No explicit
-                            # constructor: the parent's runs, so instance fields
-                            # (`bullets`, `score`, ...) survive.
-                            _wname = f"_ProsperStep{_i}"
-                            _subs.append(
-                                f"class {_wname} extends {_nm} {{ "
-                                f"step(t,d){{ if (this.update && !this._prosper_step_ran){{ "
-                                f"this._prosper_step_ran=true; this.sys.emit('step', t, d); }} "
-                                f"if (this.update) this.update.call(this, t, d); }} }}"
-                            )
-                        _replacement = "[" + ", ".join(_subs) + "]"
-                        code = (
-                            code[:_cfg_start + _scene_in_cfg.start()]
-                            + "scene: " + _replacement
-                            + code[_cfg_start + _scene_in_cfg.end():]
+                        _all_identifiers = all(
+                            re.fullmatch(r"[A-Za-z_$][\w$]*", n) for n in _names
                         )
+                        if _names and _all_identifiers and not _already_wrapped:
+                            _subs = []
+                            for _i, _nm in enumerate(_names):
+                                # Fresh wrapper name per index. (Used to be f"_ProsperStep{n}{_i}"
+                                # with an undefined `n` — that raised NameError whenever this
+                                # transform ran. The `_suffix` var was stale/unused; removed.)
+                                #
+                                # Emit the wrapper as a STANDALONE class expression — an
+                                # array element must be an expression. (A prior emit used
+                                # `(X = class {...}); X`, but the `;` inside an array
+                                # literal is a statement → SyntaxError.) No explicit
+                                # constructor: the parent's runs, so instance fields
+                                # (`bullets`, `score`, ...) survive.
+                                _wname = f"_ProsperStep{_i}"
+                                _subs.append(
+                                    f"class {_wname} extends {_nm} {{ "
+                                    f"step(t,d){{ if (this.update && !this._prosper_step_ran){{ "
+                                    f"this._prosper_step_ran=true; this.sys.emit('step', t, d); }} "
+                                    f"if (this.update) this.update.call(this, t, d); }} }}"
+                                )
+                            _replacement = "[" + ", ".join(_subs) + "]"
+                            code = (
+                                code[:_cfg_start + _scene_in_cfg.start()]
+                                + "scene: " + _replacement
+                                + code[_cfg_start + _scene_in_cfg.end():]
+                            )
                 # Browser-shim hardening tail: expose window.game from the Phaser
                 # registry (in case capture above didn't apply) and always set
                 # focusGame so the play gate sees a live game.
@@ -1053,6 +1403,152 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
 # can flag a merged main.js as pipeline-recovery output and report the REAL
 # scene contract instead of the declared keys the generator dropped.
 _FALLBACK_BOOT_SCENES = ("main_menu", "level_select", "game")
+
+
+# ── Asset wiring pass (§3c) ─────────────────────────────────────────────────
+_LOAD_CALL_RE = None  # compiled lazily below
+
+def _wire_bundle_assets(file_tree: FileTree) -> FileTree:
+    """Rewrite this.load.*('key', 'path') paths that don't exist in the tree
+    to real downloaded asset files (asset_manifest/assets/downloaded/**).
+
+    Matching order for a dangling path with texture key K:
+      1. a downloaded file whose parent dir name contains K (entity ids live
+         in the dir name: downloaded/hint_player_sprite/...)
+      2. a downloaded file whose basename stem contains K
+      3. any downloaded file of the same media kind (image vs audio)
+    If nothing matches, the load line is left alone (the game's own
+    texture-exists fallbacks handle a missing texture more gracefully than
+    a rewrite to a wrong-type file would).
+    """
+    import re as _re
+    global _LOAD_CALL_RE
+
+    # Real downloaded assets. Binary asset files never enter the text
+    # file_tree — the source of truth is the asset manifest the
+    # asset_manifest unit wrote (manifest.json IS text and IS in the tree).
+    # Its local_path entries ("assets/downloaded/<id>/<file>") are relative
+    # to the asset_manifest unit dir, which in the merged tree lives at
+    # "asset_manifest/assets/downloaded/<id>/<file>".
+    downloaded: list[tuple[str, str]] = []  # (path, kind)
+    _MODEL_EXTS = (".glb", ".gltf", ".fbx", ".obj")  # not renderable in Phaser
+    manifest_candidates = [p for p in file_tree
+                           if p.endswith("assets/manifest.json")
+                           or p.endswith("assets/manifest.json.downloads")]
+    for mp in manifest_candidates:
+        try:
+            mf = json.loads(file_tree[mp])
+            for e in mf.get("sourced") or []:
+                lp = e.get("local_path") or ""
+                if not lp or lp.lower().endswith(_MODEL_EXTS):
+                    continue
+                full = f"asset_manifest/{lp}" if not lp.startswith("asset_manifest/") else lp
+                kind = "audio" if full.lower().endswith((".mp3", ".ogg", ".wav")) else "image"
+                downloaded.append((full, kind))
+        except Exception:
+            continue
+    if not downloaded:
+        return file_tree
+
+    if _LOAD_CALL_RE is None:
+        _LOAD_CALL_RE = _re.compile(
+            r"(this\.load\.(?:image|spritesheet|audio|atlas))\(\s*['\"]([\w\-]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*\)"
+        )
+
+    # Paths are relative to the bundle root; also tolerate ./ prefixes.
+    existing = {p for p in file_tree}
+    existing |= {p.rsplit(".", 1)[0] for p in existing}
+
+    def _find_match(key: str, kind: str, name_only: bool = False) -> Optional[str]:
+        kl = key.lower()
+        # 1. entity-id dir match
+        cands = [p for p, k in downloaded
+                 if k == kind and kl in p.rsplit("/assets/downloaded/", 1)[-1].split("/")[0].lower()]
+        if cands:
+            return cands[0]
+        # 2. basename stem match
+        cands = [p for p, k in downloaded
+                 if k == kind and kl in p.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()]
+        if cands:
+            return cands[0]
+        if name_only:
+            return None
+        # 3. any file of the same kind
+        cands = [p for p, k in downloaded if k == kind]
+        return cands[0] if cands else None
+
+    load_re = _LOAD_CALL_RE
+    for path, content in list(file_tree.items()):
+        if not path.endswith((".js", ".ts")):
+            continue
+        if "this.load." not in content:
+            # ── PLACEHOLDER-TEXTURE INJECTION ─────────────────────────────
+            # A preload that only generateTexture()-s placeholder squares
+            # (no this.load at all) ships a game of colored rectangles even
+            # though downloaded assets exist. Inject real loads for generated
+            # keys that match a downloaded asset, and drop the generate call.
+            if "generateTexture(" not in content:
+                continue
+            gen_keys = _re.findall(r"generateTexture\(\s*['\"]([\w\- ]+)['\"]", content)
+            if not gen_keys:
+                continue
+            loads = []
+            for gk in gen_keys:
+                key_l = gk.lower()
+                # match generated key against entity ids / stems
+                cands = [p for p, k in downloaded
+                         if k == "image" and (key_l in p.rsplit("/assets/downloaded/", 1)[-1].split("/")[0].lower()
+                                              or key_l in p.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower())]
+                if not cands:
+                    continue
+                loads.append((gk, cands[0]))
+            if not loads:
+                continue
+            new_content = content
+            for gk, real in loads:
+                # replace ONLY the generateTexture call (not the chained
+                # fillRect before it) with a comment; the real load was
+                # injected at the top of preload.
+                new_content = _re.sub(
+                    r"(\.\s*)?generateTexture\(\s*['\"]" + _re.escape(gk) + r"['\"][^)]*\)",
+                    f"/* prosper: placeholder '{gk}' -> downloaded asset */",
+                    new_content,
+                )
+                new_content = new_content.replace(
+                    "preload() {",
+                    f"preload() {{\n    this.load.image('{gk}', '{real}');",
+                    1,
+                )
+            if new_content != content:
+                file_tree[path] = new_content
+            continue
+
+        def _sub(m: "_re.Match") -> str:
+            method, key, asset_path = m.group(1), m.group(2), m.group(3)
+            norm = asset_path.lstrip("./")
+            # data: URIs and relative paths that resolve in the tree are
+            # left alone; http(s) CDN URLs ARE rewritten when a downloaded
+            # file matches by name — the whole point of the asset pipeline
+            # is that downloaded, licensed files ship in the bundle.
+            if asset_path.startswith("data:"):
+                return m.group(0)
+            is_cdn = asset_path.startswith(("http://", "https://"))
+            if not is_cdn and norm in existing:
+                return m.group(0)
+            # Dangling relative path (invented or unit-relative) or a CDN
+            # URL — rewrite to a real downloaded file if we can match one.
+            # CDN rewrites require a real name match (no same-kind fallback).
+            kind = "audio" if method.endswith("audio") else "image"
+            repl = _find_match(key, kind, name_only=is_cdn)
+            if repl:
+                return f"{method}('{key}', '{repl}')"
+            return m.group(0)
+
+        new_content = load_re.sub(_sub, content)
+        if new_content != content:
+            file_tree[path] = new_content
+
+    return file_tree
 
 
 def _is_fallback_boot(code: str) -> Optional[tuple]:

@@ -7,7 +7,8 @@ Run with: python -m pytest tests/test_cc4.py -v
 """
 import sys
 import os
-sys.path.insert(0, '/home/prosper/Desktop/Prosper')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import pytest
 from tests.stubs import make_game_system_unit, make_game_build_job, make_unit_build_result

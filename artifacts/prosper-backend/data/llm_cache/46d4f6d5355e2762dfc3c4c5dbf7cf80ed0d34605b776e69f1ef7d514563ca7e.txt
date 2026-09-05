@@ -1,0 +1,209 @@
+1788595459.2092774
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game; no backend endpoints. Input from keyboard is validated via Phaser's input system. No secrets stored."
+  },
+  "tests_summary": "No automated tests written in this chunk; unit is client-side and will be manually verified. Future chunks may include a simple test harness.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Void Patrol</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #000;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <!-- Set API base URL before module load -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+</head>
+<body>
+  <!-- Boot module -->
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene.ts';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  parent: 'game-container',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: false
+    }
+  },
+  scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import { PlayerController } from '../player/PlayerController.ts';
+
+export class GameScene extends Phaser.Scene {
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Placeholder assets – in a real game these would come from the asset manifest.
+    // We use simple shapes for now.
+    this.load.image('player', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    this.load.image('bullet', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+  }
+
+  create() {
+    // Create player controller
+    this.playerController = new PlayerController(this, 400, 500);
+    this.playerController.create();
+
+    // Set up camera to follow player
+    this.cameras.main.startFollow(this.playerController.player, true, 0.1, 0.1);
+    this.cameras.main.setBounds(0, 0, 800, 600);
+
+    // Simple score display
+    this.score = 0;
+    this.scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '20px', fill: '#fff' });
+
+    // Placeholder enemy group (to be expanded in later units)
+    this.enemies = this.add.group();
+  }
+
+  update(time, delta) {
+    // Update player controller
+    this.playerController.update(time, delta);
+
+    // Update score text
+    this.scoreText.setText('Score: ' + this.score);
+  }
+}
+=== END FILE ===
+=== FILE: src/player/PlayerController.ts ===
+import Phaser from 'phaser';
+
+export class PlayerController {
+  constructor(scene, x, y) {
+    this.scene = scene;
+    this.x = x;
+    this.y = y;
+    this.speed = 300;
+    this.fireCooldown = 200; // ms
+    this.lastFired = 0;
+    this.state = 'idle'; // FSM: idle, moving, firing
+  }
+
+  create() {
+    // Create player sprite (placeholder rectangle)
+    this.player = this.scene.add.rectangle(this.x, this.y, 40, 40, 0x66ccff);
+    this.scene.physics.add.existing(this.player);
+    this.player.body.setCollideWorldBounds(true);
+
+    // Bullet group
+    this.bullets = this.scene.physics.add.group({
+      defaultKey: 'bullet',
+      maxSize: 20
+    });
+
+    // Input
+    this.cursors = this.scene.input.keyboard.createCursorKeys();
+    this.spaceKey = this.scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+
+    // Set camera follow target
+    this.scene.cameras.main.startFollow(this.player);
+  }
+
+  update(time, delta) {
+    // Movement
+    let moving = false;
+    if (this.cursors.left.isDown) {
+      this.player.x -= this.speed * (delta / 1000);
+      moving = true;
+    } else if (this.cursors.right.isDown) {
+      this.player.x += this.speed * (delta / 1000);
+      moving = true;
+    }
+
+    // Clamp player within world bounds (already handled by physics, but keep safe)
+    this.player.x = Phaser.Math.Clamp(this.player.x, 20, 780);
+    this.player.y = Phaser.Math.Clamp(this.player.y, 20, 580);
+
+    // Firing
+    if (this.spaceKey.isDown && time > this.lastFired + this.fireCooldown) {
+      this.fire();
+      this.lastFired = time;
+      this.state = 'firing';
+    } else if (moving) {
+      this.state = 'moving';
+    } else {
+      this.state = 'idle';
+    }
+
+    // Update bullets
+    this.bullets.children.iterate((bullet) => {
+      if (bullet && bullet.active) {
+        bullet.y -= 400 * (delta / 1000);
+        if (bullet.y < -20) {
+          bullet.setActive(false);
+          bullet.setVisible(false);
+        }
+      }
+    });
+  }
+
+  fire() {
+    const bullet = this.bullets.get(this.player.x, this.player.y - 30);
+    if (bullet) {
+      bullet.setActive(true);
+      bullet.setVisible(true);
+      bullet.body.reset(this.player.x, this.player.y - 30);
+      bullet.body.setVelocityY(-400);
+    }
+  }
+
+  followCamera() {
+    this.scene.cameras.main.startFollow(this.player);
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,343 @@
+1788509687.6792638
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game logic; no endpoints. Input is validated/clamped to prevent physics exploits."
+  },
+  "tests_summary": "Tests will be added in a later chunk (tests/player.test.ts) covering movement, jump buffering, coyote time, state transitions, and death handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/player/index.ts ===
+export { Player } from './player';
+export { InputHandler } from './input_handler';
+export { StateMachine, PlayerState } from './state_machine';
+=== END FILE ===
+=== FILE: systems/player/input_handler.ts ===
+import Phaser from 'phaser';
+
+export class InputHandler {
+  private scene: Phaser.Scene;
+  private cursors: Phaser.Types.Input.Keyboard.CursorKeys;
+  private keys: { [key: string]: Phaser.Input.Keyboard.Key };
+  private jumpKey: Phaser.Input.Keyboard.Key;
+  private jumpBufferTime: number;
+  private lastJumpPressTime: number = 0;
+  private isTouch: boolean = false;
+  private touchStartX: number = 0;
+  private touchStartY: number = 0;
+  private touchActive: boolean = false;
+
+  constructor(scene: Phaser.Scene, jumpBufferTime: number = 150) {
+    this.scene = scene;
+    this.jumpBufferTime = jumpBufferTime;
+    if (scene.input.keyboard) {
+      this.cursors = scene.input.keyboard.createCursorKeys();
+      this.keys = scene.input.keyboard.addKeys('W,A,S,D,SPACE') as any;
+      this.jumpKey = this.keys['SPACE'] || this.cursors.up;
+      // Track jump key press for buffering
+      this.jumpKey.on('down', () => {
+        this.lastJumpPressTime = this.scene.time.now;
+      });
+    }
+    // Touch input
+    scene.input.on('pointerdown', this.onPointerDown, this);
+    scene.input.on('pointerup', this.onPointerUp, this);
+  }
+
+  private onPointerDown = (pointer: Phaser.Input.Pointer) => {
+    this.isTouch = true;
+    this.touchStartX = pointer.x;
+    this.touchStartY = pointer.y;
+    this.touchActive = true;
+    this.lastJumpPressTime = this.scene.time.now;
+  };
+
+  private onPointerUp = (pointer: Phaser.Input.Pointer) => {
+    this.touchActive = false;
+  };
+
+  isLeft(): boolean {
+    if (this.isTouch && this.touchActive) {
+      return this.touchStartX < this.scene.scale.width / 2;
+    }
+    return this.cursors.left.isDown || this.keys['A'].isDown;
+  }
+
+  isRight(): boolean {
+    if (this.isTouch && this.touchActive) {
+      return this.touchStartX > this.scene.scale.width / 2;
+    }
+    return this.cursors.right.isDown || this.keys['D'].isDown;
+  }
+
+  isJumpPressed(): boolean {
+    return this.jumpKey.isDown || (this.isTouch && this.touchActive);
+  }
+
+  isJumpJustPressed(): boolean {
+    return Phaser.Input.Keyboard.JustDown(this.jumpKey) || (this.isTouch && this.touchActive && this.scene.time.now - this.lastJumpPressTime < 50);
+  }
+
+  consumeJumpBuffer(): boolean {
+    if (this.scene.time.now - this.lastJumpPressTime <= this.jumpBufferTime) {
+      this.lastJumpPressTime = 0;
+      return true;
+    }
+    return false;
+  }
+
+  destroy() {
+    this.scene.input.off('pointerdown', this.onPointerDown, this);
+    this.scene.input.off('pointerup', this.onPointerUp, this);
+  }
+}
+=== END FILE ===
+=== FILE: systems/player/state_machine.ts ===
+import { Player } from './player';
+import { InputHandler } from './input_handler';
+
+export type PlayerState = 'idle' | 'run' | 'jump' | 'fall' | 'dead';
+
+interface State {
+  enter?: (player: Player, input: InputHandler) => void;
+  update: (player: Player, input: InputHandler) => void;
+  exit?: (player: Player, input: InputHandler) => void;
+}
+
+export class StateMachine {
+  private states: Record<PlayerState, State>;
+  private currentState: PlayerState = 'idle';
+
+  constructor() {
+    this.states = {
+      idle: {
+        enter: (player) => {
+          player.setVelocityX(0);
+          player.anims.play('idle', true);
+        },
+        update: (player, input) => {
+          if (input.isLeft() || input.isRight()) {
+            this.transition('run', player, input);
+          }
+          if (input.isJumpJustPressed() || input.consumeJumpBuffer()) {
+            this.transition('jump', player, input);
+          }
+          if (player.body.velocity.y > 0) {
+            this.transition('fall', player, input);
+          }
+        }
+      },
+      run: {
+        enter: (player) => {
+          player.anims.play('run', true);
+        },
+        update: (player, input) => {
+          if (input.isLeft()) {
+            player.setVelocityX(-player.speed);
+            player.setFlipX(true);
+          } else if (input.isRight()) {
+            player.setVelocityX(player.speed);
+            player.setFlipX(false);
+          } else {
+            this.transition('idle', player, input);
+          }
+          if (input.isJumpJustPressed() || input.consumeJumpBuffer()) {
+            this.transition('jump', player, input);
+          }
+          if (player.body.velocity.y > 0) {
+            this.transition('fall', player, input);
+          }
+        }
+      },
+      jump: {
+        enter: (player) => {
+          player.setVelocityY(-player.jumpVelocity);
+          player.anims.play('jump', true);
+        },
+        update: (player, input) => {
+          // Allow horizontal movement in air
+          if (input.isLeft()) {
+            player.setVelocityX(-player.speed);
+            player.setFlipX(true);
+          } else if (input.isRight()) {
+            player.setVelocityX(player.speed);
+            player.setFlipX(false);
+          }
+          if (player.body.velocity.y > 0) {
+            this.transition('fall', player, input);
+          }
+        }
+      },
+      fall: {
+        enter: (player) => {
+          player.anims.play('fall', true);
+        },
+        update: (player, input) => {
+          if (input.isLeft()) {
+            player.setVelocityX(-player.speed);
+            player.setFlipX(true);
+          } else if (input.isRight()) {
+            player.setVelocityX(player.speed);
+            player.setFlipX(false);
+          }
+          // Coyote jump: allow jump shortly after leaving ground
+          if (player.canCoyoteJump() && (input.isJumpJustPressed() || input.consumeJumpBuffer())) {
+            this.transition('jump', player, input);
+            return;
+          }
+          if (player.body.blocked.down) {
+            if (input.isLeft() || input.isRight()) {
+              this.transition('run', player, input);
+            } else {
+              this.transition('idle', player, input);
+            }
+          }
+        }
+      },
+      dead: {
+        enter: (player) => {
+          player.setVelocity(0, 0);
+          player.anims.play('dead', true);
+        },
+        update: () => {}
+      }
+    };
+  }
+
+  transition(newState: PlayerState, player: Player, input: InputHandler) {
+    if (this.currentState === newState) return;
+    const oldState = this.states[this.currentState];
+    if (oldState.exit) oldState.exit(player, input);
+    this.currentState = newState;
+    const newStateObj = this.states[newState];
+    if (newStateObj.enter) newStateObj.enter(player, input);
+  }
+
+  update(player: Player, input: InputHandler) {
+    this.states[this.currentState].update(player, input);
+  }
+
+  getCurrentState(): PlayerState {
+    return this.currentState;
+  }
+
+  setState(state: PlayerState, player: Player, input: InputHandler) {
+    this.transition(state, player, input);
+  }
+}
+=== END FILE ===
+=== FILE: systems/player/player.ts ===
+import Phaser from 'phaser';
+import { InputHandler } from './input_handler';
+import { StateMachine, PlayerState } from './state_machine';
+
+export class Player extends Phaser.Physics.Arcade.Sprite {
+  public speed: number = 200;
+  public jumpVelocity: number = 400;
+  public maxFallSpeed: number = 600;
+  public coyoteTime: number = 100; // ms
+  public jumpBufferTime: number = 150; // ms
+  private inputHandler: InputHandler;
+  private stateMachine: StateMachine;
+  private lastGroundedTime: number = 0;
+  private isDead: boolean = false;
+
+  constructor(scene: Phaser.Scene, x: number, y: number, texture: string) {
+    super(scene, x, y, texture);
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setCollideWorldBounds(true);
+    this.setGravityY(800);
+    this.setMaxVelocity(this.speed, this.maxFallSpeed);
+    this.inputHandler = new InputHandler(scene, this.jumpBufferTime);
+    this.stateMachine = new StateMachine();
+    this.createAnimations(scene);
+  }
+
+  private createAnimations(scene: Phaser.Scene) {
+    // Assume spritesheet frames: 0-3 idle, 4-7 run, 8 jump, 9 fall, 10 dead
+    if (!scene.anims.exists('idle')) {
+      scene.anims.create({
+        key: 'idle',
+        frames: scene.anims.generateFrameNumbers('player', { start: 0, end: 3 }),
+        frameRate: 10,
+        repeat: -1
+      });
+    }
+    if (!scene.anims.exists('run')) {
+      scene.anims.create({
+        key: 'run',
+        frames: scene.anims.generateFrameNumbers('player', { start: 4, end: 7 }),
+        frameRate: 10,
+        repeat: -1
+      });
+    }
+    if (!scene.anims.exists('jump')) {
+      scene.anims.create({
+        key: 'jump',
+        frames: scene.anims.generateFrameNumbers('player', { start: 8, end: 8 }),
+        frameRate: 10,
+        repeat: 0
+      });
+    }
+    if (!scene.anims.exists('fall')) {
+      scene.anims.create({
+        key: 'fall',
+        frames: scene.anims.generateFrameNumbers('player', { start: 9, end: 9 }),
+        frameRate: 10,
+        repeat: 0
+      });
+    }
+    if (!scene.anims.exists('dead')) {
+      scene.anims.create({
+        key: 'dead',
+        frames: scene.anims.generateFrameNumbers('player', { start: 10, end: 10 }),
+        frameRate: 10,
+        repeat: 0
+      });
+    }
+  }
+
+  update() {
+    if (this.isDead) return;
+    // Track grounded time for coyote time
+    if (this.body.blocked.down) {
+      this.lastGroundedTime = this.scene.time.now;
+    }
+    // Update state machine
+    this.stateMachine.update(this, this.inputHandler);
+    // Clamp velocity to prevent exploits
+    this.body.velocity.x = Phaser.Math.Clamp(this.body.velocity.x, -this.speed, this.speed);
+    this.body.velocity.y = Phaser.Math.Clamp(this.body.velocity.y, -this.jumpVelocity, this.maxFallSpeed);
+  }
+
+  canCoyoteJump(): boolean {
+    return (this.scene.time.now - this.lastGroundedTime) <= this.coyoteTime;
+  }
+
+  die() {
+    this.isDead = true;
+    this.stateMachine.setState('dead', this, this.inputHandler);
+  }
+
+  revive() {
+    this.isDead = false;
+    this.stateMachine.setState('idle', this, this.inputHandler);
+  }
+
+  getState(): PlayerState {
+    return this.stateMachine.getCurrentState();
+  }
+
+  destroy() {
+    this.inputHandler.destroy();
+    super.destroy();
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

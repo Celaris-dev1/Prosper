@@ -1,0 +1,364 @@
+1788509570.2957447
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game logic; no endpoints, no secrets. Input is validated via Phaser input handling and state checks."
+  },
+  "tests_summary": "Tests will cover state machine transitions, input handler buffering/coyote logic, and player physics edge cases (to be emitted in next chunk).",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/player/index.ts ===
+export { Player, PlayerState } from './player';
+export { InputHandler } from './input_handler';
+export { StateMachine } from './state_machine';
+=== END FILE ===
+=== FILE: systems/player/input_handler.ts ===
+import Phaser from 'phaser';
+
+/**
+ * Handles keyboard and touch input for the player.
+ * Provides methods to query movement and jump states,
+ * including jump buffering and coyote time support.
+ */
+export class InputHandler {
+  private scene: Phaser.Scene;
+  private cursors: Phaser.Types.Input.Keyboard.CursorKeys;
+  private jumpKey: Phaser.Input.Keyboard.Key;
+
+  // Touch zones
+  private leftZone: Phaser.GameObjects.Zone;
+  private rightZone: Phaser.GameObjects.Zone;
+  private jumpZone: Phaser.GameObjects.Zone;
+
+  // Touch state
+  private leftPressed = false;
+  private rightPressed = false;
+  private jumpPressed = false;
+  private touchJumpJustPressed = false;
+
+  // Jump buffer
+  private jumpBufferTimer = 0;
+  private readonly JUMP_BUFFER_MS = 100;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+
+    // Keyboard
+    if (scene.input.keyboard) {
+      this.cursors = scene.input.keyboard.createCursorKeys();
+      this.jumpKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+    } else {
+      // Fallback for environments without keyboard (should not happen in browser)
+      this.cursors = {} as Phaser.Types.Input.Keyboard.CursorKeys;
+      this.jumpKey = {} as Phaser.Input.Keyboard.Key;
+    }
+
+    this.createTouchZones();
+  }
+
+  private createTouchZones(): void {
+    const { width, height } = this.scene.scale;
+
+    // Left zone (bottom-left 30% width)
+    this.leftZone = this.scene.add.zone(0, height, width * 0.3, height)
+      .setOrigin(0, 1)
+      .setInteractive()
+      .setDepth(1000);
+    this.leftZone.on('pointerdown', () => { this.leftPressed = true; });
+    this.leftZone.on('pointerup', () => { this.leftPressed = false; });
+    this.leftZone.on('pointerout', () => { this.leftPressed = false; });
+
+    // Right zone (bottom-right 30% width)
+    this.rightZone = this.scene.add.zone(width, height, width * 0.3, height)
+      .setOrigin(1, 1)
+      .setInteractive()
+      .setDepth(1000);
+    this.rightZone.on('pointerdown', () => { this.rightPressed = true; });
+    this.rightZone.on('pointerup', () => { this.rightPressed = false; });
+    this.rightZone.on('pointerout', () => { this.rightPressed = false; });
+
+    // Jump zone (top-right 30% width, 40% height)
+    this.jumpZone = this.scene.add.zone(width, 0, width * 0.3, height * 0.4)
+      .setOrigin(1, 0)
+      .setInteractive()
+      .setDepth(1000);
+    this.jumpZone.on('pointerdown', () => {
+      this.jumpPressed = true;
+      this.touchJumpJustPressed = true;
+    });
+    this.jumpZone.on('pointerup', () => { this.jumpPressed = false; });
+    this.jumpZone.on('pointerout', () => { this.jumpPressed = false; });
+  }
+
+  /**
+   * Called every frame. Updates jump buffer and resets one-frame flags.
+   */
+  update(delta: number): void {
+    // Decrement jump buffer
+    if (this.jumpBufferTimer > 0) {
+      this.jumpBufferTimer -= delta;
+      if (this.jumpBufferTimer < 0) this.jumpBufferTimer = 0;
+    }
+
+    // Reset touch jump just pressed (will be set again on next pointerdown)
+    this.touchJumpJustPressed = false;
+  }
+
+  isLeft(): boolean {
+    return this.cursors.left?.isDown || this.leftPressed;
+  }
+
+  isRight(): boolean {
+    return this.cursors.right?.isDown || this.rightPressed;
+  }
+
+  isJumpDown(): boolean {
+    return this.jumpKey.isDown || this.jumpPressed;
+  }
+
+  isJumpJustPressed(): boolean {
+    const keyboardJust = this.jumpKey.isDown && Phaser.Input.Keyboard.JustDown(this.jumpKey);
+    return keyboardJust || this.touchJumpJustPressed;
+  }
+
+  /**
+   * Consumes the jump buffer if it is active.
+   * Returns true if the buffer was consumed.
+   */
+  consumeJumpBuffer(): boolean {
+    if (this.jumpBufferTimer > 0) {
+      this.jumpBufferTimer = 0;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Called when the player presses jump (keyboard or touch).
+   * Sets the jump buffer.
+   */
+  notifyJumpPressed(): void {
+    this.jumpBufferTimer = this.JUMP_BUFFER_MS;
+  }
+}
+=== END FILE ===
+=== FILE: systems/player/player.ts ===
+import Phaser from 'phaser';
+import { InputHandler } from './input_handler';
+import { StateMachine } from './state_machine';
+
+export enum PlayerState {
+  IDLE = 'idle',
+  RUN = 'run',
+  JUMP = 'jump',
+  FALL = 'fall',
+  DEAD = 'dead'
+}
+
+export interface PlayerConfig {
+  speed?: number;
+  jumpVelocity?: number;
+  coyoteTime?: number;
+  jumpBufferTime?: number;
+}
+
+export class Player extends Phaser.Physics.Arcade.Sprite {
+  private inputHandler: InputHandler;
+  private stateMachine: StateMachine;
+  private speed: number;
+  private jumpVelocity: number;
+  private coyoteTime: number;
+  private coyoteTimer = 0;
+  private isOnGround = false;
+  private isDead = false;
+
+  constructor(scene: Phaser.Scene, x: number, y: number, texture: string, config?: PlayerConfig) {
+    super(scene, x, y, texture);
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+
+    this.speed = config?.speed ?? 200;
+    this.jumpVelocity = config?.jumpVelocity ?? -400;
+    this.coyoteTime = config?.coyoteTime ?? 100;
+
+    this.inputHandler = new InputHandler(scene);
+    this.stateMachine = new StateMachine();
+    this.setupStateMachine();
+
+    // Physics settings
+    this.setCollideWorldBounds(true);
+    this.body.setMaxVelocityX(this.speed);
+    this.body.setMaxVelocityY(600);
+  }
+
+  private setupStateMachine(): void {
+    this.stateMachine.add(PlayerState.IDLE, {
+      enter: () => {
+        this.setVelocityX(0);
+        this.anims.play('idle', true);
+      },
+      update: () => {
+        if (this.isDead) return;
+        if (this.inputHandler.isLeft() || this.inputHandler.isRight()) {
+          this.stateMachine.change(PlayerState.RUN);
+        } else if (!this.isOnGround) {
+          this.stateMachine.change(PlayerState.FALL);
+        }
+      }
+    });
+
+    this.stateMachine.add(PlayerState.RUN, {
+      enter: () => {
+        this.anims.play('run', true);
+      },
+      update: () => {
+        if (this.isDead) return;
+        const direction = (this.inputHandler.isRight() ? 1 : 0) - (this.inputHandler.isLeft() ? 1 : 0);
+        if (direction !== 0) {
+          this.setVelocityX(direction * this.speed);
+          this.setFlipX(direction < 0);
+        } else {
+          this.setVelocityX(0);
+          this.stateMachine.change(PlayerState.IDLE);
+        }
+        if (!this.isOnGround) {
+          this.stateMachine.change(PlayerState.FALL);
+        }
+      }
+    });
+
+    this.stateMachine.add(PlayerState.JUMP, {
+      enter: () => {
+        this.setVelocityY(this.jumpVelocity);
+        this.anims.play('jump', true);
+      },
+      update: () => {
+        if (this.isDead) return;
+        if (this.body.velocity.y > 0) {
+          this.stateMachine.change(PlayerState.FALL);
+        }
+      }
+    });
+
+    this.stateMachine.add(PlayerState.FALL, {
+      enter: () => {
+        this.anims.play('fall', true);
+      },
+      update: () => {
+        if (this.isDead) return;
+        if (this.isOnGround) {
+          this.stateMachine.change(PlayerState.IDLE);
+        }
+      }
+    });
+
+    this.stateMachine.add(PlayerState.DEAD, {
+      enter: () => {
+        this.setVelocity(0, 0);
+        this.anims.play('dead', true);
+        this.body.enable = false;
+      },
+      update: () => {}
+    });
+
+    this.stateMachine.change(PlayerState.IDLE);
+  }
+
+  update(delta: number): void {
+    if (this.isDead) return;
+
+    this.inputHandler.update(delta);
+
+    // Update coyote timer
+    if (this.isOnGround) {
+      this.coyoteTimer = this.coyoteTime;
+    } else {
+      this.coyoteTimer -= delta;
+      if (this.coyoteTimer < 0) this.coyoteTimer = 0;
+    }
+
+    // Handle jump (buffered or immediate)
+    if (this.inputHandler.isJumpJustPressed() || this.inputHandler.consumeJumpBuffer()) {
+      if (this.isOnGround || this.coyoteTimer > 0) {
+        this.stateMachine.change(PlayerState.JUMP);
+      }
+    }
+
+    this.stateMachine.update(delta);
+  }
+
+  /**
+   * Called by collision system when the player lands on a platform.
+   */
+  setOnGround(value: boolean): void {
+    this.isOnGround = value;
+  }
+
+  die(): void {
+    if (this.isDead) return;
+    this.isDead = true;
+    this.stateMachine.change(PlayerState.DEAD);
+  }
+
+  revive(): void {
+    this.isDead = false;
+    this.body.enable = true;
+    this.stateMachine.change(PlayerState.IDLE);
+  }
+
+  getState(): string {
+    return this.stateMachine.getCurrentState();
+  }
+}
+=== END FILE ===
+=== FILE: systems/player/state_machine.ts ===
+/**
+ * A minimal finite state machine for game entities.
+ */
+export interface State {
+  enter?: () => void;
+  exit?: () => void;
+  update?: (delta: number) => void;
+}
+
+export class StateMachine {
+  private states: Map<string, State> = new Map();
+  private currentStateName = '';
+  private currentState: State | null = null;
+
+  add(name: string, state: State): void {
+    this.states.set(name, state);
+  }
+
+  change(name: string): void {
+    if (!this.states.has(name)) {
+      console.warn(`State "${name}" not found`);
+      return;
+    }
+    if (this.currentState?.exit) {
+      this.currentState.exit();
+    }
+    this.currentStateName = name;
+    this.currentState = this.states.get(name)!;
+    if (this.currentState.enter) {
+      this.currentState.enter();
+    }
+  }
+
+  update(delta: number): void {
+    if (this.currentState?.update) {
+      this.currentState.update(delta);
+    }
+  }
+
+  getCurrentState(): string {
+    return this.currentStateName;
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

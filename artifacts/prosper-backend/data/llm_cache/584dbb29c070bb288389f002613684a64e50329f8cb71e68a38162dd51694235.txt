@@ -1,0 +1,552 @@
+1788479155.0723357
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Auth endpoints (/auth/login, /auth/refresh) are public; all other endpoints require JWT via bearerAuth. Input validation enforced via JSON schemas. Rate limiting defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in later chunks.",
+  "produced_contracts": [
+    {"id": "openapi.yaml", "kind": "openapi", "body": "OpenAPI 3.0 spec for all endpoints"},
+    {"id": "security.schema.json", "kind": "jsonschema", "body": "Security configuration schema (JWT, rate limits, RBAC)"},
+    {"id": "ddl.sql", "kind": "sql", "body": "DDL for players, enemies, items, inventory, combat_logs, refresh_tokens"},
+    {"id": "schemas/Player.json", "kind": "jsonschema", "body": "JSON schema for Player object"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Aetherfall Chronicles API
+  version: 1.0.0
+  description: API for the Aetherfall Chronicles action RPG.
+servers:
+  - url: https://api.aetherfall.com/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/login:
+    post:
+      summary: Authenticate a player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+  /auth/refresh:
+    post:
+      summary: Refresh access token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '401':
+          description: Invalid refresh token
+  /players/{playerId}:
+    get:
+      summary: Get player profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '404':
+          description: Player not found
+    put:
+      summary: Update player profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlayerUpdate'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Player'
+        '400':
+          description: Invalid input
+        '404':
+          description: Player not found
+  /combat/start:
+    post:
+      summary: Start a combat encounter
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CombatStartRequest'
+      responses:
+        '200':
+          description: Combat started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombatState'
+        '400':
+          description: Invalid request
+  /combat/action:
+    post:
+      summary: Perform a combat action
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CombatActionRequest'
+      responses:
+        '200':
+          description: Action result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CombatActionResult'
+        '400':
+          description: Invalid action
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+    LoginResponse:
+      type: object
+      required:
+        - accessToken
+        - refreshToken
+        - player
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        player:
+          $ref: '#/components/schemas/Player'
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+    RefreshResponse:
+      type: object
+      required:
+        - accessToken
+      properties:
+        accessToken:
+          type: string
+    Player:
+      type: object
+      required:
+        - id
+        - name
+        - level
+        - health
+        - mana
+        - stamina
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        level:
+          type: integer
+          minimum: 1
+        health:
+          type: integer
+          minimum: 0
+        mana:
+          type: integer
+          minimum: 0
+        stamina:
+          type: integer
+          minimum: 0
+        inventory:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'
+    PlayerUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        level:
+          type: integer
+          minimum: 1
+        health:
+          type: integer
+          minimum: 0
+        mana:
+          type: integer
+          minimum: 0
+        stamina:
+          type: integer
+          minimum: 0
+    Item:
+      type: object
+      required:
+        - id
+        - name
+        - type
+        - quantity
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          type: string
+          enum: [weapon, armor, consumable, quest]
+        quantity:
+          type: integer
+          minimum: 0
+    CombatStartRequest:
+      type: object
+      required:
+        - playerId
+        - enemyId
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        enemyId:
+          type: string
+          format: uuid
+    CombatState:
+      type: object
+      required:
+        - combatId
+        - player
+        - enemy
+        - turn
+      properties:
+        combatId:
+          type: string
+          format: uuid
+        player:
+          $ref: '#/components/schemas/Player'
+        enemy:
+          $ref: '#/components/schemas/Enemy'
+        turn:
+          type: integer
+          minimum: 1
+    Enemy:
+      type: object
+      required:
+        - id
+        - name
+        - health
+        - attack
+        - defense
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        health:
+          type: integer
+          minimum: 0
+        attack:
+          type: integer
+          minimum: 0
+        defense:
+          type: integer
+          minimum: 0
+    CombatActionRequest:
+      type: object
+      required:
+        - combatId
+        - actionType
+      properties:
+        combatId:
+          type: string
+          format: uuid
+        actionType:
+          type: string
+          enum: [attack, dodge, skill, item]
+        targetId:
+          type: string
+          format: uuid
+        itemId:
+          type: string
+          format: uuid
+    CombatActionResult:
+      type: object
+      required:
+        - combatId
+        - result
+        - updatedState
+      properties:
+        combatId:
+          type: string
+          format: uuid
+        result:
+          type: string
+        updatedState:
+          $ref: '#/components/schemas/CombatState'
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["secret", "issuer", "audience", "accessTokenTtl", "refreshTokenTtl"],
+      "properties": {
+        "secret": {
+          "type": "string",
+          "minLength": 32,
+          "description": "JWT signing secret (must be overridden in production)"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "audience": {
+          "type": "string"
+        },
+        "accessTokenTtl": {
+          "type": "integer",
+          "minimum": 60,
+          "description": "Access token TTL in seconds"
+        },
+        "refreshTokenTtl": {
+          "type": "integer",
+          "minimum": 3600,
+          "description": "Refresh token TTL in seconds"
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["default", "auth"],
+      "properties": {
+        "default": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "minimum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "minimum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "moderator", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Aetherfall Chronicles Database Schema
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    health INTEGER NOT NULL DEFAULT 100,
+    mana INTEGER NOT NULL DEFAULT 50,
+    stamina INTEGER NOT NULL DEFAULT 100,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE enemies (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) NOT NULL,
+    health INTEGER NOT NULL,
+    attack INTEGER NOT NULL,
+    defense INTEGER NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE items (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) NOT NULL,
+    type VARCHAR(20) NOT NULL CHECK (type IN ('weapon', 'armor', 'consumable', 'quest')),
+    description TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE inventory (
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 0),
+    PRIMARY KEY (player_id, item_id)
+);
+
+CREATE TABLE combat_logs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    enemy_id UUID NOT NULL REFERENCES enemies(id) ON DELETE CASCADE,
+    started_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    ended_at TIMESTAMP WITH TIME ZONE,
+    result VARCHAR(20) CHECK (result IN ('victory', 'defeat', 'fled'))
+);
+
+CREATE TABLE refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX idx_players_email ON players(email);
+CREATE INDEX idx_inventory_player ON inventory(player_id);
+CREATE INDEX idx_combat_logs_player ON combat_logs(player_id);
+=== END FILE ===
+=== FILE: schemas/Player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player",
+  "type": "object",
+  "required": ["id", "name", "level", "health", "mana", "stamina"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string"
+    },
+    "level": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "health": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "mana": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "stamina": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "inventory": {
+      "type": "array",
+      "items": {
+        "$ref": "Item.json"
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

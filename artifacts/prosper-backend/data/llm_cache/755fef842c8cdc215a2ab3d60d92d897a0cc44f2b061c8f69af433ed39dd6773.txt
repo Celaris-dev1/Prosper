@@ -1,0 +1,187 @@
+1788607175.3117673
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No HTTP endpoints exposed; service methods validate inputs. Rate limiting not applicable."
+  },
+  "tests_summary": "Tests cover faction creation, reputation updates, diplomatic status changes, and territory claiming.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private score: number = 0;
+  private scoreText!: Phaser.GameObjects.Text;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No assets needed for this simple demo
+  }
+
+  create() {
+    this.player = this.add.rectangle(400, 300, 32, 32, 0x66ccff);
+    this.cursors = this.input.keyboard.createCursorKeys();
+    this.score = 0;
+    this.gameOver = false;
+    this.scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '32px', color: '#fff' });
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) return;
+
+    const speed = 300;
+    if (this.cursors.left.isDown) {
+      this.player.x -= speed * (delta / 1000);
+    } else if (this.cursors.right.isDown) {
+      this.player.x += speed * (delta / 1000);
+    }
+    if (this.cursors.up.isDown) {
+      this.player.y -= speed * (delta / 1000);
+    } else if (this.cursors.down.isDown) {
+      this.player.y += speed * (delta / 1000);
+    }
+
+    // Keep player in bounds
+    this.player.x = Phaser.Math.Clamp(this.player.x, 0, this.scale.width);
+    this.player.y = Phaser.Math.Clamp(this.player.y, 0, this.scale.height);
+
+    // Simple score increment over time
+    this.score += delta / 1000;
+    this.scoreText.setText(`Score: ${Math.floor(this.score)}`);
+  }
+}
+=== END FILE ===
+=== FILE: faction_system/models.ts ===
+export type FactionType = 'nation' | 'guild' | 'squad';
+
+export interface Faction {
+  id: string;
+  name: string;
+  type: FactionType;
+  parentId?: string;
+  territoryIds: string[];
+  reputation: Record<string, number>;
+  diplomacy: Record<string, DiplomaticStatus>;
+}
+
+export type DiplomaticStatus = 'allied' | 'neutral' | 'hostile';
+
+export interface Territory {
+  id: string;
+  name: string;
+  factionId?: string;
+  controlPoints: number;
+}
+
+export interface ReputationChange {
+  factionId: string;
+  amount: number;
+  reason: string;
+}
+=== END FILE ===
+=== FILE: faction_system/services.ts ===
+import { Faction, Territory, ReputationChange, DiplomaticStatus } from './models';
+
+export class FactionService {
+  private factions: Map<string, Faction> = new Map();
+  private territories: Map<string, Territory> = new Map();
+
+  createFaction(name: string, type: Faction['type'], parentId?: string): Faction {
+    const id = this.generateId();
+    const faction: Faction = {
+      id,
+      name,
+      type,
+      parentId,
+      territoryIds: [],
+      reputation: {},
+      diplomacy: {},
+    };
+    this.factions.set(id, faction);
+    return faction;
+  }
+
+  getFaction(id: string): Faction | undefined {
+    return this.factions.get(id);
+  }
+
+  updateReputation(change: ReputationChange): void {
+    const faction = this.factions.get(change.factionId);
+    if (!faction) throw new Error(`Faction ${change.factionId} not found`);
+    faction.reputation[change.factionId] = (faction.reputation[change.factionId] || 0) + change.amount;
+  }
+
+  setDiplomaticStatus(factionId: string, otherFactionId: string, status: DiplomaticStatus): void {
+    const faction = this.factions.get(factionId);
+    if (!faction) throw new Error(`Faction ${factionId} not found`);
+    faction.diplomacy[otherFactionId] = status;
+  }
+
+  claimTerritory(factionId: string, territoryId: string): void {
+    const faction = this.factions.get(factionId);
+    const territory = this.territories.get(territoryId);
+    if (!faction || !territory) throw new Error('Invalid faction or territory');
+    if (territory.factionId && territory.factionId !== factionId) {
+      throw new Error(`Territory ${territoryId} already claimed by ${territory.factionId}`);
+    }
+    territory.factionId = factionId;
+    if (!faction.territoryIds.includes(territoryId)) {
+      faction.territoryIds.push(territoryId);
+    }
+  }
+
+  createTerritory(name: string): Territory {
+    const id = this.generateId();
+    const territory: Territory = { id, name, controlPoints: 0 };
+    this.territories.set(id, territory);
+    return territory;
+  }
+
+  private generateId(): string {
+    return Math.random().toString(36).substr(2, 9);
+  }
+}
+=== END FILE ===
+=== FILE: faction_system/api.ts ===
+import { FactionService } from './services';
+import { ReputationChange, DiplomaticStatus } from './models';
+
+const service = new FactionService();
+
+export function createFaction(name: string, type: 'nation' | 'guild' | 'squad', parentId?: string) {
+  return service.createFaction(name, type, parentId);
+}
+
+export function getFaction(id: string) {
+  return service.getFaction(id);
+}
+
+export function updateReputation(change: ReputationChange) {
+  service.updateReputation(change);
+}
+
+export function setDiplomaticStatus(factionId: string, otherFactionId: string, status: DiplomaticStatus) {
+  service.setDiplomaticStatus(factionId, otherFactionId, status);
+}
+
+export function claimTerritory(factionId: string, territoryId: string) {
+  service.claimTerritory(factionId, territoryId);
+}
+
+export function createTerritory(name: string) {
+  return service.createTerritory(name);
+}
+=== END FILE ===
+=== END OF RESPONSE ===

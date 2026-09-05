@@ -1,0 +1,51 @@
+1788517115.857829
+[
+  {
+    "id": "game_state_system",
+    "name": "Game State System",
+    "description": "Centralized state management for score, lives, speed, and game phase (menu, playing, game_over). Implements the game_world scene lifecycle, resets state on start, and emits signals for UI and audio updates. Handles edge cases like score overflow (clamps to 999999), lives never going below 0, and speed increases capped at a maximum rate. Validates all state transitions to prevent illegal moves (e.g., starting while already playing). No external input is trusted; all state changes occur through defined methods.",
+    "depends_on": [],
+    "output_files": [
+      "systems/game_state/game_state.gd",
+      "systems/game_state/constants.gd",
+      "systems/game_state/game_state.tscn",
+      "systems/game_state/score.gd",
+      "systems/game_state/tests/test_game_state.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_ship_system",
+    "name": "Player Ship System",
+    "description": "Controls the low-poly spaceship using CharacterBody3D with 3D physics. Handles player input (keyboard/gamepad) for movement within tunnel bounds, and collision detection with obstacles and orbs. Uses the input map from the main_menu scene (boot) and updates position with clamping to prevent leaving the play area. On collision with obstacles, signals game_state_system to decrement lives and triggers invulnerability (2s) with blinking effect. Validates input axes and clamps movement speed. Edge cases include rapid input toggling, out-of-bounds positions, and multiple simultaneous collisions.",
+    "depends_on": ["game_state_system"],
+    "output_files": [
+      "systems/player_ship/player_ship.gd",
+      "systems/player_ship/player_ship.tscn",
+      "systems/player_ship/player_controller.gd",
+      "systems/player_ship/player_collision.gd",
+      "systems/player_ship/tests/test_player_ship.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "obstacle_system",
+    "name": "Obstacle System",
+    "description": "Manages rotating barriers that move toward the player. Handles spawning at random positions within the tunnel, rotation animation, and forward movement speed that scales with game_state_system speed. Detects collisions with the player via area/body signals and triggers game_over or life loss. Implements cleanup for obstacles that pass beyond the player (out of bounds) to avoid memory leaks. Edge cases include overlapping spawns (ensures minimum distance), speed spikes, and collision during invulnerability (ignored). All obstacle properties are configurable via constants.",
+    "depends_on": ["game_state_system", "player_ship_system"],
+    "output_files": [
+      "systems/obstacle/obstacle.gd",
+      "systems/obstacle/obstacle.tscn",
+      "systems/obstacle/obstacle_spawner.gd",
+      "systems/obstacle/obstacle_rotator.gd",
+      "systems/obstacle/tests/test_obstacle.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "energy_orb_system",
+    "name": "Energy Orb System",
+    "description": "Spawns collectible energy orbs along the tunnel path. Handles orb movement, rotation, and collection via

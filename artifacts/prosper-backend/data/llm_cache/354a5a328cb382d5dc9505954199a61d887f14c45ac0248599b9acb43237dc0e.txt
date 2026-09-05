@@ -1,0 +1,206 @@
+1788477311.0723681
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no server endpoints. Keyboard input is handled via Phaser's safe input system. No secrets or SQL involved."
+  },
+  "tests_summary": "No tests written in this chunk; integration tests will be added in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: config.ts ===
+import Phaser from 'phaser';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scene: []
+};
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { gameConfig } from './config';
+import { GameScene } from './GameScene';
+
+gameConfig.scene = [GameScene];
+
+new Phaser.Game(gameConfig);
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+import { Player } from '../core_gameplay';
+import { FallingBlock } from '../core_gameplay';
+import { ScoreDisplay } from '../ui_system';
+import { GameOverScreen } from '../ui_system';
+import { AssetKeys } from '../asset_manifest';
+import { DesignConfig } from '../design_subagent';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Player;
+  private blocks!: Phaser.Physics.Arcade.Group;
+  private score = 0;
+  private scoreDisplay!: ScoreDisplay;
+  private gameOverScreen!: GameOverScreen;
+  private gameOver = false;
+  private spawnTimer = 0;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private spawnInterval = 1000; // ms
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Generate textures for player and block
+    const playerTexture = this.textures.createCanvas(AssetKeys.PLAYER, 32, 32);
+    const playerCtx = playerTexture.getContext();
+    playerCtx.fillStyle = DesignConfig.playerColor;
+    playerCtx.fillRect(0, 0, 32, 32);
+    playerTexture.refresh();
+
+    const blockTexture = this.textures.createCanvas(AssetKeys.BLOCK, 32, 32);
+    const blockCtx = blockTexture.getContext();
+    blockCtx.fillStyle = DesignConfig.blockColor;
+    blockCtx.fillRect(0, 0, 32, 32);
+    blockTexture.refresh();
+  }
+
+  create() {
+    this.physics.world.setBounds(0, 0, this.scale.width, this.scale.height);
+    this.player = new Player(this, this.scale.width / 2, this.scale.height - 50);
+    this.blocks = this.physics.add.group();
+    this.scoreDisplay = new ScoreDisplay(this, 10, 10);
+    this.gameOverScreen = new GameOverScreen(this);
+    this.gameOverScreen.hide();
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    this.physics.add.overlap(this.player, this.blocks, this.handleCollision, undefined, this);
+
+    this.startGame();
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) return;
+
+    // Move player left/right
+    const speed = 300;
+    if (this.cursors.left.isDown) {
+      this.player.setVelocityX(-speed);
+    } else if (this.cursors.right.isDown) {
+      this.player.setVelocityX(speed);
+    } else {
+      this.player.setVelocityX(0);
+    }
+
+    // Spawn falling blocks at intervals
+    this.spawnTimer += delta;
+    if (this.spawnTimer >= this.spawnInterval) {
+      this.spawnTimer -= this.spawnInterval;
+      this.spawnBlock();
+    }
+
+    // Increment score over time
+    this.score += delta * 0.01;
+    this.scoreDisplay.setScore(Math.floor(this.score));
+  }
+
+  private spawnBlock() {
+    const x = Phaser.Math.Between(16, this.scale.width - 16);
+    const block = new FallingBlock(this, x, -16);
+    block.setVelocityY(200);
+    this.blocks.add(block);
+  }
+
+  private handleCollision(
+    player: Phaser.GameObjects.GameObject,
+    block: Phaser.GameObjects.GameObject
+  ) {
+    this.gameOver();
+  }
+
+  private startGame() {
+    this.score = 0;
+    this.gameOver = false;
+    this.blocks.clear(true, true);
+    this.spawnTimer = 0;
+    this.gameOverScreen.hide();
+    this.player.setPosition(this.scale.width / 2, this.scale.height - 50);
+    this.player.setVelocity(0, 0);
+  }
+
+  private gameOver() {
+    this.gameOver = true;
+    this.player.setVelocity(0, 0);
+    this.gameOverScreen.show();
+    this.gameOverScreen.onRestart(() => this.startGame());
+  }
+}
+=== END FILE ===
+=== FILE: README.md ===
+# Omarchy Migration Smoke Test
+
+A tiny single-screen arcade dodge game built with Phaser 3 and TypeScript. The player moves left and right to avoid falling blocks, with a score counter that increments over time and a simple game over screen with restart.
+
+## Setup
+
+1. **Install dependencies** (requires Node.js 16+ and npm):
+   ```bash
+   npm install
+   ```
+
+2. **Run the development server**:
+   ```bash
+   npm run dev
+   ```
+   This starts a Vite dev server (or your preferred bundler) and opens the game at `http://localhost:5173` (or the port shown in the console).
+
+3. **Build for production**:
+   ```bash
+   npm run build
+   ```
+   The output will be in the `dist/` directory.
+
+## Environment Variables
+
+This project currently has **no required environment variables**. If you later add server-side features, create a `.env` file in the root and reference variables via `import.meta.env` (Vite) or `process.env` (Node). Never hardcode secrets.
+
+## Deploy Guide
+
+The built game is a static bundle. Deploy the `dist/` folder to any static hosting service:
+
+- **Netlify**: Drag-and-drop `dist/` or connect your repo.
+- **Vercel**: Use the "Static" preset and set output directory to `dist`.
+- **GitHub Pages**: Push `dist/` to a `gh-pages` branch or use an action.
+
+Ensure the server rewrites all routes to `index.html` if you enable client-side routing (not needed for this single-scene game).
+
+## Project Structure
+
+- `config.ts` – Phaser game configuration.
+- `main.ts` – Entry point that boots the game.
+- `GameScene.ts` – Main scene with gameplay logic.
+- Dependencies (external units): `core_gameplay`, `ui_system`, `asset_manifest`, `design_subagent`.
+
+## Controls
+
+- **Left/Right arrow keys** – move the player.
+- **Restart** – click the button on the game over screen.
+
+## License
+
+MIT (or your chosen license).
+=== END FILE ===
+=== END OF RESPONSE ===

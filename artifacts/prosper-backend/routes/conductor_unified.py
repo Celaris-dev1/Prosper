@@ -270,9 +270,12 @@ async def download_build(project_id: str):
             detail={"reason": reason, "project_id": project_id},
         )
 
-    # Get project title for filename
+    # Get project title for filename. HTTP headers are latin-1 — strip
+    # anything non-ASCII (em-dashes, emoji, etc. in titles would 500 here).
     status = get_conductor_service().get_status(project_id)
     filename = f"{status.get('title', 'build').lower().replace(' ', '-')}.zip"
+    filename = filename.encode("ascii", "ignore").decode("ascii")
+    filename = "".join(c if (c.isalnum() or c in "-_.") else "-" for c in filename) or "build.zip"
 
     return StreamingResponse(
         iter([zip_bytes]),
@@ -492,6 +495,87 @@ def _find_target_scene(units_dir: Path) -> Optional[Path]:
     if not candidates:
         return None
     return max(candidates, key=lambda p: p.stat().st_size)
+
+
+@router.post("/feedback/{project_id}")
+async def submit_feedback(project_id: str, req: FixRequest):
+    """Self-repair loop, user side: the player says in plain English what's
+    wrong with the game ("the enemies can't be killed", "background is grey,
+    what's the aim?"). Prosper maps the complaint to the owning unit(s),
+    persists it as regen evidence (so the unit's regeneration prompt embeds
+    the exact complaint), re-arms those units, and returns which units will
+    regenerate. The user then calls /continue to drive the regen + re-merge +
+    re-probe. No hand-patching, and the fix is reproducible by the pipeline.
+    """
+    import json
+    from core.llm import llm_call
+    from conductor.service import get_conductor_service
+    from conductor.models import BuildEvent
+
+    service = get_conductor_service()
+    plan = service.store.get_plan(project_id)
+    if not plan:
+        raise HTTPException(status_code=404, detail=f"project {project_id} not found")
+
+    units = [
+        {"id": u.id, "title": u.title, "summary": (u.summary or "")[:200]}
+        for u in plan.units
+    ]
+    # LLM routes the complaint to 1-3 owning units. Deterministic fallback:
+    # integration_pass (owns the composed game) + player interaction units.
+    chosen: list[str] = []
+    try:
+        raw = await llm_call(
+            "User complaint about a game build:\n" + req.feedback
+            + "\n\nUnits in this build:\n"
+            + "\n".join(f"- {u['id']}: {u['title']} — {u['summary']}" for u in units)
+            + "\n\nWhich 1-3 unit ids OWN the code that must change to fix the "
+              "complaint? Consider: gameplay feel/controls/aim -> "
+              "player_controller or core gameplay; visuals/background/HUD -> "
+              "ui_system or asset_manifest; economy/score -> economy_engine; "
+              "enemies/combat -> enemy_ai/combat_system; overall wiring -> "
+              "integration_pass. Respond with ONLY a JSON array of unit id "
+              "strings, no prose.",
+            system="You route game bug reports to the responsible build unit. "
+                   "Output only a JSON array of unit ids.",
+            mode="code",
+            max_tokens=200,
+        )
+        ids = json.loads(raw[raw.find("["): raw.rfind("]") + 1])
+        valid = {u["id"] for u in units}
+        chosen = [i for i in ids if i in valid][:3]
+    except Exception as _e:
+        print(f"[conductor] feedback routing LLM failed, deterministic fallback: {_e}")
+    if not chosen:
+        valid = {u["id"] for u in units}
+        for cand in ("integration_pass", "player_controller", "core_gameplay",
+                     "combat_system", "ui_system"):
+            if cand in valid:
+                chosen.append(cand)
+        chosen = chosen[:3]
+
+    # Persist as regen evidence: the builder injects `detail` verbatim into
+    # the regenerating unit's prompt as a PRIOR GATE FAILURE-style MUST FIX.
+    service._persist_regen_evidence(project_id, {
+        "gate": "user-feedback",
+        "verdict": "user-complaint",
+        "detail": f"USER FEEDBACK (fix this): {req.feedback}",
+        "transcript": "",
+        "console_errors": None,
+    })
+    re_armed = [u for u in chosen if service.replay_unit(project_id, u)]
+    service.store.append_event(BuildEvent(
+        project_id=project_id,
+        kind="user.feedback",
+        payload={"feedback": req.feedback, "units": re_armed},
+    ))
+    return {
+        "project_id": project_id,
+        "feedback": req.feedback,
+        "units_to_regen": re_armed,
+        "next": f"POST /api/conductor/continue with project_id={project_id} to "
+                f"regenerate, re-merge, and re-verify the game",
+    }
 
 
 @router.post("/fix/{project_id}")

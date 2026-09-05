@@ -1,0 +1,236 @@
+1788560140.3200874
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client‑only code; no HTTP endpoints are used."
+  },
+  "tests_summary": "No tests emitted in this chunk; they will be added in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/collision/events.ts ===
+import Phaser from 'phaser';
+
+/**
+ * Types of collision events emitted by the CollisionSystem.
+ */
+export enum CollisionEventType {
+  CoinCollected = 'CoinCollected',
+  BombHit = 'BombHit',
+  GameOver = 'GameOver',
+}
+
+/**
+ * Payload for a CoinCollected event.
+ */
+export interface CoinCollectedPayload {
+  /** Points awarded for the coin (default 10). */
+  points: number;
+}
+
+/**
+ * Payload for a BombHit event.
+ */
+export interface BombHitPayload {
+  /** Damage or penalty (currently unused). */
+  damage: number;
+}
+
+/**
+ * Central event emitter for collision events.
+ * Other systems (e.g., UI, score manager) can listen to these events.
+ */
+export const collisionEmitter = new Phaser.Events.EventEmitter();
+=== END FILE ===
+=== FILE: systems/collision/handlers.ts ===
+import Phaser from 'phaser';
+import { collisionEmitter, CollisionEventType, CoinCollectedPayload, BombHitPayload } from './events';
+
+/**
+ * Handles a coin collision.
+ *
+ * @param system - The owning CollisionSystem instance (provides score handling).
+ * @param player - The player GameObject (unused but kept for signature compatibility).
+ * @param coin   - The coin GameObject that was overlapped.
+ */
+export function handleCoin(
+  system: CollisionSystem,
+  player: Phaser.GameObjects.GameObject,
+  coin: Phaser.GameObjects.GameObject
+): void {
+  // Prevent double processing if the coin is already destroyed.
+  if (!coin.active) {
+    return;
+  }
+
+  const points = 10;
+  system.incrementScore(points);
+
+  // Emit a high‑level event for other listeners (e.g., UI).
+  const payload: CoinCollectedPayload = { points };
+  collisionEmitter.emit(CollisionEventType.CoinCollected, payload);
+
+  // Safely destroy the coin.
+  coin.destroy();
+}
+
+/**
+ * Handles a bomb collision.
+ *
+ * @param system - The owning CollisionSystem instance (provides invulnerability handling).
+ * @param player - The player GameObject that was hit.
+ * @param bomb   - The bomb GameObject that was overlapped.
+ */
+export function handleBomb(
+  system: CollisionSystem,
+  player: Phaser.GameObjects.GameObject,
+  bomb: Phaser.GameObjects.GameObject
+): void {
+  // If the player is currently invulnerable, ignore the bomb.
+  if (system.isInvulnerable()) {
+    return;
+  }
+
+  // Trigger invulnerability window.
+  system.startInvulnerability();
+
+  // Emit a bomb hit event.
+  const payload: BombHitPayload = { damage: 1 };
+  collisionEmitter.emit(CollisionEventType.BombHit, payload);
+
+  // Destroy the bomb.
+  bomb.destroy();
+
+  // Signal game over (the spec says bomb ends the game).
+  collisionEmitter.emit(CollisionEventType.GameOver);
+}
+
+/**
+ * Minimal interface that the CollisionSystem must implement for the handlers.
+ * This avoids circular imports.
+ */
+export interface CollisionSystem {
+  incrementScore(points: number): void;
+  isInvulnerable(): boolean;
+  startInvulnerability(): void;
+}
+=== END FILE ===
+=== FILE: systems/collision/detector.ts ===
+import Phaser from 'phaser';
+import { handleCoin, handleBomb, CollisionSystem } from './handlers';
+
+/**
+ * Sets up physics overlap detection between the player and falling objects.
+ *
+ * @param scene      - The Phaser.Scene where the physics lives.
+ * @param player     - The player GameObject (must have an Arcade Physics body).
+ * @param coinGroup  - Arcade Physics Group containing coin sprites.
+ * @param bombGroup  - Arcade Physics Group containing bomb sprites.
+ * @param system     - Instance of CollisionSystem providing callbacks.
+ */
+export function setupCollisions(
+  scene: Phaser.Scene,
+  player: Phaser.GameObjects.GameObject,
+  coinGroup: Phaser.Physics.Arcade.Group,
+  bombGroup: Phaser.Physics.Arcade.Group,
+  system: CollisionSystem
+): void {
+  // Coin overlap
+  scene.physics.add.overlap(
+    player,
+    coinGroup,
+    (playerObj, coinObj) => {
+      handleCoin(system, playerObj, coinObj);
+    },
+    undefined,
+    scene
+  );
+
+  // Bomb overlap
+  scene.physics.add.overlap(
+    player,
+    bombGroup,
+    (playerObj, bombObj) => {
+      handleBomb(system, playerObj, bombObj);
+    },
+    undefined,
+    scene
+  );
+}
+=== END FILE ===
+=== FILE: systems/collision/index.ts ===
+import Phaser from 'phaser';
+import { setupCollisions } from './detector';
+import { collisionEmitter, CollisionEventType } from './events';
+
+/**
+ * CollisionSystem orchestrates overlap detection and response for the
+ * GameScene. It tracks the player's score, manages a short invulnerability
+ * window after a bomb hit, and emits high‑level events for UI or game‑over
+ * handling.
+ */
+export class CollisionSystem {
+  private scene: Phaser.Scene;
+  private player: Phaser.GameObjects.GameObject;
+  private coinGroup: Phaser.Physics.Arcade.Group;
+  private bombGroup: Phaser.Physics.Arcade.Group;
+
+  private _score: number = 0;
+  private _invulnerable: boolean = false;
+  private readonly INVULNERABLE_DURATION_MS = 500;
+
+  constructor(
+    scene: Phaser.Scene,
+    player: Phaser.GameObjects.GameObject,
+    coinGroup: Phaser.Physics.Arcade.Group,
+    bombGroup: Phaser.Physics.Arcade.Group
+  ) {
+    this.scene = scene;
+    this.player = player;
+    this.coinGroup = coinGroup;
+    this.bombGroup = bombGroup;
+
+    // Wire up physics overlaps.
+    setupCollisions(scene, player, coinGroup, bombGroup, this);
+
+    // Optional: expose score via a simple event (useful for UI).
+    collisionEmitter.on(CollisionEventType.CoinCollected, () => {
+      // No‑op here; UI can listen directly to the emitter.
+    });
+  }
+
+  /** Returns the current score. */
+  get score(): number {
+    return this._score;
+  }
+
+  /** Increments the internal score counter. */
+  incrementScore(points: number): void {
+    this._score += points;
+  }
+
+  /** Returns true if the player is currently invulnerable. */
+  isInvulnerable(): boolean {
+    return this._invulnerable;
+  }
+
+  /** Starts the invulnerability timer after a bomb hit. */
+  startInvulnerability(): void {
+    this._invulnerable = true;
+    this.scene.time.delayedCall(this.INVULNERABLE_DURATION_MS, () => {
+      this._invulnerable = false;
+    });
+  }
+
+  /** Clean‑up method; call when the scene shuts down. */
+  destroy(): void {
+    collisionEmitter.removeAllListeners();
+    // Groups and player are managed by the scene; no explicit destroy here.
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

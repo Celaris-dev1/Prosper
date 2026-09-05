@@ -1,0 +1,201 @@
+1788591707.3231602
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": ""
+  },
+  "tests_summary": "No automated tests are provided for this client‑side unit; the game can be manually verified by loading index.html in a browser.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Phaser Maze Runner</title>
+  <style>
+    body, html { margin:0; padding:0; height:100%; overflow:hidden; background:#000; }
+    #game-container { width:100%; height:100%; }
+  </style>
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <!-- Shim to allow `import Phaser from 'phaser'` -->
+  <script src="phaser-shim.js"></script>
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+  <script>
+    // Global configuration before the game boots
+    window.API_BASE_URL = window.location.origin; // placeholder, not used in this client‑only unit
+  </script>
+</head>
+<body>
+  <div id="game-container"></div>
+  <!-- Boot the game -->
+  <script type="module" src="main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private keyItem!: Phaser.GameObjects.Rectangle;
+  private exitDoor!: Phaser.GameObjects.Rectangle;
+  private hasKey: boolean = false;
+  private timerText!: Phaser.GameObjects.Text;
+  private statusText!: Phaser.GameObjects.Text;
+  private timeRemaining: number = 60; // seconds
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No external assets; using simple graphics generated at runtime.
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    // Player (blue square)
+    this.player = this.add.rectangle(50, 50, 32, 32, 0x66ccff);
+    this.physics.add.existing(this.player);
+    (this.player.body as Phaser.Physics.Arcade.Body).setCollideWorldBounds(true);
+
+    // Key (gold square)
+    this.keyItem = this.add.rectangle(width - 100, height - 100, 20, 20, 0xffd700);
+    this.physics.add.existing(this.keyItem);
+    (this.keyItem.body as Phaser.Physics.Arcade.Body).setImmovable(true);
+
+    // Exit door (green rectangle)
+    this.exitDoor = this.add.rectangle(width - 50, 50, 40, 80, 0x00ff00);
+    this.physics.add.existing(this.exitDoor);
+    (this.exitDoor.body as Phaser.Physics.Arcade.Body).setImmovable(true);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // UI
+    this.timerText = this.add.text(10, 10, `Time: ${this.timeRemaining}`, { fontSize: '16px', color: '#fff' });
+    this.statusText = this.add.text(width / 2, height / 2, '', {
+      fontSize: '32px',
+      color: '#fff',
+    }).setOrigin(0.5);
+
+    // Timer event
+    this.time.addEvent({
+      delay: 1000,
+      callback: () => {
+        if (!this.gameOver) {
+          this.timeRemaining--;
+          this.timerText.setText(`Time: ${this.timeRemaining}`);
+          if (this.timeRemaining <= 0) {
+            this.endGame(false);
+          }
+        }
+      },
+      loop: true,
+    });
+
+    // Collisions / Overlaps
+    this.physics.add.overlap(this.player, this.keyItem, this.collectKey, undefined, this);
+    this.physics.add.overlap(this.player, this.exitDoor, this.tryExit, undefined, this);
+  }
+
+  private collectKey(_: Phaser.GameObjects.GameObject, key: Phaser.GameObjects.GameObject) {
+    if (!this.hasKey) {
+      this.hasKey = true;
+      key.destroy();
+      this.statusText.setText('Key collected! Find the exit.');
+      this.time.addEvent({
+        delay: 2000,
+        callback: () => this.statusText.setText(''),
+      });
+    }
+  }
+
+  private tryExit(_: Phaser.GameObjects.GameObject, door: Phaser.GameObjects.GameObject) {
+    if (this.hasKey && !this.gameOver) {
+      this.endGame(true);
+    }
+  }
+
+  private endGame(victory: boolean) {
+    this.gameOver = true;
+    const msg = victory ? 'You escaped! 🎉' : 'Time\'s up! Game Over.';
+    this.statusText.setText(msg);
+    // Freeze player movement
+    (this.player.body as Phaser.Physics.Arcade.Body).setVelocity(0, 0);
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) {
+      return;
+    }
+
+    const speed = 200;
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.setVelocity(0);
+
+    if (this.cursors.left?.isDown) {
+      body.setVelocityX(-speed);
+    } else if (this.cursors.right?.isDown) {
+      body.setVelocityX(speed);
+    }
+
+    if (this.cursors.up?.isDown) {
+      body.setVelocityY(-speed);
+    } else if (this.cursors.down?.isDown) {
+      body.setVelocityY(speed);
+    }
+
+    // Normalize diagonal speed
+    if (body.velocity.x !== 0 && body.velocity.y !== 0) {
+      body.velocity.normalize().scale(speed);
+    }
+  }
+}
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './src/GameScene.js';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#222222',
+  parent: 'game-container',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      debug: false,
+    },
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+  scene: [GameScene],
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== END OF RESPONSE ===

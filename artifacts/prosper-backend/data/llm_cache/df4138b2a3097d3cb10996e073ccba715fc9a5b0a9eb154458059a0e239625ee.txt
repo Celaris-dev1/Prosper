@@ -1,0 +1,132 @@
+1788594550.2227576
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; collision inputs validated to prevent false positives. Rate limiting not applicable for client-side service."
+  },
+  "tests_summary": "Unit tests planned for collision detection (overlap, near-miss, invulnerability), obstacle type configs, and game over event emission. Tests will be emitted in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/combat_system/constants.ts ===
+export const OBSTACLE_TYPES = {
+  SPIKE: 'spike',
+  BARRIER: 'barrier',
+} as const;
+
+export type ObstacleType = typeof OBSTACLE_TYPES[keyof typeof OBSTACLE_TYPES];
+
+export interface ObstacleConfig {
+  width: number;
+  height: number;
+  damage: number;
+  isFatal: boolean;
+}
+
+export const OBSTACLE_CONFIG: Record<ObstacleType, ObstacleConfig> = {
+  [OBSTACLE_TYPES.SPIKE]: {
+    width: 32,
+    height: 32,
+    damage: 1,
+    isFatal: true,
+  },
+  [OBSTACLE_TYPES.BARRIER]: {
+    width: 64,
+    height: 64,
+    damage: 1,
+    isFatal: true,
+  },
+};
+
+export const INVULNERABILITY_DURATION = 1000; // milliseconds
+export const NEAR_MISS_DISTANCE = 10; // pixels
+=== END FILE ===
+=== FILE: systems/combat_system/obstacle_types.ts ===
+import Phaser from 'phaser';
+import { ObstacleType, OBSTACLE_CONFIG } from './constants';
+
+export class Obstacle {
+  readonly type: ObstacleType;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly damage: number;
+  readonly isFatal: boolean;
+  active: boolean;
+
+  constructor(type: ObstacleType, x: number, y: number) {
+    this.type = type;
+    this.x = x;
+    this.y = y;
+    const config = OBSTACLE_CONFIG[type];
+    this.width = config.width;
+    this.height = config.height;
+    this.damage = config.damage;
+    this.isFatal = config.isFatal;
+    this.active = true;
+  }
+
+  getHitbox(): Phaser.Geom.Rectangle {
+    return new Phaser.Geom.Rectangle(this.x, this.y, this.width, this.height);
+  }
+}
+=== END FILE ===
+=== FILE: systems/combat_system/collision_handler.ts ===
+import Phaser from 'phaser';
+import { Obstacle } from './obstacle_types';
+import { INVULNERABILITY_DURATION, NEAR_MISS_DISTANCE } from './constants';
+
+export interface CollisionResult {
+  hit: boolean;
+  nearMiss: boolean;
+}
+
+export function checkCollision(
+  player: Phaser.GameObjects.Sprite,
+  obstacle: Obstacle,
+  playerInvulnerable: boolean
+): CollisionResult {
+  if (playerInvulnerable || !obstacle.active) {
+    return { hit: false, nearMiss: false };
+  }
+
+  const playerBounds = player.getBounds();
+  const obstacleBounds = obstacle.getHitbox();
+
+  // Check for actual overlap
+  if (Phaser.Geom.Intersects.RectangleToRectangle(playerBounds, obstacleBounds)) {
+    return { hit: true, nearMiss: false };
+  }
+
+  // Check for near-miss: player is within NEAR_MISS_DISTANCE of obstacle bounds
+  const expandedObstacle = new Phaser.Geom.Rectangle(
+    obstacleBounds.x - NEAR_MISS_DISTANCE,
+    obstacleBounds.y - NEAR_MISS_DISTANCE,
+    obstacleBounds.width + NEAR_MISS_DISTANCE * 2,
+    obstacleBounds.height + NEAR_MISS_DISTANCE * 2
+  );
+  if (Phaser.Geom.Intersects.RectangleToRectangle(playerBounds, expandedObstacle)) {
+    return { hit: false, nearMiss: true };
+  }
+
+  return { hit: false, nearMiss: false };
+}
+=== END FILE ===
+=== FILE: systems/combat_system/game_over.ts ===
+import Phaser from 'phaser';
+
+export interface GameOverData {
+  distance: number;
+  coins: number;
+}
+
+export function triggerGameOver(scene: Phaser.Scene, distance: number, coins: number): void {
+  scene.events.emit('game-over', { distance, coins } as GameOverData);
+}
+=== END FILE ===
+=== END OF RESPONSE ===

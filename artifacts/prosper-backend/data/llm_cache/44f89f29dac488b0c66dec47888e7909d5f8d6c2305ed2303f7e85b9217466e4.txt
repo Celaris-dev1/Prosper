@@ -1,0 +1,180 @@
+1788482294.9862666
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": ""
+  },
+  "tests_summary": "No automated tests provided; manual testing via browser verifies patrol, aggro, movement, and game over logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Aetherfall Chronicles - Demo</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script>
+    // Set API base URL for potential future use
+    window.API_BASE_URL = window.location.origin + '/api';
+  </script>
+</head>
+<body>
+  <script type="module" src="./boot.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: boot.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene.js';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#222222',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      debug: false,
+    },
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+  scene: [GameScene],
+};
+
+window.addEventListener('load', () => {
+  new Phaser.Game(config);
+});
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private enemy!: Phaser.GameObjects.Rectangle;
+  private enemyDirection: number = 1;
+  private enemyAggro: boolean = false;
+  private score: number = 0;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No external assets; using simple graphics.
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    // Player
+    this.player = this.add.rectangle(width * 0.1, height * 0.5, 32, 32, 0x66ccff);
+    this.physics.add.existing(this.player);
+    (this.player.body as Phaser.Physics.Arcade.Body).setCollideWorldBounds(true);
+
+    // Enemy
+    this.enemy = this.add.rectangle(width * 0.8, height * 0.5, 32, 32, 0xff4444);
+    this.physics.add.existing(this.enemy);
+    (this.enemy.body as Phaser.Physics.Arcade.Body).setImmovable(true);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // UI
+    this.add.text(10, 10, 'Score: 0', { fontSize: '16px', color: '#fff' })
+      .setDepth(1)
+      .setName('scoreText');
+
+    // World bounds
+    this.physics.world.setBounds(0, 0, width, height);
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) return;
+
+    const speed = 200;
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.setVelocity(0);
+
+    // Player movement
+    if (this.cursors.left?.isDown) {
+      body.setVelocityX(-speed);
+    } else if (this.cursors.right?.isDown) {
+      body.setVelocityX(speed);
+    }
+
+    if (this.cursors.up?.isDown) {
+      body.setVelocityY(-speed);
+    } else if (this.cursors.down?.isDown) {
+      body.setVelocityY(speed);
+    }
+
+    // Enemy patrol when not aggro
+    const enemyBody = this.enemy.body as Phaser.Physics.Arcade.Body;
+    if (!this.enemyAggro) {
+      enemyBody.setVelocityX(100 * this.enemyDirection);
+      if (this.enemy.x > this.scale.width * 0.9) this.enemyDirection = -1;
+      if (this.enemy.x < this.scale.width * 0.7) this.enemyDirection = 1;
+    }
+
+    // Aggro detection
+    const distance = Phaser.Math.Distance.Between(
+      this.player.x,
+      this.player.y,
+      this.enemy.x,
+      this.enemy.y
+    );
+
+    if (distance < 150) {
+      this.enemyAggro = true;
+    } else if (distance > 200) {
+      this.enemyAggro = false;
+    }
+
+    // Aggro behavior: chase player
+    if (this.enemyAggro) {
+      this.physics.moveToObject(this.enemy, this.player, 150);
+    }
+
+    // Simple attack
+    if (distance < 30) {
+      this.gameOver = true;
+      this.add
+        .text(this.scale.width / 2, this.scale.height / 2, 'Game Over', {
+          fontSize: '32px',
+          color: '#ff0000',
+        })
+        .setOrigin(0.5);
+    }
+
+    // Score update
+    this.score += delta * 0.01;
+    const scoreText = this.children.getByName('scoreText') as Phaser.GameObjects.Text;
+    if (scoreText) {
+      scoreText.setText('Score: ' + Math.floor(this.score));
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

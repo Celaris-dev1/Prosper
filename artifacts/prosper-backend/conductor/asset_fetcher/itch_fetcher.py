@@ -108,7 +108,7 @@ def fetch_with_requests(url: str) -> Optional[str]:
     """Fetch URL with requests"""
     try:
         headers = {"User-Agent": USER_AGENT}
-        response = requests.get(url, headers=headers)
+        response = requests.get(url, headers=headers, timeout=15)
         response.raise_for_status()
         return response.text
     except Exception as e:
@@ -205,7 +205,7 @@ def extract_download_info(asset_url: str) -> Tuple[Optional[str], Optional[str],
     """Extract download URL, artist name, and asset title from asset page"""
     try:
         headers = {"User-Agent": USER_AGENT}
-        response = requests.get(asset_url, headers=headers)
+        response = requests.get(asset_url, headers=headers, timeout=15)
         response.raise_for_status()
 
         soup = BeautifulSoup(response.text, 'html.parser')
@@ -262,7 +262,7 @@ def download_asset(download_url: str, entity_id: str) -> Tuple[Optional[str], Op
     """
     try:
         headers = {"User-Agent": USER_AGENT}
-        with requests.get(download_url, headers=headers, stream=True) as response:
+        with requests.get(download_url, headers=headers, stream=True, timeout=(10, 30)) as response:
             response.raise_for_status()
 
             content_type = response.headers.get('content-type', '').lower()

@@ -1,0 +1,174 @@
+1788594119.6332166
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints are used in this client‑only unit."
+  },
+  "tests_summary": "No automated tests are provided for this client‑side gameplay unit.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Brick Blaster — Neon Breakout</title>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <script>
+    // Base URL for any future API calls (not used in this client‑only unit)
+    window.API_BASE_URL = window.location.origin;
+  </script>
+</head>
+<body>
+  <script type="module" src="./game.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: game.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene.ts';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000022',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  private paddle!: Phaser.GameObjects.Rectangle;
+  private ball!: Phaser.GameObjects.Arc;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private bricks!: Phaser.Physics.Arcade.StaticGroup;
+  private score: number = 0;
+  private scoreText!: Phaser.GameObjects.Text;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No external assets; using generated graphics.
+  }
+
+  create() {
+    // Create paddle
+    this.paddle = this.add.rectangle(400, 560, 120, 20, 0x66ccff);
+    this.physics.add.existing(this.paddle, true); // static body
+
+    // Create ball
+    this.ball = this.add.circle(400, 540, 10, 0xffaa00);
+    this.physics.add.existing(this.ball);
+    const ballBody = this.ball.body as Phaser.Physics.Arcade.Body;
+    ballBody.setCollideWorldBounds(true);
+    ballBody.setBounce(1, 1);
+    ballBody.setVelocity(200, -200);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Score display
+    this.scoreText = this.add.text(10, 10, 'Score: 0', { fontSize: '20px', color: '#ffffff' });
+
+    // Bricks
+    this.bricks = this.physics.add.staticGroup();
+    const brickColors = [0xe74c3c, 0xf1c40f, 0x2ecc71];
+    const rows = 3;
+    const cols = 10;
+    const brickWidth = 60;
+    const brickHeight = 20;
+    const offsetX = (800 - cols * brickWidth) / 2 + brickWidth / 2;
+    const offsetY = 80;
+
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const x = offsetX + col * brickWidth;
+        const y = offsetY + row * brickHeight;
+        const brick = this.add.rectangle(x, y, brickWidth - 4, brickHeight - 4, brickColors[row]);
+        this.physics.add.existing(brick, true);
+        this.bricks.add(brick);
+      }
+    }
+
+    // Collisions
+    this.physics.add.collider(this.ball, this.paddle, this.handleBallPaddleCollision, undefined, this);
+    this.physics.add.collider(this.ball, this.bricks, this.handleBallBrickCollision, undefined, this);
+  }
+
+  private handleBallPaddleCollision(ballObj: Phaser.GameObjects.GameObject, paddleObj: Phaser.GameObjects.GameObject) {
+    const ballBody = (ballObj.body as Phaser.Physics.Arcade.Body);
+    // Add a slight horizontal variation based on where the ball hits the paddle
+    const diff = ballObj.x - paddleObj.x;
+    ballBody.setVelocityX(ballBody.velocity.x + diff * 5);
+  }
+
+  private handleBallBrickCollision(ballObj: Phaser.GameObjects.GameObject, brickObj: Phaser.GameObjects.GameObject) {
+    this.bricks.remove(brickObj, true, true);
+    this.score += 10;
+    this.scoreText.setText('Score: ' + this.score);
+    // Check win condition
+    if (this.bricks.countActive() === 0) {
+      this.gameOver = true;
+      this.add.text(400, 300, 'YOU WIN!', { fontSize: '48px', color: '#00ff00' }).setOrigin(0.5);
+      (ballObj.body as Phaser.Physics.Arcade.Body).setVelocity(0, 0);
+    }
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) {
+      return;
+    }
+
+    // Paddle movement
+    const speed = 400;
+    const paddleBody = this.paddle.body as Phaser.Physics.Arcade.StaticBody;
+    if (this.cursors.left?.isDown) {
+      this.paddle.x = Phaser.Math.Clamp(this.paddle.x - speed * delta / 1000, 60, 740);
+    } else if (this.cursors.right?.isDown) {
+      this.paddle.x = Phaser.Math.Clamp(this.paddle.x + speed * delta / 1000, 60, 740);
+    }
+    paddleBody.updateFromGameObject();
+
+    // Check for ball falling below paddle (lose condition)
+    if (this.ball.y > 600) {
+      this.gameOver = true;
+      this.add.text(400, 300, 'GAME OVER', { fontSize: '48px', color: '#ff0000' }).setOrigin(0.5);
+      (this.ball.body as Phaser.Physics.Arcade.Body).setVelocity(0, 0);
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

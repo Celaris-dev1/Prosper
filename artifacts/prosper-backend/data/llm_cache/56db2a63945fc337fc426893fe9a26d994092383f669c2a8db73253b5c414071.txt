@@ -1,0 +1,180 @@
+1788604833.1858516
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Static design system module; no endpoints, inputs, or secrets involved."
+  },
+  "tests_summary": "Tests validate color format (hex), HUD layout presence, typography sizes, asset prompt non-emptiness, and design system aggregation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/design.ts ===
+export interface ColorPalette {
+  background: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  danger: string;
+  success: string;
+  warning: string;
+  text: string;
+  textMuted: string;
+}
+
+export const COLORS: ColorPalette = {
+  background: '#0a0a0f',
+  primary: '#00ffff',
+  secondary: '#ff00ff',
+  accent: '#ffff00',
+  danger: '#ff0040',
+  success: '#00ff88',
+  warning: '#ffaa00',
+  text: '#ffffff',
+  textMuted: '#8888aa',
+};
+
+export interface HudLayout {
+  score: { x: number; y: number; align: string };
+  speed: { x: number; y: number; align: string };
+  health: { x: number; y: number; align: string };
+  minimap: { x: number; y: number; width: number; height: number };
+  message: { x: number; y: number; align: string };
+}
+
+export const HUD_LAYOUT: HudLayout = {
+  score: { x: 20, y: 20, align: 'left' },
+  speed: { x: -20, y: 20, align: 'right' },
+  health: { x: 20, y: -20, align: 'left' },
+  minimap: { x: -20, y: -20, width: 200, height: 200 },
+  message: { x: 0, y: 0, align: 'center' },
+};
+
+export interface Typography {
+  fontFamily: string;
+  sizes: {
+    title: number;
+    subtitle: number;
+    body: number;
+    small: number;
+    hud: number;
+  };
+}
+
+export const TYPOGRAPHY: Typography = {
+  fontFamily: '"Orbitron", "Rajdhani", sans-serif',
+  sizes: {
+    title: 48,
+    subtitle: 24,
+    body: 16,
+    small: 12,
+    hud: 18,
+  },
+};
+
+export interface AssetPrompts {
+  ship: string;
+  asteroid: string;
+  background: string;
+  explosion: string;
+  engine: string;
+}
+
+export const ASSET_PROMPTS: AssetPrompts = {
+  ship: 'Low-poly spaceship, sleek courier design, neon cyan and magenta accents, dark space background, 3D render, high detail',
+  asteroid: 'Low-poly asteroid, rocky texture, gray with subtle orange highlights, floating in space, 3D render',
+  background: 'Deep space nebula, dark blue and purple clouds, distant stars, subtle glow, 3D environment',
+  explosion: 'Explosion effect, orange and yellow particles, transparent background, 2D sprite sheet',
+  engine: 'Engine flame, blue and white glow, transparent background, 2D sprite',
+};
+
+export interface DesignSystem {
+  colors: ColorPalette;
+  hud: HudLayout;
+  typography: Typography;
+  assetPrompts: AssetPrompts;
+}
+
+export const DESIGN_SYSTEM: DesignSystem = {
+  colors: COLORS,
+  hud: HUD_LAYOUT,
+  typography: TYPOGRAPHY,
+  assetPrompts: ASSET_PROMPTS,
+};
+=== END FILE ===
+=== FILE: design_subagent/index.ts ===
+export * from './design';
+=== END FILE ===
+=== FILE: design_subagent/design.test.ts ===
+import { describe, it, expect } from 'vitest';
+import { COLORS, HUD_LAYOUT, TYPOGRAPHY, ASSET_PROMPTS, DESIGN_SYSTEM } from './design';
+
+describe('Design System', () => {
+  it('should have a valid color palette', () => {
+    expect(COLORS.background).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(COLORS.primary).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(COLORS.secondary).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(COLORS.accent).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(COLORS.danger).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(COLORS.success).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(COLORS.warning).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(COLORS.text).toMatch(/^#[0-9a-fA-F]{6}$/);
+    expect(COLORS.textMuted).toMatch(/^#[0-9a-fA-F]{6}$/);
+  });
+
+  it('should have HUD positions', () => {
+    expect(HUD_LAYOUT.score).toBeDefined();
+    expect(HUD_LAYOUT.speed).toBeDefined();
+    expect(HUD_LAYOUT.health).toBeDefined();
+    expect(HUD_LAYOUT.minimap).toBeDefined();
+    expect(HUD_LAYOUT.message).toBeDefined();
+  });
+
+  it('should have typography sizes', () => {
+    expect(TYPOGRAPHY.sizes.title).toBeGreaterThan(0);
+    expect(TYPOGRAPHY.sizes.subtitle).toBeGreaterThan(0);
+    expect(TYPOGRAPHY.sizes.body).toBeGreaterThan(0);
+    expect(TYPOGRAPHY.sizes.small).toBeGreaterThan(0);
+    expect(TYPOGRAPHY.sizes.hud).toBeGreaterThan(0);
+  });
+
+  it('should have asset prompts', () => {
+    expect(ASSET_PROMPTS.ship).toBeTruthy();
+    expect(ASSET_PROMPTS.asteroid).toBeTruthy();
+    expect(ASSET_PROMPTS.background).toBeTruthy();
+    expect(ASSET_PROMPTS.explosion).toBeTruthy();
+    expect(ASSET_PROMPTS.engine).toBeTruthy();
+  });
+
+  it('should export a complete design system', () => {
+    expect(DESIGN_SYSTEM.colors).toBe(COLORS);
+    expect(DESIGN_SYSTEM.hud).toBe(HUD_LAYOUT);
+    expect(DESIGN_SYSTEM.typography).toBe(TYPOGRAPHY);
+    expect(DESIGN_SYSTEM.assetPrompts).toBe(ASSET_PROMPTS);
+  });
+});
+=== END FILE ===
+=== FILE: design_subagent/README.md ===
+# Design Subagent
+
+Provides the visual design system for Orbital Courier 3D.
+
+## Exports
+
+- `COLORS` – color palette
+- `HUD_LAYOUT` – HUD element positions
+- `TYPOGRAPHY` – font family and sizes
+- `ASSET_PROMPTS` – prompts for asset generation
+- `DESIGN_SYSTEM` – aggregated design system object
+
+## Usage
+
+```ts
+import { DESIGN_SYSTEM } from './design_subagent';
+console.log(DESIGN_SYSTEM.colors.primary);
+```
+=== END FILE ===
+=== END OF RESPONSE ===

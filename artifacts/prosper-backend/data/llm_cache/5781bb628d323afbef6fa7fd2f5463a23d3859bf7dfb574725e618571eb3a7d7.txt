@@ -1,0 +1,210 @@
+1788509938.4923286
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side audio system; no endpoints. Inputs (volume, mute) are clamped and validated. No secrets."
+  },
+  "tests_summary": "Tests cover MusicController (preload, play, mute, volume, stop) and SoundEffects (preload, play, overlap prevention, mute) using mocked Phaser scene/sound objects.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/audio/music_controller.ts ===
+import Phaser from 'phaser';
+import { AUDIO_ASSETS } from './audio_assets';
+
+export class MusicController {
+  private static instance: MusicController | null = null;
+  private scene: Phaser.Scene;
+  private music: Phaser.Sound.BaseSound | null = null;
+  private muted: boolean = false;
+  private volume: number = 1;
+
+  private constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+  }
+
+  static getInstance(scene: Phaser.Scene): MusicController {
+    if (!MusicController.instance) {
+      MusicController.instance = new MusicController(scene);
+    } else {
+      MusicController.instance.scene = scene;
+    }
+    return MusicController.instance;
+  }
+
+  preloadMusic(): void {
+    this.scene.load.audio(AUDIO_ASSETS.music.key, AUDIO_ASSETS.music.path);
+  }
+
+  playMusic(): void {
+    if (!this.music) {
+      this.music = this.scene.sound.add(AUDIO_ASSETS.music.key, { loop: true });
+    }
+    this.music.setMute(this.muted);
+    this.music.setVolume(this.volume);
+    this.music.play();
+  }
+
+  stopMusic(): void {
+    if (this.music) {
+      this.music.stop();
+    }
+  }
+
+  setVolume(volume: number): void {
+    this.volume = Phaser.Math.Clamp(volume, 0, 1);
+    if (this.music) {
+      this.music.setVolume(this.volume);
+    }
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.music) {
+      this.music.setMute(muted);
+    }
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+}
+=== END FILE ===
+=== FILE: systems/audio/index.ts ===
+export { MusicController } from './music_controller';
+export { SoundEffects } from './sound_effects';
+export { AUDIO_ASSETS } from './audio_assets';
+=== END FILE ===
+=== FILE: tests/audio.test.ts ===
+import { MusicController } from '../systems/audio/music_controller';
+import { SoundEffects } from '../systems/audio/sound_effects';
+import { AUDIO_ASSETS } from '../systems/audio/audio_assets';
+
+// Simple test runner
+function assert(condition: boolean, message: string): void {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+// Mock Phaser.Scene
+class MockScene {
+  loadedAssets: { key: string; path: string }[] = [];
+  load: any;
+  sound: any;
+
+  constructor() {
+    this.load = {
+      audio: (key: string, path: string) => {
+        this.loadedAssets.push({ key, path });
+      }
+    };
+    this.sound = {
+      add: (key: string, config?: any) => {
+        return new MockSound(key, config);
+      }
+    };
+  }
+}
+
+class MockSound {
+  key: string;
+  isPlaying: boolean = false;
+  volume: number = 1;
+  muted: boolean = false;
+  config: any;
+
+  constructor(key: string, config?: any) {
+    this.key = key;
+    this.config = config;
+  }
+
+  play(): void {
+    this.isPlaying = true;
+  }
+
+  stop(): void {
+    this.isPlaying = false;
+  }
+
+  setVolume(v: number): void {
+    this.volume = v;
+  }
+
+  setMute(m: boolean): void {
+    this.muted = m;
+  }
+}
+
+// Test MusicController
+function testMusicController(): void {
+  const scene = new MockScene();
+  const mc = MusicController.getInstance(scene as any);
+  mc.preloadMusic();
+  assert(scene.loadedAssets.length === 1, 'Music should be loaded');
+  assert(scene.loadedAssets[0].key === AUDIO_ASSETS.music.key, 'Music key correct');
+  assert(scene.loadedAssets[0].path === AUDIO_ASSETS.music.path, 'Music path correct');
+
+  mc.playMusic();
+  assert(mc['music'] !== null, 'Music object created');
+  assert(mc['music'].isPlaying === true, 'Music playing');
+
+  mc.setMuted(true);
+  assert(mc.isMuted() === true, 'Muted flag set');
+  assert(mc['music'].muted === true, 'Music muted');
+
+  mc.setVolume(0.5);
+  assert(mc['music'].volume === 0.5, 'Volume set');
+
+  mc.stopMusic();
+  assert(mc['music'].isPlaying === false, 'Music stopped');
+}
+
+// Test SoundEffects
+function testSoundEffects(): void {
+  const scene = new MockScene();
+  const se = new SoundEffects(scene as any);
+  se.preloadSounds();
+  // Should load all non-music assets
+  const nonMusicAssets = Object.values(AUDIO_ASSETS).filter(a => a.key !== AUDIO_ASSETS.music.key);
+  assert(scene.loadedAssets.length === nonMusicAssets.length, 'All sound effects loaded');
+  // Check each loaded
+  for (const asset of nonMusicAssets) {
+    assert(scene.loadedAssets.some((l: any) => l.key === asset.key), `Loaded ${asset.key}`);
+  }
+
+  se.playJump();
+  assert(se['sounds'].has(AUDIO_ASSETS.jump.key), 'Jump sound created');
+  assert(se['sounds'].get(AUDIO_ASSETS.jump.key).isPlaying === true, 'Jump sound playing');
+
+  // Prevent overlap: play again should not restart
+  se.playJump();
+  assert(se['sounds'].get(AUDIO_ASSETS.jump.key).isPlaying === true, 'Jump sound still playing');
+
+  // Stop and play again
+  se['sounds'].get(AUDIO_ASSETS.jump.key).stop();
+  se.playJump();
+  assert(se['sounds'].get(AUDIO_ASSETS.jump.key).isPlaying === true, 'Jump sound restarted');
+
+  se.playCoin();
+  assert(se['sounds'].has(AUDIO_ASSETS.coin.key), 'Coin sound created');
+
+  se.playDamage();
+  assert(se['sounds'].has(AUDIO_ASSETS.damage.key), 'Damage sound created');
+
+  se.setMuted(true);
+  assert(se.isMuted() === true, 'Sound effects muted');
+  se.playJump();
+  // Since muted, play should not start
+  assert(se['sounds'].get(AUDIO_ASSETS.jump.key).isPlaying === false, 'Muted sound not playing');
+}
+
+testMusicController();
+testSoundEffects();
+console.log('All audio tests passed!');
+=== END FILE ===
+=== END OF RESPONSE ===

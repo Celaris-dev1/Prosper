@@ -125,7 +125,7 @@ def search_oga(search_url: str) -> List[str]:
     """
     try:
         headers = {"User-Agent": USER_AGENT}
-        response = requests.get(search_url, headers=headers)
+        response = requests.get(search_url, headers=headers, timeout=15)
         response.raise_for_status()
 
         soup = BeautifulSoup(response.text, 'html.parser')
@@ -167,7 +167,7 @@ def extract_download_info(
     """Extract download URL, artist name, and asset title from asset page"""
     try:
         headers = {"User-Agent": USER_AGENT}
-        response = requests.get(asset_page_url, headers=headers)
+        response = requests.get(asset_page_url, headers=headers, timeout=15)
         response.raise_for_status()
 
         soup = BeautifulSoup(response.text, 'html.parser')
@@ -239,7 +239,7 @@ def download_asset(download_url: str, entity_id: str,
     selects an audio file from the archive; anything else prefers an image."""
     try:
         headers = {"User-Agent": USER_AGENT}
-        response = requests.get(download_url, headers=headers, stream=True)
+        response = requests.get(download_url, headers=headers, stream=True, timeout=(10, 30))
         response.raise_for_status()
 
         # Determine filename

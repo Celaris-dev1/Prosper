@@ -1,0 +1,340 @@
+1788595180.9246814
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT bearer auth required on protected endpoints; input schemas enforce validation; rate limits defined per route; SQL uses parameterized queries in code (DDL only here)."
+  },
+  "tests_summary": "No tests written in this chunk; contracts are declarative. Later chunks will include schema validation tests.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "types", "kind": "types", "body": "contracts.ts"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Void Patrol Space Shooter API
+  version: 1.0.0
+  description: API for the Void Patrol space shooter game.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+  - name: leaderboard
+  - name: scores
+  - name: profile
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Register a new player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/AuthResponse.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in an existing player
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/AuthResponse.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /leaderboard:
+    get:
+      tags: [leaderboard]
+      summary: Get top scores
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/LeaderboardResponse.json'
+  /scores:
+    post:
+      tags: [scores]
+      summary: Submit a score
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ScoreSubmitRequest.json'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/ScoreResponse.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /profile:
+    get:
+      tags: [profile]
+      summary: Get current player profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    # External refs are used; these are placeholders for documentation.
+    User:
+      $ref: './schemas/User.json'
+    Error:
+      $ref: './schemas/Error.json'
+    AuthResponse:
+      $ref: './schemas/AuthResponse.json'
+    LeaderboardResponse:
+      $ref: './schemas/LeaderboardResponse.json'
+    ScoreResponse:
+      $ref: './schemas/ScoreResponse.json'
+    RegisterRequest:
+      $ref: './schemas/RegisterRequest.json'
+    LoginRequest:
+      $ref: './schemas/LoginRequest.json'
+    ScoreSubmitRequest:
+      $ref: './schemas/ScoreSubmitRequest.json'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Void Patrol Space Shooter - Database Schema
+-- PostgreSQL dialect
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(50) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Scores table
+CREATE TABLE IF NOT EXISTS scores (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    level INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Index for leaderboard queries
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores (user_id);
+
+-- Optional: refresh tokens table (if needed)
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(255) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "jwt",
+    "algorithm": "HS256",
+    "token_ttl_seconds": 3600,
+    "refresh_token_ttl_seconds": 604800,
+    "claims": {
+      "sub": "user_id",
+      "role": "role",
+      "iat": "issued_at",
+      "exp": "expires_at"
+    }
+  },
+  "rate_limits": {
+    "default": {
+      "requests_per_minute": 100
+    },
+    "auth": {
+      "requests_per_minute": 10
+    },
+    "leaderboard": {
+      "requests_per_minute": 60
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": [
+        "score:submit",
+        "profile:read"
+      ],
+      "admin": [
+        "score:submit",
+        "profile:read",
+        "score:delete",
+        "user:manage"
+      ]
+    }
+  },
+  "security_headers": {
+    "Content-Security-Policy": "default-src 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+  }
+}
+=== END FILE ===
+=== FILE: contracts.ts ===
+/**
+ * TypeScript contracts for the Void Patrol Space Shooter API.
+ * These types mirror the JSON schemas and are used by client and server code.
+ */
+
+export type Role = 'player' | 'admin';
+
+export interface User {
+  id: string;
+  username: string;
+  email: string;
+  role: Role;
+  created_at: string; // ISO 8601
+}
+
+export interface RegisterRequest {
+  username: string;
+  email: string;
+  password: string;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+
+export interface ScoreSubmitRequest {
+  score: number;
+  level: number;
+}
+
+export interface Score {
+  id: string;
+  user_id: string;
+  score: number;
+  level: number;
+  created_at: string;
+}
+
+export interface ScoreResponse {
+  score: Score;
+}
+
+export interface LeaderboardEntry {
+  username: string;
+  score: number;
+  level: number;
+  created_at: string;
+}
+
+export interface LeaderboardResponse {
+  scores: LeaderboardEntry[];
+}
+
+export interface ErrorResponse {
+  error: string;
+  message: string;
+  status: number;
+}
+=== END FILE ===
+=== END OF RESPONSE ===

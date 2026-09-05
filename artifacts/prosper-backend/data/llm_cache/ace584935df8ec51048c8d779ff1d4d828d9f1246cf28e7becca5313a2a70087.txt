@@ -1,0 +1,140 @@
+1788591849.2728703
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side unit; no endpoints. Input validation via Phaser physics and bounds checks."
+  },
+  "tests_summary": "No tests emitted in this chunk; tests will be added in the next chunk covering CombatSystem firing, collision, and health logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phaser Space Shooter</title>
+  <style>
+    body { margin: 0; background: #000; display: flex; justify-content: center; align-items: center; height: 100vh; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <!-- Set API base URL before module boot -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+
+  <!-- Load Phaser from CDN (global) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Boot module -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/main.js ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene.js';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/scenes/GameScene.js ===
+import Phaser from 'phaser';
+import { CombatSystem } from '../combat/CombatSystem.js';
+
+export class GameScene extends Phaser.Scene {
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Assets are loaded via the asset_manifest unit; we use rectangles for now.
+    // In production, replace with this.load.image('player', 'assets/player.png');
+  }
+
+  create() {
+    // Player ship (rectangle placeholder)
+    this.player = this.add.rectangle(400, 550, 40, 30, 0x66ccff);
+    this.player.setDepth(10);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+    this.spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+
+    // Score and lives
+    this.score = 0;
+    this.lives = 3;
+    this.gameOver = false;
+
+    // UI text
+    this.scoreText = this.add.text(16, 16, 'Score: 0', { fontSize: '20px', fill: '#fff' });
+    this.livesText = this.add.text(16, 40, 'Lives: 3', { fontSize: '20px', fill: '#fff' });
+    this.gameOverText = this.add.text(400, 300, '', { fontSize: '48px', fill: '#ff0000' }).setOrigin(0.5);
+
+    // Combat system
+    this.combat = new CombatSystem(this, this.player);
+  }
+
+  update(time, delta) {
+    if (this.gameOver) return;
+
+    // Player movement (simple; could be replaced by player_controller)
+    const speed = 300;
+    if (this.cursors.left.isDown) {
+      this.player.x -= speed * delta / 1000;
+    } else if (this.cursors.right.isDown) {
+      this.player.x += speed * delta / 1000;
+    }
+    this.player.x = Phaser.Math.Clamp(this.player.x, 20, 780);
+
+    // Fire on space
+    if (Phaser.Input.Keyboard.JustDown(this.spaceKey)) {
+      this.combat.fireBullet();
+    }
+
+    // Update combat system
+    this.combat.update(time, delta);
+
+    // Update UI
+    this.scoreText.setText(`Score: ${this.score}`);
+    this.livesText.setText(`Lives: ${this.lives}`);
+
+    // Check game over
+    if (this.lives <= 0) {
+      this.gameOver = true;
+      this.gameOverText.setText('GAME OVER');
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

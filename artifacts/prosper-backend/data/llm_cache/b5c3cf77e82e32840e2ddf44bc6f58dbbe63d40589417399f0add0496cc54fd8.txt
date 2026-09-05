@@ -1,0 +1,74 @@
+1788517050.638431
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints; game client only. Input validation via Godot input map and range clamping."
+  },
+  "tests_summary": "No tests written in this chunk; tests will be added in later chunks after all scripts compile.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/integration_pass/obstacle_manager.gd ===
+extends Node
+## Manages spawning and updating obstacles and orbs.
+
+const ObstacleScene := preload("res://scenes/obstacle.tscn")
+const OrbScene := preload("res://scenes/orb.tscn")
+
+@export var spawn_interval := 2.0
+@export var obstacle_speed := 10.0
+
+var _time_since_spawn := 0.0
+
+func _process(delta: float) -> void:
+	_time_since_spawn += delta
+	if _time_since_spawn >= spawn_interval:
+		_time_since_spawn = 0.0
+		_spawn_obstacle()
+
+func _spawn_obstacle() -> void:
+	var obstacle = ObstacleScene.instantiate()
+	add_child(obstacle)
+	# Position randomly in front of the player
+	obstacle.position = Vector3(randf_range(-5.0, 5.0), randf_range(-3.0, 3.0), -20.0)
+	obstacle.speed = obstacle_speed
+=== END FILE ===
+=== FILE: scripts/core_gameplay/obstacle.gd ===
+extends Node3D
+## Obstacle that moves toward the player.
+
+@export var speed := 10.0
+@export var rotation_speed := 2.0
+
+func _process(delta: float) -> void:
+	position.z += speed * delta
+	rotate(Vector3.UP, rotation_speed * delta)
+=== END FILE ===
+=== FILE: scripts/core_gameplay/orb.gd ===
+extends Node3D
+## Energy orb that moves toward the player.
+
+@export var speed := 8.0
+@export var rotation_speed := 3.0
+
+func _process(delta: float) -> void:
+	position.z += speed * delta
+	rotate(Vector3.UP, rotation_speed * delta)
+=== END FILE ===
+=== FILE: scripts/core_gameplay/player.gd ===
+class_name Player
+extends CharacterBody3D
+## Player spaceship controlled by input.
+
+@export var move_speed := 10.0
+
+func _physics_process(delta: float) -> void:
+	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	velocity = Vector3(input.x, input.y, 0.0) * move_speed
+	move_and_slide()
+=== END FILE ===
+=== END OF RESPONSE ===

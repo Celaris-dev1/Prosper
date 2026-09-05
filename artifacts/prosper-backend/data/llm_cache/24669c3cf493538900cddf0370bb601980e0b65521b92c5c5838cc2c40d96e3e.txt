@@ -1,0 +1,108 @@
+1788624957.3147523
+[
+  {
+    "id": "asset_loader",
+    "name": "Asset Loader",
+    "description": "Loads all textures, spritesheets, audio clips and tilemaps before any scene starts. Validates file existence and MIME type, aborting with a clear log if a resource is missing or corrupted. Handles fallback assets for missing files and retries network errors up to three times. No client‑side code can request arbitrary URLs, preventing injection of malicious assets.",
+    "depends_on": [],
+    "output_files": [
+      "systems/asset_loader/loader.js",
+      "systems/asset_loader/preload.js",
+      "systems/asset_loader/config.js",
+      "systems/asset_loader/error_handler.js",
+      "tests/asset_loader.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 0
+  },
+  {
+    "id": "audio_system",
+    "name": "Audio System",
+    "description": "Initialises background music and sound‑effects using assets provided by asset_loader. Validates volume ranges and clamps them to 0‑1, logging any out‑of‑bounds values. Gracefully degrades to silent mode if the Web Audio API is unavailable. Prevents audio spam by rate‑limiting SFX playback to 10 per second.",
+    "depends_on": ["asset_loader"],
+    "output_files": [
+      "systems/audio/audio_manager.js",
+      "systems/audio/sfx.js",
+      "systems/audio/music.js",
+      "systems/audio/constants.js",
+      "tests/audio.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "ui_system",
+    "name": "UI System",
+    "description": "Renders the main_menu, gameplay HUD and game_over overlays. Input validation ensures button callbacks receive only expected enum actions, rejecting malformed events. Edge cases such as missing UI textures fall back to a plain‑colored placeholder. All UI text is sanitized to avoid script injection.",
+    "depends_on": ["asset_loader"],
+    "output_files": [
+      "systems/ui/menu.js",
+      "systems/ui/hud.js",
+      "systems/ui/game_over.js",
+      "systems/ui/styles.css",
+      "tests/ui.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Manages player input, movement physics and animation within the gameplay scene. Validates joystick/keyboard input ranges and clamps velocity to defined limits, logging any out‑of‑range values. Handles edge cases such as being stuck on a platform edge or falling through gaps by resetting to the last safe checkpoint. No direct state mutation is exposed to external scripts, protecting against cheat injection.",
+    "depends_on": ["asset_loader", "audio_system"],
+    "output_files": [
+      "systems/player/controller.js",
+      "systems/player/movement.js",
+      "systems/player/input.js",
+      "systems/player/animation.js",
+      "tests/player.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "level_system",
+    "name": "Level System",
+    "description": "Loads tilemaps, spawns platforms and places collectible coins for the gameplay scene. Validates tilemap JSON schema and ensures required layers exist, aborting with a descriptive error if corrupted. Edge cases like missing platform objects trigger a safe default layout to keep the level playable. All level data is read‑only after load, preventing runtime tampering.",
+    "depends_on": ["asset_loader", "player_controller"],
+    "output_files": [
+      "systems/level/loader.js",
+      "systems/level/tilemap.js",
+      "systems/level/spawn.js",
+      "systems/level/collision.js",
+      "tests/level.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Handles hazard spawning, collision detection and damage application in the gameplay scene. Input validation checks hazard definitions against a whitelist to prevent rogue objects. Edge cases such as player death while invulnerable are ignored and logged. Damage values are sourced from constants.js; server‑side verification (if extended) would reject tampered packets, mitigating cheating.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": [
+      "systems/combat/combat.js",
+      "systems/combat/hazards.js",
+      "systems/combat/collision.js",
+      "systems/combat/constants.js",
+      "tests/combat.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "scoring_system",
+    "name": "Scoring System",
+    "description": "Tracks score, coin collection and remaining lives, updating the HUD and triggering the game_over scene when lives reach zero. Validates score increments to be non‑negative integers and caps maximum score to prevent overflow. Edge cases like rapid coin collection are debounced to avoid double counting. All score data is stored in a sealed object to prevent external mutation.",
+    "depends_on": ["level_system", "combat_system"],
+    "output_files": [
+      "systems/scoring/score_manager.js",
+      "systems/scoring/lives.js",
+      "systems/scoring/events.js",
+      "systems/scoring/ui.js",
+      "tests/scoring.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 6
+  }
+]

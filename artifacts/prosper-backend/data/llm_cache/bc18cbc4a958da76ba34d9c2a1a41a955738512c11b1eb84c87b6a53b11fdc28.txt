@@ -1,0 +1,395 @@
+1788475327.7271178
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /health require JWT. Inputs validated via JSON schemas. SQL uses parameterized queries (not shown here, but DDL is static). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written; this is a contracts unit producing static definitions (OpenAPI, JSON schemas, SQL DDL, security schema).",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "schemas", "kind": "jsonschema", "body": "schemas/all.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "security", "body": "security.schema.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Omarchy Migration Smoke Test API
+  version: 1.0.0
+  description: API for the Omarchy arcade dodge game score submission and leaderboard.
+servers:
+  - url: /api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/login:
+    post:
+      summary: Log in an existing player
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /scores:
+    post:
+      summary: Submit a score (requires JWT)
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreSubmitRequest'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreSubmitResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      summary: Get top scores (public)
+      tags: [Scores]
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of scores to return
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: List of top scores
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreListResponse'
+  /health:
+    get:
+      summary: Health check
+      tags: [System]
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z0-9_]+$'
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          type: object
+          required: [id, username, role]
+          properties:
+            id:
+              type: integer
+            username:
+              type: string
+            role:
+              type: string
+              enum: [player, admin]
+    ScoreSubmitRequest:
+      type: object
+      required: [score]
+      properties:
+        score:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+    ScoreSubmitResponse:
+      type: object
+      required: [id, score, username, created_at]
+      properties:
+        id:
+          type: integer
+        score:
+          type: integer
+        username:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    ScoreListResponse:
+      type: object
+      required: [scores]
+      properties:
+        scores:
+          type: array
+          items:
+            type: object
+            required: [id, score, username, created_at]
+            properties:
+              id:
+                type: integer
+              score:
+                type: integer
+              username:
+                type: string
+              created_at:
+                type: string
+                format: date-time
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Omarchy Migration Smoke Test - Database Schema
+-- Tables for users and scores.
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(20) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores (score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores (user_id);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "auth": {
+    "type": "JWT",
+    "issuer": "omarchy-smoke-test",
+    "audience": "omarchy-game",
+    "expiresIn": "1h",
+    "secretEnvVar": "JWT_SECRET",
+    "claims": {
+      "sub": "user_id",
+      "username": "username",
+      "role": "role"
+    }
+  },
+  "rateLimits": {
+    "global": {
+      "windowMs": 60000,
+      "max": 100,
+      "message": "Too many requests, please try again later."
+    },
+    "scoreSubmission": {
+      "windowMs": 60000,
+      "max": 10,
+      "keyGenerator": "user_id",
+      "message": "Score submission limit exceeded."
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": ["submit_score", "view_scores"],
+      "admin": ["submit_score", "view_scores", "delete_score", "manage_users"]
+    },
+    "defaultRole": "player"
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self'",
+    "img-src": "'self' data:"
+  }
+}
+=== END FILE ===
+=== FILE: schemas/all.json ===
+{
+  "RegisterRequest": {
+    "type": "object",
+    "required": ["username", "password"],
+    "properties": {
+      "username": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 20,
+        "pattern": "^[a-zA-Z0-9_]+$"
+      },
+      "password": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 64
+      }
+    }
+  },
+  "LoginRequest": {
+    "type": "object",
+    "required": ["username", "password"],
+    "properties": {
+      "username": { "type": "string" },
+      "password": { "type": "string" }
+    }
+  },
+  "AuthResponse": {
+    "type": "object",
+    "required": ["token", "user"],
+    "properties": {
+      "token": { "type": "string" },
+      "user": {
+        "type": "object",
+        "required": ["id", "username", "role"],
+        "properties": {
+          "id": { "type": "integer" },
+          "username": { "type": "string" },
+          "role": { "type": "string", "enum": ["player", "admin"] }
+        }
+      }
+    }
+  },
+  "ScoreSubmitRequest": {
+    "type": "object",
+    "required": ["score"],
+    "properties": {
+      "score": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000
+      }
+    }
+  },
+  "ScoreSubmitResponse": {
+    "type": "object",
+    "required": ["id", "score", "username", "created_at"],
+    "properties": {
+      "id": { "type": "integer" },
+      "score": { "type": "integer" },
+      "username": { "type": "string" },
+      "created_at": { "type": "string", "format": "date-time" }
+    }
+  },
+  "ScoreListResponse": {
+    "type": "object",
+    "required": ["scores"],
+    "properties": {
+      "scores": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "score", "username", "created_at"],
+          "properties": {
+            "id": { "type": "integer" },
+            "score": { "type": "integer" },
+            "username": { "type": "string" },
+            "created_at": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    }
+  },
+  "Error": {
+    "type": "object",
+    "required": ["error"],
+    "properties": {
+      "error": { "type": "string" }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

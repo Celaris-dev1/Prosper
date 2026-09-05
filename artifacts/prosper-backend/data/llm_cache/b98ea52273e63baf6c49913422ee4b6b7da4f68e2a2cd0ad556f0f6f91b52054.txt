@@ -1,0 +1,349 @@
+1788595213.7303655
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /health require JWT. Input schemas enforce validation. Secrets are referenced via environment variables. SQL uses parameterized queries. Rate limits defined per endpoint in security.schema.json."
+  },
+  "tests_summary": "No tests written in this contracts unit; tests will be generated in later units against these contracts.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "user-schema", "kind": "jsonschema", "body": "schemas/User.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.0
+info:
+  title: Void Patrol Space Shooter API
+  version: 1.0.0
+  description: Backend API for player authentication, score submission, and leaderboard retrieval.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local development server
+paths:
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags: [System]
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+  /auth/register:
+    post:
+      summary: Register a new player
+      operationId: registerPlayer
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/AuthResponse.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /auth/login:
+    post:
+      summary: Log in an existing player
+      operationId: loginPlayer
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/AuthResponse.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /scores:
+    post:
+      summary: Submit a game score
+      operationId: submitScore
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ScoreSubmission.json'
+      responses:
+        '201':
+          description: Score recorded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Score.json'
+        '400':
+          description: Invalid score data
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    get:
+      summary: Get top scores (leaderboard)
+      operationId: getLeaderboard
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Number of top scores to return (default 10, max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard retrieved
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Leaderboard.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    # External schema files are referenced via $ref; inline definitions kept minimal.
+    Error:
+      $ref: './schemas/Error.json'
+    RegisterRequest:
+      $ref: './schemas/RegisterRequest.json'
+    LoginRequest:
+      $ref: './schemas/LoginRequest.json'
+    AuthResponse:
+      $ref: './schemas/AuthResponse.json'
+    ScoreSubmission:
+      $ref: './schemas/ScoreSubmission.json'
+    Score:
+      $ref: './schemas/Score.json'
+    Leaderboard:
+      $ref: './schemas/Leaderboard.json'
+    User:
+      $ref: './schemas/User.json'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Void Patrol Space Shooter Database Schema
+-- PostgreSQL 14+
+
+CREATE TABLE IF NOT EXISTS users (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username      VARCHAR(50) NOT NULL UNIQUE,
+    email         VARCHAR(255) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role          VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score      INTEGER NOT NULL CHECK (score >= 0),
+    level      INTEGER NOT NULL DEFAULT 1 CHECK (level >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores(user_id);
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+
+-- Optional: trigger to update leaderboard cache if needed
+-- (not implemented in this unit)
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "JWT authentication, RBAC roles, and rate limiting rules for the Void Patrol API.",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "properties": {
+        "secret": {
+          "type": "string",
+          "description": "JWT signing secret. MUST be set via environment variable JWT_SECRET, never hardcoded.",
+          "minLength": 32
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiry duration (e.g., '15m', '1h').",
+          "default": "15m"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "HS384", "HS512"],
+          "default": "HS256"
+        }
+      },
+      "required": ["secret", "expiresIn", "algorithm"]
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits. Keys are endpoint patterns, values are limits.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "windowMs": {
+            "type": "integer",
+            "description": "Time window in milliseconds.",
+            "minimum": 1000
+          },
+          "max": {
+            "type": "integer",
+            "description": "Maximum number of requests per window.",
+            "minimum": 1
+          },
+          "message": {
+            "type": "string",
+            "description": "Error message when limit is exceeded."
+          }
+        },
+        "required": ["windowMs", "max"]
+      },
+      "default": {
+        "/auth/register": { "windowMs": 60000, "max": 5 },
+        "/auth/login": { "windowMs": 60000, "max": 10 },
+        "/scores": { "windowMs": 60000, "max": 30 }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control. Each role lists allowed operations.",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_leaderboard"]
+              }
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["submit_score", "view_leaderboard", "manage_users"]
+              }
+            }
+          }
+        }
+      },
+      "required": ["roles", "permissions"]
+    },
+    "csp": {
+      "type": "object",
+      "description": "Content Security Policy directives for the client.",
+      "properties": {
+        "defaultSrc": { "type": "string" },
+        "scriptSrc": { "type": "string" },
+        "styleSrc": { "type": "string" },
+        "imgSrc": { "type": "string" }
+      }
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac"]
+}
+=== END FILE ===
+=== FILE: schemas/User.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "description": "Public user profile (no sensitive fields).",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 50,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "role": {
+      "type": "string",
+      "enum": ["player", "admin"]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": ["id", "username", "email", "role", "created_at"]
+}
+=== END FILE ===
+=== END OF RESPONSE ===

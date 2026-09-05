@@ -1,0 +1,191 @@
+1788515593.8708706
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints exist in this client-side Godot unit; input is validated via clamping and vector limiting."
+  },
+  "tests_summary": "No automated tests written in this unit; gameplay logic is intended to be verified via manual playtesting.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: player.gd ===
+class_name Player
+extends CharacterBody3D
+
+signal score_changed(new_score: int)
+signal game_over
+
+@export var move_speed: float = 10.0
+@export var forward_speed: float = 20.0
+@export var max_x: float = 8.0
+@export var max_y: float = 5.0
+
+var score: int = 0
+var is_alive: bool = true
+
+@onready var area: Area3D = $Area3D
+
+func _ready() -> void:
+	area.body_entered.connect(_on_body_entered)
+	area.area_entered.connect(_on_area_entered)
+
+func _physics_process(delta: float) -> void:
+	if not is_alive:
+		return
+	# Move forward automatically
+	global_position.z -= forward_speed * delta
+	# Get input vector
+	var input_dir := _get_input_vector()
+	# Move in X and Y
+	velocity.x = input_dir.x * move_speed
+	velocity.y = input_dir.y * move_speed
+	# Keep within bounds
+	global_position.x = clamp(global_position.x, -max_x, max_x)
+	global_position.y = clamp(global_position.y, -max_y, max_y)
+	move_and_slide()
+
+func _get_input_vector() -> Vector2:
+	# Keyboard input
+	var keyboard := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	# Joystick input
+	var joy_vector := Vector2.ZERO
+	var joypads := Input.get_connected_joypads()
+	for device in joypads:
+		if Input.is_joy_known(device):
+			joy_vector.x = Input.get_joy_axis(device, JOY_AXIS_LEFT_X)
+			joy_vector.y = Input.get_joy_axis(device, JOY_AXIS_LEFT_Y)
+			break
+	# Combine, prioritize joystick if magnitude > 0.1
+	if joy_vector.length() > 0.1:
+		return joy_vector.limit_length(1.0)
+	return keyboard
+
+func _on_body_entered(body: Node3D) -> void:
+	if body.is_in_group("obstacle"):
+		_die()
+	elif body.is_in_group("orb"):
+		_collect_orb(body)
+
+func _on_area_entered(area: Area3D) -> void:
+	if area.is_in_group("orb"):
+		_collect_orb(area)
+
+func _collect_orb(orb: Node3D) -> void:
+	score += 1
+	score_changed.emit(score)
+	orb.queue_free()
+
+func _die() -> void:
+	is_alive = false
+	game_over.emit()
+	# Optionally hide player or stop movement
+	hide()
+	set_physics_process(false)
+=== END FILE ===
+=== FILE: obstacle_manager.gd ===
+class_name ObstacleManager
+extends Node3D
+
+@export var obstacle_scene: PackedScene
+@export var orb_scene: PackedScene
+@export var spawn_interval: float = 2.0
+@export var obstacle_speed: float = 20.0
+@export var spawn_distance: float = 50.0
+@export var despawn_distance: float = -10.0
+@export var max_obstacles: int = 10
+
+var spawn_timer: float = 0.0
+var obstacles: Array[Node3D] = []
+
+func _ready() -> void:
+	# Preload scenes if not set
+	if not obstacle_scene:
+		obstacle_scene = preload("res://scenes/obstacle.tscn")
+	if not orb_scene:
+		orb_scene = preload("res://scenes/orb.tscn")
+
+func _process(delta: float) -> void:
+	spawn_timer += delta
+	if spawn_timer >= spawn_interval:
+		spawn_timer = 0.0
+		_spawn_obstacle()
+		_spawn_orb()
+	# Move obstacles and orbs towards player (positive Z direction)
+	for child in get_children():
+		if child is Node3D:
+			child.global_position.z += obstacle_speed * delta
+			if child.global_position.z > despawn_distance:
+				child.queue_free()
+
+func _spawn_obstacle() -> void:
+	if obstacles.size() >= max_obstacles:
+		return
+	var obstacle = obstacle_scene.instantiate()
+	obstacle.global_position = Vector3(randf_range(-8.0, 8.0), randf_range(-5.0, 5.0), spawn_distance)
+	add_child(obstacle)
+	obstacles.append(obstacle)
+
+func _spawn_orb() -> void:
+	var orb = orb_scene.instantiate()
+	orb.global_position = Vector3(randf_range(-8.0, 8.0), randf_range(-5.0, 5.0), spawn_distance)
+	add_child(orb)
+=== END FILE ===
+=== FILE: game_manager.gd ===
+class_name GameManager
+extends Node
+
+signal game_started
+signal game_over
+signal score_updated(new_score: int)
+
+@export var player: Player
+@export var obstacle_manager: ObstacleManager
+
+var is_game_running: bool = false
+var current_score: int = 0
+
+func _ready() -> void:
+	if player:
+		player.score_changed.connect(_on_score_changed)
+		player.game_over.connect(_on_game_over)
+
+func start_game() -> void:
+	is_game_running = true
+	current_score = 0
+	score_updated.emit(current_score)
+	game_started.emit()
+	# Reset player position and state
+	if player:
+		player.global_position = Vector3.ZERO
+		player.is_alive = true
+		player.show()
+		player.set_physics_process(true)
+	# Clear existing obstacles
+	if obstacle_manager:
+		for child in obstacle_manager.get_children():
+			child.queue_free()
+
+func _on_score_changed(new_score: int) -> void:
+	current_score = new_score
+	score_updated.emit(current_score)
+
+func _on_game_over() -> void:
+	is_game_running = false
+	game_over.emit()
+=== END FILE ===
+=== FILE: main.gd ===
+extends Node
+
+@onready var game_manager: GameManager = $GameManager
+@onready var player: Player = $Player
+@onready var obstacle_manager: ObstacleManager = $ObstacleManager
+
+func _ready() -> void:
+	# Connect UI signals if needed
+	game_manager.start_game()
+=== END FILE ===
+=== END OF RESPONSE ===

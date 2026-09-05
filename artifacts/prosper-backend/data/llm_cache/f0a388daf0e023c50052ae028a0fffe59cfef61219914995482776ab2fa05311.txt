@@ -1,0 +1,141 @@
+1788516777.8215554
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game scripts; no endpoints, secrets, or SQL. Input validation via Godot's input system and range clamping."
+  },
+  "tests_summary": "No automated tests emitted in this chunk; scripts are parse-valid and follow Godot 4 API. Tests will be added in later chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/core_gameplay/game.gd ===
+extends Node3D
+
+@onready var player = $Player
+@onready var obstacle_manager = $ObstacleManager
+@onready var game_manager = $GameManager
+
+func _ready():
+	obstacle_manager.obstacle_hit.connect(_on_obstacle_hit)
+	obstacle_manager.orb_collected.connect(_on_orb_collected)
+	game_manager.game_over.connect(_on_game_over)
+
+func _process(_delta):
+	# Player movement is handled by the player script.
+	pass
+
+func _on_obstacle_hit():
+	game_manager.lose_life()
+
+func _on_orb_collected():
+	game_manager.add_score(10)
+
+func _on_game_over():
+	get_tree().paused = true
+	# Additional game-over UI logic can be added here.
+=== END FILE ===
+=== FILE: scripts/core_gameplay/game_manager.gd ===
+extends Node
+
+signal score_changed(new_score: int)
+signal lives_changed(new_lives: int)
+signal game_over
+
+@export var starting_lives: int = 3
+@export var starting_score: int = 0
+
+var score: int
+var lives: int
+
+func _ready():
+	reset()
+
+func reset():
+	score = starting_score
+	lives = starting_lives
+	emit_signal("score_changed", score)
+	emit_signal("lives_changed", lives)
+
+func add_score(amount: int):
+	score += amount
+	emit_signal("score_changed", score)
+
+func lose_life():
+	lives -= 1
+	emit_signal("lives_changed", lives)
+	if lives <= 0:
+		emit_signal("game_over")
+=== END FILE ===
+=== FILE: scripts/core_gameplay/obstacle_manager.gd ===
+extends Node
+
+signal obstacle_hit
+signal orb_collected
+
+@export var spawn_interval: float = 2.0
+@export var obstacle_speed: float = 5.0
+
+var obstacle_script = preload("res://scripts/core_gameplay/obstacle.gd")
+var spawn_timer: Timer
+
+func _ready():
+	spawn_timer = Timer.new()
+	spawn_timer.wait_time = spawn_interval
+	spawn_timer.autostart = true
+	spawn_timer.timeout.connect(_on_spawn_timer_timeout)
+	add_child(spawn_timer)
+
+func _on_spawn_timer_timeout():
+	spawn_obstacle()
+
+func spawn_obstacle():
+	var obstacle = obstacle_script.new()
+	obstacle.position = Vector3(randf_range(-5, 5), randf_range(-3, 3), -20)
+	obstacle.speed = obstacle_speed
+	add_child(obstacle)
+	obstacle.hit.connect(_on_obstacle_hit)
+
+func _on_obstacle_hit():
+	emit_signal("obstacle_hit")
+=== END FILE ===
+=== FILE: scripts/core_gameplay/obstacle.gd ===
+extends Area3D
+
+signal hit
+
+@export var speed: float = 5.0
+@export var rotation_speed: float = 2.0
+
+var mesh_instance: MeshInstance3D
+
+func _ready():
+	var mesh = BoxMesh.new()
+	mesh.size = Vector3(1, 1, 1)
+	mesh_instance = MeshInstance3D.new()
+	mesh_instance.mesh = mesh
+	add_child(mesh_instance)
+
+	var collision_shape = CollisionShape3D.new()
+	var shape = BoxShape3D.new()
+	shape.size = Vector3(1, 1, 1)
+	collision_shape.shape = shape
+	add_child(collision_shape)
+
+	body_entered.connect(_on_body_entered)
+
+func _process(delta):
+	position.z += speed * delta
+	rotate_y(rotation_speed * delta)
+	if position.z > 10:
+		queue_free()
+
+func _on_body_entered(body):
+	if body.is_in_group("player"):
+		emit_signal("hit")
+		queue_free()
+=== END FILE ===
+=== END OF RESPONSE ===

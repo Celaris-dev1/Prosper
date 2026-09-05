@@ -10,6 +10,7 @@ Phase 3 upgrades for CC3:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -855,6 +856,7 @@ def _platform_block(unit: Unit) -> str:
         tok in p for tok in (
             "phaser", "javascript", "js",
             "godot", "gdscript", "roblox", "luau", "unity", "csharp",
+            "threejs", "three.js", "babylonjs", "babylon.js", "webgl",
         )
     )
     _python_platform = "pygame" in p or p in ("py", "python")
@@ -872,7 +874,7 @@ def _platform_block(unit: Unit) -> str:
             lang, ext = "gdscript", "gd"
         elif any(tok in p for tok in ("roblox", "luau", "lua")):
             lang, ext = "luau", "lua"
-        elif any(tok in p for tok in ("phaser", "javascript", "js")):
+        elif any(tok in p for tok in ("phaser", "javascript", "js", "threejs", "three.js", "babylonjs", "babylon.js", "webgl")):
             lang, ext = "typescript", "ts"
         elif any(tok in p for tok in ("unity", "csharp", "cs")):
             lang, ext = "csharp", "cs"
@@ -965,6 +967,116 @@ def _platform_block(unit: Unit) -> str:
     return "\n".join(lines)
 
 
+async def retrieve_learned_context(
+    unit: "Unit",
+    *,
+    top_k: int = 4,
+    candidate_pool: int = 24,
+) -> str:
+    """
+    bugs.txt SPECIAL SECTION 1 fix B / SECTION 2 fix C: consult Prosper's
+    semantic memory during code generation, keyed on the unit's platform +
+    genre, filtered to `topic:<...>`-tagged crystals (the same convention
+    /learn and the build-success crystallizer write).
+
+    Returns a prompt block, or "" when memory is empty/unavailable — memory
+    failure must NEVER block a build (never-block guard, same rule as
+    routes/code.py `_retrieve_memory_context`).
+
+    Standalone/module use: builds its own retriever from the app singletons
+    when they exist; returns "" otherwise (e.g. unit tests, CLI runs without
+    the API server).
+    """
+    try:
+        from memory.retrieval import MemoryRetriever
+
+        semantic = None
+        graph = None
+        working = None
+        try:
+            # App singletons (the running API server) — preferred so the
+            # conductor and /code share one in-process index.
+            from config import get_state as _gs  # noqa: F401
+        except Exception:
+            pass
+        # main.py wires app.state.{semantic,graph,working}; conductor runs in
+        # the same process, so reach the FastAPI app through the lazy accessor
+        # when available, else construct fresh instances.
+        try:
+            import main as _main
+            _st = getattr(getattr(_main, "app", None), "state", None)
+            if _st is not None:
+                semantic = getattr(_st, "semantic", None)
+                graph = getattr(_st, "graph", None)
+                working = getattr(_st, "working", None)
+        except Exception:
+            pass
+        if semantic is None:
+            from memory.semantic import SemanticMemory
+            semantic = SemanticMemory()
+        if graph is None:
+            # Same class main.py wires into app.state.graph (has the
+            # find_entities/get_related surface the retriever expects).
+            from memory.graph_store import LocalGraphStore
+            graph = LocalGraphStore()
+        if working is None:
+            from memory.layer2 import WorkingMemory
+            working = WorkingMemory()
+
+        query = f"{unit.platform or ''} {unit.genre or ''} {unit.summary or ''} {unit.id}".strip()
+
+        retriever = MemoryRetriever(semantic, graph, working)
+        pipeline = await retriever.retrieve(
+            query=query,
+            top_k=max(top_k * 3, 12),  # over-fetch so the tag filter has room
+            candidate_pool=candidate_pool,
+            use_graph=True,
+            graph_depth=1,
+            use_rerank=True,
+            debug=False,
+        )
+
+        crystals = pipeline.get("crystals") or []
+        # Tag-filter: platform/genre namespace (the /learn and build-success
+        # crystallizer convention). A crystal matches when it carries a tag
+        # for THIS unit's platform or genre (topic:<x> or bare <x>).
+        # `topic:build-success` alone is not sufficient — the skill must also
+        # be keyed to what we're building, else an rpg/python unit would pull
+        # in every arcade/phaser skill.
+        _platform = (unit.platform or "").lower().split("+")[0].strip()
+        _genre = (unit.genre or "").lower().strip()
+        target_topics = {t for t in (_platform, _genre) if t}
+        target_tags = {f"topic:{t}" for t in target_topics} | target_topics
+
+        def _matches_unit(c: dict) -> bool:
+            tags = [str(t or "").lower() for t in (c.get("tags") or [])]
+            return any(t in target_tags for t in tags)
+
+        matches = [c for c in crystals if _matches_unit(c)][:top_k]
+
+        if not matches:
+            return ""
+
+        snippets = []
+        for c in matches:
+            snippet = (c.get("text") or c.get("summary") or c.get("content") or "")[:1200]
+            title = c.get("title") or c.get("crystal_id") or "Crystal"
+            snippets.append(f"### From: {title}\n{snippet}")
+
+        return (
+            "\n\n**LEARNED-KNOWLEDGE CONTEXT (from Prosper's memory — crystals "
+            f"from past successful builds and /learn runs, topics={sorted(target_topics)}):**\n\n"
+            + "\n\n".join(snippets)
+            + "\n\n— Apply the patterns above when they fit this unit. These come "
+              "from builds that shipped playable; prefer their proven structure "
+              "(scene lifecycle, input handling, gate-satisfying shapes) over "
+              "inventing new ones."
+        )
+    except Exception as e:
+        print(f"[conductor] ⚠️  learned-memory retrieval skipped for {unit.id}: {e}")
+        return ""
+
+
 def build_prompt(
     unit: Unit,
     registry: ContractRegistry,
@@ -972,6 +1084,7 @@ def build_prompt(
     workspace_root: Path | None = None,
     project_id: str | None = None,
     frontend_plan: dict | None = None,
+    learned_context: str = "",
 ) -> str:
     """
     Phase 3: Context threshold + platform-specific injection.
@@ -997,6 +1110,125 @@ def build_prompt(
     """
     sibling_plan = _sibling_plan_block(unit, all_units)
     context = sibling_plan
+    # ASSET CATALOG: the asset_manifest unit downloads real licensed files and
+    # writes assets/manifest.json *for downstream units to use* — but nothing
+    # previously read it, so game code shipped placeholder shapes while real
+    # sprites sat on disk. Inject the catalog (entity ids + local paths +
+    # licenses) into client/frontend units when a manifest exists so the
+    # generator loads real assets in preload()/setup instead of drawing
+    # placeholders. Non-blocking: missing/invalid manifest -> no block.
+    if workspace_root and project_id and unit.kind in ("service", "frontend", "integration"):
+        try:
+            _manifest_path = (
+                Path(workspace_root) / "projects" / project_id
+                / "units" / "asset_manifest" / "assets" / "manifest.json"
+            )
+            if _manifest_path.exists():
+                _mf = json.loads(_manifest_path.read_text(encoding="utf-8"))
+                _sourced = _mf.get("sourced") or []
+                # 2D-browser filter: a .glb/.gltf model can't be a Phaser
+                # texture, and offering one makes the LLM "wire" an unusable
+                # path. For browser-2D platforms only offer files Phaser can
+                # actually load; Godot (3D-capable) gets the full catalog.
+                _is_2d_browser = any(
+                    tok in (unit.platform or "").lower()
+                    for tok in ("phaser", "generic-web", "web", "html")
+                )
+                _BROWSER_2D_EXTS = (
+                    ".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif",
+                    ".mp3", ".ogg", ".wav", ".json",
+                )
+                def _usable(e: dict) -> bool:
+                    if not _is_2d_browser:
+                        return True
+                    p = (e.get("local_path") or "").lower()
+                    return p.endswith(_BROWSER_2D_EXTS)
+                _sourced = [e for e in _sourced if _usable(e)]
+                if _sourced:
+                    _lines = [
+                        f"- `{e.get('entity_id')}` — {e.get('type')} at "
+                        f"`{e.get('local_path')}` (license: {e.get('meta_license') or 'unknown'})"
+                        for e in _sourced if e.get("local_path")
+                    ]
+                    # Publish for the deterministic lifecycle injector: when a
+                    # Phaser scene's preload() comes back trivial, the injector
+                    # wires these entries in mechanically rather than trusting
+                    # the LLM to have followed this catalog block.
+                    _ASSET_CATALOG_CTX.set(_sourced)
+                    if _lines:
+                        context += (
+                            "\n\nASSET CATALOG (AUTHORITATIVE — real downloaded files, "
+                            "use these instead of placeholder shapes/colors):\n"
+                            + "\n".join(_lines)
+                            + "\nLoad each file you need by its path above (e.g. "
+                            "this.load.image('<entity_id>', '<local_path>') in Phaser "
+                            "preload, or preload('<entity_id>', '<local_path>') in Godot) "
+                            "and render with the loaded texture/mesh. Keep attribution "
+                            "from the manifest's meta_attribution in a credits line if "
+                            "the license requires it. Do NOT invent asset paths that are "
+                            "not listed above.\n"
+                        )
+        except Exception as _ae:
+            print(f"[conductor] asset-catalog injection skipped for {unit.id}: {_ae}")
+    # PHASER PHYSICS-BODY CONTRACT (observed: shooter 1f063052 + breakout
+    # 1c1c58a2 shipped sprites added via add.image() into staticGroup.add(),
+    # which gives them NO physics body — collisions pass straight through,
+    # nothing can be killed). State the contract for browser-2D units.
+    _plat_low = (unit.platform or "").lower()
+    _is_3d_web_unit = any(
+        tok in _plat_low for tok in ("threejs", "three.js", "three", "babylon", "webgl")
+    )
+    # "js" as a substring also matches "threejs" — exclude 3D web platforms
+    # or player_controller-style units get a Phaser contract and emit Phaser
+    # code on a three.js build (observed: 336eda3d player_controller).
+    _is_2d_unit = not _is_3d_web_unit and any(
+        tok in _plat_low
+        for tok in ("phaser", "javascript", "js", "web", "html")
+    )
+    if _is_2d_unit:
+        context += (
+            "\n\nPHASER PHYSICS CONTRACT (probe-enforced):\n"
+            "- Collidable game objects MUST be created through the physics "
+            "factory so they have bodies: this.physics.add.image(...), "
+            "this.physics.add.staticImage(...), or "
+            "group.create(x, y, key) on a physics group.\n"
+            "- NEVER this.add.image(...) followed by staticGroup.add(obj) — "
+            "that object gets no body and colliders ignore it.\n"
+            "- this.add.rectangle/circle are display-only shapes; a physics "
+            "body must come from physics.add.existing(obj, true) at minimum.\n"
+            "- Display shapes (rectangle/circle/arc) have NO setTexture — "
+            "never call setTexture on them. If an object should show a "
+            "loaded sprite, create it as physics.add.image(x, y, key) "
+            "directly (observed: RPG 5fd3fb0d crashed on "
+            "player.setTexture after add.rectangle).\n"
+            "- Loaded texture keys must match the this.load.image key "
+            "exactly.\n"
+        )
+    if _is_3d_web_unit:
+        context += (
+            "\n\nTHREE.JS PLATFORM CONTRACT (probe-enforced):\n"
+            "- This is a THREE.JS build. NEVER import Phaser or write "
+            "Phaser.Scene/game code. Import via: import * as THREE from 'three'.\n"
+            "- Rendering: new THREE.WebGLRenderer({antialias:true}), "
+            "renderer.setSize(innerWidth, innerHeight), "
+            "document.body.appendChild(renderer.domElement), and a "
+            "requestAnimationFrame loop that calls update then "
+            "renderer.render(scene, camera).\n"
+            "- Use THREE.Scene + THREE.PerspectiveCamera; meshes from "
+            "THREE.Mesh(new THREE.BoxGeometry/SphereGeometry(...), "
+            "new THREE.MeshStandardMaterial({color:0x...})).\n"
+            "- Export named classes (e.g. export class PlayerController) "
+            "from index-style files so the integration unit can import them. "
+            "Siblings import as relative module paths, e.g. "
+            "import { PlayerController } from '../player_controller'.\n"
+            "- Input: window.addEventListener('keydown'/'keyup') tracking a "
+            "keys object, applied in update(delta).\n"
+        )
+    # bugs.txt SPECIAL SECTION 1 fix B: pre-fetched learned-knowledge block
+    # (see retrieve_learned_context). Empty string when memory has nothing
+    # relevant — never blocks the build.
+    if learned_context:
+        context += learned_context
     if len(all_units) <= FILE_COUNT_THRESHOLD:
         # Below threshold: also inject the on-disk public surface of already-built
         # sibling units so cross-unit imports line up with real exports.
@@ -1013,9 +1245,48 @@ def build_prompt(
     # Browser-native client: inject the DECLARED scene-DAG so the generator emits
     # exactly the scenes the scene contract / browser gate expect (boot + keys),
     # not an invented superset it never ships.
-    _is_browser_client = bool(unit.platform) and any(
+    # Scene-DAG + Phaser-flavored wording must not fire for three.js builds
+    # ("js" substring matches "threejs") — the "register in the Phaser
+    # scene: [...] config" instruction converts 3D units to Phaser.
+    _is_3d_web = any(
+        tok in (unit.platform or "").lower()
+        for tok in ("threejs", "three.js", "three", "babylon", "webgl")
+    )
+    _is_browser_client = bool(unit.platform) and not _is_3d_web and any(
         tok in (unit.platform or "").lower() for tok in ("phaser", "javascript", "js")
     )
+    # Godot type-safety contract (observed PARSE_FAIL round 2-4 of f3b29e87:
+    # main.gd assigned a Node2D ui_layer to a Node3D game_world var). The
+    # integration unit wires a 3D world and a 2D UI into one tree — the exact
+    # place dimension mismatches ship. State the contract explicitly instead
+    # of hoping the model infers it.
+    _is_godot_unit = any(
+        tok in (unit.platform or "").lower() for tok in ("godot", "gdscript")
+    )
+    if _is_godot_unit and unit.id == "integration_pass":
+        context += (
+            "\n\nGODOT WIRING TYPE CONTRACT (parse-probe enforced):\n"
+            "- The game world is a Node3D subtree; the UI overlay is a "
+            "CanvasLayer/Control subtree. They are SIBLINGS under the root, "
+            "never parent-child.\n"
+            "- Declare vars with the exact node type they hold: "
+            "`var game_world: Node3D`, `var ui_layer: CanvasLayer` (or Control). "
+            "NEVER assign a 2D node to a 3D-typed var or vice versa — it is a "
+            "hard Parse Error in Godot 4, not a warning.\n"
+            "- Scene preloads must point at files that exist. Prefer "
+            "`preload(\"res://scenes/<name>.tscn\")` — the assembler promotes "
+            "unit `scenes/` folders to a root `res://scenes/`, so reference "
+            "sibling scenes by that flat path.\n"
+            "- 2D-vs-3D API TRAPS (hard parse/arity errors — the 2D form does "
+            "NOT exist on Node3D): Node3D.rotate(axis: Vector3, angle: float) "
+            "needs TWO args, never `rotate(angle)`; spin with "
+            "`rotate_object_local(Vector3.UP, delta * speed)` or set "
+            "`rotation.y`. Use `position: Vector3` / `look_at(from, to)` "
+            "(Node2D uses Vector2 and `rotation` in radians). Collision: "
+            "`Area3D`/`RigidBody3D`/`CollisionShape3D` + `BoxShape3D`/"
+            "`SphereShape3D` — never the 2D shapes. Spawns/movement in the "
+            "world must be 3-vectored (`Vector3(0, y, z)`), UI stays Vector2.\n"
+        )
     if frontend_plan and _is_browser_client:
         scenes = (frontend_plan or {}).get("scenes") or []
         boot = (frontend_plan or {}).get("boot") or ""
@@ -1368,6 +1639,32 @@ _PHASER_LIFECYCLE_TEMPLATE = """\
   }
 """
 
+# Asset catalog for the unit currently being built (list of manifest entries).
+# Set by the ASSET CATALOG injection in build_prompt; read by the lifecycle
+# injector so a trivial preload() gets REAL downloaded-asset loads wired in
+# deterministically instead of shipping placeholder rectangles.
+_ASSET_CATALOG_CTX: contextvars.ContextVar = contextvars.ContextVar(
+    "prosper_asset_catalog", default=None
+)
+
+_AUDIO_EXTS = (".mp3", ".ogg", ".wav")
+
+
+def _preload_wiring_lines() -> list[str]:
+    """this.load.* lines for every usable catalog entry (images then audio)."""
+    entries = _ASSET_CATALOG_CTX.get() or []
+    lines: list[str] = []
+    for e in entries:
+        eid = e.get("entity_id")
+        path = e.get("local_path")
+        if not eid or not path:
+            continue
+        if path.lower().endswith(_AUDIO_EXTS):
+            lines.append(f"    this.load.audio('{eid}', '{path}');")
+        else:
+            lines.append(f"    this.load.image('{eid}', '{path}');")
+    return lines
+
 
 def _strip_phaser_lifecycle_methods(class_body: str) -> tuple[str, dict[str, str]]:
     """Remove preload/create/update method declarations from a class body.
@@ -1412,6 +1709,25 @@ def _strip_phaser_lifecycle_methods(class_body: str) -> tuple[str, dict[str, str
         if best_body is not None and best_len > 20:
             kept[method] = best_body
     return class_body, kept
+
+
+def _rename_dangling_update_refs(body: str) -> str:
+    """Fix the `_time`/`_delta` splice mismatch (Aetherfall build failure).
+
+    The lifecycle template declares `update(_time, _delta)` (unused-param
+    convention), but LLM-authored bodies reference the natural names
+    `time`/`delta`. Splicing such a body under the template signature
+    dangles every reference — `ReferenceError: time is not defined` on the
+    first frame, freezing the game. Rewrite bare `time`/`delta` identifier
+    references in the body to the declared `_time`/`_delta`.
+    """
+    # Word-boundary match that won't touch `this.time`, `time.now`,
+    # `lastFireTime`, `deltaX`, string contents in quotes are still a risk in
+    # theory but Phaser update bodies don't quote the words time/delta in
+    # practice; the transformation is strictly safer than the dangling refs.
+    body = re.sub(r"(?<![\w$.])(time)(?![\w$])", "_time", body)
+    body = re.sub(r"(?<![\w$.])(delta)(?![\w$])", "_delta", body)
+    return body
 
 
 def _ensure_phaser_lifecycle(body: str) -> tuple[str, list[str]]:
@@ -1475,6 +1791,11 @@ def _ensure_phaser_lifecycle(body: str) -> tuple[str, list[str]]:
             for method, llm_body in kept_bodies.items():
                 # The template declares each method as `name(...) { ... }`.
                 # Find the template's method block and replace the body.
+                # For update(), the template signature is (_time, _delta) but
+                # the LLM body references (time, delta) — rewrite the body's
+                # bare refs to the declared names so nothing dangles.
+                if method == "update":
+                    llm_body = _rename_dangling_update_refs(llm_body)
                 tmpl_m = re.search(
                     r"(" + re.escape(method) + r"\s*\([^)]*\)\s*\{)([^}]*)\}",
                     lifecycle, flags=re.S
@@ -1485,6 +1806,22 @@ def _ensure_phaser_lifecycle(body: str) -> tuple[str, list[str]]:
                         + llm_body
                         + lifecycle[tmpl_m.end(2):]
                     )
+        # ASSET AUTO-WIRING: if preload() survived as the deterministic
+        # scaffold (the LLM ignored the catalog — the exact failure where
+        # real downloaded sprites sat on disk while the game drew colored
+        # rectangles), wire the unit's catalog entries in mechanically.
+        if "Deterministic scaffold" in lifecycle.split("create()")[0]:
+            _wire_lines = _preload_wiring_lines()
+            if _wire_lines:
+                lifecycle = lifecycle.replace(
+                    "    // Deterministic scaffold (v1.txt §1.2). Replace with real asset loads.\n"
+                    "    // Example: this.load.image('player', 'assets/player.png');",
+                    "\n".join(_wire_lines),
+                    1,
+                )
+                change_log.append(
+                    f"auto-wired {len(_wire_lines)} catalog asset load(s) into preload of {class_name}"
+                )
         patched_class = "class " + class_name + " extends Phaser.Scene {" + lifecycle + stripped_body + "}"
         out.append(patched_class)
         if kept_bodies:
@@ -1514,10 +1851,14 @@ class UnitBuilder:
         # Phase 3: Use new build_prompt with context threshold + real sibling
         # API surface (relative to workspace_root + project id so on-disk units
         # are read, keeping cross-unit imports aligned with real exports).
+        # bugs.txt SPECIAL SECTION 1 fix B: pre-fetch learned-knowledge crystals
+        # (async — build_prompt itself stays sync) keyed on platform+genre.
+        _learned = await retrieve_learned_context(unit)
         context = build_prompt(
             unit, registry, plan.units,
             workspace_root=workspace_root, project_id=plan.spec.id,
             frontend_plan=getattr(plan, "frontend_plan", None) or None,
+            learned_context=_learned,
         )
         contracts_in_blob = registry.bundle_for_unit(unit.contracts_in) or "(none)"
         threat_notes = getattr(unit, "notes", "") or "No threat model specified — apply general OWASP Top 10 mitigations."
@@ -1566,6 +1907,14 @@ class UnitBuilder:
             )
             if _src:
                 _reve += f"PLAY/CONTEXT EVIDENCE (real headless-browser run):\n{_src[:2500]}\n"
+            _cerrs = _regen_evidence.get("console_errors")
+            if isinstance(_cerrs, list) and _cerrs:
+                _reve += (
+                    "BROWSER CONSOLE ERRORS (exact, from the failed run — fix the "
+                    "root cause of each):\n"
+                    + "\n".join(f"  ! {str(e)[:500]}" for e in _cerrs[:10])
+                    + "\n"
+                )
             _reve += "Fix the root cause of THIS failure in the files you emit.\n"
             prompt = prompt + _reve
 
@@ -1609,7 +1958,14 @@ class UnitBuilder:
         # the lifecycle shell).
         try:
             _p_live = (unit.platform or "generic").lower()
-            if any(tok in _p_live for tok in ("phaser", "javascript", "js")):
+            # THREE.JS builds must NOT get a Phaser scaffold — "js" as a
+            # substring also matches "threejs" (observed: 336eda3d
+            # player_controller got a Phaser GameScene injected on a three.js
+            # regen, unbundleable).
+            _is_3d_live = any(
+                tok in _p_live for tok in ("threejs", "three.js", "three", "babylon", "webgl")
+            )
+            if not _is_3d_live and any(tok in _p_live for tok in ("phaser", "javascript", "js")):
                 _udir_live = (
                     Path(workspace_root) / "projects" / plan.spec.id / "units" / unit.id
                 )

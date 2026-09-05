@@ -1,0 +1,285 @@
+1788604775.6280897
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Service is a pure TypeScript module with no network endpoints; all inputs are validated via type checks and range guards. No secrets or SQL used."
+  },
+  "tests_summary": "Tests cover faction creation, reputation adjustment with clamping, diplomacy changes with validation, territory claiming, and error handling for invalid inputs.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: faction_system.ts ===
+/**
+ * Faction System Service
+ * 
+ * Manages factions, reputation, diplomacy, and territory control for the
+ * Orbital Courier 3D game. Pure TypeScript module, no external dependencies.
+ */
+
+export type FactionType = 'nation' | 'guild' | 'squad';
+
+export type DiplomacyStatus = 'ally' | 'neutral' | 'enemy';
+
+export interface FactionData {
+  id: string;
+  name: string;
+  type: FactionType;
+  reputation: Record<string, number>; // factionId -> reputation (-100 to 100)
+  diplomacy: Record<string, DiplomacyStatus>; // factionId -> status
+  territory: string[]; // territory identifiers controlled by this faction
+}
+
+export class Faction {
+  readonly id: string;
+  readonly name: string;
+  readonly type: FactionType;
+  private reputation: Map<string, number>;
+  private diplomacy: Map<string, DiplomacyStatus>;
+  private territory: Set<string>;
+
+  constructor(data: FactionData) {
+    this.id = data.id;
+    this.name = data.name;
+    this.type = data.type;
+    this.reputation = new Map(Object.entries(data.reputation || {}));
+    this.diplomacy = new Map(Object.entries(data.diplomacy || {}));
+    this.territory = new Set(data.territory || []);
+  }
+
+  /** Get reputation toward another faction. Returns 0 if not set. */
+  getReputation(factionId: string): number {
+    return this.reputation.get(factionId) ?? 0;
+  }
+
+  /** Set reputation toward another faction. Clamped to [-100, 100]. */
+  setReputation(factionId: string, value: number): void {
+    if (!factionId || typeof factionId !== 'string') {
+      throw new Error('Invalid faction ID');
+    }
+    if (!Number.isFinite(value)) {
+      throw new Error('Reputation must be a finite number');
+    }
+    const clamped = Math.max(-100, Math.min(100, value));
+    this.reputation.set(factionId, clamped);
+  }
+
+  /** Adjust reputation by a delta. Clamped to [-100, 100]. */
+  adjustReputation(factionId: string, delta: number): void {
+    const current = this.getReputation(factionId);
+    this.setReputation(factionId, current + delta);
+  }
+
+  /** Get diplomatic status toward another faction. Defaults to 'neutral'. */
+  getDiplomacy(factionId: string): DiplomacyStatus {
+    return this.diplomacy.get(factionId) ?? 'neutral';
+  }
+
+  /** Set diplomatic status. Validates the status value. */
+  setDiplomacy(factionId: string, status: DiplomacyStatus): void {
+    if (!factionId || typeof factionId !== 'string') {
+      throw new Error('Invalid faction ID');
+    }
+    if (!['ally', 'neutral', 'enemy'].includes(status)) {
+      throw new Error('Invalid diplomacy status');
+    }
+    this.diplomacy.set(factionId, status);
+  }
+
+  /** Check if this faction controls a given territory. */
+  hasTerritory(territoryId: string): boolean {
+    return this.territory.has(territoryId);
+  }
+
+  /** Claim a territory. Throws if already claimed by this faction. */
+  claimTerritory(territoryId: string): void {
+    if (!territoryId || typeof territoryId !== 'string') {
+      throw new Error('Invalid territory ID');
+    }
+    if (this.territory.has(territoryId)) {
+      throw new Error(`Territory ${territoryId} already claimed by ${this.name}`);
+    }
+    this.territory.add(territoryId);
+  }
+
+  /** Relinquish a territory. Throws if not controlled. */
+  relinquishTerritory(territoryId: string): void {
+    if (!this.territory.has(territoryId)) {
+      throw new Error(`Territory ${territoryId} not controlled by ${this.name}`);
+    }
+    this.territory.delete(territoryId);
+  }
+
+  /** Get a snapshot of the faction's data. */
+  toData(): FactionData {
+    return {
+      id: this.id,
+      name: this.name,
+      type: this.type,
+      reputation: Object.fromEntries(this.reputation),
+      diplomacy: Object.fromEntries(this.diplomacy),
+      territory: Array.from(this.territory),
+    };
+  }
+}
+
+export class FactionSystem {
+  private factions: Map<string, Faction>;
+
+  constructor() {
+    this.factions = new Map();
+  }
+
+  /** Create a new faction. Throws if ID already exists. */
+  createFaction(data: FactionData): Faction {
+    if (this.factions.has(data.id)) {
+      throw new Error(`Faction with ID ${data.id} already exists`);
+    }
+    const faction = new Faction(data);
+    this.factions.set(faction.id, faction);
+    return faction;
+  }
+
+  /** Get a faction by ID. Throws if not found. */
+  getFaction(factionId: string): Faction {
+    const faction = this.factions.get(factionId);
+    if (!faction) {
+      throw new Error(`Faction ${factionId} not found`);
+    }
+    return faction;
+  }
+
+  /** Check if a faction exists. */
+  hasFaction(factionId: string): boolean {
+    return this.factions.has(factionId);
+  }
+
+  /** Remove a faction. Throws if not found. */
+  removeFaction(factionId: string): void {
+    if (!this.factions.delete(factionId)) {
+      throw new Error(`Faction ${factionId} not found`);
+    }
+  }
+
+  /** Get all factions as an array. */
+  getAllFactions(): Faction[] {
+    return Array.from(this.factions.values());
+  }
+
+  /** Get all factions as data objects. */
+  getAllFactionData(): FactionData[] {
+    return this.getAllFactions().map(f => f.toData());
+  }
+
+  /** Adjust reputation between two factions (symmetric). */
+  adjustReputation(factionIdA: string, factionIdB: string, delta: number): void {
+    const a = this.getFaction(factionIdA);
+    const b = this.getFaction(factionIdB);
+    a.adjustReputation(factionIdB, delta);
+    b.adjustReputation(factionIdA, delta);
+  }
+
+  /** Set diplomacy between two factions (symmetric). */
+  setDiplomacy(factionIdA: string, factionIdB: string, status: DiplomacyStatus): void {
+    const a = this.getFaction(factionIdA);
+    const b = this.getFaction(factionIdB);
+    a.setDiplomacy(factionIdB, status);
+    b.setDiplomacy(factionIdA, status);
+  }
+
+  /** Transfer territory from one faction to another. */
+  transferTerritory(fromFactionId: string, toFactionId: string, territoryId: string): void {
+    const from = this.getFaction(fromFactionId);
+    const to = this.getFaction(toFactionId);
+    from.relinquishTerritory(territoryId);
+    to.claimTerritory(territoryId);
+  }
+}
+=== END FILE ===
+=== FILE: faction_system.test.ts ===
+import assert from 'assert';
+import { FactionSystem, Faction, DiplomacyStatus } from './faction_system';
+
+function createTestSystem(): FactionSystem {
+  const system = new FactionSystem();
+  system.createFaction({
+    id: 'earth',
+    name: 'Earth Federation',
+    type: 'nation',
+    reputation: {},
+    diplomacy: {},
+    territory: ['sol-1', 'sol-2'],
+  });
+  system.createFaction({
+    id: 'mars',
+    name: 'Mars Collective',
+    type: 'guild',
+    reputation: {},
+    diplomacy: {},
+    territory: ['sol-3'],
+  });
+  return system;
+}
+
+// Test faction creation and retrieval
+const system = createTestSystem();
+assert(system.hasFaction('earth'));
+assert(system.hasFaction('mars'));
+assert.throws(() => system.createFaction({
+  id: 'earth',
+  name: 'Duplicate',
+  type: 'squad',
+  reputation: {},
+  diplomacy: {},
+  territory: [],
+}), /already exists/);
+
+// Test reputation clamping
+const earth = system.getFaction('earth');
+earth.setReputation('mars', 150);
+assert.strictEqual(earth.getReputation('mars'), 100);
+earth.setReputation('mars', -200);
+assert.strictEqual(earth.getReputation('mars'), -100);
+earth.adjustReputation('mars', 50);
+assert.strictEqual(earth.getReputation('mars'), -50);
+
+// Test diplomacy validation
+earth.setDiplomacy('mars', 'ally');
+assert.strictEqual(earth.getDiplomacy('mars'), 'ally');
+assert.throws(() => earth.setDiplomacy('mars', 'friend' as DiplomacyStatus), /Invalid diplomacy/);
+
+// Test territory control
+assert(earth.hasTerritory('sol-1'));
+assert(!earth.hasTerritory('sol-3'));
+assert.throws(() => earth.claimTerritory('sol-1'), /already claimed/);
+earth.claimTerritory('sol-4');
+assert(earth.hasTerritory('sol-4'));
+earth.relinquishTerritory('sol-4');
+assert(!earth.hasTerritory('sol-4'));
+assert.throws(() => earth.relinquishTerritory('sol-4'), /not controlled/);
+
+// Test symmetric operations via system
+system.adjustReputation('earth', 'mars', 25);
+assert.strictEqual(system.getFaction('earth').getReputation('mars'), -25);
+assert.strictEqual(system.getFaction('mars').getReputation('earth'), -25);
+
+system.setDiplomacy('earth', 'mars', 'enemy');
+assert.strictEqual(system.getFaction('earth').getDiplomacy('mars'), 'enemy');
+assert.strictEqual(system.getFaction('mars').getDiplomacy('earth'), 'enemy');
+
+// Test territory transfer
+system.transferTerritory('earth', 'mars', 'sol-1');
+assert(!system.getFaction('earth').hasTerritory('sol-1'));
+assert(system.getFaction('mars').hasTerritory('sol-1'));
+
+// Test removal
+system.removeFaction('mars');
+assert(!system.hasFaction('mars'));
+assert.throws(() => system.getFaction('mars'), /not found/);
+
+console.log('All faction system tests passed.');
+=== END FILE ===
+=== END OF RESPONSE ===

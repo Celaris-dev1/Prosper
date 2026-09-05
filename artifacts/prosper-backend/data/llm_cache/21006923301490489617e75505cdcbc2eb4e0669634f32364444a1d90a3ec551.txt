@@ -1,0 +1,185 @@
+1788596655.6525104
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no endpoints. Input validation via keyboard polling and game logic constraints."
+  },
+  "tests_summary": "No new tests written in this integration pass; existing unit tests from dependent units (core_gameplay, ui_system) cover game logic and UI. This pass only wires them together.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { gameConfig } from './config';
+
+new Phaser.Game(gameConfig);
+=== END FILE ===
+=== FILE: config.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene';
+import { TILE_SIZE, GRID_SIZE } from '../asset_manifest';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: TILE_SIZE * GRID_SIZE,
+  height: TILE_SIZE * GRID_SIZE,
+  backgroundColor: '#000000',
+  scene: [GameScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+};
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+import { SnakeGame } from '../core_gameplay';
+import { UIManager } from '../ui_system';
+import { TILE_SIZE, GRID_SIZE, APPLE_KEY, SNAKE_HEAD_KEY, SNAKE_BODY_KEY } from '../asset_manifest';
+import { COLORS } from '../design_subagent';
+
+export class GameScene extends Phaser.Scene {
+  private snakeGame!: SnakeGame;
+  private uiManager!: UIManager;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private wasd!: { up: Phaser.Input.Keyboard.Key; down: Phaser.Input.Keyboard.Key; left: Phaser.Input.Keyboard.Key; right: Phaser.Input.Keyboard.Key };
+  private snakeGraphics!: Phaser.GameObjects.Graphics;
+  private appleGraphics!: Phaser.GameObjects.Graphics;
+  private lastMoveTime = 0;
+  private moveInterval = 150; // ms
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Using graphics for rendering; no external assets needed.
+    // If sprites are added later, load them here:
+    // this.load.image(APPLE_KEY, 'assets/apple.png');
+    // this.load.image(SNAKE_HEAD_KEY, 'assets/snake_head.png');
+    // this.load.image(SNAKE_BODY_KEY, 'assets/snake_body.png');
+  }
+
+  create() {
+    this.snakeGame = new SnakeGame(GRID_SIZE, TILE_SIZE);
+    this.uiManager = new UIManager(this);
+    this.cursors = this.input.keyboard.createCursorKeys();
+    this.wasd = {
+      up: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W),
+      down: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S),
+      left: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A),
+      right: this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
+    };
+    this.snakeGraphics = this.add.graphics();
+    this.appleGraphics = this.add.graphics();
+    this.lastMoveTime = 0;
+    this.draw();
+  }
+
+  update(time: number, delta: number) {
+    // Handle input
+    if (this.cursors.left.isDown || this.wasd.left.isDown) {
+      this.snakeGame.setDirection('left');
+    } else if (this.cursors.right.isDown || this.wasd.right.isDown) {
+      this.snakeGame.setDirection('right');
+    } else if (this.cursors.up.isDown || this.wasd.up.isDown) {
+      this.snakeGame.setDirection('up');
+    } else if (this.cursors.down.isDown || this.wasd.down.isDown) {
+      this.snakeGame.setDirection('down');
+    }
+
+    // Move at fixed interval
+    if (time - this.lastMoveTime > this.moveInterval) {
+      this.snakeGame.move();
+      this.lastMoveTime = time;
+      this.draw();
+      this.uiManager.updateScore(this.snakeGame.getScore());
+      if (this.snakeGame.isGameOver()) {
+        this.uiManager.showGameOver();
+        this.scene.pause();
+      }
+    }
+  }
+
+  private draw() {
+    this.snakeGraphics.clear();
+    this.appleGraphics.clear();
+
+    // Draw apple
+    const apple = this.snakeGame.getApple();
+    if (apple) {
+      this.appleGraphics.fillStyle(COLORS.apple, 1);
+      this.appleGraphics.fillRect(apple.x * TILE_SIZE, apple.y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+    }
+
+    // Draw snake
+    const snake = this.snakeGame.getSnake();
+    snake.forEach((segment, index) => {
+      const color = index === 0 ? COLORS.snakeHead : COLORS.snakeBody;
+      this.snakeGraphics.fillStyle(color, 1);
+      this.snakeGraphics.fillRect(segment.x * TILE_SIZE, segment.y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+    });
+  }
+}
+=== END FILE ===
+=== FILE: README.md ===
+# Serpent Garden - Classic Snake
+
+Grid-based classic snake game on a 20x20 tile board. Player steers an ever-growing snake with arrow keys or WASD to eat apples that spawn at random empty cells. Each apple eaten grows the snake by one.
+
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Build the project:
+   ```bash
+   npm run build
+   ```
+
+3. Start the development server:
+   ```bash
+   npm start
+   ```
+
+## Environment Variables
+
+No environment variables are required for local development. For deployment, ensure the static build output is served from the `dist/` directory.
+
+## Deploy Guide
+
+### Static Hosting (e.g., Netlify, Vercel, GitHub Pages)
+
+1. Build the project:
+   ```bash
+   npm run build
+   ```
+2. Deploy the `dist/` directory to your static host.
+
+### Docker
+
+A `Dockerfile` is not included in this unit; refer to the project-level deployment configuration.
+
+## Controls
+
+- Arrow keys or WASD to change direction.
+- The snake cannot reverse direction instantly.
+
+## Architecture
+
+This integration pass wires together the following units:
+
+- `core_gameplay` – game state, snake movement, apple spawning, collision detection.
+- `ui_system` – score display, game over overlay.
+- `asset_manifest` – constants for tile size, grid size, and asset keys.
+- `design_subagent` – color palette and visual design constants.
+
+The entry point is `main.ts`, which creates a Phaser game with the configuration in `config.ts`. The `GameScene` handles input, updates the game state, and renders the snake and apple using graphics primitives.
+=== END FILE ===
+=== END OF RESPONSE ===

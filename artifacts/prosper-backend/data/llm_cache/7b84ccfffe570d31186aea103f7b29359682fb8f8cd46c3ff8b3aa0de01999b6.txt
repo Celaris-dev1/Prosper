@@ -1,0 +1,64 @@
+1788514121.1917362
+[
+  {
+    "id": "game_state_manager",
+    "name": "Game State Manager",
+    "description": "Central state machine for game phases (menu, playing, game_over). Manages score, lives, and speed progression. Handles transitions, resets, and broadcasts signals to UI and audio. Validates score increments (non-negative), lives decrement (never below zero), speed increase (capped at max). Edge cases: double game over, state change during transition, reset on new game. References the main_menu, game, and game_over scenes for state-driven UI switching.",
+    "depends_on": [],
+    "output_files": [
+      "systems/game_state/game_state.gd",
+      "systems/game_state/game_state.tscn",
+      "systems/game_state/state_enums.gd",
+      "systems/game_state/score.gd",
+      "systems/game_state/speed.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles spaceship movement using CharacterBody3D, input from keyboard/mouse, and collision detection with obstacles and pickups. Applies movement constraints (tunnel bounds), handles collision responses (lose life on obstacle, collect orb on pickup). Validates input axis ranges, clamps velocity. Edge cases: collision with multiple objects in one frame, input disabled during game over. Interacts with the game scene's player node and listens to game_state signals for state changes.",
+    "depends_on": ["game_state_manager"],
+    "output_files": [
+      "systems/player/player.gd",
+      "systems/player/player.tscn",
+      "systems/player/input_handler.gd",
+      "systems/player/player_collision.gd",
+      "systems/player/player_effects.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "obstacle_system",
+    "name": "Obstacle System",
+    "description": "Manages tunnel generation, rotating obstacles, and barriers. Spawns obstacles ahead of player, moves them toward player, rotates them. Handles off-screen cleanup and difficulty scaling based on game state speed. Validates spawn positions within tunnel bounds, rotation speeds capped. Edge cases: obstacle overlap, spawn during pause, cleanup of inactive nodes. Works within the game scene, using the tunnel structure as a container for all obstacles.",
+    "depends_on": ["game_state_manager"],
+    "output_files": [
+      "systems/obstacles/obstacle_manager.gd",
+      "systems/obstacles/obstacle.tscn",
+      "systems/obstacles/barrier.gd",
+      "systems/obstacles/tunnel.gd",
+      "systems/obstacles/spawner.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "pickup_system",
+    "name": "Pickup System",
+    "description": "Manages energy orbs placed in tunnel. Handles spawning, movement, collection detection (via player collision), and effects (score increment, visual feedback). Validates orb positions, ensures no spawn inside obstacles. Edge cases: orb collected twice, orb out of bounds, concurrent collections. Integrates with the game scene and player collision handler to trigger score updates in game_state.",
+    "depends_on": ["game_state_manager"],
+    "output_files": [
+      "systems/pickups/pickup_manager.gd",
+      "systems/pickups/orb.tscn",
+      "systems/pickups/orb.gd",
+      "systems/pickups/collection.gd",
+      "systems/pickups/orb_effects.gd"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "ui

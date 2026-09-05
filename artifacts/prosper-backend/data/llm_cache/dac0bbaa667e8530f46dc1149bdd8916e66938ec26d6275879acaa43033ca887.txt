@@ -1,0 +1,103 @@
+1788513054.525273
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI-only unit; no endpoints, no secrets, input validation via Godot UI controls."
+  },
+  "tests_summary": "No automated tests emitted in this chunk; scripts are parse-clean and expose the required start_game interface for the integration pass.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: ui/ui_manager.gd ===
+extends Control
+
+signal start_game_requested
+
+@onready var hud: Control = $HUD
+@onready var main_menu: Control = $MainMenu
+@onready var game_over: Control = $GameOver
+
+func _ready() -> void:
+	main_menu.start_pressed.connect(_on_main_menu_start_pressed)
+	game_over.restart_pressed.connect(_on_game_over_restart_pressed)
+	game_over.quit_pressed.connect(_on_game_over_quit_pressed)
+	show_main_menu()
+
+func show_main_menu() -> void:
+	hud.hide()
+	main_menu.show()
+	game_over.hide()
+
+func show_hud() -> void:
+	hud.show()
+	main_menu.hide()
+	game_over.hide()
+
+func show_game_over(score: int) -> void:
+	hud.hide()
+	main_menu.hide()
+	game_over.show()
+	game_over.set_final_score(score)
+
+func start_game() -> void:
+	show_hud()
+	emit_signal("start_game_requested")
+
+func _on_main_menu_start_pressed() -> void:
+	start_game()
+
+func _on_game_over_restart_pressed() -> void:
+	start_game()
+
+func _on_game_over_quit_pressed() -> void:
+	get_tree().quit()
+=== END FILE ===
+=== FILE: ui/hud.gd ===
+extends Control
+
+@onready var score_label: Label = $ScoreLabel
+
+func update_score(score: int) -> void:
+	score_label.text = "Score: %d" % score
+=== END FILE ===
+=== FILE: ui/main_menu.gd ===
+extends Control
+
+signal start_pressed
+
+@onready var start_button: Button = $StartButton
+
+func _ready() -> void:
+	start_button.pressed.connect(_on_start_pressed)
+
+func _on_start_pressed() -> void:
+	emit_signal("start_pressed")
+=== END FILE ===
+=== FILE: ui/game_over.gd ===
+extends Control
+
+signal restart_pressed
+signal quit_pressed
+
+@onready var final_score_label: Label = $FinalScoreLabel
+@onready var restart_button: Button = $RestartButton
+@onready var quit_button: Button = $QuitButton
+
+func _ready() -> void:
+	restart_button.pressed.connect(_on_restart_pressed)
+	quit_button.pressed.connect(_on_quit_pressed)
+
+func set_final_score(score: int) -> void:
+	final_score_label.text = "Final Score: %d" % score
+
+func _on_restart_pressed() -> void:
+	emit_signal("restart_pressed")
+
+func _on_quit_pressed() -> void:
+	emit_signal("quit_pressed")
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,66 @@
+1788592780.4959493
+[
+  {
+    "id": "asset_loading_system",
+    "name": "Asset Loading System",
+    "description": "Handles loading of tile and sprite assets from the asset catalog in the preload scene. Implements a progress bar, retry logic for failed loads, and error handling for missing or corrupt assets. Validates asset paths against a manifest, logs errors, and gracefully falls back to placeholder textures if an asset fails to load. Edge cases include network timeouts, duplicate asset keys, and loading during state transitions.",
+    "depends_on": [],
+    "output_files": [
+      "systems/asset_loading/index.js",
+      "systems/asset_loading/constants.js",
+      "systems/asset_loading/loaders.js",
+      "systems/asset_loading/error_handler.js",
+      "tests/asset_loading.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "maze_generation_system",
+    "name": "Maze Generation System",
+    "description": "Generates tile-based mazes using a recursive backtracker algorithm in the game scene. Produces solvable mazes of increasing size across levels, with keys and an exit door placed at valid positions. Validates solvability via flood fill, ensures all keys are reachable, and handles edge cases like single-tile corridors, dead ends, and mazes too large for the play area. Rejects any generated maze that fails validation and regenerates up to 3 times before throwing a fatal error.",
+    "depends_on": ["asset_loading_system"],
+    "output_files": [
+      "systems/maze_generation/index.js",
+      "systems/maze_generation/maze_generator.js",
+      "systems/maze_generation/validator.js",
+      "systems/maze_generation/placement.js",
+      "tests/maze_generation.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "player_controller_system",
+    "name": "Player Controller System",
+    "description": "Controls the player's tile-based movement via arrow keys in the game scene. Implements collision detection with walls, smooth movement between tiles, and input debouncing to prevent double-moves. Handles edge cases like holding multiple keys, rapid key presses, and movement during game pause. Validates input only when the game state is 'playing' and prevents movement outside maze bounds. Animations are triggered based on direction and movement state, with fallback to idle sprite if animation fails.",
+    "depends_on": ["maze_generation_system"],
+    "output_files": [
+      "systems/player_controller/index.js",
+      "systems/player_controller/input.js",
+      "systems/player_controller/movement.js",
+      "systems/player_controller/collision.js",
+      "tests/player_controller.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "key_door_system",
+    "name": "Key & Door System",
+    "description": "Manages key collection and door opening in the game scene. Tracks the number of keys collected, updates the HUD via events, and unlocks the exit door when all keys are collected. Handles edge cases such as overlapping keys, door collision detection, and the player reaching the door without all keys. Provides a win condition event when the player enters the unlocked door. Validates that key and door positions are within maze bounds and not on walls.",
+    "depends_on": ["player_controller_system", "maze_generation_system"],
+    "output_files": [
+      "systems/key_door/index.js",
+      "systems/key_door/keys.js",
+      "systems/key_door/door.js",
+      "systems/key_door/state.js",
+      "tests/key_door.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "timer_system",
+    "name": "Timer System",
+    "description": "Implements a countdown timer for each level in the game scene. Provides methods to start, pause, resume, and reset the timer, and emits events on each second tick and on timeout. Handles edge cases like timer expiration during movement, negative time,

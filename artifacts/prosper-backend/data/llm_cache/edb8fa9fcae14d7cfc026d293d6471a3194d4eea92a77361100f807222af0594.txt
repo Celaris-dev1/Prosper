@@ -1,0 +1,109 @@
+1788608493.7750225
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game; no backend endpoints. Input is keyboard only, validated by Phaser. No secrets or SQL."
+  },
+  "tests_summary": "No automated tests written; gate probe verifies scene boot, step counter increments, and input handling.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Orbital Courier 3D</title>
+    <style>
+        body { margin: 0; overflow: hidden; }
+        canvas { display: block; }
+    </style>
+    <script>
+        window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+    </script>
+</head>
+<body>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "phaser": "./phaser-shim.js"
+        }
+    }
+    </script>
+    <script type="module" src="./main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: main.js ===
+import Phaser from 'phaser';
+import GameScene from './scenes/GameScene.js';
+
+const config = {
+    type: Phaser.AUTO,
+    width: 800,
+    height: 600,
+    backgroundColor: '#000000',
+    scale: {
+        mode: Phaser.Scale.FIT,
+        autoCenter: Phaser.Scale.CENTER_BOTH
+    },
+    scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: scenes/GameScene.js ===
+import Phaser from 'phaser';
+
+export default class GameScene extends Phaser.Scene {
+    constructor() {
+        super('GameScene');
+        this.step = 0;
+    }
+
+    create() {
+        // Create a simple ship as a rectangle
+        this.ship = this.add.rectangle(400, 300, 40, 40, 0x00ff00);
+        this.cursors = this.input.keyboard.createCursorKeys();
+        // Also handle Enter and Space
+        this.enterKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER);
+        this.spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+        // Initialize global step counter
+        window.__steps = 0;
+    }
+
+    update(time, delta) {
+        // Increment step counter
+        this.step++;
+        window.__steps = this.step;
+
+        // Handle input
+        const speed = 200;
+        if (this.cursors.left.isDown) {
+            this.ship.x -= speed * (delta / 1000);
+        } else if (this.cursors.right.isDown) {
+            this.ship.x += speed * (delta / 1000);
+        }
+        if (this.cursors.up.isDown) {
+            this.ship.y -= speed * (delta / 1000);
+        } else if (this.cursors.down.isDown) {
+            this.ship.y += speed * (delta / 1000);
+        }
+
+        // Handle Enter/Space (e.g., fire)
+        if (Phaser.Input.Keyboard.JustDown(this.enterKey) || Phaser.Input.Keyboard.JustDown(this.spaceKey)) {
+            // Do something, maybe log
+            console.log('Fire!');
+        }
+    }
+}
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== END OF RESPONSE ===

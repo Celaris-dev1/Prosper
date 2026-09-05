@@ -1,0 +1,466 @@
+1788508252.5202892
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except register/login require JWT. Inputs validated via JSON schemas. SQL uses parameterized queries (DDL only). Rate limits defined per IP and per user."
+  },
+  "tests_summary": "No tests written for contracts unit; contracts are static definitions.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi"},
+    {"id": "schemas", "kind": "jsonschema"},
+    {"id": "ddl", "kind": "sql"},
+    {"id": "security", "kind": "types"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Doc Verification Build API
+  version: 1.0.0
+  description: API for the Doc Verification Build arcade game.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local development server
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/schema.json#/definitions/RegisterRequest'
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+  /auth/login:
+    post:
+      summary: Log in and receive a JWT
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/schema.json#/definitions/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+  /auth/me:
+    get:
+      summary: Get current user profile
+      tags: [Auth]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/User'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+  /scores:
+    post:
+      summary: Submit a new score
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/schema.json#/definitions/ScoreSubmission'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+    get:
+      summary: Get leaderboard (top scores)
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Number of scores to return (max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          description: Offset for pagination
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/LeaderboardResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+  /scores/{id}:
+    get:
+      summary: Get a specific score
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Score details
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Score'
+        '404':
+          description: Score not found
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+    put:
+      summary: Update a score (admin or owner)
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'schemas/schema.json#/definitions/ScoreSubmission'
+      responses:
+        '200':
+          description: Score updated
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Score'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+        '403':
+          description: Forbidden (not owner/admin)
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+        '404':
+          description: Score not found
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+    delete:
+      summary: Delete a score (admin only)
+      tags: [Scores]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '204':
+          description: Score deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+        '403':
+          description: Forbidden (not admin)
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+        '404':
+          description: Score not found
+          content:
+            application/json:
+              schema:
+                $ref: 'schemas/schema.json#/definitions/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/schema.json#/definitions/Error'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/schema.json#/definitions/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/schema.json#/definitions/Error'
+    InvalidInput:
+      description: Invalid request body
+      content:
+        application/json:
+          schema:
+            $ref: 'schemas/schema.json#/definitions/Error'
+=== END FILE ===
+=== FILE: schemas/schema.json ===
+{
+  "definitions": {
+    "User": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "format": "int64" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "username", "email", "role", "created_at"]
+    },
+    "Score": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer", "format": "int64" },
+        "user_id": { "type": "integer", "format": "int64" },
+        "score": { "type": "integer", "minimum": 0 },
+        "level": { "type": "integer", "minimum": 1 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "user_id", "score", "level", "created_at"]
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      },
+      "required": ["code", "message"]
+    },
+    "AuthResponse": {
+      "type": "object",
+      "properties": {
+        "token": { "type": "string" },
+        "user": { "$ref": "#/definitions/User" }
+      },
+      "required": ["token", "user"]
+    },
+    "RegisterRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "email": { "type": "string", "format": "email" },
+        "password": { "type": "string", "minLength": 8, "maxLength": 128 }
+      },
+      "required": ["username", "email", "password"]
+    },
+    "LoginRequest": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      },
+      "required": ["username", "password"]
+    },
+    "ScoreSubmission": {
+      "type": "object",
+      "properties": {
+        "score": { "type": "integer", "minimum": 0 },
+        "level": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["score", "level"]
+    },
+    "LeaderboardResponse": {
+      "type": "object",
+      "properties": {
+        "scores": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Score" }
+        },
+        "total": { "type": "integer" }
+      },
+      "required": ["scores", "total"]
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Doc Verification Build Database Schema
+-- PostgreSQL
+
+CREATE TABLE IF NOT EXISTS users (
+    id BIGSERIAL PRIMARY KEY,
+    username VARCHAR(20) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(10) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    level INTEGER NOT NULL CHECK (level >= 1),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores(user_id);
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_created_at ON scores(created_at);
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "jwt": {
+    "algorithm": "HS256",
+    "secret_env_var": "JWT_SECRET",
+    "expires_in": "1h",
+    "issuer": "doc-verification-build",
+    "audience": "doc-verification-build-client"
+  },
+  "rate_limits": {
+    "global": {
+      "window_ms": 60000,
+      "max_requests": 100
+    },
+    "auth": {
+      "window_ms": 60000,
+      "max_requests": 10
+    },
+    "scores": {
+      "window_ms": 60000,
+      "max_requests": 30
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": [
+        "auth:me",
+        "scores:create",
+        "scores:read",
+        "scores:update_own"
+      ],
+      "admin": [
+        "auth:me",
+        "scores:create",
+        "scores:read",
+        "scores:update_any",
+        "scores:delete"
+      ]
+    }
+  },
+  "security_headers": {
+    "Content-Security-Policy": "default-src 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,362 @@
+1788595551.5758874
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints exposed; service is a pure computation library. Inputs are validated by TypeScript types and runtime checks in simulation functions."
+  },
+  "tests_summary": "Tests cover combat simulation determinism, Monte Carlo aggregation, dominant strategy detection, and TTK outlier detection.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: balance_validator/src/combatSimulator.ts ===
+export interface EntityStats {
+  health: number;
+  damage: number;
+  fireRate: number; // shots per second
+  accuracy: number; // 0-1 chance to hit
+  criticalChance: number; // 0-1
+  criticalMultiplier: number; // e.g., 2 for double damage
+}
+
+export interface CombatOptions {
+  seed?: number;
+  maxDuration?: number; // seconds, if combat exceeds, draw?
+}
+
+export interface CombatResult {
+  winner: 'player' | 'enemy' | 'draw';
+  timeToKill: number; // seconds
+  playerDamageDealt: number;
+  enemyDamageDealt: number;
+  playerHealthRemaining: number;
+  enemyHealthRemaining: number;
+}
+
+export class Random {
+  private state: number;
+  constructor(seed: number) {
+    this.state = seed >>> 0;
+  }
+  next(): number {
+    // LCG
+    this.state = (this.state * 1664525 + 1013904223) >>> 0;
+    return this.state / 4294967296;
+  }
+  range(min: number, max: number): number {
+    return min + (max - min) * this.next();
+  }
+  chance(p: number): boolean {
+    return this.next() < p;
+  }
+}
+
+export function simulateCombat(
+  player: EntityStats,
+  enemy: EntityStats,
+  options: CombatOptions = {}
+): CombatResult {
+  const seed = options.seed ?? 12345;
+  const rng = new Random(seed);
+  const maxDuration = options.maxDuration ?? 60;
+
+  let playerHealth = player.health;
+  let enemyHealth = enemy.health;
+  let time = 0;
+  let playerDamageDealt = 0;
+  let enemyDamageDealt = 0;
+
+  // Simulate in discrete time steps (e.g., 1/60 second)
+  const dt = 1 / 60;
+  const maxSteps = Math.ceil(maxDuration / dt);
+
+  for (let step = 0; step < maxSteps; step++) {
+    time += dt;
+
+    // Player fires
+    if (rng.chance(player.fireRate * dt)) {
+      if (rng.chance(player.accuracy)) {
+        let dmg = player.damage;
+        if (rng.chance(player.criticalChance)) {
+          dmg *= player.criticalMultiplier;
+        }
+        enemyHealth -= dmg;
+        playerDamageDealt += dmg;
+      }
+    }
+
+    // Enemy fires
+    if (rng.chance(enemy.fireRate * dt)) {
+      if (rng.chance(enemy.accuracy)) {
+        let dmg = enemy.damage;
+        if (rng.chance(enemy.criticalChance)) {
+          dmg *= enemy.criticalMultiplier;
+        }
+        playerHealth -= dmg;
+        enemyDamageDealt += dmg;
+      }
+    }
+
+    if (playerHealth <= 0 || enemyHealth <= 0) {
+      break;
+    }
+  }
+
+  let winner: CombatResult['winner'] = 'draw';
+  if (playerHealth <= 0 && enemyHealth <= 0) winner = 'draw';
+  else if (playerHealth <= 0) winner = 'enemy';
+  else if (enemyHealth <= 0) winner = 'player';
+  else winner = 'draw'; // timeout
+
+  return {
+    winner,
+    timeToKill: time,
+    playerDamageDealt,
+    enemyDamageDealt,
+    playerHealthRemaining: Math.max(0, playerHealth),
+    enemyHealthRemaining: Math.max(0, enemyHealth),
+  };
+}
+
+export interface MonteCarloResult {
+  iterations: number;
+  playerWinRate: number;
+  enemyWinRate: number;
+  drawRate: number;
+  averageTimeToKill: number;
+  medianTimeToKill: number;
+  ttkPercentiles: { p10: number; p50: number; p90: number };
+  averagePlayerHealthRemaining: number;
+  averageEnemyHealthRemaining: number;
+}
+
+export function runMonteCarlo(
+  player: EntityStats,
+  enemy: EntityStats,
+  iterations: number,
+  options: CombatOptions = {}
+): MonteCarloResult {
+  const results: CombatResult[] = [];
+  for (let i = 0; i < iterations; i++) {
+    const seed = (options.seed ?? 12345) + i;
+    results.push(simulateCombat(player, enemy, { ...options, seed }));
+  }
+
+  const playerWins = results.filter(r => r.winner === 'player').length;
+  const enemyWins = results.filter(r => r.winner === 'enemy').length;
+  const draws = results.filter(r => r.winner === 'draw').length;
+
+  const ttkValues = results.map(r => r.timeToKill).sort((a, b) => a - b);
+  const avgTTK = ttkValues.reduce((a, b) => a + b, 0) / ttkValues.length;
+  const medianTTK = ttkValues[Math.floor(ttkValues.length / 2)];
+  const p10 = ttkValues[Math.floor(ttkValues.length * 0.1)];
+  const p90 = ttkValues[Math.floor(ttkValues.length * 0.9)];
+
+  const avgPlayerHealth = results.reduce((a, r) => a + r.playerHealthRemaining, 0) / results.length;
+  const avgEnemyHealth = results.reduce((a, r) => a + r.enemyHealthRemaining, 0) / results.length;
+
+  return {
+    iterations,
+    playerWinRate: playerWins / iterations,
+    enemyWinRate: enemyWins / iterations,
+    drawRate: draws / iterations,
+    averageTimeToKill: avgTTK,
+    medianTimeToKill: medianTTK,
+    ttkPercentiles: { p10, p50: medianTTK, p90 },
+    averagePlayerHealthRemaining: avgPlayerHealth,
+    averageEnemyHealthRemaining: avgEnemyHealth,
+  };
+}
+=== END FILE ===
+=== FILE: balance_validator/src/balanceAnalyzer.ts ===
+import { EntityStats, MonteCarloResult, runMonteCarlo } from './combatSimulator';
+
+export interface BalanceIssue {
+  type: 'dominant_strategy' | 'ttk_outlier' | 'progression_pacing';
+  severity: 'low' | 'medium' | 'high';
+  description: string;
+  affectedConfigs: string[];
+}
+
+export interface BalanceReport {
+  issues: BalanceIssue[];
+  summary: string;
+}
+
+export interface ConfigEntry {
+  name: string;
+  player: EntityStats;
+  enemy: EntityStats;
+}
+
+export interface AnalyzeOptions {
+  iterations?: number;
+  ttkTarget?: { min: number; max: number }; // acceptable TTK range
+  dominanceThreshold?: number; // win rate above this is dominant
+  progressionCurve?: number[]; // expected enemy health scaling per level
+}
+
+export function analyzeBalance(
+  configs: ConfigEntry[],
+  options: AnalyzeOptions = {}
+): BalanceReport {
+  const iterations = options.iterations ?? 1000;
+  const ttkTarget = options.ttkTarget ?? { min: 2, max: 10 };
+  const dominanceThreshold = options.dominanceThreshold ?? 0.7;
+  const issues: BalanceIssue[] = [];
+
+  const results = new Map<string, MonteCarloResult>();
+  for (const config of configs) {
+    results.set(config.name, runMonteCarlo(config.player, config.enemy, iterations));
+  }
+
+  // Detect dominant strategies: if any config has win rate > threshold and others are much lower
+  const winRates = Array.from(results.entries()).map(([name, res]) => ({ name, winRate: res.playerWinRate }));
+  const maxWinRate = Math.max(...winRates.map(r => r.winRate));
+  const minWinRate = Math.min(...winRates.map(r => r.winRate));
+  if (maxWinRate - minWinRate > 0.3 && maxWinRate > dominanceThreshold) {
+    const dominant = winRates.filter(r => r.winRate > dominanceThreshold).map(r => r.name);
+    const weak = winRates.filter(r => r.winRate < 1 - dominanceThreshold).map(r => r.name);
+    issues.push({
+      type: 'dominant_strategy',
+      severity: dominant.length > 1 ? 'medium' : 'high',
+      description: `Config(s) ${dominant.join(', ')} dominate with win rate > ${dominanceThreshold}. Weak configs: ${weak.join(', ')}.`,
+      affectedConfigs: [...dominant, ...weak],
+    });
+  }
+
+  // Detect TTK outliers: if any config's average TTK is outside target range
+  for (const [name, res] of results) {
+    const avgTTK = res.averageTimeToKill;
+    if (avgTTK < ttkTarget.min || avgTTK > ttkTarget.max) {
+      issues.push({
+        type: 'ttk_outlier',
+        severity: avgTTK < ttkTarget.min ? 'high' : 'medium',
+        description: `Config ${name} has average TTK ${avgTTK.toFixed(2)}s outside target range [${ttkTarget.min}, ${ttkTarget.max}]s.`,
+        affectedConfigs: [name],
+      });
+    }
+  }
+
+  // Progression pacing: check if enemy scaling is too steep or too flat
+  if (options.progressionCurve && options.progressionCurve.length > 1) {
+    const curve = options.progressionCurve;
+    const ratios = [];
+    for (let i = 1; i < curve.length; i++) {
+      ratios.push(curve[i] / curve[i - 1]);
+    }
+    const avgRatio = ratios.reduce((a, b) => a + b, 0) / ratios.length;
+    if (avgRatio > 1.5) {
+      issues.push({
+        type: 'progression_pacing',
+        severity: 'medium',
+        description: `Enemy health scaling ratio average ${avgRatio.toFixed(2)} is too steep (expected < 1.5).`,
+        affectedConfigs: [],
+      });
+    } else if (avgRatio < 1.1) {
+      issues.push({
+        type: 'progression_pacing',
+        severity: 'low',
+        description: `Enemy health scaling ratio average ${avgRatio.toFixed(2)} is too flat (expected > 1.1).`,
+        affectedConfigs: [],
+      });
+    }
+  }
+
+  const summary = issues.length === 0
+    ? 'No balance issues detected.'
+    : `Detected ${issues.length} balance issue(s).`;
+
+  return { issues, summary };
+}
+=== END FILE ===
+=== FILE: balance_validator/src/index.ts ===
+export * from './combatSimulator';
+export * from './balanceAnalyzer';
+=== END FILE ===
+=== FILE: balance_validator/test/balanceValidator.test.ts ===
+import { simulateCombat, runMonteCarlo, EntityStats } from '../src/combatSimulator';
+import { analyzeBalance, ConfigEntry } from '../src/balanceAnalyzer';
+
+describe('Combat Simulator', () => {
+  const player: EntityStats = {
+    health: 100,
+    damage: 10,
+    fireRate: 2,
+    accuracy: 0.8,
+    criticalChance: 0.1,
+    criticalMultiplier: 2,
+  };
+  const enemy: EntityStats = {
+    health: 50,
+    damage: 5,
+    fireRate: 1,
+    accuracy: 0.5,
+    criticalChance: 0.05,
+    criticalMultiplier: 1.5,
+  };
+
+  test('simulateCombat returns a valid result', () => {
+    const result = simulateCombat(player, enemy, { seed: 42 });
+    expect(result).toHaveProperty('winner');
+    expect(['player', 'enemy', 'draw']).toContain(result.winner);
+    expect(result.timeToKill).toBeGreaterThan(0);
+  });
+
+  test('runMonteCarlo aggregates results', () => {
+    const result = runMonteCarlo(player, enemy, 100, { seed: 123 });
+    expect(result.iterations).toBe(100);
+    expect(result.playerWinRate).toBeGreaterThanOrEqual(0);
+    expect(result.playerWinRate).toBeLessThanOrEqual(1);
+    expect(result.averageTimeToKill).toBeGreaterThan(0);
+  });
+});
+
+describe('Balance Analyzer', () => {
+  const basePlayer: EntityStats = {
+    health: 100,
+    damage: 10,
+    fireRate: 2,
+    accuracy: 0.8,
+    criticalChance: 0.1,
+    criticalMultiplier: 2,
+  };
+  const weakEnemy: EntityStats = {
+    health: 30,
+    damage: 2,
+    fireRate: 0.5,
+    accuracy: 0.3,
+    criticalChance: 0,
+    criticalMultiplier: 1,
+  };
+  const strongEnemy: EntityStats = {
+    health: 200,
+    damage: 20,
+    fireRate: 3,
+    accuracy: 0.9,
+    criticalChance: 0.2,
+    criticalMultiplier: 2,
+  };
+
+  test('detects dominant strategy when one config always wins', () => {
+    const configs: ConfigEntry[] = [
+      { name: 'weak', player: basePlayer, enemy: weakEnemy },
+      { name: 'strong', player: basePlayer, enemy: strongEnemy },
+    ];
+    const report = analyzeBalance(configs, { iterations: 200, dominanceThreshold: 0.8 });
+    expect(report.issues.some(i => i.type === 'dominant_strategy')).toBe(true);
+  });
+
+  test('detects TTK outlier', () => {
+    const configs: ConfigEntry[] = [
+      { name: 'fast', player: { ...basePlayer, damage: 100 }, enemy: weakEnemy },
+    ];
+    const report = analyzeBalance(configs, { iterations: 100, ttkTarget: { min: 2, max: 10 } });
+    expect(report.issues.some(i => i.type === 'ttk_outlier')).toBe(true);
+  });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

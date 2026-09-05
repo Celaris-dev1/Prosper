@@ -1,0 +1,123 @@
+1788602407.8190289
+[
+  {
+    "id": "dungeon_generation",
+    "name": "Dungeon Generation System",
+    "description": "Procedurally generates dungeon floors with rooms and corridors, placing walls, floors, exit door, and key spawn. Handles floor transitions by generating a new layout based on floor number. Edge cases: ensures connectivity between rooms, prevents overlapping walls, validates tilemap bounds. Uses seeded random for reproducible floors. Security: no external input, all generation local.",
+    "depends_on": [],
+    "output_files": [
+      "systems/dungeon_generation/index.js",
+      "systems/dungeon_generation/generator.js",
+      "systems/dungeon_generation/tiles.js",
+      "systems/dungeon_generation/constants.js",
+      "tests/dungeon_generation.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller System",
+    "description": "Handles player movement, facing direction, sprite animation, and collision with dungeon walls. Reads input (WASD/arrows) and updates position with speed stats. Handles edge cases: collision resolution with walls, diagonal movement normalization, and facing direction for attacks. Validates input to prevent out-of-bounds movement. Works within the main game scene.",
+    "depends_on": ["dungeon_generation"],
+    "output_files": [
+      "systems/player_controller/index.js",
+      "systems/player_controller/movement.js",
+      "systems/player_controller/collision.js",
+      "systems/player_controller/input.js",
+      "systems/player_controller/constants.js",
+      "tests/player_controller.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "enemy_system",
+    "name": "Enemy System",
+    "description": "Manages enemy types (slime, skeleton, bat) and boss AI. Spawns enemies in rooms, handles movement (chase player, contact damage), and death. Boss has more health and charges. Edge cases: enemy avoidance of walls, separation between enemies, spawn density scaling with floor. Handles enemy death and triggers drops via combat system. Works in the main game scene.",
+    "depends_on": ["dungeon_generation", "player_controller"],
+    "output_files": [
+      "systems/enemy_system/index.js",
+      "systems/enemy_system/ai.js",
+      "systems/enemy_system/spawner.js",
+      "systems/enemy_system/constants.js",
+      "systems/enemy_system/types.js",
+      "tests/enemy_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Implements melee sword swing with visible arc, hit detection against enemies, and damage calculation based on player attack stat. Handles swing cooldown, facing direction, and simultaneous hits. Enemies die and drop loot via inventory system. Edge cases: swing misses, multiple enemies hit, boss immunity to knockback. Validates damage values from constants.js to prevent cheating.",
+    "depends_on": ["player_controller", "enemy_system"],
+    "output_files": [
+      "systems/combat/index.js",
+      "systems/combat/swing.js",
+      "systems/combat/hit_detection.js",
+      "systems/combat/damage.js",
+      "systems/combat/constants.js",
+      "tests/combat.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "inventory_loot",
+    "name": "Inventory & Loot System",
+    "description": "Manages pickup of coins, health potions, and keys. Handles drop from enemies, player pickup detection, and usage of potions. Tracks coin count and key possession. Edge cases: full inventory? (not needed), potion usage cooldown, key consumption on door unlock. Validates item types and quantities to prevent duplication exploits.",
+    "depends_on": ["combat_system", "player_controller"],
+    "output_files": [
+      "systems/inventory_loot/index.js",
+      "systems/inventory_loot/pickup.js",
+      "systems/inventory_loot/drops.js",
+      "systems/inventory_loot/items.js",
+      "systems/inventory_loot/constants.js",
+      "tests/inventory_loot.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "progression_system",
+    "name": "Progression & Level Up System",
+    "description": "Tracks XP gained from enemy kills, handles level ups, and allocates stat points (attack, defense, speed). Displays a simple level-up UI panel when leveling. Edge cases: XP overflow, multiple level-ups in one kill, stat point validation. Prevents stat point duplication by tracking spent points. Works with HUD overlay for XP bar.",
+    "depends_on": ["combat_system", "player_controller"],
+    "output_files": [
+      "systems/progression_system/index.js",
+      "systems/progression_system/xp.js",
+      "systems/progression_system/level_up.js",
+      "systems/progression_system/stats.js",
+      "systems/progression_system/ui_panel.js",
+      "tests/progression_system.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 6
+  },
+  {
+    "id": "hud_ui",
+    "name": "HUD & UI System",
+    "description": "Renders HUD overlay with health hearts, XP bar, floor number, coin count, and minimap showing explored rooms. Also displays game over screen with run stats. Handles UI updates on state changes, minimap rendering from explored tiles. Edge cases: UI updates during scene transitions, minimap fog of war, responsive layout. Validates data to prevent NaN display.",
+    "depends_on": ["player_controller", "progression_system", "enemy_system", "dungeon_generation"],
+    "output_files": [
+      "systems/hud_ui/index.js",
+      "systems/hud_ui/hud.js",
+      "systems/hud_ui/minimap.js",
+      "systems/hud_ui/game_over.js",
+      "systems/hud_ui/constants.js",
+      "tests/hud_ui.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 7
+  },
+  {
+    "id": "game_state",
+    "name": "Game State & Transitions System",
+    "description": "Manages overall game state: current floor, run stats, game over condition, and scene transitions between floors and game over. Tracks player health, coins, XP, and floor number. Handles floor transition when exit door reached with key. Edge cases: player death triggers game over, restart resets state, transition animation. Validates state consistency to prevent broken runs.",
+    "depends_on": ["player_controller", "combat_system", "inventory_loot", "progression_system", "hud_ui", "dungeon_generation"],
+    "output_files": [
+      "systems/game_state/index.js",
+      "systems/game_state/state.js",
+      "systems/game_state/transitions.js",
+      "

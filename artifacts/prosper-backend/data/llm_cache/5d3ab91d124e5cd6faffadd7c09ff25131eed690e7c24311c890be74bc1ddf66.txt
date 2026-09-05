@@ -1,0 +1,240 @@
+1788556789.7433674
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend API calls are made in this unit."
+  },
+  "tests_summary": "No automated tests are provided for this client‑side unit.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Phaser Coin Dash Mini</title>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <script>
+    // Set API base URL for any future backend calls
+    window.API_BASE_URL = window.location.origin + '/api';
+  </script>
+</head>
+<body>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.Types.Physics.Arcade.ImageWithDynamicBody;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private coins!: Phaser.Physics.Arcade.Group;
+  private bombs!: Phaser.Physics.Arcade.Group;
+  private score = 0;
+  private scoreText!: Phaser.GameObjects.Text;
+  private timerText!: Phaser.GameObjects.Text;
+  private timeLeft = 60;
+  private gameOver = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Simple graphics generated at runtime; no external assets needed.
+    // If you have sprite sheets, load them here:
+    // this.load.image('coin', 'assets/coin.png');
+    // this.load.image('bomb', 'assets/bomb.png');
+    // this.load.image('player', 'assets/player.png');
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    // Player – a blue rectangle with arcade physics
+    const rect = this.add.rectangle(width / 2, height - 30, 40, 40, 0x66ccff);
+    this.physics.add.existing(rect);
+    this.player = rect as unknown as Phaser.Types.Physics.Arcade.ImageWithDynamicBody;
+    this.player.setCollideWorldBounds(true);
+    this.player.body.setVelocityX(0);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Groups for coins and bombs
+    this.coins = this.physics.add.group();
+    this.bombs = this.physics.add.group();
+
+    // Collisions
+    this.physics.add.overlap(this.player, this.coins, this.collectCoin, undefined, this);
+    this.physics.add.overlap(this.player, this.bombs, this.hitBomb, undefined, this);
+
+    // UI
+    this.scoreText = this.add.text(10, 10, 'Score: 0', { fontSize: '20px', color: '#fff' });
+    this.timerText = this.add.text(width - 110, 10, `Time: ${this.timeLeft}`, { fontSize: '20px', color: '#fff' });
+
+    // Timers
+    this.time.addEvent({
+      delay: 1000,
+      callback: this.tickTimer,
+      callbackScope: this,
+      loop: true,
+    });
+
+    this.time.addEvent({
+      delay: 800,
+      callback: this.spawnCoin,
+      callbackScope: this,
+      loop: true,
+    });
+
+    this.time.addEvent({
+      delay: 1500,
+      callback: this.spawnBomb,
+      callbackScope: this,
+      loop: true,
+    });
+  }
+
+  update() {
+    if (this.gameOver) {
+      return;
+    }
+
+    const speed = 300;
+    if (this.cursors.left?.isDown) {
+      this.player.setVelocityX(-speed);
+    } else if (this.cursors.right?.isDown) {
+      this.player.setVelocityX(speed);
+    } else {
+      this.player.setVelocityX(0);
+    }
+  }
+
+  private spawnCoin() {
+    if (this.gameOver) return;
+    const x = Phaser.Math.Between(20, this.scale.width - 20);
+    const coin = this.add.circle(x, -20, 12, 0xffff00);
+    this.physics.add.existing(coin);
+    const body = coin.body as Phaser.Physics.Arcade.Body;
+    body.setVelocityY(200);
+    body.setCollideWorldBounds(false);
+    this.coins.add(coin);
+    // Remove when off‑screen
+    body.setAllowGravity(false);
+    body.setSize(24, 24);
+    body.setCircle(12);
+    body.setBounce(0);
+    body.setImmovable(true);
+    this.time.addEvent({
+      delay: 5000,
+      callback: () => {
+        if (coin.active) {
+          coin.destroy();
+        }
+      },
+    });
+  }
+
+  private spawnBomb() {
+    if (this.gameOver) return;
+    const x = Phaser.Math.Between(20, this.scale.width - 20);
+    const bomb = this.add.circle(x, -20, 15, 0xff0000);
+    this.physics.add.existing(bomb);
+    const body = bomb.body as Phaser.Physics.Arcade.Body;
+    body.setVelocityY(250);
+    body.setCollideWorldBounds(false);
+    this.bombs.add(bomb);
+    body.setAllowGravity(false);
+    body.setSize(30, 30);
+    body.setCircle(15);
+    this.time.addEvent({
+      delay: 6000,
+      callback: () => {
+        if (bomb.active) {
+          bomb.destroy();
+        }
+      },
+    });
+  }
+
+  private collectCoin(player: Phaser.GameObjects.GameObject, coin: Phaser.GameObjects.GameObject) {
+    coin.destroy();
+    this.score += 10;
+    this.scoreText.setText(`Score: ${this.score}`);
+  }
+
+  private hitBomb(player: Phaser.GameObjects.GameObject, bomb: Phaser.GameObjects.GameObject) {
+    bomb.destroy();
+    this.endGame();
+  }
+
+  private tickTimer() {
+    if (this.gameOver) return;
+    this.timeLeft--;
+    this.timerText.setText(`Time: ${this.timeLeft}`);
+    if (this.timeLeft <= 0) {
+      this.endGame();
+    }
+  }
+
+  private endGame() {
+    this.gameOver = true;
+    this.player.setVelocityX(0);
+    this.add.text(this.scale.width / 2, this.scale.height / 2, 'Game Over', {
+      fontSize: '48px',
+      color: '#ff0000',
+    }).setOrigin(0.5);
+    // Stop spawning
+    this.time.removeAllEvents();
+    // Disable existing objects
+    this.coins.clear(true, true);
+    this.bombs.clear(true, true);
+  }
+}
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene.ts';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 480,
+  height: 640,
+  backgroundColor: '#222222',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false,
+    },
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+  scene: [GameScene],
+};
+
+window.addEventListener('load', () => {
+  new Phaser.Game(config);
+});
+=== END FILE ===
+=== END OF RESPONSE ===

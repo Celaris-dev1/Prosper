@@ -1,0 +1,148 @@
+1788556285.27108
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Static design module; no endpoints, no user input, no secrets, no SQL."
+  },
+  "tests_summary": "Tests verify default design structure, genre overrides, fallback for unknown genres, and asset prompt generation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design.ts ===
+export interface Palette {
+  primary: string;
+  secondary: string;
+  background: string;
+  text: string;
+  accent: string;
+  danger: string;
+}
+
+export interface Typography {
+  fontFamily: string;
+  fontSize: number;
+  titleSize: number;
+  hudSize: number;
+}
+
+export interface HudLayout {
+  scorePosition: { x: number; y: number };
+  timerPosition: { x: number; y: number };
+  gameOverPosition: { x: number; y: number };
+}
+
+export interface AssetPrompts {
+  player: string;
+  coin: string;
+  bomb: string;
+  background: string;
+}
+
+export interface DesignTokens {
+  palette: Palette;
+  typography: Typography;
+  hudLayout: HudLayout;
+  assetPrompts: AssetPrompts;
+}
+
+const defaultDesign: DesignTokens = {
+  palette: {
+    primary: '#66ccff',
+    secondary: '#ffcc00',
+    background: '#1a1a2e',
+    text: '#ffffff',
+    accent: '#ff6b6b',
+    danger: '#ff0000',
+  },
+  typography: {
+    fontFamily: 'Arial, sans-serif',
+    fontSize: 16,
+    titleSize: 32,
+    hudSize: 20,
+  },
+  hudLayout: {
+    scorePosition: { x: 20, y: 20 },
+    timerPosition: { x: 20, y: 50 },
+    gameOverPosition: { x: 400, y: 300 },
+  },
+  assetPrompts: {
+    player: 'A cute pixel art character, blue and white, side view, 32x32',
+    coin: 'A golden coin, shiny, pixel art, 16x16',
+    bomb: 'A black bomb with a lit fuse, pixel art, 16x16',
+    background: 'A dark blue gradient background with stars, pixel art, 800x600',
+  },
+};
+
+const genreOverrides: Record<string, Partial<DesignTokens>> = {
+  arcade: {
+    palette: {
+      primary: '#ff6b6b',
+      secondary: '#ffd93d',
+      background: '#2d2d44',
+      text: '#ffffff',
+      accent: '#6bcb77',
+      danger: '#ff0000',
+    },
+  },
+  puzzle: {
+    palette: {
+      primary: '#4ecdc4',
+      secondary: '#ffe66d',
+      background: '#1a1a2e',
+      text: '#ffffff',
+      accent: '#ff6b6b',
+      danger: '#ff0000',
+    },
+  },
+};
+
+export function getDesignForGenre(genre: string): DesignTokens {
+  const override = genreOverrides[genre] || {};
+  return {
+    palette: { ...defaultDesign.palette, ...override.palette },
+    typography: { ...defaultDesign.typography, ...override.typography },
+    hudLayout: { ...defaultDesign.hudLayout, ...override.hudLayout },
+    assetPrompts: { ...defaultDesign.assetPrompts, ...override.assetPrompts },
+  };
+}
+
+export function generateAssetPrompt(assetType: keyof AssetPrompts, design: DesignTokens): string {
+  return design.assetPrompts[assetType];
+}
+
+export { defaultDesign };
+=== END FILE ===
+=== FILE: design.test.ts ===
+import { describe, it, expect } from 'vitest';
+import { defaultDesign, getDesignForGenre, generateAssetPrompt } from './design';
+
+describe('design_subagent', () => {
+  it('default design has all required keys', () => {
+    expect(defaultDesign.palette).toBeDefined();
+    expect(defaultDesign.typography).toBeDefined();
+    expect(defaultDesign.hudLayout).toBeDefined();
+    expect(defaultDesign.assetPrompts).toBeDefined();
+  });
+
+  it('getDesignForGenre returns a valid design for known genre', () => {
+    const arcade = getDesignForGenre('arcade');
+    expect(arcade.palette.primary).toBe('#ff6b6b');
+    expect(arcade.typography).toBeDefined();
+  });
+
+  it('getDesignForGenre returns default for unknown genre', () => {
+    const unknown = getDesignForGenre('unknown');
+    expect(unknown.palette).toEqual(defaultDesign.palette);
+  });
+
+  it('generateAssetPrompt returns a non-empty string', () => {
+    const prompt = generateAssetPrompt('coin', defaultDesign);
+    expect(prompt.length).toBeGreaterThan(0);
+  });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

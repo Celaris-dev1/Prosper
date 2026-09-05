@@ -86,9 +86,31 @@ class WorkingMemory:
         }
         self._fallback_cache: dict = {}
         self._available = True
+        # Local Redis/valkey client (redis://...). Used when Upstash REST
+        # credentials are not configured — v1.txt §1.8: the layer used to
+        # silently fall to the in-process cache whenever UPSTASH_* was empty,
+        # even with a healthy local Redis on REDIS_URL.
+        self._redis = None
+        if not (self.base_url and UPSTASH_TOKEN) and REDIS_URL:
+            try:
+                import redis.asyncio as aioredis
+                self._redis = aioredis.from_url(
+                    REDIS_URL,
+                    decode_responses=True,
+                    socket_connect_timeout=3,
+                    socket_timeout=10,
+                )
+            except Exception:
+                self._redis = None
 
     async def connect(self) -> None:
-        pass
+        if self._redis is not None:
+            try:
+                await self._redis.ping()
+            except Exception:
+                # Don't hold a dead client; ops will use the in-memory
+                # fallback until a later _cmd retry succeeds.
+                pass
 
     async def ping(self) -> bool:
         """Test Redis connectivity. Raises on failure."""
@@ -97,10 +119,26 @@ class WorkingMemory:
 
     async def _cmd(self, *args, max_retries: int = 3) -> Any:
         """Execute a Redis command via Upstash REST API with retry logic."""
+        # Local Redis/valkey path: healthy local server beats the fallback
+        # cache whenever Upstash is unconfigured.
+        if self._redis is not None:
+            last_error = None
+            for attempt in range(max_retries):
+                try:
+                    result = await self._redis.execute_command(*args)
+                    self._available = True
+                    return result
+                except Exception as e:
+                    last_error = e
+                    await asyncio.sleep(0.1)
+            self._available = False
+            raise last_error
+
         if not self.base_url or not UPSTASH_TOKEN:
             raise RuntimeError(
-                "Upstash credentials not configured. "
-                "Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN."
+                "No Redis backend configured. Set UPSTASH_REDIS_REST_URL and "
+                "UPSTASH_REDIS_REST_TOKEN (Upstash REST), or REDIS_URL (local "
+                "Redis/valkey)."
             )
 
         last_error = None

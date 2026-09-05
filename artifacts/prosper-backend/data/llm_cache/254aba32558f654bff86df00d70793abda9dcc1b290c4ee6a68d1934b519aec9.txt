@@ -1,0 +1,166 @@
+1788557253.1828995
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI layer does not perform network calls; no auth needed."
+  },
+  "tests_summary": "No unit tests for UI system in this chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Phaser Coin Dash Mini</title>
+  <style>
+    body, html { margin:0; padding:0; height:100%; overflow:hidden; background:#000; }
+    #game-container { width:100%; height:100%; }
+  </style>
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script>
+    // Global configuration for potential API calls
+    window.API_BASE_URL = window.location.origin + '/api';
+  </script>
+  <!-- Boot the game as an ES module -->
+  <script type="module" src="./boot.js"></script>
+</head>
+<body>
+  <div id="game-container"></div>
+</body>
+</html>
+
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: boot.js ===
+import Phaser from 'phaser';
+import { GameScene } from '../core_gameplay/GameScene.js';
+import { UIScene } from './ui_system/UIScene.js';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  parent: 'game-container',
+  backgroundColor: '#1d1d1d',
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameScene, UIScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: ui_system/UIScene.js ===
+import Phaser from 'phaser';
+
+export class UIScene extends Phaser.Scene {
+  constructor() {
+    super('UIScene');
+    this.score = 0;
+    this.timeLeft = 60; // seconds
+  }
+
+  preload() {
+    // No external assets needed for simple text UI.
+  }
+
+  create() {
+    // Score text
+    this.scoreText = this.add.text(10, 10, 'Score: 0', {
+      fontFamily: 'Arial',
+      fontSize: '24px',
+      color: '#ffffff'
+    }).setDepth(1);
+
+    // Timer text
+    this.timerText = this.add.text(650, 10, 'Time: 60', {
+      fontFamily: 'Arial',
+      fontSize: '24px',
+      color: '#ffffff'
+    }).setDepth(1);
+
+    // Game over overlay (hidden initially)
+    this.gameOverOverlay = this.add.rectangle(400, 300, 800, 600, 0x000000, 0.7)
+      .setVisible(false)
+      .setDepth(2);
+    this.gameOverText = this.add.text(400, 300, 'Game Over', {
+      fontFamily: 'Arial',
+      fontSize: '48px',
+      color: '#ff0000'
+    })
+      .setOrigin(0.5)
+      .setVisible(false)
+      .setDepth(2);
+
+    // Listen to events from GameScene
+    const gameScene = this.scene.get('GameScene');
+    if (gameScene) {
+      gameScene.events.on('addScore', (points) => {
+        this.score += points;
+        this.scoreText.setText(`Score: ${this.score}`);
+      });
+
+      gameScene.events.on('gameOver', () => {
+        this.timeLeft = 0;
+        this.timerText.setText('Time: 0');
+        this.showGameOver();
+      });
+    }
+
+    // Countdown timer
+    this.timeEvent = this.time.addEvent({
+      delay: 1000,
+      callback: this.updateTimer,
+      callbackScope: this,
+      loop: true
+    });
+  }
+
+  updateTimer() {
+    if (this.timeLeft > 0) {
+      this.timeLeft--;
+      this.timerText.setText(`Time: ${this.timeLeft}`);
+      if (this.timeLeft === 0) {
+        // Notify GameScene that time is up
+        const gameScene = this.scene.get('GameScene');
+        if (gameScene) {
+          gameScene.events.emit('timeUp');
+        }
+        this.showGameOver();
+      }
+    }
+  }
+
+  showGameOver() {
+    this.gameOverOverlay.setVisible(true);
+    this.gameOverText.setVisible(true);
+    // Stop the timer
+    if (this.timeEvent) {
+      this.timeEvent.remove(false);
+    }
+  }
+
+  update(time, delta) {
+    // UI does not need per-frame logic beyond what is handled by events.
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

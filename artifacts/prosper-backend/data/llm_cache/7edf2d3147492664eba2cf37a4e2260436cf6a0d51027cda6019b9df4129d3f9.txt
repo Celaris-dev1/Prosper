@@ -1,0 +1,188 @@
+1788605907.234634
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side service; no network endpoints. Inputs are validated via TypeScript types and runtime checks in weapon config lookup."
+  },
+  "tests_summary": "No tests written in this chunk; will be added in subsequent chunks.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: combat_system/types.ts ===
+import * as THREE from 'three';
+
+export type WeaponType = 'laser' | 'plasma' | 'missile';
+
+export interface WeaponConfig {
+  type: WeaponType;
+  damage: number;
+  fireRate: number; // shots per second
+  projectileSpeed: number;
+  projectileLifetime: number; // seconds
+  projectileRadius: number;
+  color: number;
+}
+
+export interface Projectile {
+  id: string;
+  ownerId: string;
+  type: WeaponType;
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  damage: number;
+  radius: number;
+  alive: boolean;
+  age: number;
+  maxAge: number;
+}
+
+export interface ShipHealth {
+  shield: number;
+  hull: number;
+  armor: number;
+  maxShield: number;
+  maxHull: number;
+  maxArmor: number;
+}
+
+export interface DamageResult {
+  shieldDamage: number;
+  armorDamage: number;
+  hullDamage: number;
+  destroyed: boolean;
+}
+=== END FILE ===
+=== FILE: combat_system/weapons.ts ===
+import { WeaponConfig, WeaponType } from './types';
+
+export const WEAPON_CONFIGS: Record<WeaponType, WeaponConfig> = {
+  laser: {
+    type: 'laser',
+    damage: 10,
+    fireRate: 5,
+    projectileSpeed: 100,
+    projectileLifetime: 2,
+    projectileRadius: 0.5,
+    color: 0xff0000,
+  },
+  plasma: {
+    type: 'plasma',
+    damage: 25,
+    fireRate: 2,
+    projectileSpeed: 60,
+    projectileLifetime: 3,
+    projectileRadius: 1,
+    color: 0x00ff00,
+  },
+  missile: {
+    type: 'missile',
+    damage: 50,
+    fireRate: 0.5,
+    projectileSpeed: 40,
+    projectileLifetime: 5,
+    projectileRadius: 1.5,
+    color: 0x0000ff,
+  },
+};
+
+export function getWeaponConfig(type: WeaponType): WeaponConfig {
+  const config = WEAPON_CONFIGS[type];
+  if (!config) {
+    throw new Error(`Unknown weapon type: ${type}`);
+  }
+  return config;
+}
+=== END FILE ===
+=== FILE: combat_system/projectiles.ts ===
+import * as THREE from 'three';
+import { Projectile, WeaponConfig } from './types';
+
+let nextProjectileId = 0;
+
+export function createProjectile(
+  ownerId: string,
+  origin: THREE.Vector3,
+  direction: THREE.Vector3,
+  config: WeaponConfig
+): Projectile {
+  const velocity = direction.clone().normalize().multiplyScalar(config.projectileSpeed);
+  return {
+    id: `proj_${nextProjectileId++}`,
+    ownerId,
+    type: config.type,
+    position: origin.clone(),
+    velocity,
+    damage: config.damage,
+    radius: config.projectileRadius,
+    alive: true,
+    age: 0,
+    maxAge: config.projectileLifetime,
+  };
+}
+
+export function updateProjectile(projectile: Projectile, delta: number): void {
+  if (!projectile.alive) return;
+  projectile.age += delta;
+  if (projectile.age >= projectile.maxAge) {
+    projectile.alive = false;
+    return;
+  }
+  projectile.position.addScaledVector(projectile.velocity, delta);
+}
+
+export function isProjectileAlive(projectile: Projectile): boolean {
+  return projectile.alive;
+}
+=== END FILE ===
+=== FILE: combat_system/damage.ts ===
+import { ShipHealth, DamageResult } from './types';
+
+export function createShipHealth(maxShield = 100, maxHull = 100, maxArmor = 50): ShipHealth {
+  return {
+    shield: maxShield,
+    hull: maxHull,
+    armor: maxArmor,
+    maxShield,
+    maxHull,
+    maxArmor,
+  };
+}
+
+export function applyDamage(health: ShipHealth, rawDamage: number): DamageResult {
+  let remainingDamage = rawDamage;
+  let shieldDamage = 0;
+  let armorDamage = 0;
+  let hullDamage = 0;
+
+  // Shield absorbs first
+  if (health.shield > 0) {
+    shieldDamage = Math.min(health.shield, remainingDamage);
+    health.shield -= shieldDamage;
+    remainingDamage -= shieldDamage;
+  }
+
+  // Armor reduces damage to hull
+  if (remainingDamage > 0 && health.armor > 0) {
+    // Armor absorbs 50% of remaining damage until depleted
+    const armorAbsorb = Math.min(health.armor, remainingDamage * 0.5);
+    armorDamage = armorAbsorb;
+    health.armor -= armorAbsorb;
+    remainingDamage -= armorAbsorb;
+  }
+
+  // Hull takes the rest
+  if (remainingDamage > 0) {
+    hullDamage = Math.min(health.hull, remainingDamage);
+    health.hull -= hullDamage;
+    remainingDamage -= hullDamage;
+  }
+
+  const destroyed = health.hull <= 0;
+  return { shieldDamage, armorDamage, hullDamage, destroyed };
+}
+=== END FILE ===
+=== END OF RESPONSE ===

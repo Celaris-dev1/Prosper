@@ -1,0 +1,313 @@
+1788481132.876483
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Authentication and rate limiting are backend concerns; client only validates inputs before sending."
+  },
+  "tests_summary": "No automated tests are provided in this chunk; future chunks may add unit tests for Inventory.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Aetherfall Chronicles - Inventory Demo</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script>
+    // Global configuration for API calls
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+</head>
+<body>
+  <script type="module" src="./boot.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: inventory.ts ===
+/**
+ * Simple inventory system for the Aetherfall Chronicles.
+ * Items can stack, be equipped, and persisted to a backend.
+ */
+
+export interface Item {
+  /** Unique identifier for the item type */
+  id: string;
+  /** Human‑readable name */
+  name: string;
+  /** Maximum stack size for this item type */
+  maxStack: number;
+  /** Optional stats when equipped */
+  stats?: {
+    attack?: number;
+    defense?: number;
+    [key: string]: number | undefined;
+  };
+}
+
+/** Represents a stack of a particular item */
+export interface ItemStack {
+  item: Item;
+  quantity: number;
+}
+
+/** Inventory slots – 0‑based indices */
+export type SlotIndex = number;
+
+/**
+ * Inventory service handling storage, equipment, and server sync.
+ */
+export class Inventory {
+  /** Number of generic slots (e.g., 20) */
+  private readonly capacity: number;
+  /** Array of item stacks, undefined means empty slot */
+  private slots: (ItemStack | undefined)[];
+  /** Currently equipped items per slot (e.g., weapon, armor) */
+  private equipment: Map<string, ItemStack>;
+
+  constructor(capacity: number = 20) {
+    this.capacity = capacity;
+    this.slots = new Array<ItemStack | undefined>(capacity);
+    this.equipment = new Map();
+  }
+
+  /** Find first empty slot index or -1 */
+  private findEmptySlot(): SlotIndex {
+    for (let i = 0; i < this.capacity; i++) {
+      if (!this.slots[i]) return i;
+    }
+    return -1;
+  }
+
+  /** Add an item to the inventory, respecting stacking rules */
+  addItem(item: Item, quantity: number = 1): boolean {
+    // Try to stack onto existing stacks first
+    for (let i = 0; i < this.capacity; i++) {
+      const stack = this.slots[i];
+      if (stack && stack.item.id === item.id && stack.quantity < item.maxStack) {
+        const space = item.maxStack - stack.quantity;
+        const toAdd = Math.min(space, quantity);
+        stack.quantity += toAdd;
+        quantity -= toAdd;
+        if (quantity === 0) {
+          this.syncSlot(i);
+          return true;
+        }
+      }
+    }
+    // Place remaining items into empty slots
+    while (quantity > 0) {
+      const emptyIdx = this.findEmptySlot();
+      if (emptyIdx === -1) return false; // inventory full
+      const toPlace = Math.min(item.maxStack, quantity);
+      this.slots[emptyIdx] = { item, quantity: toPlace };
+      quantity -= toPlace;
+      this.syncSlot(emptyIdx);
+    }
+    return true;
+  }
+
+  /** Remove a quantity of an item; returns true if successful */
+  removeItem(itemId: string, quantity: number = 1): boolean {
+    for (let i = 0; i < this.capacity; i++) {
+      const stack = this.slots[i];
+      if (stack && stack.item.id === itemId) {
+        if (stack.quantity < quantity) continue;
+        stack.quantity -= quantity;
+        if (stack.quantity === 0) this.slots[i] = undefined;
+        this.syncSlot(i);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Equip an item from a slot into a named equipment slot */
+  equip(slotIdx: SlotIndex, equipSlot: string): boolean {
+    const stack = this.slots[slotIdx];
+    if (!stack) return false;
+    // For simplicity, only allow one item per equipment slot
+    this.equipment.set(equipSlot, { item: stack.item, quantity: 1 });
+    // Reduce inventory count
+    this.removeItem(stack.item.id, 1);
+    this.syncEquipment(equipSlot);
+    return true;
+  }
+
+  /** Unequip from a named slot back into inventory */
+  unequip(equipSlot: string): boolean {
+    const equipped = this.equipment.get(equipSlot);
+    if (!equipped) return false;
+    const success = this.addItem(equipped.item, 1);
+    if (success) {
+      this.equipment.delete(equipSlot);
+      this.syncEquipment(equipSlot);
+    }
+    return success;
+  }
+
+  /** Get a snapshot of current slots (read‑only) */
+  getSlots(): ReadonlyArray<ItemStack | undefined> {
+    return this.slots;
+  }
+
+  /** Get currently equipped items */
+  getEquipment(): ReadonlyMap<string, ItemStack> {
+    return this.equipment;
+  }
+
+  /** Synchronize a single slot with the backend */
+  private async syncSlot(idx: SlotIndex) {
+    const payload = {
+      slot: idx,
+      stack: this.slots[idx] ?? null
+    };
+    try {
+      await fetch(`${window.API_BASE_URL}/inventory/slot`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) {
+      console.error('Failed to sync inventory slot', e);
+    }
+  }
+
+  /** Synchronize equipment changes */
+  private async syncEquipment(equipSlot: string) {
+    const payload = {
+      slot: equipSlot,
+      item: this.equipment.get(equipSlot) ?? null
+    };
+    try {
+      await fetch(`${window.API_BASE_URL}/inventory/equip`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) {
+      console.error('Failed to sync equipment', e);
+    }
+  }
+}
+=== END FILE ===
+=== FILE: boot.ts ===
+import Phaser from 'phaser';
+import { Inventory, Item } from './inventory.js';
+
+/**
+ * Main game scene demonstrating basic movement and inventory interaction.
+ */
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private inventory!: Inventory;
+  private score: number = 0;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Load a simple placeholder sprite (a 32x32 white square)
+    this.load.image('player', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAQAAADZc7J/AAAAFklEQVR42mNk+M9Qz0AEYBxVSFIAABcAAf+XK6EAAAAASUVORK5CYII=');
+  }
+
+  create() {
+    // Create player sprite
+    this.player = this.add.rectangle(100, 300, 32, 32, 0x66ccff);
+    this.physics.add.existing(this.player);
+    (this.player.body as Phaser.Physics.Arcade.Body).setCollideWorldBounds(true);
+
+    // Input handling
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Simple score text
+    this.add.text(10, 10, 'Score: 0', { fontSize: '16px', color: '#fff' }).setDepth(1);
+    this.score = 0;
+    this.gameOver = false;
+
+    // Initialize inventory with a sample item
+    this.inventory = new Inventory(10);
+    const potion: Item = { id: 'potion', name: 'Health Potion', maxStack: 5 };
+    this.inventory.addItem(potion, 3);
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) return;
+
+    const speed = 200;
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.setVelocity(0);
+
+    if (this.cursors.left?.isDown) {
+      body.setVelocityX(-speed);
+    } else if (this.cursors.right?.isDown) {
+      body.setVelocityX(speed);
+    }
+
+    if (this.cursors.up?.isDown) {
+      body.setVelocityY(-speed);
+    } else if (this.cursors.down?.isDown) {
+      body.setVelocityY(speed);
+    }
+
+    // Simple scoring: increase score over time
+    this.score += delta * 0.01;
+    const scoreText = this.children.getByName('scoreText') as Phaser.GameObjects.Text;
+    if (scoreText) {
+      scoreText.setText('Score: ' + Math.floor(this.score));
+    }
+
+    // Example interaction: press SPACE to consume a potion if available
+    if (Phaser.Input.Keyboard.JustDown(this.cursors.space!)) {
+      const potionId = 'potion';
+      const removed = this.inventory.removeItem(potionId, 1);
+      if (removed) {
+        console.log('Consumed a health potion!');
+      } else {
+        console.log('No potions left.');
+      }
+    }
+  }
+}
+
+// Game configuration and launch
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#222222',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== END OF RESPONSE ===

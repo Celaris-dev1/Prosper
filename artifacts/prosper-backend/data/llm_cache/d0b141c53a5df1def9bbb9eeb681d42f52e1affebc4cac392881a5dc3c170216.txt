@@ -1,0 +1,247 @@
+1788624283.7229915
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints are used in this client‑only unit."
+  },
+  "tests_summary": "No automated tests are required for this client‑side service.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Phaser Platformer</title>
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Import map for bare specifier 'phaser' -->
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+
+  <!-- Global configuration -->
+  <script>
+    // Base URL for any future API calls
+    window.API_BASE_URL = window.location.origin + '/api';
+  </script>
+
+  <!-- Boot the game -->
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: src/GameScene.ts ===
+import Phaser from 'phaser';
+
+/**
+ * LevelSystem handles tilemap loading, collision setup, camera bounds,
+ * checkpoint handling and simple level transitions.
+ */
+class LevelSystem {
+  private scene: Phaser.Scene;
+  private map!: Phaser.Tilemaps.Tilemap;
+  private groundLayer!: Phaser.Tilemaps.TilemapLayer;
+  private checkpointObjects: Phaser.Types.Tilemaps.TiledObject[] = [];
+  private exitObjects: Phaser.Types.Tilemaps.TiledObject[] = [];
+  private checkpointPos: Phaser.Math.Vector2 | null = null;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+  }
+
+  /** Load tilemap JSON and tileset image */
+  preload(levelKey: string, levelUrl: string) {
+    this.scene.load.tilemapTiledJSON(levelKey, levelUrl);
+    this.scene.load.image('tiles', 'assets/tiles.png');
+  }
+
+  /** Create tilemap layers, set collisions, camera bounds and object layers */
+  create(levelKey: string) {
+    this.map = this.scene.make.tilemap({ key: levelKey });
+    const tileset = this.map.addTilesetImage('tileset', 'tiles');
+
+    // Ground layer with collision property
+    this.groundLayer = this.map.createLayer('Ground', tileset, 0, 0);
+    this.groundLayer.setCollisionByProperty({ collides: true });
+
+    // Camera and physics world bounds
+    this.scene.cameras.main.setBounds(0, 0, this.map.widthInPixels, this.map.heightInPixels);
+    this.scene.physics.world.setBounds(0, 0, this.map.widthInPixels, this.map.heightInPixels);
+
+    // Load checkpoint and exit objects (object layers)
+    const checkpointLayer = this.map.getObjectLayer('Checkpoints');
+    if (checkpointLayer) {
+      this.checkpointObjects = checkpointLayer.objects;
+    }
+
+    const exitLayer = this.map.getObjectLayer('Exit');
+    if (exitLayer) {
+      this.exitObjects = exitLayer.objects;
+    }
+  }
+
+  /** Return the player spawn point defined in the map */
+  getSpawnPoint(): Phaser.Math.Vector2 {
+    const objectsLayer = this.map.getObjectLayer('Objects');
+    if (objectsLayer) {
+      const spawnObj = objectsLayer.objects.find(o => o.name === 'PlayerSpawn');
+      if (spawnObj) {
+        return new Phaser.Math.Vector2(spawnObj.x ?? 0, spawnObj.y ?? 0);
+      }
+    }
+    // Fallback position
+    return new Phaser.Math.Vector2(100, 300);
+  }
+
+  /** Wire up collisions and overlaps for the player */
+  handleCollisions(player: Phaser.Physics.Arcade.Sprite) {
+    // Tilemap ground collisions
+    this.scene.physics.add.collider(player, this.groundLayer);
+
+    // Checkpoint overlaps
+    this.checkpointObjects.forEach(cp => {
+      const zone = this.scene.add.zone(cp.x!, cp.y!, cp.width!, cp.height!);
+      this.scene.physics.add.existing(zone, true);
+      this.scene.physics.add.overlap(player, zone, () => {
+        this.checkpointPos = new Phaser.Math.Vector2(cp.x!, cp.y!);
+      });
+    });
+
+    // Exit overlaps – simple restart for demo purposes
+    this.exitObjects.forEach(exitObj => {
+      const zone = this.scene.add.zone(exitObj.x!, exitObj.y!, exitObj.width!, exitObj.height!);
+      this.scene.physics.add.existing(zone, true);
+      this.scene.physics.add.overlap(player, zone, () => {
+        this.scene.scene.restart();
+      });
+    });
+  }
+
+  /** Retrieve the last checkpoint position, if any */
+  getCheckpoint(): Phaser.Math.Vector2 | null {
+    return this.checkpointPos;
+  }
+}
+
+/** Main game scene */
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.Physics.Arcade.Sprite;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private levelSystem!: LevelSystem;
+  private score: number = 0;
+  private lives: number = 3;
+  private scoreText!: Phaser.GameObjects.Text;
+  private livesText!: Phaser.GameObjects.Text;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Initialise LevelSystem and load level assets
+    this.levelSystem = new LevelSystem(this);
+    this.levelSystem.preload('level1', 'assets/level1.json');
+
+    // Simple placeholder player sprite
+    this.load.image('player', 'assets/player.png');
+  }
+
+  create() {
+    // Build the level
+    this.levelSystem.create('level1');
+
+    // Spawn player
+    const spawn = this.levelSystem.getSpawnPoint();
+    this.player = this.physics.add.sprite(spawn.x, spawn.y, 'player');
+    this.player.setCollideWorldBounds(true);
+
+    // Input handling
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Collisions & overlaps
+    this.levelSystem.handleCollisions(this.player);
+
+    // UI
+    this.scoreText = this.add.text(16, 16, `Score: 0`, { fontSize: '16px', color: '#fff' }).setScrollFactor(0);
+    this.livesText = this.add.text(16, 36, `Lives: ${this.lives}`, { fontSize: '16px', color: '#fff' }).setScrollFactor(0);
+  }
+
+  update(time: number, delta: number) {
+    const speed = 200;
+
+    // Horizontal movement
+    if (this.cursors.left?.isDown) {
+      this.player.setVelocityX(-speed);
+    } else if (this.cursors.right?.isDown) {
+      this.player.setVelocityX(speed);
+    } else {
+      this.player.setVelocityX(0);
+    }
+
+    // Jumping
+    if (this.cursors.up?.isDown && this.player.body.blocked.down) {
+      this.player.setVelocityY(-350);
+    }
+
+    // Incremental scoring
+    this.score += delta * 0.01;
+    this.scoreText.setText(`Score: ${Math.floor(this.score)}`);
+
+    // Simple death condition: falling below world bounds
+    if (this.player.y > this.cameras.main.worldView.height) {
+      this.lives--;
+      this.livesText.setText(`Lives: ${this.lives}`);
+
+      const checkpoint = this.levelSystem.getCheckpoint();
+      if (checkpoint) {
+        this.player.setPosition(checkpoint.x, checkpoint.y);
+      } else {
+        const spawn = this.levelSystem.getSpawnPoint();
+        this.player.setPosition(spawn.x, spawn.y);
+      }
+      this.player.setVelocity(0, 0);
+    }
+  }
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene.js';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 500 },
+      debug: false
+    }
+  },
+  scene: [GameScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== END OF RESPONSE ===

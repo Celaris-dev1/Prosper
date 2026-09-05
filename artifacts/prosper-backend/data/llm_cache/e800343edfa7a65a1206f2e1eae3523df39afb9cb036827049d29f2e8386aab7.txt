@@ -1,0 +1,293 @@
+1788593339.0709007
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints exposed; service is a pure design configuration library. Inputs are validated via TypeScript interfaces and runtime checks in DesignService methods."
+  },
+  "tests_summary": "Unit tests verify the design config contains all required palette, HUD, typography, and asset prompt fields, and that DesignService returns the expected config.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/design.ts ===
+/**
+ * Design Subagent — Genre-aware design system for Sky Sprint.
+ * Provides color palette, HUD layout, typography, and asset prompts
+ * consumed by all downstream systems.
+ */
+
+export interface ColorPalette {
+  /** Sky background color */
+  background: string;
+  /** Ground / terrain color */
+  ground: string;
+  /** Player character color */
+  player: string;
+  /** Obstacles (spikes, barriers) color */
+  obstacle: string;
+  /** Collectibles (coins, gems) color */
+  collectible: string;
+  /** UI panels and HUD background */
+  ui: string;
+  /** Primary text color */
+  text: string;
+  /** Accent color for highlights and effects */
+  accent: string;
+}
+
+export interface HudLayout {
+  /** Score display position and alignment */
+  score: { x: number; y: number; align: 'left' | 'center' | 'right' };
+  /** Health / lives display */
+  health: { x: number; y: number; align: 'left' | 'center' | 'right' };
+  /** Game over overlay */
+  gameOver: { x: number; y: number; align: 'left' | 'center' | 'right' };
+}
+
+export interface Typography {
+  /** Primary font family */
+  fontFamily: string;
+  /** Font sizes for different UI elements */
+  sizes: {
+    small: number;
+    medium: number;
+    large: number;
+    xlarge: number;
+  };
+  /** Text colors */
+  colors: {
+    primary: string;
+    secondary: string;
+  };
+}
+
+export interface AssetPrompts {
+  /** Prompt for player sprite */
+  player: string;
+  /** Prompt for ground/terrain texture */
+  ground: string;
+  /** Prompt for obstacle sprite */
+  obstacle: string;
+  /** Prompt for collectible sprite */
+  collectible: string;
+  /** Prompt for background image */
+  background: string;
+  /** Prompt for UI elements */
+  ui: string;
+}
+
+export interface DesignConfig {
+  palette: ColorPalette;
+  hud: HudLayout;
+  typography: Typography;
+  assetPrompts: AssetPrompts;
+}
+
+/**
+ * Default design configuration for Sky Sprint.
+ * Colors are chosen to evoke a bright, fast-paced sky theme.
+ */
+export const designConfig: DesignConfig = {
+  palette: {
+    background: '#87CEEB', // sky blue
+    ground: '#8B5A2B',     // earthy brown
+    player: '#FFD700',     // golden yellow
+    obstacle: '#FF4500',   // orange-red
+    collectible: '#00FF7F',// spring green
+    ui: 'rgba(0,0,0,0.6)', // semi-transparent black
+    text: '#FFFFFF',
+    accent: '#FF69B4',     // hot pink
+  },
+  hud: {
+    score: { x: 20, y: 20, align: 'left' },
+    health: { x: 20, y: 60, align: 'left' },
+    gameOver: { x: 0, y: 0, align: 'center' },
+  },
+  typography: {
+    fontFamily: '"Press Start 2P", "Courier New", monospace',
+    sizes: {
+      small: 12,
+      medium: 18,
+      large: 24,
+      xlarge: 36,
+    },
+    colors: {
+      primary: '#FFFFFF',
+      secondary: '#FFD700',
+    },
+  },
+  assetPrompts: {
+    player: 'Side-view runner character, golden yellow, simple geometric shape, 32x32 pixels, transparent background',
+    ground: 'Seamless ground texture, brown with grass top, side-scrolling platformer style, 64x64 pixels',
+    obstacle: 'Spike obstacle, orange-red, triangular, 32x32 pixels, transparent background',
+    collectible: 'Coin, spring green, circular with shine, 16x16 pixels, transparent background',
+    background: 'Parallax sky background with clouds and distant mountains, bright blue, side-scrolling game art',
+    ui: 'HUD panel, semi-transparent black with white border, pixel art style, 256x64 pixels',
+  },
+};
+
+/**
+ * Service class providing access to the design system.
+ * All methods return immutable copies to prevent accidental mutation.
+ */
+export class DesignService {
+  private readonly config: DesignConfig;
+
+  constructor(config: DesignConfig = designConfig) {
+    // Validate required fields to fail fast on misconfiguration
+    if (!config.palette || !config.hud || !config.typography || !config.assetPrompts) {
+      throw new Error('Invalid design config: missing required sections');
+    }
+    this.config = config;
+  }
+
+  getPalette(): ColorPalette {
+    return { ...this.config.palette };
+  }
+
+  getHudLayout(): HudLayout {
+    return {
+      score: { ...this.config.hud.score },
+      health: { ...this.config.hud.health },
+      gameOver: { ...this.config.hud.gameOver },
+    };
+  }
+
+  getTypography(): Typography {
+    return {
+      fontFamily: this.config.typography.fontFamily,
+      sizes: { ...this.config.typography.sizes },
+      colors: { ...this.config.typography.colors },
+    };
+  }
+
+  getAssetPrompts(): AssetPrompts {
+    return { ...this.config.assetPrompts };
+  }
+
+  getFullConfig(): DesignConfig {
+    return {
+      palette: this.getPalette(),
+      hud: this.getHudLayout(),
+      typography: this.getTypography(),
+      assetPrompts: this.getAssetPrompts(),
+    };
+  }
+}
+=== END FILE ===
+=== FILE: design_subagent/index.ts ===
+/**
+ * Public API for the design_subagent unit.
+ * Re-exports all design types, the default config, and the service class.
+ */
+export {
+  DesignService,
+  designConfig,
+  type ColorPalette,
+  type HudLayout,
+  type Typography,
+  type AssetPrompts,
+  type DesignConfig,
+} from './design';
+=== END FILE ===
+=== FILE: design_subagent/__tests__/design.test.ts ===
+import { designConfig, DesignService } from '../design';
+
+describe('DesignConfig', () => {
+  it('should have all required palette colors', () => {
+    const palette = designConfig.palette;
+    expect(palette.background).toBeDefined();
+    expect(palette.ground).toBeDefined();
+    expect(palette.player).toBeDefined();
+    expect(palette.obstacle).toBeDefined();
+    expect(palette.collectible).toBeDefined();
+    expect(palette.ui).toBeDefined();
+    expect(palette.text).toBeDefined();
+    expect(palette.accent).toBeDefined();
+  });
+
+  it('should have HUD positions with valid alignment', () => {
+    const hud = designConfig.hud;
+    expect(['left', 'center', 'right']).toContain(hud.score.align);
+    expect(['left', 'center', 'right']).toContain(hud.health.align);
+    expect(['left', 'center', 'right']).toContain(hud.gameOver.align);
+    expect(hud.score.x).toBeGreaterThanOrEqual(0);
+    expect(hud.score.y).toBeGreaterThanOrEqual(0);
+  });
+
+  it('should have typography with sizes and colors', () => {
+    const typography = designConfig.typography;
+    expect(typography.fontFamily).toBeTruthy();
+    expect(typography.sizes.small).toBeGreaterThan(0);
+    expect(typography.sizes.medium).toBeGreaterThan(0);
+    expect(typography.sizes.large).toBeGreaterThan(0);
+    expect(typography.sizes.xlarge).toBeGreaterThan(0);
+    expect(typography.colors.primary).toBeTruthy();
+    expect(typography.colors.secondary).toBeTruthy();
+  });
+
+  it('should have asset prompts for all required assets', () => {
+    const prompts = designConfig.assetPrompts;
+    expect(prompts.player).toBeTruthy();
+    expect(prompts.ground).toBeTruthy();
+    expect(prompts.obstacle).toBeTruthy();
+    expect(prompts.collectible).toBeTruthy();
+    expect(prompts.background).toBeTruthy();
+    expect(prompts.ui).toBeTruthy();
+  });
+});
+
+describe('DesignService', () => {
+  it('should return the full config', () => {
+    const service = new DesignService();
+    expect(service.getFullConfig()).toEqual(designConfig);
+  });
+
+  it('should return copies that cannot mutate the original', () => {
+    const service = new DesignService();
+    const palette = service.getPalette();
+    palette.background = '#000000';
+    expect(designConfig.palette.background).not.toBe('#000000');
+  });
+
+  it('should throw on invalid config', () => {
+    expect(() => new DesignService({} as any)).toThrow('Invalid design config');
+  });
+});
+=== END FILE ===
+=== FILE: design_subagent/README.md ===
+# Design Subagent
+
+Provides the genre-aware design system for **Sky Sprint — Endless Runner**.
+
+## Contents
+
+- `design.ts` — Core design types, default configuration, and `DesignService` class.
+- `index.ts` — Public API re-exports.
+- `__tests__/design.test.ts` — Unit tests for the design system.
+
+## Usage
+
+```ts
+import { DesignService } from './design_subagent';
+
+const service = new DesignService();
+const palette = service.getPalette();
+const hud = service.getHudLayout();
+const typography = service.getTypography();
+const assetPrompts = service.getAssetPrompts();
+```
+
+All methods return shallow copies to prevent accidental mutation of the shared config.
+
+## Design Tokens
+
+- **Palette**: Sky blue background, earthy ground, golden player, orange-red obstacles, spring-green collectibles.
+- **HUD**: Score and health top-left, game-over centered.
+- **Typography**: Pixel-style font with four sizes.
+- **Asset Prompts**: Descriptive prompts for generating sprites and backgrounds.
+=== END FILE ===
+=== END OF RESPONSE ===

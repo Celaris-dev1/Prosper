@@ -270,7 +270,7 @@ def calculate_damage(attacker: dict, defender: dict):
     print(f"\nSummary: {passed} PASS, {failed} FAIL, {blocked} BLOCKED")
 
     # Write to file
-    report_path = Path("/home/prosper/Desktop/Prosper/data/live_check/cc3_report.md")
+    report_path = Path(__file__).resolve().parents[2] / "data" / "live_check" / "cc3_report.md"
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text("\n".join(report_lines) + "\n")
 

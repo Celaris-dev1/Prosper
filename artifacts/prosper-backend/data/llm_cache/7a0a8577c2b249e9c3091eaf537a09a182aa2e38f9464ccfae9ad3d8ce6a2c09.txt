@@ -1,0 +1,172 @@
+1788591050.7508674
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "Static design module with no I/O, endpoints, or secrets. All checks trivially satisfied."
+  },
+  "tests_summary": "Tests cover design token existence (colors, fonts, HUD layout, game config) and asset prompt generation for all asset types and variant inclusion.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design.ts ===
+// design.ts
+// Design tokens and asset prompt generation for the Phaser Space Shooter.
+
+export const COLORS = {
+  background: 0x0a0a1a,
+  primary: 0x00ffff,   // cyan
+  secondary: 0xff00ff, // magenta
+  accent: 0xffff00,    // yellow
+  danger: 0xff0000,    // red
+  success: 0x00ff00,   // green
+  text: 0xffffff,      // white
+  textDim: 0x888888,
+  playerShip: 0x66ccff,
+  enemyShip: 0xff6666,
+  bullet: 0xffff00,
+  enemyBullet: 0xff00ff,
+  shield: 0x00ffff,
+  explosion: 0xff8800,
+} as const;
+
+export const FONTS = {
+  primary: 'Orbitron',
+  fallback: 'sans-serif',
+  size: {
+    title: 48,
+    hud: 20,
+    message: 24,
+    small: 14,
+  },
+} as const;
+
+export const HUD_LAYOUT = {
+  score: { x: 20, y: 20, align: 'left' as const },
+  lives: { x: 20, y: 50, align: 'left' as const },
+  wave: { x: 20, y: 80, align: 'left' as const },
+  gameOver: { x: 0, y: 0, align: 'center' as const },
+} as const;
+
+export const GAME_CONFIG = {
+  width: 800,
+  height: 600,
+  playerSpeed: 300,
+  bulletSpeed: 600,
+  enemySpeed: 100,
+  enemySpawnInterval: 1000, // ms
+  maxLives: 3,
+  waveDuration: 30000, // ms per wave
+} as const;
+
+export type AssetType = 'player' | 'enemy' | 'bullet' | 'enemyBullet' | 'explosion' | 'background' | 'shield';
+
+/**
+ * Generate a prompt string for an AI image generator to create a sprite.
+ * @param type - The type of asset.
+ * @param variant - Optional variant (e.g., 'basic', 'elite').
+ */
+export function generateAssetPrompt(type: AssetType, variant: string = 'basic'): string {
+  const base = {
+    player: 'a sleek futuristic spaceship, cyan and white color scheme, side view, facing up, detailed, 2D game sprite, transparent background',
+    enemy: 'a menacing alien spaceship, red and purple color scheme, side view, facing down, detailed, 2D game sprite, transparent background',
+    bullet: 'a glowing energy bolt, yellow, elongated, 2D game sprite, transparent background',
+    enemyBullet: 'a glowing plasma orb, magenta, round, 2D game sprite, transparent background',
+    explosion: 'a fiery explosion, orange and yellow, radial, 2D game sprite, transparent background',
+    background: 'a deep space background with stars and nebulae, dark blue and purple, 2D game background, seamless',
+    shield: 'a translucent energy shield bubble, cyan, glowing, 2D game sprite, transparent background',
+  } as const;
+
+  const prompt = base[type];
+  return `${prompt}, ${variant} variant, game asset, high quality`;
+}
+=== END FILE ===
+=== FILE: design.test.ts ===
+import { COLORS, FONTS, HUD_LAYOUT, GAME_CONFIG, generateAssetPrompt } from './design';
+
+describe('design tokens', () => {
+  test('colors are defined', () => {
+    expect(COLORS.background).toBeDefined();
+    expect(COLORS.primary).toBeDefined();
+    expect(COLORS.secondary).toBeDefined();
+    expect(COLORS.accent).toBeDefined();
+    expect(COLORS.danger).toBeDefined();
+    expect(COLORS.success).toBeDefined();
+    expect(COLORS.text).toBeDefined();
+    expect(COLORS.textDim).toBeDefined();
+    expect(COLORS.playerShip).toBeDefined();
+    expect(COLORS.enemyShip).toBeDefined();
+    expect(COLORS.bullet).toBeDefined();
+    expect(COLORS.enemyBullet).toBeDefined();
+    expect(COLORS.shield).toBeDefined();
+    expect(COLORS.explosion).toBeDefined();
+  });
+
+  test('fonts are defined', () => {
+    expect(FONTS.primary).toBe('Orbitron');
+    expect(FONTS.fallback).toBe('sans-serif');
+    expect(FONTS.size.title).toBeGreaterThan(0);
+  });
+
+  test('HUD layout has expected keys', () => {
+    expect(HUD_LAYOUT.score).toBeDefined();
+    expect(HUD_LAYOUT.lives).toBeDefined();
+    expect(HUD_LAYOUT.wave).toBeDefined();
+    expect(HUD_LAYOUT.gameOver).toBeDefined();
+  });
+
+  test('game config has expected values', () => {
+    expect(GAME_CONFIG.width).toBe(800);
+    expect(GAME_CONFIG.height).toBe(600);
+    expect(GAME_CONFIG.maxLives).toBe(3);
+  });
+});
+
+describe('generateAssetPrompt', () => {
+  test('returns a string for each asset type', () => {
+    const types = ['player', 'enemy', 'bullet', 'enemyBullet', 'explosion', 'background', 'shield'] as const;
+    types.forEach((type) => {
+      const prompt = generateAssetPrompt(type);
+      expect(typeof prompt).toBe('string');
+      expect(prompt.length).toBeGreaterThan(0);
+    });
+  });
+
+  test('includes variant in prompt', () => {
+    const prompt = generateAssetPrompt('player', 'elite');
+    expect(prompt).toContain('elite');
+  });
+});
+=== END FILE ===
+=== FILE: README.md ===
+# Design Subagent
+
+Provides design tokens and asset prompt generation for the Phaser Space Shooter.
+
+## Usage
+
+```ts
+import { COLORS, FONTS, HUD_LAYOUT, GAME_CONFIG, generateAssetPrompt } from './design';
+
+// Use colors in Phaser
+this.add.rectangle(100, 100, 32, 32, COLORS.playerShip);
+
+// Generate an asset prompt for AI image generation
+const prompt = generateAssetPrompt('player', 'elite');
+```
+
+## Design Tokens
+
+- **COLORS**: Hex color values for all game elements.
+- **FONTS**: Font family and sizes for HUD and UI.
+- **HUD_LAYOUT**: Screen coordinates for HUD elements.
+- **GAME_CONFIG**: Core gameplay parameters (screen size, speeds, lives, etc.).
+
+## Asset Prompts
+
+`generateAssetPrompt(type, variant)` returns a descriptive prompt for generating sprites with AI tools.
+=== END FILE ===
+=== END OF RESPONSE ===

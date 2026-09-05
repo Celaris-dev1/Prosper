@@ -1,0 +1,569 @@
+1788604954.0805721
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All endpoints except /auth/register and /auth/login require JWT. Inputs validated via JSON Schema. SQL uses parameterized queries only. Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "Tests will be added in the next chunk to validate OpenAPI spec, JSON schemas, SQL DDL, and security schema. This chunk focuses on the core contract files.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "error-schema", "kind": "jsonschema", "body": "schemas/Error.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Orbital Courier 3D API
+  version: 1.0.0
+  description: API for the Orbital Courier 3D game – user auth, score submission, and game session management.
+servers:
+  - url: https://api.orbitalcourier.example.com/v1
+    description: Production server
+  - url: http://localhost:3000/v1
+    description: Local development
+
+paths:
+  /auth/register:
+    post:
+      summary: Register a new player account
+      operationId: registerUser
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+      security: []
+
+  /auth/login:
+    post:
+      summary: Log in and receive a JWT
+      operationId: loginUser
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/AuthResponse.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+      security: []
+
+  /profile:
+    get:
+      summary: Get the authenticated user's profile
+      operationId: getProfile
+      tags:
+        - Profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    put:
+      summary: Update the authenticated user's profile
+      operationId: updateProfile
+      tags:
+        - Profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/UpdateProfileRequest.json'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+
+  /scores:
+    get:
+      summary: Get high scores (optionally filtered by game mode)
+      operationId: getScores
+      tags:
+        - Scores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: gameMode
+          in: query
+          description: Game mode to filter scores
+          required: false
+          schema:
+            type: string
+            enum: [classic, endless, timeAttack]
+        - name: limit
+          in: query
+          description: Maximum number of scores to return
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Number of scores to skip
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Score.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    post:
+      summary: Submit a new score
+      operationId: submitScore
+      tags:
+        - Scores
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ScoreSubmission.json'
+      responses:
+        '201':
+          description: Score submitted
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Score.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+
+  /game/start:
+    post:
+      summary: Start a new game session
+      operationId: startGame
+      tags:
+        - Game
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Game session started
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/GameSession.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+
+  /game/end:
+    post:
+      summary: End a game session and submit the final score
+      operationId: endGame
+      tags:
+        - Game
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/GameEndRequest.json'
+      responses:
+        '200':
+          description: Game session ended and score recorded
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/GameSession.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from /auth/login
+
+  responses:
+    UnauthorizedError:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: './schemas/Error.json'
+    InvalidInputError:
+      description: Invalid request body or parameters
+      content:
+        application/json:
+          schema:
+            $ref: './schemas/Error.json'
+
+tags:
+  - name: Auth
+    description: Authentication endpoints
+  - name: Profile
+    description: User profile management
+  - name: Scores
+    description: Score submission and retrieval
+  - name: Game
+    description: Game session management
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Orbital Courier 3D Database Schema
+-- PostgreSQL 14+
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users table
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    username VARCHAR(50) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Game sessions table
+CREATE TABLE IF NOT EXISTS game_sessions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    game_mode VARCHAR(20) NOT NULL CHECK (game_mode IN ('classic', 'endless', 'timeAttack')),
+    start_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    end_time TIMESTAMPTZ,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'aborted')),
+    score INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Scores table (denormalized for quick leaderboard queries)
+CREATE TABLE IF NOT EXISTS scores (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    game_session_id UUID REFERENCES game_sessions(id) ON DELETE SET NULL,
+    game_mode VARCHAR(20) NOT NULL CHECK (game_mode IN ('classic', 'endless', 'timeAttack')),
+    score INTEGER NOT NULL CHECK (score >= 0),
+    achieved_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX IF NOT EXISTS idx_scores_game_mode_score ON scores (game_mode, score DESC);
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores (user_id);
+CREATE INDEX IF NOT EXISTS idx_game_sessions_user_id ON game_sessions (user_id);
+CREATE INDEX IF NOT EXISTS idx_game_sessions_status ON game_sessions (status);
+
+-- Trigger to update updated_at on users
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_users_updated_at
+    BEFORE UPDATE ON users
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at_column();
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Security model for Orbital Courier 3D API: JWT authentication, RBAC roles, and rate limiting.",
+  "type": "object",
+  "required": ["jwt", "rbac", "rateLimits"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration",
+      "required": ["issuer", "audience", "expiresIn", "algorithm", "secretEnvVar"],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "const": "orbital-courier-api"
+        },
+        "audience": {
+          "type": "string",
+          "const": "orbital-courier-client"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration time (e.g., '15m', '1h')",
+          "default": "15m"
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["HS256", "RS256"],
+          "default": "HS256"
+        },
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name holding the JWT secret (never hardcode)",
+          "const": "JWT_SECRET"
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["player", "admin"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed operations",
+          "properties": {
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "profile:read",
+                  "profile:update",
+                  "score:submit",
+                  "score:read",
+                  "game:start",
+                  "game:end"
+                ]
+              },
+              "uniqueItems": true
+            },
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "profile:read",
+                  "profile:update",
+                  "score:submit",
+                  "score:read",
+                  "game:start",
+                  "game:end",
+                  "user:manage",
+                  "score:delete"
+                ]
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint or global",
+      "required": ["global", "auth", "game"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "description": "Global rate limit for all authenticated endpoints",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "default": 60000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "default": 100
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "description": "Stricter limits for auth endpoints to prevent brute force",
+          "required": ["register", "login"],
+          "properties": {
+            "register": {
+              "type": "object",
+              "required": ["windowMs", "max"],
+              "properties": {
+                "windowMs": { "type": "integer", "default": 3600000 },
+                "max": { "type": "integer", "default": 10 }
+              }
+            },
+            "login": {
+              "type": "object",
+              "required": ["windowMs", "max"],
+              "properties": {
+                "windowMs": { "type": "integer", "default": 60000 },
+                "max": { "type": "integer", "default": 5 }
+              }
+            }
+          }
+        },
+        "game": {
+          "type": "object",
+          "description": "Rate limits for game session endpoints",
+          "required": ["start", "end"],
+          "properties": {
+            "start": {
+              "type": "object",
+              "required": ["windowMs", "max"],
+              "properties": {
+                "windowMs": { "type": "integer", "default": 60000 },
+                "max": { "type": "integer", "default": 10 }
+              }
+            },
+            "end": {
+              "type": "object",
+              "required": ["windowMs", "max"],
+              "properties": {
+                "windowMs": { "type": "integer", "default": 60000 },
+                "max": { "type": "integer", "default": 10 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/Error.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Error",
+  "type": "object",
+  "required": ["code", "message"],
+  "properties": {
+    "code": {
+      "type": "string",
+      "description": "Machine-readable error code",
+      "examples": ["VALIDATION_ERROR", "UNAUTHORIZED", "NOT_FOUND"]
+    },
+    "message": {
+      "type": "string",
+      "description": "Human-readable error message"
+    },
+    "details": {
+      "type": "array",
+      "description": "Optional validation details",
+      "items": {
+        "type": "object",
+        "properties": {
+          "field": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

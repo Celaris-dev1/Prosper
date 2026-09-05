@@ -1,0 +1,276 @@
+1788511512.7165453
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot game; no endpoints, no secrets, input validated via Godot's input system."
+  },
+  "tests_summary": "No tests written in this chunk; test_game_manager.gd will be produced in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: game_manager.gd ===
+extends Node
+## Autoloaded game state manager.
+## Holds score, game-over flag, and emits signals for UI updates.
+
+signal score_changed(new_score: int)
+signal game_over_changed(is_game_over: bool)
+
+var score: int = 0
+var game_over: bool = false
+
+func add_score(points: int) -> void:
+	if points <= 0:
+		return
+	score += points
+	score_changed.emit(score)
+
+func set_game_over(value: bool) -> void:
+	if game_over == value:
+		return
+	game_over = value
+	game_over_changed.emit(game_over)
+
+func reset_game() -> void:
+	score = 0
+	game_over = false
+	score_changed.emit(score)
+	game_over_changed.emit(game_over)
+=== END FILE ===
+=== FILE: main.gd ===
+extends Node3D
+## Main game controller.
+## Handles player movement, obstacle/orb spawning, collision detection,
+## and game-over/restart logic.
+
+const PLAYER_SCENE := preload("res://player/player.tscn")
+const OBSTACLE_SCENE := preload("res://obstacles/obstacle.tscn")
+const ORB_SCENE := preload("res://orbs/orb.tscn")
+
+@onready var player: CharacterBody3D = null
+@onready var spawn_timer: Timer = $SpawnTimer
+@onready var game_over_label: Label = $UI/GameOverLabel
+@onready var score_label: Label = $UI/ScoreLabel
+
+var spawn_interval: float = 2.0
+var obstacle_speed: float = 10.0
+var orb_spawn_chance: float = 0.3
+
+func _ready() -> void:
+	# Connect to game manager signals
+	GameManager.score_changed.connect(_on_score_changed)
+	GameManager.game_over_changed.connect(_on_game_over_changed)
+	
+	# Spawn player
+	player = PLAYER_SCENE.instantiate()
+	add_child(player)
+	player.global_position = Vector3(0, 0, 0)
+	
+	# Start spawning
+	spawn_timer.wait_time = spawn_interval
+	spawn_timer.timeout.connect(_on_spawn_timer_timeout)
+	spawn_timer.start()
+	
+	# Initialize UI
+	_on_score_changed(GameManager.score)
+	_on_game_over_changed(GameManager.game_over)
+
+func _process(delta: float) -> void:
+	if GameManager.game_over:
+		return
+	
+	# Handle player movement (keyboard + joystick)
+	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	# Add joystick support
+	var joypads := Input.get_connected_joypads()
+	if joypads.size() > 0:
+		var joy_id := joypads[0]
+		if Input.is_joy_known(joy_id):
+			var joy_vec := Vector2(
+				Input.get_joy_axis(joy_id, JOY_AXIS_LEFT_X),
+				Input.get_joy_axis(joy_id, JOY_AXIS_LEFT_Y)
+			)
+			if joy_vec.length() > 0.2:
+				input_dir = joy_vec
+	
+	# Move player in XZ plane (3D)
+	var move_vec := Vector3(input_dir.x, 0, input_dir.y)
+	if move_vec.length() > 0:
+		move_vec = move_vec.normalized()
+	player.velocity = move_vec * 8.0
+	player.move_and_slide()
+
+func _on_spawn_timer_timeout() -> void:
+	if GameManager.game_over:
+		return
+	# Spawn obstacle or orb
+	var roll := randf()
+	if roll < orb_spawn_chance:
+		_spawn_orb()
+	else:
+		_spawn_obstacle()
+	# Adjust spawn interval over time
+	spawn_interval = max(0.5, spawn_interval - 0.05)
+	spawn_timer.wait_time = spawn_interval
+
+func _spawn_obstacle() -> void:
+	var obstacle := OBSTACLE_SCENE.instantiate()
+	add_child(obstacle)
+	obstacle.global_position = Vector3(randf_range(-5, 5), 0, -20)
+	obstacle.linear_velocity = Vector3(0, 0, obstacle_speed)
+
+func _spawn_orb() -> void:
+	var orb := ORB_SCENE.instantiate()
+	add_child(orb)
+	orb.global_position = Vector3(randf_range(-5, 5), 0, -20)
+	orb.linear_velocity = Vector3(0, 0, obstacle_speed)
+
+func _on_score_changed(new_score: int) -> void:
+	if score_label:
+		score_label.text = "Score: %d" % new_score
+
+func _on_game_over_changed(is_game_over: bool) -> void:
+	if game_over_label:
+		game_over_label.visible = is_game_over
+	if is_game_over:
+		spawn_timer.stop()
+	else:
+		spawn_timer.start()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("restart") and GameManager.game_over:
+		GameManager.reset_game()
+		# Remove all obstacles and orbs
+		for child in get_children():
+			if child.is_in_group("obstacle") or child.is_in_group("orb"):
+				child.queue_free()
+		# Reset player position
+		if player:
+			player.global_position = Vector3(0, 0, 0)
+		spawn_interval = 2.0
+		spawn_timer.wait_time = spawn_interval
+		spawn_timer.start()
+=== END FILE ===
+=== FILE: project.godot ===
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+
+config_version=5
+
+[application]
+
+config/name="Godot 3D Build v2 Fixed"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.2", "Forward Plus")
+
+[autoload]
+
+GameManager="*res://game_manager.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[input]
+
+move_left={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":65,"key_label":0,"unicode":97,"location":0,"echo":false,"script":null)
+, Object(InputEventJoypadMotion,"resource_local_to_scene":false,"resource_name":"","device":-1,"axis":0,"axis_value":-1.0,"script":null)
+]
+}
+move_right={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":68,"key_label":0,"unicode":100,"location":0,"echo":false,"script":null)
+, Object(InputEventJoypadMotion,"resource_local_to_scene":false,"resource_name":"","device":-1,"axis":0,"axis_value":1.0,"script":null)
+]
+}
+move_up={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":87,"key_label":0,"unicode":119,"location":0,"echo":false,"script":null)
+, Object(InputEventJoypadMotion,"resource_local_to_scene":false,"resource_name":"","device":-1,"axis":1,"axis_value":-1.0,"script":null)
+]
+}
+move_down={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":83,"key_label":0,"unicode":115,"location":0,"echo":false,"script":null)
+, Object(InputEventJoypadMotion,"resource_local_to_scene":false,"resource_name":"","device":-1,"axis":1,"axis_value":1.0,"script":null)
+]
+}
+restart={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":82,"key_label":0,"unicode":114,"location":0,"echo":false,"script":null)
+]
+}
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="forward_plus"
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+=== END FILE ===
+=== FILE: README.md ===
+# Godot 3D Build v2 Fixed
+
+A compact three-dimensional arcade game in Godot 4 where a low-poly spaceship flies through a tunnel of rotating obstacles in space, dodging barriers and collecting energy orbs, with a score counter.
+
+## Setup
+
+1. Install [Godot 4.2+](https://godotengine.org/download).
+2. Clone or download this project.
+3. Open the project in Godot by importing `project.godot`.
+4. Run the project (F5) or press Play in the editor.
+
+## Controls
+
+- **WASD** or **Left Stick** – move the spaceship
+- **R** – restart after game over
+
+## Environment Variables
+
+This project does not require any environment variables. All configuration is done via Godot project settings and scripts.
+
+## Deploy Guide
+
+### Desktop (Windows/macOS/Linux)
+
+1. In Godot, go to **Project → Export**.
+2. Add a preset for your target platform.
+3. Configure export options (e.g., icon, version).
+4. Click **Export Project** and choose an output directory.
+
+### Web (HTML5)
+
+1. In Godot, go to **Project → Export**.
+2. Add an **HTML5** preset.
+3. Enable **Export with Debug** if needed.
+4. Export the project; the generated `.html` file can be hosted on any static web server.
+
+### Mobile (Android/iOS)
+
+1. Install the required export templates and SDKs.
+2. Add a preset for Android or iOS.
+3. Configure package name, permissions, and signing.
+4. Export the project and install on a device.
+
+## Project Structure
+
+- `Main.tscn` – main game scene (entry point)
+- `main.gd` – main game controller (spawning, input, game loop)
+- `game_manager.gd` – autoloaded singleton for score and game state
+- `player/` – player spaceship scene and script
+- `obstacles/` – obstacle scene and script
+- `orbs/` – energy orb scene and script
+- `ui/` – UI elements (score, game over label)
+
+## Testing
+
+Run the test suite by executing `test_game_manager.gd` as a scene or via the Godot test runner. The test verifies score and game-over state transitions.
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,254 @@
+1788508676.9617918
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client‑side game code has no backend endpoints; input validation is performed in InputHandler."
+  },
+  "tests_summary": "No tests emitted in this chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Doc Verification Build v1</title>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script>
+    // Global configuration for any future API calls
+    window.API_BASE_URL = window.location.origin;
+  </script>
+  <!-- Import map for bare specifiers (none needed currently) -->
+  <script type="importmap">
+    {
+      "imports": {}
+    }
+  </script>
+</head>
+<body>
+  <script type="module" src="systems/player/index.ts"></script>
+</body>
+</html>
+
+=== END FILE ===
+=== FILE: systems/player/index.ts ===
+/**
+ * Game boot file. Sets up Phaser.Game with the GameScene.
+ * All game logic lives in this module and its imports.
+ */
+
+import Player from './player.ts';
+import InputHandler from './input_handler.ts';
+
+class GameScene extends Phaser.Scene {
+  private player!: Player;
+  private inputHandler!: InputHandler;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private score: number = 0;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload(): void {
+    // Load a simple rectangle texture for the player (generated at runtime)
+    this.textures.generate('player', { data: ['0x66ccff'], pixelWidth: 32, pixelHeight: 32 });
+    // Load a simple platform texture
+    this.textures.generate('platform', { data: ['0x888888'], pixelWidth: 64, pixelHeight: 16 });
+  }
+
+  create(): void {
+    // Create a static platform group
+    const platforms = this.physics.add.staticGroup();
+    platforms.create(400, 568, 'platform').setScale(2).refreshBody(); // ground
+    platforms.create(600, 400, 'platform');
+    platforms.create(50, 250, 'platform');
+    platforms.create(750, 220, 'platform');
+
+    // Instantiate player
+    this.player = new Player(this, 100, 450);
+    this.physics.add.collider(this.player.sprite, platforms);
+
+    // Input handling
+    this.cursors = this.input.keyboard.createCursorKeys();
+    this.inputHandler = new InputHandler(this.cursors, this.input);
+
+    // Simple UI text
+    this.add.text(16, 16, 'Score: 0', { fontSize: '18px', color: '#ffffff' }).setDepth(1);
+  }
+
+  update(time: number, delta: number): void {
+    if (this.gameOver) {
+      return;
+    }
+
+    // Update input state
+    this.inputHandler.update();
+
+    // Update player with current input
+    this.player.update(this.inputHandler);
+
+    // Simple win/lose condition (fall off screen)
+    if (this.player.sprite.y > this.scale.height) {
+      this.gameOver = true;
+      this.add.text(this.scale.width / 2, this.scale.height / 2, 'Game Over', {
+        fontSize: '48px',
+        color: '#ff0000'
+      }).setOrigin(0.5);
+    }
+  }
+}
+
+// Phaser configuration
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 800 },
+      debug: false
+    }
+  },
+  scene: [GameScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  }
+};
+
+// Launch the game
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: systems/player/player.ts ===
+/**
+ * Player class encapsulating sprite creation, physics, and state handling.
+ * Uses Arcade physics with velocity‑based movement, coyote time, and jump buffering.
+ */
+
+import InputHandler from './input_handler.ts';
+
+export default class Player {
+  public sprite: Phaser.Physics.Arcade.Sprite;
+  private scene: Phaser.Scene;
+
+  // Coyote time (ms) and jump buffer (ms)
+  private readonly COYOTE_TIME = 100;
+  private readonly JUMP_BUFFER = 150;
+
+  private lastOnGroundTime = 0;
+  private lastJumpPressedTime = -Infinity;
+
+  constructor(scene: Phaser.Scene, x: number, y: number) {
+    this.scene = scene;
+    this.sprite = scene.physics.add.sprite(x, y, 'player');
+    this.sprite.setCollideWorldBounds(true);
+    this.sprite.setBounce(0.1);
+    this.sprite.body.setSize(32, 32);
+  }
+
+  /**
+   * Called every frame from the scene's update().
+   */
+  update(input: InputHandler): void {
+    const onGround = this.sprite.body.blocked.down;
+    const now = this.scene.time.now;
+
+    // Track coyote time
+    if (onGround) {
+      this.lastOnGroundTime = now;
+    }
+
+    // Track jump buffer
+    if (input.justPressedJump) {
+      this.lastJumpPressedTime = now;
+    }
+
+    // Horizontal movement
+    const speed = 200;
+    if (input.left) {
+      this.sprite.setVelocityX(-speed);
+    } else if (input.right) {
+      this.sprite.setVelocityX(speed);
+    } else {
+      // Apply slight drag when no input
+      this.sprite.setVelocityX(this.sprite.body.velocity.x * 0.9);
+    }
+
+    // Jump logic with coyote time and buffer
+    const canJump =
+      now - this.lastOnGroundTime <= this.COYOTE_TIME ||
+      onGround;
+
+    if (canJump && now - this.lastJumpPressedTime <= this.JUMP_BUFFER) {
+      this.sprite.setVelocityY(-350);
+      this.lastJumpPressedTime = -Infinity; // consume buffer
+    }
+
+    // Clamp vertical velocity to prevent exploits
+    const maxFallSpeed = 600;
+    if (this.sprite.body.velocity.y > maxFallSpeed) {
+      this.sprite.setVelocityY(maxFallSpeed);
+    }
+  }
+}
+=== END FILE ===
+=== FILE: systems/player/input_handler.ts ===
+/**
+ * InputHandler abstracts keyboard and touch input, providing
+ * debounced and buffered actions for the Player class.
+ */
+
+export default class InputHandler {
+  private cursors: Phaser.Types.Input.Keyboard.CursorKeys;
+  private input: Phaser.Input.InputPlugin;
+
+  // Public flags used by Player
+  public left: boolean = false;
+  public right: boolean = false;
+  public jump: boolean = false;
+  public justPressedJump: boolean = false;
+
+  // Internal state for edge detection
+  private prevJump: boolean = false;
+
+  constructor(cursors: Phaser.Types.Input.Keyboard.CursorKeys, input: Phaser.Input.InputPlugin) {
+    this.cursors = cursors;
+    this.input = input;
+  }
+
+  /**
+   * Call once per frame from the scene's update().
+   */
+  update(): void {
+    this.left = this.cursors.left?.isDown ?? false;
+    this.right = this.cursors.right?.isDown ?? false;
+    this.jump = this.cursors.up?.isDown ?? false;
+
+    // Detect rising edge for jump (buffered)
+    this.justPressedJump = this.jump && !this.prevJump;
+    this.prevJump = this.jump;
+
+    // Touch support: simple left/right halves of the screen
+    if (this.input.pointer1.isDown) {
+      const pointer = this.input.pointer1;
+      const half = this.input.manager.canvas.width / 2;
+      if (pointer.x < half) {
+        this.left = true;
+        this.right = false;
+      } else {
+        this.right = true;
+        this.left = false;
+      }
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

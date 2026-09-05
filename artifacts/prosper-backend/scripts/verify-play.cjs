@@ -27,7 +27,11 @@
 //   5  HARNESS-FAILED    — the harness itself errored (page crash, etc).
 //
 // Usage: BASE=http://127.0.0.1:8010 node verify-play.cjs [maxWaitMs]
-const { chromium } = require('/home/prosper/Desktop/Prosper/artifacts/prosper-backend/node_modules/playwright');
+// Path-robust (Omarchy migration 2026-09-03): resolve playwright relative to
+// this script's backend dir instead of a hardcoded machine path.
+const path = require('path');
+const BACKEND_DIR = path.resolve(__dirname, '..');
+const { chromium } = require(BACKEND_DIR + '/node_modules/playwright');
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8010';
 const MAX_WAIT = parseInt(process.argv[2] || '15000', 10); // wait for boot->play
@@ -40,7 +44,7 @@ const fs = require('fs');
 // Never prints key values — only whether the vision path is armed.
 function loadEnv3() {
   const candidates = [
-    '/home/prosper/Desktop/Prosper/.env3',
+    path.resolve(BACKEND_DIR, '..', '.env3'),
     '../.env3',
   ];
   for (const p of candidates) {
@@ -58,7 +62,7 @@ function loadEnv3() {
 }
 
 console.log(`BASE=${BASE} maxWait=${MAX_WAIT}ms`);
-console.log(`node=${process.version} chromium=${require('/home/prosper/Desktop/Prosper/artifacts/prosper-backend/node_modules/playwright/package.json').version}`);
+console.log(`node=${process.version} chromium=${require(BACKEND_DIR + '/node_modules/playwright/package.json').version}`);
 
 // ── Scene-graph contract (Task 36/37) ─────────────────────────────────────
 let PLAN = null;
@@ -112,6 +116,24 @@ function __probeInitScript() {
     errors: [],
   });
   const raf = window.requestAnimationFrame.bind(window);
+  // §three.js context poisoning: NEVER call getContext() on the game's canvas
+  // from the probe. If the engine has not created its GL context yet, our
+  // getContext('webgl') call CREATES a webgl1 context and locks the canvas —
+  // three.js then requests 'webgl2', gets "Canvas has an existing context of
+  // a different type", and retries every frame (game dies, 10+ console
+  // errors, hash reader reads a dead context). Instead, passively record the
+  // context the GAME creates by wrapping getContext BEFORE the engine runs
+  // (init scripts run first), and only readPixels when the engine already
+  // holds a context of its own choosing.
+  const _origGetContext = HTMLCanvasElement.prototype.getContext;
+  const _ctxMap = (window.__probeCtxMap = new WeakMap());
+  HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+    const ctx = _origGetContext.call(this, type, ...rest);
+    if (ctx && (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl' || type === '2d')) {
+      try { _ctxMap.set(this, ctx); } catch (_) {}
+    }
+    return ctx;
+  };
   window.requestAnimationFrame = (cb) => raf((t) => {
     P.frames++;
     try {
@@ -130,9 +152,11 @@ function __probeInitScript() {
   // for plain 2D canvases. Returns null if nothing readable (skip that sample).
   function readCanvasHash(cv) {
     try {
-      // WebGL: read the framebuffer via the GL context.
-      const gl = cv.getContext('webgl') || cv.getContext('webgl2') || cv.getContext('experimental-webgl');
-      if (gl) {
+      // WebGL: read via the context the GAME itself created (recorded by the
+      // getContext wrapper). Never create a context here — see the
+      // context-poisoning note above the rAF wrap.
+      const gl = (window.__probeCtxMap && window.__probeCtxMap.get(cv));
+      if (gl && gl.readPixels) {
         // Round-time readPixels (after present) — read a small region.
         const w = cv.width, h = cv.height;
         const px = new Uint8Array(64 * 64 * 4);
@@ -494,7 +518,7 @@ function parseVision(text) {
   const env3 = loadEnv3();
   console.log(`env: said ${env3 ? 'loaded .env3' : 'no .env3'}`);
   console.log(`env: vision ${process.env.GEMINI_API_KEY ? 'gemini+groq ARMED' : (process.env.API_KEY_VISION ? 'groq ARMED' : 'off')}`);
-  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-webgl', '--enable-webgl2', '--use-gl=swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-webgl', '--enable-webgl2', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   // §3 / Phase 2: attach the in-page probe BEFORE the bundle runs so it wraps
   // rAF + input + error handlers ahead of the engine. (addInitScript is eval'd
@@ -576,6 +600,15 @@ function parseVision(text) {
   }
 
   const final = await probePage(page);
+  // L-B flakiness fix (the 336eda3d three.js "frozen" verdict): `active` is
+  // read at the TOP of each loop iteration — BEFORE that iteration's key
+  // burst. A burst (sendProbeInput) costs ~1.9s of the 2.5s window, so often
+  // only ONE iteration fits and the last read predates every keystroke →
+  // active.input=0 → "UNRESPONSIVE" for a game that DID receive input
+  // (verified: keydown=5 in-page). Re-read after the loop so the final
+  // burst's input evidence is counted. frames still rose, passive/active
+  // comparison semantics unchanged.
+  if (final) active = final;
   const isBootStub = final && final.scenes.length === 1 && /^boot/i.test(final.scenes[0] || '');
   const hasPhysicsInput = !!(await page.evaluate(() => {
     const g = window.game || window.focusGame;
@@ -612,25 +645,32 @@ function parseVision(text) {
   }
 
   // VERDICTS (exit codes 0/2/3/4/5) — layered (§3/Phase 2)
+  // Emit the machine-readable console-error line BEFORE exiting on any
+  // verdict (success or failure) so the Python caller always gets it.
+  const emitConsoleErrors = () => console.log('CONSOLE_ERRORS_JSON: ' + JSON.stringify(consoleErrors.slice(0, 10)));
   if (!gotoOk || !canvasPresent) {
     console.error('VERDICT: NO-BOOT — page did not render a canvas.');
+    emitConsoleErrors();
     await browser.close();
     process.exit(2);
   }
   if (!active || !passive || active.frames < 2) {
     console.error('VERDICT: NOT-PLAYABLE — probe returned no liveness signal.');
+    emitConsoleErrors();
     await browser.close();
     process.exit(3);
   }
   // L-A: a frozen frame (even one that ticks rAF) fails liveness.
   if (!layers.liveness) {
     console.error('VERDICT: NOT-PLAYABLE — FROZEN (L-A liveness failed: loop not advancing + canvas not changing).');
+    emitConsoleErrors();
     await browser.close();
     process.exit(3);
   }
   // L-B: draws but ignores the player (attract mode / cutscene) → no agency.
   if (!layers.agency) {
     console.error('VERDICT: NOT-PLAYABLE — UNRESPONSIVE (L-B agency failed: no inputSeen, or world did not react to input beyond passive baseline).');
+    emitConsoleErrors();
     await browser.close();
     process.exit(3);
   }
@@ -650,6 +690,10 @@ function parseVision(text) {
   console.log(`VERDICT: PLAYABLE — L_A_liveness=${layers.liveness} L_B_agency=${layers.agency} L_C_progress=${layers.progress}; physicsOrInput=${hasPhysicsInput} scenes=${(active && active.scenes.join(','))} errors=${final ? final.errors.length : '?'}${backendStatus ? ` backends=${backendStatus.up}/${backendStatus.total}` : ''}`);
 
   console.log('5) console errors:', consoleErrors.length ? consoleErrors.slice(0, 8) : 'NONE');
+  // Machine-readable console errors (one JSON array on its own line) so the
+  // Python caller can lift the EXACT error text + stack into regen evidence
+  // and the unit regeneration prompt can fix the root cause (self-repair).
+  console.log('CONSOLE_ERRORS_JSON: ' + JSON.stringify(consoleErrors.slice(0, 10)));
   await browser.close();
   console.log('DONE');
   process.exit(0);

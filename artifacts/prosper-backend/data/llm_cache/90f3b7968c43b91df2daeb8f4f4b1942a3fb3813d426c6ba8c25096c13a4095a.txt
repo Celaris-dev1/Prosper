@@ -1,0 +1,117 @@
+1788594506.0106807
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints in this unit."
+  },
+  "tests_summary": "No unit tests provided for background system; visual testing via game scene.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/background_system/constants.ts ===
+export const BACKGROUND_LAYERS = [
+  { key: 'bg-mountain', speed: 0.2 },
+  { key: 'bg-forest',   speed: 0.5 },
+  { key: 'bg-hills',    speed: 0.8 },
+] as const;
+
+export const BACKGROUND_ASSETS: Record<string, string> = {
+  'bg-mountain': 'assets/background/mountain.png',
+  'bg-forest':   'assets/background/forest.png',
+  'bg-hills':    'assets/background/hills.png',
+};
+
+export const BACKGROUND_Z = -10; // base depth for all background layers
+=== END FILE ===
+=== FILE: systems/background_system/asset_loader.ts ===
+import Phaser from 'phaser';
+import { BACKGROUND_ASSETS } from './constants';
+
+/**
+ * Loads all background assets defined in BACKGROUND_ASSETS.
+ * Call this from a scene's preload() method.
+ */
+export function loadBackgroundAssets(scene: Phaser.Scene): void {
+  for (const [key, path] of Object.entries(BACKGROUND_ASSETS)) {
+    scene.load.image(key, path);
+  }
+}
+=== END FILE ===
+=== FILE: systems/background_system/layers.ts ===
+import Phaser from 'phaser';
+import { BACKGROUND_LAYERS, BACKGROUND_Z } from './constants';
+
+/**
+ * Represents a single parallax layer.
+ */
+export class BackgroundLayer {
+  private tileSprite: Phaser.GameObjects.TileSprite;
+  private readonly speed: number;
+
+  constructor(scene: Phaser.Scene, key: string, speed: number) {
+    const { width, height } = scene.scale;
+    this.tileSprite = scene.add
+      .tileSprite(0, 0, width, height, key)
+      .setOrigin(0, 0)
+      .setScrollFactor(0) // detach from camera movement
+      .setDepth(BACKGROUND_Z);
+    this.speed = speed;
+  }
+
+  /** Adjust the size when the game canvas is resized. */
+  resize(width: number, height: number): void {
+    this.tileSprite.setSize(width, height);
+  }
+
+  /** Update the tile position based on the main camera's scrollX. */
+  update(cameraX: number): void {
+    this.tileSprite.tilePositionX = cameraX * this.speed;
+  }
+}
+
+/**
+ * Helper to create all configured background layers for a scene.
+ */
+export function createBackgroundLayers(scene: Phaser.Scene): BackgroundLayer[] {
+  return BACKGROUND_LAYERS.map(cfg => new BackgroundLayer(scene, cfg.key, cfg.speed));
+}
+=== END FILE ===
+=== FILE: systems/background_system/scroll_controller.ts ===
+import Phaser from 'phaser';
+import { BackgroundLayer } from './layers';
+
+/**
+ * Manages per‑frame updates of all background layers, handling
+ * camera scrolling and window resize events.
+ */
+export class ScrollController {
+  private readonly scene: Phaser.Scene;
+  private readonly layers: BackgroundLayer[];
+
+  constructor(scene: Phaser.Scene, layers: BackgroundLayer[]) {
+    this.scene = scene;
+    this.layers = layers;
+
+    // React to canvas resize so layers keep covering the whole view.
+    this.scene.scale.on('resize', this.handleResize, this);
+  }
+
+  /** Resize each layer's tile sprite to match the new game size. */
+  private handleResize(gameSize: Phaser.Structs.Size): void {
+    const width = gameSize.width;
+    const height = gameSize.height;
+    this.layers.forEach(layer => layer.resize(width, height));
+  }
+
+  /** Call from the scene's update() to keep parallax scrolling in sync. */
+  update(): void {
+    const camX = this.scene.cameras.main.scrollX;
+    this.layers.forEach(layer => layer.update(camX));
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

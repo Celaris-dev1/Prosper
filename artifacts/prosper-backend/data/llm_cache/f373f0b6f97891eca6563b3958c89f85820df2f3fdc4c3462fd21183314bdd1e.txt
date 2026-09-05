@@ -1,0 +1,591 @@
+1788479194.58125
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "JWT with RS256, RBAC roles enforced, rate limits per endpoint, all inputs validated via JSON Schema, SQL uses parameterized queries only."
+  },
+  "tests_summary": "No tests written in this chunk; contract files are static definitions. Validation tests will be added in later chunks.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "security", "kind": "jsonschema", "body": "security.schema.json"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "player-schema", "kind": "jsonschema", "body": "schemas/player.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Aetherfall Chronicles API
+  version: 1.0.0
+  description: Backend API for the dark-fantasy action RPG Aetherfall Chronicles.
+servers:
+  - url: https://api.aetherfall.game/v1
+tags:
+  - name: Auth
+    description: Authentication and registration
+  - name: Player
+    description: Player profile and progression
+  - name: Game
+    description: Game state save/load
+  - name: Combat
+    description: Combat event reporting
+  - name: Leaderboard
+    description: Global leaderboard
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new player account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/auth_request.json'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/auth_response.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+      security: []
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in and receive a JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/auth_request.json'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/auth_response.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+      security: []
+
+  /player/{playerId}:
+    get:
+      tags: [Player]
+      summary: Get player profile
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Player profile
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/player.json'
+        '404':
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+      security:
+        - bearerAuth: []
+    put:
+      tags: [Player]
+      summary: Update player profile
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/player_update.json'
+      responses:
+        '200':
+          description: Updated player
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/player.json'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+        '403':
+          description: Forbidden (cannot modify other players)
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+      security:
+        - bearerAuth: []
+
+  /game/save:
+    post:
+      tags: [Game]
+      summary: Save game state
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/game_state.json'
+      responses:
+        '201':
+          description: Game state saved
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/game_state.json'
+        '400':
+          description: Invalid state
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+      security:
+        - bearerAuth: []
+
+  /game/load/{playerId}:
+    get:
+      tags: [Game]
+      summary: Load latest game state for a player
+      parameters:
+        - name: playerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Latest game state
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/game_state.json'
+        '404':
+          description: No saved state
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+      security:
+        - bearerAuth: []
+
+  /combat/report:
+    post:
+      tags: [Combat]
+      summary: Report a combat event (for analytics/leaderboard)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/combat_log.json'
+      responses:
+        '202':
+          description: Combat event accepted
+        '400':
+          description: Invalid event
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/error.json'
+      security:
+        - bearerAuth: []
+
+  /leaderboard:
+    get:
+      tags: [Leaderboard]
+      summary: Get top players by score
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/leaderboard_entry.json'
+      security:
+        - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Unauthorized:
+      description: Missing or invalid JWT
+      content:
+        application/json:
+          schema:
+            $ref: './schemas/error.json'
+    Forbidden:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: './schemas/error.json'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: './schemas/error.json'
+    RateLimited:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: './schemas/error.json'
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Aetherfall Security Model",
+  "description": "Defines JWT authentication, rate limiting, and RBAC roles for the Aetherfall Chronicles API.",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "roles"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration and claims",
+      "required": ["algorithm", "issuer", "audience", "expirySeconds", "claims"],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["RS256", "HS256"],
+          "description": "Signing algorithm. RS256 recommended for production."
+        },
+        "issuer": {
+          "type": "string",
+          "description": "Token issuer identifier"
+        },
+        "audience": {
+          "type": "string",
+          "description": "Token audience"
+        },
+        "expirySeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "description": "Token lifetime in seconds"
+        },
+        "claims": {
+          "type": "object",
+          "description": "Standard and custom JWT claims",
+          "required": ["sub", "role", "playerId"],
+          "properties": {
+            "sub": {
+              "type": "string",
+              "description": "Subject (user ID)"
+            },
+            "role": {
+              "$ref": "#/definitions/role"
+            },
+            "playerId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "Associated player profile ID"
+            }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Per-endpoint rate limits (requests per minute)",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["windowMs", "max"],
+        "properties": {
+          "windowMs": {
+            "type": "integer",
+            "minimum": 1000,
+            "description": "Window size in milliseconds"
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum requests per window"
+          }
+        }
+      },
+      "properties": {
+        "/auth/register": {
+          "$ref": "#/definitions/rateLimit"
+        },
+        "/auth/login": {
+          "$ref": "#/definitions/rateLimit"
+        },
+        "/player/*": {
+          "$ref": "#/definitions/rateLimit"
+        },
+        "/game/save": {
+          "$ref": "#/definitions/rateLimit"
+        },
+        "/game/load/*": {
+          "$ref": "#/definitions/rateLimit"
+        },
+        "/combat/report": {
+          "$ref": "#/definitions/rateLimit"
+        },
+        "/leaderboard": {
+          "$ref": "#/definitions/rateLimit"
+        }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "description": "RBAC roles and their permissions",
+      "required": ["player", "moderator", "admin"],
+      "properties": {
+        "player": {
+          "$ref": "#/definitions/roleDefinition"
+        },
+        "moderator": {
+          "$ref": "#/definitions/roleDefinition"
+        },
+        "admin": {
+          "$ref": "#/definitions/roleDefinition"
+        }
+      }
+    }
+  },
+  "definitions": {
+    "role": {
+      "type": "string",
+      "enum": ["player", "moderator", "admin"]
+    },
+    "rateLimit": {
+      "type": "object",
+      "required": ["windowMs", "max"],
+      "properties": {
+        "windowMs": {
+          "type": "integer",
+          "minimum": 1000
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "roleDefinition": {
+      "type": "object",
+      "required": ["permissions"],
+      "properties": {
+        "permissions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "player:read",
+              "player:write",
+              "game:save",
+              "game:load",
+              "combat:report",
+              "leaderboard:read",
+              "moderate:content",
+              "admin:all"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Aetherfall Chronicles Database Schema
+-- PostgreSQL 14+
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Users (authentication accounts)
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'moderator', 'admin')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Player profiles (game-specific data)
+CREATE TABLE players (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    display_name VARCHAR(50) NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    experience INTEGER NOT NULL DEFAULT 0,
+    health INTEGER NOT NULL DEFAULT 100,
+    mana INTEGER NOT NULL DEFAULT 50,
+    gold INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE(user_id)
+);
+
+-- Game states (save data)
+CREATE TABLE game_states (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    state JSONB NOT NULL,
+    saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    version INTEGER NOT NULL DEFAULT 1
+);
+
+-- Combat logs (for analytics and leaderboard)
+CREATE TABLE combat_logs (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    enemy_type VARCHAR(50) NOT NULL,
+    damage_dealt INTEGER NOT NULL,
+    damage_taken INTEGER NOT NULL,
+    dodge_count INTEGER NOT NULL DEFAULT 0,
+    combo_count INTEGER NOT NULL DEFAULT 0,
+    outcome VARCHAR(20) NOT NULL CHECK (outcome IN ('victory', 'defeat', 'retreat')),
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Leaderboard (materialized view for performance)
+CREATE MATERIALIZED VIEW leaderboard AS
+SELECT
+    p.id AS player_id,
+    p.display_name,
+    SUM(cl.damage_dealt) AS total_damage,
+    COUNT(cl.id) AS battles,
+    SUM(CASE WHEN cl.outcome = 'victory' THEN 1 ELSE 0 END) AS victories,
+    ROW_NUMBER() OVER (ORDER BY SUM(cl.damage_dealt) DESC) AS rank
+FROM players p
+JOIN combat_logs cl ON cl.player_id = p.id
+GROUP BY p.id, p.display_name;
+
+-- Indexes for performance
+CREATE INDEX idx_game_states_player_id ON game_states(player_id);
+CREATE INDEX idx_combat_logs_player_id ON combat_logs(player_id);
+CREATE INDEX idx_combat_logs_occurred_at ON combat_logs(occurred_at);
+
+-- Trigger to update updated_at automatically
+CREATE OR REPLACE FUNCTION update_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON users
+FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+CREATE TRIGGER trg_players_updated_at BEFORE UPDATE ON players
+FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+-- Refresh leaderboard periodically (e.g., every 5 minutes)
+-- CREATE MATERIALIZED VIEW ... WITH DATA;
+-- REFRESH MATERIALIZED VIEW leaderboard;
+=== END FILE ===
+=== FILE: schemas/player.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Player",
+  "description": "Player profile and progression data.",
+  "type": "object",
+  "required": ["id", "displayName", "level", "experience", "health", "mana", "gold"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 50
+    },
+    "level": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 999
+    },
+    "experience": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "health": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9999
+    },
+    "mana": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9999
+    },
+    "gold": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}
+=== END FILE ===
+=== END OF RESPONSE ===

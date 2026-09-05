@@ -127,6 +127,10 @@ class SearchRequest(BaseModel):
     max_sources: Optional[int]    = 8
     bypass_detection: Optional[bool] = False
     synthesize: Optional[bool]    = True
+    # Auto-archive the synthesized crystal into memory layers (SPECIAL
+    # SECTION 1 fix C). Default true: research that isn't persisted was
+    # write-only. Set false for the old return-only behavior.
+    archive: Optional[bool]       = True
     # Recursive BFS options
     seeds: Optional[list]         = None
     max_depth: Optional[int]      = 2
@@ -566,6 +570,34 @@ async def search(req: SearchRequest, request: Request):
     if crystal_content:
         sensory.append_message("assistant", crystal_content)
 
+    # ── Step 4: Auto-archive the crystal (bugs.txt SPECIAL SECTION 1 fix C) ──
+    # /search used to return the crystal and store ONLY sensory float — its
+    # own response said "Call /archive to permanently store this" but nothing
+    # ever did, so search results were write-only and lost on restart. Now
+    # the synthesized crystal is persisted into the memory layers (indexed,
+    # retrievable) by default; set archive=false to get the old
+    # return-without-persist behavior. Non-blocking: a persistence failure
+    # still returns the research result.
+    archived_crystal_id: Optional[str] = None
+    if crystal_content and req.archive:
+        try:
+            from core.crystallizer import crystallize_and_index
+            archive_result = await crystallize_and_index(
+                request.app.state,
+                title=f"search:{req.query[:80]}",
+                sources=[
+                    {"url": s.get("url", ""), "title": s.get("title", ""),
+                     "content": s.get("content", "")}
+                    for s in enhanced_sources if s.get("url")
+                ],
+                tags=[f"topic:{req.query.split()[0].lower()}"] if req.query.split() else [],
+                custom_markdown=crystal_content,
+                extra_meta={"source": "search", "query": req.query[:500]},
+            )
+            archived_crystal_id = archive_result.get("crystal_id")
+        except Exception as e:
+            logger.warning(f"Crystal auto-archive failed (non-blocking): {e}")
+
     return {
         "task_id":           task_id,
         "query":             req.query,
@@ -576,7 +608,10 @@ async def search(req: SearchRequest, request: Request):
         "sources":           [s for s in enhanced_sources if '_score' in s],
         "knowledge_crystal": crystal_content,
         "summary":           crystal_content,
+        "archived_crystal_id": archived_crystal_id,
         "status":            "RESEARCH_COMPLETE_V29",
         "contradictions_detected": len(contradictions),
-        "next_action":       "Call /archive to permanently store this Knowledge Crystal.",
+        "next_action":       ("Crystal auto-archived into memory (retrievable by /code and "
+                              "conductor builds)." if archived_crystal_id else
+                              "Set archive=true to persist this crystal."),
     }

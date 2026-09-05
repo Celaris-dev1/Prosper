@@ -1,0 +1,179 @@
+1788480701.6575263
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side code does not handle authentication; server should enforce auth."
+  },
+  "tests_summary": "No automated tests provided for client code in this unit.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Aetherfall Chronicles - Combat Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+  <script>
+    // Base URL for backend API; can be overridden by server-side templating.
+    window.API_BASE_URL = window.API_BASE_URL || '/api';
+  </script>
+</head>
+<body>
+  <script type="module" src="./boot.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private projectiles!: Phaser.GameObjects.Group;
+  private enemies!: Phaser.GameObjects.Group;
+  private health: number = 100;
+  private healthText!: Phaser.GameObjects.Text;
+  private lastFireTime: number = 0;
+  private fireRate: number = 300; // ms between shots
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Simple graphics generated at runtime; no external assets needed.
+    // If you had sprites, you would load them here:
+    // this.load.image('player', 'assets/player.png');
+    // this.load.image('enemy', 'assets/enemy.png');
+    // this.load.image('bullet', 'assets/bullet.png');
+  }
+
+  create() {
+    // Player rectangle
+    this.player = this.add.rectangle(100, 300, 32, 32, 0x66ccff);
+    this.physics.add.existing(this.player);
+    (this.player.body as Phaser.Physics.Arcade.Body).setCollideWorldBounds(true);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Groups
+    this.projectiles = this.add.group({ classType: Phaser.GameObjects.Rectangle, runChildUpdate: true });
+    this.enemies = this.add.group({ classType: Phaser.GameObjects.Rectangle, runChildUpdate: true });
+
+    // Spawn a simple enemy
+    const enemy = this.add.rectangle(600, 300, 40, 40, 0xff4444);
+    this.physics.add.existing(enemy);
+    this.enemies.add(enemy);
+
+    // Health UI
+    this.healthText = this.add.text(10, 10, `Health: ${this.health}`, { fontSize: '16px', color: '#fff' });
+
+    // Collision handling
+    this.physics.add.overlap(this.projectiles, this.enemies, this.handleProjectileHit, undefined, this);
+    this.physics.add.overlap(this.player, this.enemies, this.handlePlayerHit, undefined, this);
+  }
+
+  update(time: number, delta: number) {
+    const speed = 200;
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+
+    body.setVelocity(0);
+
+    if (this.cursors.left?.isDown) {
+      body.setVelocityX(-speed);
+    } else if (this.cursors.right?.isDown) {
+      body.setVelocityX(speed);
+    }
+
+    if (this.cursors.up?.isDown) {
+      body.setVelocityY(-speed);
+    } else if (this.cursors.down?.isDown) {
+      body.setVelocityY(speed);
+    }
+
+    // Fire projectile
+    if (this.cursors.space?.isDown && time > this.lastFireTime + this.fireRate) {
+      this.lastFireTime = time;
+      const bullet = this.add.rectangle(this.player.x + 20, this.player.y, 8, 4, 0xffff00);
+      this.physics.add.existing(bullet);
+      const bulletBody = bullet.body as Phaser.Physics.Arcade.Body;
+      bulletBody.setVelocityX(400);
+      bulletBody.setCollideWorldBounds(true);
+      bulletBody.onWorldBounds = true;
+      bulletBody.world.on('worldbounds', (body: Phaser.Physics.Arcade.Body) => {
+        if (body.gameObject === bullet) {
+          bullet.destroy();
+        }
+      });
+      this.projectiles.add(bullet);
+    }
+
+    // Simple enemy AI: move left slowly
+    this.enemies.getChildren().forEach((enemyObj) => {
+      const enemy = enemyObj as Phaser.GameObjects.Rectangle;
+      const enemyBody = enemy.body as Phaser.Physics.Arcade.Body;
+      enemyBody.setVelocityX(-50);
+    });
+  }
+
+  private handleProjectileHit(projectile: Phaser.GameObjects.GameObject, enemy: Phaser.GameObjects.GameObject) {
+    projectile.destroy();
+    enemy.destroy();
+    // In a real game you would spawn effects, increase score, etc.
+  }
+
+  private handlePlayerHit(player: Phaser.GameObjects.GameObject, enemy: Phaser.GameObjects.GameObject) {
+    enemy.destroy();
+    this.health -= 20;
+    this.healthText.setText(`Health: ${this.health}`);
+    if (this.health <= 0) {
+      this.scene.restart();
+    }
+  }
+}
+=== END FILE ===
+=== FILE: boot.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene.js';
+
+// Basic configuration for the Phaser game
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#222222',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameScene]
+};
+
+// Create the game instance
+new Phaser.Game(config);
+=== END FILE ===
+=== END OF RESPONSE ===

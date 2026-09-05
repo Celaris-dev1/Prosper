@@ -1,0 +1,81 @@
+1788559565.5162446
+[
+  {
+    "id": "design_subagent",
+    "name": "Design Subagent",
+    "description": "Generates the game design specification, asset manifest, scene plan, and configuration. Validates that all referenced asset paths exist, all scenes are defined, and config values are within expected ranges. Handles missing or invalid design inputs by falling back to safe defaults. References the boot, preload, play, and gameover scenes from the FRONTEND_SCENE_PLAN.",
+    "depends_on": [],
+    "output_files": [
+      "design/spec.md",
+      "design/assets.md",
+      "design/scenes.md",
+      "design/config.js",
+      "design/README.md"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "asset_loading_system",
+    "name": "Asset Loading System",
+    "description": "Loads player, coin, and bomb sprite assets in the preload scene using real file paths from the asset catalog. Handles load errors (404, corrupted files) by generating placeholder textures and logging warnings. Ensures all assets are fully loaded before transitioning to the play scene. Implements a fallback texture generator for missing assets. References the preload and play scenes.",
+    "depends_on": ["design_subagent"],
+    "output_files": [
+      "systems/assets/index.js",
+      "systems/assets/constants.js",
+      "systems/assets/loader.js",
+      "systems/assets/errorHandler.js",
+      "tests/assets.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles arrow key input to move the player left/right along the bottom of the screen. Applies acceleration and friction for smooth movement, clamps player position to screen bounds, and prevents out-of-bounds movement. Handles rapid key presses and input latency by using a polling-based input system. Validates player sprite existence before applying movement. References the play scene.",
+    "depends_on": ["asset_loading_system"],
+    "output_files": [
+      "systems/player/index.js",
+      "systems/player/constants.js",
+      "systems/player/input.js",
+      "systems/player/movement.js",
+      "tests/player.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "coin_system",
+    "name": "Coin System",
+    "description": "Spawns coins at random x positions with varying fall speeds in the play scene. Detects overlap with the player, increments score, removes the coin, and plays a collection effect. Cleans up coins that fall off-screen to prevent memory leaks. Prevents overlapping spawn positions by checking existing coin locations. Handles edge cases like spawning during game over and multiple rapid collections. References the play scene.",
+    "depends_on": ["asset_loading_system", "player_controller"],
+    "output_files": [
+      "systems/coin/index.js",
+      "systems/coin/constants.js",
+      "systems/coin/spawner.js",
+      "systems/coin/collector.js",
+      "tests/coin.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "bomb_system",
+    "name": "Bomb System",
+    "description": "Spawns bombs at random x positions with falling motion in the play scene. Detects collision with the player, triggers game over, and stops gameplay. Cleans up bombs that leave the screen to avoid memory leaks. Prevents bombs from spawning on top of coins or other bombs to maintain fairness. Handles edge cases like multiple simultaneous collisions and bomb spawning during game over. References the play and gameover scenes.",
+    "depends_on": ["asset_loading_system", "player_controller"],
+    "output_files": [
+      "systems/bomb/index.js",
+      "systems/bomb/constants.js",
+      "systems/bomb/spawner.js",
+      "systems/bomb/collision.js",
+      "tests/bomb.test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 5
+  },
+  {
+    "id": "timer_system",
+    "name": "Timer System",
+    "

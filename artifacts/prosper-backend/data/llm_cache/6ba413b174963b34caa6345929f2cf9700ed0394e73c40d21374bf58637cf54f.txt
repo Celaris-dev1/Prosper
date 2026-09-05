@@ -1,0 +1,142 @@
+1788509966.6222448
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Audio System Test</title>
+    <script src="phaser-shim.js"></script>
+</head>
+<body>
+    <div id="game"></div>
+    <script type="module">
+        import { AudioManager } from './systems/audio/index.js';
+        const manager = new AudioManager();
+        manager.init();
+    </script>
+</body>
+</html>
+=== END FILE ===
+
+=== FILE: phaser-shim.js ===
+// Minimal Phaser shim for testing purposes
+window.Phaser = {
+    Sound: {
+        AudioSprite: class {}
+    }
+};
+=== END FILE ===
+
+=== FILE: systems/audio/audio_assets.ts ===
+export const AudioAssets = {
+    backgroundMusic: 'bgm',
+    laser: 'laser',
+    explosion: 'explosion',
+    powerup: 'powerup'
+} as const;
+
+export type AudioAssetKey = keyof typeof AudioAssets;
+=== END FILE ===
+
+=== FILE: systems/audio/audio_manager.ts ===
+import { AudioAssets, AudioAssetKey } from './audio_assets';
+import { MusicController } from './music_controller';
+
+export class AudioManager {
+    private musicController: MusicController;
+    private soundCache: Map<string, HTMLAudioElement> = new Map();
+
+    constructor() {
+        this.musicController = new MusicController();
+    }
+
+    init(): void {
+        this.musicController.init();
+        this.preloadSounds();
+    }
+
+    private preloadSounds(): void {
+        for (const key of Object.keys(AudioAssets) as AudioAssetKey[]) {
+            const audio = new Audio();
+            audio.src = `assets/${AudioAssets[key]}.mp3`;
+            this.soundCache.set(key, audio);
+        }
+    }
+
+    playSound(key: AudioAssetKey): void {
+        const audio = this.soundCache.get(key);
+        if (audio) {
+            audio.currentTime = 0;
+            audio.play().catch(() => {});
+        }
+    }
+
+    playMusic(): void {
+        this.musicController.play();
+    }
+
+    stopMusic(): void {
+        this.musicController.stop();
+    }
+}
+=== END FILE ===
+
+=== FILE: systems/audio/music_controller.ts ===
+export class MusicController {
+    private audio: HTMLAudioElement | null = null;
+
+    init(): void {
+        this.audio = new Audio('assets/bgm.mp3');
+        this.audio.loop = true;
+    }
+
+    play(): void {
+        if (this.audio) {
+            this.audio.play().catch(() => {});
+        }
+    }
+
+    stop(): void {
+        if (this.audio) {
+            this.audio.pause();
+            this.audio.currentTime = 0;
+        }
+    }
+}
+=== END FILE ===
+
+=== FILE: systems/audio/index.ts ===
+export { AudioManager } from './audio_manager';
+export { MusicController } from './music_controller';
+export { AudioAssets } from './audio_assets';
+export type { AudioAssetKey } from './audio_assets';
+=== END FILE ===
+
+=== FILE: tests/audio.test.ts ===
+import { AudioManager } from '../systems/audio/index';
+import { AudioAssets } from '../systems/audio/index';
+
+describe('AudioManager', () => {
+    let manager: AudioManager;
+
+    beforeEach(() => {
+        manager = new AudioManager();
+        manager.init();
+    });
+
+    test('should have all audio assets defined', () => {
+        expect(AudioAssets).toBeDefined();
+        expect(Object.keys(AudioAssets).length).toBeGreaterThan(0);
+    });
+
+    test('should play a sound without throwing', () => {
+        expect(() => manager.playSound('laser')).not.toThrow();
+    });
+
+    test('should start and stop music', () => {
+        expect(() => manager.playMusic()).not.toThrow();
+        expect(() => manager.stopMusic()).not.toThrow();
+    });
+});
+=== END FILE ===
+=== END OF RESPONSE ===

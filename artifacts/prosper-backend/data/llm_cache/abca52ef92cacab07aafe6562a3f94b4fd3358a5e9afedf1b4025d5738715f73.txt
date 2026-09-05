@@ -1,0 +1,178 @@
+1788515930.0730524
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": false,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI-only unit; no endpoints, no SQL, no secrets. Inputs are simple UI values (score, lives) and are not externally sourced."
+  },
+  "tests_summary": "No automated tests written; UI is visual and tested manually in the Godot editor.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: ui_system/ui_manager.gd ===
+class_name UIManager
+extends Node
+
+# This script should be added as an autoload named "UIManager" in project settings.
+# It manages the UI screens: main menu, HUD, and game over.
+
+var hud: Control
+var main_menu: Control
+var game_over: Control
+
+func _ready() -> void:
+    # Create UI instances
+    hud = HUD.new()
+    main_menu = MainMenu.new()
+    game_over = GameOver.new()
+    
+    # Add them to the scene tree
+    add_child(hud)
+    add_child(main_menu)
+    add_child(game_over)
+    
+    # Connect signals from buttons
+    main_menu.start_button.pressed.connect(_on_start_pressed)
+    game_over.restart_button.pressed.connect(_on_restart_pressed)
+    game_over.main_menu_button.pressed.connect(_on_main_menu_pressed)
+    
+    # Start with main menu
+    show_main_menu()
+
+func show_main_menu() -> void:
+    hud.visible = false
+    game_over.visible = false
+    main_menu.visible = true
+
+func show_hud() -> void:
+    main_menu.visible = false
+    game_over.visible = false
+    hud.visible = true
+
+func show_game_over(final_score: int) -> void:
+    main_menu.visible = false
+    hud.visible = false
+    game_over.visible = true
+    game_over.set_final_score(final_score)
+
+func update_score(score: int) -> void:
+    hud.set_score(score)
+
+func update_lives(lives: int) -> void:
+    hud.set_lives(lives)
+
+func _on_start_pressed() -> void:
+    # Notify gameplay to start (via signal or direct call)
+    # For now, just show HUD
+    show_hud()
+    # Emit a signal that gameplay can connect to
+    start_game.emit()
+
+func _on_restart_pressed() -> void:
+    # Restart game
+    show_hud()
+    restart_game.emit()
+
+func _on_main_menu_pressed() -> void:
+    show_main_menu()
+    return_to_main_menu.emit()
+
+# Signals that gameplay can connect to
+signal start_game
+signal restart_game
+signal return_to_main_menu
+=== END FILE ===
+=== FILE: ui_system/hud.gd ===
+class_name HUD
+extends Control
+
+var score_label: Label
+var lives_label: Label
+
+func _ready() -> void:
+    # Build UI
+    var vbox = VBoxContainer.new()
+    vbox.set_anchors_preset(Control.PRESET_TOP_LEFT)
+    vbox.position = Vector2(20, 20)
+    add_child(vbox)
+    
+    score_label = Label.new()
+    score_label.text = "Score: 0"
+    vbox.add_child(score_label)
+    
+    lives_label = Label.new()
+    lives_label.text = "Lives: 3"
+    vbox.add_child(lives_label)
+
+func set_score(score: int) -> void:
+    score_label.text = "Score: %d" % score
+
+func set_lives(lives: int) -> void:
+    lives_label.text = "Lives: %d" % lives
+=== END FILE ===
+=== FILE: ui_system/main_menu.gd ===
+class_name MainMenu
+extends Control
+
+var start_button: Button
+
+func _ready() -> void:
+    # Build UI
+    var center = CenterContainer.new()
+    center.set_anchors_preset(Control.PRESET_FULL_RECT)
+    add_child(center)
+    
+    var vbox = VBoxContainer.new()
+    center.add_child(vbox)
+    
+    var title = Label.new()
+    title.text = "Space Tunnel"
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    vbox.add_child(title)
+    
+    start_button = Button.new()
+    start_button.text = "Start Game"
+    vbox.add_child(start_button)
+=== END FILE ===
+=== FILE: ui_system/game_over.gd ===
+class_name GameOver
+extends Control
+
+var final_score_label: Label
+var restart_button: Button
+var main_menu_button: Button
+
+func _ready() -> void:
+    # Build UI
+    var center = CenterContainer.new()
+    center.set_anchors_preset(Control.PRESET_FULL_RECT)
+    add_child(center)
+    
+    var vbox = VBoxContainer.new()
+    center.add_child(vbox)
+    
+    var title = Label.new()
+    title.text = "Game Over"
+    title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    vbox.add_child(title)
+    
+    final_score_label = Label.new()
+    final_score_label.text = "Final Score: 0"
+    final_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    vbox.add_child(final_score_label)
+    
+    restart_button = Button.new()
+    restart_button.text = "Restart"
+    vbox.add_child(restart_button)
+    
+    main_menu_button = Button.new()
+    main_menu_button.text = "Main Menu"
+    vbox.add_child(main_menu_button)
+
+func set_final_score(score: int) -> void:
+    final_score_label.text = "Final Score: %d" % score
+=== END FILE ===
+=== END OF RESPONSE ===

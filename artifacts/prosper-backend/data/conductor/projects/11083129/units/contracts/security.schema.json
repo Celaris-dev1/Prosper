@@ -1,0 +1,66 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Aetherfall Chronicles Security Configuration",
+  "type": "object",
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["algorithm", "expiresIn", "issuer", "audience"],
+      "properties": {
+        "algorithm": { "type": "string", "enum": ["HS256", "RS256"] },
+        "expiresIn": { "type": "string", "pattern": "^\\d+[smhd]$" },
+        "issuer": { "type": "string" },
+        "audience": { "type": "string" }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["global", "perUser"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "perUser": {
+          "type": "object",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": { "type": "integer", "minimum": 1000 },
+            "max": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["player", "admin"] }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "required": ["defaultSrc", "scriptSrc", "styleSrc"],
+      "properties": {
+        "defaultSrc": { "type": "array", "items": { "type": "string" } },
+        "scriptSrc": { "type": "array", "items": { "type": "string" } },
+        "styleSrc": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "required": ["jwt", "rateLimits", "rbac", "csp"]
+}

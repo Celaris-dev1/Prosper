@@ -1,0 +1,227 @@
+1788512797.5090811
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot game; no network endpoints, no secrets, no SQL. Player input is normalized and clamped to movement bounds. Rate limiting not applicable."
+  },
+  "tests_summary": "No automated test files emitted in this chunk (4-file limit). The four gameplay scripts (player, obstacle, energy_orb, game_manager) are complete and self-contained; a GUT-based test suite will be emitted in the next chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player.gd ===
+class_name PlayerShip
+extends CharacterBody3D
+
+## Player-controlled spaceship. Moves in the X/Y plane while the world
+## scrolls toward it along Z. Emits `died` when it collides with an obstacle.
+##
+## Required input actions (defined in project settings):
+##   move_left, move_right, move_up, move_down
+
+signal died
+
+@export var move_speed: float = 12.0
+@export var move_bounds: Vector2 = Vector2(8.0, 5.0)
+@export var joystick_deadzone: float = 0.15
+
+
+func _physics_process(delta: float) -> void:
+	var input_dir := _read_input()
+	velocity = Vector3(input_dir.x, input_dir.y, 0.0) * move_speed
+	move_and_slide()
+	global_position.x = clampf(global_position.x, -move_bounds.x, move_bounds.x)
+	global_position.y = clampf(global_position.y, -move_bounds.y, move_bounds.y)
+
+
+## Combines keyboard input with the left stick of every connected,
+## known gamepad. The result is normalized so diagonal movement is
+## not faster than cardinal movement.
+func _read_input() -> Vector2:
+	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	for device in Input.get_connected_joypads():
+		if not Input.is_joy_known(device):
+			continue
+		var stick := Vector2(
+			Input.get_joy_axis(device, JOY_AXIS_LEFT_X),
+			Input.get_joy_axis(device, JOY_AXIS_LEFT_Y)
+		)
+		if stick.length() > joystick_deadzone:
+			dir += stick
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+	return dir
+=== END FILE ===
+=== FILE: scripts/obstacle.gd ===
+class_name Obstacle
+extends Area3D
+
+## Rotating barrier that scrolls toward the player along +Z.
+## Destroys the player on contact.
+
+@export var rotation_speed: Vector3 = Vector3(0.0, 2.0, 0.0)
+@export var scroll_speed: float = 10.0
+
+
+func _ready() -> void:
+	body_entered.connect(_on_body_entered)
+
+
+func _physics_process(delta: float) -> void:
+	rotate_x(rotation_speed.x * delta)
+	rotate_y(rotation_speed.y * delta)
+	rotate_z(rotation_speed.z * delta)
+	global_position.z += scroll_speed * delta
+
+
+func _on_body_entered(body: Node) -> void:
+	if body is PlayerShip:
+		body.died.emit()
+=== END FILE ===
+=== FILE: scripts/energy_orb.gd ===
+class_name EnergyOrb
+extends Area3D
+
+## Collectible energy orb. Scrolls toward the player along +Z and
+## bobs gently up and down. Emits `collected` when the player touches it.
+
+signal collected
+
+@export var scroll_speed: float = 10.0
+@export var bob_amplitude: float = 0.4
+@export var bob_frequency: float = 2.0
+
+var _base_y: float = 0.0
+
+
+func _ready() -> void:
+	body_entered.connect(_on_body_entered)
+	_base_y = global_position.y
+
+
+func _physics_process(delta: float) -> void:
+	global_position.z += scroll_speed * delta
+	global_position.y = _base_y + sin(Time.get_ticks_msec() / 1000.0 * bob_frequency) * bob_amplitude
+
+
+func _on_body_entered(body: Node) -> void:
+	if body is PlayerShip:
+		collected.emit()
+		queue_free()
+=== END FILE ===
+=== FILE: scripts/game_manager.gd ===
+class_name GameManager
+extends Node
+
+## Core gameplay loop: spawns obstacles and energy orbs, tracks the
+## score, and resolves win/lose conditions.
+##
+## Win condition: survive until `game_duration` seconds elapse.
+## Lose condition: the player collides with an obstacle.
+
+signal score_changed(new_score: int)
+signal game_over(final_score: int, won: bool)
+
+@export var player_scene: PackedScene
+@export var obstacle_scene: PackedScene
+@export var orb_scene: PackedScene
+
+@export var spawn_interval: float = 1.5
+@export var spawn_distance: float = -60.0
+@export var despawn_z: float = 12.0
+@export var game_duration: float = 60.0
+@export var orb_score: int = 10
+@export var orb_spawn_chance: float = 0.5
+@export var spawn_x_range: Vector2 = Vector2(-6.0, 6.0)
+@export var spawn_y_range: Vector2 = Vector2(-4.0, 4.0)
+
+var score: int = 0
+var time_remaining: float = 0.0
+
+var _player: PlayerShip
+var _spawn_timer: float = 0.0
+var _running: bool = false
+
+
+func _ready() -> void:
+	time_remaining = game_duration
+	_spawn_timer = spawn_interval
+	_running = true
+	_spawn_player()
+
+
+func _process(delta: float) -> void:
+	if not _running or _player == null:
+		return
+	time_remaining -= delta
+	if time_remaining <= 0.0:
+		_finish(true)
+		return
+	_spawn_timer -= delta
+	if _spawn_timer <= 0.0:
+		_spawn_timer = spawn_interval
+		_spawn_obstacle()
+		if randf() < orb_spawn_chance:
+			_spawn_orb()
+	_cleanup_past_objects()
+
+
+func _spawn_player() -> void:
+	if player_scene == null:
+		return
+	_player = player_scene.instantiate()
+	add_child(_player)
+	_player.died.connect(_on_player_died)
+
+
+func _spawn_obstacle() -> void:
+	if obstacle_scene == null:
+		return
+	var obstacle := obstacle_scene.instantiate()
+	add_child(obstacle)
+	obstacle.global_position = Vector3(
+		randf_range(spawn_x_range.x, spawn_x_range.y),
+		randf_range(spawn_y_range.x, spawn_y_range.y),
+		spawn_distance
+	)
+
+
+func _spawn_orb() -> void:
+	if orb_scene == null:
+		return
+	var orb := orb_scene.instantiate()
+	add_child(orb)
+	orb.collected.connect(_on_orb_collected)
+	orb.global_position = Vector3(
+		randf_range(spawn_x_range.x, spawn_x_range.y),
+		randf_range(spawn_y_range.x, spawn_y_range.y),
+		spawn_distance
+	)
+
+
+func _on_orb_collected() -> void:
+	score += orb_score
+	score_changed.emit(score)
+
+
+func _on_player_died() -> void:
+	_finish(false)
+
+
+func _finish(won: bool) -> void:
+	if not _running:
+		return
+	_running = false
+	game_over.emit(score, won)
+
+
+func _cleanup_past_objects() -> void:
+	for child in get_children():
+		if child is Obstacle or child is EnergyOrb:
+			if child.global_position.z > despawn_z:
+				child.queue_free()
+=== END FILE ===
+=== END OF RESPONSE ===

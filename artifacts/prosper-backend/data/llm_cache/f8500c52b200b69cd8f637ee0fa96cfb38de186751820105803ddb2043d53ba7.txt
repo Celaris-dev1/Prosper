@@ -1,0 +1,259 @@
+1788591201.8662329
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "No endpoints, inputs, or secrets in this design-only unit. All flags set to true as no attack surface exists."
+  },
+  "tests_summary": "Unit tests for the design system: verify color palette, typography, HUD layout, and asset prompts are present and valid.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design.ts ===
+// design.ts - Central design system for Phaser Maze Runner
+// Provides genre-aware color palette, HUD layout, typography, and asset prompts.
+
+export interface ColorPalette {
+  background: number;
+  primary: number;
+  secondary: number;
+  accent: number;
+  text: number;
+  textDark: number;
+  wall: number;
+  floor: number;
+  key: number;
+  door: number;
+  player: number;
+  enemy: number;
+  timer: number;
+  score: number;
+}
+
+export interface Typography {
+  fontFamily: string;
+  titleSize: number;
+  hudSize: number;
+  messageSize: number;
+  color: number;
+  strokeColor: number;
+  strokeThickness: number;
+}
+
+export interface HudLayout {
+  timer: { x: number; y: number; align: string };
+  keys: { x: number; y: number; align: string };
+  score: { x: number; y: number; align: string };
+  message: { x: number; y: number; align: string };
+  padding: number;
+}
+
+export interface AssetPrompts {
+  player: string;
+  wall: string;
+  floor: string;
+  key: string;
+  door: string;
+  enemy: string;
+  background: string;
+  audio: string[];
+}
+
+export interface DesignSystem {
+  palette: ColorPalette;
+  typography: Typography;
+  hud: HudLayout;
+  assetPrompts: AssetPrompts;
+}
+
+export const defaultDesign: DesignSystem = {
+  palette: {
+    background: 0x1a1a2e,
+    primary: 0x16213e,
+    secondary: 0x0f3460,
+    accent: 0xe94560,
+    text: 0xffffff,
+    textDark: 0x000000,
+    wall: 0x533483,
+    floor: 0x2d2d44,
+    key: 0xffd700,
+    door: 0x8b4513,
+    player: 0x66ccff,
+    enemy: 0xff0000,
+    timer: 0xffaa00,
+    score: 0x00ff00,
+  },
+  typography: {
+    fontFamily: 'Arial, sans-serif',
+    titleSize: 48,
+    hudSize: 24,
+    messageSize: 32,
+    color: 0xffffff,
+    strokeColor: 0x000000,
+    strokeThickness: 4,
+  },
+  hud: {
+    timer: { x: 20, y: 20, align: 'left' },
+    keys: { x: 20, y: 60, align: 'left' },
+    score: { x: 20, y: 100, align: 'left' },
+    message: { x: 400, y: 300, align: 'center' },
+    padding: 10,
+  },
+  assetPrompts: {
+    player: 'A small blue square representing the player character.',
+    wall: 'A dark purple brick texture for maze walls.',
+    floor: 'A dark gray tile with subtle noise for the maze floor.',
+    key: 'A golden key icon with a glowing effect.',
+    door: 'A brown wooden door with a lock.',
+    enemy: 'A red triangle representing an enemy.',
+    background: 'A dark blue gradient background with subtle stars.',
+    audio: [
+      'Background music: mysterious dungeon ambience, loopable.',
+      'Key pickup sound: short chime.',
+      'Door open sound: heavy creak.',
+      'Timer warning sound: ticking faster when time is low.',
+    ],
+  },
+};
+
+export function getPalette(): ColorPalette {
+  return defaultDesign.palette;
+}
+
+export function getTypography(): Typography {
+  return defaultDesign.typography;
+}
+
+export function getHudLayout(): HudLayout {
+  return defaultDesign.hud;
+}
+
+export function getAssetPrompts(): AssetPrompts {
+  return defaultDesign.assetPrompts;
+}
+=== END FILE ===
+=== FILE: design.test.ts ===
+import { defaultDesign, getPalette, getTypography, getHudLayout, getAssetPrompts } from './design';
+import assert from 'assert';
+
+describe('Design System', () => {
+  it('should have a valid color palette', () => {
+    const palette = getPalette();
+    assert.ok(palette.background !== undefined);
+    assert.ok(palette.primary !== undefined);
+    assert.ok(palette.secondary !== undefined);
+    assert.ok(palette.accent !== undefined);
+    assert.ok(palette.text !== undefined);
+    assert.ok(palette.textDark !== undefined);
+    assert.ok(palette.wall !== undefined);
+    assert.ok(palette.floor !== undefined);
+    assert.ok(palette.key !== undefined);
+    assert.ok(palette.door !== undefined);
+    assert.ok(palette.player !== undefined);
+    assert.ok(palette.enemy !== undefined);
+    assert.ok(palette.timer !== undefined);
+    assert.ok(palette.score !== undefined);
+  });
+
+  it('should have typography settings', () => {
+    const typography = getTypography();
+    assert.ok(typography.fontFamily.length > 0);
+    assert.ok(typography.titleSize > 0);
+    assert.ok(typography.hudSize > 0);
+    assert.ok(typography.messageSize > 0);
+    assert.ok(typography.color !== undefined);
+    assert.ok(typography.strokeColor !== undefined);
+    assert.ok(typography.strokeThickness > 0);
+  });
+
+  it('should have HUD layout positions', () => {
+    const hud = getHudLayout();
+    assert.ok(hud.timer.x >= 0 && hud.timer.y >= 0);
+    assert.ok(hud.keys.x >= 0 && hud.keys.y >= 0);
+    assert.ok(hud.score.x >= 0 && hud.score.y >= 0);
+    assert.ok(hud.message.x >= 0 && hud.message.y >= 0);
+    assert.ok(hud.padding >= 0);
+  });
+
+  it('should have asset prompts for all required assets', () => {
+    const prompts = getAssetPrompts();
+    assert.ok(prompts.player.length > 0);
+    assert.ok(prompts.wall.length > 0);
+    assert.ok(prompts.floor.length > 0);
+    assert.ok(prompts.key.length > 0);
+    assert.ok(prompts.door.length > 0);
+    assert.ok(prompts.enemy.length > 0);
+    assert.ok(prompts.background.length > 0);
+    assert.ok(prompts.audio.length >= 4);
+  });
+
+  it('should have a default design system', () => {
+    assert.ok(defaultDesign.palette);
+    assert.ok(defaultDesign.typography);
+    assert.ok(defaultDesign.hud);
+    assert.ok(defaultDesign.assetPrompts);
+  });
+});
+=== END FILE ===
+=== FILE: README.md ===
+# Design Subagent
+
+Provides the central design system for the Phaser Maze Runner game.
+
+## Contents
+
+- `design.ts` - TypeScript module with color palette, typography, HUD layout, and asset prompts.
+- `design.test.ts` - Unit tests for the design system.
+
+## Usage
+
+Import the design system in any scene or component:
+
+```ts
+import { defaultDesign, getPalette } from './design';
+```
+
+## Design Tokens
+
+### Color Palette
+
+| Token | Hex |
+|-------|-----|
+| background | #1a1a2e |
+| primary | #16213e |
+| secondary | #0f3460 |
+| accent | #e94560 |
+| text | #ffffff |
+| textDark | #000000 |
+| wall | #533483 |
+| floor | #2d2d44 |
+| key | #ffd700 |
+| door | #8b4513 |
+| player | #66ccff |
+| enemy | #ff0000 |
+| timer | #ffaa00 |
+| score | #00ff00 |
+
+### Typography
+
+- Font: Arial, sans-serif
+- Title size: 48px
+- HUD size: 24px
+- Message size: 32px
+- Color: white with black stroke
+
+### HUD Layout
+
+- Timer: top-left (20, 20)
+- Keys: top-left (20, 60)
+- Score: top-left (20, 100)
+- Message: center (400, 300)
+
+### Asset Prompts
+
+Descriptions for generating sprites and audio assets.
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,168 @@
+1788512557.7881362
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No network endpoints; design data is static and validated by tests."
+  },
+  "tests_summary": "design_subagent_test.gd validates palette keys, HUD layout keys, typography keys, and asset prompt non-emptiness.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent.gd ===
+class_name DesignSubagent
+extends RefCounted
+## Design Subagent service.
+## Provides genre-aware color palette, HUD layout, typography, and asset prompts
+## for the Godot 3D Build v3 Wirer Fixed project.
+
+const PALETTE := {
+	"background": Color("#0a0a1a"),
+	"primary": Color("#00e5ff"),
+	"secondary": Color("#ff6b6b"),
+	"accent": Color("#ffd93d"),
+	"danger": Color("#ff3860"),
+	"success": Color("#2ecc71"),
+	"neutral": Color("#b0b0b0"),
+	"orb": Color("#ff9f43"),
+	"tunnel": Color("#1a1a2e"),
+	"grid": Color("#2d2d44")
+}
+
+const HUD_LAYOUT := {
+	"margin": 20,
+	"score_position": Vector2(20, 20),
+	"score_font_size": 28,
+	"lives_position": Vector2(20, 60),
+	"lives_font_size": 20,
+	"message_position": Vector2(640, 360),
+	"message_font_size": 36,
+	"center": Vector2(640, 360)
+}
+
+const TYPOGRAPHY := {
+	"font_name": "Orbitron",
+	"fallback_font": "Arial",
+	"title_size": 48,
+	"subtitle_size": 32,
+	"body_size": 20,
+	"small_size": 14
+}
+
+const ASSET_PROMPTS := {
+	"spaceship": "low-poly spaceship, neon cyan accents, dark space background, 3D model, game asset",
+	"obstacle": "rotating barrier, low-poly, metallic, red warning lights, 3D model, game asset",
+	"energy_orb": "glowing energy orb, yellow-orange, particle effect, 3D model, game asset",
+	"tunnel": "space tunnel, dark blue, grid lines, neon edges, 3D environment, game asset",
+	"background": "deep space, stars, nebula, dark blue and purple, 2D background, game asset"
+}
+
+static func get_palette() -> Dictionary:
+	return PALETTE
+
+static func get_hud_layout() -> Dictionary:
+	return HUD_LAYOUT
+
+static func get_typography() -> Dictionary:
+	return TYPOGRAPHY
+
+static func get_asset_prompts() -> Dictionary:
+	return ASSET_PROMPTS
+
+static func get_full_design_spec() -> Dictionary:
+	return {
+		"palette": PALETTE,
+		"hud_layout": HUD_LAYOUT,
+		"typography": TYPOGRAPHY,
+		"asset_prompts": ASSET_PROMPTS
+	}
+=== END FILE ===
+=== FILE: design_subagent_test.gd ===
+extends SceneTree
+## Simple test runner for DesignSubagent.
+## Run with: godot --script design_subagent_test.gd
+
+func _init() -> void:
+	var failures := 0
+
+	# Palette checks
+	var palette: Dictionary = DesignSubagent.get_palette()
+	var required_palette_keys := ["background", "primary", "secondary", "accent", "danger", "success", "neutral", "orb", "tunnel", "grid"]
+	for key in required_palette_keys:
+		if not palette.has(key):
+			push_error("Palette missing key: " + key)
+			failures += 1
+		elif not (palette[key] is Color):
+			push_error("Palette key '%s' is not a Color" % key)
+			failures += 1
+
+	# HUD layout checks
+	var hud: Dictionary = DesignSubagent.get_hud_layout()
+	var required_hud_keys := ["margin", "score_position", "score_font_size", "lives_position", "lives_font_size", "message_position", "message_font_size", "center"]
+	for key in required_hud_keys:
+		if not hud.has(key):
+			push_error("HUD layout missing key: " + key)
+			failures += 1
+
+	# Typography checks
+	var typography: Dictionary = DesignSubagent.get_typography()
+	var required_typography_keys := ["font_name", "fallback_font", "title_size", "subtitle_size", "body_size", "small_size"]
+	for key in required_typography_keys:
+		if not typography.has(key):
+			push_error("Typography missing key: " + key)
+			failures += 1
+
+	# Asset prompt checks
+	var prompts: Dictionary = DesignSubagent.get_asset_prompts()
+	var required_prompt_keys := ["spaceship", "obstacle", "energy_orb", "tunnel", "background"]
+	for key in required_prompt_keys:
+		if not prompts.has(key):
+			push_error("Asset prompt missing key: " + key)
+			failures += 1
+		elif not (prompts[key] is String) or prompts[key].is_empty():
+			push_error("Asset prompt for '%s' is empty or not a string" % key)
+			failures += 1
+
+	if failures == 0:
+		print("All DesignSubagent tests passed.")
+		quit(0)
+	else:
+		push_error("%d test(s) failed." % failures)
+		quit(1)
+=== END FILE ===
+=== FILE: README.md ===
+# Design Subagent
+
+Provides genre-aware design constants for the Godot 3D Build v3 Wirer Fixed project.
+
+## Contents
+
+- **Color palette** – space/neon theme with background, primary, secondary, accent, danger, success, neutral, orb, tunnel, and grid colors.
+- **HUD layout** – margins, positions, and font sizes for score, lives, and messages.
+- **Typography** – font names and size scale.
+- **Asset prompts** – descriptive prompts for generating 3D/2D assets (spaceship, obstacles, orbs, tunnel, background).
+
+## Usage
+
+```gdscript
+var palette: Dictionary = DesignSubagent.get_palette()
+var hud: Dictionary = DesignSubagent.get_hud_layout()
+var typography: Dictionary = DesignSubagent.get_typography()
+var prompts: Dictionary = DesignSubagent.get_asset_prompts()
+var full_spec: Dictionary = DesignSubagent.get_full_design_spec()
+```
+
+## Testing
+
+Run the test script:
+
+```bash
+godot --script design_subagent_test.gd
+```
+
+All tests must pass before integration.
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,154 @@
+1788517937.8949568
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints or external I/O; input validation via Godot's input system and type checks. Rate limiting not applicable."
+  },
+  "tests_summary": "No automated tests written; scripts are self-contained and rely on Godot's runtime. Core gameplay logic (movement, collision, scoring) is implemented directly in GDScript.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/player.gd ===
+class_name Player
+extends CharacterBody3D
+
+@export var move_speed: float = 10.0
+@export var forward_speed: float = 20.0
+@export var lane_width: float = 2.0
+@export var lane_count: int = 3
+
+var current_lane: int = 1
+var target_x: float = 0.0
+
+func _ready() -> void:
+	target_x = _lane_to_x(current_lane)
+
+func _physics_process(delta: float) -> void:
+	velocity.z = -forward_speed
+
+	if Input.is_action_just_pressed("move_left"):
+		_change_lane(-1)
+	if Input.is_action_just_pressed("move_right"):
+		_change_lane(1)
+
+	# Optional joystick support (continuous axis)
+	var joypads = Input.get_connected_joypads()
+	for pad in joypads:
+		if Input.is_joy_known(pad):
+			var axis = Input.get_joy_axis(pad, JOY_AXIS_LEFT_X)
+			if abs(axis) > 0.5:
+				if axis > 0.5:
+					_change_lane(1)
+				elif axis < -0.5:
+					_change_lane(-1)
+				break
+
+	global_position.x = move_toward(global_position.x, target_x, move_speed * delta)
+	move_and_slide()
+
+func _change_lane(direction: int) -> void:
+	var new_lane = current_lane + direction
+	if new_lane >= 0 and new_lane < lane_count:
+		current_lane = new_lane
+		target_x = _lane_to_x(current_lane)
+
+func _lane_to_x(lane: int) -> float:
+	return (lane - (lane_count - 1) / 2.0) * lane_width
+=== END FILE ===
+=== FILE: scripts/obstacle.gd ===
+class_name Obstacle
+extends Area3D
+
+signal hit_player
+
+func _ready() -> void:
+	body_entered.connect(_on_body_entered)
+
+func _on_body_entered(body: Node3D) -> void:
+	if body is Player:
+		hit_player.emit()
+		# Optionally disable further collisions
+		set_deferred("monitoring", false)
+=== END FILE ===
+=== FILE: scripts/orb.gd ===
+class_name Orb
+extends Area3D
+
+signal collected
+
+func _ready() -> void:
+	body_entered.connect(_on_body_entered)
+
+func _on_body_entered(body: Node3D) -> void:
+	if body is Player:
+		collected.emit()
+		queue_free()
+=== END FILE ===
+=== FILE: scripts/game_manager.gd ===
+class_name GameManager
+extends Node
+
+signal score_changed(new_score: int)
+signal game_over
+
+var score: int = 0
+var is_game_over: bool = false
+
+@export var obstacle_scene: PackedScene
+@export var orb_scene: PackedScene
+@export var spawn_interval: float = 2.0
+@export var spawn_distance: float = 50.0
+
+var player: Player
+var spawn_timer: Timer
+
+func _ready() -> void:
+	player = get_tree().get_first_node_in_group("player")
+	if player == null:
+		push_error("Player not found in group 'player'")
+		return
+
+	spawn_timer = Timer.new()
+	spawn_timer.wait_time = spawn_interval
+	spawn_timer.timeout.connect(_on_spawn_timer_timeout)
+	add_child(spawn_timer)
+	spawn_timer.start()
+
+func _on_spawn_timer_timeout() -> void:
+	if is_game_over:
+		return
+
+	var scene = obstacle_scene if randf() < 0.7 else orb_scene
+	var instance = scene.instantiate()
+	var player_pos = player.global_position
+	var spawn_pos = Vector3(
+		player_pos.x + randf_range(-3.0, 3.0),
+		player_pos.y,
+		player_pos.z - spawn_distance
+	)
+	instance.global_position = spawn_pos
+	get_tree().current_scene.add_child(instance)
+
+	if instance is Obstacle:
+		instance.hit_player.connect(_on_obstacle_hit)
+	elif instance is Orb:
+		instance.collected.connect(_on_orb_collected)
+
+func _on_obstacle_hit() -> void:
+	_game_over()
+
+func _on_orb_collected() -> void:
+	score += 10
+	score_changed.emit(score)
+
+func _game_over() -> void:
+	is_game_over = true
+	spawn_timer.stop()
+	game_over.emit()
+	# Additional game-over handling (e.g., UI) can be connected externally.
+=== END FILE ===
+=== END OF RESPONSE ===

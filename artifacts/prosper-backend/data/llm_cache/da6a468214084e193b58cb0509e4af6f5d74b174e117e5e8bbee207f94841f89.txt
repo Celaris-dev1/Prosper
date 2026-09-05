@@ -1,0 +1,214 @@
+1788508791.2467206
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": ""
+  },
+  "tests_summary": "No tests emitted in this chunk; they will be added in a later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Doc Verification Build v1</title>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script>
+    // Global configuration before boot module loads
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+  <!-- Boot module (placeholder, will be provided in later chunks) -->
+  <script type="module" src="boot.js"></script>
+</head>
+<body>
+</body>
+</html>
+=== END FILE ===
+=== FILE: systems/audio/audio_manager.ts ===
+import { SoundEffects } from "./sound_effects.js";
+import { MusicController } from "./music_controller.js";
+
+export class AudioManager {
+  private static _instance: AudioManager | null = null;
+  private scene: Phaser.Scene | null = null;
+  private musicCtrl: MusicController | null = null;
+  private muted: boolean = false;
+
+  private constructor() {
+    const stored = localStorage.getItem("audioMuted");
+    this.muted = stored === "true";
+  }
+
+  /** Get the singleton instance */
+  public static get instance(): AudioManager {
+    if (!AudioManager._instance) {
+      AudioManager._instance = new AudioManager();
+    }
+    return AudioManager._instance;
+  }
+
+  /** Initialise the manager with the current Phaser scene */
+  public init(scene: Phaser.Scene): void {
+    this.scene = scene;
+    this.musicCtrl = new MusicController(scene);
+    // Preload all sound effect assets
+    SoundEffects.preload(scene);
+    // Load background music (example asset)
+    scene.load.audio("bgm", "assets/audio/bgm.mp3");
+  }
+
+  /** Called from the scene's create() after preload is complete */
+  public create(): void {
+    if (!this.scene) return;
+    // Validate that all declared assets were actually loaded
+    this.validateAssets();
+
+    // Start background music if not muted
+    if (!this.muted && this.musicCtrl) {
+      this.musicCtrl.play("bgm", { loop: true, volume: 0.5 });
+    }
+  }
+
+  /** Play a sound effect by key */
+  public playEffect(key: keyof typeof SoundEffects.assets): void {
+    if (this.muted || !this.scene) return;
+    const soundKey = SoundEffects.assets[key];
+    if (!soundKey) {
+      console.warn(`AudioManager: sound effect "${key}" not found in manifest.`);
+      return;
+    }
+    this.scene.sound.play(soundKey);
+  }
+
+  /** Mute all audio */
+  public mute(): void {
+    this.muted = true;
+    localStorage.setItem("audioMuted", "true");
+    this.scene?.sound.pauseAll();
+    this.musicCtrl?.setMuted(true);
+  }
+
+  /** Unmute all audio */
+  public unmute(): void {
+    this.muted = false;
+    localStorage.setItem("audioMuted", "false");
+    this.scene?.sound.resumeAll();
+    this.musicCtrl?.setMuted(false);
+  }
+
+  /** Toggle mute state */
+  public toggleMute(): void {
+    this.muted ? this.unmute() : this.mute();
+  }
+
+  /** Check mute state */
+  public get isMuted(): boolean {
+    return this.muted;
+  }
+
+  /** Ensure every declared asset exists in the loader's cache */
+  private validateAssets(): void {
+    if (!this.scene) return;
+    const missing: string[] = [];
+    for (const key in SoundEffects.assets) {
+      const assetKey = SoundEffects.assets[key as keyof typeof SoundEffects.assets];
+      if (!this.scene.textures.exists(assetKey) && !this.scene.cache.audio.exists(assetKey)) {
+        missing.push(assetKey);
+      }
+    }
+    if (missing.length) {
+      console.error("AudioManager: Missing audio assets:", missing);
+    }
+  }
+}
+=== END FILE ===
+=== FILE: systems/audio/sound_effects.ts ===
+/**
+ * Central definition of all sound‑effect assets used by the game.
+ * The `assets` map links a logical key to the actual file path.
+ * The `preload` method loads each asset into the given Phaser scene.
+ */
+export const SoundEffects = {
+  // Logical identifiers
+  JUMP: "jump",
+  COIN: "coin",
+  DAMAGE: "damage",
+
+  // Mapping from identifier to file path (must match the project's asset folder)
+  assets: {
+    jump: "assets/audio/jump.wav",
+    coin: "assets/audio/coin.wav",
+    damage: "assets/audio/damage.wav",
+  } as const,
+
+  /**
+   * Preload all sound‑effect files into the provided scene.
+   * @param scene Phaser.Scene where assets will be loaded.
+   */
+  preload(scene: Phaser.Scene): void {
+    for (const key in this.assets) {
+      const path = this.assets[key as keyof typeof this.assets];
+      scene.load.audio(key, path);
+    }
+  },
+};
+=== END FILE ===
+=== FILE: systems/audio/music_controller.ts ===
+/**
+ * MusicController handles background music playback, looping,
+ * volume control and mute handling. It is deliberately lightweight
+ * because the AudioManager owns the mute state.
+ */
+export class MusicController {
+  private scene: Phaser.Scene;
+  private currentMusic: Phaser.Sound.BaseSound | null = null;
+  private muted: boolean = false;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+  }
+
+  /**
+   * Play a music track.
+   * @param key Asset key that was loaded in the scene's preload().
+   * @param config Optional Phaser sound config (e.g., { loop: true, volume: 0.5 }).
+   */
+  public play(key: string, config?: Phaser.Types.Sound.SoundConfig): void {
+    if (this.currentMusic) {
+      this.currentMusic.stop();
+    }
+    this.currentMusic = this.scene.sound.add(key, config);
+    if (!this.muted) {
+      this.currentMusic.play();
+    }
+  }
+
+  /** Stop the currently playing music, if any. */
+  public stop(): void {
+    this.currentMusic?.stop();
+    this.currentMusic = null;
+  }
+
+  /** Set mute state for music only (global mute is handled by AudioManager). */
+  public setMuted(mute: boolean): void {
+    this.muted = mute;
+    if (this.currentMusic) {
+      mute ? this.currentMusic.pause() : this.currentMusic.resume();
+    }
+  }
+
+  /** Adjust music volume (0.0 – 1.0). */
+  public setVolume(volume: number): void {
+    if (this.currentMusic) {
+      this.currentMusic.setVolume(Phaser.Math.Clamp(volume, 0, 1));
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

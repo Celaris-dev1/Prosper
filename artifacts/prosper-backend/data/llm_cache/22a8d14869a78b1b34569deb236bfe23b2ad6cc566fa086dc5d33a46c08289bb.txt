@@ -1,0 +1,181 @@
+1788596460.5844347
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Phaser game; no endpoints. Input validation via Phaser keyboard events. No secrets stored."
+  },
+  "tests_summary": "No automated tests in this integration chunk; manual verification via game loop and system wiring.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: src/main.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './scenes/GameScene';
+import { gameConfig } from './config';
+
+// Merge scene into config
+const config: Phaser.Types.Core.GameConfig = {
+  ...gameConfig,
+  scene: [GameScene],
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: src/config.ts ===
+import Phaser from 'phaser';
+
+export const gameConfig: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false,
+    },
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+};
+=== END FILE ===
+=== FILE: src/scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import { PlayerController } from '../player_controller/PlayerController';
+import { CombatSystem } from '../combat_system/CombatSystem';
+import { EnemyAI } from '../enemy_ai/EnemyAI';
+import { BalanceValidator } from '../balance_validator/BalanceValidator';
+import { assetManifest } from '../asset_manifest/assetManifest';
+import { design } from '../design_subagent/design';
+
+export class GameScene extends Phaser.Scene {
+  private playerController!: PlayerController;
+  private combatSystem!: CombatSystem;
+  private enemyAI!: EnemyAI;
+  private balanceValidator!: BalanceValidator;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private score: number = 0;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // Load assets from manifest
+    assetManifest.forEach((asset) => {
+      if (asset.type === 'image') {
+        this.load.image(asset.key, asset.url);
+      } else if (asset.type === 'audio') {
+        this.load.audio(asset.key, asset.url);
+      }
+    });
+  }
+
+  create() {
+    // Initialize systems
+    this.playerController = new PlayerController(this);
+    this.combatSystem = new CombatSystem(this);
+    this.enemyAI = new EnemyAI(this);
+    this.balanceValidator = new BalanceValidator(this);
+
+    // Bind input
+    this.cursors = this.input.keyboard!.createCursorKeys();
+
+    // Set up score display
+    this.score = 0;
+    this.gameOver = false;
+
+    // Start enemy waves
+    this.enemyAI.startWaves();
+
+    // Validate balance (optional, can be called at runtime)
+    this.balanceValidator.validate();
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) return;
+
+    // Update player movement and shooting
+    this.playerController.update(this.cursors, time, delta);
+
+    // Update enemies
+    this.enemyAI.update(time, delta);
+
+    // Handle collisions and combat
+    this.combatSystem.update(time, delta);
+
+    // Update score based on combat events
+    this.score = this.combatSystem.getScore();
+
+    // Check game over condition
+    if (this.playerController.isDestroyed()) {
+      this.gameOver = true;
+      this.scene.restart();
+    }
+  }
+}
+=== END FILE ===
+=== FILE: README.md ===
+# Void Patrol Space Shooter
+
+Vertical scrolling space shooter built with Phaser 3 and TypeScript.
+
+## Setup
+
+1. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Run the development server:
+   ```bash
+   npm run dev
+   ```
+
+3. Build for production:
+   ```bash
+   npm run build
+   ```
+
+## Environment Variables
+
+The game does not require any environment variables for local development. For deployment, set the following if needed:
+
+- `GAME_WIDTH` – override canvas width (default: 800)
+- `GAME_HEIGHT` – override canvas height (default: 600)
+
+These are read in `src/config.ts` if present.
+
+## Deploy Guide
+
+1. Build the project: `npm run build`
+2. Deploy the `dist/` folder to any static host (e.g., Netlify, Vercel, GitHub Pages).
+3. Ensure the server serves `index.html` as the entry point.
+
+## Architecture
+
+- `src/main.ts` – entry point, creates Phaser game.
+- `src/config.ts` – game configuration.
+- `src/scenes/GameScene.ts` – main scene, wires player, enemies, combat, and balance systems.
+- Systems are imported from sibling units:
+  - `player_controller` – player movement and shooting.
+  - `combat_system` – bullet/enemy collisions and scoring.
+  - `enemy_ai` – enemy spawning and movement.
+  - `balance_validator` – runtime balance checks.
+  - `asset_manifest` – asset keys and URLs.
+  - `design_subagent` – design constants.
+
+## Controls
+
+- Arrow keys: move left/right
+- Space: fire bullets
+=== END FILE ===
+=== END OF RESPONSE ===

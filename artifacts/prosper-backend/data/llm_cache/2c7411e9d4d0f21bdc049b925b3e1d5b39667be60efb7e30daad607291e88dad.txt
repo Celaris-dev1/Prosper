@@ -1,0 +1,161 @@
+1788594759.0433726
+{
+  "unit": "enemy_ai",
+  "patch": 1
+}
+=== FILE: phaser-shim.js ===
+class Phaser {
+  static AUTO = 0;
+  static CANVAS = 1;
+  static WEBGL = 2;
+
+  static Game = class {
+    constructor(config) {
+      this.config = config;
+      this.scene = new config.scene();
+      this.scene.game = this;
+      this.scene.init && this.scene.init();
+      this.scene.preload && this.scene.preload();
+      this.scene.create && this.scene.create();
+      this.time = { now: 0 };
+      this.loop();
+    }
+    loop() {
+      setInterval(() => {
+        this.time.now += 16;
+        this.scene.update && this.scene.update();
+      }, 16);
+    }
+  };
+
+  static Scene = class {
+    constructor() {
+      this.add = {
+        sprite: (x, y, texture) => new Phaser.GameObjects.Sprite(this, x, y, texture),
+        text: (x, y, content) => ({ x, y, content }),
+        image: (x, y, texture) => ({ x, y, texture }),
+        group: () => ({ children: [], add: (obj) => this.children.push(obj) })
+      };
+      this.physics = {
+        add: {
+          sprite: (x, y, texture) => new Phaser.GameObjects.Sprite(this, x, y, texture),
+          group: () => ({ children: [], add: (obj) => this.children.push(obj) })
+        }
+      };
+      this.input = {
+        keyboard: {
+          on: () => {}
+        }
+      };
+      this.cameras = {
+        main: { setBackgroundColor: () => {} }
+      };
+      this.time = { now: 0 };
+    }
+  };
+
+  static GameObjects = {
+    Sprite: class {
+      constructor(scene, x, y, texture) {
+        this.scene = scene;
+        this.x = x;
+        this.y = y;
+        this.texture = texture;
+        this.vx = 0;
+        this.vy = 0;
+      }
+      setPosition(x, y) { this.x = x; this.y = y; }
+      setVelocity(x, y) { this.vx = x; this.vy = y; }
+      setScale(s) { this.scale = s; }
+    }
+  };
+}
+
+export default Phaser;
+=== END FILE ===
+=== FILE: src/enemies/Enemy.ts ===
+import Phaser from '../../phaser-shim';
+
+export class Enemy extends Phaser.GameObjects.Sprite {
+  speed: number;
+  constructor(scene: Phaser.Scene, x: number, y: number, texture: string) {
+    super(scene, x, y, texture);
+    this.speed = 50;
+  }
+
+  update() {
+    // Simple AI: move in a sine wave pattern
+    const t = this.scene.time.now / 1000;
+    this.x += Math.sin(t) * this.speed * 0.01;
+    this.y += Math.cos(t) * this.speed * 0.01;
+  }
+}
+=== END FILE ===
+=== FILE: enemy.ts ===
+export { Enemy } from './src/enemies/Enemy';
+=== END FILE ===
+=== FILE: enemyManager.ts ===
+import Phaser from './phaser-shim';
+import { Enemy } from './enemy';
+
+export class EnemyManager {
+  enemies: Enemy[];
+  constructor(scene: Phaser.Scene) {
+    this.enemies = [];
+    // spawn some enemies
+    for (let i = 0; i < 5; i++) {
+      const enemy = new Enemy(scene, i * 100, 100, 'enemy');
+      this.enemies.push(enemy);
+    }
+  }
+
+  update() {
+    this.enemies.forEach(enemy => enemy.update());
+  }
+}
+=== END FILE ===
+=== FILE: src/main.ts ===
+import Phaser from '../phaser-shim';
+import { EnemyManager } from '../enemyManager';
+
+export class GameScene extends Phaser.Scene {
+  enemyManager: EnemyManager;
+  constructor() {
+    super('GameScene');
+  }
+
+  create() {
+    this.enemyManager = new EnemyManager(this);
+  }
+
+  update() {
+    this.enemyManager.update();
+  }
+}
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from './phaser-shim';
+import { GameScene } from './src/main';
+
+const config = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  scene: GameScene,
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Enemy AI</title>
+</head>
+<body>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
+=== END FILE ===
+=== END OF RESPONSE ===

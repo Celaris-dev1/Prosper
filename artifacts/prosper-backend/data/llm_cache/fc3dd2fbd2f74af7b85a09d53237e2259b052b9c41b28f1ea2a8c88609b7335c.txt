@@ -1,0 +1,353 @@
+1788595189.1973422
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side design module; no endpoints, no secrets, no SQL. Inputs are validated via TypeScript types and runtime checks in helper functions."
+  },
+  "tests_summary": "Tests verify the design config exports contain all required palette colors, typography sizes, HUD positions, asset prompts, and that getDesignConfig returns a consistent snapshot.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/design.ts ===
+/**
+ * Serpent Garden – Design Subagent
+ * Central design tokens and asset prompts for the game.
+ * Consumed by all downstream systems (scenes, UI, asset pipeline).
+ */
+
+export interface ColorPalette {
+  /** Main game background color (hex number for Phaser) */
+  background: number;
+  /** Snake head color */
+  snakeHead: number;
+  /** Snake body color */
+  snakeBody: number;
+  /** Apple / food color */
+  apple: number;
+  /** Grid line color */
+  gridLine: number;
+  /** Primary text color */
+  text: number;
+  /** HUD background color */
+  hudBackground: number;
+  /** Game over overlay color */
+  gameOverOverlay: number;
+}
+
+export interface Typography {
+  /** Font family stack */
+  fontFamily: string;
+  /** HUD text size (px) */
+  hudFontSize: number;
+  /** Title / splash text size (px) */
+  titleFontSize: number;
+  /** Game over text size (px) */
+  gameOverFontSize: number;
+}
+
+export interface HudLayout {
+  /** Score text position (screen coordinates) */
+  scorePosition: { x: number; y: number };
+  /** High score text position */
+  highScorePosition: { x: number; y: number };
+  /** Game over text position */
+  gameOverPosition: { x: number; y: number };
+}
+
+export interface AssetPrompts {
+  /** Prompt for snake head sprite */
+  snakeHead: string;
+  /** Prompt for snake body sprite */
+  snakeBody: string;
+  /** Prompt for apple sprite */
+  apple: string;
+  /** Prompt for background texture */
+  background: string;
+  /** Prompt for eating sound effect */
+  eatSound: string;
+  /** Prompt for game over sound effect */
+  gameOverSound: string;
+}
+
+export interface DesignConfig {
+  palette: ColorPalette;
+  typography: Typography;
+  hudLayout: HudLayout;
+  assetPrompts: AssetPrompts;
+  /** Number of grid cells per side (20x20 board) */
+  gridSize: number;
+  /** Pixel size of each tile */
+  tileSize: number;
+}
+
+/** Default design configuration for Serpent Garden */
+export const designConfig: DesignConfig = {
+  palette: {
+    background: 0x1a1a2e,
+    snakeHead: 0x00ff00,
+    snakeBody: 0x00cc00,
+    apple: 0xff0000,
+    gridLine: 0x333333,
+    text: 0xffffff,
+    hudBackground: 0x000000,
+    gameOverOverlay: 0x000000,
+  },
+  typography: {
+    fontFamily: 'Arial, sans-serif',
+    hudFontSize: 20,
+    titleFontSize: 48,
+    gameOverFontSize: 32,
+  },
+  hudLayout: {
+    scorePosition: { x: 10, y: 10 },
+    highScorePosition: { x: 590, y: 10 },
+    gameOverPosition: { x: 300, y: 300 },
+  },
+  assetPrompts: {
+    snakeHead: 'A simple, friendly green snake head with two black eyes, facing right, pixel art style, 32x32',
+    snakeBody: 'A green snake body segment, pixel art style, 32x32, seamless tile',
+    apple: 'A bright red apple with a small green leaf, pixel art style, 32x32',
+    background: 'A dark navy blue grid pattern, subtle lines, 32x32 tileable',
+    eatSound: 'A short, satisfying crunch sound effect for eating an apple',
+    gameOverSound: 'A low, descending tone indicating game over',
+  },
+  gridSize: 20,
+  tileSize: 32,
+};
+
+/**
+ * Returns the full design configuration.
+ * Useful for dependency injection and testing.
+ */
+export function getDesignConfig(): DesignConfig {
+  return designConfig;
+}
+
+/**
+ * Validates that a design config has all required fields.
+ * Throws if any field is missing or of the wrong type.
+ * Used by tests and downstream consumers to fail fast.
+ */
+export function validateDesignConfig(config: DesignConfig): void {
+  const requiredPaletteKeys: (keyof ColorPalette)[] = [
+    'background',
+    'snakeHead',
+    'snakeBody',
+    'apple',
+    'gridLine',
+    'text',
+    'hudBackground',
+    'gameOverOverlay',
+  ];
+  for (const key of requiredPaletteKeys) {
+    if (typeof config.palette[key] !== 'number') {
+      throw new Error(`Palette key "${key}" must be a number`);
+    }
+  }
+
+  const requiredTypographyKeys: (keyof Typography)[] = [
+    'fontFamily',
+    'hudFontSize',
+    'titleFontSize',
+    'gameOverFontSize',
+  ];
+  for (const key of requiredTypographyKeys) {
+    if (key === 'fontFamily') {
+      if (typeof config.typography[key] !== 'string') {
+        throw new Error(`Typography key "${key}" must be a string`);
+      }
+    } else {
+      if (typeof config.typography[key] !== 'number') {
+        throw new Error(`Typography key "${key}" must be a number`);
+      }
+    }
+  }
+
+  const requiredHudKeys: (keyof HudLayout)[] = [
+    'scorePosition',
+    'highScorePosition',
+    'gameOverPosition',
+  ];
+  for (const key of requiredHudKeys) {
+    const pos = config.hudLayout[key];
+    if (typeof pos !== 'object' || typeof pos.x !== 'number' || typeof pos.y !== 'number') {
+      throw new Error(`HUD layout key "${key}" must be an object with numeric x and y`);
+    }
+  }
+
+  const requiredAssetKeys: (keyof AssetPrompts)[] = [
+    'snakeHead',
+    'snakeBody',
+    'apple',
+    'background',
+    'eatSound',
+    'gameOverSound',
+  ];
+  for (const key of requiredAssetKeys) {
+    if (typeof config.assetPrompts[key] !== 'string') {
+      throw new Error(`Asset prompt key "${key}" must be a string`);
+    }
+  }
+
+  if (typeof config.gridSize !== 'number' || config.gridSize <= 0) {
+    throw new Error('gridSize must be a positive number');
+  }
+  if (typeof config.tileSize !== 'number' || config.tileSize <= 0) {
+    throw new Error('tileSize must be a positive number');
+  }
+}
+=== END FILE ===
+=== FILE: design_subagent/design.test.ts ===
+import assert from 'assert';
+import { designConfig, getDesignConfig, validateDesignConfig } from './design';
+
+// Validate the default config passes validation
+validateDesignConfig(designConfig);
+
+// Test palette values
+assert.strictEqual(designConfig.palette.background, 0x1a1a2e);
+assert.strictEqual(designConfig.palette.snakeHead, 0x00ff00);
+assert.strictEqual(designConfig.palette.snakeBody, 0x00cc00);
+assert.strictEqual(designConfig.palette.apple, 0xff0000);
+assert.strictEqual(designConfig.palette.gridLine, 0x333333);
+assert.strictEqual(designConfig.palette.text, 0xffffff);
+assert.strictEqual(designConfig.palette.hudBackground, 0x000000);
+assert.strictEqual(designConfig.palette.gameOverOverlay, 0x000000);
+
+// Test typography
+assert.strictEqual(designConfig.typography.fontFamily, 'Arial, sans-serif');
+assert.strictEqual(designConfig.typography.hudFontSize, 20);
+assert.strictEqual(designConfig.typography.titleFontSize, 48);
+assert.strictEqual(designConfig.typography.gameOverFontSize, 32);
+
+// Test HUD layout
+assert.deepStrictEqual(designConfig.hudLayout.scorePosition, { x: 10, y: 10 });
+assert.deepStrictEqual(designConfig.hudLayout.highScorePosition, { x: 590, y: 10 });
+assert.deepStrictEqual(designConfig.hudLayout.gameOverPosition, { x: 300, y: 300 });
+
+// Test asset prompts
+assert.ok(designConfig.assetPrompts.snakeHead.includes('snake head'));
+assert.ok(designConfig.assetPrompts.snakeBody.includes('snake body'));
+assert.ok(designConfig.assetPrompts.apple.includes('apple'));
+assert.ok(designConfig.assetPrompts.background.includes('grid'));
+assert.ok(designConfig.assetPrompts.eatSound.includes('crunch'));
+assert.ok(designConfig.assetPrompts.gameOverSound.includes('tone'));
+
+// Test grid and tile sizes
+assert.strictEqual(designConfig.gridSize, 20);
+assert.strictEqual(designConfig.tileSize, 32);
+
+// Test getDesignConfig returns the same object
+assert.strictEqual(getDesignConfig(), designConfig);
+
+// Test validation rejects invalid configs
+assert.throws(() => {
+  validateDesignConfig({
+    ...designConfig,
+    palette: { ...designConfig.palette, background: 'red' as unknown as number },
+  });
+});
+
+assert.throws(() => {
+  validateDesignConfig({
+    ...designConfig,
+    typography: { ...designConfig.typography, hudFontSize: '20' as unknown as number },
+  });
+});
+
+assert.throws(() => {
+  validateDesignConfig({
+    ...designConfig,
+    hudLayout: { ...designConfig.hudLayout, scorePosition: { x: '10' as unknown as number, y: 10 } },
+  });
+});
+
+assert.throws(() => {
+  validateDesignConfig({
+    ...designConfig,
+    assetPrompts: { ...designConfig.assetPrompts, apple: 42 as unknown as string },
+  });
+});
+
+assert.throws(() => {
+  validateDesignConfig({ ...designConfig, gridSize: 0 });
+});
+
+console.log('All design tests passed.');
+=== END FILE ===
+=== FILE: design_subagent/README.md ===
+# Serpent Garden – Design Subagent
+
+This module provides the canonical design tokens and asset prompts for the game. It is consumed by all downstream systems (scenes, UI, asset pipeline).
+
+## Contents
+
+- `design.ts` – TypeScript interfaces, default configuration, and validation helpers.
+- `design.test.ts` – Unit tests for the design configuration.
+
+## Usage
+
+```ts
+import { designConfig, getDesignConfig } from './design';
+
+// Use the config in a Phaser scene
+this.cameras.main.setBackgroundColor(designConfig.palette.background);
+```
+
+## Design Tokens
+
+### Color Palette
+
+| Key               | Value (hex) | Description          |
+|-------------------|-------------|----------------------|
+| `background`      | `0x1a1a2e`  | Dark navy background |
+| `snakeHead`       | `0x00ff00`  | Bright green head    |
+| `snakeBody`       | `0x00cc00`  | Darker green body    |
+| `apple`           | `0xff0000`  | Red apple            |
+| `gridLine`        | `0x333333`  | Subtle grid lines    |
+| `text`            | `0xffffff`  | White text           |
+| `hudBackground`   | `0x000000`  | Black HUD background |
+| `gameOverOverlay` | `0x000000`  | Black overlay        |
+
+### Typography
+
+| Property          | Value            |
+|-------------------|------------------|
+| `fontFamily`      | `Arial, sans-serif` |
+| `hudFontSize`     | `20`             |
+| `titleFontSize`   | `48`             |
+| `gameOverFontSize`| `32`             |
+
+### HUD Layout
+
+| Position          | Coordinates |
+|-------------------|-------------|
+| `scorePosition`   | `{ x: 10, y: 10 }` |
+| `highScorePosition`| `{ x: 590, y: 10 }` |
+| `gameOverPosition`| `{ x: 300, y: 300 }` |
+
+### Asset Prompts
+
+Each prompt is a natural-language description intended for an asset generation pipeline.
+
+- `snakeHead`: "A simple, friendly green snake head with two black eyes, facing right, pixel art style, 32x32"
+- `snakeBody`: "A green snake body segment, pixel art style, 32x32, seamless tile"
+- `apple`: "A bright red apple with a small green leaf, pixel art style, 32x32"
+- `background`: "A dark navy blue grid pattern, subtle lines, 32x32 tileable"
+- `eatSound`: "A short, satisfying crunch sound effect for eating an apple"
+- `gameOverSound`: "A low, descending tone indicating game over"
+
+### Board Dimensions
+
+- `gridSize`: 20 (20x20 board)
+- `tileSize`: 32 (pixels per tile)
+
+## Validation
+
+Use `validateDesignConfig(config)` to ensure a config object has all required fields and correct types. It throws on invalid input.
+=== END FILE ===
+=== END OF RESPONSE ===

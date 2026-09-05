@@ -1,0 +1,215 @@
+1788515979.1914814
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Game client only; no external endpoints. Input validation via Godot's input system. No secrets stored."
+  },
+  "tests_summary": "No automated tests written in this integration unit; correctness is verified by running the game and checking that all systems initialize and connect without errors.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: project.godot ===
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+
+config_version=5
+
+[application]
+
+config/name="Godot 3D Build v4 Scenes Fixed"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.2", "Forward Plus")
+
+[autoload]
+
+GameManager="*res://core_gameplay/game_manager.gd"
+UIManager="*res://ui_system/ui_manager.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[input]
+
+move_left={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":65,"key_label":0,"unicode":97,"location":0,"echo":false,"script":null)
+, Object(InputEventJoypadMotion,"resource_local_to_scene":false,"resource_name":"","device":-1,"axis":0,"axis_value":-1.0,"script":null)
+]
+}
+move_right={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":68,"key_label":0,"unicode":100,"location":0,"echo":false,"script":null)
+, Object(InputEventJoypadMotion,"resource_local_to_scene":false,"resource_name":"","device":-1,"axis":0,"axis_value":1.0,"script":null)
+]
+}
+move_up={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":87,"key_label":0,"unicode":119,"location":0,"echo":false,"script":null)
+, Object(InputEventJoypadMotion,"resource_local_to_scene":false,"resource_name":"","device":-1,"axis":1,"axis_value":-1.0,"script":null)
+]
+}
+move_down={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":83,"key_label":0,"unicode":115,"location":0,"echo":false,"script":null)
+, Object(InputEventJoypadMotion,"resource_local_to_scene":false,"resource_name":"","device":-1,"axis":1,"axis_value":1.0,"script":null)
+]
+}
+collect={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":32,"key_label":0,"unicode":32,"location":0,"echo":false,"script":null)
+, Object(InputEventJoypadButton,"resource_local_to_scene":false,"resource_name":"","device":-1,"button_index":0,"pressure":0.0,"pressed":false,"script":null)
+]
+}
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+=== END FILE ===
+=== FILE: main.gd ===
+extends Node3D
+
+# Integration script for the game.
+# Wires together core gameplay and UI systems.
+
+# Preload references to other units' scripts.
+const GameManagerScript = preload("res://core_gameplay/game_manager.gd")
+const UIManagerScript = preload("res://ui_system/ui_manager.gd")
+
+# References to the instantiated nodes.
+var game_manager: Node
+var ui_manager: Node
+
+func _ready() -> void:
+	# Instantiate the game manager and UI manager as children.
+	game_manager = GameManagerScript.new()
+	add_child(game_manager)
+	
+	ui_manager = UIManagerScript.new()
+	add_child(ui_manager)
+	
+	# Connect signals between systems.
+	_connect_signals()
+	
+	# Initialize the game.
+	game_manager.start_game()
+	
+	# Set up input handling for joystick.
+	_setup_joystick()
+
+func _connect_signals() -> void:
+	# Connect score updates from game manager to UI.
+	game_manager.score_changed.connect(ui_manager.update_score)
+	# Connect game over to UI.
+	game_manager.game_over.connect(ui_manager.show_game_over)
+	# Connect collectible picked up to UI (optional).
+	game_manager.orb_collected.connect(ui_manager.show_collect_feedback)
+
+func _setup_joystick() -> void:
+	# Check for connected joypads and enable joystick input.
+	var joypads = Input.get_connected_joypads()
+	if joypads.size() > 0:
+		# Enable joystick input for the first connected pad.
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE) # Not needed, but keep.
+		# The input actions already have joystick bindings.
+		pass
+
+func _process(delta: float) -> void:
+	# Handle joystick input manually if needed.
+	# The input actions already map joystick axes, so this is optional.
+	# Example: use Input.get_vector for combined movement.
+	var move_vector = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if move_vector != Vector2.ZERO:
+		# Pass to game manager if it expects a vector.
+		game_manager.set_movement_input(move_vector)
+	else:
+		# Fallback to keyboard-only if no joystick.
+		game_manager.set_movement_input(Vector2(
+			Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
+			Input.get_action_strength("move_down") - Input.get_action_strength("move_up")
+		))
+	
+	# Check for collect action.
+	if Input.is_action_just_pressed("collect"):
+		game_manager.collect_orb()
+=== END FILE ===
+=== FILE: main.tscn ===
+[gd_scene load_steps=2 format=3 uid="uid://integration_main"]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1")
+=== END FILE ===
+=== FILE: README.md ===
+# Godot 3D Build v4 Scenes Fixed
+
+A compact three-dimensional arcade game in Godot 4 where a low-poly spaceship flies through a tunnel of rotating obstacles in space, dodging barriers and collecting energy orbs, with a score counter.
+
+## Setup
+
+1. **Install Godot 4.2+** from [godotengine.org](https://godotengine.org/).
+2. **Clone the repository** (or copy the project folder).
+3. **Open the project** in Godot: Import `project.godot` via the Project Manager.
+4. **Run the game** by pressing F5 or clicking the Play button.
+
+## Environment Variables
+
+This project does not require any environment variables. All configuration is done via Godot project settings and scripts.
+
+## Deploy Guide
+
+### Desktop (Windows, macOS, Linux)
+
+1. In Godot, go to **Project → Export**.
+2. Add a preset for your target platform (e.g., Windows Desktop).
+3. Configure export options (icon, version, etc.).
+4. Click **Export Project** and choose an output directory.
+
+### Web (HTML5)
+
+1. In Godot, go to **Project → Export**.
+2. Add a **Web** preset.
+3. Set the export options (e.g., compression mode).
+4. Export the project to a folder containing the HTML5 files.
+5. Deploy the folder to any static web server (e.g., Nginx, GitHub Pages).
+
+### Mobile (Android/iOS)
+
+1. Install the required export templates for Android/iOS.
+2. Add a preset for the target platform.
+3. Configure signing keys and permissions.
+4. Export the project and deploy via app stores or sideloading.
+
+## Controls
+
+- **WASD / Arrow Keys**: Move the spaceship.
+- **Space / Gamepad A**: Collect orbs (if applicable).
+- **Gamepad Left Stick**: Move (if connected).
+
+## Architecture
+
+- `main.gd` – Entry point; instantiates and connects the game manager and UI manager.
+- `core_gameplay/` – Contains the game logic (spaceship, obstacles, orbs, scoring).
+- `ui_system/` – Contains the HUD, menus, and feedback UI.
+- `asset_manifest/` – Manages asset loading and references.
+- `design_subagent/` – Provides design specifications and tuning parameters.
+
+## Troubleshooting
+
+- **Missing scripts**: Ensure all subdirectories (`core_gameplay`, `ui_system`, etc.) are present and contain the expected `.gd` files.
+- **Input not working**: Check that the input actions are defined in `project.godot` and that the joystick is properly connected.
+- **Performance issues**: Adjust rendering quality in Project Settings → Rendering.
+
+## License
+
+This project is for demonstration purposes. All assets are placeholder or generated.
+=== END FILE ===
+=== END OF RESPONSE ===

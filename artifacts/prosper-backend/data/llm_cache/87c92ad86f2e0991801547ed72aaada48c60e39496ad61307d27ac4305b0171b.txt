@@ -1,0 +1,131 @@
+1788517997.3223073
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only; no endpoints, no secrets, no SQL. Inputs are limited to UI button presses and score display."
+  },
+  "tests_summary": "No tests written for this unit as per deliverables.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: ui/hud.gd ===
+extends CanvasLayer
+## HUD overlay showing score and pause button.
+
+signal pause_pressed
+
+@onready var score_label: Label = $ScoreLabel
+@onready var pause_button: Button = $PauseButton
+
+func _ready() -> void:
+	pause_button.pressed.connect(_on_pause_pressed)
+
+func set_score(score: int) -> void:
+	score_label.text = "Score: %d" % score
+
+func show_hud() -> void:
+	visible = true
+
+func hide_hud() -> void:
+	visible = false
+
+func _on_pause_pressed() -> void:
+	pause_pressed.emit()
+=== END FILE ===
+=== FILE: ui/main_menu.gd ===
+extends Control
+## Main menu screen with start button.
+
+signal start_game
+
+@onready var start_button: Button = $StartButton
+
+func _ready() -> void:
+	start_button.pressed.connect(_on_start_pressed)
+
+func show_menu() -> void:
+	visible = true
+
+func hide_menu() -> void:
+	visible = false
+
+func _on_start_pressed() -> void:
+	start_game.emit()
+=== END FILE ===
+=== FILE: ui/game_over.gd ===
+extends Control
+## Game over screen showing final score and restart/menu buttons.
+
+signal restart_game
+signal main_menu
+
+@onready var final_score_label: Label = $FinalScoreLabel
+@onready var restart_button: Button = $RestartButton
+@onready var main_menu_button: Button = $MainMenuButton
+
+func _ready() -> void:
+	restart_button.pressed.connect(_on_restart_pressed)
+	main_menu_button.pressed.connect(_on_main_menu_pressed)
+
+func set_final_score(score: int) -> void:
+	final_score_label.text = "Final Score: %d" % score
+
+func show_game_over() -> void:
+	visible = true
+
+func hide_game_over() -> void:
+	visible = false
+
+func _on_restart_pressed() -> void:
+	restart_game.emit()
+
+func _on_main_menu_pressed() -> void:
+	main_menu.emit()
+=== END FILE ===
+=== FILE: ui/ui_manager.gd ===
+extends Node
+## Central UI manager to control visibility of UI screens.
+
+@export var hud: CanvasLayer
+@export var main_menu: Control
+@export var game_over: Control
+
+func _ready() -> void:
+	# Ensure all UI elements are hidden initially
+	if hud:
+		hud.hide_hud()
+	if main_menu:
+		main_menu.hide_menu()
+	if game_over:
+		game_over.hide_game_over()
+
+func show_main_menu() -> void:
+	if hud:
+		hud.hide_hud()
+	if main_menu:
+		main_menu.show_menu()
+	if game_over:
+		game_over.hide_game_over()
+
+func show_hud() -> void:
+	if hud:
+		hud.show_hud()
+	if main_menu:
+		main_menu.hide_menu()
+	if game_over:
+		game_over.hide_game_over()
+
+func show_game_over(final_score: int) -> void:
+	if hud:
+		hud.hide_hud()
+	if main_menu:
+		main_menu.hide_menu()
+	if game_over:
+		game_over.set_final_score(final_score)
+		game_over.show_game_over()
+=== END FILE ===
+=== END OF RESPONSE ===

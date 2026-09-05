@@ -1,0 +1,239 @@
+1788594900.067202
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side UI only; no endpoints. Input validation via event payload type checks."
+  },
+  "tests_summary": "No tests written in this chunk; will add in later chunk.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/ui_system/constants.ts ===
+export const UI_EVENTS = {
+  SCORE_UPDATED: 'score_updated',
+  COINS_UPDATED: 'coins_updated',
+  DISTANCE_UPDATED: 'distance_updated',
+  GAME_OVER: 'game_over',
+} as const;
+
+export const UI_COLORS = {
+  HUD_TEXT: 0xffffff,
+  GAME_OVER_BG: 0x000000,
+  GAME_OVER_TEXT: 0xff0000,
+} as const;
+
+export const UI_FONTS = {
+  HUD: 'Arial',
+  GAME_OVER: 'Arial',
+} as const;
+
+export const UI_POSITIONS = {
+  HUD_SCORE: { x: 20, y: 20 },
+  HUD_COINS: { x: 20, y: 50 },
+  HUD_DISTANCE: { x: 20, y: 80 },
+  GAME_OVER_TITLE: { x: 400, y: 200 },
+  GAME_OVER_SCORE: { x: 400, y: 300 },
+  GAME_OVER_COINS: { x: 400, y: 350 },
+  GAME_OVER_DISTANCE: { x: 400, y: 400 },
+} as const;
+=== END FILE ===
+=== FILE: systems/ui_system/event_bus.ts ===
+type EventCallback = (...args: any[]) => void;
+type Listener = { callback: EventCallback; context: any };
+
+export class EventBus {
+  private listeners: Map<string, Listener[]> = new Map();
+
+  on(event: string, callback: EventCallback, context?: any): void {
+    if (!this.listeners.has(event)) {
+      this.listeners.set(event, []);
+    }
+    this.listeners.get(event)!.push({ callback, context });
+  }
+
+  off(event: string, callback: EventCallback, context?: any): void {
+    const listeners = this.listeners.get(event);
+    if (listeners) {
+      const index = listeners.findIndex(l => l.callback === callback && l.context === context);
+      if (index !== -1) {
+        listeners.splice(index, 1);
+      }
+    }
+  }
+
+  emit(event: string, ...args: any[]): void {
+    const listeners = this.listeners.get(event);
+    if (listeners) {
+      // Copy to avoid mutation during emit
+      [...listeners].forEach(({ callback, context }) => callback.apply(context, args));
+    }
+  }
+
+  clear(): void {
+    this.listeners.clear();
+  }
+}
+
+export const uiEventBus = new EventBus();
+=== END FILE ===
+=== FILE: systems/ui_system/hud.ts ===
+import Phaser from 'phaser';
+import { UI_EVENTS, UI_COLORS, UI_FONTS, UI_POSITIONS } from './constants';
+import { uiEventBus } from './event_bus';
+
+export class HUD {
+  private scene: Phaser.Scene;
+  private scoreText: Phaser.GameObjects.Text;
+  private coinsText: Phaser.GameObjects.Text;
+  private distanceText: Phaser.GameObjects.Text;
+  private score: number = 0;
+  private coins: number = 0;
+  private distance: number = 0;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+    this.createTextObjects();
+    this.subscribeToEvents();
+  }
+
+  private createTextObjects(): void {
+    this.scoreText = this.scene.add.text(
+      UI_POSITIONS.HUD_SCORE.x,
+      UI_POSITIONS.HUD_SCORE.y,
+      `Score: ${this.score}`,
+      { fontFamily: UI_FONTS.HUD, fontSize: '24px', color: '#ffffff' }
+    );
+    this.coinsText = this.scene.add.text(
+      UI_POSITIONS.HUD_COINS.x,
+      UI_POSITIONS.HUD_COINS.y,
+      `Coins: ${this.coins}`,
+      { fontFamily: UI_FONTS.HUD, fontSize: '24px', color: '#ffffff' }
+    );
+    this.distanceText = this.scene.add.text(
+      UI_POSITIONS.HUD_DISTANCE.x,
+      UI_POSITIONS.HUD_DISTANCE.y,
+      `Distance: ${this.distance}m`,
+      { fontFamily: UI_FONTS.HUD, fontSize: '24px', color: '#ffffff' }
+    );
+  }
+
+  private subscribeToEvents(): void {
+    uiEventBus.on(UI_EVENTS.SCORE_UPDATED, this.onScoreUpdated, this);
+    uiEventBus.on(UI_EVENTS.COINS_UPDATED, this.onCoinsUpdated, this);
+    uiEventBus.on(UI_EVENTS.DISTANCE_UPDATED, this.onDistanceUpdated, this);
+  }
+
+  private onScoreUpdated(score: number): void {
+    this.score = score;
+    this.scoreText.setText(`Score: ${this.score}`);
+  }
+
+  private onCoinsUpdated(coins: number): void {
+    this.coins = coins;
+    this.coinsText.setText(`Coins: ${this.coins}`);
+  }
+
+  private onDistanceUpdated(distance: number): void {
+    this.distance = distance;
+    this.distanceText.setText(`Distance: ${this.distance}m`);
+  }
+
+  destroy(): void {
+    uiEventBus.off(UI_EVENTS.SCORE_UPDATED, this.onScoreUpdated, this);
+    uiEventBus.off(UI_EVENTS.COINS_UPDATED, this.onCoinsUpdated, this);
+    uiEventBus.off(UI_EVENTS.DISTANCE_UPDATED, this.onDistanceUpdated, this);
+    this.scoreText.destroy();
+    this.coinsText.destroy();
+    this.distanceText.destroy();
+  }
+}
+=== END FILE ===
+=== FILE: systems/ui_system/game_over_screen.ts ===
+import Phaser from 'phaser';
+import { UI_EVENTS, UI_COLORS, UI_FONTS, UI_POSITIONS } from './constants';
+import { uiEventBus } from './event_bus';
+
+export class GameOverScreen {
+  private scene: Phaser.Scene;
+  private container: Phaser.GameObjects.Container;
+  private scoreText: Phaser.GameObjects.Text;
+  private coinsText: Phaser.GameObjects.Text;
+  private distanceText: Phaser.GameObjects.Text;
+  private isShown: boolean = false;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+    this.container = this.scene.add.container(0, 0);
+    this.container.setDepth(1000);
+    this.container.setVisible(false);
+    this.createBackground();
+    this.createTexts();
+    this.subscribeToEvents();
+  }
+
+  private createBackground(): void {
+    const bg = this.scene.add.rectangle(
+      this.scene.scale.width / 2,
+      this.scene.scale.height / 2,
+      this.scene.scale.width,
+      this.scene.scale.height,
+      UI_COLORS.GAME_OVER_BG
+    ).setAlpha(0.8);
+    this.container.add(bg);
+  }
+
+  private createTexts(): void {
+    const title = this.scene.add.text(
+      UI_POSITIONS.GAME_OVER_TITLE.x,
+      UI_POSITIONS.GAME_OVER_TITLE.y,
+      'GAME OVER',
+      { fontFamily: UI_FONTS.GAME_OVER, fontSize: '64px', color: '#ff0000' }
+    ).setOrigin(0.5);
+    this.scoreText = this.scene.add.text(
+      UI_POSITIONS.GAME_OVER_SCORE.x,
+      UI_POSITIONS.GAME_OVER_SCORE.y,
+      'Score: 0',
+      { fontFamily: UI_FONTS.GAME_OVER, fontSize: '32px', color: '#ffffff' }
+    ).setOrigin(0.5);
+    this.coinsText = this.scene.add.text(
+      UI_POSITIONS.GAME_OVER_COINS.x,
+      UI_POSITIONS.GAME_OVER_COINS.y,
+      'Coins: 0',
+      { fontFamily: UI_FONTS.GAME_OVER, fontSize: '32px', color: '#ffffff' }
+    ).setOrigin(0.5);
+    this.distanceText = this.scene.add.text(
+      UI_POSITIONS.GAME_OVER_DISTANCE.x,
+      UI_POSITIONS.GAME_OVER_DISTANCE.y,
+      'Distance: 0m',
+      { fontFamily: UI_FONTS.GAME_OVER, fontSize: '32px', color: '#ffffff' }
+    ).setOrigin(0.5);
+    this.container.add([title, this.scoreText, this.coinsText, this.distanceText]);
+  }
+
+  private subscribeToEvents(): void {
+    uiEventBus.on(UI_EVENTS.GAME_OVER, this.onGameOver, this);
+  }
+
+  private onGameOver(data: { score: number; coins: number; distance: number }): void {
+    if (this.isShown) {
+      // Edge case: multiple game over triggers, ignore subsequent ones
+      return;
+    }
+    this.isShown = true;
+    this.scoreText.setText(`Score: ${data.score}`);
+    this.coinsText.setText(`Coins: ${data.coins}`);
+    this.distanceText.setText(`Distance: ${data.distance}m`);
+    this.container.setVisible(true);
+  }
+
+  destroy(): void {
+    uiEventBus.off(UI_EVENTS.GAME_OVER, this.onGameOver, this);
+    this.container.destroy();
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

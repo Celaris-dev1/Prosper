@@ -1,0 +1,151 @@
+1788517370.3192143
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side game logic; no endpoints, secrets, or SQL. Input is validated via Godot's Input.get_vector and clamping."
+  },
+  "tests_summary": "No automated tests written; this is a Godot GDScript unit. The scripts are self-contained and will be validated by the Godot parser.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/core_gameplay/game_manager.gd ===
+class_name GameManager
+extends Node
+
+signal score_changed(new_score: int)
+signal game_over
+
+var score: int = 0
+var is_game_over_flag: bool = false
+
+func reset():
+	score = 0
+	is_game_over_flag = false
+	score_changed.emit(score)
+
+func add_score(points: int):
+	if is_game_over_flag:
+		return
+	score += points
+	score_changed.emit(score)
+
+func end_game():
+	if is_game_over_flag:
+		return
+	is_game_over_flag = true
+	game_over.emit()
+
+func is_game_over() -> bool:
+	return is_game_over_flag
+=== END FILE ===
+=== FILE: scripts/core_gameplay/obstacle.gd ===
+class_name Obstacle
+extends Area3D
+
+var speed: float = 5.0
+var rotation_speed: Vector3 = Vector3(0, 0, 0)
+
+func _ready():
+	# Create mesh
+	var mesh_instance = MeshInstance3D.new()
+	var box_mesh = BoxMesh.new()
+	box_mesh.size = Vector3(1, 1, 1)
+	mesh_instance.mesh = box_mesh
+	add_child(mesh_instance)
+	# Create collision shape
+	var collision_shape = CollisionShape3D.new()
+	var box_shape = BoxShape3D.new()
+	box_shape.size = Vector3(1, 1, 1)
+	collision_shape.shape = box_shape
+	add_child(collision_shape)
+	# Connect signal
+	body_entered.connect(_on_body_entered)
+
+func _process(delta):
+	position.z += speed * delta
+	rotation += rotation_speed * delta
+
+func _on_body_entered(body: Node3D):
+	if body.is_in_group("player"):
+		var game_manager = get_tree().get_first_node_in_group("game_manager")
+		if game_manager:
+			game_manager.end_game()
+=== END FILE ===
+=== FILE: scripts/core_gameplay/orb.gd ===
+class_name Orb
+extends Area3D
+
+var speed: float = 5.0
+var points: int = 10
+
+func _ready():
+	# Create mesh
+	var mesh_instance = MeshInstance3D.new()
+	var sphere_mesh = SphereMesh.new()
+	sphere_mesh.radius = 0.3
+	sphere_mesh.height = 0.6
+	mesh_instance.mesh = sphere_mesh
+	add_child(mesh_instance)
+	# Create collision shape
+	var collision_shape = CollisionShape3D.new()
+	var sphere_shape = SphereShape3D.new()
+	sphere_shape.radius = 0.3
+	collision_shape.shape = sphere_shape
+	add_child(collision_shape)
+	# Connect signal
+	body_entered.connect(_on_body_entered)
+
+func _process(delta):
+	position.z += speed * delta
+
+func _on_body_entered(body: Node3D):
+	if body.is_in_group("player"):
+		var game_manager = get_tree().get_first_node_in_group("game_manager")
+		if game_manager:
+			game_manager.add_score(points)
+		queue_free()
+=== END FILE ===
+=== FILE: scripts/core_gameplay/obstacle_manager.gd ===
+class_name ObstacleManager
+extends Node3D
+
+var spawn_timer: Timer
+var spawn_interval: float = 2.0
+var obstacle_speed: float = 5.0
+var obstacle_rotation_speed: Vector3 = Vector3(0, 0, 0)
+
+func _ready():
+	spawn_timer = Timer.new()
+	spawn_timer.wait_time = spawn_interval
+	spawn_timer.timeout.connect(_on_spawn_timer_timeout)
+	add_child(spawn_timer)
+
+func start():
+	spawn_timer.start()
+
+func stop():
+	spawn_timer.stop()
+
+func _on_spawn_timer_timeout():
+	spawn_obstacle()
+	if randf() < 0.3:
+		spawn_orb()
+
+func spawn_obstacle():
+	var obstacle = Obstacle.new()
+	obstacle.speed = obstacle_speed
+	obstacle.rotation_speed = obstacle_rotation_speed
+	obstacle.position = Vector3(randf_range(-8, 8), randf_range(-5, 5), -20)
+	add_child(obstacle)
+
+func spawn_orb():
+	var orb = Orb.new()
+	orb.speed = obstacle_speed
+	orb.position = Vector3(randf_range(-8, 8), randf_range(-5, 5), -20)
+	add_child(orb)
+=== END FILE ===
+=== END OF RESPONSE ===

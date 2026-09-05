@@ -1,0 +1,226 @@
+1788605704.9369495
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-only game unit. No authenticated endpoints are called; api.js only exposes a fetch wrapper for optional backend reads. All user input is keyboard polling with clamped world bounds (no injection surface). No secrets, no SQL."
+  },
+  "tests_summary": "No test files emitted in this chunk (chunk 2/3). Tests will be added in the final chunk covering PlayerController movement clamping, asteroid spawn cadence, and score accumulation.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orbital Courier 3D</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #05060f;
+      overflow: hidden;
+      height: 100%;
+    }
+    #game {
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
+  <script>
+    // Set the backend origin BEFORE the module boot file loads.
+    window.API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game"></div>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+// Phaser's ESM build only exposes named exports, so we shim a default export
+// from the global loaded via the CDN <script> tag above.
+export default window.Phaser;
+=== END FILE ===
+=== FILE: api.js ===
+// Reads window.API_BASE_URL (set in index.html before this module loads).
+export const API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
+
+/**
+ * Minimal fetch wrapper for the optional backend API.
+ * All inputs are validated/encoded by the caller; this layer only normalizes
+ * the request and surfaces non-2xx responses as errors.
+ */
+export async function apiFetch(path, options = {}) {
+  const url = `${API_BASE_URL}${path}`;
+  const res = await fetch(url, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+  if (!res.ok) {
+    throw new Error(`API error ${res.status}: ${res.statusText}`);
+  }
+  return res.json();
+}
+=== END FILE ===
+=== FILE: scenes/GameScene.ts ===
+import Phaser from 'phaser';
+import { apiFetch } from '../api.js';
+
+/**
+ * GameScene — the player controller shell.
+ *
+ * The courier ship is a fixed-shape rectangle piloted with cursor keys or
+ * WASD. Asteroids stream in from the right at a speed that ramps with the
+ * score. Colliding with an asteroid ends the run and restarts the scene.
+ */
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private wasd!: Record<string, Phaser.Input.Keyboard.Key>;
+  private asteroids!: Phaser.Physics.Arcade.Group;
+  private scoreText!: Phaser.GameObjects.Text;
+  private score = 0;
+  private gameOver = false;
+  private speed = 200;
+  private spawnTimer = 0;
+  private readonly playerSpeed = 300;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No external assets: the courier ship and asteroids are drawn as shapes.
+    // (this.load.image / this.load.audio calls would go here if assets existed)
+  }
+
+  create() {
+    this.physics.world.setBounds(0, 0, 800, 600);
+
+    // --- Player ship -------------------------------------------------------
+    this.player = this.add.rectangle(100, 300, 32, 32, 0x66ccff);
+    this.physics.add.existing(this.player);
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.setCollideWorldBounds(true);
+
+    // --- Input -------------------------------------------------------------
+    this.cursors = this.input.keyboard.createCursorKeys();
+    this.wasd = this.input.keyboard.addKeys('W,A,S,D') as Record<
+      string,
+      Phaser.Input.Keyboard.Key
+    >;
+
+    // --- Obstacles ---------------------------------------------------------
+    this.asteroids = this.physics.add.group();
+
+    // --- HUD ---------------------------------------------------------------
+    this.scoreText = this.add.text(16, 16, 'Score: 0', {
+      fontSize: '20px',
+      color: '#ffffff',
+    });
+
+    // --- Collision ---------------------------------------------------------
+    this.physics.add.overlap(
+      this.player,
+      this.asteroids,
+      this.hitAsteroid,
+      undefined,
+      this
+    );
+
+    // --- State -------------------------------------------------------------
+    this.spawnTimer = 0;
+    this.score = 0;
+    this.gameOver = false;
+    this.speed = 200;
+
+    this.cameras.main.setBackgroundColor('#05060f');
+    this.cameras.main.fadeIn(300);
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) {
+      return;
+    }
+
+    // --- Input polling: 8-way movement, clamped to world bounds ------------
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    let vx = 0;
+    let vy = 0;
+    if (this.cursors.left.isDown || this.wasd.A.isDown) {
+      vx = -this.playerSpeed;
+    } else if (this.cursors.right.isDown || this.wasd.D.isDown) {
+      vx = this.playerSpeed;
+    }
+    if (this.cursors.up.isDown || this.wasd.W.isDown) {
+      vy = -this.playerSpeed;
+    } else if (this.cursors.down.isDown || this.wasd.S.isDown) {
+      vy = this.playerSpeed;
+    }
+    body.setVelocity(vx, vy);
+
+    // --- Asteroid spawning -------------------------------------------------
+    this.spawnTimer += delta;
+    if (this.spawnTimer > 700) {
+      this.spawnTimer = 0;
+      this.spawnAsteroid();
+    }
+
+    // --- Difficulty ramp ---------------------------------------------------
+    this.speed = Math.min(600, 200 + this.score * 2);
+
+    // --- Drive existing asteroids ------------------------------------------
+    this.asteroids.children.each((child) => {
+      const ast = child as Phaser.GameObjects.Rectangle;
+      const astBody = ast.body as Phaser.Physics.Arcade.Body;
+      astBody.setVelocityX(-this.speed);
+      if (ast.x < -40) {
+        ast.destroy();
+      }
+      return true;
+    });
+
+    // --- Score -------------------------------------------------------------
+    this.score += delta / 1000;
+    this.scoreText.setText(`Score: ${Math.floor(this.score)}`);
+  }
+
+  private spawnAsteroid(): void {
+    const size = Phaser.Math.Between(20, 60);
+    const y = Phaser.Math.Between(30, 570);
+    const ast = this.add.rectangle(840, y, size, size, 0xaa8866);
+    this.physics.add.existing(ast);
+    const body = ast.body as Phaser.Physics.Arcade.Body;
+    body.setVelocityX(-this.speed);
+    this.asteroids.add(ast);
+  }
+
+  private hitAsteroid(): void {
+    this.gameOver = true;
+    this.cameras.main.shake(200, 0.01);
+    this.cameras.main.flash(200, 255, 0, 0);
+    this.player.setFillStyle(0xff4444);
+    this.scoreText.setText(`Game Over — Score: ${Math.floor(this.score)}`);
+    this.time.delayedCall(1500, () => this.scene.restart());
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

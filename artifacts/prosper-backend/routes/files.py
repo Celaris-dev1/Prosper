@@ -309,7 +309,7 @@ async def delete_upload(filename: str):
 # GAME BUILD SERVING — In-browser player for Phaser/Godot
 # ═════════════════════════════════════════════════════════════════════════
 
-GAMES_DIR = os.getenv("PROSPER_GAMES_DIR", "/home/prosper/Desktop/Prosper/artifacts/prosper-backend/data/games")
+GAMES_DIR = os.getenv("PROSPER_GAMES_DIR", str(Path(__file__).resolve().parents[1] / "data" / "games"))
 
 def _find_game_build_dir(game_identifier: str) -> Path:
     """

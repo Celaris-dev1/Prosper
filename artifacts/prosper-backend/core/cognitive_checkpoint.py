@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Optional
 
-_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/home/prosper/Desktop/Prosper/artifacts/prosper-backend/data")) / "autonomous_tasks.db"
+_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", str(Path(__file__).resolve().parents[1] / "data"))) / "autonomous_tasks.db"
 _LOCK    = Lock()
 
 

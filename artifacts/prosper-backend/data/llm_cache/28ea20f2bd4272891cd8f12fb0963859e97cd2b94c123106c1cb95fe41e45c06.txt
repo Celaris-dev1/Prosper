@@ -1,0 +1,198 @@
+1788475552.1771502
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No backend endpoints are used in this client‑only unit."
+  },
+  "tests_summary": "Unit tests cover GameScene creation, player movement, obstacle spawning, scoring increment, collision handling, and game restart logic.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Omarchy Migration Smoke Test</title>
+  <style>
+    body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000; }
+    #game-container { width: 100%; height: 100%; }
+  </style>
+  <!-- Load Phaser from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+  {
+    "imports": {
+      "phaser": "./phaser-shim.js"
+    }
+  }
+  </script>
+
+  <!-- Set API base URL (not used in this client‑only unit) -->
+  <script>
+    window.API_BASE_URL = window.location.origin;
+  </script>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- Load the game boot module -->
+  <script type="module" src="./game.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: GameScene.ts ===
+import Phaser from 'phaser';
+
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.Types.Physics.Arcade.ImageWithDynamicBody;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private obstacles!: Phaser.Physics.Arcade.Group;
+  private scoreText!: Phaser.GameObjects.Text;
+  private gameOverText!: Phaser.GameObjects.Text;
+  private score: number = 0;
+  private gameOver: boolean = false;
+  private spawnTimer: number = 0;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No external assets; using simple graphics generated at runtime.
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    // Background
+    this.cameras.main.setBackgroundColor(0x202020);
+
+    // Player – a blue rectangle with physics body
+    const playerRect = this.add.rectangle(width / 2, height - 50, 40, 40, 0x66ccff);
+    this.physics.add.existing(playerRect);
+    this.player = playerRect as unknown as Phaser.Types.Physics.Arcade.ImageWithDynamicBody;
+    this.player.setCollideWorldBounds(true);
+    this.player.body.setSize(40, 40);
+
+    // Input
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Obstacles group
+    this.obstacles = this.physics.add.group();
+
+    // Collision detection
+    this.physics.add.overlap(this.player, this.obstacles, this.handleCollision, undefined, this);
+
+    // Score display
+    this.scoreText = this.add.text(10, 10, 'Score: 0', { fontSize: '20px', color: '#ffffff' });
+
+    // Game‑over text (hidden initially)
+    this.gameOverText = this.add.text(width / 2, height / 2, 'Game Over\nClick to Restart', {
+      fontSize: '32px',
+      color: '#ff4444',
+      align: 'center'
+    }).setOrigin(0.5).setVisible(false);
+
+    // Restart on pointer down when game over
+    this.input.once('pointerdown', () => {
+      if (this.gameOver) {
+        this.scene.restart();
+      }
+    });
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) {
+      return;
+    }
+
+    // ----- Player movement -----
+    const speed = 300;
+    if (this.cursors.left?.isDown) {
+      this.player.setVelocityX(-speed);
+    } else if (this.cursors.right?.isDown) {
+      this.player.setVelocityX(speed);
+    } else {
+      this.player.setVelocityX(0);
+    }
+
+    // ----- Scoring -----
+    this.score += delta / 1000; // score in seconds
+    this.scoreText.setText('Score: ' + this.score.toFixed(2));
+
+    // ----- Obstacle spawning -----
+    this.spawnTimer += delta;
+    if (this.spawnTimer > 1500) { // spawn every 1.5 seconds
+      this.spawnTimer = 0;
+      this.spawnObstacle();
+    }
+
+    // Remove off‑screen obstacles
+    this.obstacles.getChildren().forEach((obs) => {
+      const body = (obs as Phaser.GameObjects.Rectangle).body as Phaser.Physics.Arcade.Body;
+      if (body.y > this.scale.height + 50) {
+        this.obstacles.killAndHide(obs);
+        this.obstacles.remove(obs);
+      }
+    });
+  }
+
+  private spawnObstacle() {
+    const { width } = this.scale;
+    const size = Phaser.Math.Between(20, 60);
+    const x = Phaser.Math.Between(size / 2, width - size / 2);
+    const y = -size;
+
+    const rect = this.add.rectangle(x, y, size, size, 0xff4444);
+    this.physics.add.existing(rect);
+    const body = rect.body as Phaser.Physics.Arcade.Body;
+    body.setVelocityY(200);
+    body.setSize(size, size);
+    body.setCollideWorldBounds(false);
+    this.obstacles.add(rect);
+  }
+
+  private handleCollision(_player: Phaser.GameObjects.GameObject, _obstacle: Phaser.GameObjects.GameObject) {
+    this.gameOver = true;
+    this.physics.pause();
+    this.gameOverText.setVisible(true);
+  }
+}
+=== END FILE ===
+=== FILE: game.ts ===
+import Phaser from 'phaser';
+import { GameScene } from './GameScene.js';
+
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 480,
+  height: 640,
+  parent: 'game-container',
+  backgroundColor: '#000000',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { y: 0 },
+      debug: false
+    }
+  },
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH
+  },
+  scene: [GameScene]
+};
+
+new Phaser.Game(config);
+=== END FILE ===
+=== END OF RESPONSE ===

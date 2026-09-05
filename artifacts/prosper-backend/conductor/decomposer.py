@@ -1419,6 +1419,27 @@ Example system entry:
                 verify_after_build=False,
             ))
 
+        # Visual/client units must see the asset manifest BEFORE generating code,
+        # else they emit placeholder shapes while real licensed assets sit unused
+        # on disk (the "assets downloaded but never used" defect). Add
+        # asset_manifest to the depends_on of frontend/client units so the queue
+        # builds it first. Only applies to units on the client layer or with
+        # visual deliverables (sprite/scene/texture keywords).
+        _am_id = "asset_manifest"
+        if _am_id in [s.id for s in systems]:
+            _client_kinds = {"frontend"}
+            _visual_kw = ("sprite", "texture", "scene", "render", "visual", "player", "obstacle", "collectible", "enemy", "world", "level")
+            for s in systems:
+                if s.id in (_am_id, "design_subagent", "integration_pass"):
+                    continue
+                _is_visual = (
+                    s.kind in _client_kinds
+                    or s.platform_layer == "client"
+                    or any(k in (s.id + " " + (s.summary or "")).lower() for k in _visual_kw)
+                )
+                if _is_visual and _am_id not in (s.depends_on or []):
+                    s.depends_on = list(s.depends_on or []) + [_am_id]
+
         # Entry points are integration_pass's job and MUST be deterministic —
         # for Godot, project.godot + main.gd + Main.tscn are what make the merged
         # folder a runnable project (project-scope completeness grades on them).

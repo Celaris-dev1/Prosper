@@ -1,0 +1,398 @@
+1788559138.2295508
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-only unit: no backend endpoints exist in this unit (static asset loading only), so auth/rate-limiting are N/A. All asset paths are validated against a fixed catalog; load failures fall back to generated placeholders and are logged. No secrets, no SQL."
+  },
+  "tests_summary": "Tests (next chunk) will cover: placeholder texture generation, load-error fallback, duplicate-key skipping, and critical-asset validation abort.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: systems/asset_loader/constants.ts ===
+/**
+ * Asset catalog and gameplay configuration constants.
+ *
+ * Central place for every asset path and gameplay tuning value used by the
+ * Asset Loader System. The catalog is the single source of truth for what
+ * must be loaded before the game scene can start.
+ */
+
+export interface AssetDescriptor {
+  /** Unique texture key used by Phaser's texture manager. */
+  key: string;
+  /** Real file path relative to the game's base URL. */
+  path: string;
+  /** Whether the game must abort if this asset cannot be loaded. */
+  critical: boolean;
+  /** Color used to generate a placeholder texture on load failure. */
+  fallbackColor: number;
+}
+
+/**
+ * The full asset catalog. Every entry is loaded during the scene's preload
+ * phase. If a file fails to load, a placeholder texture is generated using
+ * `fallbackColor` so the game can continue.
+ */
+export const ASSET_CATALOG: Record<string, AssetDescriptor> = {
+  player: {
+    key: 'player',
+    path: 'assets/player.png',
+    critical: true,
+    fallbackColor: 0x66ccff,
+  },
+  coin: {
+    key: 'coin',
+    path: 'assets/coin.png',
+    critical: true,
+    fallbackColor: 0xffd700,
+  },
+  bomb: {
+    key: 'bomb',
+    path: 'assets/bomb.png',
+    critical: true,
+    fallbackColor: 0x333333,
+  },
+};
+
+/** Keys of every asset that must exist before the game starts. */
+export const REQUIRED_ASSET_KEYS: string[] = Object.keys(ASSET_CATALOG);
+
+/** Gameplay tuning values. */
+export const GAME_CONFIG = {
+  width: 800,
+  height: 600,
+  playerSpeed: 320,
+  coinFallSpeed: 160,
+  bombFallSpeed: 220,
+  gameDurationMs: 60_000,
+  spawnIntervalMs: 900,
+  playerY: 560,
+  playerWidth: 48,
+  playerHeight: 48,
+  coinRadius: 16,
+  bombRadius: 20,
+} as const;
+
+/** Points awarded for catching one coin. */
+export const SCORE_PER_COIN = 10;
+=== END FILE ===
+=== FILE: systems/asset_loader/error_handlers.ts ===
+import Phaser from 'phaser';
+import type { AssetDescriptor } from './constants';
+
+/**
+ * Generates a simple rounded-rectangle placeholder texture using Phaser's
+ * Graphics API. Used as a fallback when a real asset file fails to load.
+ *
+ * @param scene  The scene whose texture manager receives the new texture.
+ * @param key    Texture key to generate.
+ * @param color  Fill color for the placeholder.
+ * @param width  Placeholder width in pixels.
+ * @param height Placeholder height in pixels.
+ */
+export function createPlaceholderTexture(
+  scene: Phaser.Scene,
+  key: string,
+  color: number,
+  width = 48,
+  height = 48
+): void {
+  // Never overwrite an existing texture (duplicate-key safety).
+  if (scene.textures.exists(key)) {
+    return;
+  }
+
+  const graphics = scene.make.graphics({ x: 0, y: 0 }, false);
+  graphics.fillStyle(color, 1);
+  graphics.fillRoundedRect(0, 0, width, height, 8);
+  graphics.generateTexture(key, width, height);
+  graphics.destroy();
+}
+
+/**
+ * Handles a single asset load failure: logs a warning and generates a
+ * placeholder texture so the game can continue without crashing.
+ *
+ * @param scene      The scene that attempted the load.
+ * @param descriptor The asset descriptor that failed.
+ * @param error      The underlying error (message is extracted safely).
+ */
+export function handleLoadError(
+  scene: Phaser.Scene,
+  descriptor: AssetDescriptor,
+  error: unknown
+): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn(
+    `[asset-loader] Failed to load "${descriptor.key}" from ` +
+      `"${descriptor.path}": ${message}. Falling back to generated ` +
+      `placeholder texture.`
+  );
+  createPlaceholderTexture(scene, descriptor.key, descriptor.fallbackColor);
+}
+
+/**
+ * Validates that every required asset key exists in the scene's texture
+ * manager. Throws a clear Error listing the missing keys so the game can
+ * abort startup instead of rendering broken sprites.
+ *
+ * @param scene        The scene whose texture manager is checked.
+ * @param requiredKeys Keys that must be present.
+ * @throws {Error} If any required key is missing.
+ */
+export function validateAssets(
+  scene: Phaser.Scene,
+  requiredKeys: string[]
+): void {
+  const missing = requiredKeys.filter((key) => !scene.textures.exists(key));
+  if (missing.length > 0) {
+    throw new Error(
+      `[asset-loader] Critical assets missing after load: ` +
+        `${missing.join(', ')}. Aborting game start.`
+    );
+  }
+}
+=== END FILE ===
+=== FILE: systems/asset_loader/loaders.ts ===
+import Phaser from 'phaser';
+import { ASSET_CATALOG, REQUIRED_ASSET_KEYS } from './constants';
+import { handleLoadError, validateAssets } from './error_handlers';
+
+/**
+ * Loads every asset in the catalog into the scene's loader.
+ *
+ * - Attaches a `loaderror` listener that resolves failures per-key by
+ *   generating a placeholder texture (see error_handlers).
+ * - Skips keys that already exist in the texture manager, which prevents
+ *   duplicate-key and texture-atlas conflicts.
+ *
+ * @param scene The scene whose loader performs the load.
+ */
+export function loadAssets(scene: Phaser.Scene): void {
+  const descriptors = Object.values(ASSET_CATALOG);
+
+  scene.load.on('loaderror', (file: Phaser.Loader.File) => {
+    const descriptor = descriptors.find((d) => d.key === file.key);
+    if (descriptor) {
+      handleLoadError(
+        scene,
+        descriptor,
+        new Error(`HTTP ${file.xhr?.status ?? 'unknown'}`)
+      );
+    }
+  });
+
+  for (const descriptor of descriptors) {
+    if (scene.textures.exists(descriptor.key)) {
+      console.warn(
+        `[asset-loader] Texture "${descriptor.key}" already exists; ` +
+          `skipping load to avoid duplicate-key conflict.`
+      );
+      continue;
+    }
+    scene.load.image(descriptor.key, descriptor.path);
+  }
+}
+
+/**
+ * Convenience wrapper: loads all assets, then validates that every required
+ * key is present once loading completes. Throws if critical assets are
+ * missing, which aborts the game start with a clear error.
+ *
+ * @param scene The scene whose loader performs the load.
+ */
+export function loadAndValidateAssets(scene: Phaser.Scene): void {
+  loadAssets(scene);
+  scene.load.once('complete', () => {
+    validateAssets(scene, REQUIRED_ASSET_KEYS);
+  });
+}
+=== END FILE ===
+=== FILE: systems/asset_loader/index.ts ===
+import Phaser from 'phaser';
+import { GAME_CONFIG, SCORE_PER_COIN } from './constants';
+import { loadAndValidateAssets } from './loaders';
+
+/**
+ * Main gameplay scene for Coin Dash v2.
+ *
+ * The player moves left/right along the bottom of the screen, catching
+ * falling coins for points while avoiding falling bombs. A 60-second timer
+ * drives the game-over state.
+ */
+export class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Sprite;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private scoreText!: Phaser.GameObjects.Text;
+  private timerText!: Phaser.GameObjects.Text;
+  private gameOverText!: Phaser.GameObjects.Text;
+  private spawnTimer!: Phaser.Time.TimerEvent;
+
+  private score = 0;
+  private gameOver = false;
+  private timeLeftMs = GAME_CONFIG.gameDurationMs;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload(): void {
+    // Load player/coin/bomb textures from the asset catalog, falling back
+    // to generated placeholders on failure and validating critical assets.
+    loadAndValidateAssets(this);
+  }
+
+  create(): void {
+    // --- Player -----------------------------------------------------------
+    this.player = this.add.sprite(
+      GAME_CONFIG.width / 2,
+      GAME_CONFIG.playerY,
+      'player'
+    );
+    this.player.setDisplaySize(
+      GAME_CONFIG.playerWidth,
+      GAME_CONFIG.playerHeight
+    );
+
+    // --- Input ------------------------------------------------------------
+    this.cursors = this.input.keyboard!.createCursorKeys();
+
+    // --- UI ---------------------------------------------------------------
+    this.scoreText = this.add.text(16, 16, 'Score: 0', {
+      fontSize: '20px',
+      color: '#ffffff',
+    });
+    this.timerText = this.add
+      .text(GAME_CONFIG.width - 16, 16, 'Time: 60', {
+        fontSize: '20px',
+        color: '#ffffff',
+      })
+      .setOrigin(1, 0);
+
+    this.gameOverText = this.add
+      .text(GAME_CONFIG.width / 2, GAME_CONFIG.height / 2, 'GAME OVER', {
+        fontSize: '48px',
+        color: '#ff0000',
+      })
+      .setOrigin(0.5)
+      .setVisible(false)
+      .setDepth(100);
+
+    // --- Falling-object spawner -------------------------------------------
+    this.spawnTimer = this.time.addEvent({
+      delay: GAME_CONFIG.spawnIntervalMs,
+      callback: this.spawnFallingObject,
+      callbackScope: this,
+      loop: true,
+    });
+  }
+
+  update(_time: number, delta: number): void {
+    if (this.gameOver) {
+      return;
+    }
+
+    // --- Player movement (cursor keys) ------------------------------------
+    if (this.cursors.left.isDown) {
+      this.player.x -= GAME_CONFIG.playerSpeed * (delta / 1000);
+    } else if (this.cursors.right.isDown) {
+      this.player.x += GAME_CONFIG.playerSpeed * (delta / 1000);
+    }
+    this.player.x = Phaser.Math.Clamp(
+      this.player.x,
+      this.player.displayWidth / 2,
+      GAME_CONFIG.width - this.player.displayWidth / 2
+    );
+
+    // --- Countdown timer ---------------------------------------------------
+    this.timeLeftMs -= delta;
+    if (this.timeLeftMs <= 0) {
+      this.timeLeftMs = 0;
+      this.endGame();
+    }
+    this.timerText.setText(`Time: ${Math.ceil(this.timeLeftMs / 1000)}`);
+
+    // --- Move falling objects and resolve collisions -----------------------
+    this.updateFallingObjects(delta);
+  }
+
+  /** Spawns a coin (60%) or bomb (40%) at a random x near the top. */
+  private spawnFallingObject(): void {
+    const isCoin = Math.random() < 0.6;
+    const key = isCoin ? 'coin' : 'bomb';
+    const size = isCoin
+      ? GAME_CONFIG.coinRadius * 2
+      : GAME_CONFIG.bombRadius * 2;
+
+    const sprite = this.add.sprite(
+      Phaser.Math.Between(20, GAME_CONFIG.width - 20),
+      0,
+      key
+    );
+    sprite.setDisplaySize(size, size);
+    sprite.setData('type', isCoin ? 'coin' : 'bomb');
+    sprite.setData(
+      'speed',
+      isCoin ? GAME_CONFIG.coinFallSpeed : GAME_CONFIG.bombFallSpeed
+    );
+  }
+
+  /** Advances falling sprites and checks collisions with the player. */
+  private updateFallingObjects(delta: number): void {
+    const falling = this.children.list.filter(
+      (child) =>
+        child instanceof Phaser.GameObjects.Sprite &&
+        (child as Phaser.GameObjects.Sprite).getData('type') !== undefined
+    ) as Phaser.GameObjects.Sprite[];
+
+    for (const sprite of falling) {
+      sprite.y += (sprite.getData('speed') as number) * (delta / 1000);
+
+      // Remove once fully off-screen.
+      if (sprite.y > GAME_CONFIG.height + 40) {
+        sprite.destroy();
+        continue;
+      }
+
+      // Collision with the player.
+      if (
+        Phaser.Geom.Intersects.RectangleToRectangle(
+          sprite.getBounds(),
+          this.player.getBounds()
+        )
+      ) {
+        if (sprite.getData('type') === 'coin') {
+          this.score += SCORE_PER_COIN;
+          this.scoreText.setText(`Score: ${this.score}`);
+        } else {
+          this.endGame();
+        }
+        sprite.destroy();
+      }
+    }
+  }
+
+  /** Ends the game: stops spawning, hides falling objects, shows overlay. */
+  private endGame(): void {
+    if (this.gameOver) {
+      return;
+    }
+    this.gameOver = true;
+    this.spawnTimer.remove(false);
+
+    this.children.list
+      .filter(
+        (child) =>
+          child instanceof Phaser.GameObjects.Sprite && child !== this.player
+      )
+      .forEach((child) => (child as Phaser.GameObjects.Sprite).destroy());
+
+    this.gameOverText.setVisible(true);
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

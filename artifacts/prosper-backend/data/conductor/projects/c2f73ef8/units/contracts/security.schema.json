@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Serpent Garden Security Schema",
+  "description": "Defines authentication, authorization, and rate limiting for the API.",
+  "auth": {
+    "type": "jwt",
+    "algorithm": "HS256",
+    "token_expiry_seconds": 3600,
+    "secret_env_var": "JWT_SECRET",
+    "claims": {
+      "sub": "user_id",
+      "username": "username",
+      "role": "role"
+    }
+  },
+  "rbac": {
+    "roles": ["player", "admin"],
+    "permissions": {
+      "player": ["scores:read", "scores:write", "users:read"],
+      "admin": ["scores:read", "scores:write", "users:read", "users:write", "scores:delete"]
+    }
+  },
+  "rate_limits": {
+    "global": {
+      "requests_per_minute": 100,
+      "burst": 20
+    },
+    "auth": {
+      "requests_per_minute": 10,
+      "burst": 5
+    },
+    "scores": {
+      "requests_per_minute": 60,
+      "burst": 10
+    }
+  },
+  "csp": {
+    "default-src": "'self'",
+    "script-src": "'self'",
+    "style-src": "'self' 'unsafe-inline'",
+    "img-src": "'self' data:"
+  }
+}

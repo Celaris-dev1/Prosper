@@ -148,7 +148,7 @@ def fetch_pack_page(url: str) -> Optional[str]:
     """Fetch Kenney pack page HTML"""
     try:
         headers = {"User-Agent": USER_AGENT}
-        response = requests.get(url, headers=headers)
+        response = requests.get(url, headers=headers, timeout=15)
         response.raise_for_status()
         time.sleep(REQUEST_DELAY)  # Politeness delay
         return response.text
@@ -193,7 +193,7 @@ def download_zip(url: str) -> Optional[bytes]:
     """Download ZIP file from URL"""
     try:
         headers = {"User-Agent": USER_AGENT}
-        response = requests.get(url, headers=headers, stream=True)
+        response = requests.get(url, headers=headers, stream=True, timeout=(10, 30))
         response.raise_for_status()
 
         # Stream into memory

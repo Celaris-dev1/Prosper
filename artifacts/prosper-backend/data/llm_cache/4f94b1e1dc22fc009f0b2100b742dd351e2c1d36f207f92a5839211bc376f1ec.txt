@@ -1,0 +1,86 @@
+1788516079.915069
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "Client-side Godot game; no endpoints, no secrets, input via Input.get_vector with action names."
+  },
+  "tests_summary": "No automated tests in this chunk; parse errors fixed by correcting rotate() signature, removing preloads to non-existent .tscn files, and using class_name for global script references.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: scripts/core_gameplay/obstacle.gd ===
+class_name Obstacle
+extends Node3D
+
+@export var rotation_speed: float = 2.0
+@export var move_speed: float = 5.0
+
+func _process(delta):
+    rotate(Vector3.UP, rotation_speed * delta)
+    position.z -= move_speed * delta
+=== END FILE ===
+=== FILE: scripts/core_gameplay/game_manager.gd ===
+class_name GameManager
+extends Node
+
+signal score_changed(new_score: int)
+signal game_over
+
+var score: int = 0
+
+func start_game():
+    score = 0
+    emit_signal("score_changed", score)
+
+func add_score(points: int):
+    score += points
+    emit_signal("score_changed", score)
+
+func end_game():
+    emit_signal("game_over")
+=== END FILE ===
+=== FILE: scripts/core_gameplay/game.gd ===
+class_name Game
+extends Node3D
+
+var player: Player
+var obstacle_manager: ObstacleManager
+var game_manager: GameManager
+
+func _ready():
+    # Create game manager
+    game_manager = GameManager.new()
+    add_child(game_manager)
+    # Create player
+    player = Player.new()
+    add_child(player)
+    # Create obstacle manager
+    obstacle_manager = ObstacleManager.new()
+    add_child(obstacle_manager)
+    # Start game
+    game_manager.start_game()
+    # Connect signals
+    game_manager.score_changed.connect(_on_score_changed)
+    game_manager.game_over.connect(_on_game_over)
+
+func _on_score_changed(new_score: int):
+    # Update UI (placeholder; actual UI will be handled in a later unit)
+    print("Score: ", new_score)
+
+func _on_game_over():
+    get_tree().paused = true
+    print("Game Over")
+=== END FILE ===
+=== FILE: scripts/core_gameplay/main.gd ===
+class_name Main
+extends Node
+
+func _ready():
+    var game = Game.new()
+    add_child(game)
+=== END FILE ===
+=== END OF RESPONSE ===

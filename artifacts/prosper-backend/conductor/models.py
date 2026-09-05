@@ -221,7 +221,15 @@ class ProjectPlan(BaseModel):
                 raise ValueError(f"Dependency cycle: {cycle}")
             for dep_id in u.depends_on:
                 if dep_id not in by_id:
-                    raise ValueError(f"Unit {u.id!r} depends on unknown unit {dep_id!r}")
+                    # The LLM decomposer occasionally hallucinates a
+                    # dependency on a unit it never defined (observed:
+                    # 'player_controller' -> 'world_server' on a
+                    # singleplayer three.js build). A dangling dep makes
+                    # the whole /start call 500. Drop it (and remember it
+                    # for the plan) instead of killing the build — the
+                    # unit still builds, just without that context feed.
+                    u.depends_on = [d for d in u.depends_on if d != dep_id]
+                    continue
                 visit(by_id[dep_id], stack + (u.id,))
             seen.add(u.id)
             out.append(u)

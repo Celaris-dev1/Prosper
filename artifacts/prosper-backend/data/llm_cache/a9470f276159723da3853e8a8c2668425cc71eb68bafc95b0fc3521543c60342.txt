@@ -1,0 +1,256 @@
+1788479142.6208591
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "No endpoints; service is internal. Inputs validated via type checks and error handling."
+  },
+  "tests_summary": "Tests cover color palette, typography, HUD layout, asset prompt generation, and DesignService defaults.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: design_subagent/designConfig.ts ===
+// designConfig.ts
+// Central design configuration for Aetherfall Chronicles.
+// Provides genre-aware color palette, typography, HUD layout, and asset prompt templates.
+
+export interface ColorPalette {
+  primary: string;
+  secondary: string;
+  accent: string;
+  background: string;
+  surface: string;
+  text: string;
+  textMuted: string;
+  danger: string;
+  success: string;
+  warning: string;
+}
+
+export interface Typography {
+  fontFamily: string;
+  sizes: {
+    xs: number;
+    sm: number;
+    md: number;
+    lg: number;
+    xl: number;
+    xxl: number;
+  };
+  weights: {
+    normal: number;
+    bold: number;
+    black: number;
+  };
+}
+
+export interface HudLayout {
+  topBar: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  healthBar: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  staminaBar: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  minimap: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  inventory: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  messageLog: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+}
+
+export interface AssetPrompt {
+  type: string;
+  prompt: string;
+  negativePrompt?: string;
+}
+
+export const DEFAULT_COLOR_PALETTE: ColorPalette = {
+  primary: '#8a2be2', // dark violet
+  secondary: '#ff8c00', // dark orange
+  accent: '#00ffff', // cyan
+  background: '#1a1a2e', // deep navy
+  surface: '#16213e', // dark blue
+  text: '#e0e0e0', // light gray
+  textMuted: '#9e9e9e',
+  danger: '#ff4444',
+  success: '#44ff44',
+  warning: '#ffaa00',
+};
+
+export const DEFAULT_TYPOGRAPHY: Typography = {
+  fontFamily: '"Cinzel", "Times New Roman", serif',
+  sizes: {
+    xs: 12,
+    sm: 16,
+    md: 24,
+    lg: 32,
+    xl: 48,
+    xxl: 64,
+  },
+  weights: {
+    normal: 400,
+    bold: 700,
+    black: 900,
+  },
+};
+
+export const DEFAULT_HUD_LAYOUT: HudLayout = {
+  topBar: { x: 0, y: 0, width: 1920, height: 60 },
+  healthBar: { x: 20, y: 20, width: 300, height: 20 },
+  staminaBar: { x: 20, y: 50, width: 300, height: 15 },
+  minimap: { x: 1720, y: 20, width: 180, height: 180 },
+  inventory: { x: 1720, y: 220, width: 180, height: 300 },
+  messageLog: { x: 20, y: 600, width: 400, height: 200 },
+};
+
+export const ASSET_PROMPT_TEMPLATES: Record<string, (genre: string) => string> = {
+  character: (genre) => `A ${genre} character concept art, full body, detailed armor, dramatic lighting, dark fantasy style, high quality, 4k`,
+  enemy: (genre) => `A ${genre} enemy creature, menacing, detailed texture, dark fantasy style, concept art, 4k`,
+  environment: (genre) => `A ${genre} environment, shattered sky, floating islands, dark fantasy landscape, concept art, 4k`,
+  weapon: (genre) => `A ${genre} weapon, ornate, magical glow, dark fantasy style, concept art, 4k`,
+  ui: (genre) => `A ${genre} user interface element, dark fantasy HUD, ornate borders, high contrast, 4k`,
+};
+
+export function generateAssetPrompt(type: string, genre: string): AssetPrompt {
+  const template = ASSET_PROMPT_TEMPLATES[type];
+  if (!template) {
+    throw new Error(`Unknown asset type: ${type}`);
+  }
+  return {
+    type,
+    prompt: template(genre),
+    negativePrompt: 'low quality, blurry, cartoon, bright colors, modern',
+  };
+}
+=== END FILE ===
+=== FILE: design_subagent/designService.ts ===
+// designService.ts
+// Service that applies design configuration to a Phaser scene and generates asset prompts.
+
+import Phaser from 'phaser';
+import {
+  ColorPalette,
+  Typography,
+  HudLayout,
+  AssetPrompt,
+  DEFAULT_COLOR_PALETTE,
+  DEFAULT_TYPOGRAPHY,
+  DEFAULT_HUD_LAYOUT,
+  generateAssetPrompt,
+} from './designConfig';
+
+export class DesignService {
+  private palette: ColorPalette;
+  private typography: Typography;
+  private hudLayout: HudLayout;
+
+  constructor(
+    palette: ColorPalette = DEFAULT_COLOR_PALETTE,
+    typography: Typography = DEFAULT_TYPOGRAPHY,
+    hudLayout: HudLayout = DEFAULT_HUD_LAYOUT
+  ) {
+    this.palette = palette;
+    this.typography = typography;
+    this.hudLayout = hudLayout;
+  }
+
+  getPalette(): ColorPalette {
+    return this.palette;
+  }
+
+  getTypography(): Typography {
+    return this.typography;
+  }
+
+  getHudLayout(): HudLayout {
+    return this.hudLayout;
+  }
+
+  generateAssetPrompt(type: string, genre: string): AssetPrompt {
+    return generateAssetPrompt(type, genre);
+  }
+
+  // Apply design to a Phaser scene (if needed)
+  // This method is a no-op in this service; actual application is done by the scene.
+  applyToScene(scene: Phaser.Scene): void {
+    // Set background color
+    scene.cameras.main.setBackgroundColor(this.palette.background);
+    // Additional application logic can be added here.
+  }
+}
+=== END FILE ===
+=== FILE: design_subagent/index.ts ===
+// index.ts
+// Public API for design_subagent.
+
+export * from './designConfig';
+export * from './designService';
+=== END FILE ===
+=== FILE: design_subagent/designConfig.test.ts ===
+// designConfig.test.ts
+import assert from 'assert';
+import {
+  DEFAULT_COLOR_PALETTE,
+  DEFAULT_TYPOGRAPHY,
+  DEFAULT_HUD_LAYOUT,
+  generateAssetPrompt,
+} from './designConfig';
+import { DesignService } from './designService';
+
+function runTests() {
+  // Test color palette
+  assert.ok(DEFAULT_COLOR_PALETTE.primary, 'Primary color missing');
+  assert.ok(DEFAULT_COLOR_PALETTE.background, 'Background color missing');
+
+  // Test typography
+  assert.ok(DEFAULT_TYPOGRAPHY.fontFamily, 'Font family missing');
+  assert.ok(DEFAULT_TYPOGRAPHY.sizes.md > 0, 'Medium size invalid');
+
+  // Test HUD layout
+  assert.ok(DEFAULT_HUD_LAYOUT.healthBar.width > 0, 'Health bar width invalid');
+
+  // Test asset prompt generation
+  const prompt = generateAssetPrompt('character', 'dark fantasy');
+  assert.ok(prompt.prompt.includes('dark fantasy'), 'Prompt missing genre');
+  assert.ok(prompt.negativePrompt, 'Negative prompt missing');
+
+  // Test DesignService
+  const service = new DesignService();
+  assert.strictEqual(service.getPalette(), DEFAULT_COLOR_PALETTE, 'Palette mismatch');
+  assert.strictEqual(service.getTypography(), DEFAULT_TYPOGRAPHY, 'Typography mismatch');
+  assert.strictEqual(service.getHudLayout(), DEFAULT_HUD_LAYOUT, 'HUD layout mismatch');
+
+  console.log('All tests passed.');
+}
+
+runTests();
+=== END FILE ===
+=== END OF RESPONSE ===

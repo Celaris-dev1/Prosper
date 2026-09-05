@@ -1,0 +1,100 @@
+1788595106.8557987
+[
+  {
+    "id": "game_state",
+    "name": "Game State Manager",
+    "description": "Central store for run state: distance, coins, speed, game-over flag. Exposes getters/setters and reset logic. Handles speed ramp-up via delta-time. Validates all inputs (non-negative numbers, boolean flags). On reset, clears timers and resets to initial values. Edge cases: speed cap, negative distance prevention, coin count integer enforcement, game-over immutability after trigger.",
+    "depends_on": [],
+    "output_files": [
+      "systems/game_state/index.js",
+      "systems/game_state/constants.js",
+      "systems/game_state/handlers.js",
+      "systems/game_state/schema.js",
+      "systems/game_state/test.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 1
+  },
+  {
+    "id": "input_system",
+    "name": "Input System",
+    "description": "Captures keyboard events (Space for jump, Down for slide) and translates them into semantic actions. Debounces rapid inputs to prevent multi-jump from single press. Handles key-up events for slide release. Validates key codes against Phaser.Input.Keyboard.KeyCodes. Edge cases: focus loss (window blur) resets state, key repeat prevention, simultaneous press priority (slide overrides jump while sliding).",
+    "depends_on": [],
+    "output_files": [
+      "systems/input_system/index.js",
+      "systems/input_system/InputManager.js",
+      "systems/input_system/constants.js",
+      "systems/input_system/handlers.js",
+      "systems/input_system/test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player physics: auto-run velocity, jump/double-jump, slide, gravity. Reads input from input_system and updates game_state. Uses Phaser Arcade physics. Implements double-jump with cooldown, slide with hitbox shrink, and collision with terrain. On death, triggers game_over flag in game_state. Edge cases: input during death, jump buffering, coyote time, slide under low ceilings, velocity clamping.",
+    "depends_on": ["game_state", "input_system"],
+    "output_files": [
+      "systems/player_controller/index.js",
+      "systems/player_controller/Player.js",
+      "systems/player_controller/PlayerScene.js",
+      "systems/player_controller/constants.js",
+      "systems/player_controller/handlers.js",
+      "systems/player_controller/test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "level_system",
+    "name": "Level Generation System",
+    "description": "Procedurally generates terrain chunks (platforms, gaps, obstacles) as the player moves right. Uses seeded random for consistent runs. Spawns chunks ahead of camera, despawns behind. Reads speed from game_state to adjust gap sizes and obstacle density. Handles edge cases: spawn at world bounds, avoid overlapping objects, ensure minimum jump distance, cleanup off-screen objects. Validates chunk integrity.",
+    "depends_on": ["game_state"],
+    "output_files": [
+      "systems/level_system/index.js",
+      "systems/level_system/ChunkGenerator.js",
+      "systems/level_system/Obstacle.js",
+      "systems/level_system/constants.js",
+      "systems/level_system/handlers.js",
+      "systems/level_system/test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "parallax_system",
+    "name": "Parallax Scrolling System",
+    "description": "Manages multiple background layers (sky, mountains, city) with different scroll speeds based on camera x. Uses Phaser TileSprite or image streams. Updates positions each frame relative to player distance. Handles layer wrap-around seamlessly. Edge cases: camera shake, zoom, performance (culling), layer visibility during game over.",
+    "depends_on": ["game_state"],
+    "output_files": [
+      "systems/parallax_system/index.js",
+      "systems/parallax_system/BackgroundLayer.js",
+      "systems/parallax_system/ParallaxScene.js",
+      "systems/parallax_system/constants.js",
+      "systems/parallax_system/handlers.js",
+      "systems/parallax_system/test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "combat_system",
+    "name": "Obstacle Collision & Game Over System",
+    "description": "Detects collisions between player and obstacles (spikes, barriers) or gaps. On collision, triggers death sequence: freeze player, play animation, show game over overlay. Handles invulnerability frames (0.5s) after respawn? No respawn here, but handles multiple simultaneous collisions. Validates collision events to avoid false positives. Edge cases: player slides under low obstacles, gap fall detection, collision during jump, death while sliding.",
+    "depends_on": ["player_controller", "level_system"],
+    "output_files": [
+      "systems/combat_system/index.js",
+      "systems/combat_system/CollisionHandler.js",
+      "systems/combat_system/DeathSequence.js",
+      "systems/combat_system/constants.js",
+      "systems/combat_system/handlers.js",
+      "systems/combat_system/test.js"
+    ],
+    "platform_layer": "client",
+    "priority": 3
+  },
+  {
+    "id": "ui_system",
+    "name": "UI & HUD System",
+    "description": "Displays score (distance, coins) in the game scene (hud overlay), and game over screen with final stats. Updates HUD in real-time from game_state. On game over, shows overlay with distance and coins, restart button.

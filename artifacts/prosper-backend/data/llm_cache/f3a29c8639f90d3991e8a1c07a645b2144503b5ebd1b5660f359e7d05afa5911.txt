@@ -1,0 +1,436 @@
+1788510639.6614091
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": true,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": true,
+    "notes": "All API endpoints require JWT bearer auth. Inputs validated via JSON schemas. DDL uses parameterized queries in application layer (not shown here). Rate limits defined in security.schema.json."
+  },
+  "tests_summary": "No tests written in this unit; contracts are static definitions. Validation will be performed by downstream consumers.",
+  "produced_contracts": [
+    {"id": "openapi", "kind": "openapi", "body": "openapi.yaml"},
+    {"id": "ddl", "kind": "sql", "body": "ddl.sql"},
+    {"id": "security", "kind": "types", "body": "security.schema.json"},
+    {"id": "user-schema", "kind": "jsonschema", "body": "schemas/User.json"}
+  ],
+  "contract_change_requests": []
+}
+=== FILE: openapi.yaml ===
+openapi: 3.0.3
+info:
+  title: Godot 3D Build v2 Fixed API
+  version: 1.0.0
+  description: API for the Godot 3D arcade game – user auth, score submission, and leaderboards.
+servers:
+  - url: https://api.example.com/v1
+    description: Production server
+  - url: http://localhost:8080/v1
+    description: Local development
+paths:
+  /api/auth/register:
+    post:
+      summary: Register a new user
+      operationId: registerUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/RegisterRequest.json'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/User.json'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '409':
+          description: Username or email already exists
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /api/auth/login:
+    post:
+      summary: Login and obtain a JWT
+      operationId: loginUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/LoginRequest.json'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/LoginResponse.json'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /api/scores:
+    get:
+      summary: Get scores (optionally filtered)
+      operationId: getScores
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of scores to return
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: offset
+          in: query
+          description: Number of scores to skip
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of scores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Score.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+    post:
+      summary: Submit a new score
+      operationId: submitScore
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './schemas/ScoreSubmission.json'
+      responses:
+        '201':
+          description: Score created
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Score.json'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+  /api/leaderboard:
+    get:
+      summary: Get top scores
+      operationId: getLeaderboard
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Leaderboard (top 10 scores)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: './schemas/Score.json'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: './schemas/Error.json'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    # Inline references to external schema files are used for request/response bodies.
+    # The external files are located under ./schemas/.
+    # This section is intentionally empty; all schemas are defined in separate files.
+    # We keep it for documentation purposes.
+    Error:
+      $ref: './schemas/Error.json'
+    User:
+      $ref: './schemas/User.json'
+    Score:
+      $ref: './schemas/Score.json'
+    RegisterRequest:
+      $ref: './schemas/RegisterRequest.json'
+    LoginRequest:
+      $ref: './schemas/LoginRequest.json'
+    LoginResponse:
+      $ref: './schemas/LoginResponse.json'
+    ScoreSubmission:
+      $ref: './schemas/ScoreSubmission.json'
+=== END FILE ===
+=== FILE: ddl.sql ===
+-- Database schema for Godot 3D Build v2 Fixed
+-- Uses PostgreSQL syntax (adjust for other DBs as needed)
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'player',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scores (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL CHECK (score >= 0),
+    level INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scores_user_id ON scores(user_id);
+CREATE INDEX IF NOT EXISTS idx_scores_score ON scores(score DESC);
+
+-- Optional: refresh tokens table if needed
+-- CREATE TABLE IF NOT EXISTS refresh_tokens (
+--     id SERIAL PRIMARY KEY,
+--     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+--     token_hash VARCHAR(255) NOT NULL,
+--     expires_at TIMESTAMPTZ NOT NULL,
+--     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+-- );
+=== END FILE ===
+=== FILE: security.schema.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Security Configuration",
+  "description": "Defines JWT authentication, rate limiting, and RBAC roles for the Godot 3D Build v2 Fixed API.",
+  "type": "object",
+  "required": ["jwt", "rateLimits", "rbac"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "description": "JWT configuration",
+      "required": ["issuer", "audience", "expiresIn", "algorithm", "secretEnvVar"],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "description": "JWT issuer claim",
+          "const": "godot-3d-build-v2"
+        },
+        "audience": {
+          "type": "string",
+          "description": "JWT audience claim",
+          "const": "godot-client"
+        },
+        "expiresIn": {
+          "type": "string",
+          "description": "Token expiration duration",
+          "pattern": "^\\d+[smhd]$",
+          "examples": ["15m", "1h", "7d"]
+        },
+        "algorithm": {
+          "type": "string",
+          "description": "JWT signing algorithm",
+          "enum": ["HS256", "RS256"]
+        },
+        "secretEnvVar": {
+          "type": "string",
+          "description": "Environment variable name containing the JWT secret (never hardcode)",
+          "pattern": "^[A-Z_]+$"
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "description": "Rate limiting rules per endpoint or scope",
+      "required": ["global", "auth", "scores"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "description": "Global rate limit per IP",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "minimum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "description": "Stricter limits for auth endpoints to prevent brute force",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "minimum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1
+            }
+          }
+        },
+        "scores": {
+          "type": "object",
+          "description": "Rate limits for score submission",
+          "required": ["windowMs", "max"],
+          "properties": {
+            "windowMs": {
+              "type": "integer",
+              "description": "Time window in milliseconds",
+              "minimum": 1000
+            },
+            "max": {
+              "type": "integer",
+              "description": "Maximum requests per window",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "description": "Role-based access control definitions",
+      "required": ["roles", "permissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["admin", "player"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Mapping of role to allowed actions",
+          "required": ["admin", "player"],
+          "properties": {
+            "admin": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["read:all", "write:all", "delete:all"]
+              }
+            },
+            "player": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["read:own", "write:own"]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+=== END FILE ===
+=== FILE: schemas/User.json ===
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "User",
+  "description": "User object returned by the API",
+  "type": "object",
+  "required": ["id", "username", "email", "role", "created_at"],
+  "properties": {
+    "id": {
+      "type": "integer",
+      "description": "Unique user ID"
+    },
+    "username": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 50,
+      "pattern": "^[a-zA-Z0-9_]+$"
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "role": {
+      "type": "string",
+      "enum": ["admin", "player"]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
+=== END FILE ===
+=== END OF RESPONSE ===

@@ -1,0 +1,81 @@
+1788596952.4612403
+[
+  {
+    "id": "core_assets",
+    "name": "Core Assets and Starfield",
+    "description": "Loads all sprites, textures, and animations for player ship, enemy ships, bullets, and explosions in the boot scene. Generates a scrolling starfield background for the game scene. Handles asset loading errors with retry and fallback placeholder textures. Preloads everything to avoid runtime hitches. Edge cases: missing files, large textures, memory cleanup on scene switch.",
+    "depends_on": [],
+    "output_files": [
+      "systems/core_assets/index.js",
+      "systems/core_assets/loader.js",
+      "systems/core_assets/starfield.js",
+      "systems/core_assets/animations.js",
+      "systems/core_assets/constants.js"
+    ],
+    "platform_layer": "client",
+    "priority": 1
+  },
+  {
+    "id": "player_controller",
+    "name": "Player Controller",
+    "description": "Handles player ship movement (left/right arrow keys), firing (space key), health and lives management in the game scene. Validates input to prevent out-of-bounds movement and clamps ship position. Implements invulnerability frames (2s) after a hit. Listens to combat events for damage and exposes player state to other systems. Edge cases: simultaneous key presses, player death, respawn.",
+    "depends_on": ["core_assets"],
+    "output_files": [
+      "systems/player_controller/index.js",
+      "systems/player_controller/input.js",
+      "systems/player_controller/player.js",
+      "systems/player_controller/health.js",
+      "systems/player_controller/constants.js"
+    ],
+    "platform_layer": "client",
+    "priority": 2
+  },
+  {
+    "id": "combat_system",
+    "name": "Combat System",
+    "description": "Manages bullet spawning, projectile physics, and collision detection between player bullets and enemies, and enemy bullets and player. Applies damage, triggers explosions, and updates score. Cleans up out-of-bounds projectiles to prevent memory leaks. Rate-limits player firing to prevent spam (min 150ms between shots). Handles simultaneous kills and boss health pools. All damage values come from constants.js — never hardcoded.",
+    "depends_on": ["player_controller", "core_assets"],
+    "output_files": [
+      "systems/combat/index.js",
+      "systems/combat/bullets.js",
+      "systems/combat/collisions.js",
+      "systems/combat/damage.js",
+      "systems/combat/constants.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 3
+  },
+  {
+    "id": "enemy_spawner",
+    "name": "Enemy Spawner and Waves",
+    "description": "Generates waves of enemies descending in formation patterns within the game scene. Every 3rd wave spawns a boss with increased health and spread shots. Manages enemy movement, firing patterns, and removal. Handles wave transitions, spawn position validation (ensures enemies appear within screen bounds), and cleanup of off-screen enemies. Edge cases: wave overflow, boss defeat, player death mid-wave.",
+    "depends_on": ["core_assets", "player_controller", "combat_system"],
+    "output_files": [
+      "systems/enemy_spawner/index.js",
+      "systems/enemy_spawner/waves.js",
+      "systems/enemy_spawner/enemy.js",
+      "systems/enemy_spawner/boss.js",
+      "systems/enemy_spawner/constants.js"
+    ],
+    "platform_layer": "client",
+    "priority": 4
+  },
+  {
+    "id": "game_state",
+    "name": "Game State and Loop",
+    "description": "Central state management for score, lives, health, wave number, and game over condition. Listens to events from combat and enemy spawner to update state. Handles game over, restart, and pause transitions between scenes (game, gameover). Validates state transitions to prevent invalid moves (e.g., double game over). Edge cases: double game over, restart during explosion, score overflow.",
+    "depends_on": ["player_controller", "combat_system", "enemy_spawner"],
+    "output_files": [
+      "systems/game_state/index.js",
+      "systems/game_state/state.js",
+      "systems/game_state/events.js",
+      "systems/game_state/transitions.js",
+      "systems/game_state/constants.js"
+    ],
+    "platform_layer": "shared",
+    "priority": 5
+  },
+  {
+    "id": "ui_system",
+    "name": "UI and HUD",
+    "description": "Renders the HUD overlay (combat_hud) in the game scene: score, health bar, lives icons, wave indicator. Also manages the game over screen and menu scene. Listens to game_state events to

@@ -1,0 +1,150 @@
+1788511818.2369115
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": ""
+  },
+  "tests_summary": "Added a basic integration test for GameManager verifying score increment and signal emission.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: README.md ===
+# Godot 3D Build v2 – Integration Pass
+
+## Overview
+This unit wires together the core gameplay, UI, asset manifest, and design subsystems
+into a runnable Godot 4 project. The entry point is `main.tscn` which loads
+`GameManager` and connects it to a simple on‑screen score display.
+
+## Project Structure
+```
+project/
+├─ Main.tscn          # Legacy placeholder (not used)
+├─ main.tscn          # Entry scene – loads `main.gd`
+├─ main.gd            # Bootstraps the game
+├─ game_manager.gd   # Central game logic (score, collisions)
+├─ test_game_manager.gd  # Integration test
+├─ README.md
+└─ project.godot
+```
+
+## Setup
+
+1. **Install Godot 4** – download from https://godotengine.org.
+2. **Open the project** – launch Godot and open the folder containing this `project.godot`.
+3. **Run the game** – press **F5** or click **Play Scene** on `main.tscn`.
+
+## Environment Variables
+No environment variables are required for this unit.
+
+## Deploy Guide
+The game can be exported using Godot’s export templates:
+1. Open **Project → Export**.
+2. Add a target (e.g., Windows Desktop, HTML5).
+3. Click **Export Project**.
+
+## Testing
+Run the integration test from the Godot editor:
+
+1. Open `test_game_manager.gd`.
+2. Press **Run** (or use the built‑in test runner if you have GUT installed).
+
+The test validates that the `GameManager` correctly updates the score and emits
+the `score_updated` signal.
+
+=== END FILE ===
+=== FILE: game_manager.gd ===
+extends Node
+
+signal score_updated(new_score: int)
+signal orb_collected()
+signal obstacle_hit()
+
+var score: int = 0
+
+func _ready() -> void:
+	# Ensure the node can receive area signals from the player.
+	if has_node("Player"):
+		var player = $Player
+		if player.has_signal("body_entered"):
+			player.connect("body_entered", Callable(self, "_on_player_body_entered"))
+
+func add_score(amount: int = 1) -> void:
+	score += amount
+	emit_signal("score_updated", score)
+
+func _on_player_body_entered(body: Node) -> void:
+	if body.is_in_group("Orbs"):
+		body.queue_free()
+		add_score(1)
+		emit_signal("orb_collected")
+	elif body.is_in_group("Obstacles"):
+		emit_signal("obstacle_hit")
+=== END FILE ===
+=== FILE: main.gd ===
+extends Node
+
+# Preload the GameManager script and instantiate it at runtime.
+const GameManagerScene := preload("res://game_manager.gd")
+
+func _ready() -> void:
+	# Instantiate and add the GameManager to the scene tree.
+	var game_manager = GameManagerScene.new()
+	add_child(game_manager)
+
+	# Simple on‑screen score display using a Label node.
+	var score_label = Label.new()
+	score_label.name = "ScoreLabel"
+	score_label.text = "Score: 0"
+	score_label.anchor_left = 0.0
+	score_label.anchor_top = 0.0
+	score_label.anchor_right = 0.0
+	score_label.anchor_bottom = 0.0
+	score_label.margin_left = 10
+	score_label.margin_top = 10
+	add_child(score_label)
+
+	# Connect the GameManager's score signal to update the label.
+	game_manager.connect("score_updated", Callable(self, "_on_score_updated"))
+
+func _on_score_updated(new_score: int) -> void:
+	var label = get_node_or_null("ScoreLabel")
+	if label:
+		label.text = "Score: %d" % new_score
+=== END FILE ===
+=== FILE: test_game_manager.gd ===
+extends Node
+
+# Simple integration test for GameManager.
+# Run this script from the editor to verify basic functionality.
+
+func _ready() -> void:
+	var gm = preload("res://game_manager.gd").new()
+	add_child(gm)
+
+	# Capture the signal emission.
+	var signal_received = false
+	var received_score = -1
+	gm.connect("score_updated", func(new_score):
+		signal_received = true
+		received_score = new_score
+	)
+
+	# Initial score should be 0.
+	assert(gm.score == 0, "Initial score is not zero.")
+
+	# Increment score.
+	gm.add_score(5)
+
+	# Verify internal state.
+	assert(gm.score == 5, "Score after add_score(5) should be 5.")
+	assert(signal_received, "score_updated signal was not emitted.")
+	assert(received_score == 5, "Signal payload does not match expected score.")
+
+	print("All GameManager tests passed.")
+=== END FILE ===
+=== END OF RESPONSE ===

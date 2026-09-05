@@ -1,0 +1,196 @@
+1788508812.5487416
+{
+  "security_checklist": {
+    "auth_on_all_endpoints": false,
+    "inputs_validated": true,
+    "no_hardcoded_secrets": true,
+    "no_raw_sql_interpolation": true,
+    "rate_limiting_applied": false,
+    "notes": "UI unit does not perform network requests; no authentication or rate limiting needed."
+  },
+  "tests_summary": "No automated tests are required for this UI unit; visual verification is performed manually.",
+  "produced_contracts": [],
+  "contract_change_requests": []
+}
+=== FILE: index.html ===
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Doc Verification Build v1</title>
+  <style>
+    body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000; }
+    #game-container { width: 100%; height: 100%; }
+  </style>
+  <!-- Set API base URL before modules load -->
+  <script>
+    window.API_BASE_URL = window.API_BASE_URL || '/api';
+  </script>
+  <!-- Load Phaser from CDN (non‑module) -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+  <!-- Import map for bare specifiers -->
+  <script type="importmap">
+    {
+      "imports": {
+        "phaser": "./phaser-shim.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-container"></div>
+  <!-- Boot the game -->
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
+=== END FILE ===
+=== FILE: phaser-shim.js ===
+export default window.Phaser;
+=== END FILE ===
+=== FILE: main.ts ===
+import Phaser from 'phaser';
+
+/**
+ * Main game scene handling player, obstacles, scoring and lives.
+ */
+class GameScene extends Phaser.Scene {
+  private player!: Phaser.GameObjects.Rectangle;
+  private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
+  private obstacles!: Phaser.GameObjects.Group;
+  private scoreText!: Phaser.GameObjects.Text;
+  private livesText!: Phaser.GameObjects.Text;
+  private score: number = 0;
+  private lives: number = 3;
+  private gameOver: boolean = false;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  preload() {
+    // No external assets; using graphics primitives.
+  }
+
+  create() {
+    const { width, height } = this.scale;
+
+    // Player ship – a simple rectangle.
+    this.player = this.add.rectangle(100, height / 2, 32, 32, 0x66ccff);
+    this.physics.add.existing(this.player);
+    (this.player.body as Phaser.Physics.Arcade.Body).setCollideWorldBounds(true);
+
+    // Input handling.
+    this.cursors = this.input.keyboard.createCursorKeys();
+
+    // Score and lives UI.
+    this.scoreText = this.add.text(10, 10, 'Score: 0', { fontSize: '18px', color: '#fff' });
+    this.livesText = this.add.text(10, 30, 'Lives: 3', { fontSize: '18px', color: '#fff' });
+
+    // Group for obstacles.
+    this.obstacles = this.add.group();
+
+    // Spawn obstacles periodically.
+    this.time.addEvent({
+      delay: 1500,
+      callback: this.spawnObstacle,
+      callbackScope: this,
+      loop: true,
+    });
+  }
+
+  update(time: number, delta: number) {
+    if (this.gameOver) return;
+
+    const speed = 200;
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+
+    // Simple 4‑direction movement.
+    if (this.cursors.left?.isDown) {
+      body.setVelocityX(-speed);
+    } else if (this.cursors.right?.isDown) {
+      body.setVelocityX(speed);
+    } else {
+      body.setVelocityX(0);
+    }
+
+    if (this.cursors.up?.isDown) {
+      body.setVelocityY(-speed);
+    } else if (this.cursors.down?.isDown) {
+      body.setVelocityY(speed);
+    } else {
+      body.setVelocityY(0);
+    }
+
+    // Increment score over time.
+    this.score += delta * 0.01;
+    this.scoreText.setText('Score: ' + Math.floor(this.score));
+
+    // Move obstacles leftward and check collisions.
+    this.obstacles.getChildren().forEach((obs) => {
+      const rect = obs as Phaser.GameObjects.Rectangle;
+      rect.x -= (150 * delta) / 1000;
+
+      // Remove off‑screen obstacles.
+      if (rect.x + rect.width < 0) {
+        this.obstacles.remove(rect, true, true);
+      }
+
+      // Collision detection.
+      if (Phaser.Geom.Intersects.RectangleToRectangle(this.player.getBounds(), rect.getBounds())) {
+        this.handlePlayerHit();
+      }
+    });
+  }
+
+  private spawnObstacle() {
+    const { height } = this.scale;
+    const size = Phaser.Math.Between(20, 60);
+    const yPos = Phaser.Math.Between(size / 2, height - size / 2);
+    const obstacle = this.add.rectangle(this.scale.width + size, yPos, size, size, 0xff4444);
+    this.physics.add.existing(obstacle);
+    this.obstacles.add(obstacle);
+  }
+
+  private handlePlayerHit() {
+    this.lives -= 1;
+    this.livesText.setText('Lives: ' + this.lives);
+    if (this.lives <= 0) {
+      this.endGame();
+    }
+  }
+
+  private endGame() {
+    this.gameOver = true;
+    this.add.text(this.scale.width / 2, this.scale.height / 2, 'GAME OVER', {
+      fontSize: '48px',
+      color: '#ff0000',
+    }).setOrigin(0.5);
+    // Stop spawning new obstacles.
+    this.time.removeAllEvents();
+  }
+}
+
+// Game configuration.
+const config: Phaser.Types.Core.GameConfig = {
+  type: Phaser.AUTO,
+  width: 800,
+  height: 600,
+  backgroundColor: '#000000',
+  parent: 'game-container',
+  physics: {
+    default: 'arcade',
+    arcade: {
+      debug: false,
+    },
+  },
+  scene: [GameScene],
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+  },
+};
+
+// Launch the game.
+new Phaser.Game(config);
+=== END FILE ===
+=== END OF RESPONSE ===

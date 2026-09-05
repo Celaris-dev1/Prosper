@@ -1,0 +1,1 @@
+export { Enemy } from './src/enemies/Enemy';
