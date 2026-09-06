@@ -23,6 +23,15 @@ google-generativeai>=0.5,<1.0
 # YAML for specs
 pyyaml>=6.0,<7.0
 
+# Memory system (memory/vector_store.py, memory/graph_store.py) and web-scraping
+# asset fetchers import these unconditionally at module load time; without them
+# main.py fails to import at all (numpy, faiss-cpu, networkx) or the asset
+# router silently disables itself (beautifulsoup4).
+numpy>=1.26,<3.0
+faiss-cpu>=1.8,<2.0
+networkx>=3.0,<4.0
+beautifulsoup4>=4.12,<5.0
+
 # Code validation & testing
 pylint>=3.0,<4.0
 black>=24.0,<25.0
@@ -53,6 +62,12 @@ mypy>=1.8,<2.0
 # Optional: Redis for distributed queue
 redis>=5.0,<6.0  # Uncomment for production deployment
 rich>=13.0.0
+
+# conductor/verify_l2.py imports this unconditionally at module load time.
+# Without it, L2 sandbox verification (and its graceful no-daemon ADVISORY_FAIL
+# fallback) never runs at all, and every tier>=1 unit hard-parks in
+# AWAITING_REVIEW instead of getting a real (or advisory) verification record.
+docker>=7.0,<8.0
 
 # ── 5.5: MCP Client + Server ──────────────────────────────────────────────────
 # Official Anthropic Model Context Protocol SDK
