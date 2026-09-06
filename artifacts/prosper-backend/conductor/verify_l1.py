@@ -775,8 +775,40 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
                 return True
         return False
 
+    def _same_unit_target(file_rel: str, spec: str) -> str | None:
+        # Deliberately narrower than _resolves(): only the plain within-unit
+        # resolution, none of its cross-unit sibling fallback. Used solely to
+        # decide whether it's safe to check the target's actual exports below
+        # — a cross-unit target is checked for existence only (a sibling's
+        # exact exports aren't this unit's business, and the merger already
+        # has its own cross-unit stub/rewrite handling for that case).
+        if not spec.startswith("."):
+            return None
+        base = posixpath.dirname(file_rel)
+        cand = posixpath.normpath(posixpath.join(base, spec))
+        to_try = [
+            cand, cand + ".js", cand + ".mjs", cand + ".ts", cand + ".tsx",
+            cand + "/index.js", cand + "/index.ts", cand + "/index.tsx",
+        ]
+        stem = cand[:-3] if cand.endswith(".js") else cand
+        to_try += [stem + ".ts", stem + ".tsx"]
+        for c in to_try:
+            if c in all_paths:
+                return c
+            if c.lstrip("./") in all_paths:
+                return c.lstrip("./")
+        return None
+
+    def _exports(name: str, content: str) -> bool:
+        return bool(re.search(
+            rf'\bexport\s+(?:default\s+)?(?:class|function\*?|const|let|var|interface|type|enum)\s+{re.escape(name)}\b',
+            content,
+        )) or bool(re.search(rf'\bexport\s*\{{[^}}]*\b{re.escape(name)}\b[^}}]*\}}', content))
+
     failures = []
-    rel_src = re.compile(r"""import\s+(?:[^'"]*?\s+from\s+)?["'](\.{1,2}/[^"']+)["']""")
+    import_re = re.compile(
+        r"""import\s+([^'"]*?)\s+from\s+["'](\.{1,2}/[^"']+)["']"""
+    )
     for file_path in unit_dir.rglob("*"):
         if not file_path.is_file() or file_path.suffix not in (".js", ".mjs", ".ts", ".tsx"):
             continue
@@ -787,10 +819,39 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
             content = file_path.read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
-        for m in rel_src.finditer(content):
-            spec = m.group(1)
+        for m in import_re.finditer(content):
+            clause, spec = m.group(1), m.group(2)
             if not _resolves(file_rel, spec):
                 failures.append(f"{file_rel}: unresolved import '{spec}'")
+                continue
+            # The path resolving is necessary but not sufficient: independently
+            # generated files WITHIN THE SAME UNIT routinely disagree on exact
+            # export names (observed: combat_manager.ts importing
+            # `RespawnHandler` from a respawn.ts that only exports
+            # `RespawnManager`, and `WORLD_BOUNDS_MARGIN` from a constants.ts
+            # that never defines it). esbuild only catches this much later, at
+            # cross-unit MERGE time — after this unit was already approved and
+            # every sibling built on top of it. Catch it here instead, while
+            # the patch loop can still ask the SAME unit to fix itself.
+            target_rel = _same_unit_target(file_rel, spec)
+            if target_rel is None:
+                continue
+            try:
+                target_content = (unit_dir / target_rel).read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            named = re.search(r'\{([^}]+)\}', clause)
+            if named:
+                for n in named.group(1).split(","):
+                    n = n.split(" as ")[0].strip()
+                    if n and not _exports(n, target_content):
+                        failures.append(
+                            f"{file_rel}: '{n}' imported from '{spec}' but not exported there"
+                        )
+            elif re.match(r'^[A-Za-z_$][\w$]*$', clause.strip()) and "export default" not in target_content:
+                failures.append(
+                    f"{file_rel}: default import from '{spec}' but no `export default` there"
+                )
 
     if failures:
         excerpt = "; ".join(failures[:6])
