@@ -1184,6 +1184,22 @@ class ConductorService:
                     continue
         if not tree:
             return
+        # Repair sibling-unit imports that name the WRONG directory before
+        # attempting to bundle (observed: integration_pass wrote
+        # '../player/PlayerController' instead of the real
+        # '../player_controller/PlayerController' — esbuild then fails to
+        # bundle the real integration boot with 5 unresolved imports, and
+        # the entrypoint synthesis below silently falls back to a DIFFERENT
+        # unit's own isolated per-unit test scene as if it were the whole
+        # game). _fix_imports already matches a broken relative import
+        # against the real tree by basename, but this /api/conductor code
+        # path never called it — only GameSystemMerger.merge() did, and the
+        # conductor build path here never went through that method.
+        try:
+            from core.game_system_merger import _fix_imports
+            tree = dict(_fix_imports(dict(tree), platform))
+        except Exception:
+            pass
         try:
             from core.game_system_merger import _ensure_phaser_entrypoint
             fixed = _ensure_phaser_entrypoint(dict(tree), pid, platform)

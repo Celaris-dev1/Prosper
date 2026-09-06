@@ -203,10 +203,43 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
     if platform not in ("phaser+js", "unity+csharp"):
         return file_tree  # Only JS/TS needs this pass for now
 
-    all_paths = set(file_tree.keys())
+    working = dict(file_tree)
+
+    # Pre-pass: the class an importer wants frequently lives under a
+    # DIFFERENT filename than it assumes (e.g. a sibling unit inlines
+    # `class EnemyAI` inside its own GameScene.ts rather than a dedicated
+    # EnemyAI.ts), and independently-generated units often forget to export
+    # it at all. Collect every imported identifier across the whole tree
+    # once, then locate (and auto-export, if needed) any class matching one
+    # of those names — the basename-only fallback below can't find a class
+    # that isn't in a same-named file, and a path fix alone doesn't help if
+    # the class exists but was never exported.
+    imported_names: set[str] = set()
+    for content in working.values():
+        for m in re.finditer(r'import\s+\{([^}]+)\}\s+from', content):
+            for name in m.group(1).split(","):
+                name = name.split(" as ")[0].strip()
+                if name:
+                    imported_names.add(name)
+        for m in re.finditer(r'import\s+([A-Za-z_$][\w$]*)\s+from', content):
+            imported_names.add(m.group(1))
+
+    class_owner: dict[str, str] = {}
+    for path, content in working.items():
+        if not path.endswith((".js", ".ts", ".mjs")):
+            continue
+        for m in re.finditer(r'(export\s+)?class\s+(\w+)\b', content):
+            name = m.group(2)
+            if name in imported_names and name not in class_owner:
+                class_owner[name] = path
+                if not m.group(1):
+                    content = content[:m.start()] + "export " + content[m.start():]
+                    working[path] = content
+
+    all_paths = set(working.keys())
     fixed: FileTree = {}
 
-    for path, content in file_tree.items():
+    for path, content in working.items():
         if not path.endswith((".js", ".ts", ".mjs")):
             fixed[path] = content
             continue
@@ -227,6 +260,13 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                         # Rewrite to correct relative path
                         rel = _relative(path, p)
                         return match.group(0).replace(imported, rel)
+                # Fall back to the actual EXPORTED CLASS NAME rather than the
+                # file basename — the importer's assumed filename and the
+                # real one frequently diverge across independently-generated
+                # sibling units (see pre-pass above).
+                if target_name in class_owner:
+                    rel = _relative(path, class_owner[target_name])
+                    return match.group(0).replace(imported, rel)
             return match.group(0)
 
         # Match: import X from '...' and require('...')
@@ -365,18 +405,79 @@ def _build_unit_index(file_tree: FileTree, unit_dir: str, mods: List[str]) -> st
     (named) and `import Player from 'core-gameplay'` (default) resolve.
     """
     lines = ["// Prosper-generated sibling-unit re-export shim (bare-id resolution)."]
-    # Prefer a main/index module to anchor the default export.
+
+    def _is_boot_script(mod_path: str) -> bool:
+        # A Phaser unit's own main.ts/index.ts is routinely a throwaway,
+        # self-contained boot demo (`new Phaser.Game(...)` at import time) used
+        # ONLY for that unit's own L2 sandbox verification — it is not a
+        # reusable library module. Anchoring the cross-unit shim on it (a) pulls
+        # that game-bootstrap side effect into every sibling that imports this
+        # unit, producing one extra Phaser.Game instance/canvas per unit in the
+        # final merged build instead of a single integration_pass boot, and
+        # (b) these boot scripts never declare `export default` (only named
+        # `export class`), so the shim's `export { default } from ...` line is
+        # unsatisfiable anyway (observed: 02cbd5e7 player_controller/level_system/
+        # enemy_ai each still booted independently — 4 canvases — while
+        # integration_pass fell back to inert no-op Proxy stubs for all three).
+        return bool(re.search(r"new\s+Phaser\w*\.Game\s*\(", file_tree.get(mod_path, "")))
+
+    def _normalize(s: str) -> str:
+        return re.sub(r"[_\-]", "", s).lower()
+
+    def _matching_export_name(mod_path: str) -> str | None:
+        # Generic Prosper-synthesized Phaser CDN bridge files (written into
+        # EVERY unit's own dir so each unit is independently bootable for its
+        # L2 sandbox test) legitimately have a real `export default Phaser`,
+        # but they identify the Phaser library, not this unit — anchoring on
+        # one (observed: player_controller/phaser-shim.js sorted before the
+        # real source files and won) makes the whole unit resolve to the
+        # Phaser library object instead of e.g. the PlayerController class.
+        if mod_path.rsplit("/", 1)[-1] in ("phaser-shim.js", "phaser.js"):
+            return None
+        content = file_tree.get(mod_path, "")
+        # Prosper-generated units consistently use named exports
+        # (`export class PlayerController`), never `export default`. Alias the
+        # class whose name matches this unit dir (case/underscore-insensitive,
+        # so `enemy_ai` matches `EnemyAI`) to `default`, so a sibling's
+        # `import X from '<unit-dir>'` (default-import style) resolves to the
+        # real class instead of silently failing at bundle time. Check this
+        # BEFORE the generic-default fallback below, so a real class always
+        # wins over an unrelated module that merely happens to export default.
+        target = _normalize(unit_dir)
+        for m in re.finditer(r"\bexport\s+(?:default\s+)?class\s+(\w+)\b", content):
+            if _normalize(m.group(1)) == target:
+                return m.group(1)
+        if re.search(r"\bexport\s+default\b", content):
+            return "default"
+        return None
+
     # NOTE: re-export paths must be relative to the SHIM's own location (the
     # merged-tree root, written as `<dir>.index.ts`), NOT to the unit dir —
     # units frequently nest their code (`faction_system/faction_system/
     # index.ts`), so a "./faction_system/index.ts" path that strips the unit
     # prefix dangles. Re-export by the FULL tree path.
-    _main = next((m for m in mods if re.search(r"(^|/)(main|index)\.", m)), None)
+    candidates = [m for m in mods if not _is_boot_script(m)]
+
+    # Prefer the module whose class actually matches the unit's identity.
+    _main = next((m for m in candidates if _matching_export_name(m)), None)
+    if _main:
+        name = _matching_export_name(_main)
+        lines.append(f'export * from "./{_main[:-3]}";')
+        exported = "default" if name == "default" else f"{name} as default"
+        lines.append(f'export {{ {exported} }} from "./{_main[:-3]}";')
+        return "\n".join(lines) + "\n"
+
+    # Fall back to the old filename heuristic, but never anchor on a boot script.
+    _main = next((m for m in candidates if re.search(r"(^|/)(main|index)\.", m)), None)
     if _main:
         lines.append(f'export * from "./{_main[:-3]}";')
         lines.append(f'export {{ default }} from "./{_main[:-3]}";')
         return "\n".join(lines) + "\n"
-    for _m in mods[:25]:
+
+    # No safe anchor: re-export every non-boot module by name so sibling units
+    # can still reach real classes, without dragging in a `new Phaser.Game(...)`
+    # side effect.
+    for _m in candidates[:25]:
         lines.append(f'export * from "./{_m[:-3]}";')
     # No main either: attach a harmless named default so a default import of the
     # bare id doesn't blow up even if no module is "the" main one.
@@ -531,7 +632,18 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
             # integration harness or a bare subdir copy).
             def _score(path: str) -> int:
                 lp = path.lower()
-                s = sum(v for tok, v in (("ui_system", 3), ("entrance", 3),
+                # `integration_pass` (or any dir literally named "integration")
+                # is the designated bookend unit whose whole job is composing
+                # every sibling into the real, final game — its own boot MUST
+                # win over a plain gameplay unit's throwaway per-unit test
+                # scaffold. Without a dedicated high-weight token here, no
+                # keyword matches for units like `enemy_ai`, and the tie-break
+                # falls through to alphabetical path order — so whichever
+                # gameplay unit happens to sort first (observed: `enemy_ai`
+                # before `integration_pass`) silently ships as the WHOLE game
+                # instead of the actual composed one.
+                s = sum(v for tok, v in (("integration_pass", 10), ("integration", 8),
+                                         ("ui_system", 3), ("entrance", 3),
                                          ("menu", 2), ("boot", 2), ("main", 1))
                         if tok in lp)
                 return s
@@ -572,12 +684,18 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
             # a ui/menu stub again). Prefer a boot that leads to real mechanics.
             print("[merger] ⚠️  root index.html is a stale fallback (only ./main.js) "
                   "but real gameplay units exist; regenerating boot from units.")
-            _real_boot = next(
-                (p for p, c in file_tree.items()
-                 if p.endswith((".js", ".ts", ".mjs", ".tsx"))
-                 and "new Phaser.Game" in c
-                 and p not in ("main.js", "main.ts") and "./main.js" not in p),
-                None,
+            # Prefer the integration_pass bookend's own boot over a plain
+            # gameplay unit's (dict-order-first) throwaway per-unit test
+            # scaffold — see _find_phaser_boot_module for why this matters.
+            _real_boot_candidates = [
+                p for p, c in file_tree.items()
+                if p.endswith((".js", ".ts", ".mjs", ".tsx"))
+                and "new Phaser.Game" in c
+                and p not in ("main.js", "main.ts") and "./main.js" not in p
+            ]
+            _real_boot = (
+                next((p for p in _real_boot_candidates if "integration" in p.lower()), None)
+                or (_real_boot_candidates[0] if _real_boot_candidates else None)
             )
             code, bundle = _bundle_ts_tree(file_tree, _real_boot)
             if bundle:
@@ -648,17 +766,27 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
 
 
 def _find_phaser_boot_module(file_tree: FileTree) -> str | None:
-    """Find the first file that instantiates `new Phaser.Game`.
+    """Find the file that instantiates `new Phaser.Game` to use as the boot.
 
     TS-aware: a freshly-generated Phaser frontend is commonly scaffolded as
     TypeScript (`src/main.ts`), so we look in `.ts/.tsx` too.  Returns a
     root-relative module URL.
+
+    Prefer a candidate under `integration_pass/` (or any `integration*` dir)
+    — that's the designated bookend unit whose job is composing every
+    sibling into the real, final game. Plain first-match-wins (dict
+    insertion order) would otherwise ship whichever gameplay unit's own
+    throwaway per-unit test scaffold happened to be inserted first as if it
+    were the whole game.
     """
-    for path, content in file_tree.items():
-        if path.endswith((".js", ".mjs", ".ts", ".tsx")) and "new Phaser.Game" in content:
-            # convert path to a root-relative module URL
-            return "./" + path.lstrip("./")
-    return None
+    candidates = [
+        path for path, content in file_tree.items()
+        if path.endswith((".js", ".mjs", ".ts", ".tsx")) and "new Phaser.Game" in content
+    ]
+    if not candidates:
+        return None
+    integration = next((p for p in candidates if "integration" in p.lower()), None)
+    return "./" + (integration or candidates[0]).lstrip("./")
 
 
 def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Optional[List[str]]]:
@@ -862,8 +990,16 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
             if _d.replace("_", "-") == _d:
                 continue
             _mods = sorted(p for p in file_tree if p.startswith(_d + "/") and p.endswith((".js", ".mjs", ".ts", ".tsx")))
-            if not _mods:
-                continue
+            # A pure-data unit (asset_manifest's assets/manifest.json,
+            # design_subagent's design/*.json — no .js/.ts at all) still gets
+            # an alias registered above (any snake_case id does), but used to
+            # get NO shim file written here, since _build_unit_index was never
+            # even called. That leaves the alias dangling: esbuild fails with
+            # "Could not resolve '<tmp>/asset_manifest.index.ts'" the moment
+            # ANY sibling imports it — even though _build_unit_index already
+            # handles an empty `mods` list gracefully (a harmless placeholder
+            # default export). Call it either way so the alias always resolves
+            # to a real (if empty) file instead of nothing at all.
             _exports = _build_unit_index(file_tree, _d, _mods)
             (Path(shim_dir) / f"{_d}.index.ts").write_text(_exports, encoding="utf-8")
 
