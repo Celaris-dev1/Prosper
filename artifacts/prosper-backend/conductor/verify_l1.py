@@ -733,6 +733,46 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
         for c in to_try:
             if c in all_paths or c.lstrip("./") in all_paths:
                 return True
+        # Cross-unit reference: JS/TS has no separate "absolute" import syntax
+        # the way Python does — a relative import reaching for a sibling unit
+        # (`../../player_controller/PlayerController.js`) is simply how JS
+        # spells the same thing Python spells `from player_controller import
+        # Player`, which _import_resolves() above explicitly permits by
+        # checking sibling unit roots. Without this, no JS/TS service unit can
+        # ever compose a sibling directly and pass L1 (observed: level_system
+        # hard-parked, exhausting its patch budget, solely on this class of
+        # import).
+        #
+        # Match STRUCTURALLY rather than by counting "../" segments: the
+        # generating LLM plans a sibling reference against where it EXPECTS
+        # its own file to sit, not where the builder actually places it, so
+        # the "../" count is frequently off by one relative to the real
+        # nesting depth (observed: a file at src/scenes/Foo.js used "../../"
+        # — correct for a 1-deep file, short by one for its real 2-deep
+        # location). If any path segment of the spec names a real sibling
+        # unit directory, resolve everything AFTER that segment against that
+        # sibling's actual root, regardless of how many "../" preceded it.
+        segments = [s for s in spec.split("/") if s not in ("", ".", "..")]
+        sib_dirs = {d.name: d for d in _sibling_unit_dirs(unit_dir)}
+        for i, seg in enumerate(segments):
+            sib_root = sib_dirs.get(seg)
+            if sib_root is None:
+                continue
+            remainder = segments[i + 1:]
+            if not remainder:
+                return True  # bare sibling-dir reference
+            rel = "/".join(remainder)
+            sib_candidates = [sib_root / rel]
+            for ext in (".js", ".mjs", ".ts", ".tsx"):
+                sib_candidates.append(sib_root / (rel + ext))
+            if rel.endswith(".js"):
+                stem = rel[:-3]
+                sib_candidates += [sib_root / (stem + ".ts"), sib_root / (stem + ".tsx")]
+            sib_candidates += [
+                sib_root / rel / "index.js", sib_root / rel / "index.ts", sib_root / rel / "index.tsx",
+            ]
+            if any(c.exists() for c in sib_candidates):
+                return True
         return False
 
     failures = []
