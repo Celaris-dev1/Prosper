@@ -257,14 +257,45 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
             continue
 
         def fix_import(match: re.Match) -> str:
+            clause = match.group(1)
             imported = match.group(2)
+
+            def _clause_names() -> list[str]:
+                m_named = re.search(r'\{([^}]+)\}', clause)
+                if m_named:
+                    return [n.split(" as ")[0].strip()
+                            for n in m_named.group(1).split(",") if n.strip()]
+                m_default = re.search(r'import\s+([A-Za-z_$][\w$]*)\s+from', clause)
+                return [m_default.group(1)] if m_default else []
+
+            def _target_exports(target_content: str, names: list[str]) -> bool:
+                return all(
+                    re.search(
+                        rf'\bexport\s+(?:default\s+)?(?:class|function\*?|const|let|var|interface|type|enum)\s+{re.escape(n)}\b',
+                        target_content,
+                    ) or re.search(rf'\bexport\s*\{{[^}}]*\b{re.escape(n)}\b[^}}]*\}}', target_content)
+                    for n in names
+                )
+
             if imported.startswith("."):
                 # Relative import - check if it resolves
                 base = str(PurePosixPath(path).parent)
                 candidate = str(PurePosixPath(base) / imported)
                 for ext in ("", ".js", ".ts", "/index.js", "/index.ts"):
                     if candidate + ext in all_paths:
-                        return match.group(0)  # already fine
+                        # The path resolving is necessary but not sufficient:
+                        # the FILE the importer guessed can be exactly right
+                        # while the NAME it imports from it is wrong
+                        # (observed: '../../../enemy_ai/enemy_ai' resolves to
+                        # a real file that exports Enemy/EnemyPool/Boss, not
+                        # `EnemyAI`). Only accept as "already fine" if the
+                        # requested name(s) actually appear there; otherwise
+                        # fall through to the class-name search below, same
+                        # as if the path itself had been wrong.
+                        names = _clause_names()
+                        if not names or _target_exports(working.get(candidate + ext, ""), names):
+                            return match.group(0)  # already fine
+                        break
                 # Try to find closest match by basename
                 target_name = PurePosixPath(imported).name
                 for p in all_paths:
@@ -279,6 +310,11 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                 if target_name in class_owner:
                     rel = _relative(path, class_owner[target_name])
                     return match.group(0).replace(imported, rel)
+                names = _clause_names()
+                for n in names:
+                    if n in class_owner:
+                        rel = _relative(path, class_owner[n])
+                        return match.group(0).replace(imported, rel)
                 # Last resort: the import targets a sibling unit that is PURE
                 # DATA — no JS/TS code anywhere in it (asset_manifest's JSON
                 # manifest, design_subagent's JSON spec) — so nothing could
@@ -295,16 +331,6 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                 if top in pure_data_units:
                     stub_path = cand_norm if cand_norm.endswith((".js", ".ts", ".mjs", ".jsx", ".tsx")) else cand_norm + ".ts"
                     if stub_path not in synthesized_stubs:
-                        clause = match.group(1)
-                        names = []
-                        m_named = re.search(r'\{([^}]+)\}', clause)
-                        if m_named:
-                            names = [n.split(" as ")[0].strip()
-                                     for n in m_named.group(1).split(",") if n.strip()]
-                        else:
-                            m_default = re.search(r'import\s+([A-Za-z_$][\w$]*)\s+from', clause)
-                            if m_default:
-                                names = [m_default.group(1)]
                         lines = [
                             "// prosper: synthesized stub — the importing unit expected",
                             "// real code at this path but the sibling unit never emitted",
