@@ -173,7 +173,7 @@ if command -v docker >/dev/null 2>&1; then
             -e POSTGRES_USER="${POSTGRES_USER}" \
             -e POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
             -p "${POSTGRES_PORT}:5432" \
-            postgres:15-alpine
+            postgres:15-alpine || warn "docker run postgres failed (daemon unavailable?) - continuing, DATABASE_URL from .env will be used instead"
     else
         log "PostgreSQL container already running."
     fi
@@ -183,7 +183,7 @@ if command -v docker >/dev/null 2>&1; then
         log "Starting Redis container..."
         docker run -d --name prosper-redis \
             -p "${REDIS_PORT}:6379" \
-            redis:7-alpine redis-server --appendonly yes
+            redis:7-alpine redis-server --appendonly yes || warn "docker run redis failed (daemon unavailable?) - continuing, REDIS_URL from .env will be used instead"
     else
         log "Redis container already running."
     fi
