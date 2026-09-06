@@ -237,6 +237,18 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                     working[path] = content
 
     all_paths = set(working.keys())
+    # Deliberately narrow: a unit dir with ZERO .js/.ts/.mjs files anywhere
+    # (asset_manifest's JSON manifest, design_subagent's JSON spec) has no
+    # code that COULD satisfy a cross-unit import — synthesizing a stub there
+    # is safe. A unit that DOES have real code but merely lacks this one
+    # specific file is a genuine generation defect; stubbing that would mask
+    # it instead of letting the patch loop or a rebuild surface it.
+    code_bearing_units = {
+        p.split("/", 1)[0] for p in all_paths
+        if "/" in p and p.endswith((".js", ".ts", ".mjs"))
+    }
+    pure_data_units = {p.split("/", 1)[0] for p in all_paths if "/" in p} - code_bearing_units
+    synthesized_stubs: Dict[str, str] = {}
     fixed: FileTree = {}
 
     for path, content in working.items():
@@ -267,6 +279,54 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                 if target_name in class_owner:
                     rel = _relative(path, class_owner[target_name])
                     return match.group(0).replace(imported, rel)
+                # Last resort: the import targets a sibling unit that is PURE
+                # DATA — no JS/TS code anywhere in it (asset_manifest's JSON
+                # manifest, design_subagent's JSON spec) — so nothing could
+                # ever satisfy the reference no matter how it's spelled.
+                # Rather than esbuild hard-failing the ENTIRE bundle over one
+                # inherently-absent piece of an otherwise-working game,
+                # synthesize a harmless no-op stub (same Proxy pattern as the
+                # missing-sibling-export stubs below) at the EXACT path the
+                # importer expects. Deliberately NOT extended to code-bearing
+                # units that simply lack this one file — that's a real
+                # generation defect a stub would silently mask.
+                cand_norm = posixpath.normpath(candidate)
+                top = cand_norm.split("/", 1)[0]
+                if top in pure_data_units:
+                    stub_path = cand_norm if cand_norm.endswith((".js", ".ts", ".mjs", ".jsx", ".tsx")) else cand_norm + ".ts"
+                    if stub_path not in synthesized_stubs:
+                        clause = match.group(1)
+                        names = []
+                        m_named = re.search(r'\{([^}]+)\}', clause)
+                        if m_named:
+                            names = [n.split(" as ")[0].strip()
+                                     for n in m_named.group(1).split(",") if n.strip()]
+                        else:
+                            m_default = re.search(r'import\s+([A-Za-z_$][\w$]*)\s+from', clause)
+                            if m_default:
+                                names = [m_default.group(1)]
+                        lines = [
+                            "// prosper: synthesized stub — the importing unit expected",
+                            "// real code at this path but the sibling unit never emitted",
+                            "// any (it is a pure-data/config unit). No-op so the bundle",
+                            "// still boots; the real gameplay gap surfaces at runtime.",
+                        ]
+                        for n in names or ["Default"]:
+                            lines.append(
+                                "export class " + n + " {\n"
+                                "  constructor(..._args) {\n"
+                                "    return new Proxy(this, {\n"
+                                "      get(_t, k) {\n"
+                                "        if (k === 'then' || typeof k === 'symbol') return undefined;\n"
+                                "        return (..._a) => undefined;\n"
+                                "      }\n"
+                                "    });\n"
+                                "  }\n"
+                                "}"
+                            )
+                        lines.append(f"export default {(names or ['Default'])[0]};")
+                        synthesized_stubs[stub_path] = "\n".join(lines) + "\n"
+                    return match.group(0)  # path is already correct; stub fills it in
             return match.group(0)
 
         # Match: import X from '...' and require('...')
@@ -280,6 +340,8 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
             patched
         )
         fixed[path] = patched
+
+    fixed.update(synthesized_stubs)
 
     # ── DEFAULT-EXPORT SYNTHESIS (merge-time interop) ───────────────────────
     # A JS scene (GameScene.js) commonly does `import Spaceship from
@@ -295,7 +357,6 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
     import_star = re.compile(
         r'import\s+([A-Za-z_$][\w$]*)\s+from\s+["\']([^"\']+)["\']'
     )
-    import posixpath
     default_imports: dict[str, list[str]] = {}
     for path, content in list(fixed.items()):
         if not path.endswith((".js", ".mjs", ".jsx", ".ts", ".tsx")):
