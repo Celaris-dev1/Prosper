@@ -226,6 +226,16 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
             imported_names.add(m.group(1))
 
     class_owner: dict[str, str] = {}
+    # Tracks classes that were PRIVATE in their own file and only became
+    # exported as a side effect of this pre-pass (some other file happens to
+    # import a same-named symbol) — as opposed to classes their own author
+    # genuinely exported. A throwaway per-unit duplicate (e.g. enemy_ai's own
+    # GameScene.ts inlining a private `class Enemy` for its self-contained L2
+    # sandbox demo) frequently shares a name with the unit's REAL library
+    # class; once auto-exported it becomes indistinguishable from the real
+    # one by name alone. The prefix-matching fallback below needs to prefer
+    # the real one, so it excludes anything recorded here.
+    _auto_exported: set[tuple[str, str]] = set()
     for path, content in working.items():
         if not path.endswith((".js", ".ts", ".mjs")):
             continue
@@ -234,6 +244,7 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
             if name in imported_names and name not in class_owner:
                 class_owner[name] = path
                 if not m.group(1):
+                    _auto_exported.add((path, name))
                     content = content[:m.start()] + "export " + content[m.start():]
                     working[path] = content
 
@@ -274,6 +285,8 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
         if _unit not in code_bearing_units:
             continue
         for _m in re.finditer(r'export\s+(?:default\s+)?class\s+(\w+)\b', _c):
+            if (_p, _m.group(1)) in _auto_exported:
+                continue
             unit_classes.setdefault(_unit, []).append((_m.group(1), _p))
 
     for path, content in working.items():
@@ -306,6 +319,29 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                 # Relative import - check if it resolves
                 base = str(PurePosixPath(path).parent)
                 candidate = str(PurePosixPath(base) / imported)
+                # A file nested two-plus directories deep inside its OWN unit
+                # (e.g. integration_pass/integration_pass/GameScene.ts) whose
+                # import has only enough `../` to reach the wrong ancestor
+                # still names the real sibling unit as a path SEGMENT — just
+                # not deep enough to actually resolve there (observed:
+                # '../enemy_ai/EnemyAI' from a file two levels deep normalizes
+                # to 'integration_pass/enemy_ai/EnemyAI', not the real
+                # tree-root 'enemy_ai/EnemyAI'). Depth is exactly the kind of
+                # detail an LLM guesses wrong across independently-generated
+                # units; the unit NAME it wrote is the reliable part. Rebuild
+                # the candidate from whichever segment actually matches a real
+                # sibling unit dir, discarding the (possibly wrong) `../`
+                # count entirely — mirrors verify_l1.py's structural cross-unit
+                # matching for the same reason.
+                _own_unit = path.split("/", 1)[0] if "/" in path else ""
+                _imported_segs = [s for s in imported.split("/") if s not in ("..", ".", "")]
+                _struct_unit = next(
+                    (s for s in _imported_segs
+                     if s != _own_unit and (s in code_bearing_units or s in pure_data_units)),
+                    None,
+                )
+                if _struct_unit:
+                    candidate = "/".join(_imported_segs[_imported_segs.index(_struct_unit):])
                 for ext in ("", ".js", ".ts", "/index.js", "/index.ts"):
                     if candidate + ext in all_paths:
                         # The path resolving is necessary but not sufficient:
@@ -418,21 +454,18 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                             "// still boots; the real gameplay gap surfaces at runtime.",
                         ]
                         for n in names or ["Default"]:
-                            lines.append(
-                                "export class " + n + " {\n"
-                                "  constructor(..._args) {\n"
-                                "    return new Proxy(this, {\n"
-                                "      get(_t, k) {\n"
-                                "        if (k === 'then' || typeof k === 'symbol') return undefined;\n"
-                                "        return (..._a) => undefined;\n"
-                                "      }\n"
-                                "    });\n"
-                                "  }\n"
-                                "}"
-                            )
+                            lines.append(_universal_stub_export(n))
                         lines.append(f"export default {(names or ['Default'])[0]};")
                         synthesized_stubs[stub_path] = "\n".join(lines) + "\n"
-                    return match.group(0)  # path is already correct; stub fills it in
+                    # The structural sibling-unit correction above may have
+                    # rebuilt `candidate` (hence `stub_path`) from a DIFFERENT
+                    # depth than the import's own (wrong) `../` count — the
+                    # stub then lives somewhere the ORIGINAL text still
+                    # doesn't point at. Always rewrite to the real relative
+                    # path to the stub, rather than assuming the text was
+                    # already right (it wasn't, whenever a correction fired).
+                    rel = _relative(path, stub_path)
+                    return match.group(0).replace(imported, rel)
             return match.group(0)
 
         # Match: import X from '...' and require('...')
@@ -580,6 +613,37 @@ def _relative(from_path: str, to_path: str) -> str:
     if rel.endswith(".js") or rel.endswith(".ts"):
         rel = rel.rsplit(".", 1)[0]
     return rel
+
+
+def _universal_stub_export(name: str) -> str:
+    """A no-op stand-in for a cross-unit name that couldn't be resolved to
+    real code, safe no matter how the caller actually uses it: as a class
+    (`new X()`), an instance method (`x.method()`), a STATIC method called
+    directly on the export itself (`X.method()` — observed:
+    `AssetManifest.loadAssets(...)`, no `new` at all), or a plain
+    value/array-like (`x.forEach(...)`). A Proxy over a no-op FUNCTION
+    answers all four: it's callable, constructable, and any property read
+    (static or instance) returns another harmless callable. Shared by every
+    stub-synthesis path in this module — a fix to one used to not reach the
+    others (see _phaser_shim_source for the same lesson applied to the
+    Phaser CDN shim).
+    """
+    return (
+        "export const " + name + " = new Proxy(function " + name + "() {}, {\n"
+        "  get(_t, k) {\n"
+        "    if (k === 'then' || typeof k === 'symbol') return undefined;\n"
+        "    return (..._a) => undefined;\n"
+        "  },\n"
+        "  construct(_t, _args) {\n"
+        "    return new Proxy({}, {\n"
+        "      get(_t2, k2) {\n"
+        "        if (k2 === 'then' || typeof k2 === 'symbol') return undefined;\n"
+        "        return (..._a2) => undefined;\n"
+        "      }\n"
+        "    });\n"
+        "  }\n"
+        "});\n"
+    )
 
 
 # ── Browser runtime guarantee ──────────────────────────────────────────────────
@@ -1350,35 +1414,7 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     "// so the play probe can report the real gameplay gap)",
                 ]
                 for _n in _names:
-                    # A `class`-only stub only helps a name used as `new X()`.
-                    # Cross-unit names get used all sorts of ways — as a class
-                    # (`new PlayerController()`), a plain value/array-like
-                    # (`assetManifest.forEach(...)`), or a namespace object
-                    # (`Config.SPEED`) — and a class stub throws immediately
-                    # on the other two ("X.forEach is not a function", a
-                    # crash just as fatal as the original "not defined").
-                    # A Proxy over a no-op FUNCTION is constructable (`new`
-                    # still works, mirroring the old behavior) while ALSO
-                    # answering any property read with a harmless callable,
-                    # so whichever way the caller uses it, the render loop
-                    # keeps running and the real gap surfaces as absent
-                    # gameplay rather than a page crash.
-                    _stub_lines.append(
-                        "export const " + _n + " = new Proxy(function " + _n + "() {}, {\n"
-                        "  get(_t, k) {\n"
-                        "    if (k === 'then' || typeof k === 'symbol') return undefined;\n"
-                        "    return (..._a) => undefined;\n"
-                        "  },\n"
-                        "  construct(_t, _args) {\n"
-                        "    return new Proxy({}, {\n"
-                        "      get(_t2, k2) {\n"
-                        "        if (k2 === 'then' || typeof k2 === 'symbol') return undefined;\n"
-                        "        return (..._a2) => undefined;\n"
-                        "      }\n"
-                        "    });\n"
-                        "  }\n"
-                        "});\n"
-                    )
+                    _stub_lines.append(_universal_stub_export(_n))
                 _shim_path = Path(shim_dir) / f"{_dir}.index.ts"
                 _shim_path.write_text(
                     _shim_path.read_text(encoding="utf-8") + "\n".join(_stub_lines) + "\n",
