@@ -1213,22 +1213,25 @@ class ConductorService:
                                 print(f"[conductor] 🎯 attributed play-gate crash to unit "
                                       f"'{_attributed}' from the bundle's source-boundary "
                                       f"comments — re-arming it for targeted regen.")
-                            elif verdict == "blank-render" and "integration_pass" in _known:
-                                # No JS exception means no stack trace to walk
-                                # back to a unit — a blank render is a silent
-                                # wiring/positioning failure (camera pointed
-                                # at empty space, a sprite never assigned a
-                                # texture, etc.), not a crash. integration_pass
-                                # owns exactly that cross-unit wiring and is
-                                # the same fallback target this class already
-                                # uses for other unattributed project-gate
-                                # failures — regenerating it with the blank-
-                                # render evidence at least gives the loop a
-                                # real shot instead of hard-failing on
-                                # something no unit was ever told to fix.
+                            elif "integration_pass" in _known:
+                                # No JS exception (or one that didn't map to a
+                                # known unit) means no stack trace to walk
+                                # back — this covers blank-render (nothing
+                                # drawn), frozen (boot stalls with no
+                                # exception, e.g. integration_pass's own
+                                # bundle failed to compile and the merger
+                                # fell back to a stale per-unit demo boot),
+                                # no-boot, and scene-mismatch alike. All of
+                                # these are silent wiring failures rather
+                                # than a crash in one unit's own logic, and
+                                # integration_pass owns exactly that
+                                # cross-unit wiring — regenerating it with
+                                # the failure evidence gives the loop a real
+                                # shot instead of hard-failing on something
+                                # no unit was ever told to fix.
                                 self._project_regen_units = ["integration_pass"]
                                 self._play_gate_regen_requested = True
-                                print("[conductor] 🎯 blank-render has no crash to attribute — "
+                                print(f"[conductor] 🎯 {verdict} has no crash to attribute — "
                                       "falling back to integration_pass (owns cross-unit "
                                       "wiring) for targeted regen.")
                             # #7: persist exact failure evidence so a targeted re-queue

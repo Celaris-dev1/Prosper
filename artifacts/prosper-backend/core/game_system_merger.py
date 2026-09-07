@@ -1592,7 +1592,30 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     # regression is visible in the build transcript.
                     if proc.stderr and proc.stderr.strip():
                         _err = proc.stderr.strip().splitlines()[-1]
-                        _head = list(dict.fromkeys(l.strip() for l in proc.stderr.splitlines() if "Could not resolve" in l))[:6]
+                        _lines = proc.stderr.splitlines()
+                        # Pair each "Could not resolve" line with the importer's
+                        # file:line:col on the next non-blank line (esbuild's own
+                        # format) so a future regression is actually traceable —
+                        # the bare specifier alone ("Could not resolve
+                        # '../player_controller/PlayerController'") doesn't say
+                        # WHICH file's import is wrong, which cost real debugging
+                        # time tracing a v29 MERGE_FAILED back to its cause.
+                        _head = []
+                        for _i, _l in enumerate(_lines):
+                            if "Could not resolve" not in _l:
+                                continue
+                            _spec = _l.strip()
+                            _importer = ""
+                            for _j in range(_i + 1, min(_i + 4, len(_lines))):
+                                _cand_line = _lines[_j].strip()
+                                if re.search(r":\d+:\d+:$", _cand_line):
+                                    _importer = _cand_line
+                                    break
+                            _pair = f"{_spec}  (from {_importer})" if _importer else _spec
+                            if _pair not in _head:
+                                _head.append(_pair)
+                            if len(_head) >= 6:
+                                break
                         print(f"[merger] ⚠️  esbuild could not bundle {cand} "
                               f"({len(_head)} unresolved import(s)); last error: {_err}")
                         for _u in _head:
