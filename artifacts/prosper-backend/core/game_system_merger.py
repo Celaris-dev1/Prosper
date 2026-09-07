@@ -340,6 +340,37 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                      if s != _own_unit and (s in code_bearing_units or s in pure_data_units)),
                     None,
                 )
+                if not _struct_unit:
+                    # No segment names a real unit dir EXACTLY — the LLM may
+                    # have abbreviated the unit dir itself, not just gotten
+                    # the depth wrong (observed: '../level/LevelSystem' and
+                    # '../enemy/EnemyAI', when the real dirs are
+                    # 'level_system' and 'enemy_ai'). This is the same
+                    # unguessable-name problem as class names, just one level
+                    # up — apply the identical longest-common-prefix scoring
+                    # to unit DIRECTORY names instead of class names. Left
+                    # unfixed, this candidate fails to bundle and the merger
+                    # falls back to substituting some OTHER unit's own
+                    # throwaway per-unit demo boot as "the game" — a much
+                    # worse outcome than fixing the one broken import.
+                    _all_units = (code_bearing_units | pure_data_units) - {_own_unit}
+                    _best_unit, _best_idx, _best_score = None, None, 0
+                    for _i, _seg in enumerate(_imported_segs):
+                        _seg_norm = _norm(_seg)
+                        if len(_seg_norm) < 4:
+                            continue
+                        for _u in _all_units:
+                            _u_norm = _norm(_u)
+                            _common = 0
+                            for _a, _b in zip(_seg_norm, _u_norm):
+                                if _a != _b:
+                                    break
+                                _common += 1
+                            if _common >= 4 and _common > _best_score:
+                                _best_unit, _best_idx, _best_score = _u, _i, _common
+                    if _best_unit is not None:
+                        _struct_unit = _best_unit
+                        _imported_segs[_best_idx] = _best_unit
                 if _struct_unit:
                     candidate = "/".join(_imported_segs[_imported_segs.index(_struct_unit):])
                 for ext in ("", ".js", ".ts", "/index.js", "/index.ts"):
