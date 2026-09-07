@@ -819,6 +819,19 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
             content = file_path.read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
+        # A unit's own main.ts/main.js (`new Phaser.Game(...)` at import time)
+        # is a throwaway, self-contained boot demo used ONLY for this unit's
+        # own L2 sandbox test — the merger already refuses to anchor cross-unit
+        # shims on it for exactly this reason (core/game_system_merger.py's
+        # _is_boot_script) since it's discarded entirely at merge time and
+        # never reaches the real game. Failing L1 over an import mismatch
+        # confined to this throwaway file (observed: player_controller's
+        # main.js doing a default import against its own GameScene.js's named
+        # export — the unit's REAL deliverable, PlayerController.ts, was fine)
+        # burns the unit's whole patch budget and hard-parks it for a defect
+        # nothing downstream will ever see.
+        if re.search(r"new\s+Phaser\w*\.Game\s*\(", content):
+            continue
         for m in import_re.finditer(content):
             clause, spec = m.group(1), m.group(2)
             if not _resolves(file_rel, spec):

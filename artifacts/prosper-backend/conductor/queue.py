@@ -450,9 +450,22 @@ class BuildQueue:
                           f"{sorted(set(failed_checks)) or 'none'}.")
 
             if not has_backend_surface and not _is_declared_spec_asset_unit:
-                # Client-only unit: SQL/endpoint checks are N/A.
+                # Client-only unit: SQL/endpoint checks are N/A. The builder
+                # prompt asks EVERY unit (frontend included) to self-report
+                # this same generic security_checklist regardless of kind —
+                # a Phaser unit with no endpoints at all has nothing to
+                # legitimately answer "true" to for auth_on_all_endpoints or
+                # rate_limiting_applied, so it self-reports false and trips a
+                # security fail over criteria that were never applicable
+                # (observed: player_controller, zero .py/.sql files, flagged
+                # on both). The comment above already stated this intent
+                # ("SQL/endpoint checks are N/A") but the filter only ever
+                # dropped the SQL one — endpoint checks were still being kept
+                # despite being just as inapplicable to a client-only unit.
                 failed_checks = [c for c in failed_checks
-                                 if c not in ("no_raw_sql_interpolation",)]
+                                 if c not in ("no_raw_sql_interpolation",
+                                              "auth_on_all_endpoints",
+                                              "rate_limiting_applied")]
 
             # Fabrication beats quarantine: if the builder already diagnosed this
             # unit as a defect to regenerate (REGEN_DEAD_STUB / REGEN_EMPTY_BUILD /
