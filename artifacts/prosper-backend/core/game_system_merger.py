@@ -1642,6 +1642,25 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     "type: Phaser.AUTO",
                     code,
                 )
+                # parent-container removal: an LLM boot config that sets
+                # `parent: "some-id"` tells Phaser to append its canvas into
+                # that DOM element — but the merger's synthesized index.html
+                # is always a bare `<body></body>` with no such element ever
+                # created. Phaser's own render loop keeps running fine either
+                # way (frames advance, canvas hash changes), so the play gate's
+                # liveness/agency checks pass — but the canvas is never
+                # actually attached anywhere in the visible page, i.e. a real,
+                # silent BLANK-RENDER (confirmed root cause of a v31 gate
+                # failure). Every build that never set `parent` at all worked
+                # fine because Phaser then defaults to appending straight to
+                # document.body, so strip `parent:` instead of trying to
+                # synthesize a matching container element for an arbitrary id.
+                code = re.sub(
+                    r"\n?[ \t]*parent\s*:\s*['\"][^'\"]*['\"]\s*,?",
+                    "",
+                    code,
+                    count=1,
+                )
                 # Physics plugin injection: LLM gameplay scenes overwhelmingly call
                 # `scene.physics.add.existing(...)` but the generated boot config
                 # usually OMITS a `physics` block — so `scene.physics` is undefined
