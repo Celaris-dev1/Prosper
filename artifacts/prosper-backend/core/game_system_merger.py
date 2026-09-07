@@ -1634,6 +1634,28 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                         code,
                         count=1,
                     )
+                # preserveDrawingBuffer injection: Phaser defaults this to false,
+                # which lets the browser clear/swap the WebGL drawing buffer before
+                # JS can read it back. The play gate's blank-render check samples
+                # canvas pixels via gl.readPixels() to confirm real content is ever
+                # drawn (not just a solid color) — without this flag readPixels
+                # reliably returns an all-zero buffer even for a fully-working,
+                # visibly-rendering game, so force it on in the boot config.
+                if re.search(r"\brender\s*:\s*\{", code):
+                    if "preserveDrawingBuffer" not in code:
+                        code = re.sub(
+                            r"(\brender\s*:\s*\{)",
+                            r"\1 preserveDrawingBuffer: true,",
+                            code,
+                            count=1,
+                        )
+                else:
+                    code = re.sub(
+                        r"(\b(?:scale|input|physics|scene|callbacks|loader)\s*:)",
+                        "render: { preserveDrawingBuffer: true },\n    \\1",
+                        code,
+                        count=1,
+                    )
                 # Instance capture: bind the newly-created game so the play gate
                 # sees {game:true} and can drive it. Prefer a direct assignment when
                 # the boot constructs with `new`, else fall back to Phaser registry.

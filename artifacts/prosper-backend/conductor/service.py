@@ -1185,13 +1185,13 @@ class ConductorService:
                     verdict = play_v.get("verdict", "not-run")
                     print(f"[conductor] Browser playability for {plan.spec.id}: {verdict} ({play_v.get('detail','')[:80]})")
                     browser_native = any(tok in platform for tok in ("phaser", "javascript", "js"))
-                    if verdict in ("not-playable", "frozen", "no-boot", "scene-mismatch") and browser_native:
+                    if verdict in ("not-playable", "frozen", "no-boot", "scene-mismatch", "blank-render") and browser_native:
                         # §1.1: the gate MUST gate. Inconclusive verdicts (harness
                         # error/timeout/not-run) also block for browser-native builds —
                         # a check that could not run has not passed (§6.2). This is
                         # what actually fails a broken build.
                         detail = play_v.get("detail", "")
-                        if verdict in ("no-boot", "frozen", "not-playable", "scene-mismatch") \
+                        if verdict in ("no-boot", "frozen", "not-playable", "scene-mismatch", "blank-render") \
                            or verdict in ("harness-error", "not-run", "no-run"):
                             print(f"[conductor] HARD FAIL: {plan.spec.id} is not playable ({verdict}). Marking post-merge verification FAILED. {detail[:160]}")
                             # Close the loop: a playability failure used to
@@ -1213,6 +1213,24 @@ class ConductorService:
                                 print(f"[conductor] 🎯 attributed play-gate crash to unit "
                                       f"'{_attributed}' from the bundle's source-boundary "
                                       f"comments — re-arming it for targeted regen.")
+                            elif verdict == "blank-render" and "integration_pass" in _known:
+                                # No JS exception means no stack trace to walk
+                                # back to a unit — a blank render is a silent
+                                # wiring/positioning failure (camera pointed
+                                # at empty space, a sprite never assigned a
+                                # texture, etc.), not a crash. integration_pass
+                                # owns exactly that cross-unit wiring and is
+                                # the same fallback target this class already
+                                # uses for other unattributed project-gate
+                                # failures — regenerating it with the blank-
+                                # render evidence at least gives the loop a
+                                # real shot instead of hard-failing on
+                                # something no unit was ever told to fix.
+                                self._project_regen_units = ["integration_pass"]
+                                self._play_gate_regen_requested = True
+                                print("[conductor] 🎯 blank-render has no crash to attribute — "
+                                      "falling back to integration_pass (owns cross-unit "
+                                      "wiring) for targeted regen.")
                             # #7: persist exact failure evidence so a targeted re-queue
                             # of the offending unit regenerates WITH the fix context.
                             self._persist_regen_evidence(plan.spec.id, {
@@ -1795,7 +1813,10 @@ class ConductorService:
             line = (r.stdout or "").strip().splitlines()[-1] if (r.stdout or "").strip() else ""
             # New play-agent exit codes:
             #   0 = PLAYABLE, 2 = NO-BOOT, 3 = FROZEN-BOOT (refuses to play),
-            #   4 = scene up but no DECLARED gameplay scene, 5 = harness fail.
+            #   4 = scene up but no DECLARED gameplay scene, 5 = harness fail,
+            #   6 = BLANK-RENDER (every layer passed but nothing is actually
+            #   drawn — a direct pixel-content read, not a vision/LLM call;
+            #   see verify-play.cjs's canvasEverNonUniform).
             rc = (r.returncode or 0)
             playable = rc == 0
             verdict["verdict"] = "playable" if playable else (
@@ -1803,6 +1824,7 @@ class ConductorService:
                 "frozen" if rc == 3 else
                 "scene-mismatch" if rc == 4 else
                 "harness-error" if rc == 5 else
+                "blank-render" if rc == 6 else
                 "not-playable"
             )
             if scenes_path and os.path.isfile(scenes_path):

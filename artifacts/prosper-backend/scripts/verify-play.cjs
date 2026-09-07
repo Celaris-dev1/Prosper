@@ -25,6 +25,9 @@
 //   4  NO-SCENE-PLAY     — a scene is up and things move, but no DECLARED
 //                          gameplay scene from the scene contract was reached.
 //   5  HARNESS-FAILED    — the harness itself errored (page crash, etc).
+//   6  BLANK-RENDER      — every layer above passed, but no sampled frame
+//                          ever contained more than one solid color: nothing
+//                          is actually drawn (see canvasEverNonUniform).
 //
 // Usage: BASE=http://127.0.0.1:8010 node verify-play.cjs [maxWaitMs]
 // Path-robust (Omarchy migration 2026-09-03): resolve playwright relative to
@@ -111,6 +114,14 @@ function __probeInitScript() {
     frames: 0,
     steps: {},          // {sceneKey: count}
     canvasHash: [],     // last ~12 32x32-downsampled hashes (sampled in-rAF)
+    // Whether every sample taken so far was a single solid color (a fully
+    // blank/black canvas can still trip the existing "did the hash change"
+    // liveness check — a scene never renders any geometry but the clear
+    // color itself shifts once at boot, e.g. GPU init transients, and that
+    // ONE hash delta alone reads as motion). Tracked SEPARATELY from the
+    // hash: uniform stays true only if literally every sample was uniform,
+    // so one real frame of actual content clears it for good.
+    canvasEverNonUniform: false,
     scenes: [],         // [{key, t}]
     inputSeen: { keydown: 0, pointerdown: 0 },
     errors: [],
@@ -139,7 +150,13 @@ function __probeInitScript() {
     try {
       const cv = document.querySelector('canvas');
       if (cv && P.canvasHash.length < 12) {
-        P.canvasHash.push(readCanvasHash(cv)); // returns null on failure (skipped, not counted)
+        const r = readCanvasHash(cv); // returns null on failure (skipped, not counted)
+        if (r != null) {
+          P.canvasHash.push(r.hash);
+          if (!r.uniform) P.canvasEverNonUniform = true;
+        } else {
+          P.canvasHash.push(null);
+        }
       }
     } catch (_) {}
     if (cb) return cb(t);
@@ -150,6 +167,17 @@ function __probeInitScript() {
   // L-A falsely reports "frozen" (§1.24). So for WebGL we read pixels via the
   // GL context's readPixels (the composite), falling back to a 2D downscale hash
   // for plain 2D canvases. Returns null if nothing readable (skip that sample).
+  //
+  // ALSO reports `uniform`: whether every sampled byte in this one frame was
+  // identical (a solid single color). The existing hash-changed check alone
+  // misses a fully blank render — a scene that never draws any geometry can
+  // still trip ONE hash delta from a GPU-init transient (the clear color
+  // itself settling at boot) and read as "motion" forever after (observed:
+  // a build with real game objects at sane positions, camera legitimately
+  // pointed at empty space because of an unrelated positioning bug, "playable"
+  // per this checker, solid black in an actual browser). `uniform` on the
+  // LATEST sample is a direct, cheap read of "is anything actually drawn
+  // right now" — no vision/LLM call, just the pixel buffer already in hand.
   function readCanvasHash(cv) {
     try {
       // WebGL: read via the context the GAME itself created (recorded by the
@@ -157,14 +185,39 @@ function __probeInitScript() {
       // context-poisoning note above the rAF wrap.
       const gl = (window.__probeCtxMap && window.__probeCtxMap.get(cv));
       if (gl && gl.readPixels) {
-        // Round-time readPixels (after present) — read a small region.
+        // Round-time readPixels (after present). A single 64x64 corner block
+        // (the original hash-only sampling — sufficient for "did THIS corner
+        // change over time", useless for "is anything drawn anywhere": most
+        // Phaser layouts put HUD/gameplay content away from one WebGL-origin
+        // corner, so a solid-black corner reads as blank even with real,
+        // visible content elsewhere on screen — caught before commit by
+        // testing this against a build with CONFIRMED-by-hand real motion).
+        // Sample all four corners + center instead so uniformity reflects
+        // the whole canvas, not one arbitrary block of it.
         const w = cv.width, h = cv.height;
-        const px = new Uint8Array(64 * 64 * 4);
-        gl.readPixels(0, 0, Math.min(64, w), Math.min(64, h), gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const block = 16;
+        const bw = Math.min(block, w), bh = Math.min(block, h);
+        const cx = Math.max(0, Math.floor(w / 2) - Math.floor(bw / 2));
+        const cy = Math.max(0, Math.floor(h / 2) - Math.floor(bh / 2));
+        const origins = [
+          [0, 0], [Math.max(0, w - bw), 0],
+          [0, Math.max(0, h - bh)], [Math.max(0, w - bw), Math.max(0, h - bh)],
+          [cx, cy],
+        ];
+        const px = new Uint8Array(bw * bh * 4);
         let hash = 0;
-        const step = Math.max(1, Math.floor(px.length / 256));
-        for (let i = 0; i < px.length; i += step) hash = (hash * 31 + px[i]) >>> 0;
-        return hash >>> 0;
+        let uniform = true;
+        let first = null;
+        for (const [ox, oy] of origins) {
+          gl.readPixels(ox, oy, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          const step = Math.max(1, Math.floor(px.length / 64));
+          for (let i = 0; i < px.length; i += step) {
+            hash = (hash * 31 + px[i]) >>> 0;
+            if (first === null) first = px[i];
+            else if (px[i] !== first) uniform = false;
+          }
+        }
+        return { hash: hash >>> 0, uniform };
       }
       // 2D: downscale + getImageData.
       const o = document.createElement('canvas');
@@ -173,8 +226,13 @@ function __probeInitScript() {
       ctx.drawImage(cv, 0, 0, 32, 32);
       const d = ctx.getImageData(0, 0, 32, 32).data;
       let h = 0;
-      for (let i = 0; i < 256; i += 9) h = (h * 31 + d[i]) >>> 0;
-      return h >>> 0;
+      let uniform = true;
+      const first = d[0];
+      for (let i = 0; i < 256; i += 9) {
+        h = (h * 31 + d[i]) >>> 0;
+        if (d[i] !== first) uniform = false;
+      }
+      return { hash: h >>> 0, uniform };
     } catch (_) { return null; }
   }
   // Phaser scene step hook (bonus path when Phaser exists).
@@ -223,6 +281,7 @@ async function probePage(page) {
         totalSteps: stepsEntries.reduce((a, [, n]) => a + n, 0),
         canvasHash: (p.canvasHash || []).slice(),
         canvasChanges: new Set(p.canvasHash || []).size,
+        canvasEverNonUniform: !!p.canvasEverNonUniform,
         scenes,
         gameScenes,
         input: (p.inputSeen || {}).keydown || 0,
@@ -712,6 +771,23 @@ function parseVision(text) {
     console.error(`VERDICT: NOT-PLAYABLE — BACKENDS DOWN (multi-service: ${backendStatus.total} declared, ${backendStatus.up} reachable). session not wired.`);
     await browser.close();
     process.exit(4);
+  }
+  // Every layer above passed — the hash CHANGED, input was seen, a declared
+  // scene was reached — yet none of that proves anything actually DREW to
+  // the screen. A scene with real game objects at sane positions but an
+  // unrelated bug (camera pointed at empty space, sprites never assigned a
+  // texture, etc.) still ticks rAF and can even trip one hash delta from a
+  // GPU-init transient at boot, passing every check above while a real
+  // browser shows solid black the whole time (observed directly this
+  // session). canvasEverNonUniform is a direct pixel-content read — cheap,
+  // no vision/LLM call — of "was a single non-solid-color frame EVER
+  // sampled," across both the passive and active phases combined.
+  const everSawContent = (passive && passive.canvasEverNonUniform) || (active && active.canvasEverNonUniform);
+  if (!everSawContent) {
+    console.error('VERDICT: NOT-PLAYABLE — BLANK-RENDER (every sampled frame was a single solid color; nothing is actually drawn despite passing liveness/agency/progress).');
+    emitConsoleErrors();
+    await browser.close();
+    process.exit(6);
   }
   console.log(`VERDICT: PLAYABLE — L_A_liveness=${layers.liveness} L_B_agency=${layers.agency} L_C_progress=${layers.progress}; physicsOrInput=${hasPhysicsInput} scenes=${(active && active.scenes.join(','))} errors=${final ? final.errors.length : '?'}${backendStatus ? ` backends=${backendStatus.up}/${backendStatus.total}` : ''}`);
 
