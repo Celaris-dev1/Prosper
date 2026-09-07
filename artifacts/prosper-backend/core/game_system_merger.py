@@ -468,9 +468,16 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                     return match.group(0).replace(imported, rel)
             return match.group(0)
 
-        # Match: import X from '...' and require('...')
+        # Match: import X from '...', the re-export barrel form
+        # `export { X } from '...'` (observed: integration_pass/src/
+        # integration.ts is ENTIRELY built from this pattern — a "barrel"
+        # file that re-exports every cross-unit dependency so scene files
+        # only import from within their own unit — and every single one of
+        # its four broken paths went completely unfixed, since this regex
+        # required the literal text "import" and an `export {...} from`
+        # statement never contains it), and require('...').
         patched = re.sub(
-            r'(import\s+.*?\s+from\s+[\'"])(.*?)([\'"])',
+            r'((?:import|export)\s+.*?\s+from\s+[\'"])(.*?)([\'"])',
             fix_import, content
         )
         patched = re.sub(
