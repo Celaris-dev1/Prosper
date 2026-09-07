@@ -228,7 +228,7 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
     for path, content in working.items():
         if not path.endswith((".js", ".ts", ".mjs")):
             continue
-        for m in re.finditer(r'(export\s+)?class\s+(\w+)\b', content):
+        for m in re.finditer(r'(export\s+(?:default\s+)?)?class\s+(\w+)\b', content):
             name = m.group(2)
             if name in imported_names and name not in class_owner:
                 class_owner[name] = path
@@ -426,6 +426,55 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
         content = content.rstrip() + f"\n\nexport default {pick};\n"
         fixed[path] = content
         print(f"[merger] _fix_imports: synthesized default export for {path} → {pick}")
+
+    # ── NAMED-EXPORT SYNTHESIS (mirror of the default-export pass above) ────
+    # The opposite mismatch: a sibling imports `{ EnemyAI }` (a NAMED
+    # binding) from a module that only has `export default class EnemyAI`.
+    # esbuild refuses this ("No matching export ... for import EnemyAI") even
+    # though the class's own name matches exactly — a default export is not
+    # reachable via `{ Name }` syntax. `export default class Name {}` binds
+    # `Name` locally in module scope, so appending `export { Name };` is
+    # always legal and satisfies the named import without touching every
+    # call site.
+    named_import_re = re.compile(r'import\s+\{([^}]+)\}\s+from\s+["\']([^"\']+)["\']')
+    named_imports: dict[str, list[str]] = {}
+    for path, content in list(fixed.items()):
+        if not path.endswith((".js", ".mjs", ".jsx", ".ts", ".tsx")):
+            continue
+        for m in named_import_re.finditer(content):
+            _names = [n.split(" as ")[0].strip() for n in m.group(1).split(",") if n.strip()]
+            _imp = m.group(2)
+            if not _imp.startswith("."):
+                continue
+            base = PurePosixPath(path).parent
+            _imp_rel = posixpath.normpath(str(PurePosixPath(base) / _imp))
+            _stem = str(PurePosixPath(_imp_rel).with_suffix(""))
+            _cands = [_imp_rel]
+            _cands += [_imp_rel + e for e in (".js", ".ts", ".tsx", ".jsx", "/index", "/index.js", "/index.ts")]
+            _cands += [_stem + e for e in (".js", ".ts", ".tsx", ".jsx")]
+            cands = list(dict.fromkeys(c for c in _cands if c in all_paths))
+            if cands:
+                named_imports.setdefault(cands[0], []).extend(_names)
+
+    for path, names in named_imports.items():
+        if path not in fixed:
+            continue
+        content = fixed[path]
+        for name in dict.fromkeys(names):
+            already_named = re.search(
+                rf'\bexport\s+(?:class|function\*?|const|let|var|interface|type|enum)\s+{re.escape(name)}\b',
+                content,
+            ) or re.search(rf'\bexport\s*\{{[^}}]*\b{re.escape(name)}\b[^}}]*\}}', content)
+            if already_named:
+                continue
+            has_default_binding = re.search(
+                rf'\bexport\s+default\s+class\s+{re.escape(name)}\b', content
+            )
+            if not has_default_binding:
+                continue
+            content = content.rstrip() + f"\n\nexport {{ {name} }};\n"
+            print(f"[merger] _fix_imports: synthesized named re-export for {path} → {name}")
+        fixed[path] = content
 
     return fixed
 
