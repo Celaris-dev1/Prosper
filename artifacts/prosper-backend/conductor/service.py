@@ -1613,6 +1613,26 @@ class ConductorService:
                 return verdict
             env = os.environ.copy()
             env["BASE"] = base
+            # scripts/verify-play.cjs `require`s playwright, but this repo has no
+            # local node_modules — the package only exists in npm's GLOBAL store.
+            # A bare `node script.js` subprocess only searches node_modules
+            # directories up the script's own path plus $NODE_PATH, so without this
+            # it fails immediately with MODULE_NOT_FOUND (writing to stderr, which
+            # this function doesn't capture into `detail`) and every build was
+            # hard-failing as "not-playable ()" regardless of the actual bundle.
+            # Discover the global root at runtime rather than hardcoding a path.
+            try:
+                _npm_root = _subprocess.run(
+                    ["npm", "root", "-g"], capture_output=True, text=True, timeout=10,
+                ).stdout.strip()
+            except Exception:
+                _npm_root = ""
+            if _npm_root:
+                _existing_node_path = env.get("NODE_PATH", "")
+                env["NODE_PATH"] = (
+                    _npm_root if not _existing_node_path
+                    else _npm_root + os.pathsep + _existing_node_path
+                )
             # Phase 3: bring up real backends and give the verifier their URLs so the
             # frontend's API calls hit a real service instead of 404ing on the static
             # server (§1.20). backend.json written into the tree lets the frontend read

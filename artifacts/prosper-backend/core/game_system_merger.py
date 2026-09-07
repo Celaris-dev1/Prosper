@@ -13,11 +13,12 @@ file collection and import resolution (cheaper + more reliable).
 """
 from __future__ import annotations
 
+import functools
 import json
 import posixpath
 import re
 import shutil
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.llm import llm_call
@@ -583,7 +584,76 @@ def _relative(from_path: str, to_path: str) -> str:
 
 # ── Browser runtime guarantee ──────────────────────────────────────────────────
 
-_PHASER_CDN = "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"
+# Merged games used to load Phaser from jsdelivr at BOOT TIME. That's a real
+# runtime dependency, not just a build-time one — on any network that can't
+# reach the CDN (a locked-down sandbox, an offline demo, a flaky proxy), the
+# game NO-BOOTs before a single line of the actual game code runs, regardless
+# of how correct the merge is (observed here: Chromium's tunnel to
+# cdn.jsdelivr.net closed mid-exchange on every single build, even ones that
+# bundled cleanly — curl to the same host succeeded, so it wasn't a general
+# network-down condition, just this proxy/relay + Chromium combination).
+# Vendor the exact same UMD build locally so the boot HTML never depends on
+# any external host being reachable.
+_VENDORED_PHASER_PATH = Path(__file__).resolve().parent / "vendor" / "phaser-3.60.0.min.js"
+_VENDORED_PHASER_FILENAME = "phaser.min.js"
+
+
+@functools.lru_cache(maxsize=1)
+def _vendored_phaser() -> Optional[str]:
+    try:
+        return _VENDORED_PHASER_PATH.read_text(encoding="utf-8")
+    except Exception:
+        return None
+
+
+# Phaser's real top-level namespace (Phaser.Events, Phaser.Physics, ...),
+# extracted once via a real browser (see scripts — Object.keys(window.Phaser)
+# after loading the vendored UMD build) and cached to disk rather than
+# hardcoded, so it stays accurate if the vendored version is ever bumped.
+# Needed because `import * as X from 'phaser'` (observed in ~4% of real unit
+# imports across this session's builds) produces an ES namespace object from
+# the shim's OWN static exports — re-exporting only `default` leaves
+# `X.Events`, `X.Physics` etc. undefined, crashing any unit that extends e.g.
+# `Phaser.Events.EventEmitter` (observed: TypeError reading 'EventEmitter').
+_VENDORED_PHASER_EXPORTS_PATH = (
+    Path(__file__).resolve().parent / "vendor" / "phaser-3.60.0.exports.json"
+)
+
+
+@functools.lru_cache(maxsize=1)
+def _vendored_phaser_export_names() -> List[str]:
+    try:
+        names = json.loads(_VENDORED_PHASER_EXPORTS_PATH.read_text(encoding="utf-8"))
+        return [n for n in names if re.fullmatch(r"[A-Za-z_$][\w$]*", n)]
+    except Exception:
+        return []
+
+
+@functools.lru_cache(maxsize=1)
+def _phaser_shim_source() -> str:
+    """The one shim body every code path that emits `phaser-shim.js` should
+    use — three separate call sites used to hardcode their own copy (a
+    default-export-only bridge), so a fix to one silently didn't apply to
+    the others (observed: _ensure_phaser_entrypoint's improved version got
+    clobbered by _bundle_ts_tree's own inline copy via file_tree.update()).
+    """
+    export_names = _vendored_phaser_export_names()
+    named_exports = "".join(
+        f"export const {n} = Phaser ? Phaser.{n} : undefined;\n" for n in export_names
+    )
+    return (
+        "// Prosper-generated shim: bridges the classic UMD Phaser global\n"
+        "// (loaded via a blocking <script> tag before any module runs)\n"
+        "// to both import styles units use: `import Phaser from 'phaser'`\n"
+        "// (default) and `import * as Phaser from 'phaser'` (namespace —\n"
+        "// needs each sub-namespace, e.g. Phaser.Events, re-exported by\n"
+        "// NAME, since an ES namespace object only ever reflects a\n"
+        "// module's own static exports, never an arbitrary object's\n"
+        "// properties).\n"
+        "const Phaser = typeof window !== 'undefined' ? window.Phaser : undefined;\n"
+        + named_exports +
+        "export default Phaser;\n"
+    )
 
 
 def _bare_js_specifiers(file_tree: FileTree) -> list[str]:
@@ -784,22 +854,28 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
         return file_tree
 
     if "phaser" in bare and not has_phaser_shim:
-        # Race-free default-export bridge: import the CDN module's NAMED
-        # exports and re-export them as `default`. Units write
-        # `import Phaser from 'phaser'` (TS default-import style), which the
-        # CDN module cannot satisfy directly; window.Phaser (old shim) raced
-        # the CDN <script> tag.
-        file_tree["phaser-shim.js"] = (
-            "// Prosper-generated shim: jsdelivr's +esm Phaser build ships named\n"
-            "// exports only, but units import the default. Bridge the two:\n"
-            "import * as PhaserNamed from "
-            "'https://cdn.jsdelivr.net/npm/phaser@3.60.0/+esm';\n"
-            "const Phaser = PhaserNamed.Game !== undefined ? PhaserNamed\n"
-            "  : (typeof window !== 'undefined' ? window.Phaser : PhaserNamed);\n"
-            "export default Phaser;\n"
-        )
+        # Default-export bridge: units write `import Phaser from 'phaser'`
+        # (TS default-import style). Previously this re-fetched an ESM build
+        # from jsdelivr's `+esm` endpoint — a SECOND live CDN dependency on
+        # top of the classic <script> tag below, and one with no fallback
+        # (a static `import ... from 'https://...'` either resolves or the
+        # whole module fails to link; the window.Phaser fallback line never
+        # even got a chance to run on a network that can't reach it). The
+        # classic <script src="./phaser.min.js"> tag emitted below is a
+        # parser-blocking, non-module script, so it always finishes running
+        # before any `type="module"` script starts — window.Phaser is
+        # guaranteed set by the time this shim executes. No CDN needed.
+        file_tree["phaser-shim.js"] = _phaser_shim_source()
 
-    phaser_script = f'<script src="{_PHASER_CDN}"></script>'
+    _vendored = _vendored_phaser()
+    if _vendored is not None:
+        file_tree[_VENDORED_PHASER_FILENAME] = _vendored
+        phaser_script = f'<script src="./{_VENDORED_PHASER_FILENAME}"></script>'
+    else:
+        # Vendored copy missing on disk (shouldn't happen in a normal
+        # checkout) — fall back to the CDN rather than shipping a boot HTML
+        # with no Phaser at all.
+        phaser_script = f'<script src="{_PHASER_CDN}"></script>'
     importmap = (
         '<script type="importmap">\n'
         + json.dumps({"imports": import_map_entries}, indent=2)
@@ -1237,8 +1313,17 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
             for _d in unit_dirs if (Path(shim_dir) / f"{_d}.index.ts").exists()
         }
         _stub_names: Dict[str, List[str]] = {}
+        # Matches BOTH `import { X } from '<bare-id>'` and the re-export form
+        # `export { X } from '<bare-id>'` (observed: integration_pass's own
+        # integration.ts does `export { assetManifest } from 'asset-manifest'`
+        # to fan a sibling's binding back out to GameScene.ts — the original
+        # import-only regex silently missed this, so a pure-data unit's
+        # unsatisfiable named export reached esbuild/runtime as a bare,
+        # undefined identifier — "ReferenceError: assetManifest2 is not
+        # defined" — instead of getting a stub like every other missing
+        # cross-unit name).
         _named_import_re = re.compile(
-            r"import\s*\{([^}]+)\}\s*from\s*['\"]([a-z0-9_-]+)['\"]"
+            r"(?:import|export)\s*\{([^}]+)\}\s*from\s*['\"]([a-z0-9_-]+)['\"]"
         )
         for _p, _c in file_tree.items():
             if not _p.endswith((".ts", ".tsx", ".js", ".mjs")):
@@ -1260,28 +1345,39 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
             for _dir, _names in _stub_names.items():
                 _stub_lines = [
                     "",
-                    "// prosper: missing-export stubs (integration imported names",
-                    "// this unit never shipped; no-op classes keep the bundle alive",
+                    "// prosper: missing-export stubs (integration imported/re-exported",
+                    "// names this unit never shipped; no-op stubs keep the bundle alive",
                     "// so the play probe can report the real gameplay gap)",
                 ]
                 for _n in _names:
-                    # A Proxy-based all-no-op stub: constructor takes any args,
-                    # and ANY property/method access returns a callable that
-                    # returns undefined. Integration code calls
-                    # this.playerController.update(delta) -- an empty class
-                    # throws "update is not a function" and kills the render
-                    # loop; the proxy keeps the game alive.
+                    # A `class`-only stub only helps a name used as `new X()`.
+                    # Cross-unit names get used all sorts of ways — as a class
+                    # (`new PlayerController()`), a plain value/array-like
+                    # (`assetManifest.forEach(...)`), or a namespace object
+                    # (`Config.SPEED`) — and a class stub throws immediately
+                    # on the other two ("X.forEach is not a function", a
+                    # crash just as fatal as the original "not defined").
+                    # A Proxy over a no-op FUNCTION is constructable (`new`
+                    # still works, mirroring the old behavior) while ALSO
+                    # answering any property read with a harmless callable,
+                    # so whichever way the caller uses it, the render loop
+                    # keeps running and the real gap surfaces as absent
+                    # gameplay rather than a page crash.
                     _stub_lines.append(
-                        "export class " + _n + " {\n"
-                        "  constructor(..._args) {\n"
-                        "    return new Proxy(this, {\n"
-                        "      get(_t, k) {\n"
-                        "        if (k === 'then' || typeof k === 'symbol') return undefined;\n"
-                        "        return (..._a) => undefined;\n"
+                        "export const " + _n + " = new Proxy(function " + _n + "() {}, {\n"
+                        "  get(_t, k) {\n"
+                        "    if (k === 'then' || typeof k === 'symbol') return undefined;\n"
+                        "    return (..._a) => undefined;\n"
+                        "  },\n"
+                        "  construct(_t, _args) {\n"
+                        "    return new Proxy({}, {\n"
+                        "      get(_t2, k2) {\n"
+                        "        if (k2 === 'then' || typeof k2 === 'symbol') return undefined;\n"
+                        "        return (..._a2) => undefined;\n"
                         "      }\n"
                         "    });\n"
                         "  }\n"
-                        "}\n"
+                        "});\n"
                     )
                 _shim_path = Path(shim_dir) / f"{_dir}.index.ts"
                 _shim_path.write_text(
@@ -1360,6 +1456,19 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     # fails to parse as plain JS. TS is a superset — parse
                     # every .js as TS (esbuild strips the types).
                     "--loader:.js=ts", "--loader:.mjs=ts",
+                    # LLM-generated units routinely read `process.env.X` for
+                    # config defaults (GAME_WIDTH, DEBUG, ...) — an ordinary
+                    # habit even in browser-targeted code, but `process` is a
+                    # Node global with no browser equivalent. Left as-is this
+                    # bundles fine (esbuild doesn't need `process` defined to
+                    # PARSE it) and only blows up at RUNTIME with
+                    # "ReferenceError: process is not defined", crashing the
+                    # whole module before a single line of game code runs —
+                    # a bundler-configuration gap, not a game bug. Define
+                    # process.env as a real (empty) object at compile time so
+                    # every `process.env.X` access resolves to `undefined`
+                    # instead of throwing.
+                    "--define:process.env={}",
                 ]
                 # three.js builds import 'three' (resolved at RUNTIME by the
                 # importmap in index.html, exactly like phaser-shim). Keep the
@@ -1680,12 +1789,7 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 new_files: List[str] = ["main.js", "phaser-shim.js"]
                 result = {
                     "main.js": code,
-                    "phaser-shim.js": (
-                        "// Prosper-generated shim: re-export the CDN Phaser global as an ES\n"
-                        "// module `default` so `import Phaser from 'phaser'` resolves in a\n"
-                        "// plain browser.  (phaser.esm.js ships NAMED exports only.)\n"
-                        "export default window.Phaser;\n"
-                    ),
+                    "phaser-shim.js": _phaser_shim_source(),
                 }
                 if shim_dir:
                     shutil.rmtree(shim_dir, ignore_errors=True)
@@ -2204,12 +2308,7 @@ def _build_fallback_boot(resolve_scene_keys: Optional[list] = None):
                                     f"const GAMEPLAY_KEY = '{_gp}';")
     result = {
         "main.js": fallback,
-        "phaser-shim.js": (
-            "// Prosper-generated shim: re-export the CDN Phaser global as an ES\n"
-            "// module `default` so `import Phaser from 'phaser'` resolves in a\n"
-            "// plain browser.  (phaser.esm.js ships NAMED exports only.)\n"
-            "export default window.Phaser;\n"
-        ),
+        "phaser-shim.js": _phaser_shim_source(),
     }
     return fallback, result
 

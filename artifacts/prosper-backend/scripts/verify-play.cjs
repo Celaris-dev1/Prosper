@@ -518,7 +518,26 @@ function parseVision(text) {
   const env3 = loadEnv3();
   console.log(`env: said ${env3 ? 'loaded .env3' : 'no .env3'}`);
   console.log(`env: vision ${process.env.GEMINI_API_KEY ? 'gemini+groq ARMED' : (process.env.API_KEY_VISION ? 'groq ARMED' : 'off')}`);
-  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--enable-webgl', '--enable-webgl2', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+  // The npm `playwright` package pins an exact bundled-Chromium revision and
+  // refuses to launch against any other (observed: playwright@1.61.1 wants
+  // chromium_headless_shell-1228 while this host only has a pre-baked 1194 —
+  // "Executable doesn't exist", HARNESS-FAILED on every single build,
+  // regardless of the merged game's actual quality). Rather than triggering a
+  // real download (blocked/slow on a locked-down host and unnecessary — any
+  // recent Chromium build runs these games fine), prefer an explicit
+  // executablePath: a caller-provided override, else a pre-installed browser
+  // this host already has, falling back to playwright's own default
+  // resolution when neither is present (unmodified behavior elsewhere).
+  const fs = require('fs');
+  let _chromiumPath = process.env.PLAYWRIGHT_CHROMIUM_PATH || '';
+  if (!_chromiumPath) {
+    for (const _cand of ['/opt/pw-browsers/chromium']) {
+      if (fs.existsSync(_cand)) { _chromiumPath = _cand; break; }
+    }
+  }
+  const _launchOpts = { headless: true, args: ['--no-sandbox', '--enable-webgl', '--enable-webgl2', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] };
+  if (_chromiumPath) _launchOpts.executablePath = _chromiumPath;
+  const browser = await chromium.launch(_launchOpts);
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   // §3 / Phase 2: attach the in-page probe BEFORE the bundle runs so it wraps
   // rAF + input + error handlers ahead of the engine. (addInitScript is eval'd
