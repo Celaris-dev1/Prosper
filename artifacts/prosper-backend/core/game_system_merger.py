@@ -251,6 +251,30 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
     synthesized_stubs: Dict[str, str] = {}
     fixed: FileTree = {}
 
+    # Per-unit class inventory for the "unguessable class name" fallback
+    # below: a sibling's real class can share NO filename with what the
+    # importer assumed (observed: integration_pass importing `Player` from
+    # 'player_controller/Player' when the unit only ever emits
+    # `PlayerController`; `LevelGenerator` vs the unit's real `LevelSystem`).
+    # class_owner (global, exact-name-only) can't help here since the name
+    # itself is wrong, not just its location. Recording every exported class
+    # PER UNIT lets fix_import fall back to prefix/substring matching scoped
+    # to the specific sibling directory the broken import already names.
+    def _norm(s: str) -> str:
+        return re.sub(r"[_\-]", "", s).lower()
+
+    unit_classes: Dict[str, list] = {}
+    for _p, _c in working.items():
+        if not _p.endswith((".js", ".ts", ".mjs")):
+            continue
+        if _p.rsplit("/", 1)[-1] in ("phaser-shim.js", "phaser.js"):
+            continue
+        _unit = _p.split("/", 1)[0] if "/" in _p else ""
+        if _unit not in code_bearing_units:
+            continue
+        for _m in re.finditer(r'export\s+(?:default\s+)?class\s+(\w+)\b', _c):
+            unit_classes.setdefault(_unit, []).append((_m.group(1), _p))
+
     for path, content in working.items():
         if not path.endswith((".js", ".ts", ".mjs")):
             fixed[path] = content
@@ -315,6 +339,61 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                     if n in class_owner:
                         rel = _relative(path, class_owner[n])
                         return match.group(0).replace(imported, rel)
+                # The importer named the right SIBLING UNIT but guessed a
+                # class name that doesn't exist anywhere in the tree under
+                # any spelling ('Player' vs the unit's real 'PlayerController',
+                # 'LevelGenerator' vs 'LevelSystem') — class_owner can't help
+                # since it only matches exact names. Scope the search to the
+                # specific unit the broken path already names (candidate's
+                # first segment) and match by shared prefix, so a real but
+                # differently-named class in THAT unit is preferred over
+                # leaving the import dangling. Alias on import (`X as
+                # RequestedName`) so every runtime usage of the requested
+                # name elsewhere in this file keeps working unchanged.
+                own_unit = path.split("/", 1)[0] if "/" in path else ""
+                target_unit = posixpath.normpath(candidate).split("/", 1)[0]
+                clause_names = names or ([target_name] if target_name else [])
+                if target_unit != own_unit and target_unit in unit_classes and clause_names:
+                    m_named = re.search(r'\{([^}]+)\}', clause)
+                    if m_named and len(clause_names) == len(
+                        [n for n in m_named.group(1).split(",") if n.strip()]
+                    ):
+                        candidates = unit_classes[target_unit]
+                        resolved: list[tuple[str, str]] = []
+                        for n in clause_names:
+                            best = None
+                            best_score = 0
+                            n_norm = _norm(n)
+                            for cls_name, cls_path in candidates:
+                                cls_norm = _norm(cls_name)
+                                if cls_norm == n_norm:
+                                    best, best_score = (cls_name, cls_path), 1_000_000
+                                    break
+                                common = 0
+                                for a, b in zip(n_norm, cls_norm):
+                                    if a != b:
+                                        break
+                                    common += 1
+                                if common >= 4:
+                                    score = common
+                                    if score > best_score:
+                                        best, best_score = (cls_name, cls_path), score
+                            if best is None:
+                                resolved = []
+                                break
+                            resolved.append(best)
+                        if resolved and len({p for _, p in resolved}) == 1:
+                            real_path = resolved[0][1]
+                            rel = _relative(path, real_path)
+                            new_names = ", ".join(
+                                real_name if real_name == n else f"{real_name} as {n}"
+                                for n, (real_name, _) in zip(clause_names, resolved)
+                            )
+                            new_clause = re.sub(r'\{[^}]+\}', "{ " + new_names + " }", clause)
+                            print(f"[merger] _fix_imports: unguessable cross-unit class name "
+                                  f"'{', '.join(clause_names)}' in {path} -> "
+                                  f"'{', '.join(n for n, _ in resolved)}' ({real_path})")
+                            return new_clause + rel + match.group(3)
                 # Last resort: the import targets a sibling unit that is PURE
                 # DATA — no JS/TS code anywhere in it (asset_manifest's JSON
                 # manifest, design_subagent's JSON spec) — so nothing could
