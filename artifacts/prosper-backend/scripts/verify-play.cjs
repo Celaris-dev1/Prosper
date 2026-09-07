@@ -556,7 +556,14 @@ function parseVision(text) {
   }
   const consoleErrors = [];
   page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
-  page.on('pageerror', err => consoleErrors.push('PAGEERROR: ' + err.message));
+  // Include err.stack, not just err.message: the stack's first frame
+  // ("at ... (http://host/main.js:174:22)") is the only way the Python
+  // side can attribute a crash to the specific UNIT that caused it —
+  // esbuild preserves a "// <tmp-path>/<unit>/<file>" source-boundary
+  // comment above each bundled module, so a line number lets the caller
+  // walk backward to the nearest one and know which unit to regenerate,
+  // instead of failing the whole build with no actionable target.
+  page.on('pageerror', err => consoleErrors.push('PAGEERROR: ' + (err.stack || err.message)));
 
   console.log('1) load game');
   let gotoOk = false;

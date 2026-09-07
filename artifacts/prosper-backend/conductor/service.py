@@ -80,6 +80,14 @@ class ConductorService:
         # owner). The Godot parse probe overwrites this with the exact unit(s)
         # whose authored script failed to compile.
         self._project_regen_units = ["integration_pass"]
+        # Set by _run_post_merge_verification when the browser-play gate
+        # fails AND the crash could be attributed to a specific unit (via
+        # the esbuild source-boundary comments preserved in the bundled
+        # main.js). The project-gate loop checks this right after calling
+        # that method and, when set, re-arms just that unit and retries
+        # instead of failing the whole build outright — closing the loop
+        # that previously only existed for missing-entry-point failures.
+        self._play_gate_regen_requested = False
         # Single-flight guard: tracks project ids that currently have a
         # `_full_build` in flight. Multiple /start calls for the SAME
         # deterministic id (md5(title)[:8]) previously each spawned a fresh
@@ -267,6 +275,14 @@ class ConductorService:
         # ship a dead folder, bounded like the per-unit dead-stub cap.
         _ep_regen_cap = int(os.getenv("PROSPER_ENTRY_POINT_REGEN_CAP", "12"))
         _ep_regen_rounds = 0
+        # Same idea, for a browser-play-gate failure that was ATTRIBUTED to
+        # a specific unit (see _attribute_play_failure_to_unit): re-arm and
+        # retry rather than fail outright. Kept much smaller than the entry-
+        # point cap — each round here is a full merge + real headless-browser
+        # boot, not just a completeness scan, so it's a genuinely expensive
+        # retry and a wrong attribution should fail fast rather than churn.
+        _play_gate_regen_cap = int(os.getenv("PROSPER_PLAY_GATE_REGEN_CAP", "3"))
+        _play_gate_regen_rounds = 0
         while True:
             # Run the build queue — the pipeline builds every unit it decomposed.
             # No max_units cap: the unit graph itself decides the scope.
@@ -386,6 +402,39 @@ class ConductorService:
             # §1.1: the verdict now actually gates the build. A failed/blocked
             # post-merge verification propagates to the caller.
             ok = await self._run_post_merge_verification(plan)
+            if ok in (False, None) and getattr(self, "_play_gate_regen_requested", False):
+                # The play gate failed but attributed the crash to a specific
+                # unit (see _attribute_play_failure_to_unit) — retry instead
+                # of failing outright, same shape as the entry-point regen
+                # loop above: clear that unit's cached verification so the
+                # unchanged on-disk output can't hit the cache and get
+                # silently re-approved, drop its stale files, and re-run the
+                # queue so drive() rebuilds just that unit with the regen
+                # evidence (the crash detail + stack trace) embedded in its
+                # next prompt.
+                self._play_gate_regen_requested = False
+                _play_gate_regen_rounds += 1
+                if _play_gate_regen_rounds > _play_gate_regen_cap:
+                    print(f"[conductor] ❌ Project {plan.spec.id}: still failing the "
+                          f"play gate after {_play_gate_regen_cap} attributed regen "
+                          f"round(s). Refusing to loop further — shipping the failure.")
+                    return False
+                _regen_units = list(getattr(self, "_project_regen_units", None) or [])
+                for _ru in _regen_units:
+                    from conductor.verification_record import clear_verification_records
+                    _cleared = clear_verification_records(_ru)
+                    self.store.set_unit_state(plan.spec.id, _ru, UnitState.PENDING)
+                    _unit_dir = self.workspace / "projects" / plan.spec.id / "units" / _ru
+                    if _unit_dir.is_dir():
+                        import shutil
+                        shutil.rmtree(_unit_dir, ignore_errors=True)
+                    if _cleared:
+                        print(f"[conductor] 🧹 cleared {_cleared} cached record(s) for {_ru} to force regen")
+                print(f"[conductor] 🔄 Project {plan.spec.id}: play-gate crash attributed "
+                      f"to {', '.join(_regen_units)} "
+                      f"(round {_play_gate_regen_rounds}/{_play_gate_regen_cap}) — "
+                      f"re-arming it and re-running the queue.")
+                continue
             return True if ok is None else ok
 
     def _find_backend_service(service_trees: Dict, units_dir: Path) -> Optional[str]:
@@ -431,6 +480,69 @@ class ConductorService:
             path.write_text(_json.dumps(merged, indent=2), encoding="utf-8")
         except Exception as _e:
             print(f"[conductor] regen-evidence persist skipped (non-blocking): {_e}")
+
+    def _attribute_play_failure_to_unit(
+        self, units_dir, console_errors: Optional[list], known_units: set,
+    ) -> Optional[str]:
+        """Best-effort: given the browser-play gate's console_errors (a list
+        of strings, the first PAGEERROR entry carrying a JS stack trace once
+        scripts/verify-play.cjs forwards err.stack), find which UNIT actually
+        threw.
+
+        esbuild's bundler writes a `// <tmp-path>/<unit>/<file>.ts` source-
+        boundary comment immediately before each module it inlines into
+        main.js — the same breadcrumb this session's manual tracing relied
+        on repeatedly (e.g. "this.level.generate is not a function" ->
+        `// .../level_system/GameScene.ts`). Walking backward from the
+        crashing line number to the nearest such comment recovers the exact
+        offending unit automatically, closing the loop that previously
+        required a human to read the stack trace and grep the merged bundle
+        by hand.
+
+        Returns None (never guesses) if no stack trace, no line number, no
+        matching comment, or the matched name isn't a real unit in this
+        project — a wrong regen target is worse than none.
+        """
+        if not console_errors:
+            return None
+        try:
+            main_js = Path(units_dir) / "main.js"
+            if not main_js.is_file():
+                return None
+            lines = main_js.read_text(encoding="utf-8", errors="replace").splitlines()
+        except Exception:
+            return None
+        _frame_re = re.compile(r"main\.js:(\d+):\d+")
+        # A path SEGMENT match, not a positional guess: the source comment's
+        # temp-build-dir prefix ('../../../../../tmp/tmpXXXXXXXX/<unit>/...')
+        # has an arbitrary depth AND its own random tempdir name that's just
+        # as alphanumeric-looking as a real unit id — a regex trying to grab
+        # "the segment right after the dots" picks the tempdir name instead
+        # (caught by testing this against a real bundle before trusting it).
+        # Checking every segment against the REAL known unit set sidesteps
+        # the ambiguity entirely.
+        _comment_re = re.compile(r"^//\s+(\S+\.(?:ts|tsx|js|jsx|mjs))\s*$")
+        for entry in console_errors:
+            if not isinstance(entry, str) or "PAGEERROR" not in entry:
+                continue
+            m = _frame_re.search(entry)
+            if not m:
+                continue
+            line_no = int(m.group(1))
+            if line_no < 1 or line_no > len(lines):
+                continue
+            for i in range(min(line_no, len(lines)) - 1, -1, -1):
+                cm = _comment_re.match(lines[i].strip())
+                if not cm:
+                    continue
+                for seg in cm.group(1).split("/"):
+                    if seg in known_units:
+                        return seg
+                break  # matched a boundary comment but no known-unit segment; stop
+            # Found a stack frame but no attributable comment above it —
+            # don't keep scanning other error entries for a weaker match.
+            return None
+        return None
 
     async def _crystallize_build_success(
         self,
@@ -1082,6 +1194,25 @@ class ConductorService:
                         if verdict in ("no-boot", "frozen", "not-playable", "scene-mismatch") \
                            or verdict in ("harness-error", "not-run", "no-run"):
                             print(f"[conductor] HARD FAIL: {plan.spec.id} is not playable ({verdict}). Marking post-merge verification FAILED. {detail[:160]}")
+                            # Close the loop: a playability failure used to
+                            # just fail the whole build even when the crash
+                            # is squarely one unit's fault (the manual
+                            # tracing this session did over and over — read
+                            # the stack trace, find the esbuild source-
+                            # boundary comment above the crashing line,
+                            # identify the unit). Do that automatically here
+                            # so the SAME re-arm-and-retry loop that already
+                            # exists for missing-entry-point failures also
+                            # covers "the merged game boots but throws."
+                            _errs = play_v.get("console_errors_detail") or play_v.get("console_errors")
+                            _known = {u.id for u in plan.units}
+                            _attributed = self._attribute_play_failure_to_unit(units_dir, _errs, _known)
+                            if _attributed:
+                                self._project_regen_units = [_attributed]
+                                self._play_gate_regen_requested = True
+                                print(f"[conductor] 🎯 attributed play-gate crash to unit "
+                                      f"'{_attributed}' from the bundle's source-boundary "
+                                      f"comments — re-arming it for targeted regen.")
                             # #7: persist exact failure evidence so a targeted re-queue
                             # of the offending unit regenerates WITH the fix context.
                             self._persist_regen_evidence(plan.spec.id, {
@@ -1089,8 +1220,9 @@ class ConductorService:
                                 "verdict": verdict,
                                 "detail": play_v.get("detail", ""),
                                 "transcript": play_v.get("transcript", ""),
-                                "console_errors": play_v.get("console_errors_detail") or play_v.get("console_errors"),
+                                "console_errors": _errs,
                                 "exit": play_v.get("exit"),
+                                "attributed_unit": _attributed,
                             })
                             # Durable record: the failed play gate must be
                             # queryable (API/DB) even though build.completed has
