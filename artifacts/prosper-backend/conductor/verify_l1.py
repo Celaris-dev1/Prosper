@@ -773,6 +773,25 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
             ]
             if any(c.exists() for c in sib_candidates):
                 return True
+            # A sibling unit that is PURE DATA — no .js/.ts/.mjs/.tsx file
+            # anywhere in its tree (asset_manifest's JSON manifest,
+            # design_subagent's JSON spec) — can never satisfy a code import
+            # under ANY spelling, no matter how many times this unit
+            # regenerates: the reference is broken by what the SIBLING will
+            # never ship, not by anything in THIS unit's control. The merger
+            # already has a working mitigation for exactly this at merge
+            # time (game_system_merger.py's pure_data_units stub synthesis —
+            # a harmless no-op class gets synthesized so the bundle still
+            # boots). L1 had no equivalent awareness, so it failed the unit
+            # and burned its whole patch budget over a gap only a DIFFERENT
+            # unit could ever close (observed: level_system/LevelSystem.ts
+            # importing AssetManifest from asset_manifest, which — like
+            # every asset_manifest across every build this session — never
+            # emits a single line of code). Match the merger's own
+            # exemption here instead of quarantining the unit for it.
+            if not any(sib_root.rglob("*.js")) and not any(sib_root.rglob("*.ts")) \
+               and not any(sib_root.rglob("*.mjs")) and not any(sib_root.rglob("*.tsx")):
+                return True
         return False
 
     def _same_unit_target(file_rel: str, spec: str) -> str | None:
