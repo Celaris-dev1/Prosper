@@ -2003,6 +2003,46 @@ def _wire_bundle_assets(file_tree: FileTree) -> FileTree:
         if new_content != content:
             file_tree[path] = new_content
 
+    # ── ASSET-MAP OBJECT LITERAL REWRITING ──────────────────────────────────
+    # The rewriting above only catches LITERAL `this.load.image('key',
+    # 'path')` calls. A common, idiomatic alternative an LLM unit writes
+    # instead is a key->path map consumed in a loop:
+    #     private assets = { player: 'assets/player.png', ... };
+    #     loadAll(loader) { for (const [k,p] of Object.entries(this.assets))
+    #       loader.image(k, p); }
+    # Since `k`/`p` are loop variables, not literals, the regex above can't
+    # match the actual load call at all — and because this file never
+    # contains the literal text "this.load." (it uses a passed-in `loader`
+    # param), the main loop's own gate skips it entirely, leaving every
+    # asset path pointing at a name that was never downloaded (observed:
+    # 31a459b2 — 4 real files downloaded under asset_manifest/assets/
+    # downloaded/, but the shipped game 404s on 'assets/player.png' etc.
+    # and never renders a single real sprite). Scan object-literal
+    # `key: 'path.ext'` entries the same way, keyed by the property name.
+    _asset_map_re = _re.compile(
+        r"""(['"]?)(\w+)\1\s*:\s*(['"])([^'"]+\.(?:png|jpe?g|gif|webp|bmp|svg|mp3|ogg|wav))\3"""
+    )
+
+    def _sub_map_entry(m: "_re.Match") -> str:
+        quote_key, key, quote_val, asset_path = m.group(1), m.group(2), m.group(3), m.group(4)
+        if asset_path.startswith(("data:", "http://", "https://")):
+            return m.group(0)
+        norm = asset_path.lstrip("./")
+        if norm in existing:
+            return m.group(0)
+        kind = "audio" if asset_path.lower().endswith((".mp3", ".ogg", ".wav")) else "image"
+        repl = _find_match(key, kind, name_only=True)
+        if not repl:
+            return m.group(0)
+        return f"{quote_key}{key}{quote_key}: {quote_val}{repl}{quote_val}"
+
+    for path, content in list(file_tree.items()):
+        if not path.endswith((".js", ".ts", ".tsx")):
+            continue
+        new_content = _asset_map_re.sub(_sub_map_entry, content)
+        if new_content != content:
+            file_tree[path] = new_content
+
     return file_tree
 
 
