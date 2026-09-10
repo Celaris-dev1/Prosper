@@ -1661,6 +1661,41 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     code,
                     count=1,
                 )
+                # external asset URL neutralization: an LLM's `preload()` will
+                # sometimes reach for a hardcoded third-party URL it recognizes
+                # from training data (classically Phaser's own tutorial asset,
+                # https://labs.phaser.io/assets/sprites/phaser-dude.png, but
+                # any opengameart/kenney/CDN link is equally affected). This
+                # harness's headless browser has no route to arbitrary external
+                # hosts, and Phaser's XHR loader doesn't fail fast on that —
+                # it just hangs, so preload() never completes, create() never
+                # runs, and the scene freezes at boot (confirmed root cause of
+                # 4 back-to-back identical "frozen, scenes:[]" v34 failures:
+                # reproduced the exact hang against labs.phaser.io directly,
+                # 8s with zero response). asset_manifest already resolves and
+                # downloads every asset this game actually needs locally, so
+                # any absolute http(s) URL reaching a real asset loader call
+                # is always wrong here. Two substitution strategies were tried
+                # and rejected before this one: a data-URI second argument is
+                # silently REJECTED by Phaser's own loader ("Local data URIs
+                # are not supported"), leaving the texture key unregistered
+                # exactly as before; a fully transparent 1x1 pixel technically
+                # loads but makes the sprite pixel-invisible, which then fails
+                # the play gate's canvas-hash-based agency check even though
+                # physics/input are genuinely working. Deleting the whole load
+                # call is what actually works: Phaser gracefully substitutes
+                # its own built-in `__MISSING` checkerboard texture (visible,
+                # correctly sized, no crash) for any sprite/image key that was
+                # never loaded — verified live end-to-end on v34 (create()
+                # completes, player/controller/scoreText all populated, gate
+                # reports PLAYABLE) after this exact substitution.
+                code = re.sub(
+                    r"(?:this\.)?load\.(?:image|spritesheet|atlas|atlasXML|svg|"
+                    r"bitmapFont|multiatlas)\(\s*['\"][^'\"]*['\"]\s*,\s*"
+                    r"['\"]https?://[^'\"]+['\"](?:\s*,\s*\{[^}]*\})?\s*\)\s*;?",
+                    "",
+                    code,
+                )
                 # Physics plugin injection: LLM gameplay scenes overwhelmingly call
                 # `scene.physics.add.existing(...)` but the generated boot config
                 # usually OMITS a `physics` block — so `scene.physics` is undefined
