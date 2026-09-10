@@ -216,10 +216,7 @@ class ProjectPlan(BaseModel):
         def visit(u: Unit, stack: tuple[str, ...]) -> None:
             if u.id in seen:
                 return
-            if u.id in stack:
-                cycle = " -> ".join(stack[stack.index(u.id):] + (u.id,))
-                raise ValueError(f"Dependency cycle: {cycle}")
-            for dep_id in u.depends_on:
+            for dep_id in list(u.depends_on):
                 if dep_id not in by_id:
                     # The LLM decomposer occasionally hallucinates a
                     # dependency on a unit it never defined (observed:
@@ -228,6 +225,22 @@ class ProjectPlan(BaseModel):
                     # the whole /start call 500. Drop it (and remember it
                     # for the plan) instead of killing the build — the
                     # unit still builds, just without that context feed.
+                    u.depends_on = [d for d in u.depends_on if d != dep_id]
+                    continue
+                if dep_id in stack:
+                    # The decomposer can also emit a genuine circular
+                    # chain (observed: player_controller -> asset_manifest
+                    # -> design_subagent -> player_controller). A cycle
+                    # can't be topologically ordered by definition, so
+                    # this used to raise and 500 the whole /start call —
+                    # never even queuing a build. Instead, drop the one
+                    # edge that closes the loop back to an ancestor
+                    # already being visited (same "drop, don't crash"
+                    # philosophy as the dangling-dep case above); the
+                    # rest of the dependency graph is unaffected.
+                    cycle = " -> ".join(stack[stack.index(dep_id):] + (dep_id,))
+                    print(f"[conductor] ⚠️ dependency cycle detected ({cycle}); "
+                          f"dropping '{u.id}' -> '{dep_id}' to break it")
                     u.depends_on = [d for d in u.depends_on if d != dep_id]
                     continue
                 visit(by_id[dep_id], stack + (u.id,))
