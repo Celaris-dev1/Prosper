@@ -159,14 +159,20 @@ _FIREWORKS_MODELS: Dict[str, str] = {
 # wedged every core_gameplay chunk) are safe here. Per the nim spec the generic
 # logical models all ride the same host model, so every tier maps to it.
 _NVIDIA_MODELS: Dict[str, str] = {
-    # Nemotron-3-ultra-550b 503s on this key ("Worker local total request limit
-    # reached" / ResourceExhausted) — a giant model the worker can't host right
-    # now. Nemotron-super-49b is served, large-context, and light enough to
-    # answer 200s, so the NVIDIA-primary path actually completes builds.
-    "deepseek-v4":    "nvidia/llama-3.3-nemotron-super-49b-v1",
-    "gpt-5-nano":     "nvidia/llama-3.3-nemotron-super-49b-v1",
-    "gpt-5.4-nano":   "nvidia/llama-3.3-nemotron-super-49b-v1",
-    "default":        "nvidia/llama-3.3-nemotron-super-49b-v1",
+    # nvidia/llama-3.3-nemotron-super-49b-v1 (the prior pick here) hit its
+    # NVIDIA-declared end-of-life on 2026-08-26 (410 Gone); mistralai/
+    # mistral-medium-3.5-128b, the model this account's litellm config used
+    # elsewhere, is EOL too (2026-08-07, 410 Gone) — NVIDIA NIM deprecates
+    # hosted models on a rolling basis, so re-verify before trusting any
+    # comment here. moonshotai/kimi-k3 is confirmed live against both
+    # available NVIDIA_API_KEY keys (200, clean "OK" completion) as of
+    # 2026-09-10 — it's a reasoning model (emits reasoning_content before
+    # content), so give it enough max_tokens headroom or short replies come
+    # back empty with finish_reason=length.
+    "deepseek-v4":    "moonshotai/kimi-k3",
+    "gpt-5-nano":     "moonshotai/kimi-k3",
+    "gpt-5.4-nano":   "moonshotai/kimi-k3",
+    "default":        "moonshotai/kimi-k3",
 }
 
 _MISTRAL_MODELS: Dict[str, str] = {
