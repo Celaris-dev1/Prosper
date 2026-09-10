@@ -1030,6 +1030,20 @@ class ConductorService:
                     "verdict": "merge-failed",
                     "detail": f"{mf_data.get('reason')}",
                 })
+                # This used to dead-end here (`return False` with no regen
+                # unit ever set), which the caller's regen loop can't act on
+                # — the exact gap already closed for the browser play-gate's
+                # own HARD FAIL branch, just missed here because this is a
+                # separate, earlier check (static dead-stub detection on the
+                # merged tree, before a browser is ever booted). A DEAD STUB
+                # scene (no input, no moving emitters, empty update) is
+                # integration_pass's cross-unit wiring failing to produce a
+                # real game, same as an unattributed play-gate failure, so
+                # give it the same fallback instead of shipping a permanent
+                # failure on the first bad merge.
+                if "integration_pass" in {u.id for u in plan.units}:
+                    self._project_regen_units = ["integration_pass"]
+                    self._play_gate_regen_requested = True
                 # Durable record: a merge that produced no game is a build
                 # failure the API/DB must surface (build.completed above only
                 # counts per-unit results, all of which individually passed).
