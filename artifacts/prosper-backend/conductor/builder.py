@@ -1303,6 +1303,34 @@ def build_prompt(
                 "declare or import any scene whose key is not listed above — a scene "
                 "imported but not emitted is a browser NO-BOOT.\n"
             )
+            # integration_pass (the bookend/wiring unit) ALSO has to instantiate
+            # and register cross-unit systems (PlayerController, CombatSystem,
+            # etc.) somewhere before gameplay starts — a responsibility no other
+            # scene-owning unit has. Left unaddressed, models repeatedly reach
+            # for the extremely common "BootScene -> real scenes" tutorial
+            # pattern (a 4th, UNDECLARED scene whose only job is wiring + a
+            # scene.start hop) despite the instruction above saying not to
+            # invent keys — observed live across 3 separate regen attempts on
+            # one project, each inventing a different extra key (StartScene/
+            # GameOverScene, then BootScene/StartScene, then boot/start) before
+            # finally being caught by scene_flow every time. State the correct
+            # alternative explicitly so there's a concrete place for that code
+            # to go besides an extra scene.
+            if getattr(unit, "id", "") == "integration_pass":
+                context += (
+                    "\n- You ALSO need to instantiate/wire this project's other "
+                    "systems (import and construct the sibling units' classes, "
+                    "register them for cross-scene access) before gameplay "
+                    f"starts. Do NOT create a separate wiring/boot scene for "
+                    f"this — it is an undeclared extra key and will fail "
+                    f"verification. Put the wiring code directly in the "
+                    f"`{_boot}` scene class's `create()`, before it does its "
+                    "own scene content/transition, OR in a plain function "
+                    "called once before `new Phaser.Game(...)` is constructed. "
+                    f"There must be EXACTLY {len(scenes) or 3} scene classes "
+                    f"total, one per key above ({_keys or 'the declared keys'}) "
+                    "— no more.\n"
+                )
     # (B) FRONTEND-CALLS-BACKEND + PLAYABLE GAMEPLAY — these are the MARKET-
     # STANDARD contract for EVERY browser client unit, whether or not a
     # frontend_plan (declared scene-DAG) was provided. A client unit must be
@@ -1327,29 +1355,59 @@ def build_prompt(
         if not _be_names:
             _be_hint = ("No backend/service units are planned for this project; "
                         "keep the game fully client-side (all logic in the scene).")
-        context += (
-            "\n\nFRONTEND-CALLS-BACKEND ARCHITECTURE (MANDATORY for this client unit):\n"
-            "- This unit is a SELF-CONTAINED client. Synthesize the complete, "
-            "playable game (scenes + input + rendering + game-over/restart) entirely "
-            "inside this unit's own files. Do NOT `import` any class, scene, or "
-            "module from a sibling unit's directory — implement every scene you "
-            "reference yourself, here, with a RELATIVE import from your own files.\n"
-            "- Sibling units are NOT importable modules. They are separate "
-            "deployments reached ONLY over HTTP.\n"
-            "- To call a backend/service unit, add an `api.js` helper that talks to "
-            "`window.API_BASE_URL` (the backend origin, set in index.html) using "
-            "`fetch()`. Use it for the cross-unit things a client legitimately "
-            "needs: persisting scores/saves, fetching auth, posting game results. "
-            "Guard every fetch so a missing/offline backend degrades gracefully "
-            "(the game remains playable offline).\n"
-            f"- {_be_hint}\n"
-            "- A cross-unit scene import — e.g. `import { GameScene } from "
-            "'../../core_gameplay/scenes/GameScene'` or `import { UIScene } from "
-            "'../../ui_system/src/UIScene'` — is a BUILD-BREAKING ERROR, even if it "
-            "looks like a valid relative path. You do NOT import scenes from "
-            "sibling units; you implement them yourself in this unit and import "
-            "your own files with relative paths.\n"
-        )
+        # integration_pass is the ONE exception to "self-contained, no cross-
+        # unit imports": it is the bookend/wiring unit whose entire job is to
+        # assemble the OTHER units into the final playable bundle — exactly
+        # the case verify_l1's reference_integrity/js_import_integrity checks
+        # already recognize and skip for it ("Bookend unit integration_pass —
+        # cross-unit wiring, skipped per-unit import check"). The instruction
+        # below used to apply unconditionally, telling THIS unit "do NOT
+        # import... from a sibling unit's directory" — the opposite of its
+        # actual job, and a direct contradiction with the DECLARED SCENE
+        # GRAPH block above (which tells it to wire sibling systems in). That
+        # contradiction was observed live: 3 separate regen attempts on one
+        # project each produced a different wrong scene-key pattern, plausibly
+        # because the model was reconciling two opposed instructions in the
+        # same prompt.
+        if getattr(unit, "id", "") == "integration_pass":
+            context += (
+                "\n\nCROSS-UNIT WIRING ARCHITECTURE (this unit is the exception "
+                "to \"self-contained\" — it is the bookend that assembles the "
+                "OTHER units into the final game):\n"
+                "- Unlike every other client unit, you MAY and SHOULD `import` "
+                "classes/scenes from sibling units' directories, using the REAL "
+                "file inventory above (not a guessed path).\n"
+                "- Wire each sibling's exported class into gameplay the way the "
+                "sibling unit's own description implies (e.g. a controller class "
+                "gets instantiated and driven from the scene's update(); a scene "
+                "class gets registered under ITS OWN declared key, not "
+                "re-wrapped).\n"
+                f"- {_be_hint}\n"
+            )
+        else:
+            context += (
+                "\n\nFRONTEND-CALLS-BACKEND ARCHITECTURE (MANDATORY for this client unit):\n"
+                "- This unit is a SELF-CONTAINED client. Synthesize the complete, "
+                "playable game (scenes + input + rendering + game-over/restart) entirely "
+                "inside this unit's own files. Do NOT `import` any class, scene, or "
+                "module from a sibling unit's directory — implement every scene you "
+                "reference yourself, here, with a RELATIVE import from your own files.\n"
+                "- Sibling units are NOT importable modules. They are separate "
+                "deployments reached ONLY over HTTP.\n"
+                "- To call a backend/service unit, add an `api.js` helper that talks to "
+                "`window.API_BASE_URL` (the backend origin, set in index.html) using "
+                "`fetch()`. Use it for the cross-unit things a client legitimately "
+                "needs: persisting scores/saves, fetching auth, posting game results. "
+                "Guard every fetch so a missing/offline backend degrades gracefully "
+                "(the game remains playable offline).\n"
+                f"- {_be_hint}\n"
+                "- A cross-unit scene import — e.g. `import { GameScene } from "
+                "'../../core_gameplay/scenes/GameScene'` or `import { UIScene } from "
+                "'../../ui_system/src/UIScene'` — is a BUILD-BREAKING ERROR, even if it "
+                "looks like a valid relative path. You do NOT import scenes from "
+                "sibling units; you implement them yourself in this unit and import "
+                "your own files with relative paths.\n"
+            )
 
         context += (
             "\n\nPLAYABLE GAMEPLAY REQUIREMENT (the scene MUST actually be playable):\n"
