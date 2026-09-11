@@ -33,6 +33,8 @@ GROQ_BASE           = os.getenv("GROQ_BASE",         "https://api.groq.com/opena
 OPENROUTER_BASE     = os.getenv("OPENROUTER_BASE",   "https://openrouter.ai/api/v1")
 OPENAI_BASE         = os.getenv("OPENAI_BASE",       "https://api.openai.com/v1")
 TOKENMIX_BASE       = os.getenv("TOKENMIX_BASE",     "https://api.tokenmix.ai/v1")
+AIRFORCE_BASE       = os.getenv("AIRFORCE_BASE",     "https://api.airforce/v1")
+GATEAI_BASE         = os.getenv("GATEAI_BASE",       "https://api.gate.ai/openai/v1")
 
 # ── Mode → preferred logical model name ────────────────────────────────────────
 _MODE_MODEL: Dict[str, str] = {
@@ -94,6 +96,10 @@ def get_all_provider_keys(provider: str) -> List[str]:
         return _get_keys("OPENAI_API_KEY")
     if provider == "tokenmix":
         return _get_keys("TOKENMIX_API_KEY")
+    if provider == "airforce":
+        return _get_keys("AIRFORCE_API_KEY")
+    if provider == "gateai":
+        return _get_keys("GATEAI_API_KEY")
     return []
 
 def select_model(mode: str, budget_pressure: float = 0.0) -> dict:
@@ -227,6 +233,40 @@ _TOKENHARBOR_MODELS: Dict[str, str] = {
     "default":        "deepseek-v4-flash:free",
 }
 
+# api.airforce — free third-party OpenAI-compatible proxy, 614-model catalog.
+# Most models are labeled "access_tiers: [free]" while ALSO gated behind
+# tier=="paid" (glm-5.3, mistral-large-latest, kimi-k2.7-code, gpt-oss-20b,
+# gemini flavors all 402/503'd on a real key) — only the ~31 models with
+# tier=="free" actually serve without a subscription, and several of THOSE
+# still 503 (mistral-large-latest, glm-4.7-flash) or per-model-rate-limit at
+# 1 req/min (llama-instant, codestral-2508, mistral-tiny-latest). Full
+# production-scale sweep of every free-tier text model (2026-09-11):
+#   mistral-code-latest  → 200, 4258 chars, stop,   ~9s   (fastest, cleanest)
+#   unmoderated-gpt       → 200, 5155 chars, stop,   ~15s
+#   ministral-14b-latest  → 200, 4888 chars, length, ~22s
+#   open-mistral-nemo     → 200, 5066 chars, length, ~39s
+#   gpt-oss-120b/20b, mistral-large-latest, glm-4.7-flash, kimi-k2.7-code,
+#   llama-instant, mistral-tiny-latest, codestral-2508 → 402/429/503/timeout
+# mistral-code-latest wins on speed with a clean (non-truncated) finish.
+_AIRFORCE_MODELS: Dict[str, str] = {
+    "default": "mistral-code-latest",
+}
+
+# api.gate.ai — free third-party OpenAI-compatible proxy. 183-model catalog,
+# but only 3 are actually ":free"-suffixed and callable; a 4th
+# (gemma-3n-e4b-it:free) 402'd with "insufficient balance" despite the name.
+# Full production-scale sweep of all 3 (2026-09-11):
+#   nemotron-3-nano-30b-a3b:free  → 200, 3858 chars, length, ~11.6s (30b, best)
+#   lfm-2.5-1.2b-instruct:free    → 200, 2158 chars, length, ~7.3s  (1.2b, weaker)
+#   gemma-3n-e4b-it:free          → 402 insufficient_balance
+# (finish_reason=length just means it filled the max_tokens budget with real
+# text, unlike TokenRouter's glm-5.3-free which returned finish_reason=length
+# with ZERO content — that one was ruled out, these weren't.) nemotron wins on
+# model size/capability despite being slightly slower than lfm.
+_GATEAI_MODELS: Dict[str, str] = {
+    "default": "nemotron-3-nano-30b-a3b:free",
+}
+
 def _resolve_model(provider: str, logical_model: str) -> str:
     """Map a logical model name to the equivalent for a provider."""
     if provider == "tokenharbor":
@@ -247,6 +287,10 @@ def _resolve_model(provider: str, logical_model: str) -> str:
         return _OPENAI_MODELS.get(logical_model, _OPENAI_MODELS["default"])
     if provider == "tokenmix":
         return _TOKENMIX_MODELS.get("default")
+    if provider == "airforce":
+        return _AIRFORCE_MODELS.get("default")
+    if provider == "gateai":
+        return _GATEAI_MODELS.get("default")
     if provider == "fireworks":
         return _FIREWORKS_MODELS.get(logical_model, _FIREWORKS_MODELS["default"])
     # Fallback: return the logical model (should not happen for known providers)
@@ -373,6 +417,22 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
     if kira_keys:
         model = _resolve_model("kira", preferred)
         attempts.append(("kira", KIRA_BASE, model, kira_keys))
+
+    # 0.6. Airforce (free proxy, if key present) — verified 2026-09-11 the
+    # fastest and cleanest of everything tested that day (see _AIRFORCE_MODELS
+    # above); sits just behind Kira among the free-proxy tier.
+    airforce_keys = get_all_provider_keys("airforce")
+    if airforce_keys:
+        model = _resolve_model("airforce", preferred)
+        attempts.append(("airforce", AIRFORCE_BASE, model, airforce_keys))
+
+    # 0.7. GateAI (free proxy, if key present) — verified 2026-09-11 at
+    # production scale (see _GATEAI_MODELS above); another free-proxy backup
+    # ahead of NVIDIA/Fireworks.
+    gateai_keys = get_all_provider_keys("gateai")
+    if gateai_keys:
+        model = _resolve_model("gateai", preferred)
+        attempts.append(("gateai", GATEAI_BASE, model, gateai_keys))
 
     # 1. NVIDIA Nim (if key present). Large context, no TPM ceiling,
     # so the oversized build payloads that fatal-413'd Groq are safe here.
