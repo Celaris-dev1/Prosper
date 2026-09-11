@@ -1317,6 +1317,11 @@ def build_prompt(
             # alternative explicitly so there's a concrete place for that code
             # to go besides an extra scene.
             if getattr(unit, "id", "") == "integration_pass":
+                _key_list = [s.get("key", "") for s in scenes if isinstance(s, dict)] or [_boot]
+                _file_list = ", ".join(
+                    f"`./scenes/{''.join(p.capitalize() for p in re.split(r'[_-]', k))}Scene.js`"
+                    for k in _key_list
+                )
                 context += (
                     "\n- You ALSO need to instantiate/wire this project's other "
                     "systems (import and construct the sibling units' classes, "
@@ -1327,9 +1332,17 @@ def build_prompt(
                     f"`{_boot}` scene class's `create()`, before it does its "
                     "own scene content/transition, OR in a plain function "
                     "called once before `new Phaser.Game(...)` is constructed. "
-                    f"There must be EXACTLY {len(scenes) or 3} scene classes "
+                    f"There must be EXACTLY {len(_key_list)} scene classes "
                     f"total, one per key above ({_keys or 'the declared keys'}) "
                     "— no more.\n"
+                    f"- The ONLY scene files you may create are: {_file_list}. "
+                    "Do NOT create ANY additional scene file or class — no "
+                    "'Boot', 'Preload', 'Loading', or 'Init' scene, no matter "
+                    "how natural that pattern feels from other Phaser projects "
+                    "you've seen. This project's scene graph has no room for "
+                    f"one: `{_boot}` (one of the files above) already IS the "
+                    "first thing the player sees, and its own create() is "
+                    "where preload/wiring code belongs.\n"
                 )
     # (B) FRONTEND-CALLS-BACKEND + PLAYABLE GAMEPLAY — these are the MARKET-
     # STANDARD contract for EVERY browser client unit, whether or not a
