@@ -1204,14 +1204,24 @@ def _scene_flow_check(unit, unit_dir: Path, frontend_plan: Optional[dict] = None
         )
 
     # Ignore the frontend_plan file itself (scenes.json) and unit readme notes.
+    # BUG: .ts/.tsx were missing from this suffix list entirely — any unit
+    # whose scenes are TypeScript (observed: menu_system's StartScene.ts /
+    # GameOverScene.ts) was silently treated as having NO scene files, so
+    # scene_flow never ran on it at all (returned the "not applicable" PASS
+    # below) regardless of what scene key it registered under. That let a
+    # scene self-register under an invented key with zero verification at
+    # the unit that owns it — the mismatch only surfaced later, and as a
+    # failure on the CONSUMING unit (integration_pass), not the actual
+    # offender.
     scene_files = [
         p for p in unit_dir.rglob("*")
         if p.is_file()
-        and p.suffix in (".tscn", ".gd", ".js", ".jsx")
+        and p.suffix in (".tscn", ".gd", ".js", ".jsx", ".ts", ".tsx")
         and not any(seg in p.parts for seg in ("__pycache__", "node_modules"))
         and not p.name.startswith("scenes.json")
         and not p.name == "README.md"
         and not p.name.lower().startswith("readme")
+        and not p.name.endswith(".d.ts")
     ]
     if not scene_files:
         # Backend/data-only unit — no frontend scene files to reference scenes.
@@ -1219,7 +1229,7 @@ def _scene_flow_check(unit, unit_dir: Path, frontend_plan: Optional[dict] = None
             name="scene_flow",
             tool="scene_flow",
             exit_code=0,
-            stdout_excerpt=f"No frontend scene files (.tscn/.gd/.js) in {getattr(unit, 'id', 'unit')} — scene flow not applicable",
+            stdout_excerpt=f"No frontend scene files (.tscn/.gd/.js/.ts) in {getattr(unit, 'id', 'unit')} — scene flow not applicable",
             stderr_excerpt="",
             duration_ms=0,
         )
@@ -1250,12 +1260,109 @@ def _scene_flow_check(unit, unit_dir: Path, frontend_plan: Optional[dict] = None
         r"""(?:change_scene_to_file|change_scene_to_packed|change_scene|goto_scene|start_scene|\.start|\.switch|\.launch|\.push)\s*[(=]\s*["']([A-Za-z_][A-Za-z0-9_]*)["']"""
     )
 
+    # Phaser class-registration key: `super('X')` or `super({key: 'X'})` declares
+    # what key THIS scene class is reachable under. The original checker only
+    # scanned outbound TRANSITIONS (scene.start('X')) for unknown keys — it never
+    # validated the class's own declared key against the contract, so a scene
+    # registered under an invented name (never caught here) would only surface
+    # much later when a sibling unit tried to .start() it and got flagged instead
+    # (real case: menu_system's StartScene self-registered under 'StartScene' via
+    # `super({key: StartScene.key})`, invisible to this scanner because the key
+    # is a property reference, not a literal — the ACTUAL bug (wrong key) went
+    # undetected at the unit that owns it and only exploded at integration_pass,
+    # which correctly referenced whatever menu_system exported).
+    #
+    # `class_key_re` catches both the literal and symbolic (dotted-reference)
+    # forms; a symbolic reference is resolved against the UNIT's own source
+    # (this file plus its siblings — e.g. a shared `constants.ts` exporting
+    # SCENE_KEYS is a normal, one-directory-away pattern, not a cross-unit
+    # reach) when possible. Unresolvable symbolic keys are skipped (never
+    # guessed) to avoid false failures on legitimately dynamic/computed keys.
+    class_key_re = re.compile(
+        r"""super\s*\(\s*\{\s*key\s*:\s*["']([A-Za-z_][\w-]*)["']\s*\}|"""
+        r"""super\s*\(\s*\{\s*key\s*:\s*([A-Za-z_][\w.]*)\s*\}|"""
+        r"""super\s*\(\s*["']([A-Za-z_][\w-]*)["']\s*\)|"""
+        r"""super\s*\(\s*([A-Za-z_][\w.]*)\s*\)"""
+    )
+
+    # Resolution corpus: this unit's own scene_files plus any sibling
+    # constants-ish source (.ts/.js/.tsx/.jsx) in the same unit directory —
+    # covers the common `import { SCENE_KEYS } from './constants'` shape
+    # without reaching into other units.
+    _corpus_paths = set(scene_files) | {
+        p for p in unit_dir.rglob("*")
+        if p.is_file()
+        and p.suffix in (".ts", ".js", ".tsx", ".jsx")
+        and not any(seg in p.parts for seg in ("__pycache__", "node_modules"))
+    }
+    _unit_corpus = "\n".join(
+        p.read_text(encoding="utf-8", errors="replace") for p in _corpus_paths
+    )
+
+    def _resolve_symbolic_scene_key(token: str, _depth: int = 0) -> Optional[str]:
+        """Best-effort resolution of a dotted symbolic scene-key reference to
+        its literal string value, scanning this unit's own source (this file
+        plus siblings — see `_unit_corpus` above). Returns None when it can't
+        be resolved — never guess. Handles the two shapes actually seen:
+          - object literal:  const SCENE_KEYS = { start: 'StartScene', ... }
+          - class static field: class StartScene { static key = SCENE_KEYS.start }
+        The second form's value can itself be another dotted reference
+        (as above) — resolved with one level of recursion.
+        """
+        if _depth > 3 or "." not in token:
+            return None
+        obj_name, prop = token.split(".", 1)
+        # Object literal: const/static OBJ = { ..., prop: 'value', ... }
+        obj_re = re.compile(
+            r"\b(?:const|static)\s+" + re.escape(obj_name) + r"\s*=\s*\{([^}]*)\}"
+        )
+        m = obj_re.search(_unit_corpus)
+        if m:
+            prop_re = re.compile(re.escape(prop) + r"""\s*:\s*["']([^"']+)["']""")
+            pm = prop_re.search(m.group(1))
+            if pm:
+                return pm.group(1)
+        # Class static field: class OBJ ... { ... static prop = VALUE; ... }
+        class_re = re.compile(r"\bclass\s+" + re.escape(obj_name) + r"\b[^{]*\{")
+        cm = class_re.search(_unit_corpus)
+        if cm:
+            field_re = re.compile(r"\bstatic\s+" + re.escape(prop) + r"\s*=\s*([^;]+);")
+            fm = field_re.search(_unit_corpus, cm.end())
+            if fm:
+                value = fm.group(1).strip()
+                lit = re.match(r"""^["']([^"']+)["']$""", value)
+                if lit:
+                    return lit.group(1)
+                if re.match(r"^[A-Za-z_][\w.]*$", value):
+                    return _resolve_symbolic_scene_key(value, _depth + 1)
+        return None
+
     for path in scene_files:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except Exception as exc:  # unreadable file -> surface, don't crash
             failures.append(f"{path.name}: unreadable ({exc})")
             continue
+
+        # Class-registration keys: scanned over the whole file (not gated by
+        # flow_tokens — `super(` doesn't match those transition tokens).
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for cm in class_key_re.finditer(line):
+                lit1, sym1, lit2, sym2 = cm.groups()
+                if lit1 or lit2:
+                    target = lit1 or lit2
+                else:
+                    token = sym1 or sym2
+                    if not token:
+                        continue
+                    target = _resolve_symbolic_scene_key(token)
+                    if target is None:
+                        continue  # unresolvable — don't guess, don't fail
+                visited.append(target)
+                if target not in valid_keys:
+                    failures.append(
+                        f"{path.name}:{lineno} registers under unknown scene key '{target}'"
+                    )
 
         # Only scan lines with a flow token (avoid matching scene names in comments/prose).
         for lineno, line in enumerate(text.splitlines(), 1):
