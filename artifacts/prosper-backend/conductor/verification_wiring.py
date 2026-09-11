@@ -700,7 +700,21 @@ class VerificationWiring:
 
             # Get the failure details
             failure_checks = [c for c in record.levels[1].checks if c.exit_code != 0]
-            failure_reason = "\n".join([f"{c.name}: {c.stderr_excerpt}" for c in failure_checks])
+            # BUG: this used to join c.stderr_excerpt ONLY. Most L1/L2 checks
+            # (scene_flow, js_import_integrity, ...) put their actual failure
+            # description in stdout_excerpt and leave stderr_excerpt as a
+            # secondary/empty note — e.g. scene_flow's stdout carries
+            # "Scene flow FAIL: BootScene.js:30 references unknown scene
+            # 'StartScene'" (which key, which file, which line) while its
+            # stderr just says "missing=Scenes not referenced in code: game,
+            # game_over". Dropping stdout meant the patch LLM never saw which
+            # key/file/line was wrong — only a vague "some scenes unreferenced"
+            # note — so it patched blind for 3 rounds, once even inventing a
+            # new file that made it worse (real case: menu_system/4f324c8e).
+            failure_reason = "\n".join(
+                f"{c.name}: {c.stdout_excerpt}" + (f" | {c.stderr_excerpt}" if c.stderr_excerpt else "")
+                for c in failure_checks
+            )
             failure_sources = _attach_failing_sources(unit, failure_checks)
 
             # Create patch prompt
@@ -809,7 +823,21 @@ class VerificationWiring:
 
             # Get the failure details
             failure_checks = [c for c in record.levels[2].checks if c.exit_code != 0]
-            failure_reason = "\n".join([f"{c.name}: {c.stderr_excerpt}" for c in failure_checks])
+            # BUG: this used to join c.stderr_excerpt ONLY. Most L1/L2 checks
+            # (scene_flow, js_import_integrity, ...) put their actual failure
+            # description in stdout_excerpt and leave stderr_excerpt as a
+            # secondary/empty note — e.g. scene_flow's stdout carries
+            # "Scene flow FAIL: BootScene.js:30 references unknown scene
+            # 'StartScene'" (which key, which file, which line) while its
+            # stderr just says "missing=Scenes not referenced in code: game,
+            # game_over". Dropping stdout meant the patch LLM never saw which
+            # key/file/line was wrong — only a vague "some scenes unreferenced"
+            # note — so it patched blind for 3 rounds, once even inventing a
+            # new file that made it worse (real case: menu_system/4f324c8e).
+            failure_reason = "\n".join(
+                f"{c.name}: {c.stdout_excerpt}" + (f" | {c.stderr_excerpt}" if c.stderr_excerpt else "")
+                for c in failure_checks
+            )
 
             # Create patch prompt with test failure details
             patch_prompt = f"""
