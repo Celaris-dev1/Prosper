@@ -150,7 +150,14 @@ _OPENAI_MODELS: Dict[str, str] = {
 }
 
 _TOKENMIX_MODELS: Dict[str, str] = {
-    "default": "qwen3.5-flash",
+    # deepseek-v4-flash — verified live (2026-09-11) at full production scale:
+    # a ~750-prompt-token / 2288-completion-token request returned real,
+    # substantial JSON content (5490 chars) in ~29s, no hang, no empty
+    # response. Promoted out of the generic low-priority BYOK chain (was
+    # "last resort") into its own top-tier slot in build_attempt_list —
+    # TokenHarbor's free tier is exhausted for the week and this is the
+    # strongest validated option found today.
+    "default": "deepseek-v4-flash",
 }
 
 _FIREWORKS_MODELS: Dict[str, str] = {
@@ -342,6 +349,15 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
         model = _resolve_model("tokenharbor", preferred)
         attempts.append(("tokenharbor", TOKENHARBOR_BASE, model, tokenharbor_keys))
 
+    # -0.75. TokenMix (if key present) — promoted from the generic low-
+    # priority BYOK chain into its own top-tier slot; see _TOKENMIX_MODELS
+    # above for the live production-scale verification that earned it this
+    # spot right behind TokenHarbor.
+    tokenmix_keys = get_all_provider_keys("tokenmix")
+    if tokenmix_keys:
+        model = _resolve_model("tokenmix", preferred)
+        attempts.append(("tokenmix", TOKENMIX_BASE, model, tokenmix_keys))
+
     # 0. Mistral (if key present) — PRIMARY. OpenAI-compatible /v1 API, large
     # context. Sits above NVIDIA so the primary is Mistral when its key is set.
     mistral_keys = get_all_provider_keys("mistral")
@@ -371,13 +387,13 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
         model = _resolve_model("fireworks", preferred)
         attempts.append(("fireworks", FIREWORKS_BASE, model, fireworks_keys))
 
-    # 2–6. BYOK providers — included if their key env var is set
+    # 2–5. BYOK providers — included if their key env var is set. TokenMix
+    # moved out of this chain into its own top-tier slot above (see -0.75).
     byok_chain = [
         ("google",      GOOGLE_AI_BASE),
         ("groq",        GROQ_BASE),
         ("openrouter",  OPENROUTER_BASE),
         ("openai",      OPENAI_BASE),
-        ("tokenmix",    TOKENMIX_BASE),
     ]
     for provider, base in byok_chain:
         keys = get_all_provider_keys(provider)
