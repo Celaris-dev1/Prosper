@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Tuple
 from core.secrets import get_prosper_secret_key
 
 # ── Endpoint bases ──────────────────────────────────────────────────────────
+TOKENHARBOR_BASE    = os.getenv("TOKENHARBOR_BASE",   "https://tokenharbor.ai/v1")
 MISTRAL_BASE        = os.getenv("MISTRAL_BASE",       "https://api.mistral.ai/v1")
 KIRA_BASE           = os.getenv("KIRA_BASE",          "https://kiraai.vn/api/v1")
 NVIDIA_BASE         = os.getenv("NVIDIA_BASE",        "https://integrate.api.nvidia.com/v1")
@@ -69,6 +70,8 @@ def _get_keys(env_var: str) -> List[str]:
 
 def get_all_provider_keys(provider: str) -> List[str]:
     """Return all keys for a provider (supports comma-separated key rotation)."""
+    if provider == "tokenharbor":
+        return _get_keys("TOKENHARBOR_API_KEY")
     if provider == "mistral":
         return _get_keys("MISTRAL_API_KEY")
     if provider == "kira":
@@ -201,8 +204,25 @@ _KIRA_MODELS: Dict[str, str] = {
     "default":        "glm-5.3-free",
 }
 
+_TOKENHARBOR_MODELS: Dict[str, str] = {
+    # deepseek-v4-flash:free — the exact model Prosper's prompts were
+    # originally tuned around (matches Fireworks' own accounts/fireworks/
+    # models/deepseek-v4-flash-0731). Verified live (2026-09-11) at
+    # production scale: a ~830-prompt-token / 1536-completion-token request
+    # returned real, substantial content in ~22s with no hang — the most
+    # reliable of every free/third-party option tried this session (NVIDIA's
+    # kimi-k3, Kira's glm-5.3-free, and every model on the Kios router all
+    # hung or returned empty on prompts this size).
+    "deepseek-v4":    "deepseek-v4-flash:free",
+    "gpt-5-nano":     "deepseek-v4-flash:free",
+    "gpt-5.4-nano":   "deepseek-v4-flash:free",
+    "default":        "deepseek-v4-flash:free",
+}
+
 def _resolve_model(provider: str, logical_model: str) -> str:
     """Map a logical model name to the equivalent for a provider."""
+    if provider == "tokenharbor":
+        return _TOKENHARBOR_MODELS.get(logical_model, _TOKENHARBOR_MODELS["default"])
     if provider == "mistral":
         return _MISTRAL_MODELS.get(logical_model, _MISTRAL_MODELS["default"])
     if provider == "kira":
@@ -310,6 +330,16 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
         preferred = "gpt-5-nano"
 
     attempts: list = []
+
+    # -1. TokenHarbor (if key present) — MAIN, tried before everything else.
+    # OpenAI-compatible /v1 API serving deepseek-v4-flash:free. Verified the
+    # most reliable of every fallback option tried this session (see
+    # _TOKENHARBOR_MODELS above) — placed ahead of Mistral by explicit
+    # request once Fireworks itself went down and needed a real substitute.
+    tokenharbor_keys = get_all_provider_keys("tokenharbor")
+    if tokenharbor_keys:
+        model = _resolve_model("tokenharbor", preferred)
+        attempts.append(("tokenharbor", TOKENHARBOR_BASE, model, tokenharbor_keys))
 
     # 0. Mistral (if key present) — PRIMARY. OpenAI-compatible /v1 API, large
     # context. Sits above NVIDIA so the primary is Mistral when its key is set.
