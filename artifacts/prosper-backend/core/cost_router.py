@@ -188,20 +188,21 @@ _MISTRAL_MODELS: Dict[str, str] = {
     "default":        "mistral-medium-3.5",
 }
 
-# kiraai.vn — a free third-party OpenAI-compatible proxy in front of GLM-5.3 /
-# Qwen3.8, not the model vendor's own API. Verified live (2026-09-11): a large
-# production-shaped prompt (design-doc generation, ~5k prompt tokens, 1800
-# completion tokens) returned real structured JSON in ~21s with no reasoning
-# overhead — notably faster and more reliable than NVIDIA's only working
-# model (moonshotai/kimi-k3), which stalls for minutes on prompts this size.
-# It's a free community proxy with no SLA (could rate-limit, change terms, or
-# disappear without notice), so keep NVIDIA/Fireworks wired as real fallbacks
-# behind it rather than depending on this alone.
+# kiraai.vn — a free third-party OpenAI-compatible proxy offering three free
+# models (glm-5.3-free, glm-5.3-flash-free, qwen3.8-flash-free), not the
+# model vendors' own APIs. No SLA — availability flips per-model, sometimes
+# within minutes of each other (glm-5.3-free verified live 2026-09-11 with a
+# large production-shaped prompt in ~21s, then later hung repeatedly on the
+# same kind of request while qwen3.8-flash-free stayed responsive). Currently
+# pinned to qwen3.8-flash-free as the one proven live most consistently
+# today; if it degrades too, re-probe all three (curl each with a small
+# prompt) and swap to whichever responds. Keep NVIDIA/Fireworks/TokenHarbor
+# wired as real fallbacks behind this rather than depending on Kira alone.
 _KIRA_MODELS: Dict[str, str] = {
-    "deepseek-v4":    "glm-5.3-free",
-    "gpt-5-nano":     "glm-5.3-free",
-    "gpt-5.4-nano":   "glm-5.3-free",
-    "default":        "glm-5.3-free",
+    "deepseek-v4":    "qwen3.8-flash-free",
+    "gpt-5-nano":     "qwen3.8-flash-free",
+    "gpt-5.4-nano":   "qwen3.8-flash-free",
+    "default":        "qwen3.8-flash-free",
 }
 
 _TOKENHARBOR_MODELS: Dict[str, str] = {
