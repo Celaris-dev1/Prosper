@@ -24,6 +24,7 @@ from core.secrets import get_prosper_secret_key
 
 # ── Endpoint bases ──────────────────────────────────────────────────────────
 MISTRAL_BASE        = os.getenv("MISTRAL_BASE",       "https://api.mistral.ai/v1")
+KIRA_BASE           = os.getenv("KIRA_BASE",          "https://kiraai.vn/api/v1")
 NVIDIA_BASE         = os.getenv("NVIDIA_BASE",        "https://integrate.api.nvidia.com/v1")
 FIREWORKS_BASE      = os.getenv("FIREWORKS_BASE",    "https://api.fireworks.ai/inference/v1")
 GOOGLE_AI_BASE      = os.getenv("GOOGLE_AI_BASE",    "https://generativelanguage.googleapis.com/v1beta/openai")
@@ -70,6 +71,8 @@ def get_all_provider_keys(provider: str) -> List[str]:
     """Return all keys for a provider (supports comma-separated key rotation)."""
     if provider == "mistral":
         return _get_keys("MISTRAL_API_KEY")
+    if provider == "kira":
+        return _get_keys("KIRA_API_KEY")
     if provider == "nvidia":
         return _get_keys("NVIDIA_API_KEY")
     if provider == "fireworks":
@@ -182,10 +185,28 @@ _MISTRAL_MODELS: Dict[str, str] = {
     "default":        "mistral-medium-3.5",
 }
 
+# kiraai.vn — a free third-party OpenAI-compatible proxy in front of GLM-5.3 /
+# Qwen3.8, not the model vendor's own API. Verified live (2026-09-11): a large
+# production-shaped prompt (design-doc generation, ~5k prompt tokens, 1800
+# completion tokens) returned real structured JSON in ~21s with no reasoning
+# overhead — notably faster and more reliable than NVIDIA's only working
+# model (moonshotai/kimi-k3), which stalls for minutes on prompts this size.
+# It's a free community proxy with no SLA (could rate-limit, change terms, or
+# disappear without notice), so keep NVIDIA/Fireworks wired as real fallbacks
+# behind it rather than depending on this alone.
+_KIRA_MODELS: Dict[str, str] = {
+    "deepseek-v4":    "glm-5.3-free",
+    "gpt-5-nano":     "glm-5.3-free",
+    "gpt-5.4-nano":   "glm-5.3-free",
+    "default":        "glm-5.3-free",
+}
+
 def _resolve_model(provider: str, logical_model: str) -> str:
     """Map a logical model name to the equivalent for a provider."""
     if provider == "mistral":
         return _MISTRAL_MODELS.get(logical_model, _MISTRAL_MODELS["default"])
+    if provider == "kira":
+        return _KIRA_MODELS.get(logical_model, _KIRA_MODELS["default"])
     if provider == "nvidia":
         return _NVIDIA_MODELS.get(logical_model, _NVIDIA_MODELS["default"])
     if provider == "google":
@@ -296,6 +317,15 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
     if mistral_keys:
         model = _resolve_model("mistral", preferred)
         attempts.append(("mistral", MISTRAL_BASE, model, mistral_keys))
+
+    # 0.5. Kira (free GLM-5.3 proxy, if key present) — verified faster and
+    # more reliable than NVIDIA's only working model as of 2026-09-11, but
+    # it's an unofficial free proxy with no SLA, so it sits above NVIDIA/
+    # Fireworks for throughput while they stay wired as real fallbacks.
+    kira_keys = get_all_provider_keys("kira")
+    if kira_keys:
+        model = _resolve_model("kira", preferred)
+        attempts.append(("kira", KIRA_BASE, model, kira_keys))
 
     # 1. NVIDIA Nim (if key present). Large context, no TPM ceiling,
     # so the oversized build payloads that fatal-413'd Groq are safe here.
