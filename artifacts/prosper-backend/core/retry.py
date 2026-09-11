@@ -214,8 +214,25 @@ async def retry_with_backoff(
                 status_code = e.response.status_code
                 if status_code not in retry_on_status or attempt >= _budget:
                     raise
-                last_exception = e
                 suggested_delay = _retry_after_from_response(e.response)
+                # A Retry-After far beyond what we're willing to sleep for
+                # (e.g. a provider's own quota/allowance reset, seen live as
+                # "3600" for a 429 that was actually a 7-day quota wall, not
+                # a transient throttle) used to still get retried: capped to
+                # RETRY_AFTER_CAP_SECONDS and slept anyway, up to max_retries
+                # times — burning ~10 minutes per call on a provider that
+                # cannot possibly succeed before the server's own clock says
+                # so. Treat "wants us back well past the cap" as "not
+                # retryable on this provider right now" instead: raise
+                # immediately so the caller's rate-limited-skip logic (see
+                # llm.py's _mark_rate_limited_skipped) parks this provider
+                # and moves to the next one, rather than sleeping through a
+                # capped-but-still-futile retry budget first.
+                if suggested_delay is not None and suggested_delay > RETRY_AFTER_CAP_SECONDS:
+                    if circuit_breaker:
+                        circuit_breaker.record_failure()
+                    raise
+                last_exception = e
                 if circuit_breaker:
                     circuit_breaker.record_failure()
             except httpx.RequestError as e:
