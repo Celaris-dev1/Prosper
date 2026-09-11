@@ -278,8 +278,21 @@ async def retry_with_backoff(
                 # attempt and keeps the breaker open forever under sustained
                 # traffic (permanent wedge). Only the *underlying* provider
                 # errors (handled above) are allowed to advance the counter.
-                last_exception = e
-            else:
+                #
+                # Fail FAST instead of falling through to the sleep-then-
+                # retry loop below: this used to burn a full retry budget
+                # (~40-50s of real sleep, confirmed by direct repro) checking
+                # an already-open breaker that has no way to heal within a
+                # few seconds — and if the 30s recovery_timeout DOES elapse
+                # mid-loop, the resulting half-open probe (one real call) can
+                # itself fail and reopen the breaker with a fresh clock,
+                # making a single provider attempt take up to a minute before
+                # this fallback chain even reaches the NEXT provider. The
+                # caller (llm.py's attempt_list loop) already provides real
+                # fallback — trying the next provider immediately — so there
+                # is no benefit to retrying an open breaker inside this call;
+                # observed live as 7-8 provider attempts each burning ~45s
+                # this way, adding up to 900+ second builder calls.
                 raise
 
         # Calculate delay
