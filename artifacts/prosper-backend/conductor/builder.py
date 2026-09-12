@@ -1382,6 +1382,7 @@ def build_prompt(
         # project each produced a different wrong scene-key pattern, plausibly
         # because the model was reconciling two opposed instructions in the
         # same prompt.
+        _is_export_only = False
         if getattr(unit, "id", "") == "integration_pass":
             context += (
                 "\n\nCROSS-UNIT WIRING ARCHITECTURE (this unit is the exception "
@@ -1395,6 +1396,41 @@ def build_prompt(
                 "gets instantiated and driven from the scene's update(); a scene "
                 "class gets registered under ITS OWN declared key, not "
                 "re-wrapped).\n"
+                f"- {_be_hint}\n"
+            )
+        elif any(getattr(u, "id", "") == "integration_pass" for u in all_units):
+            _is_export_only = True
+            # A designated bookend exists in this project — IT is always the
+            # one that assembles the final Phaser.Game() and index.html (see
+            # the CROSS-UNIT WIRING branch above). Telling every OTHER client
+            # unit to ALSO "synthesize the complete, playable game entirely
+            # inside this unit's own files" made each one independently
+            # invent its own BootScene/GameScene/GameOverScene trio and its
+            # own `new Phaser.Game(...)` — observed live: level_system (job:
+            # "Tilemap loading, collision layers, camera bounds, checkpoint
+            # system") and player_controller BOTH shipped a full second game
+            # (their own index.html, main.js, GameScene.js, GameOverScene.js)
+            # nobody asked for, one of which registered a scene under the
+            # literal key 'boot' — caught by scene_flow, but the real defect
+            # is that a pure logic/service unit tried to own scenes at all.
+            # These units should export plain classes (or, if their own
+            # summary genuinely calls for a declared scene, a Scene
+            # subclass) for integration_pass to import — never their own
+            # game entry point.
+            context += (
+                "\n\nEXPORT-ONLY ARCHITECTURE (this project has a bookend unit, "
+                "integration_pass, that assembles the final game):\n"
+                "- Do NOT create `index.html`, do NOT call `new Phaser.Game(...)`, "
+                "and do NOT register a Phaser `scene: [...]` config. That is "
+                "integration_pass's job, not yours.\n"
+                "- Export plain class(es) implementing this unit's responsibility "
+                "(per its summary) for integration_pass to import and wire in. If "
+                "your responsibility is UI/menu content matching one of the "
+                "declared scene keys above, export that as a Phaser.Scene "
+                "subclass registered under its OWN declared key — but still do "
+                "not instantiate the game yourself.\n"
+                "- Still do not `import` from a sibling unit's directory — only "
+                "integration_pass does cross-unit imports.\n"
                 f"- {_be_hint}\n"
             )
         else:
@@ -1422,35 +1458,58 @@ def build_prompt(
                 "your own files with relative paths.\n"
             )
 
-        context += (
-            "\n\nPLAYABLE GAMEPLAY REQUIREMENT (the scene MUST actually be playable):\n"
-            "- Do NOT ship a static scene. The gameplay scene must contain REAL, "
-            "running game mechanics, not just a title/label.\n"
-            "- It must accept live input (keyboard arrows / WASD / pointer), move a "
-            "player/entity every frame in `update()`, and have at least one "
-            "lose-condition or scoring mechanic.\n"
-            "- Emit genuine game logic in the scene (a body that moves, obstacles or "
-            "enemies, collectibles the player interacts with, a running score/HUD, "
-            "and a game-over state). A scene whose `create()` only adds text and "
-            "whose `update()` is empty is REJECTED as a non-playable stub.\n"
-            "- On game over, allow a restart (re-simulate or re-`scene.start`).\n"
-            "- If the genre is a known arcade game (snake, breakout, pong, flappy, "
-            "space shooter, platformer), implement that specific game faithfully.\n"
-            "\n"
-            "HARD REQUIREMENT — your generation will be REJECTED at merge if ANY of these are missing:\n"
-            "1. Input binding: this.input.keyboard.addKeys() or this.input.on('pointerdown', ...) \n"
-            "   or cursors = this.input.keyboard.createCursorKeys()\n"
-            "2. Moving entity: player/ship/paddle/ball/snake with setPosition() or setVelocity() \n"
-            "   in update(), or .x += / .y += movement every frame\n"
-            "3. Non-empty update(time, delta): MUST move at least one sprite/body every frame based \n"
-            "   on input or game state. An update() whose body is empty or only has comments is a stub.\n"
-            "4. Lose condition OR score: game-over trigger (health <= 0, time out, collision with enemy) \n"
-            "   OR a running score variable that increments on events (kills, pickups, distance traveled)\n"
-            "\n"
-            "A scene that boots to a static title/label with no input bindings and an empty update() \n"
-            "is a FABRICATED STUB — it will be flagged by the liveness probe, rejected at the merge \n"
-            "gate, and force a full rebuild. Do NOT generate one. Emit real, playable game logic.\n"
-        )
+        if _is_export_only:
+            # The PLAYABLE GAMEPLAY hard-requirement below (input binding,
+            # moving entity, update() with per-frame movement) describes what
+            # the FINAL merged gameplay scene needs — it does not apply to
+            # this unit's own files, since this unit doesn't own a scene at
+            # all (see EXPORT-ONLY ARCHITECTURE above). Telling it "your
+            # generation will be REJECTED if input binding / moving entity is
+            # missing" is what led a pure logic unit (level_system: tilemap/
+            # camera/checkpoints) to build its own input-handling scene just
+            # to satisfy this text. State the real bar for an export-only
+            # unit instead: real, working logic in the exported class, not a
+            # scene-shaped stub requirement that doesn't apply to it.
+            context += (
+                "\n\nREAL LOGIC REQUIREMENT (no stub exports):\n"
+                "- Your exported class(es) must contain real, working logic for "
+                "this unit's stated responsibility — not empty methods or "
+                "placeholder comments. Whoever imports this class (integration_pass, "
+                "or a sibling scene) calls its real methods expecting real behavior.\n"
+                "- A method whose body is empty, only logs, or only has comments is "
+                "a stub and will be rejected. Implement the actual mechanic your "
+                "summary describes.\n"
+            )
+        else:
+            context += (
+                "\n\nPLAYABLE GAMEPLAY REQUIREMENT (the scene MUST actually be playable):\n"
+                "- Do NOT ship a static scene. The gameplay scene must contain REAL, "
+                "running game mechanics, not just a title/label.\n"
+                "- It must accept live input (keyboard arrows / WASD / pointer), move a "
+                "player/entity every frame in `update()`, and have at least one "
+                "lose-condition or scoring mechanic.\n"
+                "- Emit genuine game logic in the scene (a body that moves, obstacles or "
+                "enemies, collectibles the player interacts with, a running score/HUD, "
+                "and a game-over state). A scene whose `create()` only adds text and "
+                "whose `update()` is empty is REJECTED as a non-playable stub.\n"
+                "- On game over, allow a restart (re-simulate or re-`scene.start`).\n"
+                "- If the genre is a known arcade game (snake, breakout, pong, flappy, "
+                "space shooter, platformer), implement that specific game faithfully.\n"
+                "\n"
+                "HARD REQUIREMENT — your generation will be REJECTED at merge if ANY of these are missing:\n"
+                "1. Input binding: this.input.keyboard.addKeys() or this.input.on('pointerdown', ...) \n"
+                "   or cursors = this.input.keyboard.createCursorKeys()\n"
+                "2. Moving entity: player/ship/paddle/ball/snake with setPosition() or setVelocity() \n"
+                "   in update(), or .x += / .y += movement every frame\n"
+                "3. Non-empty update(time, delta): MUST move at least one sprite/body every frame based \n"
+                "   on input or game state. An update() whose body is empty or only has comments is a stub.\n"
+                "4. Lose condition OR score: game-over trigger (health <= 0, time out, collision with enemy) \n"
+                "   OR a running score variable that increments on events (kills, pickups, distance traveled)\n"
+                "\n"
+                "A scene that boots to a static title/label with no input bindings and an empty update() \n"
+                "is a FABRICATED STUB — it will be flagged by the liveness probe, rejected at the merge \n"
+                "gate, and force a full rebuild. Do NOT generate one. Emit real, playable game logic.\n"
+            )
 
     return context
 
