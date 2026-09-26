@@ -50,6 +50,23 @@ RETRY_TRANSIENT_CAP = int(os.getenv("PROSPER_UNIT_RETRY_CAP", "3"))
 DEAD_STUB_REGEN_CAP = int(os.getenv("PROSPER_DEAD_STUB_REGEN_CAP", "4"))
 
 
+def _failing_check_detail(record) -> str:
+    """The FINAL failing L1/L2 checks' own messages (file, symbol, line).
+    The notes tags alone (e.g. `L1_FAIL:scene_flow`) can be stale after patch
+    rounds and never say what to change."""
+    out = []
+    try:
+        for lvl in (1, 2):
+            lr = (getattr(record, "levels", None) or {}).get(lvl)
+            for c in getattr(lr, "checks", None) or []:
+                if getattr(c, "exit_code", 0):
+                    msg = (c.stdout_excerpt or "") + (" | " + c.stderr_excerpt if c.stderr_excerpt else "")
+                    out.append(f"L{lvl} {c.name}: {msg[:500]}")
+    except Exception:
+        return ""
+    return ("\nFAILING CHECKS:\n" + "\n".join(out)) if out else ""
+
+
 @dataclass
 class BuildQueue:
     plan:           ProjectPlan
@@ -626,7 +643,8 @@ class BuildQueue:
             self._persist_regen_evidence(
                 pid, unit.id,
                 "unit-gate", "parked",
-                getattr(result, "notes", "") or "verification incomplete",
+                _failing_check_detail(record).lstrip("\n") + "\n"
+                + (getattr(result, "notes", "") or "verification incomplete"),
             )
             return result
 

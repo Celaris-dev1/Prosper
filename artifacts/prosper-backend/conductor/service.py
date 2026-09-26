@@ -284,6 +284,8 @@ class ConductorService:
         _play_gate_regen_cap = int(os.getenv("PROSPER_PLAY_GATE_REGEN_CAP", "3"))
         _play_gate_regen_rounds = 0
         _blocker_repeat_cap = int(os.getenv("PROSPER_BLOCKER_REPEAT_CAP", "3"))
+        _stuck_cap = int(os.getenv("PROSPER_STUCK_UNIT_REGEN_CAP", "3"))
+        _stuck_rounds = 0
         _blocker_repeats = 0
         _last_blockers: tuple = ()
         while True:
@@ -461,7 +463,50 @@ class ConductorService:
                       f"(round {_play_gate_regen_rounds}/{_play_gate_regen_cap}) — "
                       f"re-arming it and re-running the queue.")
                 continue
+            if ok is None:
+                # "Not judged" because units never got approved (a unit parked
+                # after its patch budget, holding its whole subtree PENDING).
+                # This used to return True: a half-built project reported as
+                # a success with no regen at all. Re-arm the stuck units with
+                # their persisted regen evidence (bounded), then fail honestly.
+                _stuck = self._stuck_units(plan)
+                if _stuck:
+                    _stuck_rounds += 1
+                    if _stuck_rounds > _stuck_cap:
+                        print(f"[conductor] ❌ Project {plan.spec.id}: units "
+                              f"{', '.join(_stuck)} still not approved after "
+                              f"{_stuck_cap} re-arm round(s).")
+                        self.store.append_event(BuildEvent(
+                            project_id=plan.spec.id, unit_id=None, kind="build.failed",
+                            payload={"error": f"Units never approved: {', '.join(_stuck)}"},
+                        ))
+                        return False
+                    for _ru in _stuck:
+                        from conductor.verification_record import clear_verification_records
+                        clear_verification_records(_ru)
+                        self.store.set_unit_state(plan.spec.id, _ru, UnitState.PENDING)
+                        _unit_dir = self.workspace / "projects" / plan.spec.id / "units" / _ru
+                        if _unit_dir.is_dir():
+                            import shutil
+                            shutil.rmtree(_unit_dir, ignore_errors=True)
+                    print(f"[conductor] 🔄 Project {plan.spec.id}: re-arming stuck "
+                          f"unit(s) {', '.join(_stuck)} "
+                          f"(round {_stuck_rounds}/{_stuck_cap}) with regen evidence.")
+                    continue
             return True if ok is None else ok
+
+    def _stuck_units(self, plan: ProjectPlan) -> list:
+        """Units parked/failed/blocked (not merely pending behind them)."""
+        stuck_states = {"awaiting_review", "failed", "blocked", "rejected"}
+        out = []
+        for u in getattr(plan, "units", None) or []:
+            try:
+                st = self.store.get_unit_state(plan.spec.id, u.id)
+            except Exception:
+                continue
+            if getattr(st, "value", st) in stuck_states:
+                out.append(u.id)
+        return out
 
     def _find_backend_service(service_trees: Dict, units_dir: Path) -> Optional[str]:
         """Return the id of a backend unit that contains a FastAPI app (app.py/main.py)

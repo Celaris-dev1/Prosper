@@ -426,13 +426,21 @@ def _attach_failing_sources(unit, failure_checks) -> str:
     names: list[str] = []
     for c in failure_checks:
         blob = f"{c.name}\n{c.stderr_excerpt or ''}\n{c.stdout_excerpt or ''}"
-        for m in _re2.finditer(r"([\w\-./]+\.(?:gd|tscn|tres|py|js))", blob):
+        for m in _re2.finditer(r"([\w\-./]+\.(?:gd|tscn|tres|py|tsx|ts|jsx|mjs|js))\b", blob):
             fn = m.group(1).lstrip("./")
+            if fn not in names:
+                names.append(fn)
+        # "'x' imported from './hazards' but not exported there": the fix
+        # needs the imported module's real exports, not just the importer.
+        for m in _re2.finditer(r"imported from ['\"]\.{1,2}/([\w\-./]+)['\"]", blob):
+            fn = m.group(1).split("/")[-1]
+            if not _re2.search(r"\.\w+$", fn):
+                fn += ".ts" if any(n.endswith(".ts") for n in names) else ".js"
             if fn not in names:
                 names.append(fn)
 
     sections: list[str] = []
-    for nm in names[:3]:
+    for nm in names[:5]:
         stem = nm.split("/")[-1]
         hits = [p for p in ud.rglob(stem) if p.is_file()]
         if not hits:
@@ -732,7 +740,15 @@ class VerificationWiring:
                 "matching <module>.py too, in the SAME subdirectory as the "
                 "other modules.\n"
                 if "reference_integrity" in failure_reason or "Unresolved import" in failure_reason
-                else "Please fix the syntax/structure issues identified above.\n"
+                else (
+                    "IMPORTANT: an import names a symbol the target module does "
+                    "not export. Make the names agree: either rename the import "
+                    "to what the module actually exports (see its CURRENT CONTENT "
+                    "above), or add the missing export to that module — and emit "
+                    "BOTH files so the importer and the module stay in sync.\n"
+                    if "not exported there" in failure_reason
+                    else "Please fix the syntax/structure issues identified above.\n"
+                )
             )
             patch_prompt = f"""
             L1 Verification Failed - Patch Required
