@@ -5,6 +5,7 @@ Main orchestrator that tries all tiers in sequence.
 Registers with game_asset_pipeline.py via the hook.
 """
 
+import os
 import re
 from pathlib import Path
 from typing import Optional, List, Dict, Any
@@ -239,6 +240,9 @@ def build_asset_manifest_from_spec(
         name = hint if isinstance(hint, str) else str(hint.get("name", ""))
         prompt = "" if isinstance(hint, str) else str(hint.get("prompt", ""))
         ptype = _hint_asset_type(hint)
+        # A 2D browser engine can't use a 3D mesh as a texture.
+        if ptype == "model" and any(t in (platform or "").lower() for t in ("phaser", "javascript", "web", "html")):
+            ptype = "sprite"
         keywords = _audio_search_keywords(ptype, name, prompt)
         entries.append({
             "entity_id": f"hint_{name.replace(' ', '_')[:24]}",
@@ -293,6 +297,20 @@ def _hint_asset_type(hint) -> str:
     else:
         name = str(hint).lower()
         prompt = ""
+    # The hint NAME states what the asset is ("player_sprite", "coin_sfx",
+    # "menu_music"); the prompt only describes it, and descriptions of
+    # visuals mention actions ("1 jump pose", "spinning gold coin") that are
+    # also SFX markers. Classifying on the prompt first turned player_sprite
+    # and coin_collectible into sound effects (project 4d48e4b7).
+    name_words = _re.sub(r"[_\-]+", " ", name)
+    if _re.search(r"\b(sprite|tile|tileset|background|icon|texture|image|collectible|hazard|platform|portrait|sheet)\b", name_words):
+        return "sprite"
+    if _re.search(r"\b(sfx|sound|audio)\b", name_words):
+        return "sfx"
+    if _re.search(r"\b(music|bgm|theme|soundtrack|ost)\b", name_words):
+        return "music"
+    if _re.search(r"\b(pixel art|\d+x\d+|frame|animation|spritesheet|sprite)\b", prompt):
+        return "sprite"
     blob = f"{name} {prompt}"
     for m in _SFX_MARKERS:
         if _re.search(rf"\b{_re.escape(m)}\b", blob):
@@ -395,18 +413,53 @@ def fetch_all_spec_assets(spec: Dict[str, Any]) -> Dict[str, Any]:
     entity_hints = spec.get("entity_hints") or []
     max_assets = int(spec.get("max_assets") or 5)
 
+    # Curated genre kit first (e.g. platformer -> Kenney New Platformer Pack):
+    # deterministic role->file mapping instead of the fuzzy keyword search.
+    # Only hints the kit can't place go through the router below.
+    kit_sourced: List[Dict[str, Any]] = []
+    kit_manifest: List[Dict[str, Any]] = []
+    try:
+        from .curated_kits import fetch_kit_assets
+        from .kenney_fetcher import DOWNLOAD_DIR
+        kit = fetch_kit_assets(genre, platform, entity_hints, Path(DOWNLOAD_DIR) / "_kits" / (title or "game").replace("/", "_")[:40])
+    except Exception as e:
+        print(f"[asset_router] curated kit skipped: {e}")
+        kit = None
+    if kit:
+        kit_sourced, kit_manifest = kit["sourced"], kit["manifest"]
+        entity_hints = kit["unplaced_hints"]
+        # The kit already covers the genre's essentials; don't pad with
+        # genre-default router searches.
+        max_assets = len(entity_hints)
+
     manifest_entries = build_asset_manifest_from_spec(
         title, genre, platform, entity_hints, max_assets=max_assets
     )
 
-    sourced = []
+    sourced = list(kit_sourced)
     fallbacks = []
-    for entry in manifest_entries:
+    # Each entry is an independent chain of blocking HTTP searches/downloads
+    # (Kenney -> OGA -> itch, 15-30s timeouts each); routing them one after
+    # another made asset_manifest take many minutes. Route them concurrently.
+    # Order of results is preserved.
+    def _route(entry):
         # Determine the asset_type string route_asset expects
         # ("model"/"sprite"/"sfx"/"music"). Audio (sfx/music) now routes through
         # the router: Kenney packs ship CC0 OGGs, OGA has sound libraries.
+        try:
+            return route_asset(entry["entity_id"], entry["keywords"], entry["type"])
+        except Exception as e:
+            print(f"[asset_router] {entry['entity_id']}: route failed: {e}")
+            return None
+
+    get_current_manifest()  # create the shared manifest before worker threads
+    from concurrent.futures import ThreadPoolExecutor
+    workers = max(1, min(len(manifest_entries), int(os.getenv("PROSPER_ASSET_FETCH_WORKERS", "4"))))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        routed = list(pool.map(_route, manifest_entries)) if manifest_entries else []
+
+    for entry, result in zip(manifest_entries, routed):
         atype = entry["type"]
-        result = route_asset(entry["entity_id"], entry["keywords"], atype)
         if result is not None:
             sourced.append({
                 "entity_id": entry["entity_id"],
@@ -418,7 +471,7 @@ def fetch_all_spec_assets(spec: Dict[str, Any]) -> Dict[str, Any]:
             fallbacks.append(entry["entity_id"])
 
     return {
-        "manifest": manifest_entries,
+        "manifest": kit_manifest + manifest_entries,
         "sourced": sourced,
         "fallbacks": fallbacks,
         "sourced_count": len(sourced),

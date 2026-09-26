@@ -1145,9 +1145,31 @@ def build_prompt(
                     return p.endswith(_BROWSER_2D_EXTS)
                 _sourced = [e for e in _sourced if _usable(e)]
                 if _sourced:
+                    # local_path is relative to the asset_manifest unit; the
+                    # merged game is served from the units root, so the URL a
+                    # browser build must request is asset_manifest/<local_path>.
+                    # Handing the LLM the unit-relative path made every load
+                    # 404 unless the merger's rewrite pass happened to fix it.
+                    _is_browser = any(t in (unit.platform or "").lower()
+                                      for t in ("phaser", "javascript", "js", "web", "html"))
+
+                    def _served(lp: str) -> str:
+                        if _is_browser and not lp.startswith("asset_manifest/"):
+                            return f"asset_manifest/{lp}"
+                        return lp
+
+                    def _extra(e: dict) -> str:
+                        bits = []
+                        if e.get("meta_usage"):
+                            bits.append(str(e["meta_usage"]))
+                        if e.get("meta_width") and e.get("meta_height"):
+                            bits.append(f"{e['meta_width']}x{e['meta_height']}px")
+                        return f" — {'; '.join(bits)}" if bits else ""
+
                     _lines = [
                         f"- `{e.get('entity_id')}` — {e.get('type')} at "
-                        f"`{e.get('local_path')}` (license: {e.get('meta_license') or 'unknown'})"
+                        f"`{_served(e.get('local_path'))}`{_extra(e)} "
+                        f"(license: {e.get('meta_license') or 'unknown'})"
                         for e in _sourced if e.get("local_path")
                     ]
                     # Publish for the deterministic lifecycle injector: when a
@@ -1160,8 +1182,9 @@ def build_prompt(
                             "\n\nASSET CATALOG (AUTHORITATIVE — real downloaded files, "
                             "use these instead of placeholder shapes/colors):\n"
                             + "\n".join(_lines)
-                            + "\nLoad each file you need by its path above (e.g. "
-                            "this.load.image('<entity_id>', '<local_path>') in Phaser "
+                            + "\nLoad each file you need by its exact path above (e.g. "
+                            "this.load.image('<entity_id>', '<path>') / "
+                            "this.load.audio('<entity_id>', '<path>') in Phaser "
                             "preload, or preload('<entity_id>', '<local_path>') in Godot) "
                             "and render with the loaded texture/mesh. Keep attribution "
                             "from the manifest's meta_attribution in a credits line if "
@@ -1789,6 +1812,10 @@ def _preload_wiring_lines() -> list[str]:
         path = e.get("local_path")
         if not eid or not path:
             continue
+        # Phaser-only injector: the merged game is served from the units root,
+        # so the unit-relative manifest path lives under asset_manifest/.
+        if not path.startswith(("asset_manifest/", "http", "/")):
+            path = f"asset_manifest/{path}"
         if path.lower().endswith(_AUDIO_EXTS):
             lines.append(f"    this.load.audio('{eid}', '{path}');")
         else:
@@ -4178,7 +4205,10 @@ Be surgical."""
         asset_dir.mkdir(parents=True, exist_ok=True)
 
         try:
-            result = fetch_all_spec_assets(spec)
+            # Blocking HTTP (requests) all the way down — run it off the event
+            # loop. Called inline it froze the whole API (status, health, every
+            # other build) for as long as the downloads took.
+            result = await asyncio.to_thread(fetch_all_spec_assets, spec)
         except Exception as e:
             return UnitBuildResult(
                 unit_id=unit.id,
