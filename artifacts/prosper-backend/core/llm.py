@@ -220,7 +220,12 @@ async def _try_call(
                     except ValueError:
                         continue
                     if isinstance(ev, dict) and ev.get("error"):
-                        raise LLMTransientError(f"provider stream error: {str(ev['error'])[:200]}")
+                        # A provider-side stream failure is an outage signal, not
+                        # a benign empty-reply blip: raise a non-waived error so it
+                        # counts toward max_retries/the breaker and the call falls
+                        # back to the next provider instead of ~14 retries here.
+                        raise RuntimeError(
+                            f"provider stream unavailable: {str(ev['error'])[:200]}")
                     if ev.get("usage"):
                         usage = ev["usage"]
                     for ch in ev.get("choices") or []:
