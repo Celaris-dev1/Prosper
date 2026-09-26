@@ -67,7 +67,21 @@ TIMEOUT = int(os.getenv("LLM_TIMEOUT", "180"))
 # build forever. This cap guarantees a stuck provider raises TimeoutError and
 # the build fails forward to the next provider / next attempt instead of
 # hanging. Generous (5 min) so healthy large completions are never cut off.
-_PROVIDER_WALL_CLOCK_CAP = float(os.getenv("PROVIDER_WALL_CLOCK_CAP", "300"))
+# Streaming (_try_call) catches a silent connection via the per-chunk read
+# timeout, so this cap only has to stop a provider that keeps streaming
+# forever; it must leave room for a slow model's full large build chunk
+# (NVIDIA GLM: ~20 tok/s → an 8k-token chunk is ~7 min).
+_PROVIDER_WALL_CLOCK_CAP = float(os.getenv("PROVIDER_WALL_CLOCK_CAP", "900"))
+
+
+def _reasoning_effort_for(provider: str) -> Optional[str]:
+    """Per-provider ``reasoning_effort``. NVIDIA-hosted reasoning models (GLM
+    5.3) otherwise spend the entire max_tokens budget reasoning on build-size
+    prompts and return no content (finish_reason=length); "low" returns the
+    code directly. Override with <PROVIDER>_REASONING_EFFORT ("" disables)."""
+    default = "low" if provider == "nvidia" else ""
+    val = os.getenv(f"{provider.upper()}_REASONING_EFFORT", default).strip()
+    return val or None
 
 # Provider call retry budget. "Retry every error, 5 times, 5s apart" — these are
 # the within-call retries (vs. the between-unit BUG-019 retries in queue.py).
@@ -135,60 +149,100 @@ async def _try_call(
     max_tokens: int,
     json_mode: bool,
     timeout: int,
+    reasoning_effort: Optional[str] = None,
 ) -> tuple:
-    """Returns (content, tokens_used)."""
+    """Returns (content, tokens_used).
+
+    Streams the completion (SSE) so ``timeout`` bounds the gap between chunks,
+    not the whole generation: slow-but-alive providers (NVIDIA GLM at ~20 tok/s
+    needs several minutes for a large build chunk) are no longer killed, while
+    a connection that goes silent still fails fast. Reasoning deltas are
+    dropped; only ``content`` is returned. A provider that ignores ``stream``
+    and answers with plain JSON is handled too.
+    """
     payload: dict = {
         "model":       model,
         "messages":    messages,
         "temperature": temperature,
         "max_tokens":  max_tokens,
+        "stream":      True,
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
 
+    parts: List[str] = []
+    usage: dict = {}
+    finish = None
+    data = None
     async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(
+        async with client.stream(
+            "POST",
             f"{base_url}/chat/completions",
             headers=_auth_headers(key),
             json=payload,
-        )
-        if resp.status_code >= 400:
-            print(f"[LLM] {base_url} error {resp.status_code}: {resp.text[:300]}")
-        resp.raise_for_status()
-        data = resp.json()
+        ) as resp:
+            if resp.status_code >= 400:
+                body = (await resp.aread()).decode(errors="replace")
+                print(f"[LLM] {base_url} error {resp.status_code}: {body[:300]}")
+                resp.raise_for_status()
+            ctype = resp.headers.get("content-type", "")
+            if "text/event-stream" not in ctype:
+                data = json.loads(await resp.aread())
+            else:
+                async for line in resp.aiter_lines():
+                    line = line.strip()
+                    if not line.startswith("data:"):
+                        continue
+                    chunk = line[5:].strip()
+                    if chunk == "[DONE]":
+                        break
+                    try:
+                        ev = json.loads(chunk)
+                    except ValueError:
+                        continue
+                    if isinstance(ev, dict) and ev.get("error"):
+                        raise LLMTransientError(f"provider stream error: {str(ev['error'])[:200]}")
+                    if ev.get("usage"):
+                        usage = ev["usage"]
+                    for ch in ev.get("choices") or []:
+                        delta = ch.get("delta") or ch.get("message") or {}
+                        piece = delta.get("content")
+                        if isinstance(piece, list):
+                            piece = " ".join(p.get("text", "") for p in piece if isinstance(p, dict))
+                        if piece:
+                            parts.append(piece)
+                        finish = ch.get("finish_reason") or finish
 
-    # Handle puter error envelope
-    if isinstance(data, dict) and data.get("success") is False:
-        err = data.get("error", {})
-        raise RuntimeError(f"puter error: {err.get('message', str(err))}")
+    if data is not None:
+        # Non-streaming reply (provider ignored stream=True).
+        if isinstance(data, dict) and data.get("success") is False:
+            err = data.get("error", {})
+            raise RuntimeError(f"puter error: {err.get('message', str(err))}")
+        try:
+            choice = data["choices"][0]
+            content = choice["message"]["content"]
+        except (KeyError, IndexError, TypeError) as e:
+            raise LLMTransientError(
+                "provider returned malformed response (no choices/content)"
+            ) from e
+        if isinstance(content, list):
+            content = " ".join(p["text"] for p in content if "text" in p)
+        usage = data.get("usage", {}) or {}
+        finish = choice.get("finish_reason")
+    else:
+        content = "".join(parts)
 
-    try:
-        choices = data["choices"]
-        if not choices or not choices[0]:
-            raise KeyError("no choices")
-        choice  = choices[0]
-    except (KeyError, IndexError, TypeError) as e:
-        raise LLMTransientError(
-            "provider returned malformed response (no choices)"
-        ) from e
-
-    try:
-        content = choice["message"]["content"]
-    except (KeyError, TypeError) as e:
-        raise LLMTransientError(
-            "provider returned malformed message (no content)"
-        ) from e
-
-    if isinstance(content, list):
-        content = " ".join(p["text"] for p in content if "text" in p)
     if not content or not content.strip():
-        # Providers under load sometimes return 200 with an empty body.
-        # Treat as transient so the caller retries instead of caching/marking
-        # a hard failure on the first empty response.
-        raise LLMTransientError("provider returned empty content")
+        # Providers under load sometimes return 200 with an empty body, and
+        # reasoning models can spend the whole budget thinking
+        # (finish_reason=length, no content). Transient so the caller retries.
+        raise LLMTransientError(
+            f"provider returned empty content (finish_reason={finish})"
+        )
 
-    usage  = data.get("usage", {})
-    tokens = usage.get("total_tokens") or usage.get("completion_tokens", 0)
+    tokens = usage.get("total_tokens") or usage.get("completion_tokens") or len(content) // 4
     return content, int(tokens)
 
 
@@ -269,11 +323,18 @@ async def llm_call(
     # hung) retry on a backend proven incapable of serving this prompt. Without
     # this, Groq 413 → re-try Groq → 413 → … a fresh hung request each cycle
     # deadlocks the build. Once Groq rejects one chunk, try the others first.
+    # A cooldown skip only makes sense while another provider can take the
+    # call. When every configured provider is cooling down (e.g. a single
+    # NVIDIA key that timed out once), skipping them all made each llm_call
+    # fail instantly for the whole 15-min TTL and the build burned its unit
+    # retries on "No LLM providers available". Try them anyway in that case.
+    _all_cooling = all(_is_rate_limited_skipped(a[0]) or _is_413_skipped(a[0])
+                       for a in attempt_list)
     for provider, base_url, model, keys in attempt_list:
         if _is_413_skipped(provider):
             print(f"[LLM] skipping {provider}: payload-413 on this build")
             continue
-        if _is_rate_limited_skipped(provider):
+        if _is_rate_limited_skipped(provider) and not _all_cooling:
             print(f"[LLM] skipping {provider}: rate-limited/unhealthy cooldown")
             continue
         for key in keys:
@@ -292,6 +353,7 @@ async def llm_call(
                         max_tokens=tok,
                         json_mode=json_mode,
                         timeout=TIMEOUT,
+                        reasoning_effort=_reasoning_effort_for(provider),
                         max_retries=max_retries_provider,
                         base_delay=base_delay_provider,
                         max_delay=10.0,

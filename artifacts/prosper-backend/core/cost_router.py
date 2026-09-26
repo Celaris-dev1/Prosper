@@ -188,10 +188,14 @@ _NVIDIA_MODELS: Dict[str, str] = {
     # 2026-09-10 — it's a reasoning model (emits reasoning_content before
     # content), so give it enough max_tokens headroom or short replies come
     # back empty with finish_reason=length.
-    "deepseek-v4":    "moonshotai/kimi-k3",
-    "gpt-5-nano":     "moonshotai/kimi-k3",
-    "gpt-5.4-nano":   "moonshotai/kimi-k3",
-    "default":        "moonshotai/kimi-k3",
+    # 2026-09-26: z-ai/glm-5.3 re-verified on the same key — 200 with a clean,
+    # lifecycle-complete Phaser scene in ~47s (glm-5.3-flash is similar);
+    # deepseek-ai/deepseek-v4.1-flash answers but took ~229s to first token.
+    # Set NVIDIA_MODEL to pin a different hosted model without a code change.
+    "deepseek-v4":    os.getenv("NVIDIA_MODEL", "z-ai/glm-5.3"),
+    "gpt-5-nano":     os.getenv("NVIDIA_MODEL", "z-ai/glm-5.3"),
+    "gpt-5.4-nano":   os.getenv("NVIDIA_MODEL", "z-ai/glm-5.3"),
+    "default":        os.getenv("NVIDIA_MODEL", "z-ai/glm-5.3"),
 }
 
 _MISTRAL_MODELS: Dict[str, str] = {
