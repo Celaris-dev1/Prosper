@@ -446,6 +446,11 @@ async def llm_call(
                 if "429" in str(e) or "rate limit" in err_l or "timed out" in err_l \
                         or "timeout" in err_l:
                     _mark_rate_limited_skipped(provider)
+                # 402 / exhausted balance cannot heal within a build: skip the
+                # provider (CodeCraft ran out mid-build and every call first
+                # burned a round trip on it before falling back).
+                if "402" in str(e) or "insufficient" in err_l or "balance" in err_l:
+                    _mark_rate_limited_skipped(provider)
                 if circuit:
                     circuit.rearm(e)
                 last_error = e
