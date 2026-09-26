@@ -100,6 +100,8 @@ def get_all_provider_keys(provider: str) -> List[str]:
         return _get_keys("AIRFORCE_API_KEY")
     if provider == "gateai":
         return _get_keys("GATEAI_API_KEY")
+    if provider == "vyce":
+        return _get_keys("VYCE_API_KEY")
     return []
 
 def select_model(mode: str, budget_pressure: float = 0.0) -> dict:
@@ -386,6 +388,13 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
         preferred = "gpt-5-nano"
 
     attempts: list = []
+
+    # -2. Vyce (if key present) — PRIMARY. OpenAI-compatible /v1 API serving
+    # deepseek-v4.1; verified 2026-09-26 (chat 200). Limit: 4 concurrent.
+    vyce_keys = _get_keys("VYCE_API_KEY")
+    if vyce_keys:
+        attempts.append(("vyce", os.getenv("VYCE_BASE", "https://vyceai.com/v1"),
+                         os.getenv("VYCE_MODEL", "deepseek-v4.1"), vyce_keys))
 
     # -1. TokenHarbor (if key present) — MAIN, tried before everything else.
     # OpenAI-compatible /v1 API serving deepseek-v4-flash:free. Verified the
