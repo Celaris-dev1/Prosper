@@ -1917,6 +1917,67 @@ def _sibling_export_catalog(units_root: Path) -> tuple[dict, dict]:
     return file_exports, siblings
 
 
+def _repair_integration_imports(unit: "Unit", unit_dir: Path, written: list,
+                                units_root: Path) -> int:
+    """Rewrite integration_pass cross-unit imports whose names live in a
+    different sibling file than the one imported (or a file that does not
+    exist), when every name has exactly one exporting file. Returns the
+    number of import statements rewritten.
+
+    Observed (a80199bd): the model kept importing HudOverlay & co. from an
+    invented '../../ui_hud_system/.../HudManager' across regen rounds even
+    with the per-file catalog in the prompt. The right target is known
+    deterministically, so fix the specifier instead of burning regens."""
+    if unit.id != "integration_pass":
+        return 0
+    file_exports, siblings = _sibling_export_catalog(units_root)
+    if not file_exports:
+        return 0
+    homes: dict[str, list[str]] = {}
+    for k, names in file_exports.items():
+        for n in names:
+            homes.setdefault(n, []).append(k)
+    imp_re = re.compile(r"""import\s+\{([^}]*)\}\s+from\s+["'](\.{1,2}/[^"']+)["'];?""")
+    fixed = 0
+    for rel in written:
+        r = str(rel)
+        if not r.endswith((".ts", ".js")):
+            continue
+        fp = unit_dir / r
+        try:
+            src = fp.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        importer_dir = posixpath.dirname(posixpath.join(unit.id, r))
+
+        def _sub(m: "re.Match") -> str:
+            nonlocal fixed
+            spec = m.group(2)
+            target = re.sub(r"\.(js|ts|mjs)$", "",
+                            posixpath.normpath(posixpath.join(importer_dir, spec)))
+            if target.split("/", 1)[0] not in siblings:
+                return m.group(0)
+            names = [n.strip() for n in m.group(1).split(",") if n.strip()]
+            bare = [n.replace("type ", "").split(" as ")[0].strip() for n in names]
+            have = file_exports.get(target, [])
+            if all(b in have for b in bare):
+                return m.group(0)
+            if not all(len(homes.get(b, [])) == 1 for b in bare):
+                return m.group(0)
+            groups: dict[str, list[str]] = {}
+            for n, b in zip(names, bare):
+                groups.setdefault(homes[b][0], []).append(n)
+            fixed += 1
+            return "\n".join(
+                f"import {{ {', '.join(ns)} }} from '"
+                f"{posixpath.relpath(home, importer_dir)}';" for home, ns in groups.items())
+
+        new = imp_re.sub(_sub, src)
+        if new != src:
+            fp.write_text(new, encoding="utf-8")
+    return fixed
+
+
 def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
                                 units_root: Path) -> Optional[str]:
     """Return a defect when the Phaser integration_pass ignores the sibling
@@ -3942,6 +4003,15 @@ class UnitBuilder:
                     workspace_root / "projects" / plan.spec.id / "units")
             except Exception as _pa_e:
                 print(f"[conductor] ⚠️  placeholder-art check skipped for {unit.id}: {_pa_e}")
+            try:
+                _n_fixed = _repair_integration_imports(
+                    unit, unit_dir, _written,
+                    workspace_root / "projects" / plan.spec.id / "units")
+                if _n_fixed:
+                    print(f"[conductor] 🛠 integration_pass: repointed {_n_fixed} cross-unit "
+                          f"import(s) to the files that export those names")
+            except Exception as _ri_e:
+                print(f"[conductor] ⚠️  integration import repair skipped: {_ri_e}")
             try:
                 _unwired = _unwired_integration_defect(
                     unit, unit_dir, _written,
