@@ -1,7 +1,16 @@
 from pathlib import Path
 from types import SimpleNamespace as N
 
+import pytest
+
 import conductor.build_skills as b
+import core.skill_registry as sr
+
+
+@pytest.fixture(autouse=True)
+def isolated_registry(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr, "REGISTRY_DB", tmp_path / "skills.jsonl")
+    monkeypatch.setattr(sr, "_registry", None)
 
 
 def _unit(uid, desc=""):

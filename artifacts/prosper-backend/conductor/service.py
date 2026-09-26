@@ -283,6 +283,9 @@ class ConductorService:
         # retry and a wrong attribution should fail fast rather than churn.
         _play_gate_regen_cap = int(os.getenv("PROSPER_PLAY_GATE_REGEN_CAP", "3"))
         _play_gate_regen_rounds = 0
+        _blocker_repeat_cap = int(os.getenv("PROSPER_BLOCKER_REPEAT_CAP", "3"))
+        _blocker_repeats = 0
+        _last_blockers: tuple = ()
         while True:
             # Run the build queue — the pipeline builds every unit it decomposed.
             # No max_units cap: the unit graph itself decides the scope.
@@ -351,6 +354,29 @@ class ConductorService:
                 # the stale bad output without ever re-running the LLM (defeats
                 # always-regen — the fix here).
                 _regen_units = list(getattr(self, "_project_regen_units", None) or ["integration_pass"])
+                # A regen target cannot rebuild while one of its ancestors is
+                # failed/blocked/rejected: drive() skips it and the gate fails
+                # identically every round (seen: 12 rounds re-arming
+                # integration_pass behind a parked asset_system). Re-arm those
+                # blocking ancestors too, and stop early when the same blocker
+                # set comes back round after round.
+                _blockers = self._blocking_ancestors(plan, _regen_units)
+                if _blockers:
+                    _sig = tuple(sorted(_blockers))
+                    _blocker_repeats = _blocker_repeats + 1 if _sig == _last_blockers else 1
+                    _last_blockers = _sig
+                    if _blocker_repeats > _blocker_repeat_cap:
+                        print(f"[conductor] ❌ Project {plan.spec.id}: ancestors "
+                              f"{', '.join(_sig)} still failing after "
+                              f"{_blocker_repeat_cap} re-arms — stopping regen.")
+                        self.store.append_event(BuildEvent(
+                            project_id=plan.spec.id, unit_id=None, kind="build.failed",
+                            payload={"error": f"Blocking units never converged: {', '.join(_sig)}"},
+                        ))
+                        return False
+                    print(f"[conductor] ⛓️  re-arming blocking ancestor(s) "
+                          f"{', '.join(_sig)} with {', '.join(_regen_units)}")
+                    _regen_units = list(_sig) + [u for u in _regen_units if u not in _sig]
                 for _ru in _regen_units:
                     from conductor.verification_record import clear_verification_records
                     _cleared = clear_verification_records(_ru)
@@ -453,6 +479,26 @@ class ConductorService:
         except Exception:
             return None
         return None
+
+    def _blocking_ancestors(self, plan: ProjectPlan, targets: list) -> list:
+        """Transitive dependencies of `targets` that are failed/blocked/rejected."""
+        by_id = {u.id: u for u in getattr(plan, "units", None) or []}
+        bad = {UnitState.FAILED, UnitState.BLOCKED, UnitState.REJECTED}
+        seen, out, stack = set(), [], list(targets)
+        while stack:
+            uid = stack.pop()
+            for dep in getattr(by_id.get(uid), "depends_on", None) or []:
+                if dep in seen:
+                    continue
+                seen.add(dep)
+                stack.append(dep)
+                try:
+                    st = self.store.get_unit_state(plan.spec.id, dep)
+                except Exception:
+                    st = None
+                if st in bad or getattr(st, "value", None) in {b.value for b in bad}:
+                    out.append(dep)
+        return out
 
     def _persist_regen_evidence(self, pid: str, evidence: dict) -> None:
         """Persist post-merge failure evidence (L3/L4 verdict or browser play

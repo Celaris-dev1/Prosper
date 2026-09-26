@@ -14,6 +14,8 @@ def isolated_registry(tmp_path, monkeypatch):
     monkeypatch.setattr(sr, "REGISTRY_DB", tmp_path / "skills.jsonl")
     monkeypatch.setattr(sr, "_registry", None)
     monkeypatch.setenv("PROSPER_SKILL_TEMPLATES_DIR", str(tmp_path / "templates"))
+    # These tests cover build-saved skills; keep the committed seeds out.
+    monkeypatch.setattr(bs, "SEEDS_DIR", tmp_path / "no-seeds")
     yield
 
 
