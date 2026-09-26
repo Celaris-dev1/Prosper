@@ -36,6 +36,15 @@ TOKENMIX_BASE       = os.getenv("TOKENMIX_BASE",     "https://api.tokenmix.ai/v1
 AIRFORCE_BASE       = os.getenv("AIRFORCE_BASE",     "https://api.airforce/v1")
 GATEAI_BASE         = os.getenv("GATEAI_BASE",       "https://api.gate.ai/openai/v1")
 
+# (provider, default base, default model); key/base/model env vars are
+# <PROVIDER>_API_KEY / <PROVIDER>_BASE / <PROVIDER>_MODEL.
+_EXTRA_PROVIDERS: List[Tuple[str, str, str]] = [
+    ("hcn",    "https://api.hcnsec.cn/v1", "DeepSeek-V4.1-Flash"),
+    ("seekai", "https://seekai.cc/v1",     "deepseek-ai/DeepSeek-V4-Flash-0731"),
+    ("xkiro",  "https://api.xkiro.com/v1", "qwen/qwen3-coder-plus:free"),
+    ("kios",   "https://kiosapi.com/v1",   "agnes-3.0-flash"),
+]
+
 # ── Mode → preferred logical model name ────────────────────────────────────────
 _MODE_MODEL: Dict[str, str] = {
     "plan":                "deepseek-v4",
@@ -102,6 +111,8 @@ def get_all_provider_keys(provider: str) -> List[str]:
         return _get_keys("GATEAI_API_KEY")
     if provider == "vyce":
         return _get_keys("VYCE_API_KEY")
+    if any(provider == name for name, _b, _m in _EXTRA_PROVIDERS):
+        return _get_keys(f"{provider.upper()}_API_KEY")
     return []
 
 def select_model(mode: str, budget_pressure: float = 0.0) -> dict:
@@ -390,11 +401,20 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
     attempts: list = []
 
     # -2. Vyce (if key present) — PRIMARY. OpenAI-compatible /v1 API serving
-    # deepseek-v4.1; verified 2026-09-26 (chat 200). Limit: 4 concurrent.
+    # claude-sonnet-4-6; verified 2026-09-26 (chat 200). Limit: 4 concurrent.
     vyce_keys = _get_keys("VYCE_API_KEY")
     if vyce_keys:
         attempts.append(("vyce", os.getenv("VYCE_BASE", "https://vyceai.com/v1"),
-                         os.getenv("VYCE_MODEL", "deepseek-v4.1"), vyce_keys))
+                         os.getenv("VYCE_MODEL", "claude-sonnet-4-6"), vyce_keys))
+
+    # -1.9. Other OpenAI-compatible providers verified 2026-09-26 (chat 200
+    # with a real reply), in fallback order. Used only when the key is set.
+    for name, base, model in _EXTRA_PROVIDERS:
+        keys = get_all_provider_keys(name)
+        if keys:
+            up = name.upper()
+            attempts.append((name, os.getenv(f"{up}_BASE", base),
+                             os.getenv(f"{up}_MODEL", model), keys))
 
     # -1. TokenHarbor (if key present) — MAIN, tried before everything else.
     # OpenAI-compatible /v1 API serving deepseek-v4-flash:free. Verified the
