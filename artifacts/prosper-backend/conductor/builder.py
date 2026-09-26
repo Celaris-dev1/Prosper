@@ -14,6 +14,7 @@ import contextvars
 import json
 import os
 import re
+import posixpath
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -1889,41 +1890,78 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
     plat = (getattr(unit, "platform", "") or "").lower()
     if not any(t in plat for t in ("phaser", "javascript", "web", "html")) or "three" in plat:
         return None
+    # Exports per FILE (units-root-relative path without extension): the
+    # model must import each name from the file that defines it. A per-unit
+    # name list made it import MapLoader/EntityFactory from LevelManager.ts,
+    # which esbuild rejected, so the merger fell back to another unit's demo.
+    file_exports: dict[str, list[str]] = {}
     siblings: dict[str, list[str]] = {}
     for d in sorted(p for p in units_root.iterdir() if p.is_dir()):
         if d.name in _NON_WIRED_UNITS or d.name.startswith((".", "_")):
             continue
-        names: list[str] = []
-        for f in d.rglob("*"):
+        for f in sorted(d.rglob("*")):
             if f.suffix in (".ts", ".js") and "_failed" not in f.parts \
                     and ".test." not in f.name and f.name not in ("main.ts", "main.js"):
                 try:
-                    names += _EXPORT_NAME_RE.findall(f.read_text(encoding="utf-8", errors="replace"))
+                    names = _EXPORT_NAME_RE.findall(f.read_text(encoding="utf-8", errors="replace"))
+                    names += [n.split(" as ")[-1].strip() for grp in re.findall(
+                        r"\bexport\s*\{([^}]*)\}", f.read_text(encoding="utf-8", errors="replace"))
+                        for n in grp.split(",") if n.strip()]
+                    names += re.findall(r"\bexport\s+(?:const|let|var)\s+([A-Za-z_]\w*)",
+                                        f.read_text(encoding="utf-8", errors="replace"))
                 except Exception:
                     continue
-        if names:
-            siblings[d.name] = names
+                if names:
+                    key = f.relative_to(units_root).with_suffix("").as_posix()
+                    file_exports[key] = sorted(set(names))
+                    siblings.setdefault(d.name, []).extend(names)
     if not siblings:
         return None
-    code = ""
+    problems: list[str] = []
+    wired: set = set()
     for rel in written:
         r = str(rel)
-        if r.endswith((".ts", ".js")):
-            try:
-                code += (unit_dir / r).read_text(encoding="utf-8", errors="replace") + "\n"
-            except Exception:
+        if not r.endswith((".ts", ".js")):
+            continue
+        try:
+            src = (unit_dir / r).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        importer_dir = posixpath.dirname(posixpath.join(unit.id, r))
+        for clause, spec in re.findall(
+                r"""import\s+([^'"]*?)\s+from\s+["'](\.{1,2}/[^"']+)["']""", src):
+            target = posixpath.normpath(posixpath.join(importer_dir, spec))
+            target = re.sub(r"\.(js|ts|mjs)$", "", target)
+            unit_name = target.split("/", 1)[0]
+            if unit_name not in siblings:
                 continue
-    import_paths = re.findall(r"""from\s+["']([^"']+)["']""", code)
-    wired = [s for s in siblings if any(f"/{s}/" in f"/{p}/" or p.rstrip("/").endswith(s)
-                                          for p in import_paths)]
+            wired.add(unit_name)
+            exports = file_exports.get(target)
+            if exports is None:
+                problems.append(f"{r}: '{spec}' is not a file (exporting files: "
+                                + ", ".join(k for k in file_exports if k.startswith(unit_name + "/"))[:300] + ")")
+                continue
+            named = re.search(r"\{([^}]*)\}", clause)
+            for n in (named.group(1).split(",") if named else []):
+                n = n.replace("type ", "").split(" as ")[0].strip()
+                if n and n not in exports:
+                    home = [k for k, v in file_exports.items() if n in v]
+                    problems.append(f"{r}: '{n}' is not exported by {target}"
+                                    + (f" (it is in {home[0]})" if home else " (exists nowhere)"))
     missing = [s for s in siblings if s not in wired]
-    if len(wired) * 2 >= len(siblings):
+    msgs = []
+    if len(wired) * 2 < len(siblings):
+        msgs.append(f"imports {len(wired)}/{len(siblings)} gameplay units and rebuilds the "
+                    f"game itself; import and use the sibling units' classes instead of "
+                    f"writing your own entities/shapes. Not wired: {', '.join(missing)}")
+    if problems:
+        msgs.append("broken cross-unit imports (the bundle cannot build): " + "; ".join(problems[:12]))
+    if not msgs:
         return None
-    listing = "; ".join(f"{s}: {', '.join(sorted(set(siblings[s]))[:6])}" for s in missing)
-    return (f"UNWIRED_INTEGRATION: integration_pass imports {len(wired)}/{len(siblings)} "
-            f"gameplay units and rebuilds the game itself. Import and use the sibling "
-            f"units' exported classes (the path from your file to units/<unit>/..., e.g. '../../<unit>/systems/<unit>/<File>' from integration_pass/integration_pass/) instead of "
-            f"writing your own entities/shapes. Not wired: {listing}")
+    catalog = "; ".join(f"units/{k}: {', '.join(v[:8])}" for k, v in list(file_exports.items())[:30])
+    return ("UNWIRED_INTEGRATION: integration_pass " + " | ".join(msgs)
+            + f". Import paths are relative to your file (from integration_pass/<dir>/X.ts, "
+              f"units/<unit>/... is '../../<unit>/...'). Exports by file: {catalog}")
 
 
 def _preload_wiring_lines() -> list[str]:

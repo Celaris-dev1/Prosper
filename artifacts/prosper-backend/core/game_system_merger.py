@@ -1334,6 +1334,12 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
         return -score
 
     candidates.sort(key=_boot_rank)
+    # Spec/asset units never own the game. Observed (a80199bd): the
+    # integration_pass bundle failed on bad imports and the merger shipped
+    # contracts/src/main.ts, a rectangle demo, as the whole game.
+    _non_game = ("contracts/", "design_subagent/", "asset_manifest/", "asset_system/")
+    if any(not c.startswith(_non_game) for c in candidates):
+        candidates = [c for c in candidates if not c.startswith(_non_game)]
     seen: set = set()
     # Deferred fallback: a candidate that bundled "successfully" but was
     # rejected by a playability guard (dead stub / frozen / event-only).
