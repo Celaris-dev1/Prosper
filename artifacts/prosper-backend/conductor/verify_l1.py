@@ -1365,8 +1365,26 @@ def _scene_flow_check(unit, unit_dir: Path, frontend_plan: Optional[dict] = None
                         continue  # unresolvable — don't guess, don't fail
                 visited.append(target)
                 if target not in valid_keys:
+                    # Name where a symbolic key's value is defined: the patch
+                    # loop otherwise edits the scene file and leaves e.g.
+                    # SCENE_KEYS.MENU = 'menu' in constants.ts untouched,
+                    # failing identically every round (4d48e4b7 core_config).
+                    where = ""
+                    tok = sym1 or sym2
+                    if tok and "." in tok:
+                        obj = tok.split(".", 1)[0]
+                        defs = []
+                        for cp in sorted(_corpus_paths):
+                            try:
+                                if re.search(rf"^\s*(?:export\s+)?(?:const|static|let|var)\s+{re.escape(obj)}\s*(?::[^=]+)?=\s*\{{", cp.read_text(encoding="utf-8", errors="replace"), re.M):
+                                    defs.append(cp.relative_to(unit_dir).as_posix())
+                            except Exception:
+                                continue
+                        if defs:
+                            where = (f" (value of {tok}, defined in {', '.join(defs)} — change it there"
+                                     + ("; keep ONE definition and import it everywhere" if len(defs) > 1 else "") + ")")
                     failures.append(
-                        f"{path.name}:{lineno} registers under unknown scene key '{target}'"
+                        f"{path.name}:{lineno} registers under unknown scene key '{target}'{where}"
                     )
 
         # Only scan lines with a flow token (avoid matching scene names in comments/prose).
@@ -1386,7 +1404,8 @@ def _scene_flow_check(unit, unit_dir: Path, frontend_plan: Optional[dict] = None
     reachable = set(visited) | {boot} if boot else set(visited)
     missing = sorted(valid_keys - reachable)
 
-    failures_note = (f"{len(failures)} invalid scene reference(s): {'; '.join(failures)}"
+    failures_note = (f"{len(failures)} invalid scene reference(s): {'; '.join(failures)}. "
+                     f"Declared scene keys (use exactly these strings): {', '.join(sorted(valid_keys))}"
                      if failures else "")
     missing_note = (f"Scenes not referenced in code: {', '.join(missing)}"
                     if missing else "")

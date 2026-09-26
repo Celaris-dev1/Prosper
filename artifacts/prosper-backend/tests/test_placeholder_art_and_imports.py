@@ -54,3 +54,20 @@ def test_ts_inline_type_import_resolves(tmp_path):
         "import { Movement, type BodyLike } from './movement.js';\n")
     r = _js_import_integrity_check(_unit("player_controller"), d)
     assert r.exit_code == 0, r.stdout_excerpt
+
+
+def test_scene_flow_failure_names_valid_keys_and_definition(tmp_path):
+    from conductor.verify_l1 import _scene_flow_check
+    d = tmp_path / "core_config"
+    (d / "systems").mkdir(parents=True)
+    (d / "scenes").mkdir()
+    (d / "systems" / "constants.ts").write_text(
+        "export const SCENE_KEYS = {\n  MENU: 'menu',\n  GAME: 'game',\n} as const;\n")
+    (d / "scenes" / "MenuScene.ts").write_text(
+        "import { SCENE_KEYS } from '../systems/constants';\n"
+        "export class MenuScene extends Phaser.Scene { constructor() { super(SCENE_KEYS.MENU); } }\n")
+    plan = {"boot": "main_menu", "scenes": [{"key": "main_menu"}, {"key": "game"}]}
+    r = _scene_flow_check(_unit("core_config"), d, plan)
+    assert r.exit_code == 1
+    assert "systems/constants.ts" in r.stdout_excerpt
+    assert "game, main_menu" in r.stdout_excerpt
