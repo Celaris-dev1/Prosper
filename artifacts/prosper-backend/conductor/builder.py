@@ -1431,6 +1431,21 @@ def build_prompt(
                 "re-wrapped).\n"
                 f"- {_be_hint}\n"
             )
+            # The template skill's integration_pass imports the TEMPLATE's
+            # unit paths, which do not exist here; the model copied them or
+            # gave up and rebuilt the game itself (a80199bd). Give it the real
+            # per-file exports of THIS build up front.
+            try:
+                _fx, _ = _sibling_export_catalog(workspace_root / "projects" / project_id / "units")
+                if _fx:
+                    context += (
+                        "\nREAL EXPORTS OF THIS BUILD'S UNITS (import each name from the file "
+                        "listed; from integration_pass/<dir>/X.ts the path to units/<unit>/... is "
+                        "'../../<unit>/...'). Template import paths do NOT exist here:\n"
+                        + "\n".join(f"- units/{k}: {', '.join(v[:12])}" for k, v in _fx.items())
+                        + "\n")
+            except Exception as _cat_e:
+                print(f"[conductor] export catalog skipped for integration_pass: {_cat_e}")
         elif any(getattr(u, "id", "") == "integration_pass" for u in all_units):
             _is_export_only = True
             # A designated bookend exists in this project — IT is always the
@@ -1875,25 +1890,9 @@ _EXPORT_NAME_RE = re.compile(
     r"\bexport\s+(?:default\s+)?(?:abstract\s+)?(?:class|function)\s+([A-Za-z_]\w*)")
 
 
-def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
-                                units_root: Path) -> Optional[str]:
-    """Return a defect when the Phaser integration_pass ignores the sibling
-    gameplay units it is supposed to assemble.
-
-    Observed (a80199bd Slime Hopper 4): every gameplay unit was approved, but
-    integration_pass wrote its own self-contained GameScene out of rectangles
-    and imported none of PlayerController/LevelManager/enemy/collectible/HUD,
-    so the shipped game was a placeholder that crashed the play gate. The
-    prompt asks for the wiring; nothing checked it."""
-    if unit.id != "integration_pass":
-        return None
-    plat = (getattr(unit, "platform", "") or "").lower()
-    if not any(t in plat for t in ("phaser", "javascript", "web", "html")) or "three" in plat:
-        return None
-    # Exports per FILE (units-root-relative path without extension): the
-    # model must import each name from the file that defines it. A per-unit
-    # name list made it import MapLoader/EntityFactory from LevelManager.ts,
-    # which esbuild rejected, so the merger fell back to another unit's demo.
+def _sibling_export_catalog(units_root: Path) -> tuple[dict, dict]:
+    """(exports per units-root-relative file stem, export names per unit) for
+    the gameplay units integration_pass assembles."""
     file_exports: dict[str, list[str]] = {}
     siblings: dict[str, list[str]] = {}
     for d in sorted(p for p in units_root.iterdir() if p.is_dir()):
@@ -1915,6 +1914,29 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
                     key = f.relative_to(units_root).with_suffix("").as_posix()
                     file_exports[key] = sorted(set(names))
                     siblings.setdefault(d.name, []).extend(names)
+    return file_exports, siblings
+
+
+def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
+                                units_root: Path) -> Optional[str]:
+    """Return a defect when the Phaser integration_pass ignores the sibling
+    gameplay units it is supposed to assemble.
+
+    Observed (a80199bd Slime Hopper 4): every gameplay unit was approved, but
+    integration_pass wrote its own self-contained GameScene out of rectangles
+    and imported none of PlayerController/LevelManager/enemy/collectible/HUD,
+    so the shipped game was a placeholder that crashed the play gate. The
+    prompt asks for the wiring; nothing checked it."""
+    if unit.id != "integration_pass":
+        return None
+    plat = (getattr(unit, "platform", "") or "").lower()
+    if not any(t in plat for t in ("phaser", "javascript", "web", "html")) or "three" in plat:
+        return None
+    # Exports per FILE (units-root-relative path without extension): the
+    # model must import each name from the file that defines it. A per-unit
+    # name list made it import MapLoader/EntityFactory from LevelManager.ts,
+    # which esbuild rejected, so the merger fell back to another unit's demo.
+    file_exports, siblings = _sibling_export_catalog(units_root)
     if not siblings:
         return None
     problems: list[str] = []
@@ -3931,8 +3953,9 @@ class UnitBuilder:
         if _placeholder_art:
             final_state = UnitState.FAILED
             notes += f" {_placeholder_art} REGEN_PLACEHOLDER_ART:{unit.id}"
-            print(f"[conductor] 🔄  Unit {unit.id}: placeholder shapes instead of loaded "
-                  f"textures — regenerating (auto-regen, never park)")
+            _why = ("integration wiring defect (UNWIRED_INTEGRATION)" if "UNWIRED_INTEGRATION" in _placeholder_art
+                    else "placeholder shapes instead of loaded textures")
+            print(f"[conductor] 🔄  Unit {unit.id}: {_why} — regenerating (auto-regen, never park)")
         if _dead_stub_defects or _empty_build or _fabricated_backend:
             final_state = UnitState.FAILED
             # Auto-regen: dead-stub liveness, an empty client build (no code
