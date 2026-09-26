@@ -2553,6 +2553,12 @@ class UnitBuilder:
             # fits a single completion and the unit converges.
             _empty_escalations = 0
             _hang_count = 0  # attempts that silently timed out (provider hangs)
+            # Complete files already received from a truncated attempt. A
+            # provider with a hard output cap (CodeCraft stops at ~8k tokens
+            # and still reports a normal finish) truncates the SAME way every
+            # time if the retry must re-emit every file, so later attempts ask
+            # only for the missing files and these are merged back in.
+            _carry: dict = {}
             _chunk_nonce = f"{unit.id}-{os.urandom(3).hex()}"
             for attempt in range(3):
                 if _empty_escalations > 0:
@@ -2686,6 +2692,12 @@ class UnitBuilder:
                             f"({len(files_chunk)} files) rather than retrying and "
                             f"risking a degenerate re-generation."
                         )
+                    if _carry:
+                        _new_paths = {f.get("path") for f in files_chunk}
+                        files_chunk = files_chunk + [f for pth, f in _carry.items()
+                                                     if pth not in _new_paths]
+                        print(f"[conductor] Unit {unit.id}{chunk_label}: merged "
+                              f"{len(_carry)} file(s) kept from the truncated attempt")
                     return parsed_chunk, files_chunk
                 except Exception as e:
                     # Track the most-complete salvageable attempt so a degenerate
@@ -2725,7 +2737,9 @@ class UnitBuilder:
                                 f"(missing terminator: {('=== END OF RESPONSE ===' not in text)}; "
                                 f"gate: {trunc_violations or 'ok'})."
                             )
-                            return _p2 or parsed_chunk, _f2
+                            _p2_paths = {f.get("path") for f in _f2}
+                            return _p2 or parsed_chunk, _f2 + [
+                                f for pth, f in _carry.items() if pth not in _p2_paths]
                         # If the FINAL attempt itself was degenerate (empty / no
                         # complete files) but an EARLIER attempt emitted fully-formed
                         # files, prefer that attempt. A provider that consistently
@@ -2827,6 +2841,26 @@ class UnitBuilder:
                                         f"{rel}:\n"
                                         f"  ```\n{frag}\n  ```"
                                     )
+                        try:
+                            _bad = {str(v).split(":", 1)[0].strip() for v in (trunc_violations or [])}
+                            for _cf2 in _extract_json_and_files(text)[1]:
+                                _pth = _cf2.get("path")
+                                if _pth and _cf2.get("body") and _pth not in _bad \
+                                        and not _completeness_gate([_cf2]):
+                                    _carry[_pth] = _cf2
+                        except Exception:
+                            pass
+                        if _carry:
+                            slice_prompt = slice_prompt + (
+                                "\n\nPREVIOUS ATTEMPT WAS CUT OFF by the output length "
+                                "limit. These files arrived COMPLETE and are kept — do NOT "
+                                "emit them again: " + ", ".join(sorted(_carry)) + ". "
+                                f"Emit ONLY the remaining files ({hint.strip()}), each "
+                                "complete, then === END OF RESPONSE ===. Keep them compact "
+                                "so the response fits."
+                            )
+                            _time.sleep(2 ** attempt)
+                            continue
                         slice_prompt = slice_prompt + (
                             "\n\nPREVIOUS ATTEMPT FAILED: your output was TRUNCATED or "
                             "MALFORMED. The specific problems detected were:\n"
