@@ -1868,6 +1868,64 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
     return None
 
 
+_NON_WIRED_UNITS = ("contracts", "design_subagent", "asset_manifest", "asset_system",
+                    "asset_preloader", "core_config", "integration_pass")
+_EXPORT_NAME_RE = re.compile(
+    r"\bexport\s+(?:default\s+)?(?:abstract\s+)?(?:class|function)\s+([A-Za-z_]\w*)")
+
+
+def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
+                                units_root: Path) -> Optional[str]:
+    """Return a defect when the Phaser integration_pass ignores the sibling
+    gameplay units it is supposed to assemble.
+
+    Observed (a80199bd Slime Hopper 4): every gameplay unit was approved, but
+    integration_pass wrote its own self-contained GameScene out of rectangles
+    and imported none of PlayerController/LevelManager/enemy/collectible/HUD,
+    so the shipped game was a placeholder that crashed the play gate. The
+    prompt asks for the wiring; nothing checked it."""
+    if unit.id != "integration_pass":
+        return None
+    plat = (getattr(unit, "platform", "") or "").lower()
+    if not any(t in plat for t in ("phaser", "javascript", "web", "html")) or "three" in plat:
+        return None
+    siblings: dict[str, list[str]] = {}
+    for d in sorted(p for p in units_root.iterdir() if p.is_dir()):
+        if d.name in _NON_WIRED_UNITS or d.name.startswith((".", "_")):
+            continue
+        names: list[str] = []
+        for f in d.rglob("*"):
+            if f.suffix in (".ts", ".js") and "_failed" not in f.parts \
+                    and ".test." not in f.name and f.name not in ("main.ts", "main.js"):
+                try:
+                    names += _EXPORT_NAME_RE.findall(f.read_text(encoding="utf-8", errors="replace"))
+                except Exception:
+                    continue
+        if names:
+            siblings[d.name] = names
+    if not siblings:
+        return None
+    code = ""
+    for rel in written:
+        r = str(rel)
+        if r.endswith((".ts", ".js")):
+            try:
+                code += (unit_dir / r).read_text(encoding="utf-8", errors="replace") + "\n"
+            except Exception:
+                continue
+    import_paths = re.findall(r"""from\s+["']([^"']+)["']""", code)
+    wired = [s for s in siblings if any(f"/{s}/" in f"/{p}/" or p.rstrip("/").endswith(s)
+                                          for p in import_paths)]
+    missing = [s for s in siblings if s not in wired]
+    if len(wired) * 2 >= len(siblings):
+        return None
+    listing = "; ".join(f"{s}: {', '.join(sorted(set(siblings[s]))[:6])}" for s in missing)
+    return (f"UNWIRED_INTEGRATION: integration_pass imports {len(wired)}/{len(siblings)} "
+            f"gameplay units and rebuilds the game itself. Import and use the sibling "
+            f"units' exported classes (the path from your file to units/<unit>/..., e.g. '../../<unit>/systems/<unit>/<File>' from integration_pass/integration_pass/) instead of "
+            f"writing your own entities/shapes. Not wired: {listing}")
+
+
 def _preload_wiring_lines() -> list[str]:
     """this.load.* lines for every usable catalog entry (images then audio)."""
     entries = _ASSET_CATALOG_CTX.get() or []
@@ -3824,6 +3882,14 @@ class UnitBuilder:
                     workspace_root / "projects" / plan.spec.id / "units")
             except Exception as _pa_e:
                 print(f"[conductor] ⚠️  placeholder-art check skipped for {unit.id}: {_pa_e}")
+            try:
+                _unwired = _unwired_integration_defect(
+                    unit, unit_dir, _written,
+                    workspace_root / "projects" / plan.spec.id / "units")
+                if _unwired:
+                    _placeholder_art = f"{_placeholder_art or ''} {_unwired}".strip()
+            except Exception as _uw_e:
+                print(f"[conductor] ⚠️  integration-wiring check skipped for {unit.id}: {_uw_e}")
         if _placeholder_art:
             final_state = UnitState.FAILED
             notes += f" {_placeholder_art} REGEN_PLACEHOLDER_ART:{unit.id}"
