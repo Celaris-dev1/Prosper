@@ -34,6 +34,26 @@ from typing import Any, Dict, List, Optional
 SCALE_ORDER = ["small", "medium", "large", "mmo"]
 TASK_TYPE = "conductor_template"
 
+# Hand-perfected templates committed with the code. Each is
+# <platform>__<genre>__<scale>/ with a units/ tree (same layout as a merged
+# build) and a SKILL.json. ensure_seed_skills() installs them into the
+# registry the first time a build looks for a template.
+SEEDS_DIR = Path(__file__).resolve().parent / "skill_seeds"
+
+# Generated plans name units differently from build to build (enemy_ai vs
+# combat_system, coin_system vs collectibles_system). Map a unit to the
+# template unit that plays the same role by keywords in its id/title/summary.
+_ROLE_KEYWORDS = {
+    "player_controller": ("player", "character", "movement", "controller", "input"),
+    "combat_system": ("enemy", "enemies", "combat", "hazard", "ai", "damage", "health"),
+    "collectibles_system": ("coin", "collect", "pickup", "item", "reward"),
+    "level_system": ("level", "world", "tile", "map", "terrain", "camera", "platform"),
+    "hud_ui_system": ("hud", "ui", "score", "lives", "interface"),
+    "asset_system": ("asset", "preload", "audio", "sound", "sprite", "animation"),
+    "core_config": ("config", "core", "constant", "setting"),
+    "integration_pass": ("integration", "main", "scene", "menu", "game_over", "flow"),
+}
+
 _SKIP_DIRS = {"node_modules", "__pycache__", ".git", ".pytest_cache", "dist", "build"}
 _SKIP_SUFFIXES = {".log", ".pyc", ".map", ".zip"}
 _MAX_FILE_BYTES = 2_000_000
@@ -255,10 +275,111 @@ def save_build_skill(
         return None
 
 
+_SEEDED = False
+
+
+def ensure_seed_skills(force: bool = False) -> list:
+    """Install committed seed templates (skill_seeds/*) into their slots.
+
+    A seed takes its slot when the slot is empty, its files are gone, or the
+    installed record is an older version of the same seed. A build that later
+    scores higher than the seed's quality replaces it through save_build_skill.
+    Returns the installed skill ids. Never raises."""
+    global _SEEDED
+    if _SEEDED and not force:
+        return []
+    _SEEDED = True
+    installed = []
+    try:
+        from core.skill_registry import GameSkill, _flush
+        if not SEEDS_DIR.is_dir():
+            return []
+        reg = _registry()
+        reg._ensure()
+        for seed in sorted(SEEDS_DIR.iterdir()):
+            meta_p = seed / "SKILL.json"
+            units = seed / "units"
+            if not meta_p.is_file() or not units.is_dir():
+                continue
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+            platform = normalize_platform(meta["platform"])
+            genre = meta["genre"].strip().lower()
+            scale = normalize_scale(meta.get("scale"))
+            seed_version = int(meta.get("seed_version", 1))
+            quality = float(meta.get("quality_score", 10.0))
+            current = _find_slot_record(reg, platform, genre, scale)
+            if current and current.template_dir and Path(current.template_dir).is_dir():
+                same_seed = (current.extra or {}).get("seed") == seed.name
+                if not same_seed and (current.quality_score or 0) >= quality:
+                    continue
+                if same_seed and int((current.extra or {}).get("seed_version", 0)) >= seed_version and not force:
+                    continue
+            root = templates_root()
+            root.mkdir(parents=True, exist_ok=True)
+            tpl = root / _slot(platform, genre, scale)
+            staging = root / f".{tpl.name}.staging"
+            shutil.rmtree(staging, ignore_errors=True)
+            shutil.copytree(units, staging)
+            (staging / "SKILL.json").write_text(json.dumps({**meta, "source": "seed"}, indent=2), encoding="utf-8")
+            if tpl.exists():
+                shutil.rmtree(tpl, ignore_errors=True)
+            staging.rename(tpl)
+            desc = meta.get("description") or f"Hand-perfected {genre} template for {platform} ({scale})."
+            extra = {"tags": [platform, genre, f"scale:{scale}", "template", "seed"],
+                     "source": "seed", "language": "typescript", "seed": seed.name,
+                     "seed_version": seed_version}
+            if current:
+                current.archived_versions.append(current.code_snippet)
+                current.name = meta.get("name") or current.name
+                current.description = desc
+                current.code_snippet = _manifest_snippet(tpl)
+                current.version += 1
+                current.updated_at = time.time()
+                current.quality_score = quality
+                current.template_dir = str(tpl)
+                current.project_id = meta.get("project_id")
+                current.extra = {**(current.extra or {}), **extra}
+                _flush(reg._skills)
+                sid = current.id
+            else:
+                sid = reg.add(GameSkill(
+                    name=meta.get("name") or f"{platform.title()} {genre} template ({scale})",
+                    description=desc, code_snippet=_manifest_snippet(tpl), task_type=TASK_TYPE,
+                    success_rate=1.0, genre=genre, platform=platform, mechanic=f"template:{scale}",
+                    verifier_level="browser-play", scale=scale, template_dir=str(tpl),
+                    quality_score=quality, project_id=meta.get("project_id"), extra=extra,
+                ))
+            installed.append(sid)
+            print(f"[skills] installed seed template {seed.name} -> {tpl} (skill {sid})")
+    except Exception as e:
+        print(f"[skills] seed install skipped (non-blocking): {e}")
+    return installed
+
+
+def _template_units(tpl: Path) -> list:
+    return sorted(p.name for p in tpl.iterdir() if p.is_dir() and p.name != "asset_manifest")
+
+
+def match_template_unit(unit: Any, template_units: list) -> Optional[str]:
+    """The template unit that plays the same role as ``unit``."""
+    uid = (getattr(unit, "id", "") or "").lower()
+    if uid in template_units:
+        return uid
+    words = set(re.split(r"[^a-z0-9]+", " ".join(
+        str(getattr(unit, a, "") or "") for a in ("id", "title", "summary")).lower()))
+    best, best_hits = None, 0
+    for tu in template_units:
+        hits = sum(1 for k in _ROLE_KEYWORDS.get(tu, ()) if k in words or any(w.startswith(k) for w in words))
+        if hits > best_hits:
+            best, best_hits = tu, hits
+    return best
+
+
 def find_build_skill(platform: str, genre: str, scale: str):
     """Best template skill for a build: same platform required; prefer same
     genre, then the nearest scale tier, then quality."""
     try:
+        ensure_seed_skills()
         reg = _registry()
         reg._ensure()
         platform, scale = normalize_platform(platform), normalize_scale(scale)
@@ -287,7 +408,7 @@ def _read(p: Path, limit: int) -> str:
         return ""
 
 
-def build_skill_context(unit: Any, plan: Any, *, budget: int = 9000) -> str:
+def build_skill_context(unit: Any, plan: Any, *, budget: int = 14000) -> str:
     """Prompt block with the matching template's proven files for this unit."""
     try:
         skill = find_build_skill(unit.platform or plan.spec.platform,
@@ -297,8 +418,10 @@ def build_skill_context(unit: Any, plan: Any, *, budget: int = 9000) -> str:
         tpl = Path(skill.template_dir)
         files = [(p, rel) for p, rel in _iter_files(tpl) if p.suffix.lower() in _TEXT_SUFFIXES
                  and not rel.endswith("SKILL.json") and not rel.startswith("asset_manifest/assets/downloaded/")]
-        uid = unit.id.lower()
-        own = [(p, r) for p, r in files if r.split("/")[0].lower() == uid]
+        tunit = match_template_unit(unit, _template_units(tpl))
+        own = [(p, r) for p, r in files if tunit and r.split("/")[0] == tunit]
+        shared = [(p, r) for p, r in files
+                  if r.startswith("core_config/") and tunit != "core_config" and r.endswith((".ts", ".js"))]
         boot = [(p, r) for p, r in files if r in ("index.html",)]
         assets = [r for _, r in _iter_files(tpl) if _is_asset(r) and not r.endswith(".json")]
 
@@ -313,17 +436,22 @@ def build_skill_context(unit: Any, plan: Any, *, budget: int = 9000) -> str:
                f"{'up' if SCALE_ORDER.index(target_scale) > SCALE_ORDER.index(normalize_scale(skill.scale)) else 'down'} accordingly")
             + ". Reuse its structure (scene lifecycle, input, physics, asset loading, "
               "HUD, game-over/restart) and adapt names/content to THIS spec and "
-              "contracts; do not copy identifiers that conflict with them.",
+              "contracts; do not copy identifiers that conflict with them. "
+              "Implement ONLY the scene keys this build's scene plan declares — drop "
+              "template scenes the plan does not list, and use the plan's exact key "
+              "strings in SCENE_KEYS."
+            + (f" The template unit playing this unit's role is `{tunit}`; its files follow."
+               if tunit else ""),
         ]
         if assets:
             parts.append("Asset files that loaded correctly in the template "
                          "(load real files like these via this.load.*, never "
                          "placeholder generateTexture boxes):\n" + "\n".join(assets[:20]))
         used = sum(len(x) for x in parts)
-        for p, rel in own + boot:
+        for p, rel in own + shared + boot:
             if used >= budget:
                 break
-            body = _read(p, min(4000, budget - used))
+            body = _read(p, min(7000, budget - used))
             if body.strip():
                 block = f"\n--- template file `{rel}` ---\n```\n{body}\n```"
                 parts.append(block)

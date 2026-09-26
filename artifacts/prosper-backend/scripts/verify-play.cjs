@@ -161,8 +161,15 @@ function __probeInitScript() {
     }
     return ctx;
   };
+  // Sample AFTER the engine's frame callback has drawn. Reading before cb()
+  // sees a WebGL drawing buffer that was already cleared when the previous
+  // frame was composited (preserveDrawingBuffer defaults to false), so every
+  // sample of a real, fully drawn Phaser WebGL game came back as one solid
+  // color and the gate reported BLANK-RENDER.
   window.requestAnimationFrame = (cb) => raf((t) => {
     P.frames++;
+    let ret;
+    if (cb) ret = cb(t);
     try {
       const cv = document.querySelector('canvas');
       if (cv && P.canvasHash.length < 12) {
@@ -175,7 +182,7 @@ function __probeInitScript() {
         }
       }
     } catch (_) {}
-    if (cb) return cb(t);
+    return ret;
   });
   // Canvas hash that works for BOTH 2D and WebGL canvases. A `drawImage(gameCanvas,
   // 0,0,32,32)` into a 2D context yields BLACK (RGB=0) for a WebGL canvas in

@@ -780,12 +780,27 @@ Example system entry:
         targets = {"small": (3, 6), "medium": (5, 9), "large": (7, 14)}.get(
             base_scale, (3, 6)
         )
+        scenes = plan.to_dict()["scenes"]
+        boot = plan.boot
+        # Browser Phaser games load their assets in a dedicated preloader scene
+        # that then starts the first real screen (asset_system builds it, the
+        # proven template does the same). Without it declared, a correct
+        # preloader registered under 'preloader' failed scene_flow as an
+        # "unknown scene key" (4d48e4b7 asset_system, hard-parked).
+        # Gate on the requested platform: the genre profile's frontend_engine
+        # says "phaser" for a platformer even when the build targets Godot.
+        is_phaser = any(t in (platform or "").lower() for t in ("phaser", "javascript", "web", "html"))
+        if is_phaser and not any(
+            re.search(r"boot|preload", str(sc.get("key", "")), re.I) for sc in scenes
+        ):
+            scenes = [{"key": "preloader", "transitions_to": [boot] if boot else [], "api_deps": []}] + scenes
+            boot = "preloader"
         return {
             "engine": resolved.frontend_engine,
             "platform": platform,
             "scale": plan.scale or scale.get("name", "small"),
-            "boot": plan.boot,
-            "scenes": plan.to_dict()["scenes"],
+            "boot": boot,
+            "scenes": scenes,
             "min_scenes": targets[0],
             "max_scenes": targets[1],
         }

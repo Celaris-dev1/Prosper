@@ -1811,6 +1811,15 @@ _ASSET_CATALOG_CTX: contextvars.ContextVar = contextvars.ContextVar(
 
 _AUDIO_EXTS = (".mp3", ".ogg", ".wav")
 
+# Scene keys that are not gameplay: boot/preload plus menu, options, pause
+# and result screens. Those legitimately have no update() loop and no player
+# input/movement; judging them as gameplay flagged e.g. an options_audio or
+# game_over scene as a DEAD STUB and regenerated a correct unit forever.
+_NON_GAMEPLAY_SCENE_RE = (
+    r"boot|load|init|preload|menu|title|splash|option|setting|pause|"
+    r"over|result|win|lose|victory|credit|score|leaderboard"
+)
+
 _SHAPE_CALL_RE = re.compile(
     r"\.add\.(rectangle|circle|triangle|ellipse|star|polygon|arc)\s*\(|generateTexture\s*\(")
 
@@ -3102,7 +3111,7 @@ class UnitBuilder:
                     if _is_phaser_scene_class:
                         _scene_life_keys = re.findall(r'super\(\s*["\']([^"\']+)["\']', _body) or ["GameScene"]
                         _is_gameplay = any(
-                            not re.search(r"boot|load|init|preload", k, re.I)
+                            not re.search(_NON_GAMEPLAY_SCENE_RE, k, re.I)
                             for k in _scene_life_keys
                         )
                         for _life in ("preload(", "create(", "update("):
@@ -3141,7 +3150,7 @@ class UnitBuilder:
                     if _is_phaser_scene_class:
                         # Only flag gameplay scenes (not boot/preload/init placeholders)
                         _keys = re.findall(r'super\(\s*["\']([^"\']+)["\']', _body) or ["GameScene"]
-                        _gameplay_keys = [k for k in _keys if not re.search(r"boot|load|init|preload", k, re.I)]
+                        _gameplay_keys = [k for k in _keys if not re.search(_NON_GAMEPLAY_SCENE_RE, k, re.I)]
                         if _gameplay_keys:
                             # Signals are evaluated across the unit's WHOLE breadth
                             # (all emitted files), not this scene file alone. A thin
