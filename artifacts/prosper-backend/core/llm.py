@@ -178,6 +178,7 @@ async def _try_call(
     parts: List[str] = []
     usage: dict = {}
     finish = None
+    saw_done = False
     data = None
     # httpx's read timeout is per socket read, so it would cut a provider that
     # stays silent while it thinks before the first token (CodeCraft on a
@@ -214,6 +215,7 @@ async def _try_call(
                         continue
                     chunk = line[5:].strip()
                     if chunk == "[DONE]":
+                        saw_done = True
                         break
                     try:
                         ev = json.loads(chunk)
@@ -255,6 +257,14 @@ async def _try_call(
         finish = choice.get("finish_reason")
     else:
         content = "".join(parts)
+        if not saw_done and finish is None:
+            # The stream closed with neither [DONE] nor a finish_reason: the
+            # provider dropped the connection mid-reply (CodeCraft, observed
+            # cutting build files at ~6k tokens). Returning the partial text
+            # made the builder fail on unbalanced braces; retry instead.
+            raise RuntimeError(
+                f"provider stream unavailable: ended early after {len(content)} chars "
+                f"(no [DONE], no finish_reason)")
 
     if not content or not content.strip():
         # Providers under load sometimes return 200 with an empty body, and
