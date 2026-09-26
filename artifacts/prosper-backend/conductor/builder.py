@@ -1984,6 +1984,13 @@ class UnitBuilder:
         # bugs.txt SPECIAL SECTION 1 fix B: pre-fetch learned-knowledge crystals
         # (async — build_prompt itself stays sync) keyed on platform+genre.
         _learned = await retrieve_learned_context(unit)
+        # Reuse the best proven template skill for this platform/genre/scale
+        # (conductor/build_skills.py) — real files from a build that played.
+        try:
+            from conductor.build_skills import build_skill_context
+            _learned = (_learned or "") + build_skill_context(unit, plan)
+        except Exception as _bse:
+            print(f"[conductor] template skill injection skipped for {unit.id}: {_bse}")
         context = build_prompt(
             unit, registry, plan.units,
             workspace_root=workspace_root, project_id=plan.spec.id,

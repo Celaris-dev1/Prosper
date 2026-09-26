@@ -1,0 +1,379 @@
+"""
+Build skills — turn a playable conductor build into a reusable, scale-aware
+template skill, and feed the best-matching one back into future builds.
+
+Why this exists: the build-success crystallizer (service.py) only writes a
+~4 KB markdown crystal into semantic memory, and retrieval then shows the
+builder the first 1200 chars of one chunk — mostly metadata, never the
+game's actual scene code or asset wiring.  The GameSkillRegistry (/skills)
+was never written or read by the conductor at all.  So nothing a build
+"learned" could actually be reused.
+
+A build skill is:
+  - a full on-disk snapshot of the playable game (source + downloaded assets)
+    under ``<data>/skills/templates/<platform>__<genre>__<scale>/``
+  - one canonical GameSkill record per (platform, genre, scale) slot in the
+    registry (task_type="conductor_template"), replaced only by a build of
+    equal-or-better quality
+  - a prompt block (``build_skill_context``) that shows each unit the proven
+    files for that same unit plus the boot/asset shape, picked by the closest
+    scale tier.
+
+Everything here is best-effort: it must never block or fail a build.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+SCALE_ORDER = ["small", "medium", "large", "mmo"]
+TASK_TYPE = "conductor_template"
+
+_SKIP_DIRS = {"node_modules", "__pycache__", ".git", ".pytest_cache", "dist", "build"}
+_SKIP_SUFFIXES = {".log", ".pyc", ".map", ".zip"}
+_MAX_FILE_BYTES = 2_000_000
+_TEXT_SUFFIXES = {".js", ".ts", ".mjs", ".html", ".css", ".json", ".py", ".gd", ".lua", ".luau", ".md", ".txt"}
+_ASSET_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ogg", ".mp3", ".wav", ".m4a", ".json", ".xml", ".fnt"}
+
+
+def templates_root() -> Path:
+    override = os.getenv("PROSPER_SKILL_TEMPLATES_DIR")
+    if override:
+        return Path(override)
+    data = os.getenv("PROSPER_DATA_DIR") or str(Path(__file__).resolve().parent.parent / "data")
+    return Path(data) / "skills" / "templates"
+
+
+def normalize_platform(platform: Optional[str]) -> str:
+    return (platform or "phaser+js").split("+")[0].strip().lower() or "phaser"
+
+
+def normalize_scale(scale: Optional[str]) -> str:
+    s = (scale or "small").strip().lower()
+    return s if s in SCALE_ORDER else "small"
+
+
+def plan_scale(plan: Any) -> str:
+    fp = getattr(plan, "frontend_plan", None) or {}
+    return normalize_scale(fp.get("scale") if isinstance(fp, dict) else None)
+
+
+def _slot(platform: str, genre: str, scale: str) -> str:
+    safe = lambda s: re.sub(r"[^a-z0-9_-]+", "-", s.lower()).strip("-") or "unknown"
+    return f"{safe(platform)}__{safe(genre)}__{safe(scale)}"
+
+
+def _iter_files(root: Path):
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(root)
+        if any(part in _SKIP_DIRS for part in rel.parts):
+            continue
+        if p.suffix.lower() in _SKIP_SUFFIXES or p.name in ("regen-evidence.json",):
+            continue
+        try:
+            if p.stat().st_size > _MAX_FILE_BYTES:
+                continue
+        except OSError:
+            continue
+        yield p, rel.as_posix()
+
+
+def _is_asset(rel: str) -> bool:
+    return "/assets/" in f"/{rel}" and Path(rel).suffix.lower() in _ASSET_SUFFIXES
+
+
+def score_build(units_dir: Path, play_verdict: Optional[dict]) -> float:
+    """0–10 quality score for choosing the canonical template of a slot.
+
+    Playable is the floor (5). Real asset files and code that actually loads
+    them are worth the most, then scene count / interaction evidence."""
+    score = 0.0
+    v = play_verdict or {}
+    if str(v.get("verdict", "")).lower() == "playable":
+        score += 5.0
+    files = list(_iter_files(units_dir)) if units_dir.is_dir() else []
+    assets = [r for _, r in files if _is_asset(r) and not r.endswith(".json")]
+    if assets:
+        score += 1.5
+    code = ""
+    for p, r in files:
+        if p.suffix.lower() in (".js", ".ts") and "node_modules" not in r:
+            try:
+                code += p.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+    loads = len(re.findall(r"this\.load\.(?:image|spritesheet|audio|atlas)\(", code))
+    if loads:
+        score += min(1.5, 0.25 * loads)
+    if "generateTexture" not in code or loads:
+        score += 0.5
+    scenes = v.get("scene_keys") or v.get("scenes") or []
+    score += min(1.0, 0.25 * len(scenes))
+    if v.get("fallback_boot") or v.get("is_fallback"):
+        score -= 3.0
+    return round(max(0.0, min(10.0, score)), 2)
+
+
+def _registry():
+    from core.skill_registry import get_game_skill_registry
+    return get_game_skill_registry()
+
+
+def _find_slot_record(reg, platform: str, genre: str, scale: str):
+    reg._ensure()
+    for s in reg._skills:
+        if (s.task_type == TASK_TYPE and s.platform == platform
+                and (s.genre or "") == genre and (s.scale or "small") == scale):
+            return s
+    return None
+
+
+def _manifest_snippet(tpl_dir: Path, limit: int = 3500) -> str:
+    rows = []
+    for p, rel in _iter_files(tpl_dir):
+        rows.append(f"{rel} ({p.stat().st_size} B)")
+    text = "FILES:\n" + "\n".join(rows)
+    return text[:limit]
+
+
+def save_build_skill(
+    plan: Any,
+    units_dir: Path,
+    *,
+    play_verdict: Optional[dict] = None,
+    source: str = "build",
+    force: bool = False,
+    name: Optional[str] = None,
+    description: Optional[str] = None,
+) -> Optional[str]:
+    """Snapshot a playable build into its (platform, genre, scale) slot.
+
+    Replaces the slot's template only when the new build scores at least as
+    well as the current one (or ``force``). Returns the skill id, or None when
+    nothing was saved. Never raises."""
+    try:
+        from core.skill_registry import GameSkill, _flush
+
+        units_dir = Path(units_dir)
+        if not units_dir.is_dir():
+            return None
+        spec = plan.spec
+        platform = normalize_platform(spec.platform)
+        genre = (spec.genre or "unknown").strip().lower()
+        scale = plan_scale(plan)
+        quality = score_build(units_dir, play_verdict)
+
+        reg = _registry()
+        current = _find_slot_record(reg, platform, genre, scale)
+        if current and not force and quality < (current.quality_score or 0.0):
+            print(f"[skills] kept existing {platform}/{genre}/{scale} template "
+                  f"(score {current.quality_score} > new {quality})")
+            return current.id
+
+        root = templates_root()
+        root.mkdir(parents=True, exist_ok=True)
+        slot = _slot(platform, genre, scale)
+        tpl = root / slot
+        staging = root / f".{slot}.staging"
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        n_files = n_assets = 0
+        for p, rel in _iter_files(units_dir):
+            dst = staging / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, dst)
+            n_files += 1
+            n_assets += int(_is_asset(rel))
+        meta = {
+            "platform": platform, "genre": genre, "scale": scale,
+            "project_id": spec.id, "title": spec.title, "quality_score": quality,
+            "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "units": [u.id for u in plan.units], "source": source,
+            "play_verdict": {k: v for k, v in (play_verdict or {}).items()
+                             if isinstance(v, (str, int, float, bool, list))},
+        }
+        (staging / "SKILL.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        if tpl.exists():
+            prev = root / f".{slot}.prev"
+            shutil.rmtree(prev, ignore_errors=True)
+            tpl.rename(prev)
+        staging.rename(tpl)
+
+        snippet = _manifest_snippet(tpl)
+        desc = description or (
+            f"Proven, browser-playable {genre} game on {platform} at {scale} scale "
+            f"({len(plan.units)} units, {n_files} files, {n_assets} asset files). "
+            f"Units: {', '.join(meta['units'])}."
+        )
+        if current:
+            current.archived_versions.append(current.code_snippet)
+            current.name = name or current.name
+            current.description = desc
+            current.code_snippet = snippet
+            current.version += 1
+            current.updated_at = time.time()
+            current.quality_score = quality
+            current.template_dir = str(tpl)
+            current.project_id = spec.id
+            current.success_rate = 1.0
+            current.verifier_level = "browser-play"
+            _flush(reg._skills)
+            skill_id = current.id
+        else:
+            skill = GameSkill(
+                name=name or f"{platform.title()} {genre} template ({scale})",
+                description=desc,
+                code_snippet=snippet,
+                task_type=TASK_TYPE,
+                success_rate=1.0,
+                genre=genre,
+                platform=platform,
+                mechanic=f"template:{scale}",
+                verifier_level="browser-play",
+                scale=scale,
+                template_dir=str(tpl),
+                quality_score=quality,
+                project_id=spec.id,
+                # memory/skill.py's view of the shared JSONL (/skills API).
+                extra={"tags": [platform, genre, f"scale:{scale}", "template", "build-success"],
+                       "source": "conductor", "language": "javascript"
+                       if platform in ("phaser", "threejs", "babylonjs", "javascript") else "any"},
+            )
+            skill_id = reg.add(skill)
+        print(f"[skills] saved {platform}/{genre}/{scale} template skill {skill_id} "
+              f"(score {quality}, {n_files} files, {n_assets} assets) -> {tpl}")
+        return skill_id
+    except Exception as e:
+        print(f"[skills] save_build_skill skipped (non-blocking): {e}")
+        return None
+
+
+def find_build_skill(platform: str, genre: str, scale: str):
+    """Best template skill for a build: same platform required; prefer same
+    genre, then the nearest scale tier, then quality."""
+    try:
+        reg = _registry()
+        reg._ensure()
+        platform, scale = normalize_platform(platform), normalize_scale(scale)
+        genre = (genre or "").strip().lower()
+        want = SCALE_ORDER.index(scale)
+        best, best_key = None, None
+        for s in reg._skills:
+            if s.task_type != TASK_TYPE or s.platform != platform:
+                continue
+            if not s.template_dir or not Path(s.template_dir).is_dir():
+                continue
+            dist = abs(SCALE_ORDER.index(normalize_scale(s.scale)) - want)
+            key = (int((s.genre or "") == genre), -dist, s.quality_score or 0.0)
+            if best_key is None or key > best_key:
+                best, best_key = s, key
+        return best
+    except Exception as e:
+        print(f"[skills] find_build_skill failed (non-blocking): {e}")
+        return None
+
+
+def _read(p: Path, limit: int) -> str:
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")[:limit]
+    except Exception:
+        return ""
+
+
+def build_skill_context(unit: Any, plan: Any, *, budget: int = 9000) -> str:
+    """Prompt block with the matching template's proven files for this unit."""
+    try:
+        skill = find_build_skill(unit.platform or plan.spec.platform,
+                                 unit.genre or plan.spec.genre or "", plan_scale(plan))
+        if skill is None:
+            return ""
+        tpl = Path(skill.template_dir)
+        files = [(p, rel) for p, rel in _iter_files(tpl) if p.suffix.lower() in _TEXT_SUFFIXES
+                 and not rel.endswith("SKILL.json") and not rel.startswith("asset_manifest/assets/downloaded/")]
+        uid = unit.id.lower()
+        own = [(p, r) for p, r in files if r.split("/")[0].lower() == uid]
+        boot = [(p, r) for p, r in files if r in ("index.html",)]
+        assets = [r for _, r in _iter_files(tpl) if _is_asset(r) and not r.endswith(".json")]
+
+        target_scale = plan_scale(plan)
+        parts = [
+            f"\n\n**PROVEN TEMPLATE SKILL: {skill.name}** "
+            f"(platform={skill.platform}, genre={skill.genre}, scale={skill.scale}, "
+            f"quality={skill.quality_score}/10, v{skill.version}). This exact code "
+            f"shipped and played in the browser gate. This build is `{target_scale}` scale"
+            + ("" if normalize_scale(skill.scale) == target_scale else
+               f" — scale the template's content (levels, enemy counts, systems) "
+               f"{'up' if SCALE_ORDER.index(target_scale) > SCALE_ORDER.index(normalize_scale(skill.scale)) else 'down'} accordingly")
+            + ". Reuse its structure (scene lifecycle, input, physics, asset loading, "
+              "HUD, game-over/restart) and adapt names/content to THIS spec and "
+              "contracts; do not copy identifiers that conflict with them.",
+        ]
+        if assets:
+            parts.append("Asset files that loaded correctly in the template "
+                         "(load real files like these via this.load.*, never "
+                         "placeholder generateTexture boxes):\n" + "\n".join(assets[:20]))
+        used = sum(len(x) for x in parts)
+        for p, rel in own + boot:
+            if used >= budget:
+                break
+            body = _read(p, min(4000, budget - used))
+            if body.strip():
+                block = f"\n--- template file `{rel}` ---\n```\n{body}\n```"
+                parts.append(block)
+                used += len(block)
+        if not own:
+            parts.append("Template units: " + ", ".join(sorted({r.split('/')[0] for _, r in files if '/' in r})))
+        try:
+            skill.use_count += 1
+            from core.skill_registry import _flush
+            _flush(_registry()._skills)
+        except Exception:
+            pass
+        return "\n".join(parts)
+    except Exception as e:
+        print(f"[skills] build_skill_context skipped for {getattr(unit, 'id', '?')}: {e}")
+        return ""
+
+
+def _cli() -> None:
+    """python -m conductor.build_skills save <project_id> [--force]
+       python -m conductor.build_skills list"""
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m conductor.build_skills")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("save")
+    s.add_argument("project_id")
+    s.add_argument("--force", action="store_true")
+    s.add_argument("--workspace", default=os.getenv("PROSPER_CONDUCTOR_WORKSPACE", "data/conductor"))
+    s.add_argument("--name")
+    sub.add_parser("list")
+    a = ap.parse_args()
+    if a.cmd == "list":
+        reg = _registry(); reg._ensure()
+        for sk in reg._skills:
+            if sk.task_type == TASK_TYPE:
+                print(f"{sk.id}  {sk.platform}/{sk.genre}/{sk.scale}  q={sk.quality_score} v{sk.version} uses={sk.use_count}  {sk.template_dir}")
+        return
+    from conductor.state import Store
+    ws = Path(a.workspace)
+    plan = Store(ws / "conductor" / "state.db").get_plan(a.project_id)
+    if plan is None:
+        raise SystemExit(f"no plan for project {a.project_id} in {ws}")
+    units_dir = ws / "projects" / a.project_id / "units"
+    verdict = {"verdict": "playable"}
+    for vp in (units_dir / "post_merge_verdict.json", units_dir.parent / "post_merge_verdict.json"):
+        if vp.is_file():
+            verdict = json.loads(vp.read_text(encoding="utf-8"))
+            break
+    print(save_build_skill(plan, units_dir, play_verdict=verdict, source="manual", force=a.force, name=a.name))
+
+
+if __name__ == "__main__":
+    _cli()

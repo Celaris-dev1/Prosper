@@ -68,21 +68,32 @@ class GameSkill:
     test_steps_passed:Optional[int]   = None
     build_time_s:     Optional[float] = None
     token_cost_usd:   Optional[float] = None
+    # Conductor build templates (conductor/build_skills.py)
+    scale:            Optional[str]   = None   # small | medium | large | mmo
+    template_dir:     Optional[str]   = None   # on-disk snapshot of the playable game
+    quality_score:    Optional[float] = None   # 0–10, picks the canonical template per slot
+    project_id:       Optional[str]   = None   # conductor project the template came from
     # Dependency graph
     depends_on:       List[str] = field(default_factory=list)  # skill ids
     archived_versions:List[str] = field(default_factory=list)  # old code_snippets
+    # Keys this schema doesn't own. prosper_skills.jsonl is shared with
+    # memory/skill.py's SkillRegistry (language/tags/source/...); both rewrite
+    # the whole file, so unknown keys must round-trip or the other registry's
+    # records get silently corrupted on the next flush.
+    extra:            Dict[str, Any] = field(default_factory=dict, repr=False)
 
     def to_dict(self) -> dict:
         d = asdict(self)
         d.pop("archived_versions", None)  # keep DB lean
-        return d
+        extra = d.pop("extra", None) or {}
+        return {**extra, **d}
 
     @classmethod
     def from_dict(cls, d: dict) -> "GameSkill":
         # Handle missing fields gracefully for backward compatibility
-        field_names = set(cls.__dataclass_fields__.keys())
+        field_names = set(cls.__dataclass_fields__.keys()) - {"extra"}
         filtered_d = {k: d[k] for k in d if k in field_names}
-        return cls(**filtered_d)
+        return cls(**filtered_d, extra={k: v for k, v in d.items() if k not in field_names})
 
 
 # ── Persistence helpers ─────────────────────────────────────
@@ -139,8 +150,8 @@ class GameSkillRegistry:
                 canon.updated_at       = time.time()
                 canon.vision_score     = skill.vision_score
                 canon.success_rate     = skill.success_rate
-                verifier_level         = skill.verifier_level
-                patch_round            = skill.patch_round
+                canon.verifier_level   = skill.verifier_level
+                canon.patch_round      = skill.patch_round
                 _flush(self._skills)
                 return canon.id
             return canon.id

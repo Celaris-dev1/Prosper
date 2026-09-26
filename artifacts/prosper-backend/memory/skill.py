@@ -31,10 +31,10 @@ class Skill:
     id: str
     name: str
     description: str
-    code_snippet: str
-    language: str                  # python | typescript | javascript | bash | any
-    tags: List[str]
-    source: str                    # "build" | "manual" | "learn" | "conductor"
+    code_snippet: str = ""
+    language: str = "any"          # python | typescript | javascript | bash | any
+    tags: List[str] = field(default_factory=list)
+    source: str = "conductor"      # "build" | "manual" | "learn" | "conductor"
     success_count: int = 0
     fail_count: int = 0
     created_at_s: float = field(default_factory=time.time)
@@ -42,13 +42,21 @@ class Skill:
     last_used_iso: Optional[str] = None
     quality_hints: Dict[str, Any] = field(default_factory=dict)
     metadata: Dict[str, Any] = field(default_factory=dict)
+    # Keys owned by core/skill_registry.GameSkill (platform/genre/scale/
+    # template_dir/...), which shares this JSONL file. Round-tripped so a
+    # flush here never strips conductor template skills.
+    extra: Dict[str, Any] = field(default_factory=dict, repr=False)
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        extra = d.pop("extra", None) or {}
+        return {**extra, **d}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Skill":
-        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        own = set(cls.__dataclass_fields__) - {"extra"}
+        return cls(**{k: v for k, v in d.items() if k in own},
+                   extra={k: v for k, v in d.items() if k not in own})
 
     @property
     def success_rate(self) -> float:

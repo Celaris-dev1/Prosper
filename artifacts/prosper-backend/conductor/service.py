@@ -573,7 +573,12 @@ class ConductorService:
             unit_ids = [u.id for u in plan.units]
             scenes = []
             if play_v:
-                scenes = list(play_v.get("scenes") or play_v.get("reached_scenes") or [])[:10]
+                # The browser-play gate records the booted scenes under
+                # "scene_keys" (see the verdict assembly below); "scenes" /
+                # "reached_scenes" never exist, which left every crystal at
+                # "scenes: (n/a)".
+                scenes = list(play_v.get("scene_keys") or play_v.get("scenes")
+                              or play_v.get("reached_scenes") or [])[:10]
             title = f"build-success:{plan.spec.title[:60]}"
             lines = [
                 f"# Build Success — {plan.spec.title}",
@@ -685,6 +690,18 @@ class ConductorService:
                   f"({platform}/{genre}, {stored_via}) — available to future build prompts")
         except Exception as _e:
             print(f"[conductor] build-success crystallization skipped (non-blocking): {_e}")
+
+        # The crystal above is a summary; also snapshot the whole playable game
+        # as a scale-aware template skill (registry + on-disk files) that
+        # builder.build_skill_context feeds back into future builds.
+        try:
+            from conductor.build_skills import save_build_skill
+            _ws = getattr(self, "workspace", None)
+            if _ws is not None:
+                save_build_skill(plan, Path(_ws) / "projects" / pid / "units",
+                                 play_verdict=play_v)
+        except Exception as _se:
+            print(f"[conductor] build skill save skipped (non-blocking): {_se}")
 
     async def _check_project_completeness(self, plan: ProjectPlan) -> Optional[bool]:
         """
