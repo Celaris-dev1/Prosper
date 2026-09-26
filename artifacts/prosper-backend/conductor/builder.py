@@ -1917,6 +1917,66 @@ def _sibling_export_catalog(units_root: Path) -> tuple[dict, dict]:
     return file_exports, siblings
 
 
+_SCENE_KEY_ALIASES = {
+    "boot": "preloader", "preload": "preloader", "loader": "preloader", "loading": "preloader",
+    "menu": "main_menu", "title": "main_menu", "start": "main_menu", "mainmenu": "main_menu",
+    "play": "game", "level": "game", "main": "game", "gameplay": "game",
+    "gameover": "game_over", "end": "game_over", "lose": "game_over",
+}
+
+
+def _canon_scene_key(key: str, declared: set) -> Optional[str]:
+    """Map a class-style scene key ('GameScene', 'MainMenu', 'BootScene') to
+    the plan's declared key, or None when there is no confident match."""
+    if key in declared:
+        return None
+    base = re.sub(r"Scene$", "", key)
+    snake = re.sub(r"(?<!^)(?=[A-Z])", "_", base).lower().replace("-", "_")
+    flat = snake.replace("_", "")
+    for cand in (snake, flat, _SCENE_KEY_ALIASES.get(flat), _SCENE_KEY_ALIASES.get(snake)):
+        if cand and cand in declared:
+            return cand
+    return None
+
+
+def _normalize_scene_keys(unit_dir: Path, written: list, frontend_plan: Optional[dict]) -> int:
+    """Rewrite Phaser scene-key string literals that are class names of
+    declared scenes to the declared key. Observed (a80199bd): integration_pass
+    registered super('GameScene') and started 'GameScene' while the plan
+    declares 'game'; scene_flow parked the unit after 3 patch attempts that
+    each regenerated whole files for a rename."""
+    scenes = (frontend_plan or {}).get("scenes") or []
+    declared = {(s.get("key") if isinstance(s, dict) else getattr(s, "key", None)) for s in scenes}
+    declared.discard(None)
+    if not declared:
+        return 0
+    pat = re.compile(
+        r"""((?:super\(\s*(?:\{\s*key\s*:\s*)?|scene\.(?:start|launch|switch|run|get|stop|sleep|wake|resume|pause|isActive)\(\s*|key\s*:\s*))(['"])([A-Za-z_][\w-]*)\2""")
+    changed = 0
+    for rel in written:
+        r = str(rel)
+        if not r.endswith((".ts", ".js")):
+            continue
+        fp = unit_dir / r
+        try:
+            src = fp.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+
+        def _sub(m: "re.Match") -> str:
+            nonlocal changed
+            new_key = _canon_scene_key(m.group(3), declared)
+            if not new_key:
+                return m.group(0)
+            changed += 1
+            return f"{m.group(1)}{m.group(2)}{new_key}{m.group(2)}"
+
+        new = pat.sub(_sub, src)
+        if new != src:
+            fp.write_text(new, encoding="utf-8")
+    return changed
+
+
 def _repair_integration_imports(unit: "Unit", unit_dir: Path, written: list,
                                 units_root: Path) -> int:
     """Rewrite integration_pass cross-unit imports whose names live in a
@@ -4049,6 +4109,16 @@ class UnitBuilder:
                     workspace_root / "projects" / plan.spec.id / "units")
             except Exception as _pa_e:
                 print(f"[conductor] ⚠️  placeholder-art check skipped for {unit.id}: {_pa_e}")
+            try:
+                _plat_l = (getattr(unit, "platform", "") or "").lower()
+                if "phaser" in _plat_l or "html" in _plat_l or "web" in _plat_l:
+                    _n_keys = _normalize_scene_keys(unit_dir, _written,
+                                                    getattr(plan, "frontend_plan", None))
+                    if _n_keys:
+                        print(f"[conductor] 🛠 {unit.id}: normalized {_n_keys} scene-key "
+                              f"literal(s) to the plan's declared keys")
+            except Exception as _sk_e:
+                print(f"[conductor] ⚠️  scene-key normalization skipped for {unit.id}: {_sk_e}")
             try:
                 _n_fixed = _repair_integration_imports(
                     unit, unit_dir, _written,
