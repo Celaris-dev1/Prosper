@@ -711,8 +711,9 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
         if not p.is_file() or "__pycache__" in p.parts:
             continue
         all_paths.add(p.as_posix())
-        if p.suffix in (".js", ".mjs", ".ts", ".tsx"):
-            all_paths.add(str(p.relative_to(unit_dir)))
+        # Every file, not only JS/TS: `import cfg from './level_config.json'`
+        # is a valid module import, and a JSON sibling that exists must resolve.
+        all_paths.add(p.relative_to(unit_dir).as_posix())
 
     def _resolves(file_rel: str, spec: str) -> bool:
         # Only relative specifiers are statically checkable at L1.
@@ -866,7 +867,7 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
             # every sibling built on top of it. Catch it here instead, while
             # the patch loop can still ask the SAME unit to fix itself.
             target_rel = _same_unit_target(file_rel, spec)
-            if target_rel is None:
+            if target_rel is None or not target_rel.endswith((".js", ".mjs", ".ts", ".tsx")):
                 continue
             try:
                 target_content = (unit_dir / target_rel).read_text(encoding="utf-8", errors="replace")
