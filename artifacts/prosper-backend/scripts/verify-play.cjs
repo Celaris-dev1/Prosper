@@ -28,13 +28,25 @@
 //   6  BLANK-RENDER      — every layer above passed, but no sampled frame
 //                          ever contained more than one solid color: nothing
 //                          is actually drawn (see canvasEverNonUniform).
+//   7  MISSING-ASSETS    — plays, but asset requests 404, sprites render the
+//                          __MISSING texture, or none of asset_manifest's
+//                          downloaded files are ever loaded.
 //
 // Usage: BASE=http://127.0.0.1:8010 node verify-play.cjs [maxWaitMs]
 // Path-robust (Omarchy migration 2026-09-03): resolve playwright relative to
 // this script's backend dir instead of a hardcoded machine path.
 const path = require('path');
 const BACKEND_DIR = path.resolve(__dirname, '..');
-const { chromium } = require(BACKEND_DIR + '/node_modules/playwright');
+// Prefer the backend's own node_modules; fall back to normal resolution,
+// which honours NODE_PATH (service.py points it at `npm root -g`). The
+// absolute-path require alone crashed with MODULE_NOT_FOUND on any install
+// without a local node_modules, and every build read as "not-playable".
+let chromium;
+try {
+  ({ chromium } = require(BACKEND_DIR + '/node_modules/playwright'));
+} catch (_) {
+  ({ chromium } = require('playwright'));
+}
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8010';
 const MAX_WAIT = parseInt(process.argv[2] || '15000', 10); // wait for boot->play
@@ -65,7 +77,11 @@ function loadEnv3() {
 }
 
 console.log(`BASE=${BASE} maxWait=${MAX_WAIT}ms`);
-console.log(`node=${process.version} chromium=${require(BACKEND_DIR + '/node_modules/playwright/package.json').version}`);
+let _pwVersion = '?';
+try { _pwVersion = require('playwright/package.json').version; } catch (_) {
+  try { _pwVersion = require(BACKEND_DIR + '/node_modules/playwright/package.json').version; } catch (__) {}
+}
+console.log(`node=${process.version} playwright=${_pwVersion}`);
 
 // ── Scene-graph contract (Task 36/37) ─────────────────────────────────────
 let PLAN = null;
@@ -623,6 +639,19 @@ function parseVision(text) {
   // walk backward to the nearest one and know which unit to regenerate,
   // instead of failing the whole build with no actionable target.
   page.on('pageerror', err => consoleErrors.push('PAGEERROR: ' + (err.stack || err.message)));
+  // Asset layer evidence: which image/audio files the game actually fetched
+  // from its OWN tree (not a hotlinked CDN), and which asset requests failed.
+  const ASSET_RE = /\.(png|jpe?g|gif|webp|svg|ogg|mp3|wav|m4a)(\?|$)/i;
+  const localAssetsOk = new Set(), assetFailures = new Set(), remoteAssets = new Set();
+  page.on('response', r => {
+    const u = r.url();
+    if (!ASSET_RE.test(u)) return;
+    const local = u.startsWith(BASE);
+    if (r.status() >= 400) assetFailures.add(`${r.status()} ${u.replace(BASE, '')}`);
+    else if (local) localAssetsOk.add(u.replace(BASE, ''));
+    else remoteAssets.add(u);
+  });
+  page.on('requestfailed', r => { if (ASSET_RE.test(r.url())) assetFailures.add(`FAILED ${r.url().replace(BASE, '')}`); });
 
   console.log('1) load game');
   let gotoOk = false;
@@ -788,6 +817,46 @@ function parseVision(text) {
     emitConsoleErrors();
     await browser.close();
     process.exit(6);
+  }
+  // ASSET layer: a game that plays but renders Phaser's missing-texture box,
+  // 404s its sprites, or ignores the licensed files asset_manifest downloaded
+  // (drawing generateTexture rectangles instead) is not shippable. Observed:
+  // 4fe5ab0a passed every layer above with 6 __MISSING sprites and art
+  // hotlinked from a CDN while its own downloads sat unused.
+  let missingTextures = 0;
+  try {
+    missingTextures = await page.evaluate(() => {
+      const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
+      if (!g || !g.scene) return 0;
+      let n = 0;
+      for (const sc of g.scene.getScenes(true)) {
+        for (const o of (sc.children && sc.children.list) || []) {
+          if (o.texture && o.texture.key === '__MISSING') n++;
+        }
+      }
+      return n;
+    });
+  } catch (_) {}
+  let downloadedCount = 0;
+  try {
+    const fs = require('fs'), path = require('path');
+    const mf = path.join(process.env.UNITS_DIR || '', 'asset_manifest', 'assets', 'manifest.json');
+    if (process.env.UNITS_DIR && fs.existsSync(mf)) {
+      const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
+      downloadedCount = (m.sourced || []).filter(e => ASSET_RE.test(String(e.local_path || e.path || ''))).length;
+    }
+  } catch (_) {}
+  console.log(`   assets: local_ok=${localAssetsOk.size} remote=${remoteAssets.size} failed=${assetFailures.size} missing_textures=${missingTextures} downloaded=${downloadedCount}`);
+  const assetProblems = [];
+  if (assetFailures.size) assetProblems.push(`asset requests failed: ${[...assetFailures].slice(0, 6).join('; ')}`);
+  if (missingTextures) assetProblems.push(`${missingTextures} game objects render the __MISSING texture (texture key never loaded)`);
+  if (downloadedCount && !localAssetsOk.size) assetProblems.push(`asset_manifest downloaded ${downloadedCount} files but the game loaded none of them (placeholder graphics)`);
+  if (assetProblems.length && process.env.REQUIRE_ASSETS !== '0') {
+    console.error(`VERDICT: NOT-PLAYABLE — MISSING-ASSETS (${assetProblems.join(' | ')})`);
+    consoleErrors.push(...assetProblems.map(p => 'ASSETS: ' + p));
+    emitConsoleErrors();
+    await browser.close();
+    process.exit(7);
   }
   console.log(`VERDICT: PLAYABLE — L_A_liveness=${layers.liveness} L_B_agency=${layers.agency} L_C_progress=${layers.progress}; physicsOrInput=${hasPhysicsInput} scenes=${(active && active.scenes.join(','))} errors=${final ? final.errors.length : '?'}${backendStatus ? ` backends=${backendStatus.up}/${backendStatus.total}` : ''}`);
 

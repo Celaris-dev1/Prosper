@@ -1978,6 +1978,30 @@ class UnitBuilder:
         registry: ContractRegistry,
         workspace_root: Path,
     ) -> UnitBuildResult:
+        # These two bookend units are deterministic and never use the LLM
+        # output. This dispatch used to sit AFTER the chunked emit below, so
+        # every build first paid for several full LLM generations (minutes
+        # each on a slow provider) and then discarded them.
+        # ── Design subagent unit: deterministic, no LLM chunk protocol ──
+        # The design unit's deliverables are 4 JSON docs (spec/palette/hud/
+        # asset_prompts). Every general-purpose model tried so far either
+        # fabricated a Python backend for it (stripped by the fabrication
+        # containment -> EMPTY_BUILD regen loop) or replied in a format the
+        # chunk parser rejected. core/design_subagent.DesignSubagent already
+        # produces the exact deliverables with genre-seeded defaults and a
+        # graceful no-LLM fallback — call it directly and write its outputs.
+        if unit.id == "design_subagent":
+            return await self._build_design_subagent(plan, unit, workspace_root)
+
+        # ── Asset manifest unit: real downloads, no LLM call ──────
+        # The decomposer emits an "asset_manifest" unit that derives the game's
+        # needed assets from the design subagent's asset prompts and downloads
+        # a bounded set of real licensed files through the tiered asset router
+        # (Kenney -> OpenGameArt -> itch -> generation fallback). Bypass the LLM
+        # entirely — this unit's work is deterministic orchestration.
+        if unit.id == "asset_manifest":
+            return await self._build_asset_manifest(plan, unit, workspace_root)
+
         # Phase 3: Use new build_prompt with context threshold + real sibling
         # API surface (relative to workspace_root + project id so on-disk units
         # are read, keeping cross-unit imports aligned with real exports).
@@ -2662,26 +2686,6 @@ class UnitBuilder:
                     # Never let the reclassifier itself break a build.
                     print("[conductor] ⚠️  dev-placeholder reclassifier failed"
                           " (continuing without it)")
-
-        # ── Design subagent unit: deterministic, no LLM chunk protocol ──
-        # The design unit's deliverables are 4 JSON docs (spec/palette/hud/
-        # asset_prompts). Every general-purpose model tried so far either
-        # fabricated a Python backend for it (stripped by the fabrication
-        # containment -> EMPTY_BUILD regen loop) or replied in a format the
-        # chunk parser rejected. core/design_subagent.DesignSubagent already
-        # produces the exact deliverables with genre-seeded defaults and a
-        # graceful no-LLM fallback — call it directly and write its outputs.
-        if unit.id == "design_subagent":
-            return await self._build_design_subagent(plan, unit, workspace_root)
-
-        # ── Asset manifest unit: real downloads, no LLM call ──────
-        # The decomposer emits an "asset_manifest" unit that derives the game's
-        # needed assets from the design subagent's asset prompts and downloads
-        # a bounded set of real licensed files through the tiered asset router
-        # (Kenney -> OpenGameArt -> itch -> generation fallback). Bypass the LLM
-        # entirely — this unit's work is deterministic orchestration.
-        if unit.id == "asset_manifest":
-            return await self._build_asset_manifest(plan, unit, workspace_root)
 
         # ── Write files (manifest-driven; stale trees are cleaned) ──
         unit_dir = workspace_root / "projects" / plan.spec.id / "units" / unit.id

@@ -1797,6 +1797,9 @@ class ConductorService:
                 return verdict
             env = os.environ.copy()
             env["BASE"] = base
+            # Asset layer: lets verify-play.cjs read asset_manifest's
+            # manifest.json to know which downloaded files the game must use.
+            env["UNITS_DIR"] = str(_Path(units_dir).resolve())
             # scripts/verify-play.cjs `require`s playwright, but this repo has no
             # local node_modules — the package only exists in npm's GLOBAL store.
             # A bare `node script.js` subprocess only searches node_modules
@@ -1859,6 +1862,7 @@ class ConductorService:
                 "scene-mismatch" if rc == 4 else
                 "harness-error" if rc == 5 else
                 "blank-render" if rc == 6 else
+                "missing-assets" if rc == 7 else
                 "not-playable"
             )
             if scenes_path and os.path.isfile(scenes_path):
