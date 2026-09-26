@@ -71,6 +71,9 @@ TIMEOUT = int(os.getenv("LLM_TIMEOUT", "180"))
 # timeout, so this cap only has to stop a provider that keeps streaming
 # forever; it must leave room for a slow model's full large build chunk
 # (NVIDIA GLM: ~20 tok/s → an 8k-token chunk is ~7 min).
+# Longest silence allowed before a stream's first content token (models that
+# think silently on large prompts); after that, TIMEOUT bounds each gap.
+_FIRST_TOKEN_TIMEOUT = float(os.getenv("LLM_FIRST_TOKEN_TIMEOUT", "600"))
 _PROVIDER_WALL_CLOCK_CAP = float(os.getenv("PROVIDER_WALL_CLOCK_CAP", "900"))
 
 
@@ -176,7 +179,12 @@ async def _try_call(
     usage: dict = {}
     finish = None
     data = None
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    # httpx's read timeout is per socket read, so it would cut a provider that
+    # stays silent while it thinks before the first token (CodeCraft on a
+    # ~10k-token build chunk: >180s). Let httpx wait up to the first-token
+    # budget and enforce the tighter inter-chunk gap ourselves below.
+    first_budget = max(timeout, _FIRST_TOKEN_TIMEOUT)
+    async with httpx.AsyncClient(timeout=httpx.Timeout(first_budget, connect=30.0)) as client:
         async with client.stream(
             "POST",
             f"{base_url}/chat/completions",
@@ -191,7 +199,16 @@ async def _try_call(
             if "text/event-stream" not in ctype:
                 data = json.loads(await resp.aread())
             else:
-                async for line in resp.aiter_lines():
+                lines = resp.aiter_lines()
+                while True:
+                    try:
+                        line = await asyncio.wait_for(
+                            lines.__anext__(), timeout=timeout if parts else first_budget)
+                    except StopAsyncIteration:
+                        break
+                    except asyncio.TimeoutError:
+                        raise httpx.ReadTimeout(
+                            f"stream silent for {timeout if parts else first_budget}s") from None
                     line = line.strip()
                     if not line.startswith("data:"):
                         continue
