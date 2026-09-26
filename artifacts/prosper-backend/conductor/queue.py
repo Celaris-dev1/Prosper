@@ -35,7 +35,7 @@ from .state_machine import transition
 from .verification_record import VerificationRecord
 
 MAX_PARALLEL = int(os.getenv("PROSPER_CONDUCTOR_PARALLEL", "3"))
-UNIT_TIMEOUT_S = float(os.getenv("PROSPER_UNIT_TIMEOUT_S", "900"))
+UNIT_TIMEOUT_S = float(os.getenv("PROSPER_UNIT_TIMEOUT_S", "3600"))
 # BUG-019: bounded retry for units that FAIL from transient provider causes
 # (network drop, 429 quota, breaker-open, empty/truncated response). These are
 # NOT genuine unit defects: a failed run should retry, not permanently halt the

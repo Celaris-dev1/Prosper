@@ -2397,9 +2397,11 @@ class UnitBuilder:
                 # carry "timed out" -> _is_transient_failure matches -> the
                 # queue re-attempts the unit (BUG-019) instead of halting.
                 # _CHUNK_LLM_TIMEOUT_S is set above the provider internal
-                # 300s wall-clock so a normally-slow generation isn't falsely
-                # cut, but far below the queue's UNIT_TIMEOUT_S (900s).
-                _CHUNK_LLM_TIMEOUT_S = int(os.getenv("CHUNK_LLM_TIMEOUT_S", "330"))
+                # wall-clock (PROVIDER_WALL_CLOCK_CAP, streaming-era 900s) so a normally-slow generation isn't falsely
+                # cut, but below the queue's UNIT_TIMEOUT_S.
+                _CHUNK_LLM_TIMEOUT_S = int(os.getenv(
+                    "CHUNK_LLM_TIMEOUT_S",
+                    str(int(float(os.getenv("PROVIDER_WALL_CLOCK_CAP", "900"))) + 30)))
                 # Cache-buster: retries of a failed attempt MUST NOT hit the
                 # LLM response cache, or the same degenerate (non-empty but
                 # unparseable) reply is replayed instantly 3x and the unit
