@@ -1190,6 +1190,15 @@ def build_prompt(
                             "from the manifest's meta_attribution in a credits line if "
                             "the license requires it. Do NOT invent asset paths that are "
                             "not listed above.\n"
+                            + ("RENDER WITH THESE TEXTURES: the game's preloader loads every "
+                               "entry above once, under its entity_id as the texture/audio "
+                               "key. In gameplay code refer to the key directly — e.g. "
+                               "this.physics.add.sprite(x, y, 'player_idle'), "
+                               "platforms.create(x, y, 'ground_top'), "
+                               "this.sound.play('sfx_jump'). NEVER draw "
+                               "add.rectangle/circle/triangle or generateTexture stand-ins "
+                               "for anything that has a key above; a unit that does is "
+                               "rejected and regenerated.\n" if _is_browser else "")
                         )
         except Exception as _ae:
             print(f"[conductor] asset-catalog injection skipped for {unit.id}: {_ae}")
@@ -1801,6 +1810,53 @@ _ASSET_CATALOG_CTX: contextvars.ContextVar = contextvars.ContextVar(
 )
 
 _AUDIO_EXTS = (".mp3", ".ogg", ".wav")
+
+_SHAPE_CALL_RE = re.compile(
+    r"\.add\.(rectangle|circle|triangle|ellipse|star|polygon|arc)\s*\(|generateTexture\s*\(")
+
+
+def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
+                            units_root: Path) -> Optional[str]:
+    """Return a defect message when a browser-2D gameplay unit draws stand-in
+    shapes although real textures exist for the same entities.
+
+    Observed (4d48e4b7 level_system): asset_system preloaded all 27 Kenney
+    files under their entity ids, yet level_system built ground, platforms,
+    spikes, coins, enemies and the goal from add.rectangle/triangle/circle.
+    The play gate's asset layer passed (files were loaded), so the shipped
+    game showed coloured boxes. Regenerate such units with the key list."""
+    plat = (getattr(unit, "platform", "") or "").lower()
+    if not any(t in plat for t in ("phaser", "javascript", "web", "html")) or "three" in plat:
+        return None
+    if unit.id in ("asset_system", "asset_manifest", "design_subagent", "contracts", "core_config"):
+        return None
+    mf = units_root / "asset_manifest" / "assets" / "manifest.json"
+    try:
+        sourced = json.loads(mf.read_text(encoding="utf-8")).get("sourced") or []
+    except Exception:
+        return None
+    keys = [e.get("entity_id") for e in sourced
+            if e.get("entity_id") and not str(e.get("local_path", "")).lower().endswith(_AUDIO_EXTS)]
+    if not keys:
+        return None
+    code = ""
+    for rel in written:
+        r = str(rel)
+        if not r.endswith((".ts", ".js")) or "/tests/" in f"/{r}" or ".test." in r or r.endswith("index.html"):
+            continue
+        try:
+            code += (unit_dir / r).read_text(encoding="utf-8", errors="replace") + "\n"
+        except Exception:
+            continue
+    shapes = len(_SHAPE_CALL_RE.findall(code))
+    used = [k for k in keys if re.search(rf"['\"`]{re.escape(k)}['\"`]", code)]
+    if shapes >= 2 and not used:
+        return (f"PLACEHOLDER_ART: {shapes} add.rectangle/circle/triangle/generateTexture "
+                f"stand-ins and no catalog texture key used. The preloader already "
+                f"loads these texture keys - render entities with them "
+                f"(physics.add.staticImage/sprite/group.create(x, y, key)): "
+                + ", ".join(keys[:30]))
+    return None
 
 
 def _preload_wiring_lines() -> list[str]:
@@ -3749,6 +3805,19 @@ class UnitBuilder:
         except Exception as _fab_e:
             print(f"[conductor] ⚠️  fabricated-backend check skipped for {unit.id}: {_fab_e}")
 
+        _placeholder_art = None
+        if not (_dead_stub_defects or _empty_build or _fabricated_backend):
+            try:
+                _placeholder_art = _placeholder_art_defect(
+                    unit, unit_dir, _written,
+                    workspace_root / "projects" / plan.spec.id / "units")
+            except Exception as _pa_e:
+                print(f"[conductor] ⚠️  placeholder-art check skipped for {unit.id}: {_pa_e}")
+        if _placeholder_art:
+            final_state = UnitState.FAILED
+            notes += f" {_placeholder_art} REGEN_PLACEHOLDER_ART:{unit.id}"
+            print(f"[conductor] 🔄  Unit {unit.id}: placeholder shapes instead of loaded "
+                  f"textures — regenerating (auto-regen, never park)")
         if _dead_stub_defects or _empty_build or _fabricated_backend:
             final_state = UnitState.FAILED
             # Auto-regen: dead-stub liveness, an empty client build (no code
@@ -3769,22 +3838,6 @@ class UnitBuilder:
             if _fabricated_backend:
                 print(f"[conductor] 🔄  Unit {unit.id}: FABRICATED_BACKEND — declared "
                       f"spec/asset but wrote backend .py/.sql; regenerating (never park)")
-            if _dead_stub_defects:
-                print(f"[conductor] 🔄  Unit {unit.id}: dead-stub liveness defect detected — regenerating (auto-regen, never park)" +
-                      (f" (notes include {_liveness_defects[:3]})" if _liveness_defects else ""))
-            final_state = UnitState.FAILED
-            # Auto-regen: dead-stub liveness *or* an empty client build (no code
-            # files emitted) both mean the unit is fabricated/no-op — never park
-            # for the gate, always regenerate (bounded by DEAD_STUB_REGEN_CAP).
-            # The empty-build guard covers Godot/Lua/CS where the JS-only liveness
-            # probe doesn't run, so an empty .gd gameplay unit gets the same
-            # always-regen treatment a JS dead-stub does.
-            _regen_tag = f"REGEN_DEAD_STUB:{unit.id}"
-            if _empty_build and not _dead_stub_defects:
-                _regen_tag = f"REGEN_EMPTY_BUILD:{unit.id}"
-            notes += " " + _regen_tag
-            if _empty_build:
-                print(f"[conductor] 🔄  Unit {unit.id}: EMPTY_BUILD (client unit emitted no code) — regenerating (auto-regen, never park)")
             if _dead_stub_defects:
                 print(f"[conductor] 🔄  Unit {unit.id}: dead-stub liveness defect detected — regenerating (auto-regen, never park)" +
                       (f" (notes include {_liveness_defects[:3]})" if _liveness_defects else ""))

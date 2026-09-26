@@ -236,7 +236,7 @@ class BuildQueue:
                 # Distinguish a regeneration (always-regen policy: dead-stub OR
                 # empty-build, higher dedicated cap) from a one-off transient
                 # provider blip (BUG-019).
-                _regen_markers = ("regen_dead_stub", "regen_empty_build", "regen_fabricated_backend")
+                _regen_markers = ("regen_dead_stub", "regen_empty_build", "regen_fabricated_backend", "regen_placeholder_art", "regen_placeholder_art")
                 _notes_low = (result.notes or "").lower()
                 _is_dead_stub = any(m in _notes_low for m in _regen_markers)
                 _cap = DEAD_STUB_REGEN_CAP if _is_dead_stub else RETRY_TRANSIENT_CAP
@@ -313,7 +313,7 @@ class BuildQueue:
             # scene with no input/movement/update(), a client unit that emitted no
             # code, or a spec/asset unit that wrote stray backend .py — all are
             # regenerated, never parked (always-regen policy).
-            "regen_dead_stub", "regen_empty_build", "regen_fabricated_backend",
+            "regen_dead_stub", "regen_empty_build", "regen_fabricated_backend", "regen_placeholder_art",
         )
         return any(m in low for m in markers)
 
@@ -478,7 +478,7 @@ class BuildQueue:
             # + auto-regen, never a human park.
             _already_regen = any(
                 m in (getattr(result, "notes", "") or "")
-                for m in ("REGEN_DEAD_STUB", "REGEN_EMPTY_BUILD", "REGEN_FABRICATED_BACKEND")
+                for m in ("REGEN_DEAD_STUB", "REGEN_EMPTY_BUILD", "REGEN_FABRICATED_BACKEND", "REGEN_PLACEHOLDER_ART")
             )
             hard = ["no_hardcoded_secrets", "no_raw_sql_interpolation"]
             is_hard = any(h in ",".join(failed_checks) for h in hard)
@@ -522,7 +522,7 @@ class BuildQueue:
         # should have to manually approve a non-playable/fabricated unit. Shortcut
         # the gate and return the FAILED result directly; the queue loop regens it.
         _res_notes = getattr(result, "notes", "") or ""
-        if any(m in _res_notes for m in ("REGEN_DEAD_STUB", "REGEN_EMPTY_BUILD", "REGEN_FABRICATED_BACKEND")):
+        if any(m in _res_notes for m in ("REGEN_DEAD_STUB", "REGEN_EMPTY_BUILD", "REGEN_FABRICATED_BACKEND", "REGEN_PLACEHOLDER_ART")):
             self.store.set_unit_state(pid, unit.id, UnitState.FAILED)
             # Persist the failure detail so the next regeneration round feeds
             # the exact defect evidence back into the builder's prompt (also true
@@ -532,6 +532,8 @@ class BuildQueue:
                 _gate = "empty-build"; _tag = "EMPTY_BUILD"
             elif "REGEN_FABRICATED_BACKEND" in _res_notes:
                 _gate = "fabricated-backend"; _tag = "FABRICATED_BACKEND"
+            elif "REGEN_PLACEHOLDER_ART" in _res_notes:
+                _gate = "placeholder-art"; _tag = "PLACEHOLDER_ART"
             else:
                 _gate = "dead-stub"; _tag = "DEAD_STUB"
             self._persist_regen_evidence(
@@ -556,7 +558,7 @@ class BuildQueue:
         # blessable empty build.
         _res_notes_has_regen = any(
             m in (getattr(result, "notes", "") or "")
-            for m in ("REGEN_DEAD_STUB", "REGEN_EMPTY_BUILD", "REGEN_FABRICATED_BACKEND")
+            for m in ("REGEN_DEAD_STUB", "REGEN_EMPTY_BUILD", "REGEN_FABRICATED_BACKEND", "REGEN_PLACEHOLDER_ART")
         )
         try:
             _declared_list = [

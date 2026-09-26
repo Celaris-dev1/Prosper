@@ -876,6 +876,11 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
             if named:
                 for n in named.group(1).split(","):
                     n = n.split(" as ")[0].strip()
+                    # TS inline type modifier: `import { Foo, type Bar } from`
+                    # names `Bar`. Checking the literal "type Bar" false-failed
+                    # a correct unit (4d48e4b7 player_controller) and burned
+                    # its whole patch budget into a hard park.
+                    n = re.sub(r"^type\s+", "", n)
                     if n and not _exports(n, target_content):
                         failures.append(
                             f"{file_rel}: '{n}' imported from '{spec}' but not exported there"
