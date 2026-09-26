@@ -511,6 +511,16 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
         model = _resolve_model(provider, preferred)
         attempts.append((provider, base, model, keys))
 
+    # NVIDIA (GLM, slow but reliable in live builds) goes right after the
+    # primary pair: HCN/SeekAI returned 400s on build payloads and HCN goes
+    # silent mid-stream, so with CodeCraft out of credit and Vyce cutting
+    # streams at ~120s, a chunk's whole wall clock was spent on them before
+    # NVIDIA was ever tried (a80199bd, 2026-09-26).
+    _nv = [a for a in attempts if a[0] == "nvidia"]
+    if _nv:
+        attempts = [a for a in attempts if a[0] != "nvidia"]
+        _pos = sum(1 for a in attempts[:2] if a[0] in ("codecraft", "vyce"))
+        attempts[_pos:_pos] = _nv
     return attempts
 
 def _invalidate_cache():
