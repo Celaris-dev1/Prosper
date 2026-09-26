@@ -2856,8 +2856,10 @@ class UnitBuilder:
                                 "limit. These files arrived COMPLETE and are kept — do NOT "
                                 "emit them again: " + ", ".join(sorted(_carry)) + ". "
                                 f"Emit ONLY the remaining files ({hint.strip()}), each "
-                                "complete, then === END OF RESPONSE ===. Keep them compact "
-                                "so the response fits."
+                                "complete and each wrapped EXACTLY as\n=== FILE: <path> ===\n"
+                                "<content>\n=== END FILE ===\n(same paths as before, after the "
+                                "usual JSON header), then === END OF RESPONSE ===. Keep them "
+                                "compact so the response fits."
                             )
                             _time.sleep(2 ** attempt)
                             continue
