@@ -3334,6 +3334,20 @@ class UnitBuilder:
         _written = sorted(str(p.relative_to(unit_dir)) for p in unit_dir.rglob("*") if p.is_file()
                           and p.name != ".prosper.json"
                           and "__pycache__" not in str(p) and not str(p).endswith(".pyc"))
+        # Deterministic fixes BEFORE liveness/L1 look at the files: scene-key
+        # literals that are class names of declared scenes (a80199bd:
+        # scene.start('GameScene') was flagged by the liveness probe before
+        # the later normalization ran).
+        try:
+            _plat_l = (getattr(unit, "platform", "") or "").lower()
+            if "phaser" in _plat_l or "html" in _plat_l or "web" in _plat_l:
+                _n_keys = _normalize_scene_keys(unit_dir, _written,
+                                                getattr(plan, "frontend_plan", None))
+                if _n_keys:
+                    print(f"[conductor] 🛠 {unit.id}: normalized {_n_keys} scene-key "
+                          f"literal(s) to the plan's declared keys")
+        except Exception as _sk_e:
+            print(f"[conductor] ⚠️  scene-key normalization skipped for {unit.id}: {_sk_e}")
         try:
             manifest_payload = {"written": _written}
             manifest_path.write_text(json.dumps(manifest_payload, indent=2), encoding="utf-8")
@@ -3971,6 +3985,17 @@ class UnitBuilder:
                         except Exception as e:
                             print(f"[conductor] ⚠️  could not refresh manifest after patch {unit.id}: {e}")
                     print(f"[conductor] 🔧 patch wrote {len(written)} file(s) for {unit.id}: {written[:6]}")
+                    try:
+                        _pk = _normalize_scene_keys(unit_dir, list(written),
+                                                    getattr(plan, "frontend_plan", None))
+                        _pi = _repair_integration_imports(
+                            unit, unit_dir, list(written),
+                            workspace_root / "projects" / plan.spec.id / "units")
+                        if _pk or _pi:
+                            print(f"[conductor] 🛠 {unit.id} patch: normalized {_pk} scene key(s), "
+                                  f"repointed {_pi} import(s)")
+                    except Exception as _pn_e:
+                        print(f"[conductor] ⚠️  post-patch normalization skipped: {_pn_e}")
 
                 # Run verification pipeline - returns VerificationRecord if successful.
                 # verify_l1 re-runs FRESH on the patched unit tree (not the captured
@@ -4109,16 +4134,6 @@ class UnitBuilder:
                     workspace_root / "projects" / plan.spec.id / "units")
             except Exception as _pa_e:
                 print(f"[conductor] ⚠️  placeholder-art check skipped for {unit.id}: {_pa_e}")
-            try:
-                _plat_l = (getattr(unit, "platform", "") or "").lower()
-                if "phaser" in _plat_l or "html" in _plat_l or "web" in _plat_l:
-                    _n_keys = _normalize_scene_keys(unit_dir, _written,
-                                                    getattr(plan, "frontend_plan", None))
-                    if _n_keys:
-                        print(f"[conductor] 🛠 {unit.id}: normalized {_n_keys} scene-key "
-                              f"literal(s) to the plan's declared keys")
-            except Exception as _sk_e:
-                print(f"[conductor] ⚠️  scene-key normalization skipped for {unit.id}: {_sk_e}")
             try:
                 _n_fixed = _repair_integration_imports(
                     unit, unit_dir, _written,
