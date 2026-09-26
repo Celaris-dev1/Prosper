@@ -243,6 +243,8 @@ async def retry_with_backoff(
                 if circuit_breaker:
                     circuit_breaker.record_failure()
             except Exception as e:
+                if type(e).__name__ == "PartialReply":
+                    raise  # carries usable text; llm_call returns it
                 error_str = str(e).lower()
                 is_circuit_open = isinstance(e, RuntimeError) and str(e) == "Circuit breaker open"
                 is_provider_transient = getattr(e, "is_llm_transient", False)

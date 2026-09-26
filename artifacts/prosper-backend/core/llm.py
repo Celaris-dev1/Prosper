@@ -74,6 +74,19 @@ TIMEOUT = int(os.getenv("LLM_TIMEOUT", "180"))
 # Longest silence allowed before a stream's first content token (models that
 # think silently on large prompts); after that, TIMEOUT bounds each gap.
 _FIRST_TOKEN_TIMEOUT = float(os.getenv("LLM_FIRST_TOKEN_TIMEOUT", "600"))
+# A stream that drops after this many characters is returned as a partial
+# reply (never cached): the builder keeps the complete files and asks only
+# for the rest, instead of discarding minutes of output (Vyce cuts every
+# stream at ~120s).
+_PARTIAL_MIN_CHARS = int(os.getenv("LLM_PARTIAL_MIN_CHARS", "4000"))
+
+
+class PartialReply(Exception):
+    """Stream dropped mid-reply after substantial content; carries the text."""
+
+    def __init__(self, content: str, reason: str):
+        super().__init__(f"partial reply ({len(content)} chars): {reason}")
+        self.content = content
 _PROVIDER_WALL_CLOCK_CAP = float(os.getenv("PROVIDER_WALL_CLOCK_CAP", "900"))
 
 
@@ -207,6 +220,11 @@ async def _try_call(
                             lines.__anext__(), timeout=timeout if parts else first_budget)
                     except StopAsyncIteration:
                         break
+                    except (httpx.RemoteProtocolError, httpx.ReadError) as _drop:
+                        _sofar = "".join(parts)
+                        if len(_sofar) >= _PARTIAL_MIN_CHARS:
+                            raise PartialReply(_sofar, str(_drop)[:120]) from None
+                        raise
                     except asyncio.TimeoutError:
                         raise httpx.ReadTimeout(
                             f"stream silent for {timeout if parts else first_budget}s") from None
@@ -257,6 +275,8 @@ async def _try_call(
         finish = choice.get("finish_reason")
     else:
         content = "".join(parts)
+        if not saw_done and finish is None and len(content) >= _PARTIAL_MIN_CHARS:
+            raise PartialReply(content, "stream ended without [DONE]/finish_reason")
         if not saw_done and finish is None:
             # The stream closed with neither [DONE] nor a finish_reason: the
             # provider dropped the connection mid-reply (CodeCraft, observed
@@ -430,6 +450,11 @@ async def llm_call(
 
                 return content
 
+            except PartialReply as pr:
+                # Not cached: a later call with the same prompt must hit the
+                # provider again rather than replay a cut-off answer.
+                print(f"[LLM] {provider}:{model} returned a {pr}")
+                return pr.content
             except Exception as e:
                 print(f"[LLM] {provider}:{model} failed: {e}")
                 # A 413 (payload too large) proves this provider can NEVER serve
