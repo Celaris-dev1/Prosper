@@ -295,6 +295,12 @@ async def retry_with_backoff(
                 # this way, adding up to 900+ second builder calls.
                 raise
 
+        # Surface each swallowed attempt error: without this a provider that
+        # fails every attempt (breaker then opens) leaves no trace in the logs.
+        if last_exception is not None:
+            print(f"[retry] attempt {attempt + 1} failed: "
+                  f"{type(last_exception).__name__}: {str(last_exception)[:200]}")
+
         # Calculate delay
         if attempt < _budget:
             if suggested_delay is not None:
