@@ -2754,6 +2754,16 @@ class UnitBuilder:
                                 f"them instead of failing the unit."
                             )
                             return best_salvage[1] or {}, [f for f in best_salvage[2] if f.get("body")]
+                        if _carry:
+                            # Files kept from a cut-off attempt are real, complete
+                            # work; ship them and let L1/patch supply the missing
+                            # file rather than discarding everything.
+                            print(
+                                f"[conductor] Unit {unit.id}{chunk_label}: continuation "
+                                f"attempts unusable — keeping {len(_carry)} complete "
+                                f"file(s) from the truncated attempt: {sorted(_carry)}"
+                            )
+                            return {}, list(_carry.values())
                         error_msg = str(e)
                         print(
                             f"[conductor] Unit {unit.id}{chunk_label}: "
