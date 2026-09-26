@@ -1377,6 +1377,14 @@ Example system entry:
         if _existing_design is not None:
             _existing_design.output_files = list(_DESIGN_DELIVERABLES)
             _existing_design.deliverables = list(_DESIGN_DELIVERABLES)
+            # The design bookend is built deterministically from the spec
+            # alone (UnitBuilder._build_design_subagent) — it must lead the
+            # DAG. Keeping the LLM's deps (observed 4d48e4b7: design_subagent
+            # <- level/combat/collectibles) put asset_manifest after every
+            # gameplay unit; the asset_manifest edges added below then formed
+            # cycles that topo_order silently dropped, so gameplay code was
+            # generated with no asset catalog and shipped placeholder shapes.
+            _existing_design.depends_on = []
 
         if "design_subagent" not in ids:
             systems.insert(0, GameSystemUnit(
@@ -1418,6 +1426,12 @@ Example system entry:
                 patch_budget=0,
                 verify_after_build=False,
             ))
+
+        # asset_manifest consumes only design/asset_prompts.json; same reason
+        # as above — an LLM-emitted asset_manifest keeps only that edge.
+        for s in systems:
+            if s.id == "asset_manifest":
+                s.depends_on = ["design_subagent"]
 
         # Visual/client units must see the asset manifest BEFORE generating code,
         # else they emit placeholder shapes while real licensed assets sit unused
