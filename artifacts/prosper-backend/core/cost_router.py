@@ -109,6 +109,8 @@ def get_all_provider_keys(provider: str) -> List[str]:
         return _get_keys("AIRFORCE_API_KEY")
     if provider == "gateai":
         return _get_keys("GATEAI_API_KEY")
+    if provider == "codecraft":
+        return _get_keys("CODECRAFT_API_KEY")
     if provider == "vyce":
         return _get_keys("VYCE_API_KEY")
     if any(provider == name for name, _b, _m in _EXTRA_PROVIDERS):
@@ -400,7 +402,14 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
 
     attempts: list = []
 
-    # -2. Vyce (if key present) — PRIMARY. OpenAI-compatible /v1 API serving
+    # -3. CodeCraft (if key present) — PRIMARY. OpenAI-compatible /v1 API
+    # serving claude-mythos-preview; verified 2026-09-26 (chat + stream 200).
+    codecraft_keys = _get_keys("CODECRAFT_API_KEY")
+    if codecraft_keys:
+        attempts.append(("codecraft", os.getenv("CODECRAFT_BASE", "https://codecraftapi.com/v1"),
+                         os.getenv("CODECRAFT_MODEL", "claude-mythos-preview"), codecraft_keys))
+
+    # -2. Vyce (if key present) — first fallback. OpenAI-compatible /v1 API serving
     # claude-sonnet-4-6; verified 2026-09-26 (chat 200). Limit: 4 concurrent.
     vyce_keys = _get_keys("VYCE_API_KEY")
     if vyce_keys:
