@@ -264,6 +264,10 @@ async def _try_call(
             f"provider returned empty content (finish_reason={finish})"
         )
 
+    if finish == "length":
+        # Output hit the token cap: the caller will see a truncated file.
+        print(f"[LLM] {model} hit max_tokens ({max_tokens}); completion_tokens="
+              f"{usage.get('completion_tokens')} — reply truncated")
     tokens = usage.get("total_tokens") or usage.get("completion_tokens") or len(content) // 4
     return content, int(tokens)
 
