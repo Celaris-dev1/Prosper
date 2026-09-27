@@ -695,6 +695,8 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
         "  keys:    ctx.scene.input.keyboard!.createCursorKeys()",
         "  anims:   only Sprites animate: use physics.add.sprite / physics.add.staticSprite before .play(); "
         "an Image (add.image, physics.add.image/staticImage) has no .play()",
+        "Construct sibling classes as written: `new ClassName(...)` with the listed arguments — "
+        "never through a cast alias (`const C = ClassName as unknown as new (...) => any`).",
         "Anything async (e.g. await a level load) must be awaited inside setup().",
         f"Emit it as a file block: === FILE: {GLUE_REL} === followed by the complete code.",
     ]
@@ -746,7 +748,13 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
         problems.append("it does not export `tick(ctx, time, delta)`")
     for c in cat:
         if c["kind"] == "manual" and not re.search(r"\bnew\s+" + c["name"] + r"\s*\(", glue_src):
-            problems.append(f"it never constructs {c['name']} ({c['ctor']})")
+            # 45777d31: `const Controller = PlayerController as unknown as new
+            # (...args: any[]) => any` hid the call from every signature check.
+            alias = re.search(r"(\w+)\s*=\s*" + c["name"] + r"\s+as\b", glue_src)
+            problems.append(f"it never constructs {c['name']} ({c['ctor']})"
+                            + (f" — it aliases the class as {alias.group(1)}; call "
+                               f"`new {c['name']}(...)` directly, never through a cast alias"
+                               if alias else ""))
     shapes = len(re.findall(r"\.add\.(?:rectangle|circle|ellipse|triangle|polygon|star)\s*\(|"
                             r"generateTexture\s*\(", glue_src))
     if shapes >= 2:
