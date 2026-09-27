@@ -1101,6 +1101,13 @@ class ConductorService:
                     if getattr(u, "kind", None) == UnitKind.FRONTEND
                 }
                 critical_pending = [uid for uid in pending if uid not in frontend_ids]
+                # Once integration_pass is approved, a sibling parked in
+                # AWAITING_REVIEW is not part of the game: the generated
+                # wiring leaves parked units out (b94f98b3: balance_validator,
+                # a sim/test tool, held the post-merge gate back forever).
+                if getattr(units_state.get("integration_pass"), "value", None) == "approved":
+                    critical_pending = [uid for uid in critical_pending
+                                        if getattr(units_state.get(uid), "value", None) != "awaiting_review"]
                 if critical_pending:
                     print(f"[conductor] post-merge SKIPPED: {len(critical_pending)} "
                           f"critical unit(s) not approved yet "
