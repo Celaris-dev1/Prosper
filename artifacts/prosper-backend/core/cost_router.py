@@ -414,7 +414,7 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
     vyce_keys = _get_keys("VYCE_API_KEY")
     if vyce_keys:
         attempts.append(("vyce", os.getenv("VYCE_BASE", "https://vyceai.com/v1"),
-                         os.getenv("VYCE_MODEL", "gpt-6-luna"), vyce_keys))
+                         os.getenv("VYCE_MODEL", "claude-sonnet-4.6"), vyce_keys))
 
     # -1.9. Other OpenAI-compatible providers verified 2026-09-26 (chat 200
     # with a real reply), in fallback order. Used only when the key is set.
