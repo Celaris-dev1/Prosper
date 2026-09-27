@@ -3170,17 +3170,18 @@ class UnitBuilder:
         if _is_phaser_integration(unit):
             # One file (glue.ts); chunking would ask for files that get discarded.
             planned_files, est_files, need_chunk = [], 0, False
-        if not planned_files:
-            if est_files > CHUNK_FILE_LIMIT:
-                # count-based chunking — fires only when the unit is file-heavy
-                # AND did not declare its file list (LLM-emitted services often
-                # omit output_files). Contracts with est=10 and services with a
-                # backfilled 5+ file list both chunk.
-                print(f"[conductor] Unit {unit.id}: count-based chunking "
-                      f"(est_files={est_files}, no declared output_files)")
-                n_chunks = max(1, (est_files + CHUNK_FILE_LIMIT - 1) // CHUNK_FILE_LIMIT)
-            else:
-                n_chunks = 0
+        # A unit with no declared files and a small estimate used to enter the
+        # count-based branch with n_chunks = 0: no LLM call at all, zero files
+        # (a80199bd's integration_pass once chunking was turned off for it).
+        # It takes the single-emit path below.
+        if not planned_files and est_files > CHUNK_FILE_LIMIT:
+            # count-based chunking — fires only when the unit is file-heavy
+            # AND did not declare its file list (LLM-emitted services often
+            # omit output_files). Contracts with est=10 and services with a
+            # backfilled 5+ file list both chunk.
+            print(f"[conductor] Unit {unit.id}: count-based chunking "
+                  f"(est_files={est_files}, no declared output_files)")
+            n_chunks = max(1, (est_files + CHUNK_FILE_LIMIT - 1) // CHUNK_FILE_LIMIT)
             for ci in range(1, n_chunks + 1):
                 slice_prompt = prompt + (
                     f"\n\nCHUNKED BUILD ({ci}/{n_chunks}): emit at most "
@@ -3211,7 +3212,10 @@ class UnitBuilder:
                 parsed = pc
                 raw_files.extend(fc)
         else:
+            print(f"[conductor] Unit {unit.id}: single emit ({len(prompt)} prompt chars)")
             pc, fc = await _emit_slice(prompt, "")
+            print(f"[conductor] Unit {unit.id}: emit returned {len(fc)} file(s): "
+                  f"{[f.get('path') for f in fc][:8]}")
             parsed = pc
             raw_files = fc
 

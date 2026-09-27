@@ -355,6 +355,9 @@ async def llm_call(
         primary_model = attempt_list[0][2]
         cached = response_cache.get(primary_model, messages, mode)
         if cached is not None:
+            # Visible: a silent hit made a regen loop look like it was calling
+            # providers while it replayed one reply.
+            print(f"[LLM] cache hit ({mode}, {len(cached)} chars) — no provider call")
             return cached
 
     # ── Span tracing ─────────────────────────────────────────
