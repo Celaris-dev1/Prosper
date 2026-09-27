@@ -350,7 +350,16 @@ export class {cls} extends Phaser.Scene {{
       toMenu: () => this.finish('{menu_k}', {{}}),
     }};{launch}
     this.events.once('shutdown', () => this.teardown());
-    Promise.resolve(glue.setup(this.ctx))
+    // Launched overlays create() on a later frame; glue.setup may talk to
+    // them (a80199bd: HudOverlay.updateHud before its texts existed).
+    const overlaysReady = Promise.all(OVERLAYS.map(k => new Promise<void>(res => {{
+      const s: any = this.scene.get(k);
+      if (!s || s.sys.settings.status >= Phaser.Scenes.RUNNING) return res();
+      s.events.once('create', () => res());
+      setTimeout(res, 1000);
+    }})));
+    overlaysReady
+      .then(() => glue.setup(this.ctx))
       .then(() => {{ this.ready = true; }})
       .catch((e: any) => {{ console.error('[game] glue.setup failed', e); this.ready = true; }});
   }}
