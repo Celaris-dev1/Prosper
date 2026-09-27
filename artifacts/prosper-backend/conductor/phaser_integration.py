@@ -147,7 +147,10 @@ def catalog(units_root: Path) -> list[dict]:
                     "own_sprite_keys": sorted(set(re.findall(
                         r"physics\.add\.sprite\s*\([^)]*?['\"`]([\w-]+)['\"`]", body))),
                     "scene_key": _scene_key_of(body) if kind == "scene" else None,
-                    "methods": _public_methods(body),
+                    "methods": _public_methods(body) + [
+                        f"get {g}" for g in re.findall(r"^\s{2,4}(?:public\s+)?get\s+([a-z]\w*)\s*\(", body, re.M)],
+                    "private_members": sorted(set(re.findall(
+                        r"^\s{2,4}(?:private|protected)\s+(?:readonly\s+)?(\w+)", body, re.M))),
                     # Spawns its own sprites (directly or through entity classes).
                     "spawns_sprites": bool(re.search(r"physics\.add\.(?:sprite|image|staticImage|staticSprite)\s*\(|"
                                                      r"\bnew\s+[A-Z]\w*\s*\(\s*\{\s*scene", body)),
@@ -187,10 +190,10 @@ def catalog(units_root: Path) -> list[dict]:
     # fed CollectibleManager nothing, and no coin could be picked up).
     shapes = {}
     for src in corpus.values():
-        for m in re.finditer(r"export\s+interface\s+([A-Z]\w*)[^{]*\{([^{}]*)\}", src):
-            fields = " ".join(l.strip() for l in m.group(2).splitlines()
+        for m in re.finditer(r"(?:export\s+)?(?:interface\s+([A-Z]\w*)[^{=]*|type\s+([A-Z]\w*)\s*=\s*)\{((?:[^{}]|\{[^{}]*\})*)\}", src):
+            fields = " ".join(l.strip() for l in m.group(3).splitlines()
                               if l.strip() and not l.strip().startswith(("/", "*")))
-            shapes.setdefault(m.group(1), fields[:400])
+            shapes.setdefault(m.group(1) or m.group(2), fields[:400])
     for c in out:
         sig = " ".join(c["methods"]) + " " + c["ctor"]
         c["shapes"] = {n: b for n, b in shapes.items() if re.search(r"\b" + n + r"\b", sig)}
@@ -738,6 +741,20 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
         if dup:
             problems.append(f"it creates a sprite with {', '.join(dup)} although {c['name']} already "
                             f"creates that sprite itself — use its .sprite instead of a second one")
+    public = {m.split("(")[0].replace("get ", "") for c in cat for m in c.get("methods", [])}
+    common = {"scene", "sprite", "body", "x", "y", "config", "events", "player", "state", "group",
+              "active", "visible", "width", "height", "data", "id", "name", "key", "type", "score"}
+    private = {}
+    for c in cat:
+        for mname in c.get("private_members", []):
+            if mname not in public and mname not in common:
+                private.setdefault(mname, c["name"])
+    used = [(n, private[n]) for n in sorted(set(re.findall(r"\.(\w+)\b", glue_src))) if n in private]
+    if used:
+        # a80199bd: the glue read CollectibleManager's private `gems` Map as a
+        # Phaser Group and threw every frame.
+        problems.append("it reads private member(s) " + ", ".join(f"{c}.{n}" for n, c in used)
+                        + " — use only the listed public methods, getters and constructor callbacks")
     huds = [c["name"] for c in cat if c.get("hud_api") and c["kind"] == "scene"]
     if huds and re.search(r"\.add\.(?:text|bitmapText)\s*\(", glue_src):
         problems.append(f"it draws its own HUD text although {', '.join(huds)} owns the HUD — "
