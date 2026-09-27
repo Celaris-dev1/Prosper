@@ -2040,11 +2040,41 @@ def _repair_integration_imports(unit: "Unit", unit_dir: Path, written: list,
             have = file_exports.get(target, [])
             if all(b in have for b in bare):
                 return m.group(0)
-            if not all(len(homes.get(b, [])) == 1 for b in bare):
+            # Invented class (a80199bd: GLM imported HUDManager from ui_hud_system
+            # across 4 regens although it only exports HudOverlay/PauseMenu/...):
+            # alias it to the unit's ONE exported class sharing its leading word.
+            unit_name_t = target.split("/", 1)[0]
+            _aliases: dict[str, str] = {}
+            for b in bare:
+                if homes.get(b):
+                    continue
+                lead = re.match(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|$)", b)
+                lead_l = (lead.group(0) if lead else b).lower()
+                if len(lead_l) < 3:
+                    continue
+                cands = sorted({n for k, v in file_exports.items() if k.startswith(unit_name_t + "/")
+                                for n in v if n[:1].isupper() and n.lower().startswith(lead_l)})
+                if len(cands) == 1:
+                    _aliases[b] = cands[0]
+            if _aliases:
+                names = [f"{_aliases[b]} as {b}" if b in _aliases and " as " not in n else n
+                         for n, b in zip(names, bare)]
+                bare = [_aliases.get(b, b) for b in bare]
+                print(f"[conductor] 🛠 integration_pass: aliased invented import(s) "
+                      f"{_aliases} in {r}")
+            def _home(b: str) -> Optional[str]:
+                hs = homes.get(b) or []
+                if len(hs) == 1:
+                    return hs[0]
+                # A class re-exported by index.ts: prefer the file named after it.
+                own = [h for h in hs if h.rsplit("/", 1)[-1] == b]
+                return own[0] if len(own) == 1 else None
+
+            if not all(_home(b) for b in bare):
                 return m.group(0)
             groups: dict[str, list[str]] = {}
             for n, b in zip(names, bare):
-                groups.setdefault(homes[b][0], []).append(n)
+                groups.setdefault(_home(b), []).append(n)
             fixed += 1
             return "\n".join(
                 f"import {{ {', '.join(ns)} }} from '"
