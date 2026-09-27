@@ -75,6 +75,59 @@ _PLATFORMER_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, st
     ]),
 }
 
+# Top-down action family (space shooter / shmup / twin-stick). Entity ids keep
+# the words the play gate's shooter probe looks for (player/ship, enemy,
+# laser, meteor).
+_SPACE_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "player": (("player", "ship", "hero", "fighter", "spaceship", "avatar"), [
+        ("player_ship", "PNG/playerShip1_blue.png", "sprite", "player ship (faces up)"),
+        ("player_ship_damaged", "PNG/Damage/playerShip1_damage2.png", "sprite", "player ship damage overlay"),
+        ("player_shield", "PNG/Effects/shield1.png", "sprite", "shield bubble drawn over the player"),
+        ("thruster", "PNG/Effects/fire08.png", "sprite", "engine flame under the player ship"),
+    ]),
+    "enemy": (("enemy", "alien", "ufo", "invader", "drone", "foe", "boss"), [
+        ("enemy_fighter", "PNG/Enemies/enemyBlack1.png", "sprite", "basic enemy (faces down)"),
+        ("enemy_scout", "PNG/Enemies/enemyRed2.png", "sprite", "fast enemy"),
+        ("enemy_heavy", "PNG/Enemies/enemyGreen4.png", "sprite", "tough enemy (more HP)"),
+        ("enemy_ufo", "PNG/ufoRed.png", "sprite", "bonus UFO / boss"),
+    ]),
+    "projectile": (("laser", "bullet", "shot", "projectile", "missile", "weapon"), [
+        ("laser_player", "PNG/Lasers/laserBlue01.png", "sprite", "player shot"),
+        ("laser_enemy", "PNG/Lasers/laserRed01.png", "sprite", "enemy shot"),
+        ("laser_hit", "PNG/Lasers/laserBlue08.png", "sprite", "shot impact flash"),
+    ]),
+    "hazard": (("meteor", "asteroid", "rock", "debris", "hazard"), [
+        ("meteor_big", "PNG/Meteors/meteorBrown_big1.png", "sprite", "large meteor (splits)"),
+        ("meteor_med", "PNG/Meteors/meteorBrown_med1.png", "sprite", "medium meteor"),
+        ("meteor_small", "PNG/Meteors/meteorBrown_small1.png", "sprite", "small meteor"),
+    ]),
+    "pickup": (("powerup", "power-up", "pickup", "collectible", "star", "upgrade"), [
+        ("powerup_bolt", "PNG/Power-ups/powerupBlue_bolt.png", "sprite", "weapon upgrade pickup"),
+        ("powerup_shield", "PNG/Power-ups/powerupGreen_shield.png", "sprite", "shield pickup"),
+        ("powerup_star", "PNG/Power-ups/star_gold.png", "sprite", "score pickup"),
+    ]),
+    "background": (("background", "space", "stars", "starfield", "backdrop"), [
+        ("background", "Backgrounds/darkPurple.png", "sprite", "space background tile (repeat, scroll vertically)"),
+        ("background_alt", "Backgrounds/blue.png", "sprite", "alternate space background tile"),
+        ("star_particle", "PNG/Effects/star1.png", "sprite", "twinkle/particle star"),
+    ]),
+    "effect": (("explosion", "fire", "effect", "blast"), [
+        ("explosion", "PNG/Effects/fire17.png", "sprite", "explosion puff"),
+    ]),
+    "hud": (("lives", "life", "health", "hud"), [
+        ("hud_life", "PNG/UI/playerLife1_blue.png", "sprite", "HUD life icon"),
+    ]),
+    "sfx": (("sfx", "sound", "audio"), [
+        ("sfx_laser", "Bonus/sfx_laser1.ogg", "sfx", "play when the player fires"),
+        ("sfx_enemy_laser", "Bonus/sfx_laser2.ogg", "sfx", "play when an enemy fires"),
+        ("sfx_explode", "Bonus/sfx_zap.ogg", "sfx", "play when something is destroyed"),
+        ("sfx_powerup", "Bonus/sfx_shieldUp.ogg", "sfx", "play on pickup"),
+        ("sfx_hurt", "Bonus/sfx_shieldDown.ogg", "sfx", "play when the player is hit"),
+        ("sfx_lose", "Bonus/sfx_lose.ogg", "sfx", "play on game over"),
+        ("sfx_select", "Bonus/sfx_twoTone.ogg", "sfx", "play on menu start"),
+    ]),
+}
+
 KITS: Dict[str, Dict[str, Any]] = {
     "platformer": {
         "pack": "new-platformer-pack",
@@ -83,7 +136,16 @@ KITS: Dict[str, Dict[str, Any]] = {
         # A platformer needs these whatever the design listed.
         "always": ("player", "enemy", "coin", "hazard", "terrain", "background", "hud", "sfx", "goal"),
     },
+    "top_down_action": {
+        "pack": "space-shooter-remastered",
+        "pack_name": "Kenney Space Shooter Remastered",
+        "roles": _SPACE_ROLES,
+        "always": ("player", "enemy", "projectile", "hazard", "pickup", "background", "effect", "hud", "sfx"),
+    },
 }
+
+# kits are keyed by core-loop family (conductor.game_families)
+KITS["side_view"] = KITS["platformer"]
 
 _BROWSER_2D = ("phaser", "javascript", "js", "web", "html", "pixi", "canvas")
 
@@ -92,6 +154,9 @@ def kit_for(genre: str, platform: str) -> Optional[Dict[str, Any]]:
     """The curated kit for this genre on a 2D browser platform, if any."""
     g = (genre or "").lower().strip()
     p = (platform or "").lower()
+    if g not in KITS:
+        from conductor.game_families import family_of
+        g = family_of(g)
     if g in KITS and (not p or any(t in p for t in _BROWSER_2D)):
         return KITS[g]
     return None

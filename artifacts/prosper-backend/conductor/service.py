@@ -1313,7 +1313,8 @@ class ConductorService:
             # gate is NOT optional — its own exception must fail the build, so it
             # gets its own try distinct from the optional-entrypoint try above.
             try:
-                play_v = self._verify_browser_playable(plan.spec.id, units_dir, platform, scenes_path)
+                play_v = self._verify_browser_playable(plan.spec.id, units_dir, platform, scenes_path,
+                                                        family=self._family(plan))
                 if play_v:
                     self.store.append_event(BuildEvent(
                         project_id=plan.spec.id,
@@ -1848,8 +1849,18 @@ class ConductorService:
             print(f"[conductor] phase3 bring-up error: {e}")
             return [], []
 
+    @staticmethod
+    def _family(plan) -> str:
+        try:
+            from conductor.game_families import family_of
+            spec = plan.spec
+            return family_of(getattr(spec, "genre", ""), getattr(spec, "description", "") or "")
+        except Exception:
+            return ""
+
     def _verify_browser_playable(self, pid: str, units_dir, platform: str,
-                                 scenes_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
+                                 scenes_path: Optional[str] = None,
+                                 family: str = "") -> Optional[Dict[str, Any]]:
         """Boot the merged tree in a headless browser and check the game
         TRANSITIONS to a gameplay state (not just boots to a loading screen).
 
@@ -1918,6 +1929,9 @@ class ConductorService:
             # Asset layer: lets verify-play.cjs read asset_manifest's
             # manifest.json to know which downloaded files the game must use.
             env["UNITS_DIR"] = str(_Path(units_dir).resolve())
+            # Core-loop family picks the gate's gameplay probe (a shooter is
+            # checked for shots landing, a platformer for pickups).
+            env["GAME_FAMILY"] = family or ""
             # scripts/verify-play.cjs `require`s playwright, but this repo has no
             # local node_modules — the package only exists in npm's GLOBAL store.
             # A bare `node script.js` subprocess only searches node_modules

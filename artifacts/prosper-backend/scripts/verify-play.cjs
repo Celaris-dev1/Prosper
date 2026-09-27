@@ -928,6 +928,87 @@ function parseVision(text) {
     if (pick && !pick.ok)
       consoleErrors.push(`[game] pickup broken: the player overlapping a '${pick.key}' (${pick.n} on screen) does not collect it - collectibles are not wired to an overlap`);
   } catch (_) {}
+  // Shooter probe (family top_down_action): firing must spawn shots and a
+  // shot must destroy an enemy parked in its path. A shooter whose bullets
+  // pass through enemies moves, reacts to input and passes every layer above.
+  if ((process.env.GAME_FAMILY || '') === 'top_down_action') {
+    try {
+      const pl = await page.evaluate(() => {
+        const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
+        for (const sc of (g && g.scene ? g.scene.getScenes(true) : [])) {
+          const p = sc.cameras && sc.cameras.main && sc.cameras.main._follow
+            || (sc.children && sc.children.list.find(o => o.body && o.texture && /player|ship|hero/i.test(o.texture.key)));
+          if (p && p.body) { const cam = sc.cameras.main; return { x: p.x - cam.scrollX, y: p.y - cam.scrollY, w: cam.width, h: cam.height }; }
+        }
+        return null;
+      });
+      const shoot = await page.evaluate(async () => {
+        const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
+        const SHOT = /laser|bullet|shot|projectile|missile|bolt|beam/i;
+        const ENEMY = /enemy|alien|ufo|meteor|asteroid|invader|drone|foe/i;
+        for (const sc of (g && g.scene ? g.scene.getScenes(true) : [])) {
+          if (!sc.children) continue;
+          const p = sc.cameras.main._follow
+            || sc.children.list.find(o => o.body && o.texture && /player|ship|hero/i.test(o.texture.key));
+          if (!p || !p.body) continue;
+          const live = () => sc.children.list.filter(o => o.body && o.active && o.visible && o.texture && o !== p);
+          const enemies = live().filter(o => ENEMY.test(o.texture.key));
+          window.__probeShots = 0;
+          const seen = new Set(live().filter(o => SHOT.test(o.texture.key)));
+          const target = enemies[0];
+          return { scene: sc.sys.settings.key, enemies: enemies.length, hasTarget: !!target,
+                   key: target && target.texture.key, preShots: seen.size };
+        }
+        return null;
+      });
+      if (pl && shoot && shoot.hasTarget) {
+        const stats = { shots: 0, killed: false };
+        const deadline = Date.now() + 3000;
+        await page.keyboard.down('Space');
+        while (Date.now() < deadline && !stats.killed) {
+          const r = await page.evaluate(({ dirs }) => {
+            const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
+            const sc = g.scene.getScene(dirs.scene);
+            const SHOT = /laser|bullet|shot|projectile|missile|bolt|beam/i;
+            const ENEMY = /enemy|alien|ufo|meteor|asteroid|invader|drone|foe/i;
+            const p = sc.cameras.main._follow
+              || sc.children.list.find(o => o.body && o.texture && /player|ship|hero/i.test(o.texture.key));
+            window.__probeT = window.__probeT || sc.children.list.find(o => o.body && o.active && o.texture && ENEMY.test(o.texture.key));
+            const t = window.__probeT;
+            const shots = sc.children.list.filter(o => o.body && o.active && o.visible && o.texture && SHOT.test(o.texture.key)).length;
+            if (!t || !t.active || !t.visible || !t.scene || (t.body && t.body.enable === false))
+              return { shots, killed: true };
+            // Park the target a short way ahead of the ship, in every axis a
+            // shooter might fire along: above for vertical, right for horizontal.
+            const ax = window.__probeAxis = ((window.__probeAxis || 0) + 1) % 40;
+            const up = ax < 20;
+            const x = up ? p.x : p.x + 150, y = up ? p.y - 150 : p.y;
+            if (t.body && t.body.reset) t.body.reset(x, y); else t.setPosition(x, y);
+            if (t.body && t.body.setVelocity) t.body.setVelocity(0, 0);
+            return { shots, killed: false, up };
+          }, { dirs: { scene: shoot.scene } });
+          stats.shots = Math.max(stats.shots, r.shots);
+          stats.killed = r.killed;
+          if (!r.killed) {
+            // twin-stick games aim at the pointer
+            const tx = r.up ? pl.x : pl.x + 150, ty = r.up ? pl.y - 150 : pl.y;
+            await page.mouse.move(tx, ty); await page.mouse.down(); await page.waitForTimeout(60); await page.mouse.up();
+          }
+          await page.waitForTimeout(40);
+        }
+        await page.keyboard.up('Space');
+        console.log(`   shooter: ${JSON.stringify({ ...shoot, ...stats })}`);
+        if (!stats.killed)
+          consoleErrors.push(stats.shots
+            ? `[game] shooting broken: shots fire but never destroy the '${shoot.key}' enemy parked in their path - projectiles are not wired to an overlap with enemies`
+            : `[game] shooting broken: holding Space / clicking fires nothing (no laser/bullet sprite appears) - the fire input is not wired`);
+      } else {
+        console.log(`   shooter: ${JSON.stringify(shoot)}${pl ? '' : ' (no player found)'}`);
+        if (shoot && !shoot.enemies)
+          consoleErrors.push(`[game] shooter has no enemies on screen (no enemy/alien/meteor sprite with a body) - waves are not spawning`);
+      }
+    } catch (e) { console.log(`   shooter: probe skipped (${e.message})`); }
+  }
   // Idle probe: start a fresh run, then touch nothing. A run that ends on its
   // own within seconds is broken (3dbf46ac: the glue polled GoalFlag.reach()
   // every frame, which fires the win, so "LEVEL COMPLETE" came up at once).

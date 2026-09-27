@@ -29,6 +29,8 @@ import re
 import shutil
 import time
 from pathlib import Path
+
+from conductor.game_families import family_of
 from typing import Any, Dict, List, Optional
 
 SCALE_ORDER = ["small", "medium", "large", "mmo"]
@@ -392,7 +394,10 @@ def find_build_skill(platform: str, genre: str, scale: str):
             if not s.template_dir or not Path(s.template_dir).is_dir():
                 continue
             dist = abs(SCALE_ORDER.index(normalize_scale(s.scale)) - want)
-            key = (int((s.genre or "") == genre), -dist, s.quality_score or 0.0)
+            # same family (same core loop) counts as a genre match: a "space
+            # shooter" build may use a "twin-stick" template, never a platformer.
+            key = (int((s.genre or "") == genre), int(family_of(s.genre) == family_of(genre)),
+                   -dist, s.quality_score or 0.0)
             if best_key is None or key > best_key:
                 best, best_key = s, key
         return best
@@ -422,7 +427,7 @@ def build_skill_context(unit: Any, plan: Any, *, budget: int = 14000) -> str:
         # A template of another genre (a shooter handed the platformer seed)
         # only lends its boot/asset-loading shape: its gameplay files would
         # pull gravity, jumping and stomping into a game that has none.
-        cross = bool(want_genre) and (skill.genre or "").strip().lower() != want_genre
+        cross = bool(want_genre) and family_of(skill.genre) != family_of(want_genre, getattr(plan.spec, "description", "") or "")
         tunit = None if cross else match_template_unit(unit, _template_units(tpl))
         own = [(p, r) for p, r in files if tunit and r.split("/")[0] == tunit]
         shared = [(p, r) for p, r in files
