@@ -997,6 +997,51 @@ function parseVision(text) {
           await page.waitForTimeout(40);
         }
         await page.keyboard.up('Space');
+        // Hit probe: an enemy shot landing on the ship must cost a life or end
+        // the run, never silently remove the ship (5b5eb647: CombatSystem's
+        // overlap callback took the ship for the projectile and destroyed it,
+        // leaving a run with lives left and nothing to fly).
+        try {
+          const hit = await page.evaluate(async (sceneKey) => {
+            const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
+            const sc = g.scene.getScene(sceneKey);
+            if (!sc || !sc.sys.isActive()) return null;
+            const L = sc.children.list;
+            const findP = () => L.find(o => o.body && o.active && o.visible && o.texture && /player|ship|hero/i.test(o.texture.key) && !/laser|shield|life|damage/i.test(o.texture.key));
+            let p = findP();
+            if (!p) {
+              // Already gone: allow a death animation, then the run must have ended.
+              await new Promise(r => setTimeout(r, 2500));
+              const scenes = g.scene.getScenes(true).map(s => s.sys.settings.key);
+              return { alive: !!findP(), scenes, already_gone: true };
+            }
+            const SHOT_RE = /laser_enemy|enemy.*(laser|bullet|shot)|(bullet|shot).*enemy/i;
+            let shot = null;
+            const FOE = /enemy|alien|ufo|invader|drone|foe/i;
+            for (let t = 0; t < 60 && !shot; t++) {  // enemies fire every second or two
+              shot = L.find(o => o.body && o.active && o.texture && SHOT_RE.test(o.texture.key));
+              if (shot) break;
+              // hold the ship within range under the nearest foe so it draws fire
+              const foe = L.filter(o => o.body && o.active && o.texture && FOE.test(o.texture.key) && !SHOT_RE.test(o.texture.key))
+                .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
+              if (foe && p.body && p.body.reset) p.body.reset(foe.x, Math.min(sc.scale.height - 40, foe.y + 200));
+              await new Promise(r => setTimeout(r, 100));
+            }
+            if (!p || !shot) return { skipped: !p ? 'no player' : 'no enemy shot on screen' };
+            const key = p.texture.key;
+            for (let i = 0; i < 4; i++) {
+              if (shot.body && shot.body.reset) shot.body.reset(p.x, p.y); else shot.setPosition(p.x, p.y);
+              await new Promise(r => setTimeout(r, 50));
+            }
+            await new Promise(r => setTimeout(r, 2200));
+            const scenes = g.scene.getScenes(true).map(s => s.sys.settings.key);
+            const alive = L.some(o => o.active && o.visible && o.texture && o.texture.key === key && o.scene);
+            return { alive, scenes };
+          }, shoot.scene);
+          console.log(`   hit: ${JSON.stringify(hit)}`);
+          if (hit && hit.alive === false && hit.scenes.includes(shoot.scene))
+            consoleErrors.push(`[game] player vanished: one enemy shot removed the player ship while the run continues (no respawn, no game over) - an overlap callback is treating the ship as the projectile (Phaser passes group-vs-sprite pairs sprite-first)`);
+        } catch (e) { console.log(`   hit: probe skipped (${e.message})`); }
         console.log(`   shooter: ${JSON.stringify({ ...shoot, ...stats })}`);
         if (!stats.killed)
           consoleErrors.push(stats.shots
