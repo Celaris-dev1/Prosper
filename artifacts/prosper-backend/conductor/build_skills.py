@@ -477,10 +477,19 @@ def build_skill_context(unit: Any, plan: Any, *, budget: int = 14000) -> str:
                          "(load real files like these via this.load.*, never "
                          "placeholder generateTexture boxes):\n" + "\n".join(assets[:20]))
         used = sum(len(x) for x in parts)
+        # Generated integration layout: the pipeline writes systems.ts, main.ts
+        # and the scenes itself, so the model's only file is glue.ts. Show the
+        # template's glue whole (5b5eb647 got Star Lancer's cut at 7000 chars,
+        # without the overlap/scoring half, and wired shots per-bullet).
+        glue = [(p, r) for p, r in own if r.endswith("/glue.ts")]
+        per_file = 7000
+        if glue:
+            own, shared, boot = glue, [], []
+            per_file = budget = max(budget, 18000)
         for p, rel in own + shared + boot:
             if used >= budget:
                 break
-            body = _read(p, min(7000, budget - used))
+            body = _read(p, min(per_file, budget - used))
             if body.strip():
                 block = f"\n--- template file `{rel}` ---\n```\n{body}\n```"
                 parts.append(block)
