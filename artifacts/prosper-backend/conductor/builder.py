@@ -3375,6 +3375,15 @@ class UnitBuilder:
         except Exception as _sk_e:
             print(f"[conductor] ⚠️  scene-key normalization skipped for {unit.id}: {_sk_e}")
         try:
+            _n_fixed_early = _repair_integration_imports(
+                unit, unit_dir, _written,
+                workspace_root / "projects" / plan.spec.id / "units")
+            if _n_fixed_early:
+                print(f"[conductor] 🛠 integration_pass: repointed {_n_fixed_early} cross-unit "
+                      f"import(s) before verification")
+        except Exception as _ri_e0:
+            print(f"[conductor] ⚠️  early integration import repair skipped: {_ri_e0}")
+        try:
             manifest_payload = {"written": _written}
             manifest_path.write_text(json.dumps(manifest_payload, indent=2), encoding="utf-8")
         except Exception as e:
