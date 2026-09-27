@@ -614,7 +614,12 @@ class ConductorService:
         # the ambiguity entirely.
         _comment_re = re.compile(r"^//\s+(\S+\.(?:ts|tsx|js|jsx|mjs))\s*$")
         for entry in console_errors:
-            if not isinstance(entry, str) or "PAGEERROR" not in entry:
+            # The generated integration GameScene catches glue/system errors
+            # and logs them ([game] / [systems]) with the full stack; a80199bd's
+            # crash in level_system's EntityFactory was blamed on the glue
+            # because only uncaught PAGEERRORs were read.
+            if not isinstance(entry, str) or not (
+                    "PAGEERROR" in entry or re.match(r"\[(game|systems)\]", entry)):
                 continue
             m = _frame_re.search(entry)
             if not m:
