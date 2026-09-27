@@ -1440,8 +1440,10 @@ def build_prompt(
                 if _fx:
                     context += (
                         "\nREAL EXPORTS OF THIS BUILD'S UNITS (import each name from the file "
-                        "listed; from integration_pass/<dir>/X.ts the path to units/<unit>/... is "
-                        "'../../<unit>/...'). Template import paths do NOT exist here:\n"
+                        "listed; from integration_pass/X.ts the path to units/<unit>/... is "
+                        "'../../<unit>/...', from integration_pass/scenes/X.ts it is "
+                        "'../../../<unit>/...'). Template import paths do NOT exist here, and "
+                        "no class exists beyond those listed:\n"
                         + "\n".join(f"- units/{k}: {', '.join(v[:12])}" for k, v in _fx.items())
                         + "\n")
             except Exception as _cat_e:
@@ -2015,8 +2017,24 @@ def _repair_integration_imports(unit: "Unit", unit_dir: Path, written: list,
             spec = m.group(2)
             target = re.sub(r"\.(js|ts|mjs)$", "",
                             posixpath.normpath(posixpath.join(importer_dir, spec)))
+            depth_fixed = False
             if target.split("/", 1)[0] not in siblings:
-                return m.group(0)
+                # Wrong '../' depth (a80199bd: '../../player_controller/...'
+                # from integration_pass/integration_pass/scenes/ lands inside
+                # integration_pass). Re-anchor at the sibling-unit segment.
+                segs = target.split("/")
+                hit = next((i for i, sg in enumerate(segs) if sg in siblings), None)
+                if hit is None:
+                    return m.group(0)
+                target = "/".join(segs[hit:])
+                depth_fixed = True
+            if depth_fixed and target in file_exports:
+                bare_all = [n.replace("type ", "").split(" as ")[0].strip()
+                            for n in m.group(1).split(",") if n.strip()]
+                if all(b in file_exports[target] for b in bare_all):
+                    fixed += 1
+                    return (f"import {{{m.group(1)}}} from '"
+                            f"{posixpath.relpath(target, importer_dir)}';")
             names = [n.strip() for n in m.group(1).split(",") if n.strip()]
             bare = [n.replace("type ", "").split(" as ")[0].strip() for n in names]
             have = file_exports.get(target, [])
@@ -2077,6 +2095,13 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
             target = re.sub(r"\.(js|ts|mjs)$", "", target)
             unit_name = target.split("/", 1)[0]
             if unit_name not in siblings:
+                segs = target.split("/")
+                hit = next((i for i, sg in enumerate(segs) if sg in siblings), None)
+                if hit is None:
+                    continue
+                problems.append(f"{r}: '{spec}' has the wrong '../' depth (it resolves inside "
+                                f"{unit_name}); use '{posixpath.relpath('/'.join(segs[hit:]), importer_dir)}'")
+                wired.add(segs[hit])
                 continue
             wired.add(unit_name)
             exports = file_exports.get(target)
@@ -2103,8 +2128,9 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
         return None
     catalog = "; ".join(f"units/{k}: {', '.join(v[:8])}" for k, v in list(file_exports.items())[:30])
     return ("UNWIRED_INTEGRATION: integration_pass " + " | ".join(msgs)
-            + f". Import paths are relative to your file (from integration_pass/<dir>/X.ts, "
-              f"units/<unit>/... is '../../<unit>/...'). Exports by file: {catalog}")
+            + f". Import paths are relative to your file: from integration_pass/X.ts use "
+              f"'../../<unit>/...', from integration_pass/scenes/X.ts use '../../../<unit>/...'"
+              f" (one more '../' per folder). Exports by file: {catalog}")
 
 
 def _preload_wiring_lines() -> list[str]:
