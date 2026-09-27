@@ -373,7 +373,22 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                         _imported_segs[_best_idx] = _best_unit
                 if _struct_unit:
                     candidate = "/".join(_imported_segs[_imported_segs.index(_struct_unit):])
-                for ext in ("", ".js", ".ts", "/index.js", "/index.ts"):
+                # TS sources imported with the ESM '.js' suffix
+                # ('./scenes/GameScene.js' -> GameScene.ts). Without this the
+                # lookup below fell through to "any file exporting GameScene"
+                # and bundled contracts/src/GameScene.ts instead of
+                # integration_pass's own scene (a80199bd, frozen game).
+                _stem_c = re.sub(r"\.(m?js)$", "", candidate)
+                for ext in ("", ".js", ".ts", "/index.js", "/index.ts", "@ts", "@tsx"):
+                    if ext.startswith("@"):
+                        if _stem_c == candidate:
+                            continue
+                        _full = _stem_c + "." + ext[1:]
+                        if _full in all_paths:
+                            names = _clause_names()
+                            if not names or _target_exports(working.get(_full, ""), names):
+                                return match.group(0)  # esbuild resolves .js -> .ts itself
+                        continue
                     if candidate + ext in all_paths:
                         # The path resolving is necessary but not sufficient:
                         # the FILE the importer guessed can be exactly right
@@ -403,7 +418,15 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                     rel = _relative(path, class_owner[target_name])
                     return match.group(0).replace(imported, rel)
                 names = _clause_names()
+                _own = path.split("/", 1)[0] if "/" in path else ""
                 for n in names:
+                    # Prefer the importer's own unit: a same-named class in
+                    # another unit (contracts' GameScene) is a different scene.
+                    _mine = [q for q in all_paths if q.startswith(_own + "/")
+                             and PurePosixPath(q).stem == n
+                             and _target_exports(working.get(q, ""), [n])] if _own else []
+                    if _mine:
+                        return match.group(0).replace(imported, _relative(path, _mine[0]))
                     if n in class_owner:
                         rel = _relative(path, class_owner[n])
                         return match.group(0).replace(imported, rel)
