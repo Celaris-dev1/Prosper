@@ -742,19 +742,29 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
             problems.append(f"it creates a sprite with {', '.join(dup)} although {c['name']} already "
                             f"creates that sprite itself — use its .sprite instead of a second one")
     public = {m.split("(")[0].replace("get ", "") for c in cat for m in c.get("methods", [])}
-    # Fields of the data shapes siblings hand out are public (a80199bd:
-    # BuiltEntities.gems/spikes shared names with private members elsewhere).
-    for c in cat:
-        for body in (c.get("shapes") or {}).values():
-            public |= set(re.findall(r"(\w+)\??\s*:", body))
     common = {"scene", "sprite", "body", "x", "y", "config", "events", "player", "state", "group",
               "active", "visible", "width", "height", "data", "id", "name", "key", "type", "score"}
-    private = {}
-    for c in cat:
+    # Only accesses on a receiver that holds a sibling instance count (3dbf46ac:
+    # the glue's own `w.lives` counter was flagged as Hud's private `lives`).
+    by_name = {c["name"]: c for c in cat}
+    by_sys = {_camel(c["name"]): c for c in cat if c["kind"] == "auto"}
+    recv = {}
+    for lhs, cls in re.findall(r"([\w.]+)\s*=\s*new\s+([A-Z]\w*)\s*\(", glue_src):
+        if cls in by_name:
+            recv[lhs] = by_name[cls]
+    for lhs, sysn in re.findall(r"([\w.]+)\s*=\s*ctx\.sys\.(\w+)", glue_src):
+        if sysn in by_sys:
+            recv[lhs] = by_sys[sysn]
+    for sysn, c in by_sys.items():
+        recv[f"ctx.sys.{sysn}"] = c
+    used = []
+    for r_expr, c in recv.items():
         for mname in c.get("private_members", []):
-            if mname not in public and mname not in common:
-                private.setdefault(mname, c["name"])
-    used = [(n, private[n]) for n in sorted(set(re.findall(r"\.(\w+)\b", glue_src))) if n in private]
+            if mname in public or mname in common:
+                continue
+            if re.search(re.escape(r_expr) + r"\??\.\s*" + mname + r"\b", glue_src):
+                used.append((mname, c["name"]))
+    used = sorted(set(used))
     if used:
         # a80199bd: the glue read CollectibleManager's private `gems` Map as a
         # Phaser Group and threw every frame.
