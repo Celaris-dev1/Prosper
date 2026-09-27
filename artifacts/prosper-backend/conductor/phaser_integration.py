@@ -508,7 +508,12 @@ export class {cls} extends Phaser.Scene {{
 """
 
 
-def _main(order: list[tuple[str, str]], sibling_scenes: list[dict], boot_cls: str) -> str:
+def _main(order: list[tuple[str, str]], sibling_scenes: list[dict], boot_cls: str,
+          family: str = "") -> str:
+    # Aim-and-launch games stack and topple bodies, which arcade AABBs can't:
+    # physics_toy scenes also get a Matter world (ctx.scene.matter).
+    matter = (", matter: { gravity: { x: 0, y: 1 }, enableSleeping: true, debug: false }"
+              if family == "physics_toy" else "")
     imps = [f"import {{ {cls} }} from './scenes/{cls}';" for _, cls in order]
     sib = [c["name"] for c in sibling_scenes]
     scene_list = [boot_cls] + [cls for _, cls in order if cls != boot_cls] + sib
@@ -524,7 +529,7 @@ const config: Phaser.Types.Core.GameConfig = {{
   height: 540,
   backgroundColor: '#1d2b53',
   pixelArt: true,
-  physics: {{ default: 'arcade', arcade: {{ gravity: {{ x: 0, y: 0 }}, debug: false }} }},
+  physics: {{ default: 'arcade', arcade: {{ gravity: {{ x: 0, y: 0 }}, debug: false }}{matter} }},
   scale: {{ mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }},
   scene: [{', '.join(scene_list)}],
 }};
@@ -548,7 +553,7 @@ export function tick(_ctx: GameContext, _time: number, _delta: number): void {}
 
 
 def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list[str],
-               title: str = "Game") -> tuple[list[tuple[str, str]], list[dict], str]:
+               title: str = "Game", family: str = "") -> tuple[list[tuple[str, str]], list[dict], str]:
     """Files (unit-relative), the class catalog, and the game scene's class
     name. Paths are under integration_pass/ like the LLM-era layout."""
     cat = catalog(units_root)
@@ -610,7 +615,7 @@ def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list
                          play, [t for t in nxt if t != play])
         files.append((f"{_OWN}/scenes/{cls}.ts", body))
     boot_cls = next(c for k, c in order if k == boot)
-    files.append((f"{_OWN}/main.ts", _main(order, sib_scenes, boot_cls)))
+    files.append((f"{_OWN}/main.ts", _main(order, sib_scenes, boot_cls, family)))
     # The entry point integration_pass used to have the model write. Without
     # it a fresh project fails the completeness gate before the merger adds
     # the root index.html (3dbf46ac: "NOT runnable: missing index.html").

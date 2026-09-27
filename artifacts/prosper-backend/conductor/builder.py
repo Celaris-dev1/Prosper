@@ -3342,13 +3342,16 @@ class UnitBuilder:
         if _is_phaser_integration(unit):
             try:
                 from conductor import phaser_integration as _phi
+                from conductor.game_families import family_of
                 _glue_body = next((b for r, b in gen
                                    if posixpath.basename(r) in ("glue.ts", "glue.js")), None)
                 _discarded = [r for r, _ in gen if posixpath.basename(r) not in ("glue.ts", "glue.js")]
                 _generated_integration, _, _ = _phi.synthesize(
                     workspace_root / "projects" / plan.spec.id / "units",
                     getattr(plan, "frontend_plan", None), _preload_wiring_lines(),
-                    getattr(plan.spec, "title", "") or "Game")
+                    getattr(plan.spec, "title", "") or "Game",
+                    family_of(getattr(plan.spec, "genre", "") or "",
+                              getattr(plan.spec, "description", "") or ""))
                 # Styled menu / game-over screens from the family template.
                 try:
                     from conductor.build_skills import template_scene_overrides
