@@ -207,8 +207,11 @@ def _extract_file_blocks(text: str) -> list[dict]:
         # it (e.g. === END OF RESPONSE ===). The old regex anchored at $ (end of
         # text), so when === END OF RESPONSE === followed the file marker it
         # stayed in the last file's body and broke py_compile/json.loads.
+        # Spacing varies by model (45777d31: '=== END FILE===' was kept as
+        # code and broke the esbuild bundle), so match the marker loosely.
         raw_body = re.sub(
-            r"\r?\n?\s*=== END FILE ===[\s\S]*$", "", raw_body, count=1)
+            r"\r?\n?[ \t]*===\s*END\s+(?:OF\s+)?(?:FILE|RESPONSE)\s*===[\s\S]*$", "", raw_body,
+            count=1, flags=re.I)
 
         # If the body is fenced (```lang ... ```), unwrap the fence. Trim a
         # trailing ``` even when it has trailing spaces/junk after it — a bare
@@ -3062,7 +3065,7 @@ class UnitBuilder:
                                 _dbg_rel = str(_v).split(":", 1)[0].strip()
                                 _dbg_m = re.search(
                                     rf"\=\=\= FILE: {re.escape(_dbg_rel)} \=\=\=\r?\n"
-                                    r"(.*?)(?:=== END FILE ===|\Z)", text, re.S)
+                                    r"(.*?)(?:===\s*END\s+FILE\s*===|\Z)", text, re.S)
                                 if _dbg_m and _dbg_rel not in (None, ""):
                                     (_dbg_dir / _dbg_rel.replace("/", "__")).write_text(
                                         _dbg_m.group(1))
