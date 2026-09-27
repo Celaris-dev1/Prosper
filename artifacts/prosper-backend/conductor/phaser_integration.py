@@ -128,7 +128,13 @@ def catalog(units_root: Path) -> list[dict]:
                     scene_first = re.match(r"(?:public\s+|private\s+|readonly\s+)*scene\??\s*[:=,]?", first) \
                         or "Scene" in first
                     rest_optional = all(("?" in p.split(":")[0] or "=" in p) for p in plist[1:])
-                    kind = "auto" if scene_first and rest_optional else "manual"
+                    all_optional = all(("?" in p.split(":")[0] or "=" in p) for p in plist)
+                    if scene_first and rest_optional:
+                        kind = "auto"
+                    elif all_optional:
+                        kind = "util"   # constructible without arguments (MapLoader(logger = ...))
+                    else:
+                        kind = "manual"
                 is_default = bool(re.search(r"export\s+default\s+(?:abstract\s+)?class\s+" + name, src))
                 out.append({
                     "name": name, "kind": kind, "base": base,
@@ -147,6 +153,24 @@ def catalog(units_root: Path) -> list[dict]:
                     "hud_api": [m.split("(")[0] for m in _public_methods(body)
                                 if re.match(r"(update|set|refresh)(Hud|HUD|Score|Lives|Health)", m)],
                 })
+    # A class another sibling constructs is spawned for the glue, not by it
+    # (a80199bd: EnemyManager builds Spike; the glue was told it must).
+    corpus = {}
+    for d in sorted(p for p in units_root.iterdir() if p.is_dir()):
+        if d.name in _SKIP_UNITS or d.name.startswith((".", "_")):
+            continue
+        for f in d.rglob("*.ts"):
+            if "_failed" not in f.parts and ".test." not in f.name:
+                try:
+                    corpus[f.relative_to(units_root).with_suffix("").as_posix()] = \
+                        f.read_text(encoding="utf-8", errors="replace")
+                except Exception:
+                    pass
+    for c in out:
+        if c["kind"] == "manual" and any(
+                re.search(r"\bnew\s+" + c["name"] + r"\s*\(", src)
+                for k, src in corpus.items() if k != c["file"]):
+            c["kind"] = "entity"
     return out
 
 
