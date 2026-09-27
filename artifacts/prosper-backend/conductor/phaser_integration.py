@@ -141,6 +141,7 @@ def catalog(units_root: Path) -> list[dict]:
                     "file": f.relative_to(units_root).with_suffix("").as_posix(),
                     "default": is_default,
                     "ctor": f"new {name}({', '.join(' '.join(p.split()) for p in plist)})",
+                    "opts_required": _required_opts(body, plist),
                     "scene_key": _scene_key_of(body) if kind == "scene" else None,
                     "methods": _public_methods(body),
                     "has_update": bool(re.search(r"^\s+(?:public\s+)?update\s*\(", body, re.M)),
@@ -528,7 +529,7 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
 
     def _desc(c: dict) -> str:
         ms = "; ".join(c["methods"][:10])
-        return f"- {c['name']} ({c['file']}): {c['ctor']}" + (f" — methods: {ms}" if ms else "")
+        return f"- {c['name']} ({c['file']}): {c['ctor']}" + (f" — required options: {{{', '.join(c['opts_required'])}}}" if c.get('opts_required') else "") + (f" — methods: {ms}" if ms else "")
 
     parts = [
         "\n\nINTEGRATION CONTRACT (overrides every other output instruction above):",
@@ -621,6 +622,39 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
     return "\n".join(parts) + "\n"
 
 
+def _required_opts(body: str, plist: list) -> list:
+    """Option-object fields the constructor reads with no default. a80199bd's
+    PlayerController built its sprite from opts.x/opts.y; the glue passed
+    {sprite} and the controller drove an invisible sprite at (0, 0)."""
+    names = [re.split(r"[\s:?=]", re.sub(r"^(?:public|private|readonly|protected)\s+", "", p.strip()))[0]
+             for p in plist[1:]]
+    m = re.search(r"\bconstructor\s*\(", body)
+    if not m:
+        return []
+    depth, i, start = 0, body.find("{", m.end()), None
+    # skip to the constructor body: first "{" after the parameter list's ")"
+    close = body.find(")", m.end())
+    while close != -1 and body.count("(", m.end(), close) > body.count(")", m.end(), close):
+        close = body.find(")", close + 1)
+    i = body.find("{", close)
+    start = i
+    while i < len(body):
+        depth += body[i] == "{"
+        depth -= body[i] == "}"
+        if depth == 0:
+            break
+        i += 1
+    ctor = body[start:i]
+    req = []
+    for n in names:
+        if not n or not re.match(r"^[A-Za-z_]\w*$", n):
+            continue
+        for f in re.findall(r"\b" + n + r"\.(\w+)\b(?!\s*(?:\?\?|\|\||\?|\())", ctor):
+            if f not in req:
+                req.append(f)
+    return req
+
+
 def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
     """UNWIRED check for the generated layout: the glue must build the
     classes only it can build, and must not bypass ./systems."""
@@ -644,6 +678,17 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
         if re.search(r"\b" + var + r"\s*\.\s*play\s*\(", glue_src):
             problems.append(f"it calls {var}.play() but {var} is an Image (no animations) — "
                             f"create it with physics.add.sprite/staticSprite instead")
+    for c in cat:
+        if c["kind"] != "manual" or not c.get("opts_required"):
+            continue
+        for m in re.finditer(r"\bnew\s+" + c["name"] + r"\s*\(([^;]*)", glue_src):
+            lit = re.search(r"\{[^{}]*\}", m.group(1))
+            if lit:
+                missing = [f for f in c["opts_required"] if not re.search(r"\b" + f + r"\b", lit.group(0))]
+                if missing:
+                    problems.append(f"new {c['name']}(...) omits option(s) {', '.join(missing)} that its "
+                                    f"constructor reads without a default ({c['ctor']}; reads "
+                                    f"{', '.join(c['opts_required'])})")
     huds = [c["name"] for c in cat if c.get("hud_api") and c["kind"] == "scene"]
     if huds and re.search(r"\.add\.(?:text|bitmapText)\s*\(", glue_src):
         problems.append(f"it draws its own HUD text although {', '.join(huds)} owns the HUD — "
