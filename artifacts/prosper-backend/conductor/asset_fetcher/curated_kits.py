@@ -128,6 +128,33 @@ _SPACE_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]]
     ]),
 }
 
+# Match-3 / tile puzzles (seed: Gem Cascade). Sounds come from Interface Sounds.
+_PUZZLE_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "tile": (("tile", "gem", "jewel", "colour", "color", "element", "candy", "block", "piece"), [
+        ("tile_blue", "PNG/Default/element_blue_square.png", "sprite", "blue gem tile"),
+        ("tile_green", "PNG/Default/element_green_square.png", "sprite", "green gem tile"),
+        ("tile_grey", "PNG/Default/element_grey_square.png", "sprite", "grey gem tile"),
+        ("tile_purple", "PNG/Default/element_purple_square.png", "sprite", "purple gem tile"),
+        ("tile_red", "PNG/Default/element_red_square.png", "sprite", "red gem tile"),
+        ("tile_yellow", "PNG/Default/element_yellow_square.png", "sprite", "yellow gem tile"),
+    ]),
+    "background": (("background", "board", "bg", "panel"), [
+        ("background", "PNG/Default/element_purple_rectangle.png", "sprite", "board/background tile (tint it dark)"),
+    ]),
+    "effect": (("particle", "puff", "sparkle", "clear", "effect"), [
+        ("particle", "PNG/Default/particleStar.png", "sprite", "match particle puff"),
+    ]),
+}
+_UI_SFX_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "sfx": (("sfx", "sound", "audio"), [
+        ("sfx_match", "Audio/pluck_001.ogg", "sfx", "play on a match"),
+        ("sfx_drop", "Audio/drop_001.ogg", "sfx", "play when tiles fall"),
+        ("sfx_select", "Audio/select_003.ogg", "sfx", "play on select / swap / menu start"),
+        ("sfx_win", "Audio/confirmation_002.ogg", "sfx", "play on level clear / win"),
+        ("sfx_lose", "Audio/error_006.ogg", "sfx", "play on game over"),
+    ]),
+}
+
 KITS: Dict[str, Dict[str, Any]] = {
     "platformer": {
         "pack": "new-platformer-pack",
@@ -142,6 +169,16 @@ KITS: Dict[str, Dict[str, Any]] = {
         "roles": _SPACE_ROLES,
         "always": ("player", "enemy", "projectile", "hazard", "pickup", "background", "effect", "hud", "sfx"),
     },
+}
+
+KITS["grid_puzzle"] = {
+    "pack": "puzzle-pack-1",
+    "pack_name": "Kenney Puzzle Pack",
+    "roles": _PUZZLE_ROLES,
+    "sfx_pack": "interface-sounds",
+    "sfx_pack_name": "Kenney Interface Sounds",
+    "sfx_roles": _UI_SFX_ROLES,
+    "always": ("tile", "background", "effect", "sfx"),
 }
 
 # kits are keyed by core-loop family (conductor.game_families)
@@ -176,12 +213,16 @@ def _png_size(data: bytes) -> Optional[Tuple[int, int]]:
     return None
 
 
+def _all_roles(kit: Dict[str, Any]) -> Dict[str, Any]:
+    return {**kit["roles"], **kit.get("sfx_roles", {})}
+
+
 def _roles_for_hints(kit: Dict[str, Any], hints: List[Any]) -> Tuple[List[str], List[Any]]:
     roles, unplaced = [], []
     for h in hints or []:
         name = h if isinstance(h, str) else str(h.get("name", ""))
         blob = re.sub(r"[_\-]+", " ", name.lower())
-        hit = next((r for r, (words, _) in kit["roles"].items()
+        hit = next((r for r, (words, _) in _all_roles(kit).items()
                     if any(re.search(rf"\b{re.escape(w)}", blob) for w in words)), None)
         if hit:
             if hit not in roles:
@@ -204,22 +245,38 @@ def fetch_kit_assets(genre: str, platform: str, hints: List[Any],
     kit = kit_for(genre, platform)
     if not kit:
         return None
-    try:
-        data = _pack_zip(kit["pack"])
-    except Exception as e:
-        print(f"[curated_kits] {kit['pack']} download failed: {e}")
-        return None
-    if not data:
-        return None
     roles, unplaced = _roles_for_hints(kit, hints)
-    zf = zipfile.ZipFile(io.BytesIO(data))
+    # A kit may take its sounds from a second pack (the puzzle pack has none).
+    sources = [(kit["pack"], kit["pack_name"], kit["roles"])]
+    if kit.get("sfx_pack"):
+        sources.append((kit["sfx_pack"], kit.get("sfx_pack_name", kit["sfx_pack"]), kit.get("sfx_roles", {})))
+    sourced, manifest = [], []
+    for pack, pack_name, pack_roles in sources:
+        try:
+            data = _pack_zip(pack)
+        except Exception as e:
+            print(f"[curated_kits] {pack} download failed: {e}")
+            data = None
+        if not data:
+            if pack == kit["pack"]:
+                return None
+            continue
+        _extract_roles(zipfile.ZipFile(io.BytesIO(data)), pack, pack_name,
+                       [r for r in roles if r in pack_roles], pack_roles,
+                       download_root, sourced, manifest)
+    print(f"[curated_kits] {'+'.join(x[0] for x in sources)}: {len(sourced)} files for roles {roles}; "
+          f"{len(unplaced)} hint(s) left for the router")
+    return {"sourced": sourced, "unplaced_hints": unplaced, "manifest": manifest}
+
+
+def _extract_roles(zf, pack: str, pack_name: str, roles: List[str], pack_roles: Dict[str, Any],
+                   download_root: Path, sourced: list, manifest: list) -> None:
     names = set(zf.namelist())
     license_txt = next((n for n in names if n.lower().endswith("license.txt")), None)
-    sourced, manifest = [], []
     for role in roles:
-        for entity_id, member, atype, note in kit["roles"][role][1]:
+        for entity_id, member, atype, note in pack_roles[role][1]:
             if member not in names:
-                print(f"[curated_kits] {kit['pack']}: missing {member}")
+                print(f"[curated_kits] {pack}: missing {member}")
                 continue
             blob = zf.read(member)
             dest = Path(download_root) / entity_id / Path(member).name
@@ -230,8 +287,8 @@ def fetch_kit_assets(genre: str, platform: str, hints: List[Any],
                 "entity_id": entity_id,
                 "type": atype,
                 "local_path": str(dest),
-                "meta_source": f"kenney:{kit['pack']}",
-                "meta_pack": kit["pack_name"],
+                "meta_source": f"kenney:{pack}",
+                "meta_pack": pack_name,
                 "meta_license": "CC0",
                 "meta_attribution": "Kenney (www.kenney.nl)",
                 "meta_role": role,
@@ -243,7 +300,4 @@ def fetch_kit_assets(genre: str, platform: str, hints: List[Any],
             manifest.append({"entity_id": entity_id, "type": atype,
                              "keywords": [role], "format": Path(member).suffix.lstrip(".")})
     if license_txt:
-        (Path(download_root) / f"LICENSE-{kit['pack']}.txt").write_bytes(zf.read(license_txt))
-    print(f"[curated_kits] {kit['pack']}: {len(sourced)} files for roles {roles}; "
-          f"{len(unplaced)} hint(s) left for the router")
-    return {"sourced": sourced, "unplaced_hints": unplaced, "manifest": manifest}
+        (Path(download_root) / f"LICENSE-{pack}.txt").write_bytes(zf.read(license_txt))
