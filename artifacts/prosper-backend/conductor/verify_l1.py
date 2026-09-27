@@ -877,7 +877,11 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
         return bool(re.search(
             rf'\bexport\s+(?:default\s+)?(?:class|function\*?|const|let|var|interface|type|enum)\s+{re.escape(name)}\b',
             content,
-        )) or bool(re.search(rf'\bexport\s*\{{[^}}]*\b{re.escape(name)}\b[^}}]*\}}', content))
+        )) or bool(re.search(rf'\bexport\s*(?:type\s*)?\{{[^}}]*\b{re.escape(name)}\b[^}}]*\}}', content)) \
+            or bool(re.search(r'\bexport\s*\*\s*from\b', content))
+        # a1bceab2: `export type { LevelConfig } from './constants'` re-exports
+        # were missed and parked level_data_system; `export * from` may carry
+        # any name, so it is taken on trust (esbuild still checks the bundle).
 
     # The structural sibling match above tolerates a wrong "../" count, but
     # esbuild does not (3dbf46ac: player_controller/systems/player/*.ts used
