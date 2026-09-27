@@ -2086,6 +2086,31 @@ def _repair_integration_imports(unit: "Unit", unit_dir: Path, written: list,
                 f"{posixpath.relpath(home, importer_dir)}';" for home, ns in groups.items())
 
         new = imp_re.sub(_sub, src)
+
+        # Default / namespace imports of a sibling FOLDER or unit
+        # (a80199bd: `... from '../systems/ui_hud_system'`): point them at
+        # that unit's index module when it has one.
+        def _sub_dir(m: "re.Match") -> str:
+            nonlocal fixed
+            spec = m.group(2)
+            target = re.sub(r"\.(js|ts|mjs)$", "",
+                            posixpath.normpath(posixpath.join(importer_dir, spec)))
+            if target in file_exports:
+                return m.group(0)
+            segs = target.split("/")
+            hit = next((i for i, sg in enumerate(segs) if sg in siblings), None)
+            if hit is None:
+                return m.group(0)
+            unit_n = segs[hit]
+            for idx in ("/".join(segs[hit:]) + "/index", f"{unit_n}/systems/{unit_n}/index",
+                        f"{unit_n}/index"):
+                if idx in file_exports:
+                    fixed += 1
+                    return f"{m.group(1)}'{posixpath.relpath(idx, importer_dir)}';"
+            return m.group(0)
+
+        new = re.sub(r"""(import\s+(?:\*\s+as\s+\w+|\w+)\s+from\s+)["'](\.{1,2}/[^"']+)["'];?""",
+                     _sub_dir, new)
         if new != src:
             fp.write_text(new, encoding="utf-8")
     return fixed
