@@ -88,7 +88,7 @@ class BuildQueue:
             current = states.get(u.id, UnitState.PENDING)
             if current not in (UnitState.PENDING, UnitState.READY):
                 continue
-            if not all(self._dep_satisfied(states, d) for d in u.depends_on):
+            if not all(self._dep_satisfied(states, d, u.id) for d in u.depends_on):
                 continue
 
             blocking = self.store.open_change_requests(self.plan.spec.id)
@@ -104,7 +104,8 @@ class BuildQueue:
             return u
         return None
 
-    def _dep_satisfied(self, states: Dict[str, UnitState], dep_id: str) -> bool:
+    def _dep_satisfied(self, states: Dict[str, UnitState], dep_id: str,
+                       unit_id: str = "") -> bool:
         """True when a dependency no longer blocks downstream dispatch.
 
         APPROVED always satisfies. A hard-parked FRONTEND/UI unit in
@@ -119,6 +120,13 @@ class BuildQueue:
         if st == UnitState.AWAITING_REVIEW:
             dep = next((x for x in self.plan.units if x.id == dep_id), None)
             if dep is not None and getattr(dep, "kind", None) == UnitKind.FRONTEND:
+                return True
+            # The integration bookend wires whatever siblings exist and the
+            # play gate judges the result (attributing a broken sibling, which
+            # re-arms it). Waiting on a parked helper instead deadlocks: b94f98b3
+            # spent 12 regens re-arming an integration_pass that never ran
+            # because balance_validator (a sim/test tool) failed L1.
+            if unit_id == "integration_pass":
                 return True
         return False
 
@@ -157,7 +165,7 @@ class BuildQueue:
             current = states.get(u.id, UnitState.PENDING)
             if current not in (UnitState.PENDING, UnitState.READY):
                 continue
-            if not all(self._dep_satisfied(states, d) for d in u.depends_on):
+            if not all(self._dep_satisfied(states, d, u.id) for d in u.depends_on):
                 continue
 
             blocking = self.store.open_change_requests(self.plan.spec.id)
