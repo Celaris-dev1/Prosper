@@ -879,6 +879,49 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
             content,
         )) or bool(re.search(rf'\bexport\s*\{{[^}}]*\b{re.escape(name)}\b[^}}]*\}}', content))
 
+    # The structural sibling match above tolerates a wrong "../" count, but
+    # esbuild does not (3dbf46ac: player_controller/systems/player/*.ts used
+    # '../../core_config/...' — one level short — passed L1, then broke the
+    # integration bundle where no unit could repair it). Rewrite such specs to
+    # the real relative path on disk so what L1 accepts actually bundles.
+    _sibs = {d.name: d for d in _sibling_unit_dirs(unit_dir)}
+    _spec_re = re.compile(r"""(from\s+|import\s*\(\s*|import\s+)(["'])(\.{1,2}/[^"']+)\2""")
+    for fp in unit_dir.rglob("*"):
+        if not fp.is_file() or fp.suffix not in (".js", ".mjs", ".ts", ".tsx"):
+            continue
+        frel = fp.relative_to(unit_dir).as_posix()
+        try:
+            src = fp.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+
+        def _fix(m, frel=frel, fp=fp):
+            spec = m.group(3)
+            if _same_unit_target(frel, spec):
+                return m.group(0)
+            segs = [s for s in spec.split("/") if s not in ("", ".", "..")]
+            for i, seg in enumerate(segs):
+                root = _sibs.get(seg)
+                if root is None or not segs[i + 1:]:
+                    continue
+                rel = "/".join(segs[i + 1:])
+                stem = rel[:-3] if rel.endswith(".js") else rel
+                if not any((root / (stem + e)).exists() for e in ("", ".js", ".mjs", ".ts", ".tsx",
+                                                                    "/index.ts", "/index.js")):
+                    continue
+                new = posixpath.relpath((root / rel).as_posix(), fp.parent.as_posix())
+                if not new.startswith("."):
+                    new = "./" + new
+                return m.group(1) + m.group(2) + new + m.group(2)
+            return m.group(0)
+
+        fixed = _spec_re.sub(_fix, src)
+        if fixed != src:
+            try:
+                fp.write_text(fixed, encoding="utf-8")
+            except Exception:
+                pass
+
     failures = []
     import_re = re.compile(
         r"""import\s+([^'"]*?)\s+from\s+["'](\.{1,2}/[^"']+)["']"""
