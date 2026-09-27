@@ -1054,6 +1054,20 @@ function parseVision(text) {
       }
     } catch (e) { console.log(`   shooter: probe skipped (${e.message})`); }
   }
+  // Family probes (scripts/probes/<family>.cjs): each drives its family's
+  // core loop with real input and fails a game whose loop does nothing.
+  {
+    const fam = process.env.GAME_FAMILY || '';
+    const modPath = path.join(__dirname, 'probes', fam + '.cjs');
+    if (fam && fs.existsSync(modPath)) {
+      try {
+        const r = await require(modPath).probe(page, {
+          log: (...a) => console.log(`   ${fam}:`, ...a), sleep });
+        console.log(`   ${fam}: ${JSON.stringify(r)}`);
+        if (r && !r.ok) consoleErrors.push(`[game] ${fam} core loop broken: ${r.detail}`);
+      } catch (e) { console.log(`   ${fam}: probe skipped (${e.message})`); }
+    }
+  }
   // Idle probe: start a fresh run, then touch nothing. A run that ends on its
   // own within seconds is broken (3dbf46ac: the glue polled GoalFlag.reach()
   // every frame, which fires the win, so "LEVEL COMPLETE" came up at once).
