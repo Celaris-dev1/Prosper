@@ -2099,8 +2099,15 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
                 hit = next((i for i, sg in enumerate(segs) if sg in siblings), None)
                 if hit is None:
                     continue
-                problems.append(f"{r}: '{spec}' has the wrong '../' depth (it resolves inside "
-                                f"{unit_name}); use '{posixpath.relpath('/'.join(segs[hit:]), importer_dir)}'")
+                _re_t = "/".join(segs[hit:])
+                if _re_t in file_exports:
+                    problems.append(f"{r}: '{spec}' has the wrong '../' depth (it resolves inside "
+                                    f"{unit_name}); use '{posixpath.relpath(_re_t, importer_dir)}'")
+                else:
+                    problems.append(
+                        f"{r}: '{spec}' does not exist — {segs[hit]} has no such file or class; "
+                        f"use one of its real files: "
+                        + ", ".join(k for k in file_exports if k.startswith(segs[hit] + "/"))[:300])
                 wired.add(segs[hit])
                 continue
             wired.add(unit_name)
