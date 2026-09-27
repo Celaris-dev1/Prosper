@@ -696,7 +696,11 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
     """
     import re
     import posixpath
-    if hasattr(unit, "id") and unit.id in ("design_subagent", "integration_pass"):
+    # integration_pass's CROSS-unit imports are checked by the builder's wiring
+    # check; its imports of its OWN files are still checked here (a80199bd:
+    # './health.js' was never emitted and only surfaced as a merge failure).
+    _bookend_own_only = getattr(unit, "id", "") == "integration_pass"
+    if hasattr(unit, "id") and unit.id == "design_subagent":
         return CheckResult(
             name="js_import_integrity",
             tool="js_import_resolver",
@@ -850,10 +854,13 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
         # export — the unit's REAL deliverable, PlayerController.ts, was fine)
         # burns the unit's whole patch budget and hard-parks it for a defect
         # nothing downstream will ever see.
-        if re.search(r"new\s+Phaser\w*\.Game\s*\(", content):
-            continue
+        if re.search(r"new\s+Phaser\w*\.Game\s*\(", content) and not _bookend_own_only:
+            continue  # a gameplay unit's throwaway boot demo; integration's is the real game
         for m in import_re.finditer(content):
             clause, spec = m.group(1), m.group(2)
+            if _bookend_own_only and posixpath.normpath(
+                    posixpath.join(posixpath.dirname(file_rel), spec)).startswith(".."):
+                continue  # leaves the unit: a sibling import, not ours to check here
             if not _resolves(file_rel, spec):
                 failures.append(f"{file_rel}: unresolved import '{spec}'")
                 continue
