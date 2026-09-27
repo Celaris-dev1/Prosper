@@ -1976,6 +1976,29 @@ def _normalize_scene_keys(unit_dir: Path, written: list, frontend_plan: Optional
         new = pat.sub(_sub, src)
         if new != src:
             fp.write_text(new, encoding="utf-8")
+
+    # Pair a single leftover undeclared key with the single declared key the
+    # code never references (a80199bd: 'LevelSelectScene' used as the menu
+    # while 'main_menu' was unreferenced; scene_flow parked the unit).
+    texts: dict[str, str] = {}
+    for rel in written:
+        r = str(rel)
+        if r.endswith((".ts", ".js")):
+            try:
+                texts[r] = (unit_dir / r).read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+    used = {m.group(3) for t in texts.values() for m in pat.finditer(t)}
+    undeclared = {k for k in used if k not in declared}
+    unused = {k for k in declared if k not in used}
+    if len(undeclared) == 1 and len(unused) == 1:
+        old_k, new_k = next(iter(undeclared)), next(iter(unused))
+        for r, t in texts.items():
+            nt = pat.sub(lambda m: (f"{m.group(1)}{m.group(2)}{new_k}{m.group(2)}"
+                                    if m.group(3) == old_k else m.group(0)), t)
+            if nt != t:
+                changed += nt.count(new_k) - t.count(new_k)
+                (unit_dir / r).write_text(nt, encoding="utf-8")
     return changed
 
 
