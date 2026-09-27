@@ -138,6 +138,12 @@ def catalog(units_root: Path) -> list[dict]:
                     "scene_key": _scene_key_of(body) if kind == "scene" else None,
                     "methods": _public_methods(body),
                     "has_update": bool(re.search(r"^\s+(?:public\s+)?update\s*\(", body, re.M)),
+                    # Responsibilities the glue must not duplicate.
+                    "sets_gravity": bool(re.search(r"setGravityY\s*\(|gravity\.y\s*=", body)),
+                    "collect_api": [m.split("(")[0] for m in _public_methods(body)
+                                    if re.match(r"(try)?[Cc]ollect|addScore|add[A-Z]\w*Score|pickup", m)],
+                    "hud_api": [m.split("(")[0] for m in _public_methods(body)
+                                if re.match(r"(update|set|refresh)(Hud|HUD|Score|Lives|Health)", m)],
                 })
     return out
 
@@ -525,6 +531,32 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
                   "ctx.scene.scene.get(ctx.siblingScenes.<ClassName>):"]
         parts += [f"- {c['name']} (ctx.siblingScenes.{c['name']})"
                   + (f" — methods: {'; '.join(c['methods'][:8])}" if c['methods'] else "") for c in scenes]
+    # Ownership facts read from the sibling code. a80199bd's glue set world
+    # gravity on top of PlayerController's own setGravityY (jumps too low to
+    # reach any platform), spawned coins that no manager counted (score stuck
+    # at 0), and drew its own score text over the HUD overlay's.
+    facts = []
+    grav = [c["name"] for c in cat if c.get("sets_gravity")]
+    if grav:
+        facts.append(f"- {', '.join(grav)} already apply gravity to the bodies they control: leave "
+                     f"ctx.scene.physics.world.gravity at 0, or the player falls twice as fast and "
+                     f"cannot reach platforms.")
+    coll = [c for c in cat if c.get("collect_api")]
+    owner = next((c for c in coll if c["kind"] == "auto"), coll[0] if coll else None)
+    if owner:
+        rel = [f"{c['name']}.{'/'.join(c['collect_api'])}" for c in coll if c is not owner]
+        facts.append(f"- Pickups and score are owned by ctx.sys.{_camel(owner['name'])}"
+                     f" ({owner['name']}.{'/'.join(owner['collect_api'])}): call it from the "
+                     f"player/pickup overlap callback, remove the picked sprite, and set "
+                     f"ctx.state.score from it."
+                     + (f" Related, call as well if they apply: {', '.join(rel)}." if rel else ""))
+    for c in cat:
+        if c.get("hud_api") and c["kind"] == "scene":
+            facts.append(f"- {c['name']} is the HUD (already running): update it with "
+                         f"{'/'.join(c['hud_api'])}(...) via ctx.scene.scene.get(ctx.siblingScenes."
+                         f"{c['name']}); do NOT add your own score/lives text.")
+    if facts:
+        parts += ["", "WHO OWNS WHAT (from the sibling code — do not duplicate it):"] + facts
     if texture_keys:
         parts += ["", "Loaded texture/audio keys (use these, never draw placeholder rectangles): "
                   + ", ".join(texture_keys[:40])]
