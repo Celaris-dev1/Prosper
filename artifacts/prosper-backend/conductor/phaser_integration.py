@@ -152,6 +152,9 @@ def catalog(units_root: Path) -> list[dict]:
                                     if re.match(r"(try)?[Cc]ollect|addScore|add[A-Z]\w*Score|pickup", m)],
                     "hud_api": [m.split("(")[0] for m in _public_methods(body)
                                 if re.match(r"(update|set|refresh)(Hud|HUD|Score|Lives|Health)", m)],
+                    # Fields a HUD updater reads off its state argument (a80199bd's
+                    # glue never passed `gems`, so the counter sat at 0).
+                    "hud_fields": sorted(set(re.findall(r"\b(?:state|data|s)\.(\w+)\s*!==\s*(?:void 0|undefined)", body))),
                 })
     # A class another sibling constructs is spawned for the glue, not by it
     # (a80199bd: EnemyManager builds Spike; the glue was told it must).
@@ -580,7 +583,9 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
         if c.get("hud_api") and c["kind"] == "scene":
             facts.append(f"- {c['name']} is the HUD (already running): update it with "
                          f"{'/'.join(c['hud_api'])}(...) via ctx.scene.scene.get(ctx.siblingScenes."
-                         f"{c['name']}); do NOT add your own score/lives text.")
+                         f"{c['name']}); do NOT add your own score/lives text."
+                         + (f" Pass every field it shows, kept current: {{{', '.join(c['hud_fields'])}}}."
+                            if c.get("hud_fields") else ""))
     drawers = [c["name"] for c in cat if c.get("draws_shapes") and c["kind"] != "scene"]
     if drawers:
         facts.append(f"- {', '.join(drawers)} draw plain rectangles/circles: do not use them to create "
@@ -639,6 +644,10 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
         if re.search(r"\b" + var + r"\s*\.\s*play\s*\(", glue_src):
             problems.append(f"it calls {var}.play() but {var} is an Image (no animations) — "
                             f"create it with physics.add.sprite/staticSprite instead")
+    huds = [c["name"] for c in cat if c.get("hud_api") and c["kind"] == "scene"]
+    if huds and re.search(r"\.add\.(?:text|bitmapText)\s*\(", glue_src):
+        problems.append(f"it draws its own HUD text although {', '.join(huds)} owns the HUD — "
+                        f"update that overlay instead (a80199bd showed two overlapping HUDs)")
     bad = [s for s in re.findall(r"from\s+['\"](\.[^'\"]+)['\"]", glue_src)
            if s not in ("./systems", "./systems.js", "./scenes/GameScene", "./scenes/GameScene.js")]
     if bad:

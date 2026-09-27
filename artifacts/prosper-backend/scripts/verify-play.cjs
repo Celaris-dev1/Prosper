@@ -847,21 +847,27 @@ function parseVision(text) {
   // Physics entities drawn as bare shapes are placeholder art even when every
   // file loaded (a80199bd: the preloader loaded all 27 sprites, the glue drew
   // platforms/gems/enemies as rectangles and circles, and the gate passed).
-  let shapeBodies = 0, textureBodies = 0;
+  let shapeBodies = 0, textureBodies = 0, fallbackBodies = [];
   try {
-    [shapeBodies, textureBodies] = await page.evaluate(() => {
+    [shapeBodies, textureBodies, fallbackBodies] = await page.evaluate(() => {
       const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
-      if (!g || !g.scene) return [0, 0];
+      if (!g || !g.scene) return [0, 0, []];
       const SHAPES = ['Rectangle', 'Arc', 'Ellipse', 'Triangle', 'Polygon', 'Star', 'Graphics'];
-      let s = 0, t = 0;
+      let s = 0, t = 0; const fb = [];
       for (const sc of g.scene.getScenes(true)) {
         for (const o of (sc.children && sc.children.list) || []) {
           if (!o.body || !o.visible) continue;
           if (SHAPES.includes(o.type)) s++;
-          else if (o.texture && o.texture.key && !/^__/.test(o.texture.key)) t++;
+          else if (o.texture && o.texture.key) {
+            // A body whose texture is a generated stand-in (a80199bd: the player
+            // animated from '__fallback', a 2x2 texture, and was invisible).
+            const src = o.texture.getSourceImage && o.texture.getSourceImage();
+            const tiny = src && src.width <= 4 && src.height <= 4;
+            if (/^__/.test(o.texture.key) || tiny) fb.push(o.texture.key); else t++;
+          }
         }
       }
-      return [s, t];
+      return [s, t, fb];
     });
   } catch (_) {}
   let downloadedCount = 0;
@@ -878,6 +884,7 @@ function parseVision(text) {
   if (assetFailures.size) assetProblems.push(`asset requests failed: ${[...assetFailures].slice(0, 6).join('; ')}`);
   if (downloadedCount && shapeBodies >= 3 && shapeBodies > textureBodies)
     assetProblems.push(`${shapeBodies} physics entities are drawn as plain shapes (vs ${textureBodies} textured) while ${downloadedCount} sprite files were downloaded (placeholder art)`);
+  if (fallbackBodies.length) assetProblems.push(`${fallbackBodies.length} physics entities render a generated fallback texture (${[...new Set(fallbackBodies)].join(', ')}) - invisible stand-in art, e.g. an animation built from a key no asset provides`);
   if (missingTextures) assetProblems.push(`${missingTextures} game objects render the __MISSING texture (texture key never loaded)`);
   if (downloadedCount && !localAssetsOk.size) assetProblems.push(`asset_manifest downloaded ${downloadedCount} files but the game loaded none of them (placeholder graphics)`);
   if (assetProblems.length && process.env.REQUIRE_ASSETS !== '0') {

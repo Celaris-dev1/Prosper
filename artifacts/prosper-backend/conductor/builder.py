@@ -1888,6 +1888,7 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
     # while EntityFactory.ts drew every platform, spike, gem and beetle as
     # add.rectangle, and the unit-wide "any key used" test let it through.
     offenders = []
+    anim_offenders = []
     for rel in written:
         r = str(rel)
         if not r.endswith((".ts", ".js")) or "/tests/" in f"/{r}" or ".test." in r or r.endswith("index.html"):
@@ -1903,6 +1904,19 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
                 rf"(?:sprite|image|staticImage|tileSprite|create|setTexture|play)\s*\([^)]*['\"`]{re.escape(k)}['\"`]",
                 code) for k in keys):
             offenders.append((r, n))
+        # Animations built from a key no asset provides render the generated
+        # fallback: a80199bd's PlayerController animated the player from
+        # 'slime' (not in the manifest) and the player became a 2px dot.
+        missing = sorted({k for k in re.findall(
+            r"generateFrame(?:Numbers|Names)\s*\(\s*['\"`]([\w-]+)['\"`]", code) if k not in keys})
+        if missing:
+            anim_offenders.append((r, missing))
+    if anim_offenders:
+        return (f"PLACEHOLDER_ART: animations built from texture key(s) no asset provides ("
+                + "; ".join(f"{r}: {', '.join(m)}" for r, m in anim_offenders)
+                + "), so the sprite shows a generated fallback. Use only these loaded "
+                f"texture keys (single-frame images: animate with anims.create frames "
+                f"[{{key: k}}] or setTexture): " + ", ".join(keys[:30]))
     if offenders:
         shapes = sum(n for _, n in offenders)
         return (f"PLACEHOLDER_ART: {shapes} add.rectangle/circle/triangle/generateTexture "
