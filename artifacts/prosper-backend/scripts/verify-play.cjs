@@ -928,6 +928,34 @@ function parseVision(text) {
     if (pick && !pick.ok)
       consoleErrors.push(`[game] pickup broken: the player overlapping a '${pick.key}' (${pick.n} on screen) does not collect it - collectibles are not wired to an overlap`);
   } catch (_) {}
+  // Idle probe: start a fresh run, then touch nothing. A run that ends on its
+  // own within seconds is broken (3dbf46ac: the glue polled GoalFlag.reach()
+  // every frame, which fires the win, so "LEVEL COMPLETE" came up at once).
+  try {
+    const idle = await browser.newPage({ viewport: { width: 900, height: 700 } });
+    await idle.goto(BASE + '/', { waitUntil: 'load', timeout: 25000 });
+    await idle.waitForTimeout(2500);
+    const scenesNow = () => idle.evaluate(() => {
+      const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
+      return g && g.scene ? g.scene.getScenes(true).map(s => s.sys.settings.key) : [];
+    });
+    const GAME_RE = /^(game|play|level|world|main_game|gameplay)/i;
+    const isGame = ks => ks.some(k => GAME_RE.test(k) && !/over|menu|pause|hud|ui/i.test(k));
+    for (const key of ['Enter', 'Space']) {
+      if (isGame(await scenesNow())) break;
+      await idle.keyboard.press(key); await idle.waitForTimeout(900);
+    }
+    if (!isGame(await scenesNow())) { await idle.mouse.click(450, 350); await idle.waitForTimeout(900); }
+    const started = await scenesNow();
+    if (isGame(started)) {
+      await idle.waitForTimeout(4000);
+      const after = await scenesNow();
+      console.log(`   idle: started=${started.join(',')} after4s=${after.join(',')}`);
+      if (!isGame(after))
+        consoleErrors.push(`[game] the run ended by itself within 4s with no input (scenes ${started.join(',')} -> ${after.join(',')}) - a win/lose condition fires on its own`);
+    }
+    await idle.close();
+  } catch (e) { console.log(`   idle: probe skipped (${e.message})`); }
   const fatalErrors = consoleErrors.filter(e => /^PAGEERROR/.test(e) || /^\[(game|systems)\]/.test(e));
   if (fatalErrors.length) {
     console.error(`VERDICT: NOT-PLAYABLE — GAME-ERROR (${fatalErrors.length}): ${fatalErrors[0].slice(0, 300)}`);

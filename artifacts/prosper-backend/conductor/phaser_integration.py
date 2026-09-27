@@ -93,6 +93,14 @@ def _public_methods(body: str) -> list[str]:
         sig = f"{name}({' '.join(m.group(2).split())})"
         if m.group(3):
             sig += ": " + " ".join(m.group(3).split())
+        # The doc comment says what a call DOES (3dbf46ac: the glue polled
+        # GoalFlag.reach() every frame as if it were a check; reach() awards
+        # the bonus and fires the win, so the level ended instantly).
+        doc = re.search(r"/\*\*((?:(?!\*/).)*)\*/\s*$", body[max(0, m.start() - 600):m.start()], re.S)
+        if doc:
+            txt = " ".join(l.strip(" *") for l in doc.group(1).splitlines()).strip()
+            if txt:
+                sig += f"  /* {txt[:160]} */"
         sigs.append(sig)
     return sigs[:14]
 
