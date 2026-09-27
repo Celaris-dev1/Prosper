@@ -781,6 +781,25 @@ def _required_opts(body: str, plist: list) -> list:
     return req
 
 
+def _top_object(args: str) -> Optional[str]:
+    """The first top-level `{...}` literal in a call's argument text, braces
+    balanced (90db5834: the old `{[^{}]*}` matched `{ volume: 0.35 }` inside an
+    onProjectileFired callback and reported width/height missing from
+    `{ width, height, onProjectileFired: ... }`)."""
+    start = args.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    for i in range(start, len(args)):
+        if args[i] == "{":
+            depth += 1
+        elif args[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return args[start:i + 1]
+    return args[start:]
+
+
 def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
     """UNWIRED check for the generated layout: the glue must build the
     classes only it can build, and must not bypass ./systems."""
@@ -817,9 +836,9 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
         if c["kind"] != "manual" or not c.get("opts_required"):
             continue
         for m in re.finditer(r"\bnew\s+" + c["name"] + r"\s*\(([^;]*)", glue_src):
-            lit = re.search(r"\{[^{}]*\}", m.group(1))
+            lit = _top_object(m.group(1))
             if lit:
-                missing = [f for f in c["opts_required"] if not re.search(r"\b" + f + r"\b", lit.group(0))]
+                missing = [f for f in c["opts_required"] if not re.search(r"\b" + f + r"\b", lit)]
                 if missing:
                     problems.append(f"new {c['name']}(...) omits option(s) {', '.join(missing)} that its "
                                     f"constructor reads without a default ({c['ctor']}; reads "
