@@ -1691,6 +1691,10 @@ class ConductorService:
             if not seg:
                 continue
             if seg and not re.match(r"^[A-Za-z0-9_]+$", seg):
+                # The merger's inline step-wrapper classes call
+                # this.sys.emit('step', ...) inside the scene list; an event
+                # name is not a scene key (a80199bd's contract gained 'step').
+                seg = re.sub(r"""\.(?:emit|on|once|off)\(\s*['"][^'"]*['"]""", "", seg)
                 flat += re.findall(r"['\"]([A-Za-z0-9_]+)['\"]", seg)
             else:
                 flat.append(seg)
