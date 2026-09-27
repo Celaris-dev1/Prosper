@@ -789,6 +789,33 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
             if re.search(re.escape(r_expr) + r"\??\.\s*" + mname + r"\b", glue_src):
                 used.append((mname, c["name"]))
     used = sorted(set(used))
+    # Arity: calls on sibling instances must pass every required argument
+    # (3dbf46ac: movement.update(controls, delta) against
+    # update(body, controls, time, stunned, world) threw on body.blocked).
+    arity = []
+    for r_expr, c in recv.items():
+        sigs = {}
+        for m in c.get("methods", []):
+            if m.startswith("get ") or "(" not in m:
+                continue
+            nm, rest = m.split("(", 1)
+            ps = _split_params(rest.split(")", 1)[0]) if rest.split(")", 1)[0].strip() else []
+            sigs[nm] = (sum(1 for x in ps if "?" not in x.split(":")[0] and "=" not in x
+                            and not x.strip().startswith("...")), m.split("  /*")[0])
+        for mm in re.finditer(re.escape(r_expr) + r"\??\.\s*(\w+)\s*\(", glue_src):
+            nm = mm.group(1)
+            if nm not in sigs:
+                continue
+            i, depth, start = mm.end(), 1, mm.end()
+            while i < len(glue_src) and depth:
+                depth += {"(": 1, ")": -1}.get(glue_src[i], 0)
+                i += 1
+            args = glue_src[start:i - 1].strip()
+            n = len(_split_params(args)) if args else 0
+            if n < sigs[nm][0]:
+                arity.append(f"{r_expr}.{nm}(...) passes {n} argument(s); {c['name']}.{sigs[nm][1]} needs {sigs[nm][0]}")
+    if arity:
+        problems.append("it calls sibling methods with too few arguments: " + "; ".join(sorted(set(arity))[:4]))
     if used:
         # a80199bd: the glue read CollectibleManager's private `gems` Map as a
         # Phaser Group and threw every frame.
