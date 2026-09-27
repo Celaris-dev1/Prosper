@@ -1631,7 +1631,10 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                         # time tracing a v29 MERGE_FAILED back to its cause.
                         _head = []
                         for _i, _l in enumerate(_lines):
-                            if "Could not resolve" not in _l:
+                            # Every esbuild error, not only unresolved paths: "No matching
+                            # export" (a wrong named import) failed a80199bd's merge with
+                            # nothing in the log to say why.
+                            if "[ERROR]" not in _l and "Could not resolve" not in _l:
                                 continue
                             _spec = _l.strip()
                             _importer = ""
@@ -1646,9 +1649,9 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                             if len(_head) >= 6:
                                 break
                         print(f"[merger] ⚠️  esbuild could not bundle {cand} "
-                              f"({len(_head)} unresolved import(s)); last error: {_err}")
+                              f"({len(_head)} error(s)); last error: {_err}")
                         for _u in _head:
-                            print(f"[merger]    unresolved: {_u}")
+                            print(f"[merger]    error: {_u}")
                     continue
                 code = out.read_text(encoding="utf-8")
                 if not code.strip():
