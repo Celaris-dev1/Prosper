@@ -108,6 +108,10 @@ def _public_methods(body: str) -> list[str]:
 def catalog(units_root: Path) -> list[dict]:
     """Every exported class of the gameplay units, classified."""
     out: list[dict] = []
+    # Data-looking classes are skipped unless a cataloged signature needs one
+    # (45777d31: CollectibleSystem(scene, progress: ProgressState) — the glue
+    # could never import ProgressState and burned its patch budget).
+    found = []
     for d in sorted(p for p in units_root.iterdir() if p.is_dir()):
         if d.name in _SKIP_UNITS or d.name.startswith((".", "_")):
             continue
@@ -120,8 +124,15 @@ def catalog(units_root: Path) -> list[dict]:
                 continue
             for m in re.finditer(r"\bexport\s+(?:default\s+)?(?:abstract\s+)?class\s+([A-Z]\w*)"
                                  r"(?:\s+extends\s+([\w.]+))?", src):
+                found.append((f, src, m))
+    sigs = " ".join(_ctor_params(_class_body(src, m.group(1))) or "" for f, src, m in found
+                    if not _DATA_SUFFIX.search(m.group(1)))
+    if True:
+        for f, src, m in found:
                 name, base = m.group(1), (m.group(2) or "")
-                if _DATA_SUFFIX.search(name) or name in {c["name"] for c in out}:
+                if name in {c["name"] for c in out}:
+                    continue
+                if _DATA_SUFFIX.search(name) and not re.search(r"\b" + name + r"\b", sigs):
                     continue
                 body = _class_body(src, name)
                 params = _ctor_params(body)
