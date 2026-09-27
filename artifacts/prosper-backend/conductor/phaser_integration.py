@@ -105,6 +105,36 @@ def _public_methods(body: str) -> list[str]:
     return sigs[:14]
 
 
+def _parked_units(units_root: Path) -> set:
+    """Non-frontend units parked in AWAITING_REVIEW. Their code failed
+    verification, so wiring them in breaks the bundle for nothing (b94f98b3:
+    systems.ts imported balance_validator's simulator, whose own imports did
+    not resolve, and integration_pass burned its patch budget on it)."""
+    try:
+        from conductor.models import UnitKind, UnitState
+        from conductor.state import Store
+        units_root = Path(units_root).resolve()
+        db = units_root.parents[2] / "conductor" / "state.db"
+        if not db.is_file():
+            return set()
+        store = Store(db)
+        pid = units_root.parent.name
+        plan = store.get_plan(pid)
+        kinds = {u.id: getattr(u, "kind", None) for u in (plan.units if plan else [])}
+        return {uid for uid, st in store.all_unit_states(pid).items()
+                if st == UnitState.AWAITING_REVIEW and uid != "integration_pass"
+                and kinds.get(uid) != UnitKind.FRONTEND}
+    except Exception:
+        return set()
+
+
+def _unit_dirs(units_root: Path) -> list:
+    parked = _parked_units(units_root)
+    return [d for d in sorted(p for p in units_root.iterdir() if p.is_dir())
+            if d.name not in _SKIP_UNITS and not d.name.startswith((".", "_"))
+            and d.name not in parked]
+
+
 def catalog(units_root: Path) -> list[dict]:
     """Every exported class of the gameplay units, classified."""
     out: list[dict] = []
@@ -112,9 +142,7 @@ def catalog(units_root: Path) -> list[dict]:
     # (45777d31: CollectibleSystem(scene, progress: ProgressState) — the glue
     # could never import ProgressState and burned its patch budget).
     found = []
-    for d in sorted(p for p in units_root.iterdir() if p.is_dir()):
-        if d.name in _SKIP_UNITS or d.name.startswith((".", "_")):
-            continue
+    for d in _unit_dirs(units_root):
         for f in sorted(d.rglob("*.ts")):
             if "_failed" in f.parts or ".test." in f.name or f.name in ("main.ts", "index.ts"):
                 continue
@@ -189,9 +217,7 @@ def catalog(units_root: Path) -> list[dict]:
     # A class another sibling constructs is spawned for the glue, not by it
     # (a80199bd: EnemyManager builds Spike; the glue was told it must).
     corpus = {}
-    for d in sorted(p for p in units_root.iterdir() if p.is_dir()):
-        if d.name in _SKIP_UNITS or d.name.startswith((".", "_")):
-            continue
+    for d in _unit_dirs(units_root):
         for f in d.rglob("*.ts"):
             if "_failed" not in f.parts and ".test." not in f.name:
                 try:
@@ -226,9 +252,7 @@ def helpers(units_root: Path, cat: Optional[list] = None) -> list[dict]:
     sibling path directly, which the glue check rejects)."""
     taken = {c["name"] for c in (cat if cat is not None else catalog(units_root))}
     out: list[dict] = []
-    for d in sorted(p for p in units_root.iterdir() if p.is_dir()):
-        if d.name in _SKIP_UNITS or d.name.startswith((".", "_")):
-            continue
+    for d in _unit_dirs(units_root):
         for f in sorted(d.rglob("*.ts")):
             if "_failed" in f.parts or ".test." in f.name or f.name in ("main.ts", "index.ts"):
                 continue
