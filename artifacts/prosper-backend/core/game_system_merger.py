@@ -1590,6 +1590,34 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                         if _src.exists():
                             (root / f"{_d}.index.ts").write_text(
                                 _src.read_text(encoding="utf-8"), encoding="utf-8")
+                # esbuild applies --alias:<unit>=<shim.index.ts> to subpaths
+                # too, so 'level_data_system/systems/levels/constants' became
+                # '<root>/level_data_system.index.ts/systems/...' (a1bceab2,
+                # MERGE_FAILED). Rewrite '<unit>/<sub>' specifiers to relative
+                # paths first; the alias then only sees the bare unit name.
+                if alias_map:
+                    import os as _os
+                    _units = {}
+                    for _k, _v in alias_map.items():
+                        _dir = Path(_v).name[:-len(".index.ts")] if Path(_v).name.endswith(".index.ts") else Path(_v).stem
+                        for _name in {_k, _dir, _dir.replace("_", "-")}:
+                            if (root / _dir).is_dir():
+                                _units[_name] = root / _dir
+                    if _units:
+                        _pat = re.compile(r"""(from\s+|import\s*\(\s*|import\s+)(['"])(""" +
+                                          "|".join(re.escape(n) for n in sorted(_units, key=len, reverse=True)) +
+                                          r""")/([^'"]+)\2""")
+                        for _f in root.rglob("*"):
+                            if _f.suffix not in (".ts", ".tsx", ".js", ".mjs") or not _f.is_file():
+                                continue
+                            _txt = _f.read_text(encoding="utf-8", errors="replace")
+                            def _rel(m, _f=_f):
+                                _target = _units[m.group(3)] / m.group(4)
+                                _r = _os.path.relpath(_target, _f.parent).replace(_os.sep, "/")
+                                return f"{m.group(1)}{m.group(2)}{_r if _r.startswith('.') else './' + _r}{m.group(2)}"
+                            _new = _pat.sub(_rel, _txt)
+                            if _new != _txt:
+                                _f.write_text(_new, encoding="utf-8")
                 from core.esbuild_cmd import esbuild_env
                 proc = subprocess.run(
                     _cmd, capture_output=True, text=True, timeout=120,
