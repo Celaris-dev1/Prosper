@@ -742,6 +742,11 @@ def glue_prompt(cat: list[dict], texture_keys: list[str], fns: Optional[list[dic
         "an Image (add.image, physics.add.image/staticImage) has no .play()",
         "Construct sibling classes as written: `new ClassName(...)` with the listed arguments — "
         "never through a cast alias (`const C = ClassName as unknown as new (...) => any`).",
+        "Overlap callbacks may receive their pair in EITHER order (group-vs-array overlaps swap "
+        "them): identify each object (texture key, `=== player`) before destroying or damaging it "
+        "(90db5834 destroyed the enemies as if they were lasers, so no kill ever scored).",
+        "Do not destroy sibling managers or their groups in a 'shutdown' handler; the scene frees "
+        "its own objects and a second teardown crashes the game-over transition.",
         "Anything async (e.g. await a level load) must be awaited inside setup().",
         f"Emit it as a file block: === FILE: {GLUE_REL} === followed by the complete code.",
     ]

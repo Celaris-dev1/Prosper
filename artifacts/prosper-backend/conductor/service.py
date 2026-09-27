@@ -1354,7 +1354,14 @@ class ConductorService:
                             _known = {u.id for u in plan.units}
                             _attributed = self._attribute_play_failure_to_unit(units_dir, _errs, _known)
                             if _attributed:
-                                self._project_regen_units = [_attributed]
+                                # A regenerated gameplay unit may change its
+                                # API; the glue written against the old one
+                                # must be rewritten with it (90db5834: the new
+                                # CombatSystem took firePlayer(source) while the
+                                # kept glue still called firePlayer(x, y, t)).
+                                self._project_regen_units = [_attributed] + (
+                                    ["integration_pass"] if _attributed != "integration_pass"
+                                    and "integration_pass" in _known else [])
                                 self._play_gate_regen_requested = True
                                 print(f"[conductor] 🎯 attributed play-gate crash to unit "
                                       f"'{_attributed}' from the bundle's source-boundary "
