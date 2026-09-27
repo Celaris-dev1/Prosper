@@ -148,6 +148,9 @@ def catalog(units_root: Path) -> list[dict]:
                         r"physics\.add\.sprite\s*\([^)]*?['\"`]([\w-]+)['\"`]", body))),
                     "scene_key": _scene_key_of(body) if kind == "scene" else None,
                     "methods": _public_methods(body),
+                    # Spawns its own sprites (directly or through entity classes).
+                    "spawns_sprites": bool(re.search(r"physics\.add\.(?:sprite|image|staticImage|staticSprite)\s*\(|"
+                                                     r"\bnew\s+[A-Z]\w*\s*\(\s*\{\s*scene", body)),
                     "has_update": bool(re.search(r"^\s+(?:public\s+)?update\s*\(", body, re.M)),
                     "draws_shapes": len(re.findall(r"\.add\.(?:rectangle|circle|ellipse|triangle)\s*\(|"
                                                    r"generateTexture\s*\(", body)) >= 2,
@@ -601,11 +604,21 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
     owner = next((c for c in coll if c["kind"] == "auto"), coll[0] if coll else None)
     if owner:
         rel = [f"{c['name']}.{'/'.join(c['collect_api'])}" for c in coll if c is not owner]
-        facts.append(f"- Pickups and score are owned by ctx.sys.{_camel(owner['name'])}"
+        who = (f"ctx.sys.{_camel(owner['name'])}" if owner["kind"] == "auto"
+               else f"the {owner['name']} you construct")
+        facts.append(f"- Pickups and score are owned by {who}"
                      f" ({owner['name']}.{'/'.join(owner['collect_api'])}): call it from the "
                      f"player/pickup overlap callback, remove the picked sprite, and set "
                      f"ctx.state.score from it."
                      + (f" Related, call as well if they apply: {', '.join(rel)}." if rel else ""))
+        if owner.get("spawns_sprites"):
+            # a80199bd: the glue fed the level's gem positions to CollectibleManager,
+            # which spawned its own gems, and left the level's 5 uncollectable
+            # copies on screen.
+            facts.append(f"- {owner['name']} spawns its own pickup sprites. Pickup sprites any other "
+                         f"class created (e.g. a level's gems group) are spawn markers only: read their "
+                         f"x/y, then destroy them (group.clear(true, true)) so no uncollectable "
+                         f"duplicate stays on screen.")
     for c in cat:
         if c.get("hud_api") and c["kind"] == "scene":
             facts.append(f"- {c['name']} is the HUD (already running): update it with "
