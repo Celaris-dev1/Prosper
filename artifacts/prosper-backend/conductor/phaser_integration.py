@@ -742,6 +742,11 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
             problems.append(f"it creates a sprite with {', '.join(dup)} although {c['name']} already "
                             f"creates that sprite itself — use its .sprite instead of a second one")
     public = {m.split("(")[0].replace("get ", "") for c in cat for m in c.get("methods", [])}
+    # Fields of the data shapes siblings hand out are public (a80199bd:
+    # BuiltEntities.gems/spikes shared names with private members elsewhere).
+    for c in cat:
+        for body in (c.get("shapes") or {}).values():
+            public |= set(re.findall(r"(\w+)\??\s*:", body))
     common = {"scene", "sprite", "body", "x", "y", "config", "events", "player", "state", "group",
               "active", "visible", "width", "height", "data", "id", "name", "key", "type", "score"}
     private = {}
