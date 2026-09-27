@@ -15,33 +15,33 @@ from typing import Optional
 # family -> (description, keyword signals). Order is tie-break priority.
 FAMILIES: dict[str, tuple[str, list[str]]] = {
     "side_view": ("Side-view gravity: platformer, runner, metroidvania-lite",
-                  ["platformer", "platform game", "side-scroll", "side scroll", "runner", "endless run",
+                  ["wall jump", "side-scrolling", "side scrolling", "auto-run", "auto run", "jetpack", "flappy", "geometry dash", "beat em up", "beat 'em up", "ninja", "doodle jump", "one-button", "platformer", "platform game", "side-scroll", "side scroll", "runner", "endless run",
                    "metroidvania", "jump", "mario"]),
     "top_down_action": ("Top-down/free-move real-time combat: space shooter, twin-stick, bullet hell, arena",
-                        ["shooter", "shmup", "shoot 'em up", "shoot em up", "bullet hell", "twin-stick",
+                        ["tank", "helicopter", "shoot", "gun", "zombies", "shooter", "shmup", "shoot 'em up", "shoot em up", "bullet hell", "twin-stick",
                          "twin stick", "space invaders", "asteroids", "galaga", "arena", "spaceship",
                          "starship", "alien", "laser", "survivors", "horde"]),
     "top_down_adventure": ("Top-down exploration with rooms/quests: Zelda-like, dungeon crawler, roguelite, small open world",
-                           ["zelda", "dungeon", "roguelike", "roguelite", "adventure", "rpg", "quest",
+                           ["exploration", "island", "stealth", "sneak", "guards", "haunted house", "pokemon", "monster catching", "isaac", "sword", "zelda", "dungeon", "roguelike", "roguelite", "adventure", "rpg", "quest",
                             "open world", "explore", "overworld", "crawler"]),
     "grid_puzzle": ("Discrete grid rules: match-3, sokoban, falling blocks, 2048, minesweeper",
-                    ["puzzle", "match-3", "match 3", "match three", "sokoban", "tetris", "2048",
+                    ["sudoku", "word search", "crossword", "bubble shooter", "mahjong", "snake game", "tile matching", "tiles", "pipes puzzle", "puzzle", "match-3", "match 3", "match three", "sokoban", "tetris", "2048",
                      "minesweeper", "sliding", "grid", "tile-matching", "block puzzle"]),
     "physics_toy": ("Aim-and-launch physics: slingshot, golf, pinball, breakout",
-                    ["physics", "slingshot", "angry birds", "golf", "pinball", "breakout", "arkanoid",
+                    ["basketball", "plinko", "cut the rope", "flick", "stack", "ball drop", "physics", "slingshot", "angry birds", "golf", "pinball", "breakout", "arkanoid",
                      "catapult", "launch", "pool", "billiards"]),
     "turn_based": ("Turn-based decisions: card, board, tactics, deckbuilder",
-                   ["turn-based", "turn based", "card", "deck", "deckbuilder", "board game", "chess",
+                   ["tic tac toe", "tic-tac-toe", "blackjack", "casino", "dice", "slay the spire", "hearthstone", "jrpg battle", "party of three", "turn-based", "turn based", "card", "deck", "deckbuilder", "board game", "chess",
                     "checkers", "tactics", "solitaire", "poker", "tabletop"]),
     "wave_defense": ("Place-and-defend against waves: tower defense, base defense",
-                     ["tower defense", "tower defence", "td", "defend the base", "lanes", "waves of"]),
+                     ["plants vs zombies", "lane defense", "turret", "turrets", "missile command", "defend", "defending", "kingdom rush", "tower defense", "tower defence", "td", "defend the base", "lanes"]),
     "management": ("Economy loop: tycoon, idle/clicker, farming, city-lite",
-                   ["tycoon", "idle", "clicker", "incremental", "farm", "farming", "management",
+                   ["business", "sim", "lemonade", "upgrades", "harvest", "crops", "tycoon", "idle", "clicker", "incremental", "farm", "farming", "management",
                     "city builder", "shop", "restaurant", "colony"]),
     "racing": ("Vehicle control on a track: top-down racer, endless driver",
-               ["racing", "racer", "race", "kart", "driving", "drift", "car", "lap"]),
+               ["motorbike", "bike", "trials", "boat race", "traffic", "track", "tracks", "racing", "racer", "race", "kart", "driving", "drift", "car", "lap"]),
     "narrative_ui": ("Choice/UI driven: visual novel, quiz, text adventure",
-                     ["visual novel", "quiz", "trivia", "text adventure", "interactive fiction",
+                     ["typing game", "text adventure", "story game", "detective", "novel", "visual novel", "quiz", "trivia", "text adventure", "interactive fiction",
                       "dating sim", "choose your own", "story-driven"]),
 }
 
@@ -66,6 +66,18 @@ def _norm(s: Optional[str]) -> str:
     return re.sub(r"[\s\-]+", "_", (s or "").strip().lower())
 
 
+# Loops the 2D browser pipeline does not build: first-person/3D, massively
+# multiplayer, frame-precise fighting and music-timed rhythm games. These get
+# 'unknown' (no template, no family gate) until a family exists for them.
+_OUT_OF_SCOPE = ["3d", "first person", "first-person", "fps", "mmo", "mmorpg", "massively",
+                 "thousands of players", "fighting game", "street fighter", "combos", "rhythm game",
+                 "hitting notes", "vr"]
+
+
+def _hits(signal: str, text: str) -> bool:
+    return re.search(r"(?<![a-z0-9])" + re.escape(signal) + r"(?:s|es|ing)?(?![a-z0-9])", text) is not None
+
+
 def family_of(genre: Optional[str], description: str = "") -> str:
     """Family for a (genre, description) pair; 'unknown' when nothing matches."""
     g = _norm(genre)
@@ -74,11 +86,15 @@ def family_of(genre: Optional[str], description: str = "") -> str:
     if g in _ALIASES:
         return _ALIASES[g]
     text = f" {(genre or '').lower()} {(description or '').lower()} "
+    if any(_hits(s, text) for s in _OUT_OF_SCOPE):
+        return "unknown"
     best, best_score = "unknown", 0
     for fam, (_, signals) in FAMILIES.items():
-        score = sum(1 for s in signals if re.search(r"(?<![a-z])" + re.escape(s) + r"(?![a-z])", text))
+        # multi-word phrases ("text adventure", "bubble shooter") are more
+        # specific than the single words they contain, so they weigh more
+        score = sum(len(s.split()) ** 2 for s in signals if _hits(s, text))
         # the genre label outweighs incidental description words
-        score += sum(2 for s in signals if s in (genre or "").lower())
+        score += sum(2 for s in signals if genre and _hits(s, genre.lower()))
         if score > best_score:
             best, best_score = fam, score
     return best
