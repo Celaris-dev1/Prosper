@@ -1445,7 +1445,10 @@ def build_prompt(
                         "'../../../<unit>/...'). Template import paths do NOT exist here, and "
                         "no class exists beyond those listed:\n"
                         + "\n".join(f"- units/{k}: {', '.join(v[:12])}" for k, v in _fx.items())
-                        + "\n")
+                        + "\nPaste these EXACT lines at the top of integration_pass/scenes/GameScene.ts "
+                          "and construct/drive these classes there (drop one '../' for files "
+                          "directly in integration_pass/):\n"
+                        + _ready_import_block(_fx) + "\n")
             except Exception as _cat_e:
                 print(f"[conductor] export catalog skipped for integration_pass: {_cat_e}")
         elif any(getattr(u, "id", "") == "integration_pass" for u in all_units):
@@ -1919,6 +1922,22 @@ def _sibling_export_catalog(units_root: Path) -> tuple[dict, dict]:
     return file_exports, siblings
 
 
+def _ready_import_block(file_exports: dict, importer: str = "integration_pass/integration_pass/scenes") -> str:
+    """Copy-paste import lines (resolved from `importer`, a units-root-relative
+    folder) for every sibling class. GLM ignored the abstract path rule and
+    the per-file catalog across regens (a80199bd imported 0/6 units); exact
+    lines leave nothing to compute."""
+    lines, seen = [], set()
+    # Defining files before barrels (index re-exports) so no name repeats.
+    for k, names in sorted(file_exports.items(), key=lambda kv: kv[0].endswith("/index")):
+        classes = [n for n in names if n[:1].isupper() and not n.isupper() and n not in seen]
+        seen.update(classes)
+        if classes:
+            lines.append(f"import {{ {', '.join(classes)} }} from "
+                         f"'{posixpath.relpath(k, importer)}';")
+    return "\n".join(lines)
+
+
 _SCENE_KEY_ALIASES = {
     "boot": "preloader", "preload": "preloader", "loader": "preloader", "loading": "preloader",
     "menu": "main_menu", "title": "main_menu", "start": "main_menu", "mainmenu": "main_menu",
@@ -2220,7 +2239,9 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
     return ("UNWIRED_INTEGRATION: integration_pass " + " | ".join(msgs)
             + f". Import paths are relative to your file: from integration_pass/X.ts use "
               f"'../../<unit>/...', from integration_pass/scenes/X.ts use '../../../<unit>/...'"
-              f" (one more '../' per folder). Exports by file: {catalog}")
+              f" (one more '../' per folder). Exports by file: {catalog}. "
+              f"Exact lines for integration_pass/scenes/GameScene.ts:\n"
+            + _ready_import_block(file_exports, posixpath.join(unit.id, "integration_pass/scenes")))
 
 
 def _preload_wiring_lines() -> list[str]:
