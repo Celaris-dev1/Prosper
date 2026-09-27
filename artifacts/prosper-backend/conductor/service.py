@@ -1124,6 +1124,20 @@ class ConductorService:
             # is a diagnostic stub (unresolved imports / dead stubs), NOT a game.
             # The user's build did not materialize; report MERGE_FAILED and stop
             # rather than running L3/L4 against a fabricated non-game.
+            # Merge THIS round's tree before judging it. The check used to read
+            # whatever marker sat on disk, and the merge only ran further down:
+            # a80199bd's integration_pass passed every gate and was blocked by
+            # a .merge_failed left by a failed merge hours earlier, then its
+            # fresh output was deleted for regen without ever being merged.
+            for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+                (units_dir / _stale).unlink(missing_ok=True)
+            _entry_done = False
+            try:
+                self._ensure_browser_entrypoint(
+                    pid, units_dir, (plan.spec.platform or "phaser+js").lower())
+                _entry_done = True
+            except Exception as _early_e:
+                print(f"[conductor] early entrypoint merge failed: {_early_e}")
             mf = units_dir / ".merge_failed" if units_dir else None
             if mf and mf.is_file():
                 try:
@@ -1269,7 +1283,8 @@ class ConductorService:
             # only gate whether the browser gate can run. Wrap them separately.
             scenes_path = None
             try:
-                self._ensure_browser_entrypoint(plan.spec.id, units_dir, platform)
+                if not _entry_done:
+                    self._ensure_browser_entrypoint(plan.spec.id, units_dir, platform)
                 self._promote_godot_root(plan.spec.id, units_dir, platform)
                 scenes_path = self._emit_scenes_contract(plan, units_dir)
             except Exception as _synth_e:
