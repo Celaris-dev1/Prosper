@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import shutil
 import time
@@ -543,3 +544,61 @@ def _cli() -> None:
 
 if __name__ == "__main__":
     _cli()
+
+
+def template_scene_overrides(plan: Any, generated: list, loaded_keys: set) -> dict:
+    """Styled menu / game-over scenes from the matching template, keyed by the
+    generated file they replace. The generated ones are plain text on a flat
+    colour (5b5eb647 shipped them while Star Lancer's styled screens sat in
+    the template). A template scene is used only when its class/key match the
+    generated one and every texture it draws is loaded in this build; the
+    template's title is swapped for this game's."""
+    out: dict = {}
+    try:
+        skill = find_build_skill(plan.spec.platform, plan.spec.genre or "", plan_scale(plan))
+        if skill is None or family_of(skill.genre) != family_of(plan.spec.genre or "",
+                                                                 getattr(plan.spec, "description", "") or ""):
+            return out
+        tpl = Path(skill.template_dir)
+        scenes_dir = next((d for d in (tpl / "integration_pass" / "integration_pass" / "scenes",
+                                       tpl / "integration_pass" / "scenes") if d.is_dir()), None)
+        if scenes_dir is None:
+            return out
+        meta = {}
+        try:
+            meta = json.loads((tpl / "SKILL.json").read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        old_title = (meta.get("name") or skill.name or "").split("—")[-1].strip()
+        new_title = (getattr(plan.spec, "title", "") or "").strip()
+        for rel, body in generated:
+            name = posixpath.basename(rel)
+            if name not in ("MainMenuScene.ts", "GameOverScene.ts"):
+                continue
+            src = scenes_dir / name
+            if not src.is_file():
+                continue
+            t = src.read_text(encoding="utf-8")
+            key = re.search(r"super\(\s*['\"]([^'\"]+)['\"]", body)
+            tkey = re.search(r"super\(\s*['\"]([^'\"]+)['\"]", t)
+            if not key or not tkey or key.group(1) != tkey.group(1):
+                continue
+            # scenes this template screen starts must exist in the generated one too
+            if set(re.findall(r"scene\.start\(\s*'([^']+)'", t)) - set(re.findall(r"scene\.start\(\s*['\"]([^'\"]+)['\"]", body)):
+                continue
+            used = set(re.findall(r"(?:image|tileSprite|sprite)\([^)]*?'([a-z0-9_]+)'", t))
+            for pair in re.findall(r"\?\s*'([a-z0-9_]+)'\s*:\s*'([a-z0-9_]+)'", t):
+                used.update(pair)  # won ? 'powerup_star' : 'player_ship_damaged'
+            used = {u for u in used if not u.startswith("sfx_") and not u.startswith("#")}
+            if used - set(loaded_keys):
+                print(f"[skills] kept generated {name}: template draws unloaded {sorted(used - set(loaded_keys))}")
+                continue
+            if old_title and new_title:
+                t = t.replace(old_title.upper(), new_title.upper()).replace(old_title, new_title)
+                slug_old = re.sub(r"[^a-z0-9]+", "_", old_title.lower()).strip("_")
+                slug_new = re.sub(r"[^a-z0-9]+", "_", new_title.lower()).strip("_")
+                t = t.replace(slug_old + "_best", slug_new + "_best")
+            out[rel] = t
+    except Exception as e:
+        print(f"[skills] template scene overrides skipped: {e}")
+    return out

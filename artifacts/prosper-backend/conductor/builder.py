@@ -3349,6 +3349,16 @@ class UnitBuilder:
                     workspace_root / "projects" / plan.spec.id / "units",
                     getattr(plan, "frontend_plan", None), _preload_wiring_lines(),
                     getattr(plan.spec, "title", "") or "Game")
+                # Styled menu / game-over screens from the family template.
+                try:
+                    from conductor.build_skills import template_scene_overrides
+                    _keys = {e.get("entity_id") for e in (_ASSET_CATALOG_CTX.get() or []) if e.get("entity_id")}
+                    _ovr = template_scene_overrides(plan, _generated_integration, _keys)
+                    if _ovr:
+                        _generated_integration = [(r, _ovr.get(r, b)) for r, b in _generated_integration]
+                        print(f"[conductor] 🎨 integration_pass: template screens {sorted(posixpath.basename(r) for r in _ovr)}")
+                except Exception as _ts_e:
+                    print(f"[conductor] template screens skipped: {_ts_e}")
                 gen = [(_phi.GLUE_REL, _glue_body or _phi.STUB_GLUE)]
                 new_paths = {_phi.GLUE_REL} | {r for r, _ in _generated_integration}
                 print(f"[conductor] 🧬 integration_pass: generated "
