@@ -253,6 +253,15 @@ def helpers(units_root: Path, cat: Optional[list] = None) -> list[dict]:
                 taken.add(name)
                 out.append({"name": name, "file": f.relative_to(units_root).with_suffix("").as_posix(),
                             "sig": f"const {name}" + (f": {' '.join(m.group(2).split())}" if m.group(2) else "")})
+            # b94f98b3: the glue typed a field `import('./systems').SoundManagerLike`
+            # because the unit's interfaces were not re-exported.
+            for m in re.finditer(r"^export\s+(?:interface|type)\s+([a-zA-Z_]\w*)\b", src, re.M):
+                name = m.group(1)
+                if name in taken:
+                    continue
+                taken.add(name)
+                out.append({"name": name, "file": f.relative_to(units_root).with_suffix("").as_posix(),
+                            "sig": f"type {name}", "type": True})
     return out
 
 
@@ -307,11 +316,12 @@ def _systems_ts(cat: list[dict], fns: Optional[list[dict]] = None) -> str:
                   "  }", "}"]
     if plain:
         lines.append("export { " + ", ".join(c["name"] for c in plain) + " };")
-    by_file: dict[str, list[str]] = {}
+    by_file: dict[tuple[str, bool], list[str]] = {}
     for h in fns or []:
-        by_file.setdefault(h["file"], []).append(h["name"])
-    for fpath, names in by_file.items():
-        lines.append(f"export {{ {', '.join(names)} }} from '{posixpath.relpath(fpath, f'{_OWN}/{_OWN}')}';")
+        by_file.setdefault((h["file"], bool(h.get("type"))), []).append(h["name"])
+    for (fpath, is_type), names in by_file.items():
+        kw = "export type" if is_type else "export"
+        lines.append(f"{kw} {{ {', '.join(names)} }} from '{posixpath.relpath(fpath, f'{_OWN}/{_OWN}')}';")
     autos = [c for c in cat if c["kind"] == "auto"]
     lines += ["", "/** Managers the GameScene builds for you, one instance each. */",
               "export interface Systems {"]
@@ -840,7 +850,9 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
                             + (f" — it aliases the class as {alias.group(1)}; call "
                                f"`new {c['name']}(...)` directly, never through a cast alias"
                                if alias else ""))
-    if re.search(r"\bimport\s*\(", glue_src):
+    # runtime loads only: `import('./systems').Foo` in a type position is
+    # erased by esbuild (b94f98b3 was regenerated for one).
+    if re.search(r"\bawait\s+import\s*\(|\bimport\s*\([^)]*\)\s*(?:\.then\b|;|,|\))|=\s*import\s*\(", glue_src):
         problems.append("it uses a dynamic `import(...)` — import everything statically at the top "
                         "(`import { ... } from './systems'`)")
     shapes = len(re.findall(r"\.add\.(?:rectangle|circle|ellipse|triangle|polygon|star)\s*\(|"
