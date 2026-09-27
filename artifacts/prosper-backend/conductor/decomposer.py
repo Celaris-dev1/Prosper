@@ -802,13 +802,32 @@ Example system entry:
         # Gate on the requested platform: the genre profile's frontend_engine
         # says "phaser" for a platformer even when the build targets Godot.
         is_phaser = any(t in (platform or "").lower() for t in ("phaser", "javascript", "web", "html"))
+        # a1bceab2 (puzzle): the genre profile had only main_menu, so the plan
+        # was preloader+main_menu (below its own min_scenes) and the game ran
+        # inside a scene keyed 'main_menu' with no menu, no game over and no
+        # template screens. Every Phaser family template uses main_menu ->
+        # game -> game_over; guarantee that flow.
+        if is_phaser:
+            keys = [str(sc.get("key", "")) for sc in scenes]
+            play = [k for k in keys if k not in ("main_menu", "game_over") and not re.search(r"boot|preload|menu|over|pause|setting|credit|hud", k, re.I)]
+            flow = [("main_menu", ["game" if not play else play[0]]),
+                    ("game", ["game_over"]), ("game_over", ["main_menu"])]
+            for key, to in flow:
+                if key == "game" and play:
+                    continue
+                if key not in keys:
+                    scenes.append({"key": key, "transitions_to": to, "api_deps": []})
+                    keys.append(key)
+            for sc in scenes:
+                if sc.get("key") == "main_menu" and not sc.get("transitions_to"):
+                    sc["transitions_to"] = [play[0] if play else "game"]
         if is_phaser and not any(
             re.search(r"boot|preload", str(sc.get("key", "")), re.I) for sc in scenes
         ):
             scenes = [{"key": "preloader", "transitions_to": [boot] if boot else [], "api_deps": []}] + scenes
             boot = "preloader"
         return {
-            "engine": resolved.frontend_engine,
+            "engine": "phaser" if is_phaser else resolved.frontend_engine,
             "platform": platform,
             "scale": plan.scale or scale.get("name", "small"),
             "boot": boot,
