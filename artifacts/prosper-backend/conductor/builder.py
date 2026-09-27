@@ -4281,6 +4281,20 @@ class UnitBuilder:
                             if posixpath.basename(rel) not in ("glue.ts", "glue.js"):
                                 continue
                             rel = "integration_pass/glue.ts"
+                            # 3dbf46ac: a syntax-fix patch returned a partial
+                            # glue (no tick(), no BeetlePrefab) and replaced the
+                            # whole file, costing a full regen. Keep the old glue
+                            # unless the patch still exports what it exported.
+                            _old = unit_dir / rel
+                            if _old.exists():
+                                _oldsrc = _old.read_text(encoding="utf-8", errors="replace")
+                                _lost = [fn for fn in ("setup", "tick")
+                                         if re.search(r"export\s+(?:async\s+)?function\s+" + fn + r"\b", _oldsrc)
+                                         and not re.search(r"export\s+(?:async\s+)?function\s+" + fn + r"\b", body)]
+                                if _lost or len(body) < 0.5 * len(_oldsrc):
+                                    print(f"[conductor] ⚠️  patch {unit.id}: rejected partial glue.ts "
+                                          f"(lost {_lost or 'over half its length'}); keeping the previous one")
+                                    continue
                         if rel.endswith((".js", ".ts")):
                             _patched, _scaffold_log = _ensure_phaser_lifecycle(body)
                             if _scaffold_log:
