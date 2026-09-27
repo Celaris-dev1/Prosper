@@ -2048,6 +2048,11 @@ def _repair_integration_imports(unit: "Unit", unit_dir: Path, written: list,
             for b in bare:
                 if homes.get(b):
                     continue
+                # Type-like names (CollectibleDef, LevelData, ...) are shapes,
+                # not the unit's runtime class; aliasing them to a Manager is wrong.
+                if re.search(r"(Def|Defs|Data|Config|Type|Types|Props|State|Options|Info|Schema|"
+                             r"Interface|Spec|Params|Entry|Record)$", b):
+                    continue
                 lead = re.match(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z][a-z]|$)", b)
                 lead_l = (lead.group(0) if lead else b).lower()
                 if len(lead_l) < 3:
