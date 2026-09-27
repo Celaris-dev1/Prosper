@@ -679,6 +679,56 @@ def _try_pip_install_top(top: str, timeout: float = 20.0) -> bool:
         return False
 
 
+def _integration_bundle_check(unit, unit_dir: Path) -> Optional[CheckResult]:
+    """Bundle integration_pass's Phaser entry with esbuild against the real
+    units tree, the same way the merger will.
+
+    The per-file checks cannot see every way a cross-unit import breaks (a
+    wrong named export, a type/default mismatch, a file it never emitted).
+    a80199bd passed L1 twice and was only caught as MERGE_FAILED, which wipes
+    the unit and forces a full regeneration. Failing here instead sends the
+    exact esbuild errors to the patch loop while the unit still exists."""
+    import re as _re
+    import shutil
+    import subprocess
+    import time as _t
+    plat = (getattr(unit, "platform", "") or "").lower()
+    if "phaser" not in plat and "web" not in plat and "html" not in plat:
+        return None
+    npx = shutil.which("npx")
+    if not npx:
+        return None
+    entries = [p for p in unit_dir.rglob("*.ts")
+               if "_failed" not in p.parts and "new Phaser" in p.read_text(encoding="utf-8", errors="replace")
+               and _re.search(r"new\s+Phaser\w*\.Game\s*\(", p.read_text(encoding="utf-8", errors="replace"))]
+    if not entries:
+        return None
+    entry = sorted(entries, key=lambda p: (len(p.parts), p.name != "main.ts"))[0]
+    units_root = unit_dir.parent
+    t0 = _t.monotonic()
+    try:
+        proc = subprocess.run(
+            [npx, "--yes", "esbuild", str(entry.relative_to(units_root)), "--bundle",
+             "--format=esm", "--external:phaser", "--log-limit=0", "--outfile=/dev/null"],
+            cwd=str(units_root), capture_output=True, text=True, timeout=120)
+    except Exception as e:
+        print(f"[verify_l1] integration bundle check skipped: {e}")
+        return None
+    errs = [l.strip() for l in (proc.stderr or "").splitlines() if "[ERROR]" in l]
+    locs = [l.strip() for l in (proc.stderr or "").splitlines()
+            if _re.search(r"\.(ts|js):\d+:\d+:$", l.strip())]
+    detail = "; ".join(f"{e} ({l})" for e, l in zip(errs, locs + [""] * len(errs)))[:1500]
+    return CheckResult(
+        name="integration_bundle",
+        tool="esbuild",
+        exit_code=0 if proc.returncode == 0 else 1,
+        stdout_excerpt=("bundles cleanly" if proc.returncode == 0 else
+                        f"esbuild cannot bundle {entry.relative_to(unit_dir)}: {detail}"),
+        stderr_excerpt=(proc.stderr or "")[-1500:] if proc.returncode else "",
+        duration_ms=int((_t.monotonic() - t0) * 1000),
+    )
+
+
 def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
     """PHASE 1 (pipeline): check all JS/TS relative imports resolve.
 
@@ -1532,6 +1582,10 @@ async def verify_l1(unit, unit_dir: Path, config: Optional[L1CheckConfig] = None
     # Additional L1 checks
     checks.append(_reference_integrity_check(unit, unit_dir))
     checks.append(_js_import_integrity_check(unit, unit_dir))
+    if getattr(unit, "id", "") == "integration_pass":
+        _ib = _integration_bundle_check(unit, unit_dir)
+        if _ib is not None:
+            checks.append(_ib)
     checks.append(_asset_reference_check(unit, unit_dir, config))
     checks.append(_secret_scan(unit, unit_dir, config))
     checks.append(_api_contract_check(unit, unit_dir))
