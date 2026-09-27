@@ -1889,6 +1889,10 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
     # add.rectangle, and the unit-wide "any key used" test let it through.
     offenders = []
     anim_offenders = []
+    hud_text = []
+    hud_unit = next((d.name for d in units_root.iterdir()
+                     if d.is_dir() and re.search(r"hud", d.name) and d.name != unit.id), None)
+    draws_ui = bool(re.search(r"hud|ui|menu|screen|overlay|scene|dialog|text", unit.id))
     for rel in written:
         r = str(rel)
         if not r.endswith((".ts", ".js")) or "/tests/" in f"/{r}" or ".test." in r or r.endswith("index.html"):
@@ -1897,6 +1901,10 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
             code = (unit_dir / r).read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
+        if hud_unit and not draws_ui and "/scenes/" not in f"/{r}" and re.search(
+                r"\.add\.(?:text|bitmapText)\s*\(", code) and re.search(
+                r"['\"`](?:Score|Gems?|Lives|Coins?|Health)\s*:", code):
+            hud_text.append(r)
         n = len(_SHAPE_CALL_RE.findall(code))
         # A key counts only as a texture argument: 'spikes' as a Tiled layer
         # name (objectGroups.get('spikes')) exempted EntityFactory.ts.
@@ -1911,6 +1919,10 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
             r"generateFrame(?:Numbers|Names)\s*\(\s*['\"`]([\w-]+)['\"`]", code) if k not in keys})
         if missing:
             anim_offenders.append((r, missing))
+    if hud_text:
+        return (f"DUPLICATE_HUD: {', '.join(hud_text)} draw(s) HUD text with add.text although the "
+                f"{hud_unit} unit owns the HUD (a80199bd showed two overlapping score lines). Keep the "
+                f"counts in this unit and expose them (getters/events); do not draw them.")
     if anim_offenders:
         return (f"PLACEHOLDER_ART: animations built from texture key(s) no asset provides ("
                 + "; ".join(f"{r}: {', '.join(m)}" for r, m in anim_offenders)

@@ -142,6 +142,10 @@ def catalog(units_root: Path) -> list[dict]:
                     "default": is_default,
                     "ctor": f"new {name}({', '.join(' '.join(p.split()) for p in plist)})",
                     "opts_required": _required_opts(body, plist),
+                    # Texture keys the class spawns its own sprite from (a80199bd:
+                    # PlayerController made the player and the glue made a second).
+                    "own_sprite_keys": sorted(set(re.findall(
+                        r"physics\.add\.sprite\s*\([^)]*?['\"`]([\w-]+)['\"`]", body))),
                     "scene_key": _scene_key_of(body) if kind == "scene" else None,
                     "methods": _public_methods(body),
                     "has_update": bool(re.search(r"^\s+(?:public\s+)?update\s*\(", body, re.M)),
@@ -529,7 +533,7 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
 
     def _desc(c: dict) -> str:
         ms = "; ".join(c["methods"][:10])
-        return f"- {c['name']} ({c['file']}): {c['ctor']}" + (f" — required options: {{{', '.join(c['opts_required'])}}}" if c.get('opts_required') else "") + (f" — methods: {ms}" if ms else "")
+        return f"- {c['name']} ({c['file']}): {c['ctor']}" + (f" — required options: {{{', '.join(c['opts_required'])}}}" if c.get('opts_required') else "") + (f" — creates its own sprite ({', '.join(c['own_sprite_keys'])}); use .sprite, do not add another" if c.get('own_sprite_keys') else "") + (f" — methods: {ms}" if ms else "")
 
     parts = [
         "\n\nINTEGRATION CONTRACT (overrides every other output instruction above):",
@@ -689,6 +693,14 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
                     problems.append(f"new {c['name']}(...) omits option(s) {', '.join(missing)} that its "
                                     f"constructor reads without a default ({c['ctor']}; reads "
                                     f"{', '.join(c['opts_required'])})")
+    for c in cat:
+        if c["kind"] not in ("manual", "auto") or not c.get("own_sprite_keys"):
+            continue
+        dup = [k for k in c["own_sprite_keys"]
+               if re.search(r"physics\.add\.sprite\s*\([^)]*['\"`]" + re.escape(k) + r"['\"`]", glue_src)]
+        if dup:
+            problems.append(f"it creates a sprite with {', '.join(dup)} although {c['name']} already "
+                            f"creates that sprite itself — use its .sprite instead of a second one")
     huds = [c["name"] for c in cat if c.get("hud_api") and c["kind"] == "scene"]
     if huds and re.search(r"\.add\.(?:text|bitmapText)\s*\(", glue_src):
         problems.append(f"it draws its own HUD text although {', '.join(huds)} owns the HUD — "
