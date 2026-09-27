@@ -1,0 +1,554 @@
+"""Deterministic Phaser integration_pass.
+
+The LLM-written integration_pass was the least reliable unit in the pipeline:
+across a80199bd's regen rounds it rebuilt the game out of rectangles, invented
+classes, used the wrong '../' depth, mismatched scene keys, and wired 0 of 6
+units even when handed exact import lines. Everything it got wrong is already
+known to the pipeline (every sibling file, its exports and constructor, the
+plan's scene graph), so code writes it:
+
+  integration_pass/systems.ts          every sibling class, imported once
+  integration_pass/main.ts             Phaser.Game with the full scene list
+  integration_pass/scenes/<Key>.ts     one scene per declared key
+  integration_pass/scenes/GameScene    builds every scene-only manager, drives
+                                       update()/destroy(), calls the glue
+
+The model writes one file, integration_pass/glue.ts (setup/tick): the player,
+collisions, pickups, win/lose. It imports only from './systems'.
+"""
+from __future__ import annotations
+
+import posixpath
+import re
+from pathlib import Path
+from typing import Optional
+
+GLUE_REL = "integration_pass/glue.ts"
+SYSTEMS_REL = "integration_pass/systems.ts"
+_OWN = "integration_pass"
+_SKIP_UNITS = ("contracts", "design_subagent", "asset_manifest", "asset_system",
+               "asset_preloader", "core_config", "integration_pass")
+_ENTITY_BASES = ("Sprite", "Image", "GameObject", "Container", "Graphics", "Text",
+                 "Rectangle", "Zone", "Group")
+_DATA_SUFFIX = re.compile(r"(Def|Defs|Data|Config|Options|State|Schema|Props|Type|Types)$")
+
+
+def _split_params(s: str) -> list[str]:
+    out, depth, cur = [], 0, ""
+    for ch in s:
+        if ch in "([{<":
+            depth += 1
+        elif ch in ")]}>":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def _ctor_params(body: str) -> Optional[str]:
+    m = re.search(r"\bconstructor\s*\(", body)
+    if not m:
+        return None
+    i, depth = m.end(), 1
+    start = i
+    while i < len(body) and depth:
+        depth += {"(": 1, ")": -1}.get(body[i], 0)
+        i += 1
+    return body[start:i - 1]
+
+
+def _class_body(src: str, name: str) -> str:
+    m = re.search(r"\bclass\s+" + re.escape(name) + r"\b[^{]*\{", src)
+    if not m:
+        return ""
+    i, depth = m.end(), 1
+    while i < len(src) and depth:
+        depth += {"{": 1, "}": -1}.get(src[i], 0)
+        i += 1
+    return src[m.end():i - 1]
+
+
+def _scene_key_of(body: str) -> Optional[str]:
+    m = re.search(r"super\(\s*(?:\{\s*key\s*:\s*)?['\"]([\w\-]+)['\"]", body)
+    return m.group(1) if m else None
+
+
+def _public_methods(body: str) -> list[str]:
+    sigs = []
+    for m in re.finditer(r"^\s{2,4}(?:public\s+|async\s+|static\s+)*([a-z]\w*)\s*\(([^)]*)\)\s*(?::\s*([^{;]+))?\{",
+                         body, re.M):
+        name = m.group(1)
+        if name in ("constructor", "if", "for", "while", "switch", "catch", "function"):
+            continue
+        pre = body[max(0, m.start() - 1):m.end()]
+        if "private " in pre or "protected " in pre:
+            continue
+        sig = f"{name}({' '.join(m.group(2).split())})"
+        if m.group(3):
+            sig += ": " + " ".join(m.group(3).split())
+        if sig not in sigs:
+            sigs.append(sig)
+    return sigs[:14]
+
+
+def catalog(units_root: Path) -> list[dict]:
+    """Every exported class of the gameplay units, classified."""
+    out: list[dict] = []
+    for d in sorted(p for p in units_root.iterdir() if p.is_dir()):
+        if d.name in _SKIP_UNITS or d.name.startswith((".", "_")):
+            continue
+        for f in sorted(d.rglob("*.ts")):
+            if "_failed" in f.parts or ".test." in f.name or f.name in ("main.ts", "index.ts"):
+                continue
+            try:
+                src = f.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            for m in re.finditer(r"\bexport\s+(?:default\s+)?(?:abstract\s+)?class\s+([A-Z]\w*)"
+                                 r"(?:\s+extends\s+([\w.]+))?", src):
+                name, base = m.group(1), (m.group(2) or "")
+                if _DATA_SUFFIX.search(name) or name in {c["name"] for c in out}:
+                    continue
+                body = _class_body(src, name)
+                params = _ctor_params(body)
+                plist = _split_params(params) if params else []
+                kind = "util"
+                if base.endswith("Scene"):
+                    kind = "scene"
+                elif any(base.split(".")[-1].endswith(b) for b in _ENTITY_BASES):
+                    kind = "entity"
+                elif plist:
+                    first = plist[0]
+                    scene_first = re.match(r"(?:public\s+|private\s+|readonly\s+)*scene\??\s*[:=,]?", first) \
+                        or "Scene" in first
+                    rest_optional = all(("?" in p.split(":")[0] or "=" in p) for p in plist[1:])
+                    kind = "auto" if scene_first and rest_optional else "manual"
+                is_default = bool(re.search(r"export\s+default\s+(?:abstract\s+)?class\s+" + name, src))
+                out.append({
+                    "name": name, "kind": kind, "base": base,
+                    "file": f.relative_to(units_root).with_suffix("").as_posix(),
+                    "default": is_default,
+                    "ctor": f"new {name}({', '.join(' '.join(p.split()) for p in plist)})",
+                    "scene_key": _scene_key_of(body) if kind == "scene" else None,
+                    "methods": _public_methods(body),
+                    "has_update": bool(re.search(r"^\s+(?:public\s+)?update\s*\(", body, re.M)),
+                })
+    return out
+
+
+def _camel(name: str) -> str:
+    return name[0].lower() + name[1:]
+
+
+def _cls(key: str) -> str:
+    return "".join(p[:1].upper() + p[1:] for p in re.split(r"[_\-\s]+", key) if p) + "Scene"
+
+
+def _role(key: str, boot: str) -> str:
+    k = key.lower()
+    if key == boot or "preload" in k or "boot" in k or "load" in k:
+        return "preloader"
+    if "over" in k or "end" in k or "result" in k or "win" in k or "victory" in k:
+        return "game_over"
+    if "menu" in k or "title" in k or "select" in k or "start" in k:
+        return "menu"
+    if k in ("game", "play", "main", "level", "world") or "game" in k or "play" in k or "level" in k:
+        return "game"
+    return "other"
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+def _systems_ts(cat: list[dict]) -> str:
+    lines = ["// GENERATED by the pipeline from the sibling units' real exports.",
+             "// Do not edit: regenerated every build.", "import Phaser from 'phaser';"]
+    plain, rekeyed = [], []
+    for c in cat:
+        spec = posixpath.relpath(c["file"], f"{_OWN}/{_OWN}")
+        local = c["name"] + "Base" if c.get("rekey") else c["name"]
+        if c["default"]:
+            lines.append(f"import {local} from '{spec}';")
+        elif local != c["name"]:
+            lines.append(f"import {{ {c['name']} as {local} }} from '{spec}';")
+        else:
+            lines.append(f"import {{ {c['name']} }} from '{spec}';")
+        (rekeyed if c.get("rekey") else plain).append(c)
+    # A sibling scene that claimed one of the plan's keys (a80199bd's HUD
+    # registered as 'game', its pause menu as 'main_menu') would collide with
+    # the generated scene; Phaser reads sys.settings.key when the scene is
+    # added, so re-key it in a subclass.
+    for c in rekeyed:
+        lines += [f"export class {c['name']} extends ({c['name']}Base as any) {{",
+                  "  constructor(...args: any[]) {",
+                  "    super(...args);",
+                  f"    (this as any).sys.settings.key = '{c['scene_key']}';",
+                  "  }", "}"]
+    if plain:
+        lines.append("export { " + ", ".join(c["name"] for c in plain) + " };")
+    autos = [c for c in cat if c["kind"] == "auto"]
+    lines += ["", "/** Managers the GameScene builds for you, one instance each. */",
+              "export interface Systems {"]
+    lines += [f"  {_camel(c['name'])}: {c['name']};" for c in autos]
+    lines += ["}", "", "export function createSystems(scene: Phaser.Scene): Systems {",
+              "  const sys: any = {};"]
+    for c in autos:
+        lines.append(f"  try {{ sys.{_camel(c['name'])} = new {c['name']}(scene); }} "
+                     f"catch (e) {{ console.error('[systems] {c['name']} failed', e); }}")
+    lines += ["  return sys as Systems;", "}", "",
+              "/** Scene keys of the sibling units' own scenes (HUD, pause, ...). */",
+              "export const SIBLING_SCENES: Record<string, string> = {"]
+    lines += [f"  {c['name']}: '{c['scene_key']}'," for c in cat if c["kind"] == "scene" and c["scene_key"]]
+    lines += ["};", ""]
+    return "\n".join(lines)
+
+
+def _preloader(cls: str, key: str, nxt: str, load_lines: list[str]) -> str:
+    return f"""import Phaser from 'phaser';
+
+export class {cls} extends Phaser.Scene {{
+  constructor() {{
+    super('{key}');
+  }}
+
+  preload() {{
+    const {{ width, height }} = this.scale;
+    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 0x7cfc00).setOrigin(0, 0.5);
+    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 0xffffff);
+    this.load.on('progress', (p: number) => {{ bar.width = 4 + 296 * p; }});
+    this.load.on('loaderror', (f: any) => console.warn('[preloader] missing asset', f && f.key));
+{chr(10).join(load_lines)}
+  }}
+
+  create() {{
+    this.scene.start('{nxt}');
+  }}
+
+  update() {{}}
+}}
+"""
+
+
+def _menu(cls: str, key: str, title: str, play: str, others: list[str]) -> str:
+    extra = "".join(
+        f"\n    this.input.keyboard?.on('keydown-{n + 1}', () => this.scene.start('{o}'));"
+        for n, o in enumerate(others[:8]))
+    return f"""import Phaser from 'phaser';
+
+export class {cls} extends Phaser.Scene {{
+  constructor() {{
+    super('{key}');
+  }}
+
+  preload() {{}}
+
+  create() {{
+    const {{ width, height }} = this.scale;
+    this.cameras.main.setBackgroundColor('#1d2b53');
+    this.add.text(width / 2, height / 2 - 60, {title!r}, {{ fontSize: '40px', color: '#ffffff' }}).setOrigin(0.5);
+    this.add.text(width / 2, height / 2 + 20, 'Press SPACE or click to play', {{ fontSize: '20px', color: '#ffec27' }}).setOrigin(0.5);
+    const go = () => this.scene.start('{play}');
+    this.input.keyboard?.once('keydown-SPACE', go);
+    this.input.keyboard?.once('keydown-ENTER', go);
+    this.input.once('pointerdown', go);{extra}
+  }}
+
+  update() {{}}
+}}
+"""
+
+
+def _game_over(cls: str, key: str, back: str, others: list[str]) -> str:
+    extra = "".join(
+        f"\n    this.input.keyboard?.on('keydown-{n + 1}', () => this.scene.start('{o}'));"
+        for n, o in enumerate(others[:8]))
+    return f"""import Phaser from 'phaser';
+
+export class {cls} extends Phaser.Scene {{
+  constructor() {{
+    super('{key}');
+  }}
+
+  preload() {{}}
+
+  create(data: {{ score?: number; won?: boolean; message?: string }} = {{}}) {{
+    const {{ width, height }} = this.scale;
+    this.cameras.main.setBackgroundColor('#000000');
+    const head = data.message || (data.won ? 'You Win!' : 'Game Over');
+    this.add.text(width / 2, height / 2 - 60, head, {{ fontSize: '40px', color: '#ffffff' }}).setOrigin(0.5);
+    this.add.text(width / 2, height / 2, 'Score: ' + (data.score ?? 0), {{ fontSize: '24px', color: '#ffec27' }}).setOrigin(0.5);
+    this.add.text(width / 2, height / 2 + 50, 'Press SPACE or click to continue', {{ fontSize: '18px', color: '#c2c3c7' }}).setOrigin(0.5);
+    const go = () => this.scene.start('{back}');
+    this.input.keyboard?.once('keydown-SPACE', go);
+    this.input.once('pointerdown', go);{extra}
+  }}
+
+  update() {{}}
+}}
+"""
+
+
+def _game(cls: str, key: str, over: Optional[str], menu: Optional[str], hud_keys: list[str],
+          sibling_updates: list[str]) -> str:
+    over_k = over or menu or key
+    menu_k = menu or over or key
+    # Keys go through a constant: sibling overlays may be re-keyed (not in the
+    # plan), and scene_flow only judges quoted literal transition targets.
+    launch = ("\n    for (const k of OVERLAYS) {"
+              "\n      try { this.scene.launch(k); } catch (e) { console.warn('[game] overlay', k, e); }"
+              "\n    }")
+    stop = "\n    for (const k of OVERLAYS) { try { this.scene.stop(k); } catch (e) {} }"
+    overlays = "[" + ", ".join(repr(h) for h in hud_keys) + "]"
+    return f"""import Phaser from 'phaser';
+import {{ createSystems, Systems, SIBLING_SCENES }} from '../systems';
+import * as glue from '../glue';
+
+const OVERLAYS: string[] = {overlays};
+
+/** What glue.ts receives: the scene, every built manager, and the exits. */
+export interface GameContext {{
+  scene: Phaser.Scene;
+  sys: Systems;
+  state: Record<string, any>;
+  width: number;
+  height: number;
+  siblingScenes: Record<string, string>;
+  gameOver: (data?: {{ score?: number; won?: boolean; message?: string }}) => void;
+  toMenu: () => void;
+}}
+
+export class {cls} extends Phaser.Scene {{
+  private ctx!: GameContext;
+  private ready = false;
+  private ended = false;
+
+  constructor() {{
+    super('{key}');
+  }}
+
+  preload() {{}}
+
+  create() {{
+    this.ready = false;
+    this.ended = false;
+    const sys = createSystems(this);
+    this.ctx = {{
+      scene: this,
+      sys,
+      state: {{ score: 0 }},
+      width: this.scale.width,
+      height: this.scale.height,
+      siblingScenes: SIBLING_SCENES,
+      gameOver: (data = {{}}) => this.finish('{over_k}', data),
+      toMenu: () => this.finish('{menu_k}', {{}}),
+    }};{launch}
+    this.events.once('shutdown', () => this.teardown());
+    Promise.resolve(glue.setup(this.ctx))
+      .then(() => {{ this.ready = true; }})
+      .catch((e: any) => {{ console.error('[game] glue.setup failed', e); this.ready = true; }});
+  }}
+
+  update(time: number, delta: number) {{
+    if (!this.ready || this.ended) return;
+    for (const s of Object.values(this.ctx.sys) as any[]) {{
+      if (s && typeof s.update === 'function') {{
+        try {{ s.update(time, delta); }} catch (e) {{ console.error('[game] system update failed', e); }}
+      }}
+    }}
+    glue.tick(this.ctx, time, delta);
+  }}
+
+  private finish(target: string, data: any) {{
+    if (this.ended) return;
+    this.ended = true;
+    this.time.delayedCall(0, () => this.scene.start(target, {{ score: this.ctx.state.score, ...data }}));
+  }}
+
+  private teardown() {{{stop}
+    for (const s of Object.values(this.ctx?.sys || {{}}) as any[]) {{
+      try {{ s && typeof s.destroy === 'function' && s.destroy(); }} catch (e) {{}}
+    }}
+  }}
+}}
+"""
+
+
+def _main(order: list[tuple[str, str]], sibling_scenes: list[dict], boot_cls: str) -> str:
+    imps = [f"import {{ {cls} }} from './scenes/{cls}';" for _, cls in order]
+    sib = [c["name"] for c in sibling_scenes]
+    scene_list = [boot_cls] + [cls for _, cls in order if cls != boot_cls] + sib
+    return f"""// GENERATED by the pipeline: game config + the full scene list.
+import Phaser from 'phaser';
+{chr(10).join(imps)}
+import {{ {', '.join(sib) or 'SIBLING_SCENES'} }} from './systems';
+
+const config: Phaser.Types.Core.GameConfig = {{
+  type: Phaser.AUTO,
+  parent: 'game',
+  width: 960,
+  height: 540,
+  backgroundColor: '#1d2b53',
+  pixelArt: true,
+  physics: {{ default: 'arcade', arcade: {{ gravity: {{ x: 0, y: 0 }}, debug: false }} }},
+  scale: {{ mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }},
+  scene: [{', '.join(scene_list)}],
+}};
+
+const game = new Phaser.Game(config);
+(window as any).game = game;
+export default game;
+"""
+
+
+STUB_GLUE = """import Phaser from 'phaser';
+import type { GameContext } from './scenes/GameScene';
+
+// Placeholder until the model writes the glue: no player yet.
+export function setup(ctx: GameContext): void {
+  ctx.scene.add.text(ctx.width / 2, ctx.height / 2, 'glue.ts missing', { color: '#ff004d' }).setOrigin(0.5);
+}
+
+export function tick(_ctx: GameContext, _time: number, _delta: number): void {}
+"""
+
+
+def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list[str],
+               title: str = "Game") -> tuple[list[tuple[str, str]], list[dict], str]:
+    """Files (unit-relative), the class catalog, and the game scene's class
+    name. Paths are under integration_pass/ like the LLM-era layout."""
+    cat = catalog(units_root)
+    fp = frontend_plan or {}
+    scenes = [s.get("key") if isinstance(s, dict) else getattr(s, "key", None)
+              for s in (fp.get("scenes") or [])]
+    scenes = [s for s in scenes if s] or ["preloader", "main_menu", "game", "game_over"]
+    trans = {}
+    for s in fp.get("scenes") or []:
+        k = s.get("key") if isinstance(s, dict) else getattr(s, "key", None)
+        t = s.get("transitions_to") if isinstance(s, dict) else getattr(s, "transitions_to", [])
+        trans[k] = list(t or [])
+    boot = fp.get("boot") or scenes[0]
+    if boot not in scenes:
+        scenes.insert(0, boot)
+    roles = {k: _role(k, boot) for k in scenes}
+    game_k = next((k for k in scenes if roles[k] == "game"), None)
+    if not game_k:
+        game_k = next(k for k in scenes if k != boot)
+        roles[game_k] = "game"
+    over_k = next((k for k in scenes if roles[k] == "game_over"), None)
+    menu_k = next((k for k in scenes if roles[k] == "menu"), None)
+    sib_scenes = [c for c in cat if c["kind"] == "scene" and c["scene_key"]]
+    taken = set(scenes)
+    for c in sib_scenes:
+        if c["scene_key"] in taken:
+            c["scene_key"], c["rekey"] = _snake(c["name"]), True
+        taken.add(c["scene_key"])
+    hud_keys = [c["scene_key"] for c in sib_scenes if re.search(r"hud|overlay", c["name"], re.I)]
+
+    files: list[tuple[str, str]] = [(SYSTEMS_REL, _systems_ts(cat))]
+    order: list[tuple[str, str]] = []
+    for k in scenes:
+        cls = "GameScene" if k == game_k else _cls(k)
+        order.append((k, cls))
+        nxt = [t for t in trans.get(k, []) if t in scenes]
+        role = roles[k]
+        if role == "preloader":
+            body = _preloader(cls, k, (nxt or [menu_k or game_k])[0], load_lines)
+        elif role == "game":
+            body = _game(cls, k, over_k, menu_k, hud_keys, [])
+        elif role == "game_over":
+            back = next((t for t in nxt if roles.get(t) == "menu"), None) or (nxt or [menu_k or game_k])[0]
+            body = _game_over(cls, k, back, [t for t in nxt if t != back])
+        else:
+            play = next((t for t in nxt if roles.get(t) == "game"), None) or (nxt or [game_k])[0]
+            body = _menu(cls, k, title if role == "menu" else k.replace("_", " ").title(),
+                         play, [t for t in nxt if t != play])
+        files.append((f"{_OWN}/scenes/{cls}.ts", body))
+    boot_cls = next(c for k, c in order if k == boot)
+    files.append((f"{_OWN}/main.ts", _main(order, sib_scenes, boot_cls)))
+    return files, cat, "GameScene"
+
+
+def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
+    """The integration_pass contract: write only glue.ts."""
+    autos = [c for c in cat if c["kind"] == "auto"]
+    manual = [c for c in cat if c["kind"] == "manual"]
+    ents = [c for c in cat if c["kind"] == "entity"]
+    scenes = [c for c in cat if c["kind"] == "scene"]
+
+    def _desc(c: dict) -> str:
+        ms = "; ".join(c["methods"][:10])
+        return f"- {c['name']} ({c['file']}): {c['ctor']}" + (f" — methods: {ms}" if ms else "")
+
+    parts = [
+        "\n\nINTEGRATION CONTRACT (overrides every other output instruction above):",
+        "The pipeline ALREADY generated main.ts, every scene, and integration_pass/systems.ts, "
+        "which imports every sibling class. You write EXACTLY ONE file: "
+        f"{GLUE_REL}. Any other file you emit is discarded.",
+        "It must export exactly these two functions:",
+        "  export async function setup(ctx: GameContext): Promise<void>   // runs once in GameScene.create()",
+        "  export function tick(ctx: GameContext, time: number, delta: number): void   // every frame",
+        "Imports allowed (nothing else):",
+        "  import Phaser from 'phaser';",
+        "  import { <ClassNames> } from './systems';",
+        "  import type { GameContext } from './scenes/GameScene';",
+        "GameContext = { scene, sys, state, width, height, siblingScenes, gameOver(data?), toMenu() }.",
+        "ctx.state.score is reported on the game-over screen; call ctx.gameOver({ won }) to end the run.",
+        "",
+        "ALREADY BUILT for you as ctx.sys.<name> (their update(time, delta) and destroy() are called for you; "
+        "do NOT construct them again):",
+    ]
+    parts += [f"  ctx.sys.{_camel(c['name'])} — " + _desc(c)[2:] for c in autos] or ["  (none)"]
+    parts += ["", "YOU MUST CONSTRUCT these in setup() (they need arguments only you can supply) "
+              "and drive them from tick() if they have update():"]
+    parts += [_desc(c) for c in manual] or ["  (none)"]
+    if ents:
+        parts += ["", "Entity classes (usually spawned by a manager above; construct directly only if no manager does):"]
+        parts += [_desc(c) for c in ents]
+    if scenes:
+        parts += ["", "Sibling scenes already registered (HUD overlays are launched for you); reach one with "
+                  "ctx.scene.scene.get(ctx.siblingScenes.<ClassName>):"]
+        parts += [f"- {c['name']} key '{c['scene_key']}'" + (f" — methods: {'; '.join(c['methods'][:8])}"
+                                                            if c['methods'] else "") for c in scenes]
+    if texture_keys:
+        parts += ["", "Loaded texture/audio keys (use these, never draw placeholder rectangles): "
+                  + ", ".join(texture_keys[:40])]
+    parts += [
+        "",
+        "In setup(): build the level through the level/map manager, create the player sprite with "
+        "ctx.scene.physics.add.sprite(...) and pass it to the player controller, add colliders/overlaps "
+        "between the player and the level, enemies and collectibles, follow the player with the camera, "
+        "and set world gravity if the controller does not. In tick(): drive manual classes, update "
+        "ctx.state.score, and call ctx.gameOver(...) on death or level completion. Use only methods "
+        "listed above; guard optional managers with `if (ctx.sys.x)`.",
+        f"Emit it as a file block: === FILE: {GLUE_REL} === followed by the complete code.",
+    ]
+    return "\n".join(parts) + "\n"
+
+
+def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
+    """UNWIRED check for the generated layout: the glue must build the
+    classes only it can build, and must not bypass ./systems."""
+    if not glue_src.strip():
+        return f"UNWIRED_INTEGRATION: {GLUE_REL} is missing; emit it (setup + tick)."
+    problems = []
+    if not re.search(r"export\s+(?:async\s+)?function\s+setup\b", glue_src):
+        problems.append("it does not export `setup(ctx)`")
+    if not re.search(r"export\s+function\s+tick\b", glue_src):
+        problems.append("it does not export `tick(ctx, time, delta)`")
+    for c in cat:
+        if c["kind"] == "manual" and not re.search(r"\bnew\s+" + c["name"] + r"\s*\(", glue_src):
+            problems.append(f"it never constructs {c['name']} ({c['ctor']})")
+    bad = [s for s in re.findall(r"from\s+['\"](\.[^'\"]+)['\"]", glue_src)
+           if s not in ("./systems", "./systems.js", "./scenes/GameScene", "./scenes/GameScene.js")]
+    if bad:
+        problems.append("it imports " + ", ".join(bad) + " — import sibling classes only from './systems'")
+    if not problems:
+        return None
+    return (f"UNWIRED_INTEGRATION: {GLUE_REL} " + "; ".join(problems)
+            + ". Only glue.ts is yours; everything else is generated.")

@@ -1416,7 +1416,18 @@ def build_prompt(
         # because the model was reconciling two opposed instructions in the
         # same prompt.
         _is_export_only = False
-        if getattr(unit, "id", "") == "integration_pass":
+        _glue_block = ""
+        if _is_phaser_integration(unit):
+            # Wiring is generated; the model only writes glue.ts.
+            try:
+                from conductor import phaser_integration as _phi
+                _cat = _phi.catalog(workspace_root / "projects" / project_id / "units")
+                _tex = [e.get("entity_id") for e in (_ASSET_CATALOG_CTX.get() or [])
+                        if e.get("entity_id")]
+                _glue_block = _phi.glue_prompt(_cat, _tex) + f"- {_be_hint}\n"
+            except Exception as _gp_e:
+                print(f"[conductor] glue prompt skipped for integration_pass: {_gp_e}")
+        elif getattr(unit, "id", "") == "integration_pass":
             context += (
                 "\n\nCROSS-UNIT WIRING ARCHITECTURE (this unit is the exception "
                 "to \"self-contained\" — it is the bookend that assembles the "
@@ -1563,6 +1574,8 @@ def build_prompt(
                 "is a FABRICATED STUB — it will be flagged by the liveness probe, rejected at the merge \n"
                 "gate, and force a full rebuild. Do NOT generate one. Emit real, playable game logic.\n"
             )
+        # Last, so no earlier output instruction overrides it.
+        context += _glue_block
 
     return context
 
@@ -1922,6 +1935,16 @@ def _sibling_export_catalog(units_root: Path) -> tuple[dict, dict]:
     return file_exports, siblings
 
 
+def _is_phaser_integration(unit) -> bool:
+    """integration_pass on a Phaser/web build: its wiring is generated
+    (conductor/phaser_integration.py) and the model writes only glue.ts."""
+    if getattr(unit, "id", "") != "integration_pass":
+        return False
+    plat = (getattr(unit, "platform", "") or "").lower()
+    return (any(t in plat for t in ("phaser", "javascript", "web", "html"))
+            and "three" not in plat and "godot" not in plat)
+
+
 def _ready_import_block(file_exports: dict, importer: str = "integration_pass/integration_pass/scenes") -> str:
     """Copy-paste import lines (resolved from `importer`, a units-root-relative
     folder) for every sibling class. GLM ignored the abstract path rule and
@@ -2173,6 +2196,14 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
     plat = (getattr(unit, "platform", "") or "").lower()
     if not any(t in plat for t in ("phaser", "javascript", "web", "html")) or "three" in plat:
         return None
+    from conductor import phaser_integration as _phi
+    if (unit_dir / _phi.SYSTEMS_REL).is_file():
+        # Generated layout: the wiring is correct by construction; judge the glue.
+        try:
+            _glue_src = (unit_dir / _phi.GLUE_REL).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            _glue_src = ""
+        return _phi.glue_defect(_glue_src, _phi.catalog(units_root))
     # Exports per FILE (units-root-relative path without extension): the
     # model must import each name from the file that defines it. A per-unit
     # name list made it import MapLoader/EntityFactory from LevelManager.ts,
@@ -3126,6 +3157,9 @@ class UnitBuilder:
         #     breaks every verifier whose LLM returns an empty response on
         #     smaller units. Only units with NO declared files are count-chunked.
         need_chunk = len(planned_files) > CHUNK_FILE_LIMIT
+        if _is_phaser_integration(unit):
+            # One file (glue.ts); chunking would ask for files that get discarded.
+            planned_files, est_files, need_chunk = [], 0, False
         if not planned_files:
             if est_files > CHUNK_FILE_LIMIT:
                 # count-based chunking — fires only when the unit is file-heavy
@@ -3218,6 +3252,30 @@ class UnitBuilder:
             body = _strip_markdown(f.get("body") or "")
             gen.append((rel, body))
         new_paths = {rel for rel, _ in gen}
+
+        # Phaser integration_pass: code writes the wiring (conductor/
+        # phaser_integration.py); only the model's glue.ts is kept. Swapped in
+        # before the stale cleanup so leftovers of the LLM-era layout go.
+        _generated_integration: list = []
+        if _is_phaser_integration(unit):
+            try:
+                from conductor import phaser_integration as _phi
+                _glue_body = next((b for r, b in gen
+                                   if posixpath.basename(r) in ("glue.ts", "glue.js")), None)
+                _discarded = [r for r, _ in gen if posixpath.basename(r) not in ("glue.ts", "glue.js")]
+                _generated_integration, _, _ = _phi.synthesize(
+                    workspace_root / "projects" / plan.spec.id / "units",
+                    getattr(plan, "frontend_plan", None), _preload_wiring_lines(),
+                    getattr(plan.spec, "title", "") or "Game")
+                gen = [(_phi.GLUE_REL, _glue_body or _phi.STUB_GLUE)]
+                new_paths = {_phi.GLUE_REL} | {r for r, _ in _generated_integration}
+                print(f"[conductor] 🧬 integration_pass: generated "
+                      f"{len(_generated_integration)} wiring file(s); kept model glue.ts="
+                      f"{bool(_glue_body)}"
+                      + (f", discarded {len(_discarded)} other file(s)" if _discarded else ""))
+            except Exception as _gi_e:
+                _generated_integration = []
+                print(f"[conductor] ⚠️  integration wiring generation failed: {_gi_e}")
 
         # Remove stale files from PRIOR generations that this generation no
         # longer emits. This is what stops duplicate/stale trees (e.g. an old
@@ -3440,6 +3498,12 @@ class UnitBuilder:
                     body = _patched
                     print(f"[conductor] 🛠 phaser scaffold {unit.id} {rel}: "
                           + "; ".join(_scaffold_log))
+            target.write_text(body, encoding="utf-8")
+            files_changed.append(str(target.relative_to(workspace_root)))
+        # Generated wiring is final as emitted (no lifecycle injection).
+        for rel, body in _generated_integration:
+            target = unit_dir / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(body, encoding="utf-8")
             files_changed.append(str(target.relative_to(workspace_root)))
 
@@ -4041,6 +4105,18 @@ class UnitBuilder:
                             f"emit `<unit_root>/<new_module>.py` matching the "
                             f"existing unit root convention):\n{tree_lines}\n"
                         )
+                    if _is_phaser_integration(unit):
+                        try:
+                            _cur_glue = (unit_dir / "integration_pass/glue.ts").read_text(
+                                encoding="utf-8", errors="replace")
+                        except Exception:
+                            _cur_glue = ""
+                        prompt += (
+                            "\n\nONLY integration_pass/glue.ts IS YOURS: every other file here "
+                            "is generated by the pipeline and any edit to it is discarded. Fix "
+                            "the problem by emitting the complete corrected "
+                            "=== FILE: integration_pass/glue.ts ===. Current glue.ts:\n"
+                            + _cur_glue[:12000] + "\n")
 
                     patch_res = await llm_call(
                         prompt,
@@ -4103,6 +4179,11 @@ class UnitBuilder:
                         if not rel:
                             continue
                         body = _strip_markdown(f.get("body") or "")
+                        if _is_phaser_integration(unit):
+                            # Only glue.ts is the model's; the wiring is generated.
+                            if posixpath.basename(rel) not in ("glue.ts", "glue.js"):
+                                continue
+                            rel = "integration_pass/glue.ts"
                         if rel.endswith((".js", ".ts")):
                             _patched, _scaffold_log = _ensure_phaser_lifecycle(body)
                             if _scaffold_log:
