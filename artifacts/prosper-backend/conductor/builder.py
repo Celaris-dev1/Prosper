@@ -2553,6 +2553,12 @@ class UnitBuilder:
             threat_notes=threat_notes,
             platform_block=_platform_block(unit),
         )
+        # build_prompt()'s context (sibling files and exports, asset catalog,
+        # scene graph, template skill, learned context, the integration glue
+        # contract) was computed and then never sent: every model saw only the
+        # template above, which is why it "ignored" import lines and catalogs.
+        if context:
+            prompt += "\n\nPROJECT CONTEXT FOR THIS UNIT:\n" + context
 
         # Append the exact prior-gate failure (if any) so regeneration fixes the
         # known defect rather than guessing. (#7 quality repair loop.)
