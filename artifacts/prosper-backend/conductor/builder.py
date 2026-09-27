@@ -1416,17 +1416,8 @@ def build_prompt(
         # because the model was reconciling two opposed instructions in the
         # same prompt.
         _is_export_only = False
-        _glue_block = ""
         if _is_phaser_integration(unit):
-            # Wiring is generated; the model only writes glue.ts.
-            try:
-                from conductor import phaser_integration as _phi
-                _cat = _phi.catalog(workspace_root / "projects" / project_id / "units")
-                _tex = [e.get("entity_id") for e in (_ASSET_CATALOG_CTX.get() or [])
-                        if e.get("entity_id")]
-                _glue_block = _phi.glue_prompt(_cat, _tex) + f"- {_be_hint}\n"
-            except Exception as _gp_e:
-                print(f"[conductor] glue prompt skipped for integration_pass: {_gp_e}")
+            pass  # wiring is generated; the glue contract is appended last
         elif getattr(unit, "id", "") == "integration_pass":
             context += (
                 "\n\nCROSS-UNIT WIRING ARCHITECTURE (this unit is the exception "
@@ -1574,8 +1565,19 @@ def build_prompt(
                 "is a FABRICATED STUB — it will be flagged by the liveness probe, rejected at the merge \n"
                 "gate, and force a full rebuild. Do NOT generate one. Emit real, playable game logic.\n"
             )
-        # Last, so no earlier output instruction overrides it.
-        context += _glue_block
+
+    # Phaser integration_pass writes only glue.ts. Appended last, and outside
+    # the browser-client branch: the decomposer files integration_pass as a
+    # 'service', so a80199bd never got the contract and reused an old reply.
+    if _is_phaser_integration(unit) and workspace_root and project_id:
+        try:
+            from conductor import phaser_integration as _phi
+            _cat = _phi.catalog(workspace_root / "projects" / project_id / "units")
+            _tex = [e.get("entity_id") for e in (_ASSET_CATALOG_CTX.get() or [])
+                    if e.get("entity_id")]
+            context += _phi.glue_prompt(_cat, _tex)
+        except Exception as _gp_e:
+            print(f"[conductor] glue prompt skipped for integration_pass: {_gp_e}")
 
     return context
 
@@ -2821,11 +2823,19 @@ class UnitBuilder:
                 # fails without a single real provider call (observed live:
                 # design_subagent EMPTY_BUILD loops). A per-attempt nonce makes
                 # each retry a distinct cache key while being inert to the model.
-                _attempt_prompt = slice_prompt if attempt == 0 else (
+                # A regen round reproduces the same prompt whenever the defect
+                # repeats, so its first attempt would replay the cached failing
+                # reply (a80199bd: 4 regen rounds, zero provider calls).
+                _is_regen = bool(_regen_evidence and _regen_evidence.get("unit") == unit.id)
+                if attempt == 0 and _is_regen:
+                    _attempt_prompt = slice_prompt + f"\n\n(regeneration {_chunk_nonce})"
+                else:
+                    _attempt_prompt = None
+                _attempt_prompt = _attempt_prompt or (slice_prompt if attempt == 0 else (
                     slice_prompt + f"\n\n(attempt {attempt+1}: previous reply was "
                     f'unparseable — emit files strictly in the === FILE: protocol; '
                     f"nonce {_chunk_nonce})".replace("{_chunk_nonce}", str(_chunk_nonce))
-                )
+                ))
                 try:
                     res = await asyncio.wait_for(
                         llm_call(
@@ -2880,8 +2890,8 @@ class UnitBuilder:
                     # Zero files → protocol failure, not silently-empty unit.
                     if not files_chunk:
                         try:
-                            _dbg = unit_dir / "_chunk_debug"
-                            _dbg.mkdir(exist_ok=True)
+                            _dbg = workspace_root / "projects" / plan.spec.id / "debug" / unit.id / "_chunk_debug"
+                            _dbg.mkdir(parents=True, exist_ok=True)
                             (_dbg / f"chunk_{ci}_attempt{attempt}.txt").write_text(
                                 f"---PROMPT HEAD---\n{slice_prompt[:800]}\n\n"
                                 f"---RAW RESPONSE ({len(text)} chars)---\n{text}",
@@ -3001,7 +3011,7 @@ class UnitBuilder:
                         # artifact so the next build iteration has real data.
                         try:
                             _dbg_dir = (workspace_root / "projects"
-                                        / plan.spec.id / "units"
+                                        / plan.spec.id / "debug"
                                         / unit.id / "_failed")
                             _dbg_dir.mkdir(parents=True, exist_ok=True)
                             (_dbg_dir / "_raw_response.txt").write_text(
@@ -3034,7 +3044,7 @@ class UnitBuilder:
                     # attempt's dump alone hides earlier corruptions).
                     try:
                         _dbg_dir = (workspace_root / "projects" / plan.spec.id
-                                    / "units" / unit.id / "_failed")
+                                    / "debug" / unit.id / "_failed")
                         _dbg_dir.mkdir(parents=True, exist_ok=True)
                         _f = _dbg_dir / f"attempt_{attempt+1}_raw.txt"
                         _f.write_text(text, encoding="utf-8", errors="replace")
@@ -3301,6 +3311,34 @@ class UnitBuilder:
                             print(f"[conductor] ⚠️  could not remove stale file {rel}: {e}")
             except Exception as e:
                 print(f"[conductor] ⚠️  manifest cleanup skipped: {e}")
+
+        # A unit dir holds exactly this generation's sources. The manifest pass
+        # only removes files a manifest recorded; a80199bd kept prior rounds'
+        # scenes/*.ts next to fresh ones (duplicate GameScene classes, the
+        # merger free to pick either). Debug dumps leave the units tree.
+        if unit.id not in ("asset_manifest", "asset_system", "asset_preloader"):
+            _src_ext = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".gd", ".tscn", ".py", ".lua", ".cs")
+            _debug_root = workspace_root / "projects" / plan.spec.id / "debug" / unit.id
+            try:
+                import shutil
+                for _old in sorted(unit_dir.rglob("*"), reverse=True):
+                    _r = _old.relative_to(unit_dir).as_posix()
+                    if _r.split("/")[0] in ("_failed", "_patch_debug", "_chunk_debug"):
+                        if _old.is_file():
+                            _dest = _debug_root / _r
+                            _dest.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.move(str(_old), str(_dest))
+                        elif _old.is_dir() and not any(_old.iterdir()):
+                            _old.rmdir()
+                        continue
+                    if (_old.is_file() and _r not in new_paths and _old.suffix in _src_ext
+                            and "node_modules" not in _old.parts and "__pycache__" not in _old.parts):
+                        _old.unlink()
+                        print(f"[conductor] 🧹 removed {_r}: not part of this generation")
+                    elif _old.is_dir() and not any(_old.iterdir()):
+                        _old.rmdir()
+            except Exception as _sc_e:
+                print(f"[conductor] ⚠️  generation cleanup skipped for {unit.id}: {_sc_e}")
 
         # ── Package-layout enforcer (python units only) ─────────────────
         # The model sometimes emits two parallel implementations of the same
@@ -4127,8 +4165,8 @@ class UnitBuilder:
                     _, patch_files = _extract_json_and_files(patch_res)
                     if not patch_files:
                         try:
-                            _dbg = unit_dir / "_patch_debug"
-                            _dbg.mkdir(exist_ok=True)
+                            _dbg = unit_dir.parent.parent / "debug" / unit.id / "_patch_debug"
+                            _dbg.mkdir(parents=True, exist_ok=True)
                             (_dbg / f"resp_{int(time.time())}.txt").write_text(
                                 f"---PROMPT TAIL---\n{prompt[-600:]}\n---RESPONSE---\n{patch_res}",
                                 encoding="utf-8",
@@ -4162,8 +4200,8 @@ class UnitBuilder:
                         _, patch_files = _extract_json_and_files(patch_res2)
                         if not patch_files:
                             try:
-                                _dbg = unit_dir / "_patch_debug"
-                                _dbg.mkdir(exist_ok=True)
+                                _dbg = unit_dir.parent.parent / "debug" / unit.id / "_patch_debug"
+                                _dbg.mkdir(parents=True, exist_ok=True)
                                 (_dbg / f"resp2_{int(time.time())}.txt").write_text(
                                     f"---RESCUE PROMPT TAIL---\n{rescue_prompt[-400:]}\n---RESPONSE---\n{patch_res2}",
                                     encoding="utf-8",

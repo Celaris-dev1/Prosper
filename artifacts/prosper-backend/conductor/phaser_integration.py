@@ -88,11 +88,12 @@ def _public_methods(body: str) -> list[str]:
         pre = body[max(0, m.start() - 1):m.end()]
         if "private " in pre or "protected " in pre:
             continue
+        if any(x.startswith(name + "(") for x in sigs):
+            continue
         sig = f"{name}({' '.join(m.group(2).split())})"
         if m.group(3):
             sig += ": " + " ".join(m.group(3).split())
-        if sig not in sigs:
-            sigs.append(sig)
+        sigs.append(sig)
     return sigs[:14]
 
 
@@ -513,8 +514,8 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
     if scenes:
         parts += ["", "Sibling scenes already registered (HUD overlays are launched for you); reach one with "
                   "ctx.scene.scene.get(ctx.siblingScenes.<ClassName>):"]
-        parts += [f"- {c['name']} key '{c['scene_key']}'" + (f" — methods: {'; '.join(c['methods'][:8])}"
-                                                            if c['methods'] else "") for c in scenes]
+        parts += [f"- {c['name']} (ctx.siblingScenes.{c['name']})"
+                  + (f" — methods: {'; '.join(c['methods'][:8])}" if c['methods'] else "") for c in scenes]
     if texture_keys:
         parts += ["", "Loaded texture/audio keys (use these, never draw placeholder rectangles): "
                   + ", ".join(texture_keys[:40])]

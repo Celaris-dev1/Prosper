@@ -1550,29 +1550,10 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 continue
             out = root / f"main.{len(seen)}.js"
             try:
-                _cmd: List[str] = [
-                    npx, "--yes", "esbuild@0.21.5", str(tmp), "--bundle",
-                    "--format=esm", "--external:phaser", f"--outfile={out}",
-                    "--loader:.ts=ts", "--loader:.tsx=tsx",
-                    # Units sometimes emit TypeScript syntax in .js files
-                    # (typed params: `update(_time: number, ...)`), which
-                    # fails to parse as plain JS. TS is a superset — parse
-                    # every .js as TS (esbuild strips the types).
-                    "--loader:.js=ts", "--loader:.mjs=ts",
-                    # LLM-generated units routinely read `process.env.X` for
-                    # config defaults (GAME_WIDTH, DEBUG, ...) — an ordinary
-                    # habit even in browser-targeted code, but `process` is a
-                    # Node global with no browser equivalent. Left as-is this
-                    # bundles fine (esbuild doesn't need `process` defined to
-                    # PARSE it) and only blows up at RUNTIME with
-                    # "ReferenceError: process is not defined", crashing the
-                    # whole module before a single line of game code runs —
-                    # a bundler-configuration gap, not a game bug. Define
-                    # process.env as a real (empty) object at compile time so
-                    # every `process.env.X` access resolves to `undefined`
-                    # instead of throwing.
-                    "--define:process.env={}",
-                ]
+                # Same invocation as the L1 integration bundle check
+                # (core/esbuild_cmd.py): .js parsed as TS, process.env defined.
+                from core.esbuild_cmd import esbuild_cmd
+                _cmd: List[str] = esbuild_cmd(npx, str(tmp), str(out))
                 # three.js builds import 'three' (resolved at RUNTIME by the
                 # importmap in index.html, exactly like phaser-shim). Keep the
                 # bare 'three' specifier external so esbuild doesn't try to
