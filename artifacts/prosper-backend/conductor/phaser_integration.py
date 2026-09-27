@@ -571,6 +571,17 @@ def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list
         roles[game_k] = "game"
     over_k = next((k for k in scenes if roles[k] == "game_over"), None)
     menu_k = next((k for k in scenes if roles[k] == "menu"), None)
+    # A sibling scene named like a generated one (5b5eb647's player_controller
+    # shipped its own `GameScene`) is a competing demo scene: imported next to
+    # the generated class of the same name it shadowed it, the same class was
+    # registered twice and boot died on a duplicate key. The generated scene
+    # owns that role, so leave the sibling one out of systems and main.
+    gen_names = {"GameScene" if k == game_k else _cls(k) for k in scenes}
+    dropped = [c for c in cat if c["kind"] == "scene" and c["name"] in gen_names]
+    if dropped:
+        print(f"[phaser_integration] dropped sibling scene(s) shadowing generated ones: "
+              f"{[c['file'] for c in dropped]}")
+        cat[:] = [c for c in cat if c not in dropped]
     sib_scenes = [c for c in cat if c["kind"] == "scene" and c["scene_key"]]
     taken = set(scenes)
     for c in sib_scenes:
