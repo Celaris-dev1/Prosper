@@ -243,6 +243,16 @@ def helpers(units_root: Path, cat: Optional[list] = None) -> list[dict]:
                 taken.add(name)
                 out.append({"name": name, "file": f.relative_to(units_root).with_suffix("").as_posix(),
                             "sig": f"{name}({' '.join(m.group(2).split())})"})
+            # a9458bb7: the glue read level_system's `LEVELS` table through
+            # `await import('./systems')` and got undefined — data constants
+            # must be re-exported like the functions.
+            for m in re.finditer(r"^export\s+const\s+([a-zA-Z_]\w*)\s*(?::\s*([^=]+?))?\s*=", src, re.M):
+                name = m.group(1)
+                if name in taken:
+                    continue
+                taken.add(name)
+                out.append({"name": name, "file": f.relative_to(units_root).with_suffix("").as_posix(),
+                            "sig": f"const {name}" + (f": {' '.join(m.group(2).split())}" if m.group(2) else "")})
     return out
 
 
@@ -656,7 +666,7 @@ def glue_prompt(cat: list[dict], texture_keys: list[str], fns: Optional[list[dic
         parts += ["", "Entity classes (usually spawned by a manager above; construct directly only if no manager does):"]
         parts += [_desc(c) for c in ents]
     if fns:
-        parts += ["", "Helper functions the units export (import them from './systems' like the classes):"]
+        parts += ["", "Helper functions and data constants the units export (import them statically from './systems' like the classes):"]
         parts += [f"- {h['sig']} ({h['file']})" for h in fns[:30]]
     if scenes:
         parts += ["", "Sibling scenes already registered (HUD overlays are launched for you); reach one with "
@@ -790,6 +800,9 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
                             + (f" — it aliases the class as {alias.group(1)}; call "
                                f"`new {c['name']}(...)` directly, never through a cast alias"
                                if alias else ""))
+    if re.search(r"\bimport\s*\(", glue_src):
+        problems.append("it uses a dynamic `import(...)` — import everything statically at the top "
+                        "(`import { ... } from './systems'`)")
     shapes = len(re.findall(r"\.add\.(?:rectangle|circle|ellipse|triangle|polygon|star)\s*\(|"
                             r"generateTexture\s*\(", glue_src))
     if shapes >= 2:
