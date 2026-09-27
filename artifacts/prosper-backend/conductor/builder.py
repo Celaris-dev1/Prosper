@@ -4344,6 +4344,15 @@ class UnitBuilder:
                         target.parent.mkdir(parents=True, exist_ok=True)
                         target.write_text(body, encoding="utf-8")
                         written.append(rel)
+                        # a1bceab2 core_gameplay: the chunked generation wrote
+                        # both types.ts and core_gameplay/types.ts; patches
+                        # (prefix stripped above) only ever fixed the flat
+                        # copy, so L1 kept failing on the stale nested twin.
+                        # Keep an existing nested twin in step.
+                        _twin_nested = unit_dir / unit.id / rel
+                        if not _is_phaser_integration(unit) and _twin_nested.is_file():
+                            _twin_nested.write_text(body, encoding="utf-8")
+                            written.append(f"{unit.id}/{rel}")
                     # Refresh manifest so L1 re-check sees the patched set.
                     # Never record __pycache__/pyc artifacts — they are compiler
                     # byproducts, not source; tracking them would let the next

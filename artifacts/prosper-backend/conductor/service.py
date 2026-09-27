@@ -543,6 +543,22 @@ class ConductorService:
                     st = None
                 if st in bad or getattr(st, "value", None) in {b.value for b in bad}:
                     out.append(dep)
+        # A parked (AWAITING_REVIEW) ancestor blocks too when a PENDING unit
+        # waits on it: a1bceab2 parked core_gameplay, five units sat pending
+        # behind it, and 12 rounds re-armed only integration_pass.
+        def _state(uid):
+            try:
+                st = self.store.get_unit_state(plan.spec.id, uid)
+            except Exception:
+                return None
+            return getattr(st, "value", st)
+        waiting = [u for u in seen | set(targets) if _state(u) == "pending"]
+        for uid in sorted(seen):
+            if uid in out or _state(uid) != "awaiting_review":
+                continue
+            if any(uid in (getattr(by_id.get(w), "depends_on", None) or []) for w in waiting
+                   if w != "integration_pass"):
+                out.append(uid)
         return out
 
     def _persist_regen_evidence(self, pid: str, evidence: dict) -> None:
