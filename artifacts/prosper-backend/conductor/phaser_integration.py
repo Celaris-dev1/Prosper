@@ -608,6 +608,8 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
         "  contact: ctx.scene.physics.add.collider(a, b); ctx.scene.physics.add.overlap(a, b, (x, y) => {...})",
         "  camera:  ctx.scene.cameras.main.startFollow(p, true, 0.1, 0.1)",
         "  keys:    ctx.scene.input.keyboard!.createCursorKeys()",
+        "  anims:   only Sprites animate: use physics.add.sprite / physics.add.staticSprite before .play(); "
+        "an Image (add.image, physics.add.image/staticImage) has no .play()",
         "Anything async (e.g. await a level load) must be awaited inside setup().",
         f"Emit it as a file block: === FILE: {GLUE_REL} === followed by the complete code.",
     ]
@@ -633,6 +635,10 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
         problems.append(f"it draws {shapes} placeholder shape(s) (add.rectangle/circle/generateTexture) — "
                         f"every entity must use a loaded texture key (physics.add.sprite/staticGroup.create "
                         f"with a catalog key)")
+    for var in re.findall(r"(\w+)\s*=\s*[\w.!]*\.add\.(?:image|staticImage)\s*\(", glue_src):
+        if re.search(r"\b" + var + r"\s*\.\s*play\s*\(", glue_src):
+            problems.append(f"it calls {var}.play() but {var} is an Image (no animations) — "
+                            f"create it with physics.add.sprite/staticSprite instead")
     bad = [s for s in re.findall(r"from\s+['\"](\.[^'\"]+)['\"]", glue_src)
            if s not in ("./systems", "./systems.js", "./scenes/GameScene", "./scenes/GameScene.js")]
     if bad:
