@@ -415,6 +415,15 @@ class GameDecomposer:
             "leaderboard", "achievement", "progression", "physics", "ai", "npc"
         ] if w in desc_lower)
 
+        # An explicit size in the request wins over keyword counting (45777d31:
+        # "a medium-sized platformer with three levels" counted 0 system words
+        # and was built and templated as small).
+        _explicit = re.search(r"\b(small|medium|large)[- ](?:sized?|scaled?)\b", desc_lower)
+        explicit = _explicit.group(1) if _explicit else None
+        _words = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+        _lv = re.search(r"\b(\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:\w+\s+)?(?:levels|stages|worlds|zones)\b", desc_lower)
+        level_count = (int(_lv.group(1)) if _lv.group(1).isdigit() else _words[_lv.group(1)]) if _lv else 0
+
         # MMO tier
         if is_mmo or (player_capacity >= 500) or (has_factions and has_economy and multiplayer):
             return {
@@ -427,7 +436,8 @@ class GameDecomposer:
             }
 
         # Large tier
-        if (system_count_hint >= 8) or (has_open_world and multiplayer) or (player_capacity >= 50 and has_economy):
+        if explicit == "large" or (explicit is None and (
+                (system_count_hint >= 8) or (has_open_world and multiplayer) or (player_capacity >= 50 and has_economy))):
             return {
                 "tier": 3,
                 "name": "large",
@@ -438,7 +448,9 @@ class GameDecomposer:
             }
 
         # Medium tier
-        if (multiplayer and has_persistence) or (system_count_hint >= 4) or (player_capacity >= 10):
+        if explicit == "medium" or (explicit is None and (
+                (multiplayer and has_persistence) or (system_count_hint >= 4) or (player_capacity >= 10)
+                or level_count >= 3)):
             return {
                 "tier": 2,
                 "name": "medium",
@@ -449,7 +461,7 @@ class GameDecomposer:
             }
 
         # Small tier
-        if (system_count_hint >= 2) or multiplayer or has_persistence or (word_count >= 50):
+        if explicit == "small" or (system_count_hint >= 2) or multiplayer or has_persistence or (word_count >= 50):
             return {
                 "tier": 1,
                 "name": "small",

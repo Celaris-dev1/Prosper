@@ -1578,7 +1578,8 @@ def build_prompt(
             _cat = _phi.catalog(workspace_root / "projects" / project_id / "units")
             _tex = [e.get("entity_id") for e in (_ASSET_CATALOG_CTX.get() or [])
                     if e.get("entity_id")]
-            context += _phi.glue_prompt(_cat, _tex)
+            context += _phi.glue_prompt(_cat, _tex, _phi.helpers(
+                workspace_root / "projects" / project_id / "units", _cat))
         except Exception as _gp_e:
             print(f"[conductor] glue prompt skipped for integration_pass: {_gp_e}")
 
@@ -2347,8 +2348,11 @@ def _strip_phaser_lifecycle_methods(class_body: str) -> tuple[str, dict[str, str
     """
     kept: dict[str, str] = {}
     for method in ("preload", "create", "update"):
-        pattern = re.compile(r"\b" + method + r"\s*\([^)]*\)\s*\{")
+        # Typed methods (`create(): void {`, 45777d31) escaped the old pattern
+        # and ended up declared twice next to the injected shell.
+        pattern = re.compile(r"(?<![\w.])" + method + r"\s*\(([^)]*)\)\s*(?::\s*[\w<>\[\]|., ]+)?\{")
         best_body: str | None = None
+        best_params = ""
         best_len = 0
         # Repeatedly find and strip every occurrence of this method.
         while True:
@@ -2374,10 +2378,13 @@ def _strip_phaser_lifecycle_methods(class_body: str) -> tuple[str, dict[str, str
             if len(stripped) > best_len:
                 best_body = raw_body
                 best_len = len(stripped)
+                best_params = m.group(1)
             # Remove this occurrence from the body and keep looking.
             class_body = class_body[:m.start()] + class_body[i + 1:]
         if best_body is not None and best_len > 20:
             kept[method] = best_body
+            if best_params.strip():
+                kept[method + "__params"] = best_params
     return class_body, kept
 
 
@@ -2459,12 +2466,19 @@ def _ensure_phaser_lifecycle(body: str) -> tuple[str, list[str]]:
         lifecycle = _PHASER_LIFECYCLE_TEMPLATE
         if kept_bodies:
             for method, llm_body in kept_bodies.items():
+                if method.endswith("__params"):
+                    continue
+                # Keep the LLM's own parameter list (create(data) reads data).
+                params = kept_bodies.get(method + "__params")
+                if params is not None:
+                    lifecycle = re.sub(re.escape(method) + r"\s*\([^)]*\)", method + "(" + params.replace("\\", "\\\\") + ")",
+                                       lifecycle, count=1)
                 # The template declares each method as `name(...) { ... }`.
                 # Find the template's method block and replace the body.
                 # For update(), the template signature is (_time, _delta) but
                 # the LLM body references (time, delta) — rewrite the body's
                 # bare refs to the declared names so nothing dangles.
-                if method == "update":
+                if method == "update" and params is None:
                     llm_body = _rename_dangling_update_refs(llm_body)
                 tmpl_m = re.search(
                     r"(" + re.escape(method) + r"\s*\([^)]*\)\s*\{)([^}]*)\}",
@@ -2496,7 +2510,7 @@ def _ensure_phaser_lifecycle(body: str) -> tuple[str, list[str]]:
         out.append(patched_class)
         if kept_bodies:
             change_log.append(
-                f"normalized lifecycle (kept LLM bodies for: {', '.join(sorted(kept_bodies))}) in class {class_name}"
+                f"normalized lifecycle (kept LLM bodies for: {', '.join(sorted(k for k in kept_bodies if not k.endswith('__params')))}) in class {class_name}"
             )
         else:
             change_log.append(
