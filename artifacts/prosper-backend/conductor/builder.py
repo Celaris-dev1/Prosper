@@ -1884,20 +1884,30 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
             if e.get("entity_id") and not str(e.get("local_path", "")).lower().endswith(_AUDIO_EXTS)]
     if not keys:
         return None
-    code = ""
+    # Judged per file: a80199bd's level_system used a catalog key in one file
+    # while EntityFactory.ts drew every platform, spike, gem and beetle as
+    # add.rectangle, and the unit-wide "any key used" test let it through.
+    offenders = []
     for rel in written:
         r = str(rel)
         if not r.endswith((".ts", ".js")) or "/tests/" in f"/{r}" or ".test." in r or r.endswith("index.html"):
             continue
         try:
-            code += (unit_dir / r).read_text(encoding="utf-8", errors="replace") + "\n"
+            code = (unit_dir / r).read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
-    shapes = len(_SHAPE_CALL_RE.findall(code))
-    used = [k for k in keys if re.search(rf"['\"`]{re.escape(k)}['\"`]", code)]
-    if shapes >= 2 and not used:
+        n = len(_SHAPE_CALL_RE.findall(code))
+        # A key counts only as a texture argument: 'spikes' as a Tiled layer
+        # name (objectGroups.get('spikes')) exempted EntityFactory.ts.
+        if n >= 2 and not any(re.search(
+                rf"(?:sprite|image|staticImage|tileSprite|create|setTexture|play)\s*\([^)]*['\"`]{re.escape(k)}['\"`]",
+                code) for k in keys):
+            offenders.append((r, n))
+    if offenders:
+        shapes = sum(n for _, n in offenders)
         return (f"PLACEHOLDER_ART: {shapes} add.rectangle/circle/triangle/generateTexture "
-                f"stand-ins and no catalog texture key used. The preloader already "
+                f"stand-ins in {', '.join(r for r, _ in offenders)} with no catalog texture "
+                f"key used there. The preloader already "
                 f"loads these texture keys - render entities with them "
                 f"(physics.add.staticImage/sprite/group.create(x, y, key)): "
                 + ", ".join(keys[:30]))

@@ -844,6 +844,26 @@ function parseVision(text) {
       return n;
     });
   } catch (_) {}
+  // Physics entities drawn as bare shapes are placeholder art even when every
+  // file loaded (a80199bd: the preloader loaded all 27 sprites, the glue drew
+  // platforms/gems/enemies as rectangles and circles, and the gate passed).
+  let shapeBodies = 0, textureBodies = 0;
+  try {
+    [shapeBodies, textureBodies] = await page.evaluate(() => {
+      const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
+      if (!g || !g.scene) return [0, 0];
+      const SHAPES = ['Rectangle', 'Arc', 'Ellipse', 'Triangle', 'Polygon', 'Star', 'Graphics'];
+      let s = 0, t = 0;
+      for (const sc of g.scene.getScenes(true)) {
+        for (const o of (sc.children && sc.children.list) || []) {
+          if (!o.body || !o.visible) continue;
+          if (SHAPES.includes(o.type)) s++;
+          else if (o.texture && o.texture.key && !/^__/.test(o.texture.key)) t++;
+        }
+      }
+      return [s, t];
+    });
+  } catch (_) {}
   let downloadedCount = 0;
   try {
     const fs = require('fs'), path = require('path');
@@ -853,9 +873,11 @@ function parseVision(text) {
       downloadedCount = (m.sourced || []).filter(e => ASSET_RE.test(String(e.local_path || e.path || ''))).length;
     }
   } catch (_) {}
-  console.log(`   assets: local_ok=${localAssetsOk.size} remote=${remoteAssets.size} failed=${assetFailures.size} missing_textures=${missingTextures} downloaded=${downloadedCount}`);
+  console.log(`   assets: local_ok=${localAssetsOk.size} remote=${remoteAssets.size} failed=${assetFailures.size} missing_textures=${missingTextures} shape_bodies=${shapeBodies} textured_bodies=${textureBodies} downloaded=${downloadedCount}`);
   const assetProblems = [];
   if (assetFailures.size) assetProblems.push(`asset requests failed: ${[...assetFailures].slice(0, 6).join('; ')}`);
+  if (downloadedCount && shapeBodies >= 3 && shapeBodies > textureBodies)
+    assetProblems.push(`${shapeBodies} physics entities are drawn as plain shapes (vs ${textureBodies} textured) while ${downloadedCount} sprite files were downloaded (placeholder art)`);
   if (missingTextures) assetProblems.push(`${missingTextures} game objects render the __MISSING texture (texture key never loaded)`);
   if (downloadedCount && !localAssetsOk.size) assetProblems.push(`asset_manifest downloaded ${downloadedCount} files but the game loaded none of them (placeholder graphics)`);
   if (assetProblems.length && process.env.REQUIRE_ASSETS !== '0') {

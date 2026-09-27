@@ -138,6 +138,8 @@ def catalog(units_root: Path) -> list[dict]:
                     "scene_key": _scene_key_of(body) if kind == "scene" else None,
                     "methods": _public_methods(body),
                     "has_update": bool(re.search(r"^\s+(?:public\s+)?update\s*\(", body, re.M)),
+                    "draws_shapes": len(re.findall(r"\.add\.(?:rectangle|circle|ellipse|triangle)\s*\(|"
+                                                   r"generateTexture\s*\(", body)) >= 2,
                     # Responsibilities the glue must not duplicate.
                     "sets_gravity": bool(re.search(r"setGravityY\s*\(|gravity\.y\s*=", body)),
                     "collect_api": [m.split("(")[0] for m in _public_methods(body)
@@ -555,6 +557,11 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
             facts.append(f"- {c['name']} is the HUD (already running): update it with "
                          f"{'/'.join(c['hud_api'])}(...) via ctx.scene.scene.get(ctx.siblingScenes."
                          f"{c['name']}); do NOT add your own score/lives text.")
+    drawers = [c["name"] for c in cat if c.get("draws_shapes") and c["kind"] != "scene"]
+    if drawers:
+        facts.append(f"- {', '.join(drawers)} draw plain rectangles/circles: do not use them to create "
+                     f"anything visible. Create those entities yourself with physics.add.sprite / "
+                     f"staticGroup().create(x, y, <catalog key>) and use these classes only for data.")
     if facts:
         parts += ["", "WHO OWNS WHAT (from the sibling code — do not duplicate it):"] + facts
     if texture_keys:
@@ -596,6 +603,12 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
     for c in cat:
         if c["kind"] == "manual" and not re.search(r"\bnew\s+" + c["name"] + r"\s*\(", glue_src):
             problems.append(f"it never constructs {c['name']} ({c['ctor']})")
+    shapes = len(re.findall(r"\.add\.(?:rectangle|circle|ellipse|triangle|polygon|star)\s*\(|"
+                            r"generateTexture\s*\(", glue_src))
+    if shapes >= 2:
+        problems.append(f"it draws {shapes} placeholder shape(s) (add.rectangle/circle/generateTexture) — "
+                        f"every entity must use a loaded texture key (physics.add.sprite/staticGroup.create "
+                        f"with a catalog key)")
     bad = [s for s in re.findall(r"from\s+['\"](\.[^'\"]+)['\"]", glue_src)
            if s not in ("./systems", "./systems.js", "./scenes/GameScene", "./scenes/GameScene.js")]
     if bad:
