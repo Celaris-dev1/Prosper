@@ -4467,7 +4467,8 @@ class UnitBuilder:
             notes += f" {_placeholder_art} REGEN_PLACEHOLDER_ART:{unit.id}"
             _why = ("integration wiring defect (UNWIRED_INTEGRATION)" if "UNWIRED_INTEGRATION" in _placeholder_art
                     else "placeholder shapes instead of loaded textures")
-            print(f"[conductor] 🔄  Unit {unit.id}: {_why} — regenerating (auto-regen, never park)")
+            print(f"[conductor] 🔄  Unit {unit.id}: {_why} — regenerating (auto-regen, never park): "
+                  f"{_placeholder_art[:600]}")
         if _dead_stub_defects or _empty_build or _fabricated_backend:
             final_state = UnitState.FAILED
             # Auto-regen: dead-stub liveness, an empty client build (no code
