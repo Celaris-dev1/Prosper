@@ -179,6 +179,18 @@ def catalog(units_root: Path) -> list[dict]:
                 re.search(r"\bnew\s+" + c["name"] + r"\s*\(", src)
                 for k, src in corpus.items() if k != c["file"]):
             c["kind"] = "entity"
+    # Data shapes the classes hand back (a80199bd: LevelManager returned
+    # BuiltEntities whose gems is a Phaser Group; the glue assumed an array,
+    # fed CollectibleManager nothing, and no coin could be picked up).
+    shapes = {}
+    for src in corpus.values():
+        for m in re.finditer(r"export\s+interface\s+([A-Z]\w*)[^{]*\{([^{}]*)\}", src):
+            fields = " ".join(l.strip() for l in m.group(2).splitlines()
+                              if l.strip() and not l.strip().startswith(("/", "*")))
+            shapes.setdefault(m.group(1), fields[:400])
+    for c in out:
+        sig = " ".join(c["methods"]) + " " + c["ctor"]
+        c["shapes"] = {n: b for n, b in shapes.items() if re.search(r"\b" + n + r"\b", sig)}
     return out
 
 
@@ -553,6 +565,16 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
         "ALREADY BUILT for you as ctx.sys.<name> (their update(time, delta) and destroy() are called for you; "
         "do NOT construct them again):",
     ]
+    seen = {}
+    for c in cat:
+        seen.update(c.get("shapes") or {})
+    if seen:
+        parts[0:0] = []
+        shape_lines = ["", "DATA SHAPES these classes take/return (use exactly these field types — "
+                       "a Group is not an array: iterate it with group.getChildren()):"]
+        shape_lines += [f"  interface {n} {{ {b} }}" for n, b in list(seen.items())[:30]]
+    else:
+        shape_lines = []
     parts += [f"  ctx.sys.{_camel(c['name'])} — " + _desc(c)[2:] for c in autos] or ["  (none)"]
     parts += ["", "YOU MUST CONSTRUCT these in setup() (they need arguments only you can supply) "
               "and drive them from tick() if they have update():"]
@@ -609,6 +631,8 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
         "and set world gravity if the controller does not. In tick(): drive manual classes, update "
         "ctx.state.score, and call ctx.gameOver(...) on death or level completion. Use only methods "
         "listed above; guard optional managers with `if (ctx.sys.x)`.",
+        "",
+        *shape_lines,
         "",
         "Phaser 3 API (exact names — a wrong one throws and the play gate fails the build):",
         "  gravity: ctx.scene.physics.world.gravity.y = 900   (NOT physics.arcade.gravity)",

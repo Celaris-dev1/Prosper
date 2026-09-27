@@ -899,6 +899,35 @@ function parseVision(text) {
   // physics line (no player, no level) and the gate still said PLAYABLE.
   // Uncaught page errors and the generated wiring's own failure logs
   // ([game] / [systems]) are fatal; the stack attributes them to a unit.
+  // Pickup probe: put the camera's follow target on a collectible and require
+  // it to be taken. a80199bd rendered five coins nothing was wired to (the glue
+  // read a Phaser Group as an array) and every other layer passed.
+  try {
+    const pick = await page.evaluate(async () => {
+      const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
+      if (!g || !g.scene) return null;
+      const RE = /coin|gem|pickup|collect|star|fruit|jewel/i;
+      for (const sc of g.scene.getScenes(true)) {
+        const pl = sc.cameras && sc.cameras.main && sc.cameras.main._follow;
+        if (!pl || !pl.body || !sc.children) continue;
+        const items = sc.children.list.filter(o => o !== pl && o.body && o.active && o.visible
+          && o.texture && RE.test(o.texture.key));
+        if (!items.length) return null;
+        const it = items[0];
+        const cx = it.body.center ? it.body.center.x : it.x, cy = it.body.center ? it.body.center.y : it.y;
+        for (let i = 0; i < 6; i++) {
+          pl.body.reset(cx, cy);
+          await new Promise(r => setTimeout(r, 60));
+          if (!it.active || !it.visible || !it.scene || !it.body || !it.body.enable) return { ok: true };
+        }
+        return { ok: false, key: it.texture.key, n: items.length };
+      }
+      return null;
+    });
+    console.log(`   pickup: ${pick ? JSON.stringify(pick) : 'n/a'}`);
+    if (pick && !pick.ok)
+      consoleErrors.push(`[game] pickup broken: the player overlapping a '${pick.key}' (${pick.n} on screen) does not collect it - collectibles are not wired to an overlap`);
+  } catch (_) {}
   const fatalErrors = consoleErrors.filter(e => /^PAGEERROR/.test(e) || /^\[(game|systems)\]/.test(e));
   if (fatalErrors.length) {
     console.error(`VERDICT: NOT-PLAYABLE — GAME-ERROR (${fatalErrors.length}): ${fatalErrors[0].slice(0, 300)}`);
