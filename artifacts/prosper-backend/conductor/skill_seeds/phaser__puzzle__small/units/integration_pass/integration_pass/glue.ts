@@ -1,0 +1,448 @@
+import Phaser from 'phaser';
+import {
+  BoardSystem, MatchEngine, HudUiSystem,
+  type TileColor,
+} from './systems';
+import type { GameContext } from './scenes/GameScene';
+
+const COLS = 8;
+const ROWS = 8;
+const TILE = 56;
+const BOARD_X = 160;
+const BOARD_Y = 70;
+const TILE_SCALE = 1.4;
+const LEVELS = 5;
+const MOVE_LIMITS = [25, 22, 19, 17, 15];
+const TARGET_SCORES = [300, 600, 1000, 1600, 2400];
+
+interface Run {
+  scene: Phaser.Scene;
+  board: BoardSystem;
+  engine: MatchEngine;
+  hud: HudUiSystem;
+  tiles: (Phaser.GameObjects.Image | null)[][];
+  grid: (TileColor | null)[][];
+  level: number;
+  movesLeft: number;
+  targetScore: number;
+  selected: { x: number; y: number; sprite: Phaser.GameObjects.Image } | null;
+  hintGlow: Phaser.GameObjects.Image | null;
+  idleSince: number;
+  cascade: boolean;
+  over: boolean;
+}
+
+const runs = new WeakMap<GameContext, Run>();
+
+const SWAP_DUR = 120;
+const FALL_DUR = 180;
+const CLEAR_DUR = 160;
+
+// Shared board instance for the util logic (no scene required).
+const board = new BoardSystem({ cols: COLS, rows: ROWS, tileSize: TILE, originX: BOARD_X, originY: BOARD_Y });
+
+function sfx(scene: Phaser.Scene, key: string, volume = 0.3): void {
+  if (scene.cache.audio.exists(key)) scene.sound.play(key, { volume });
+}
+
+function tween(scene: Phaser.Scene, targets: any, props: any, duration: number): Promise<void> {
+  return new Promise(res => {
+    if (!targets || Object.keys(props).length === 0) {
+      scene.time.delayedCall(duration, () => res());
+      return;
+    }
+    scene.tweens.add({ targets, ...props, duration, onComplete: () => res() });
+  });
+}
+
+function gridMatches(grid: (TileColor | null)[][]): { cells: [number, number][]; color: TileColor; length: number }[] {
+  return board.findMatches(grid);
+}
+
+function isAdjacent(x1: number, y1: number, x2: number, y2: number): boolean {
+  const dx = Math.abs(x1 - x2), dy = Math.abs(y1 - y2);
+  return (dx === 1 && dy === 0) || (dx === 0 && dy === 1);
+}
+
+export async function setup(ctx: GameContext): Promise<void> {
+  const { scene, width, height } = ctx;
+  scene.physics.world.setBounds(0, 0, width, height);
+  scene.cameras.main.setBackgroundColor('#0a0a1a');
+
+  const bg = scene.add.tileSprite(0, 0, width, height, 'background').setOrigin(0).setDepth(-5);
+  bg.setTintFill(0x0a0a1a, 0x0a0a1a, 0x0f0f2a, 0x0f0f2a);
+  scene.tweens.add({ targets: bg, tilePositionY: -512, duration: 40000, repeat: -1 });
+
+  // Rounded board panel: the `background` image scaled/tinted to the panel size
+  const boardW = COLS * TILE;
+  const boardH = ROWS * TILE;
+  const panel = scene.add.image(
+    BOARD_X + boardW / 2, BOARD_Y + boardH / 2,
+    'background',
+  ).setDepth(-4).setDisplaySize(boardW + 12, boardH + 12)
+    .setTintFill(0x17172e).setAlpha(0.85);
+
+  // Darken the area outside the board (above it) using a tinted strip of the
+  // background texture rather than a hand-drawn rectangle.
+  const topBand = scene.add.tileSprite(0, 0, width, BOARD_Y, 'background')
+    .setOrigin(0, 0).setDepth(-4).setTintFill(0x0a0a1a).setAlpha(0.6);
+
+  // Manual classes: the pipeline does not build these, the glue must.
+  const engine = new MatchEngine(scene, { board: board });
+  const hud = new HudUiSystem(scene, { board: board, matchEngine: engine });
+
+  const tiles: (Phaser.GameObjects.Image | null)[][] = [];
+  const grid: (TileColor | null)[][] = board.createFreshGrid();
+
+  for (let y = 0; y < ROWS; y++) {
+    tiles[y] = [];
+    for (let x = 0; x < COLS; x++) {
+      const p = board.cellToPixel(x, y);
+      const c = grid[y][x]!;
+      const img = scene.add.image(p.x, p.y, board.textureFor(c)).setDepth(5).setScale(TILE_SCALE).setAlpha(0);
+      scene.tweens.add({ targets: img, scale: TILE_SCALE, alpha: 1, duration: 120, delay: (x + y) * 10, ease: 'Back.out' });
+      tiles[y][x] = img;
+    }
+  }
+
+  // Hint highlight: a tinted gem tile (texture) with an alpha tween, in place
+  // of a drawn rectangle.
+  const hintGlow = scene.add.image(0, 0, 'tile_yellow')
+    .setDepth(8).setDisplaySize(TILE - 4, TILE - 4).setTintFill(0xffff00).setAlpha(0.25)
+    .setVisible(false);
+  scene.tweens.add({
+    targets: hintGlow, alpha: [0.25, 0.75, 0.25], duration: 600,
+    repeat: -1, yoyo: true,
+  });
+
+  const run: Run = {
+    scene, board, engine, hud, tiles, grid,
+    level: 1, movesLeft: MOVE_LIMITS[0], targetScore: TARGET_SCORES[0],
+    selected: null, hintGlow, idleSince: 0, cascade: false, over: false,
+  };
+  runs.set(ctx, run);
+  ctx.state.score = 0;
+  hud.updateHud(run.level, run.movesLeft, run.targetScore);
+  engine.reset();
+
+  scene.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => onPointerDown(ctx, ptr));
+}
+
+function onPointerDown(ctx: GameContext, ptr: Phaser.Input.Pointer): void {
+  const run = runs.get(ctx);
+  if (!run || run.over || run.cascade) return;
+  const { board, tiles, grid } = run;
+  if (ptr.x < BOARD_X || ptr.x >= BOARD_X + COLS * TILE || ptr.y < BOARD_Y || ptr.y >= BOARD_Y + ROWS * TILE) {
+    if (run.hintGlow) run.hintGlow.setVisible(false);
+    return;
+  }
+  const cell = board.pixelToCell(ptr.x, ptr.y);
+  if (cell.x < 0 || cell.x >= COLS || cell.y < 0 || cell.y >= ROWS) return;
+  if (!grid[cell.y][cell.x]) return;
+  sfx(ctx.scene, 'sfx_select', 0.18);
+  if (run.selected && run.selected.x === cell.x && run.selected.y === cell.y) {
+    run.selected.sprite.setTint(0xffffff);
+    run.selected = null;
+  } else if (run.selected && isAdjacent(run.selected.x, run.selected.y, cell.x, cell.y)) {
+    const sx = run.selected.x, sy = run.selected.y;
+    clearSelection(run);
+    swapTiles(ctx, sx, sy, cell.x, cell.y);
+  } else {
+    if (run.selected) run.selected.sprite.setTint(0xffffff);
+    run.selected = { x: cell.x, y: cell.y, sprite: tiles[cell.y][cell.x]! };
+    tiles[cell.y][cell.x]!.setTint(0xffff00);
+  }
+  run.idleSince = ctx.scene.time.now;
+}
+
+function clearSelection(run: Run): void {
+  if (run.selected) {
+    run.selected.sprite.setTint(0xffffff);
+    run.selected = null;
+  }
+}
+
+async function swapTiles(ctx: GameContext, x1: number, y1: number, x2: number, y2: number): Promise<void> {
+  const run = runs.get(ctx)!;
+  run.cascade = true;
+  const { scene, board, tiles, grid } = run;
+  const p1 = board.cellToPixel(x1, y1);
+  const p2 = board.cellToPixel(x2, y2);
+  const s1 = tiles[y1][x1]!;
+  const s2 = tiles[y2][x2]!;
+  // swap sprite refs
+  tiles[y1][x1] = s2;
+  tiles[y2][x2] = s1;
+  // swap grid colors
+  const tmpC = grid[y1][x1];
+  grid[y1][x1] = grid[y2][x2];
+  grid[y2][x2] = tmpC;
+  // animate
+  scene.tweens.add({ targets: [s1, s2], x: [p2.x, p1.x], y: [p2.y, p1.y], duration: SWAP_DUR, ease: 'Power2' });
+  await tween(scene, s1, {}, SWAP_DUR + 10);
+  sfx(scene, 'sfx_select', 0.12);
+
+  // check if swap made a match
+  const ms = gridMatches(run.grid);
+  if (ms.length === 0) {
+    // swap back
+    tiles[y1][x1] = s1;
+    tiles[y2][x2] = s2;
+    const tmpC2 = grid[y1][x1];
+    grid[y1][x1] = grid[y2][x2];
+    grid[y2][x2] = tmpC2;
+    scene.tweens.add({ targets: [s1, s2], x: [p1.x, p2.x], y: [p1.y, p2.y], duration: SWAP_DUR, ease: 'Power2' });
+    await tween(scene, s1, {}, SWAP_DUR + 10);
+    run.cascade = false;
+    return;
+  }
+
+  // valid swap - consume a move
+  if (!run.over) {
+    run.movesLeft -= 1;
+  }
+  run.hud.updateHud(run.level, run.movesLeft, run.targetScore);
+  ctx.state.score = run.engine.getScore();
+
+   await processCascade(ctx);
+   run.hud.updateHud(run.level, run.movesLeft, run.targetScore);
+   ctx.state.score = run.engine.getScore();
+   if (!run.over) {
+    checkWinLose(ctx);
+  }
+}
+
+async function processCascade(ctx: GameContext): Promise<void> {
+  const run = runs.get(ctx);
+  if (!run || run.over) return;
+  const ms = gridMatches(run.grid);
+  if (ms.length === 0) {
+    run.cascade = false;
+    return;
+  }
+  await doMatchClear(ctx, ms);
+  await dropTiles(ctx);
+  await refillTiles(ctx);
+  const newMs = gridMatches(run.grid);
+  if (newMs.length > 0) {
+    await processCascade(ctx);
+  } else {
+    run.cascade = false;
+  }
+}
+
+async function doMatchClear(ctx: GameContext, matches: { cells: [number, number][]; color: TileColor; length: number }[]): Promise<void> {
+  const run = runs.get(ctx)!;
+  const { scene, tiles, grid, engine } = run;
+
+  // collect all cells to clear and classify specials
+  const clearCells = new Set<string>();
+  const matchInfos: { cells: [number, number][]; color: TileColor; length: number; special: string }[] = [];
+
+  for (const m of matches) {
+    const special = engine.classify(m.cells, m.color);
+    matchInfos.push({ ...m, special });
+    for (const [x, y] of m.cells) {
+      clearCells.add(x + ',' + y);
+    }
+  }
+
+  // score
+  let totalScore = 0;
+  for (const mi of matchInfos) {
+    const matchInfo = { cells: mi.cells, color: mi.color, length: mi.length, special: mi.special as any };
+    totalScore += engine.scoreMatch(matchInfo as any);
+  }
+  engine.addScore(totalScore);
+  run.hud.showCombo(engine.combo > 1 ? engine.combo : 1);
+
+  // animate clear
+  const promises: Promise<void>[] = [];
+  for (const key of clearCells) {
+    const [x, y] = key.split(',').map(Number);
+    const sp = tiles[y][x];
+    if (sp) {
+      promises.push(tween(scene, sp, { alpha: 0, scale: 0.1 }, CLEAR_DUR));
+      boom(scene, sp.x, sp.y, 0xffff00);
+    }
+  }
+  await Promise.all(promises);
+  sfx(scene, 'sfx_match', 0.2);
+
+  // destroy cleared tiles and update grid
+  for (const key of clearCells) {
+    const [x, y] = key.split(',').map(Number);
+    if (tiles[y][x]) { tiles[y][x]!.destroy(); tiles[y][x] = null; }
+    grid[y][x] = null;
+  }
+
+  // handle specials (simple: line bomb clears a row, color bomb clears all of that color)
+  for (const mi of matchInfos) {
+    if (mi.special === 'line_bomb') {
+      // clear a random row
+      const ry = Math.floor(Math.random() * ROWS);
+      for (let x = 0; x < COLS; x++) {
+        if (grid[ry][x]) {
+          if (tiles[ry][x]) { tiles[ry][x]!.destroy(); tiles[ry][x] = null; }
+          grid[ry][x] = null;
+        }
+      }
+    } else if (mi.special === 'color_bomb') {
+      // clear all of that color
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          if (grid[y][x] === mi.color) {
+            if (tiles[y][x]) { tiles[y][x]!.destroy(); tiles[y][x] = null; }
+            grid[y][x] = null;
+          }
+        }
+      }
+    }
+  }
+  engine.bumpCombo();
+}
+
+async function dropTiles(ctx: GameContext): Promise<void> {
+  const run = runs.get(ctx)!;
+  const { scene, tiles, grid } = run;
+  sfx(scene, 'sfx_drop', 0.15);
+
+  const tweens: Promise<void>[] = [];
+  for (let x = 0; x < COLS; x++) {
+    let writeY = ROWS - 1;
+    for (let y = ROWS - 1; y >= 0; y--) {
+      if (grid[y][x] && tiles[y][x]) {
+        if (y !== writeY) {
+          tiles[writeY][x] = tiles[y][x]!;
+          tiles[y][x] = null;
+          grid[writeY][x] = grid[y][x]!;
+          grid[y][x] = null;
+          const px = run.board.cellToPixel(x, writeY);
+          tweens.push(tween(scene, tiles[writeY][x]!, { x: px.x, y: px.y }, FALL_DUR));
+        }
+        writeY--;
+      }
+    }
+    for (let y = writeY; y >= 0; y--) {
+      grid[y][x] = null;
+      tiles[y][x] = null;
+    }
+  }
+  await Promise.all(tweens);
+}
+
+async function refillTiles(ctx: GameContext): Promise<void> {
+  const run = runs.get(ctx)!;
+  const { scene, tiles, grid } = run;
+  const tweens: Promise<void>[] = [];
+
+  for (let x = 0; x < COLS; x++) {
+    for (let y = 0; y < ROWS; y++) {
+      if (!grid[y][x]) {
+        const c = run.board.randomColor();
+        grid[y][x] = c;
+        const px = run.board.cellToPixel(x, y);
+        const img = scene.add.image(px.x, px.y - TILE * 3, run.board.textureFor(c)).setDepth(5).setScale(TILE_SCALE);
+        tiles[y][x] = img;
+        tweens.push(tween(scene, img, { x: px.x, y: px.y }, FALL_DUR));
+      }
+    }
+  }
+  await Promise.all(tweens);
+  sfx(scene, 'sfx_drop', 0.15);
+}
+
+function boom(scene: Phaser.Scene, x: number, y: number, color: number): void {
+  const p = scene.add.image(x, y, 'particle').setDepth(20).setScale(0.6).setTintFill(color);
+  scene.tweens.add({ targets: p, scale: 1.2, alpha: 0, duration: 400, ease: 'Back.out', onComplete: () => p.destroy() });
+}
+
+function checkWinLose(ctx: GameContext): void {
+  const run = runs.get(ctx)!;
+  if (run.cascade) return;
+  const score = Math.floor(run.engine.getScore());
+  ctx.state.score = score;
+  if (score >= run.targetScore) {
+    // level complete
+    sfx(ctx.scene, 'sfx_win', 0.5);
+    run.over = true;
+    if (run.level >= LEVELS) {
+      saveBest(ctx, score);
+      ctx.gameOver({ score, won: true, message: 'GEM CASCADE!\nAll levels cleared!' });
+    } else {
+      run.level += 1;
+      run.movesLeft = MOVE_LIMITS[run.level - 1];
+      run.targetScore = TARGET_SCORES[run.level - 1];
+      run.hud.updateHud(run.level, run.movesLeft, run.targetScore);
+      banner(ctx.scene, 'LEVEL ' + run.level, '#7dffb0');
+      ctx.scene.time.delayedCall(1200, () => { run.over = false; });
+    }
+    return;
+  }
+  if (run.movesLeft <= 0) {
+    saveBest(ctx, score);
+    run.over = true;
+    ctx.gameOver({ score, won: false, message: 'Out of moves!' });
+    sfx(ctx.scene, 'sfx_lose', 0.5);
+  }
+}
+
+function saveBest(ctx: GameContext, score: number): void {
+  try {
+    const best = Number(localStorage.getItem('gem_cascade_best')) || 0;
+    if (score > best) localStorage.setItem('gem_cascade_best', String(score));
+  } catch { /* storage blocked */ }
+}
+
+function banner(scene: Phaser.Scene, text: string, color = '#ffd83d'): void {
+  const { width, height } = scene.scale;
+  const t = scene.add.text(width / 2, height * 0.38, text, {
+    fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '48px', color, stroke: '#0a0a1a', strokeThickness: 10,
+  }).setOrigin(0.5).setDepth(40).setAlpha(0);
+  scene.tweens.add({ targets: t, alpha: 1, yoyo: true, hold: 700, duration: 250, onComplete: () => t.destroy() });
+}
+
+function findHint(ctx: GameContext): { x: number; y: number } | null {
+  const run = runs.get(ctx);
+  if (!run || !run.hintGlow) return null;
+  const { grid } = run;
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      const c = grid[y][x];
+      if (!c) continue;
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+        const nc = grid[ny][nx];
+        if (!nc || nc === c) continue;
+        const tmp = grid[y][x];
+        grid[y][x] = grid[ny][nx];
+        grid[ny][nx] = tmp;
+        const hasMatch = gridMatches(grid).length > 0;
+        grid[y][x] = tmp;
+        grid[ny][nx] = nc;
+        if (hasMatch) return { x: nx, y: ny };
+      }
+    }
+  }
+  return null;
+}
+
+export function tick(ctx: GameContext, time: number, delta: number): void {
+  const run = runs.get(ctx);
+  if (!run || run.over || run.cascade) return;
+  // idle hint
+  if (time - run.idleSince > 5000 && !run.selected) {
+    const hint = findHint(ctx);
+    if (hint && run.hintGlow) {
+      const p = run.board.cellToPixel(hint.x, hint.y);
+      run.hintGlow.setPosition(p.x, p.y).setVisible(true);
+    }
+  }
+  ctx.state.score = Math.floor(run.engine.getScore());
+}
+
+export function teardown(ctx: GameContext): void {
+  runs.delete(ctx);
+}
+
