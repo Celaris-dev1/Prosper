@@ -539,7 +539,23 @@ def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list
         files.append((f"{_OWN}/scenes/{cls}.ts", body))
     boot_cls = next(c for k, c in order if k == boot)
     files.append((f"{_OWN}/main.ts", _main(order, sib_scenes, boot_cls)))
+    # The entry point integration_pass used to have the model write. Without
+    # it a fresh project fails the completeness gate before the merger adds
+    # the root index.html (3dbf46ac: "NOT runnable: missing index.html").
+    files.append((f"{_OWN}/index.html", _index_html(title)))
     return files, cat, "GameScene"
+
+
+def _index_html(title: str) -> str:
+    safe = re.sub(r"[<>&\"]", "", title or "Game")
+    return (
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n"
+        "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
+        f"  <title>{safe}</title>\n"
+        "  <style>body{margin:0;background:#111;overflow:hidden}canvas{display:block}</style>\n"
+        "  <script src=\"https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js\"></script>\n"
+        "  <script type=\"module\" src=\"./main.ts\"></script>\n"
+        "</head>\n<body></body>\n</html>\n")
 
 
 def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
