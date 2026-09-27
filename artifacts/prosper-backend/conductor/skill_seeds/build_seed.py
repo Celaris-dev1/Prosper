@@ -17,7 +17,10 @@ def build(seed_dir: Path) -> Path:
     from core.game_system_merger import _VENDORED_PHASER_PATH, _phaser_shim_source
 
     units = Path(seed_dir) / "units"
-    entry = units / "integration_pass" / "main.ts"
+    # Generated-layout seeds (medium) nest the entry one level deeper.
+    entry = units / "integration_pass" / "integration_pass" / "main.ts"
+    if not entry.is_file():
+        entry = units / "integration_pass" / "main.ts"
     out = units / "main.js"
     subprocess.run(
         ["npx", "--yes", "esbuild@0.24.0", str(entry), "--bundle", "--format=esm",
