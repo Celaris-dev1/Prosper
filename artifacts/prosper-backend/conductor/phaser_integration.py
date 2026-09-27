@@ -527,6 +527,16 @@ def glue_prompt(cat: list[dict], texture_keys: list[str]) -> str:
         "and set world gravity if the controller does not. In tick(): drive manual classes, update "
         "ctx.state.score, and call ctx.gameOver(...) on death or level completion. Use only methods "
         "listed above; guard optional managers with `if (ctx.sys.x)`.",
+        "",
+        "Phaser 3 API (exact names — a wrong one throws and the play gate fails the build):",
+        "  gravity: ctx.scene.physics.world.gravity.y = 900   (NOT physics.arcade.gravity)",
+        "  bounds:  ctx.scene.physics.world.setBounds(0, 0, w, h); ctx.scene.cameras.main.setBounds(0, 0, w, h)",
+        "  sprite:  const p = ctx.scene.physics.add.sprite(x, y, 'key'); p.setCollideWorldBounds(true)",
+        "  statics: const g = ctx.scene.physics.add.staticGroup(); g.create(x, y, 'key')",
+        "  contact: ctx.scene.physics.add.collider(a, b); ctx.scene.physics.add.overlap(a, b, (x, y) => {...})",
+        "  camera:  ctx.scene.cameras.main.startFollow(p, true, 0.1, 0.1)",
+        "  keys:    ctx.scene.input.keyboard!.createCursorKeys()",
+        "Anything async (e.g. await a level load) must be awaited inside setup().",
         f"Emit it as a file block: === FILE: {GLUE_REL} === followed by the complete code.",
     ]
     return "\n".join(parts) + "\n"

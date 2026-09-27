@@ -1322,13 +1322,16 @@ class ConductorService:
                     verdict = play_v.get("verdict", "not-run")
                     print(f"[conductor] Browser playability for {plan.spec.id}: {verdict} ({play_v.get('detail','')[:80]})")
                     browser_native = any(tok in platform for tok in ("phaser", "javascript", "js"))
-                    if verdict in ("not-playable", "frozen", "no-boot", "scene-mismatch", "blank-render") and browser_native:
+                    # missing-assets (rc 7) was produced but never gated.
+                    if verdict in ("not-playable", "frozen", "no-boot", "scene-mismatch", "blank-render",
+                                   "missing-assets", "game-error") and browser_native:
                         # §1.1: the gate MUST gate. Inconclusive verdicts (harness
                         # error/timeout/not-run) also block for browser-native builds —
                         # a check that could not run has not passed (§6.2). This is
                         # what actually fails a broken build.
                         detail = play_v.get("detail", "")
-                        if verdict in ("no-boot", "frozen", "not-playable", "scene-mismatch", "blank-render") \
+                        if verdict in ("no-boot", "frozen", "not-playable", "scene-mismatch", "blank-render",
+                                       "missing-assets", "game-error") \
                            or verdict in ("harness-error", "not-run", "no-run"):
                             print(f"[conductor] HARD FAIL: {plan.spec.id} is not playable ({verdict}). Marking post-merge verification FAILED. {detail[:160]}")
                             # Close the loop: a playability failure used to
@@ -1969,6 +1972,7 @@ class ConductorService:
                 "harness-error" if rc == 5 else
                 "blank-render" if rc == 6 else
                 "missing-assets" if rc == 7 else
+                "game-error" if rc == 8 else
                 "not-playable"
             )
             if scenes_path and os.path.isfile(scenes_path):

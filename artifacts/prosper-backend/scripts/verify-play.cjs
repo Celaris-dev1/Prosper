@@ -865,6 +865,18 @@ function parseVision(text) {
     await browser.close();
     process.exit(7);
   }
+  // A game whose code throws is not playable even when the loop runs and
+  // something reacts to input: a80199bd's glue.setup threw on its first
+  // physics line (no player, no level) and the gate still said PLAYABLE.
+  // Uncaught page errors and the generated wiring's own failure logs
+  // ([game] / [systems]) are fatal; the stack attributes them to a unit.
+  const fatalErrors = consoleErrors.filter(e => /^PAGEERROR/.test(e) || /^\[(game|systems)\]/.test(e));
+  if (fatalErrors.length) {
+    console.error(`VERDICT: NOT-PLAYABLE — GAME-ERROR (${fatalErrors.length}): ${fatalErrors[0].slice(0, 300)}`);
+    emitConsoleErrors();
+    await browser.close();
+    process.exit(8);
+  }
   console.log(`VERDICT: PLAYABLE — L_A_liveness=${layers.liveness} L_B_agency=${layers.agency} L_C_progress=${layers.progress}; physicsOrInput=${hasPhysicsInput} scenes=${(active && active.scenes.join(','))} errors=${final ? final.errors.length : '?'}${backendStatus ? ` backends=${backendStatus.up}/${backendStatus.total}` : ''}`);
 
   console.log('5) console errors:', consoleErrors.length ? consoleErrors.slice(0, 8) : 'NONE');
