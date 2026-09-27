@@ -81,9 +81,30 @@ def compress(
         kept.insert(0, m)
         used += t
 
+    # The newest message is the request itself: never drop it. A single build
+    # prompt over the budget used to be dropped whole, leaving only the system
+    # prompt and the trim notice — a constant cache key, so every oversized
+    # request replayed one cached reply with no provider call (a80199bd's
+    # integration_pass: 8 regen rounds, zero calls). Cut its middle instead,
+    # keeping the head (task, plan) and the tail (the output contract).
+    if not kept and non_system:
+        last = dict(non_system[-1])
+        content = last.get("content") or ""
+        if isinstance(content, str):
+            room = max(1000, budget * _CHARS_PER_TOKEN)
+            head, tail = room * 2 // 5, room * 3 // 5
+            cut = len(content) - head - tail
+            if cut > 0:
+                last["content"] = (content[:head]
+                                   + f"\n\n[... {cut} characters trimmed by Prosper to fit the context window ...]\n\n"
+                                   + content[-tail:])
+                print(f"[prompt_compressor] ⚠️  request of ~{estimate_tokens(content)} tokens over the "
+                      f"{limit}-token limit: trimmed {cut} chars from its middle")
+        kept = [last]
+
     dropped = len(non_system) - len(kept)
     if dropped == 0:
-        return messages
+        return system_msgs + kept
 
     notice = {"role": "system", "content": _TRIM_NOTICE.format(dropped=dropped)}
     return system_msgs + [notice] + kept
