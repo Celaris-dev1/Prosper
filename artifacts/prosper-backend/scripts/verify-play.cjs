@@ -952,7 +952,7 @@ function parseVision(text) {
             || sc.children.list.find(o => o.body && o.texture && /player|ship|hero/i.test(o.texture.key));
           if (!p || !p.body) continue;
           const live = () => sc.children.list.filter(o => o.body && o.active && o.visible && o.texture && o !== p);
-          const enemies = live().filter(o => ENEMY.test(o.texture.key));
+          const enemies = live().filter(o => ENEMY.test(o.texture.key) && !SHOT.test(o.texture.key));
           window.__probeShots = 0;
           const seen = new Set(live().filter(o => SHOT.test(o.texture.key)));
           const target = enemies[0];
@@ -973,7 +973,7 @@ function parseVision(text) {
             const ENEMY = /enemy|alien|ufo|meteor|asteroid|invader|drone|foe/i;
             const p = sc.cameras.main._follow
               || sc.children.list.find(o => o.body && o.texture && /player|ship|hero/i.test(o.texture.key));
-            window.__probeT = window.__probeT || sc.children.list.find(o => o.body && o.active && o.texture && ENEMY.test(o.texture.key));
+            window.__probeT = window.__probeT || sc.children.list.find(o => o.body && o.active && o.texture && ENEMY.test(o.texture.key) && !SHOT.test(o.texture.key));
             const t = window.__probeT;
             const shots = sc.children.list.filter(o => o.body && o.active && o.visible && o.texture && SHOT.test(o.texture.key)).length;
             if (!t || !t.active || !t.visible || !t.scene || (t.body && t.body.enable === false))
