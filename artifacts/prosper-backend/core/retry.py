@@ -192,6 +192,7 @@ async def retry_with_backoff(
     # number of extra attempts granted, applied when we actually see one.
     _EMPTY_WAIVE_CAP = 9
     _waives = [0]  # shared mutable so the exception branch above can bump it
+    _drops = [0]   # consecutive mid-stream disconnects
     attempt = 0
     while True:
         _budget = max_retries + _waives[0]
@@ -239,6 +240,18 @@ async def retry_with_backoff(
                 # Network errors, connection errors
                 if attempt >= _budget:
                     raise
+                # A provider that cuts the stream mid-reply twice in a row is
+                # not blipping (Vyce did it on every attempt for hours, 5
+                # retries ~10 min per call). Give up so llm.py arms its skip
+                # cooldown and the next provider runs now.
+                if isinstance(e, httpx.RemoteProtocolError):
+                    _drops[0] += 1
+                    if _drops[0] >= 2:
+                        if circuit_breaker:
+                            circuit_breaker.record_failure()
+                        print(f"[retry] {_drops[0]} dropped streams in a row — "
+                              f"giving up on this provider for this call")
+                        raise
                 last_exception = e
                 if circuit_breaker:
                     circuit_breaker.record_failure()
