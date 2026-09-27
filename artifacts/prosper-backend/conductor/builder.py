@@ -4262,6 +4262,19 @@ class UnitBuilder:
                         rel = _validated_unit_rel(f.get("path") or "")
                         if not rel:
                             continue
+                        # 3dbf46ac level_system: a patch wrote
+                        # level_system/systems/level/*.ts next to the real
+                        # systems/level/*.js, so L1 kept checking the broken
+                        # originals and the budget ran out. Paths are unit-
+                        # relative; a patch replaces a module, never forks it.
+                        if rel.startswith(unit.id + "/"):
+                            rel = rel[len(unit.id) + 1:]
+                        _stem, _ext = posixpath.splitext(rel)
+                        if _ext in (".js", ".ts"):
+                            _twin = unit_dir / (_stem + (".ts" if _ext == ".js" else ".js"))
+                            if _twin.exists() and not (unit_dir / rel).exists():
+                                _twin.unlink()
+                                print(f"[conductor] 🔧 patch {unit.id}: {rel} replaces {_twin.name}")
                         body = _strip_markdown(f.get("body") or "")
                         if _is_phaser_integration(unit):
                             # Only glue.ts is the model's; the wiring is generated.

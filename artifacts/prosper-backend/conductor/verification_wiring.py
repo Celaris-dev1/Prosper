@@ -771,7 +771,8 @@ class VerificationWiring:
             # the same dead response.
             patch_prompt += f"\n(Patch attempt {attempt}/{budget}. Previous attempts returned no usable file blocks.)\n"
 
-            print(f"🔧 Patch attempt {attempt}/{budget} for unit {unit.id}")
+            print(f"🔧 Patch attempt {attempt}/{budget} for unit {unit.id} — L1 failure: "
+                  f"{' '.join(str(failure_reason).split())[:400]}")
 
             # Apply patch
             try:
