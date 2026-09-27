@@ -418,12 +418,36 @@ def build_skill_context(unit: Any, plan: Any, *, budget: int = 14000) -> str:
         tpl = Path(skill.template_dir)
         files = [(p, rel) for p, rel in _iter_files(tpl) if p.suffix.lower() in _TEXT_SUFFIXES
                  and not rel.endswith("SKILL.json") and not rel.startswith("asset_manifest/assets/downloaded/")]
-        tunit = match_template_unit(unit, _template_units(tpl))
+        want_genre = (unit.genre or plan.spec.genre or "").strip().lower()
+        # A template of another genre (a shooter handed the platformer seed)
+        # only lends its boot/asset-loading shape: its gameplay files would
+        # pull gravity, jumping and stomping into a game that has none.
+        cross = bool(want_genre) and (skill.genre or "").strip().lower() != want_genre
+        tunit = None if cross else match_template_unit(unit, _template_units(tpl))
         own = [(p, r) for p, r in files if tunit and r.split("/")[0] == tunit]
         shared = [(p, r) for p, r in files
-                  if r.startswith("core_config/") and tunit != "core_config" and r.endswith((".ts", ".js"))]
-        boot = [(p, r) for p, r in files if r in ("index.html",)]
-        assets = [r for _, r in _iter_files(tpl) if _is_asset(r) and not r.endswith(".json")]
+                  if r.startswith("core_config/") and tunit != "core_config" and r.endswith((".ts", ".js"))
+                  and not cross]
+        boot = [(p, r) for p, r in files if r in ("index.html",)
+                or (cross and re.search(r"preload", r, re.I) and r.endswith((".ts", ".js")))]
+        assets = [] if cross else [r for _, r in _iter_files(tpl) if _is_asset(r) and not r.endswith(".json")]
+        if cross:
+            head = (f"\n\n**REFERENCE ONLY — DIFFERENT GENRE: {skill.name}** (genre={skill.genre}; "
+                    f"this build is a {want_genre}). Its files below show only how a game on this "
+                    f"platform boots and loads real assets. Do NOT copy its gameplay: no gravity, "
+                    f"jumping, platforms, stomping or level layout unless THIS spec asks for them. "
+                    f"Design the mechanics, entities and art for a {want_genre} from this spec.")
+            used = len(head)
+            parts = [head]
+            for p, rel in boot:
+                if used >= budget:
+                    break
+                body = _read(p, min(5000, budget - used))
+                if body.strip():
+                    block = f"\n--- reference file `{rel}` ---\n```\n{body}\n```"
+                    parts.append(block)
+                    used += len(block)
+            return "\n".join(parts)
 
         target_scale = plan_scale(plan)
         parts = [
