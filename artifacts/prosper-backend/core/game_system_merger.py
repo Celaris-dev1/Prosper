@@ -1590,8 +1590,10 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                         if _src.exists():
                             (root / f"{_d}.index.ts").write_text(
                                 _src.read_text(encoding="utf-8"), encoding="utf-8")
+                from core.esbuild_cmd import esbuild_env
                 proc = subprocess.run(
                     _cmd, capture_output=True, text=True, timeout=120,
+                    env=esbuild_env(root),
                 )
                 if proc.returncode != 0 or not out.exists():
                     # SURFACE the real bundling error loudly instead of silently

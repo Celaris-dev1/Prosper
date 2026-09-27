@@ -692,7 +692,7 @@ def _integration_bundle_check(unit, unit_dir: Path) -> Optional[CheckResult]:
     import shutil
     import subprocess
     import time as _t
-    from core.esbuild_cmd import esbuild_cmd
+    from core.esbuild_cmd import esbuild_cmd, esbuild_env
     plat = (getattr(unit, "platform", "") or "").lower()
     if "phaser" not in plat and "web" not in plat and "html" not in plat:
         return None
@@ -710,7 +710,8 @@ def _integration_bundle_check(unit, unit_dir: Path) -> Optional[CheckResult]:
     try:
         proc = subprocess.run(
             esbuild_cmd(npx, str(entry.relative_to(units_root)), "/dev/null"),
-            cwd=str(units_root), capture_output=True, text=True, timeout=120)
+            cwd=str(units_root), capture_output=True, text=True, timeout=120,
+            env=esbuild_env(units_root))
     except Exception as e:
         print(f"[verify_l1] integration bundle check skipped: {e}")
         return None
