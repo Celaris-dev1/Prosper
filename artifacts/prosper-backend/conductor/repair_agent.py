@@ -340,7 +340,7 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
         if why:
             log(f"[jules] {pid}: round {rnd} agent stopped ({why})")
         (rdir / f"round{rnd}.log").write_text(agent_out[-200000:], encoding="utf-8", errors="replace")
-        if _QUOTA in agent_out and keys:
+        if (_QUOTA in agent_out or "no progress" in why) and keys:
             ki = (ki + 1) % len(keys)
             env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
             log(f"[jules] {pid}: key quota reached, switching to key {ki + 1}/{len(keys)}")
