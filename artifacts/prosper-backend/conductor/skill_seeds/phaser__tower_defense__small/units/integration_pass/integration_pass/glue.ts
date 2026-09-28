@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { PathSystem, TowerSystem, WaveSystem } from './systems';
+import { PathSystem, TowerSystem, WaveSystem, TOWER_TYPES } from './systems';
 import type { GameContext } from './scenes/GameScene';
 
 // Bastion Road: a top-down tower defense. Enemies march along a road path through
@@ -10,6 +10,61 @@ import type { GameContext } from './scenes/GameScene';
 const MAX_WAVES = 8;
 const STARTING_GOLD = 120;
 const STARTING_LIVES = 10;
+
+function emit(ctx: GameContext, event: string, ...args: any[]): void {
+  const host = (ctx as any).host;
+  if (host && typeof host.emit === 'function') {
+    try { host.emit(event, ...args); } catch { }
+  }
+}
+
+function provideCaps(ctx: GameContext, run: Run): void {
+  const host = (ctx as any).host;
+  if (!host || typeof host.provide !== 'function') return;
+  try {
+    host.provide({
+      scene: ctx.scene,
+      waypoints: run.pathSystem.waypoints,
+      enemies: run.waveSystem.enemies,
+      pathSystem: run.pathSystem,
+      towerSystem: run.towerSystem,
+      waveSystem: run.waveSystem,
+      addGold: (n: number) => { run.gold += n; ctx.state.gold = run.gold; emit(ctx, 'gold_changed', run.gold); refreshHud(ctx); },
+      getGold: () => run.gold,
+      spendGold: (n: number) => { if (run.gold < n) return false; run.gold -= n; ctx.state.gold = run.gold; emit(ctx, 'gold_changed', run.gold); refreshHud(ctx); return true; },
+      startNextWave: () => startWave(ctx),
+      setTotalWaves: (n: number) => { run.waveSystem.totalWaves = n; },
+      totalWaves: () => run.waveSystem.totalWaves,
+      waveNumber: () => run.waveCounter,
+      totalWaveCount: () => run.waveSystem.totalWaves,
+      isWaveInProgress: () => run.waveSystem.waveInProgress,
+      waveInProgress: run.waveSystem.waveInProgress,
+      addScore: (n: number) => { ctx.state.score = (ctx.state.score || 0) + n; },
+      buildPads: () => run.pathSystem.getBuildPads(),
+      registerTowerType: (type: string, config: any) => {
+        if (!type || typeof type !== 'string') return;
+        TOWER_COSTS[type] = typeof config?.cost === 'number' ? config.cost : 60;
+        (TOWER_TYPES as any)[type] = {
+          name: (config && config.name) || type,
+          range: config?.range ?? 200,
+          fireRate: config?.fireRate ?? 600,
+          damage: config?.damage ?? 2,
+          cost: config?.cost ?? 60,
+          projectileSpeed: config?.projectileSpeed ?? 260,
+          splash: !!config?.splash,
+          slow: !!config?.slow,
+          turretKey: config?.turretKey || 'turret_gun',
+          projectileKey: config?.projectileKey || 'projectile_bullet',
+        };
+        refreshHud(ctx);
+      },
+      selectTowerType: (type: string) => { if (TOWER_COSTS[type] !== undefined) selectTowerType(ctx, type); },
+      spawnEnemy: (kind: string, x: number, y: number, def: any) => spawnCustomEnemy(ctx, run, kind, x, y, def),
+      gameOver: (won: boolean, message: string) => ctx.gameOver({ score: ctx.state.score, won, message }),
+      player: null,
+    });
+  } catch { }
+}
 
 interface Run {
   pathSystem: PathSystem;
@@ -55,6 +110,33 @@ function banner(scene: Phaser.Scene, text: string, color = '#ffe47a'): void {
     fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '44px', color, stroke: '#1a1a1a', strokeThickness: 8,
   }).setOrigin(0.5).setDepth(40).setAlpha(0);
   scene.tweens.add({ targets: t, alpha: 1, yoyo: true, hold: 900, duration: 250, onComplete: () => t.destroy() });
+}
+
+function spawnCustomEnemy(ctx: GameContext, run: Run, kind: string, x: number, y: number, def: any): any {
+  const texture = def?.texture || (kind === 'boss' ? 'enemy_boss' : kind === 'tank' ? 'enemy_tank_green' : 'enemy_green');
+  if (!ctx.scene.textures.exists(texture)) {
+    const fallback = kind === 'boss' ? 'enemy_boss' : kind === 'tank' ? 'enemy_tank_green' : 'enemy_green';
+    if (ctx.scene.textures.exists(fallback)) {
+      void 0;
+    }
+  }
+  const textureKey = ctx.scene.textures.exists(texture) ? texture : 'enemy_green';
+  const enemy = run.waveSystem.enemies.get(x, y, textureKey) as Phaser.Physics.Arcade.Image | null;
+  if (!enemy) return null;
+  enemy.setActive(true).setVisible(true);
+  const scale = def?.scale ?? (kind === 'boss' ? 2.0 : kind === 'tank' ? 1.0 : 1.3);
+  enemy.setScale(scale);
+  enemy.setData('kind', kind);
+  enemy.setData('hp', def?.health ?? 1);
+  enemy.setData('maxHp', def?.health ?? 1);
+  enemy.setData('speed', def?.speed ?? 70);
+  enemy.setData('pathIndex', 0);
+  enemy.setData('pathProgress', 0);
+  enemy.setData('slowed', false);
+  (enemy.body as Phaser.Physics.Arcade.Body).setSize(enemy.width * 0.5, enemy.height * 0.5, true);
+  run.waveSystem.enemiesSpawned += 1;
+  run.waveSystem.enemiesRemaining += 1;
+  return enemy;
 }
 
 export async function setup(ctx: GameContext): Promise<void> {
@@ -120,24 +202,33 @@ export async function setup(ctx: GameContext): Promise<void> {
     const gold = kind === 'boss' ? 50 : kind === 'tank' ? 15 : 8;
     run.gold += gold;
     ctx.state.score = (ctx.state.score || 0) + gold * 10;
+    ctx.state.gold = run.gold;
+    emit(ctx, 'enemy_killed', enemy, kind, gold);
+    emit(ctx, 'gold_changed', run.gold);
     sfx(ctx.scene, 'sfx_gold', 0.2);
     boom(ctx.scene, enemy.x, enemy.y);
     refreshHud(ctx);
   };
   // Wave completion is handled in tick() via isWaveComplete()
-  waveSystem.onStartWave = () => {
+  waveSystem.onStartWave = (wave: number, def: any) => {
     nextWaveBtn.setText('IN PROGRESS');
     refreshHud(ctx);
+    // The wave system's callback is the single source of truth for a wave
+    // actually beginning, so this is the only place `wave_started` is emitted.
+    emit(ctx, 'wave_started', wave, def);
   };
-  waveSystem.onEnemyLeak = () => {
+  waveSystem.onEnemyLeak = (enemy: any, kind: string) => {
+    emit(ctx, 'enemy_leaked', enemy, kind);
     run.lives = Math.max(0, run.lives - 1);
     ctx.state.lives = run.lives;
+    emit(ctx, 'lives_changed', run.lives);
     sfx(ctx.scene, 'sfx_explode', 0.3);
     banner(ctx.scene, `LIVES ${run.lives}`, '#ff8a8a');
     refreshHud(ctx);
     if (run.lives <= 0) {
       run.over = true;
       saveBest(ctx.state.score || 0);
+      emit(ctx, 'level_complete', 1, false);
       ctx.gameOver({ score: ctx.state.score, won: false, message: 'Enemies breached the road!' });
     }
   };
@@ -147,7 +238,10 @@ export async function setup(ctx: GameContext): Promise<void> {
     waveSystem.killEnemy(enemy);
   });
 
-  setupInput(ctx, scene);
+   setupInput(ctx, scene);
+   provideCaps(ctx, run);
+   emit(ctx, 'level_started', 1);
+   emit(ctx, 'game_started');
 }
 
 function refreshHud(ctx: GameContext): void {
@@ -155,8 +249,8 @@ function refreshHud(ctx: GameContext): void {
   if (!run) return;
   run.goldText.setText('GOLD ' + run.gold);
   run.livesText.setText('LIVES ' + run.lives);
-  run.waveText.setText('WAVE ' + run.waveCounter + '/' + MAX_WAVES);
-  if (run.waveCounter >= MAX_WAVES) {
+  run.waveText.setText('WAVE ' + run.waveCounter + '/' + run.waveSystem.totalWaves);
+  if (run.waveCounter >= run.waveSystem.totalWaves) {
     run.nextWaveBtn.setText(run.lives > 0 ? 'VICTORY' : 'DEFEATED');
   } else if (run.waveSystem.waveInProgress) {
     run.nextWaveBtn.setText('IN PROGRESS');
@@ -209,9 +303,11 @@ function setupInput(ctx: GameContext, scene: Phaser.Scene): void {
       }
       run.gold -= cost;
       ctx.state.gold = run.gold;
+      emit(ctx, 'gold_changed', run.gold);
       refreshHud(ctx);
       const tower = run.towerSystem.placeTower(run.selectedTowerType as any, tile.gx, tile.gy, tile.x, tile.y);
       if (tower) {
+        emit(ctx, 'tower_placed', tower, run.selectedTowerType, tile.gx, tile.gy);
         sfx(ctx.scene, 'sfx_click', 0.25);
       }
     }
@@ -242,9 +338,11 @@ function selectExistingTower(ctx: GameContext, tower: any): void {
     if (run.towerSystem.upgradeTower(tower)) {
       run.gold -= tower.upgradeCost;
       ctx.state.gold = run.gold;
+      emit(ctx, 'gold_changed', run.gold);
       refreshHud(ctx);
       sfx(ctx.scene, 'sfx_upgrade', 0.3);
       banner(ctx.scene, 'TOWER UPGRADED', '#7fd8ff');
+      emit(ctx, 'tower_upgraded', tower, tower.type, tower.level);
       updateOverlay(ctx, tower);
     }
   };
@@ -253,9 +351,11 @@ function selectExistingTower(ctx: GameContext, tower: any): void {
     const refund = run.towerSystem.sellTower(tower);
     run.gold += refund;
     ctx.state.gold = run.gold;
+    emit(ctx, 'gold_changed', run.gold);
     refreshHud(ctx);
     sfx(ctx.scene, 'sfx_click', 0.2);
     banner(ctx.scene, 'SOLD + ' + refund + 'G', '#ffe47a');
+    emit(ctx, 'tower_sold', tower, tower.type, refund);
     if (upgradeOverlay) { try { upgradeOverlay.destroy(); } catch { } upgradeOverlay = null; }
   };
 
@@ -287,10 +387,11 @@ function updateOverlay(ctx: GameContext, tower: any): void {
 function startWave(ctx: GameContext): void {
   const run = runs.get(ctx);
   if (!run || run.over || run.waveSystem.waveInProgress) return;
-  if (run.waveCounter >= MAX_WAVES) return;
+  if (run.waveCounter >= run.waveSystem.totalWaves) return;
   run.waveCounter += 1;
   banner(ctx.scene, 'WAVE ' + run.waveCounter, '#ff9900');
   sfx(ctx.scene, 'sfx_confirm', 0.4);
+  // `wave_started` is emitted from the wave system's own onStartWave hook.
   run.waveSystem.startNextWave();
   refreshHud(ctx);
 }
@@ -301,15 +402,20 @@ export function tick(ctx: GameContext, time: number, delta: number): void {
 
   // Systems are updated by the GameScene system loop; only check wave state here
   if (run.waveSystem.isWaveComplete()) {
-    if (run.waveCounter >= MAX_WAVES && run.lives > 0) {
+    if (run.waveCounter >= run.waveSystem.totalWaves && run.lives > 0) {
       run.over = true;
       saveBest(ctx.state.score || 0);
+      emit(ctx, 'wave_cleared', run.waveCounter, 500);
+      emit(ctx, 'level_complete', 1, true);
       ctx.gameOver({ score: ctx.state.score, won: true, message: 'All waves defended!' });
-    } else if (run.waveCounter < MAX_WAVES) {
+    } else if (run.waveCounter < run.waveSystem.totalWaves) {
       banner(ctx.scene, 'WAVE ' + run.waveCounter + ' CLEARED +500G', '#7dffb0');
       run.gold += 500;
+      ctx.state.gold = run.gold;
       ctx.state.score = (ctx.state.score || 0) + 500;
       run.waveSystem.waveInProgress = false;
+      emit(ctx, 'wave_cleared', run.waveCounter, 500);
+      emit(ctx, 'gold_changed', run.gold);
       refreshHud(ctx);
     }
   }

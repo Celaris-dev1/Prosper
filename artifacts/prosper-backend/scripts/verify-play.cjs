@@ -1115,6 +1115,9 @@ function parseVision(text) {
             tp.evaluate(i => window.__prosperAddons.selfTest(i), id),
             new Promise(r => setTimeout(() => r({ ok: false, detail: 'self-test timed out after 45s' }), 45000)),
           ]);
+          // Errors can land after the self-test resolves (a side_view boss
+          // self-test left a stomp timer running on the destroyed boss body).
+          await tp.waitForTimeout(3000);
           const err = await tp.evaluate(i => { const r = window.__prosperAddons.reports().find(x => x.id === i); return r && r.error; }, id);
           console.log(`   addon ${id}: self-test ${JSON.stringify(res)}${err ? ' runtime error=' + err.slice(0, 160) : ''}`);
           if (!res || !res.ok) consoleErrors.push(`[game] add-on ${id} self-test failed: ${res && res.detail}`);
