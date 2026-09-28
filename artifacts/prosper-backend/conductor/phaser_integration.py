@@ -135,6 +135,12 @@ def _unit_dirs(units_root: Path) -> list:
             and d.name not in parked]
 
 
+# Classes that start a Phaser.Game and helpers that build one's config belong
+# to the generated main.ts, not to the glue (6ac9d2d3).
+_BOOT_RE = re.compile(r"\bnew\s+(?:Phaser\d*\.)?Game\s*\(")
+_BOOT_FN_RE = re.compile(r"GameConfig$|^(?:boot|start|create|launch)Game$")
+
+
 def catalog(units_root: Path) -> list[dict]:
     """Every exported class of the gameplay units, classified."""
     out: list[dict] = []
@@ -163,6 +169,13 @@ def catalog(units_root: Path) -> list[dict]:
                 if _DATA_SUFFIX.search(name) and not re.search(r"\b" + name + r"\b", sigs):
                     continue
                 body = _class_body(src, name)
+                # 6ac9d2d3: core_engine's CoreEngine creates its own Phaser.Game;
+                # listed as a class the glue MUST construct, the glue built a
+                # second game from inside the game scene and setup threw. The
+                # generated main.ts owns the game, so boot classes are not the
+                # glue's to use.
+                if _BOOT_RE.search(body):
+                    continue
                 params = _ctor_params(body)
                 plist = _split_params(params) if params else []
                 kind = "util"
@@ -262,7 +275,7 @@ def helpers(units_root: Path, cat: Optional[list] = None) -> list[dict]:
                 continue
             for m in re.finditer(r"^export\s+(?:async\s+)?function\s+([a-zA-Z_]\w*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)", src, re.M):
                 name = m.group(1)
-                if name in taken:
+                if name in taken or _BOOT_FN_RE.search(name):
                     continue
                 taken.add(name)
                 out.append({"name": name, "file": f.relative_to(units_root).with_suffix("").as_posix(),
