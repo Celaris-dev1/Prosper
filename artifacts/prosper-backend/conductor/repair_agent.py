@@ -53,6 +53,9 @@ _DEFAULT_KEY_VARS = ("XKIRO_API_KEY,XKIRO_API_KEY_2,XKIRO_API_KEY_3,XKIRO_API_KE
                      "XKIRO_API_KEY_5,XKIRO_API_KEY_6")
 
 
+_PROVIDERS = {"xkiro": "https://api.xkiro.com/v1", "vyce": "https://vyceai.com/v1"}
+
+
 def enabled() -> bool:
     return os.environ.get("PROSPER_REPAIR", "1") != "0"
 
@@ -79,11 +82,12 @@ def _opencode_config(model: str) -> Dict[str, Any]:
         "permission": {"edit": "allow", "bash": "allow", "webfetch": "deny",
                        "external_directory": "deny"},
     }
-    if model.startswith("xkiro/"):
+    prov = model.split("/", 1)[0]
+    if prov in _PROVIDERS:
         mid = model.split("/", 1)[1]
-        cfg["provider"] = {"xkiro": {
-            "npm": "@ai-sdk/openai-compatible", "name": "xkiro",
-            "options": {"baseURL": os.environ.get("PROSPER_REPAIR_BASE_URL", "https://api.xkiro.com/v1"),
+        cfg["provider"] = {prov: {
+            "npm": "@ai-sdk/openai-compatible", "name": prov,
+            "options": {"baseURL": os.environ.get("PROSPER_REPAIR_BASE_URL", _PROVIDERS[prov]),
                         "apiKey": "{env:PROSPER_REPAIR_KEY}"},
             "models": {mid: {"name": mid, "limit": {"context": 262144, "output": 32768}}}}}
         cfg["small_model"] = model

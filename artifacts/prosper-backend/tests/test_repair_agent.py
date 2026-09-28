@@ -70,3 +70,10 @@ def test_watchdog_kills_stalled_agent(tmp_path, monkeypatch):
 def test_watchdog_returns_normally(tmp_path):
     out, why = R._run_agent(["sh", "-c", "echo hi"], tmp_path, dict(__import__("os").environ), 60)
     assert why == "" and "hi" in out
+
+
+def test_vyce_provider_config_uses_env_key(monkeypatch):
+    monkeypatch.delenv("PROSPER_REPAIR_BASE_URL", raising=False)
+    cfg = R._opencode_config("vyce/deepseek-v4.1")
+    o = cfg["provider"]["vyce"]["options"]
+    assert o["baseURL"] == "https://vyceai.com/v1" and o["apiKey"] == "{env:PROSPER_REPAIR_KEY}"
