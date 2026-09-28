@@ -380,6 +380,63 @@ _RACING_SFX: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] 
 }
 KITS['racing'] = {"pack": 'racing-pack', "pack_name": 'Kenney Racing Pack', "roles": _RACING_ROLES, "sfx_pack": "interface-sounds", "sfx_pack_name": "Kenney Interface Sounds", "sfx_roles": _RACING_SFX, "always": ("kit", "sfx")}
 
+# turn_based: from the seed template's own assets (matched by content);
+# cards from the Playing Cards pack, tokens/dice/panels from the Boardgame pack
+_CARD_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    'kit': (('card', 'deck', 'hand', 'suit', 'joker'), [
+        ('card_back', 'PNG/Cards (large)/card_back.png', 'sprite', 'card back'),
+        ('card_club_10', 'PNG/Cards (large)/card_clubs_10.png', 'sprite', 'card club 10'),
+        ('card_club_5', 'PNG/Cards (large)/card_clubs_05.png', 'sprite', 'card club 5'),
+        ('card_club_a', 'PNG/Cards (large)/card_clubs_A.png', 'sprite', 'card club a'),
+        ('card_club_k', 'PNG/Cards (large)/card_clubs_K.png', 'sprite', 'card club k'),
+        ('card_diamond_10', 'PNG/Cards (large)/card_diamonds_10.png', 'sprite', 'card diamond 10'),
+        ('card_diamond_5', 'PNG/Cards (large)/card_diamonds_05.png', 'sprite', 'card diamond 5'),
+        ('card_diamond_a', 'PNG/Cards (large)/card_diamonds_A.png', 'sprite', 'card diamond a'),
+        ('card_diamond_k', 'PNG/Cards (large)/card_diamonds_K.png', 'sprite', 'card diamond k'),
+        ('card_empty', 'PNG/Cards (large)/card_empty.png', 'sprite', 'card empty'),
+        ('card_heart_10', 'PNG/Cards (large)/card_hearts_10.png', 'sprite', 'card heart 10'),
+        ('card_heart_5', 'PNG/Cards (large)/card_hearts_05.png', 'sprite', 'card heart 5'),
+        ('card_heart_a', 'PNG/Cards (large)/card_hearts_A.png', 'sprite', 'card heart a'),
+        ('card_heart_k', 'PNG/Cards (large)/card_hearts_K.png', 'sprite', 'card heart k'),
+        ('card_joker', 'PNG/Cards (large)/card_joker_black.png', 'sprite', 'card joker'),
+        ('card_spade_10', 'PNG/Cards (large)/card_spades_10.png', 'sprite', 'card spade 10'),
+        ('card_spade_5', 'PNG/Cards (large)/card_spades_05.png', 'sprite', 'card spade 5'),
+        ('card_spade_a', 'PNG/Cards (large)/card_spades_A.png', 'sprite', 'card spade a'),
+        ('card_spade_k', 'PNG/Cards (large)/card_spades_K.png', 'sprite', 'card spade k'),
+    ]),
+}
+_CARD_BOARD_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    'board': (('chip', 'token', 'dice', 'die', 'piece', 'board', 'panel', 'enemy', 'player'), [
+        ('background', 'PNG/Cards/cardBack_red1.png', 'sprite', 'background'),
+        ('card_slot', 'PNG/Cards/cardBack_blue1.png', 'sprite', 'card slot'),
+        ('enemy_die', 'PNG/Dice/dieRed1.png', 'sprite', 'enemy die'),
+        ('enemy_die_boss', 'PNG/Dice/dieRed_border6.png', 'sprite', 'enemy die boss'),
+        ('intent_attack', 'PNG/Dice/dieWhite1.png', 'sprite', 'intent attack'),
+        ('intent_block', 'PNG/Dice/dieWhite_border1.png', 'sprite', 'intent block'),
+        ('intent_buff', 'PNG/Dice/dieWhite_border3.png', 'sprite', 'intent buff'),
+        ('player_energy', 'PNG/Chips/chipBlue.png', 'sprite', 'player energy'),
+        ('player_health', 'PNG/Chips/chipRedWhite.png', 'sprite', 'player health'),
+        ('reward_card_1', 'PNG/Cards/cardBack_green1.png', 'sprite', 'reward card 1'),
+        ('reward_card_2', 'PNG/Cards/cardBack_red2.png', 'sprite', 'reward card 2'),
+        ('reward_card_3', 'PNG/Cards/cardBack_blue2.png', 'sprite', 'reward card 3'),
+        ('sfx_attack', 'Bonus/dieThrow1.ogg', 'sprite', 'sfx attack'),
+        ('sfx_block', 'Bonus/chipsCollide1.ogg', 'sprite', 'sfx block'),
+        ('sfx_card_play', 'Bonus/cardSlide1.ogg', 'sprite', 'sfx card play'),
+        ('sfx_draw', 'Bonus/cardSlide2.ogg', 'sprite', 'sfx draw'),
+        ('sfx_enemy_hit', 'Bonus/chipsCollide2.ogg', 'sprite', 'sfx enemy hit'),
+        ('sfx_heal', 'Bonus/cardPlace1.ogg', 'sprite', 'sfx heal'),
+        ('sfx_select', 'Bonus/dieShuffle1.ogg', 'sprite', 'sfx select'),
+    ]),
+}
+_CARD_SFX: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    'sfx': (('sfx', 'sound', 'audio'), [
+        ('sfx_end_turn', 'Audio/confirmation_001.ogg', 'sfx', 'sfx end turn'),
+        ('sfx_lose', 'Audio/error_008.ogg', 'sfx', 'sfx lose'),
+        ('sfx_win', 'Audio/confirmation_004.ogg', 'sfx', 'sfx win'),
+    ]),
+}
+KITS['turn_based'] = {"pack": 'playing-cards-pack', "pack_name": 'Kenney Playing Cards Pack', "roles": _CARD_ROLES, "extra_packs": (('boardgame-pack', 'Kenney Boardgame Pack', _CARD_BOARD_ROLES),), "sfx_pack": "interface-sounds", "sfx_pack_name": "Kenney Interface Sounds", "sfx_roles": _CARD_SFX, "always": ("kit", "board", "sfx")}
+
 # kits are keyed by core-loop family (conductor.game_families)
 KITS["side_view"] = KITS["platformer"]
 
@@ -413,7 +470,8 @@ def _png_size(data: bytes) -> Optional[Tuple[int, int]]:
 
 
 def _all_roles(kit: Dict[str, Any]) -> Dict[str, Any]:
-    return {**kit["roles"], **kit.get("sfx_roles", {})}
+    extra = {r: v for _, _, roles in kit.get("extra_packs", ()) for r, v in roles.items()}
+    return {**kit["roles"], **extra, **kit.get("sfx_roles", {})}
 
 
 def _roles_for_hints(kit: Dict[str, Any], hints: List[Any]) -> Tuple[List[str], List[Any]]:
@@ -447,6 +505,8 @@ def fetch_kit_assets(genre: str, platform: str, hints: List[Any],
     roles, unplaced = _roles_for_hints(kit, hints)
     # A kit may take its sounds from a second pack (the puzzle pack has none).
     sources = [(kit["pack"], kit["pack_name"], kit["roles"])]
+    # ...and its art from more than one pack (cards + board-game tokens).
+    sources += list(kit.get("extra_packs", ()))
     if kit.get("sfx_pack"):
         sources.append((kit["sfx_pack"], kit.get("sfx_pack_name", kit["sfx_pack"]), kit.get("sfx_roles", {})))
     sourced, manifest = [], []
