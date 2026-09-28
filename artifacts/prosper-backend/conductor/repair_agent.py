@@ -256,7 +256,8 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
     oc.mkdir(exist_ok=True)
     (oc / "opencode.json").write_text(json.dumps(_opencode_config(model), indent=1))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("VYCE", "XKIRO"))}
-    env.update({"OPENCODE_CONFIG": str(oc / "opencode.json"), "XDG_DATA_HOME": str(oc / "data")})
+    env.update({"OPENCODE_CONFIG": str(oc / "opencode.json"), "XDG_DATA_HOME": str(oc / "data"),
+                "PWD": str(rdir)})
     ki = 0
     if keys:
         env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
