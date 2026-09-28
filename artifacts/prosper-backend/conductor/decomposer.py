@@ -788,6 +788,13 @@ Example system entry:
         except (ImportError, Exception):
             pass  # scene_planner optional — genre baseline is the floor.
 
+        # An explicit size in the request beats the genre profile's default
+        # (f9b5c58c asked for a large tower defense; the wave_defense profile's
+        # "medium" won and the build got the medium add-on set).
+        _asked = re.search(r"\b(small|medium|large)[- ](?:sized?|scaled?)\b", (description or "").lower())
+        if _asked:
+            import dataclasses
+            plan = dataclasses.replace(plan, scale=_asked.group(1))
         base_scale = plan.scale or "small"
         targets = {"small": (3, 6), "medium": (5, 9), "large": (7, 14)}.get(
             base_scale, (3, 6)
