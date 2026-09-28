@@ -2584,6 +2584,15 @@ class UnitBuilder:
             frontend_plan=getattr(plan, "frontend_plan", None) or None,
             learned_context=_learned,
         )
+        # Scale-up add-ons (conductor/addons): the glue must provide the
+        # capabilities the same selection synthesize() installs will need.
+        if _is_phaser_integration(unit):
+            try:
+                from conductor import addons as _addons
+                _fam, _chosen = _addons.for_plan(plan)
+                context += _addons.glue_block(_fam, _chosen)
+            except Exception as _ab_e:
+                print(f"[conductor] add-on glue block skipped: {_ab_e}")
         contracts_in_blob = registry.bundle_for_unit(unit.contracts_in) or "(none)"
         threat_notes = getattr(unit, "notes", "") or "No threat model specified — apply general OWASP Top 10 mitigations."
 
@@ -3346,12 +3355,17 @@ class UnitBuilder:
                 _glue_body = next((b for r, b in gen
                                    if posixpath.basename(r) in ("glue.ts", "glue.js")), None)
                 _discarded = [r for r, _ in gen if posixpath.basename(r) not in ("glue.ts", "glue.js")]
+                from conductor import addons as _addons
+                _fam, _chosen = _addons.for_plan(plan)
+                if _chosen:
+                    print(f"[conductor] 🧩 integration_pass: add-ons {[a['id'] for a in _chosen]}")
                 _generated_integration, _, _ = _phi.synthesize(
                     workspace_root / "projects" / plan.spec.id / "units",
                     getattr(plan, "frontend_plan", None), _preload_wiring_lines(),
                     getattr(plan.spec, "title", "") or "Game",
-                    family_of(getattr(plan.spec, "genre", "") or "",
-                              getattr(plan.spec, "description", "") or ""))
+                    _fam or family_of(getattr(plan.spec, "genre", "") or "",
+                                      getattr(plan.spec, "description", "") or ""),
+                    _chosen)
                 # Styled menu / game-over screens from the family template.
                 try:
                     from conductor.build_skills import template_scene_overrides

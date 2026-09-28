@@ -462,6 +462,8 @@ def _game(cls: str, key: str, over: Optional[str], menu: Optional[str], hud_keys
     return f"""import Phaser from 'phaser';
 import {{ createSystems, Systems, SIBLING_SCENES }} from '../systems';
 import * as glue from '../glue';
+import {{ AddonHost, AddonRunner }} from '../addons/host';
+import {{ ADDONS }} from '../addons/index';
 
 const OVERLAYS: string[] = {overlays};
 
@@ -475,12 +477,15 @@ export interface GameContext {{
   siblingScenes: Record<string, string>;
   gameOver: (data?: {{ score?: number; won?: boolean; message?: string }}) => void;
   toMenu: () => void;
+  /** Add-on host: provide(caps) / emit(event) for the installed add-ons (addons/index.ts). */
+  host: AddonHost;
 }}
 
 export class {cls} extends Phaser.Scene {{
   private ctx!: GameContext;
   private ready = false;
   private ended = false;
+  private addons?: AddonRunner;
 
   constructor() {{
     super('{key}');
@@ -501,7 +506,10 @@ export class {cls} extends Phaser.Scene {{
       siblingScenes: SIBLING_SCENES,
       gameOver: (data = {{}}) => this.finish('{over_k}', data),
       toMenu: () => this.finish('{menu_k}', {{}}),
-    }};{launch}
+      host: undefined as any,
+    }};
+    this.ctx.host = new AddonHost(this, this.ctx);
+    this.addons = new AddonRunner(this.ctx.host, ADDONS);{launch}
     this.events.once('shutdown', () => this.teardown());
     // Launched overlays create() on a later frame; glue.setup may talk to
     // them (a80199bd: HudOverlay.updateHud before its texts existed).
@@ -513,7 +521,7 @@ export class {cls} extends Phaser.Scene {{
     }})));
     overlaysReady
       .then(() => glue.setup(this.ctx))
-      .then(() => {{ this.ready = true; }})
+      .then(() => {{ this.addons!.installAll(); this.ready = true; }})
       .catch((e: any) => {{ console.error('[game] glue.setup failed', e); this.ready = true; }});
   }}
 
@@ -525,6 +533,7 @@ export class {cls} extends Phaser.Scene {{
       }}
     }}
     glue.tick(this.ctx, time, delta);
+    this.addons!.update(time, delta);
   }}
 
   private finish(target: string, data: any) {{
@@ -534,6 +543,7 @@ export class {cls} extends Phaser.Scene {{
   }}
 
   private teardown() {{{stop}
+    try {{ this.addons && this.addons.destroy(); }} catch (e) {{}}
     for (const s of Object.values(this.ctx?.sys || {{}}) as any[]) {{
       try {{ s && typeof s.destroy === 'function' && s.destroy(); }} catch (e) {{}}
     }}
@@ -587,9 +597,12 @@ export function tick(_ctx: GameContext, _time: number, _delta: number): void {}
 
 
 def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list[str],
-               title: str = "Game", family: str = "") -> tuple[list[tuple[str, str]], list[dict], str]:
+               title: str = "Game", family: str = "",
+               addons: Optional[list] = None) -> tuple[list[tuple[str, str]], list[dict], str]:
     """Files (unit-relative), the class catalog, and the game scene's class
-    name. Paths are under integration_pass/ like the LLM-era layout."""
+    name. Paths are under integration_pass/ like the LLM-era layout.
+    ``addons``: conductor.addons.select(...) output; their sources, the host
+    runtime and addons/index.ts are always emitted (an empty list installs none)."""
     cat = catalog(units_root)
     fp = frontend_plan or {}
     scenes = [s.get("key") if isinstance(s, dict) else getattr(s, "key", None)
@@ -654,6 +667,8 @@ def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list
     # it a fresh project fails the completeness gate before the merger adds
     # the root index.html (3dbf46ac: "NOT runnable: missing index.html").
     files.append((f"{_OWN}/index.html", _index_html(title)))
+    from conductor import addons as _addons
+    files += _addons.files(addons or [])
     return files, cat, "GameScene"
 
 

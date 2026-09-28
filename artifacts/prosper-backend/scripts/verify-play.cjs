@@ -1068,6 +1068,66 @@ function parseVision(text) {
       } catch (e) { console.log(`   ${fam}: probe skipped (${e.message})`); }
     }
   }
+  // Scale-up add-ons (conductor/addons): every add-on the pipeline installed
+  // must have got its capabilities from the glue, and must pass its own
+  // self-test in a live run. Each self-test gets a fresh page: a boss
+  // self-test that kills the boss ends the run.
+  try {
+    const startRun = async (pg) => {
+      await pg.goto(BASE + '/', { waitUntil: 'load', timeout: 25000 });
+      await pg.waitForTimeout(2500);
+      const keys = () => pg.evaluate(() => {
+        const g = window.game || (window.Phaser && window.Phaser.GAMES && window.Phaser.GAMES[0]);
+        return g && g.scene ? g.scene.getScenes(true).map(s => s.sys.settings.key) : [];
+      });
+      const GAME_RE = /^(game|play|level|world|main_game|gameplay)/i;
+      const inGame = ks => ks.some(k => GAME_RE.test(k) && !/over|menu|pause|hud|ui/i.test(k));
+      for (const key of ['Enter', 'Space', 'Enter', 'Space']) {
+        if (inGame(await keys())) break;
+        await pg.keyboard.press(key); await pg.waitForTimeout(900);
+      }
+      if (!inGame(await keys())) { await pg.mouse.click(450, 350); await pg.waitForTimeout(900); }
+      // installAll() runs right after glue.setup resolves
+      for (let i = 0; i < 20; i++) {
+        const ok = await pg.evaluate(() => !!(window.__prosperAddons && window.__prosperAddons.reports().some(r => r.installed || r.missing.length || r.error)));
+        if (ok) break;
+        await pg.waitForTimeout(250);
+      }
+    };
+    const ap = await browser.newPage({ viewport: { width: 900, height: 700 } });
+    await startRun(ap);
+    const ids = await ap.evaluate(() => (window.__prosperAddons && window.__prosperAddons.ids) || []);
+    if (ids.length) {
+      const reps = await ap.evaluate(() => window.__prosperAddons.reports());
+      for (const r of reps) {
+        console.log(`   addon ${r.id}: installed=${r.installed}${r.missing.length ? ' missing=' + r.missing.join(',') : ''}${r.error ? ' error=' + r.error.slice(0, 160) : ''} info=${JSON.stringify(r.info || {}).slice(0, 200)}`);
+        if (!r.installed)
+          consoleErrors.push(`[game] add-on ${r.id} not installed: ${r.missing.length ? 'the glue never called ctx.host.provide({ ' + r.missing.join(', ') + ' })' : r.error}`);
+      }
+      await ap.close();
+      for (const id of ids) {
+        if (!reps.find(r => r.id === id && r.installed)) continue;
+        const tp = await browser.newPage({ viewport: { width: 900, height: 700 } });
+        tp.on('pageerror', e => consoleErrors.push(`PAGEERROR (addon ${id} self-test): ${e.message}`));
+        try {
+          await startRun(tp);
+          const res = await Promise.race([
+            tp.evaluate(i => window.__prosperAddons.selfTest(i), id),
+            new Promise(r => setTimeout(() => r({ ok: false, detail: 'self-test timed out after 45s' }), 45000)),
+          ]);
+          const err = await tp.evaluate(i => { const r = window.__prosperAddons.reports().find(x => x.id === i); return r && r.error; }, id);
+          console.log(`   addon ${id}: self-test ${JSON.stringify(res)}${err ? ' runtime error=' + err.slice(0, 160) : ''}`);
+          if (!res || !res.ok) consoleErrors.push(`[game] add-on ${id} self-test failed: ${res && res.detail}`);
+          if (err) consoleErrors.push(`[game] add-on ${id} threw while running: ${err.slice(0, 300)}`);
+        } catch (e) {
+          consoleErrors.push(`[game] add-on ${id} self-test could not run: ${e.message}`);
+        }
+        await tp.close();
+      }
+    } else {
+      await ap.close();
+    }
+  } catch (e) { console.log(`   addons: check skipped (${e.message})`); }
   // Idle probe: start a fresh run, then touch nothing. A run that ends on its
   // own within seconds is broken (3dbf46ac: the glue polled GoalFlag.reach()
   // every frame, which fires the win, so "LEVEL COMPLETE" came up at once).
