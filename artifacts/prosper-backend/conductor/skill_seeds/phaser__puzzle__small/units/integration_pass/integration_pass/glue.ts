@@ -45,13 +45,19 @@ function sfx(scene: Phaser.Scene, key: string, volume = 0.3): void {
   if (scene.cache.audio.exists(key)) scene.sound.play(key, { volume });
 }
 
+// Every await in a cascade must settle, or the input lock never clears: a
+// tween whose target is destroyed or that gets stopped (level reset) never
+// fires onComplete. Resolve on complete OR stop, with a safety timer.
 function tween(scene: Phaser.Scene, targets: any, props: any, duration: number): Promise<void> {
   return new Promise(res => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; res(); } };
+    setTimeout(finish, duration + 400);
     if (!targets || Object.keys(props).length === 0) {
-      scene.time.delayedCall(duration, () => res());
+      scene.time.delayedCall(duration, finish);
       return;
     }
-    scene.tweens.add({ targets, ...props, duration, onComplete: () => res() });
+    scene.tweens.add({ targets, ...props, duration, onComplete: finish, onStop: finish });
   });
 }
 
@@ -214,19 +220,19 @@ async function swapTiles(ctx: GameContext, x1: number, y1: number, x2: number, y
 
 async function processCascade(ctx: GameContext): Promise<void> {
   const run = runs.get(ctx);
-  if (!run || run.over) return;
-  const ms = gridMatches(run.grid);
-  if (ms.length === 0) {
-    run.cascade = false;
-    return;
-  }
-  await doMatchClear(ctx, ms);
-  await dropTiles(ctx);
-  await refillTiles(ctx);
-  const newMs = gridMatches(run.grid);
-  if (newMs.length > 0) {
-    await processCascade(ctx);
-  } else {
+  if (!run) return;
+  // Loop, not recursion, and always release the input lock, whatever throws.
+  try {
+    for (let step = 0; step < 30 && !run.over; step++) {
+      const ms = gridMatches(run.grid);
+      if (ms.length === 0) break;
+      await doMatchClear(ctx, ms);
+      await dropTiles(ctx);
+      await refillTiles(ctx);
+    }
+  } catch (e) {
+    console.error('[glue] cascade failed', e);
+  } finally {
     run.cascade = false;
   }
 }

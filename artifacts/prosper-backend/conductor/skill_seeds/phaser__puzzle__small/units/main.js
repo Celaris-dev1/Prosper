@@ -431,11 +431,19 @@ function sfx2(scene, key, volume = 0.3) {
 }
 function tween(scene, targets, props, duration) {
   return new Promise((res) => {
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        res();
+      }
+    };
+    setTimeout(finish, duration + 400);
     if (!targets || Object.keys(props).length === 0) {
-      scene.time.delayedCall(duration, () => res());
+      scene.time.delayedCall(duration, finish);
       return;
     }
-    scene.tweens.add({ targets, ...props, duration, onComplete: () => res() });
+    scene.tweens.add({ targets, ...props, duration, onComplete: finish, onStop: finish });
   });
 }
 function gridMatches(grid) {
@@ -578,19 +586,18 @@ async function swapTiles(ctx, x1, y1, x2, y2) {
 }
 async function processCascade(ctx) {
   const run = runs.get(ctx);
-  if (!run || run.over) return;
-  const ms = gridMatches(run.grid);
-  if (ms.length === 0) {
-    run.cascade = false;
-    return;
-  }
-  await doMatchClear(ctx, ms);
-  await dropTiles(ctx);
-  await refillTiles(ctx);
-  const newMs = gridMatches(run.grid);
-  if (newMs.length > 0) {
-    await processCascade(ctx);
-  } else {
+  if (!run) return;
+  try {
+    for (let step = 0; step < 30 && !run.over; step++) {
+      const ms = gridMatches(run.grid);
+      if (ms.length === 0) break;
+      await doMatchClear(ctx, ms);
+      await dropTiles(ctx);
+      await refillTiles(ctx);
+    }
+  } catch (e) {
+    console.error("[glue] cascade failed", e);
+  } finally {
     run.cascade = false;
   }
 }

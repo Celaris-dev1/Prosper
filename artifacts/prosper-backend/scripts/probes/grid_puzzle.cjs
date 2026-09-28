@@ -77,45 +77,76 @@ function scoreOf(texts) {
 }
 
 
-// Family probe (grid_puzzle): a legal swap made with real input must change
-// the board and raise the score. A match-3 that renders its board, reacts to
-// clicks and passes every liveness layer can still never match or score.
+// Family probe (grid_puzzle): legal swaps made with real input must keep
+// changing the board and raising the score, also after fast play. A match-3
+// that renders its board and reacts to clicks can still never match, or lock
+// its input after a few cascades (a1bceab2: froze once swaps came 1.2s apart).
 async function probe(page, { log, sleep }) {
   let g = null;
   for (let i = 0; i < 8; i++) { g = await readGrid(page); if (!g.error) break; await sleep(500); }
   if (!g || g.error) return { ok: false, detail: `no tile board found (${g && g.error})` };
-  let sw = null;
-  for (let i = 0; i < 6 && !(sw = findSwap(g)); i++) { await sleep(700); g = await readGrid(page); if (g.error) break; }
-  if (!sw) return { ok: false, detail: `a ${g.cols}x${g.rows} board with ${g.kinds} tile kinds has no legal swap` };
-  log(`grid ${g.cols}x${g.rows} kinds=${g.kinds} swap ${sw[0]} <-> ${sw[1]}`);
-  const before = JSON.stringify(g.cells), s0 = scoreOf(g.texts);
-  const settle = async () => {
+  log(`grid ${g.cols}x${g.rows} kinds=${g.kinds}`);
+  const s0 = scoreOf(g.texts);
+  // a point off the board, to drop a half-made click selection
+  const xs = Object.values(g.pos).map(p => p[0]), ys = Object.values(g.pos).map(p => p[1]);
+  const off = [Math.max(4, Math.min(...xs) - 60), Math.max(4, Math.min(...ys) - 40)];
+  const responds = async (b0, sc0) => {
     for (let t = 0; t < 12; t++) {
       await sleep(300);
       const h = await readGrid(page);
-      if (h.error) continue;
-      const diff = Object.keys(g.cells).filter(k => g.cells[k] !== h.cells[k]).length;
-      if (diff >= 2 && scoreOf(h.texts) > s0) return { diff, score: scoreOf(h.texts) };
+      if (h.error) return true;                                  // board left: level/game end
+      if (JSON.stringify(h.cells) !== b0 && scoreOf(h.texts) !== sc0) return true;
+    }
+    return false;
+  };
+  // one legal swap by click-click, else (after clearing any selection) by drag
+  const trySwap = async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const h = await readGrid(page);
+      if (h.error) return 'left';
+      const sw = findSwap(h);
+      if (!sw) { await sleep(1200); continue; }                  // reshuffle / refill pending
+      const b0 = JSON.stringify(h.cells), sc0 = scoreOf(h.texts);
+      const [a, b] = sw.map(k => h.pos[k]);
+      await page.mouse.click(a[0], a[1]); await sleep(150); await page.mouse.click(b[0], b[1]);
+      if (await responds(b0, sc0)) return 'click';
+      await page.mouse.click(off[0], off[1]); await sleep(200);
+      const h2 = await readGrid(page);
+      if (h2.error) return 'left';
+      const sw2 = findSwap(h2);
+      if (sw2) {
+        const [c, d] = sw2.map(k => h2.pos[k]);
+        await page.mouse.move(c[0], c[1]); await page.mouse.down();
+        await page.mouse.move((c[0] + d[0]) / 2, (c[1] + d[1]) / 2, { steps: 4 });
+        await page.mouse.move(d[0], d[1], { steps: 4 }); await page.mouse.up();
+        if (await responds(JSON.stringify(h2.cells), scoreOf(h2.texts))) return 'drag';
+      }
+      await sleep(4000);                                          // level banner / transition
     }
     return null;
   };
-  const [a, b] = sw.map(k => g.pos[k]);
-  // click-click first, then drag (games use one or the other)
-  await page.mouse.click(a[0], a[1]); await sleep(150); await page.mouse.click(b[0], b[1]);
-  let r = await settle(), how = 'click';
-  if (!r) {
-    g = await readGrid(page);
-    const sw2 = !g.error && findSwap(g);
-    if (sw2) {
-      const [c, d] = sw2.map(k => g.pos[k]);
-      await page.mouse.move(c[0], c[1]); await page.mouse.down();
-      await page.mouse.move((c[0] + d[0]) / 2, (c[1] + d[1]) / 2, { steps: 4 });
-      await page.mouse.move(d[0], d[1], { steps: 4 }); await page.mouse.up();
-      r = await settle(); how = 'drag';
-    }
+  const first = await trySwap();
+  if (!first) return { ok: false, detail: `a legal swap (by click and by drag) changed nothing: no match cleared and the score stayed ${s0}` };
+  let done = 1;
+  for (let i = 0; i < 11 && first !== 'left'; i++) {
+    const r = await trySwap();
+    if (r === 'left') break;
+    if (!r) return { ok: false, detail: `the board stopped responding after ${done} scoring swap(s): legal swaps by click and by drag, retried over ~20s, changed neither the board nor the score` };
+    done++;
   }
-  if (!r) return { ok: false, detail: `a legal swap (by click and by drag) changed nothing: no match cleared and the score stayed ${s0}` };
-  return { ok: true, detail: `${how} swap matched: ${r.diff} cells changed, score ${s0} -> ${r.score}` };
+  // players click during cascades: play fast, then the board must still answer
+  for (let i = 0; i < 10; i++) {
+    const h = await readGrid(page);
+    if (h.error) break;
+    const sw = findSwap(h);
+    if (sw) { const [c, d] = sw.map(k => h.pos[k]); await page.mouse.click(c[0], c[1]); await sleep(100); await page.mouse.click(d[0], d[1]); }
+    await sleep(1100);
+  }
+  await sleep(3000);
+  await page.mouse.click(off[0], off[1]); await sleep(300);
+  const after = await trySwap();
+  if (!after) return { ok: false, detail: `after 10 quick swaps (1.2s apart, as a player clicks during cascades) the board no longer answers legal swaps by click or drag: an input lock is never released` };
+  return { ok: true, detail: `legal swaps keep scoring (${first}): ${done} careful, 10 fast, and it still answers after` };
 }
 
 module.exports = { probe, readGrid, findSwap, scoreOf };
