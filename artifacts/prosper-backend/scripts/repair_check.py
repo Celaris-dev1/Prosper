@@ -28,10 +28,17 @@ def check(units: Path, platform: str = "phaser+js", family: str = "", pid: str =
             setattr(stub, name, getattr(C, name).__get__(stub))
     for stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
         (units / stale).unlink(missing_ok=True)
-    C._ensure_browser_entrypoint(stub, pid, units, platform)
+    import contextlib
+    import io
+    log = io.StringIO()
+    with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+        C._ensure_browser_entrypoint(stub, pid, units, platform)
     mf = units / ".merge_failed"
     if mf.is_file():
-        return {"verdict": "merge-failed", "detail": mf.read_text(encoding="utf-8", errors="replace")}
+        # the merger prints its esbuild errors to stdout; without them the agent gets no evidence
+        text = mf.read_text(encoding="utf-8", errors="replace")
+        said = "\n".join(l for l in log.getvalue().splitlines() if "error" in l.lower() or "MERGE_FAILED" in l)
+        return {"verdict": "merge-failed", "detail": (text + "\n" + said).strip()}
     scenes = units / "scenes.json"
     return C._verify_browser_playable(stub, pid, units, platform, str(scenes) if scenes.is_file() else None,
                                       family=family) or {"verdict": "not-run", "detail": ""}
@@ -46,7 +53,7 @@ def main() -> int:
     v = check(Path(a.units).resolve(), a.platform, a.family)
     detail = v.get("detail", "") or ""
     for line in detail.splitlines():
-        if any(k in line for k in ("VERDICT", "addon", "[game]", "PAGEERROR", "CONSOLE_ERRORS_JSON", a.family or "@@")):
+        if v.get("verdict") == "merge-failed" or any(k in line for k in ("VERDICT", "addon", "[game]", "PAGEERROR", "CONSOLE_ERRORS_JSON", a.family or "@@")):
             print(line[:2000])
     errs = v.get("console_errors_detail") or v.get("console_errors")
     if errs:
