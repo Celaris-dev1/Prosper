@@ -216,6 +216,59 @@ def _write_check(rdir: Path, platform: str, family: str) -> None:
     sh.chmod(0o755)
 
 
+_QUOTA = "free-model token quota"
+
+
+def _newest_mtime(*roots: Path) -> float:
+    m = 0.0
+    for r in roots:
+        try:
+            for f in r.rglob("*"):
+                try:
+                    m = max(m, f.stat().st_mtime)
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return m
+
+
+def _run_agent(args: List[str], rdir: Path, env: Dict[str, str], timeout: float) -> tuple:
+    """Run opencode, killing it if the provider reports a spent quota (it hangs
+    instead of exiting) or if it makes no progress for STALL minutes.
+    Returns (output, reason-it-was-stopped-or-empty)."""
+    stall_s = 60 * int(os.environ.get("PROSPER_REPAIR_STALL_MINUTES", "10"))
+    outp = rdir / ".agent_out.txt"
+    with outp.open("wb") as fh:
+        proc = subprocess.Popen(args, cwd=str(rdir), env=env, stdin=subprocess.DEVNULL,
+                                stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+    t0 = last = time.time()
+    seen, why = -1, ""
+    while proc.poll() is None:
+        time.sleep(3)
+        now = time.time()
+        txt = outp.read_text(encoding="utf-8", errors="replace") if outp.exists() else ""
+        logs = _newest_mtime(rdir / ".oc" / "data", rdir / "src", rdir / "units")
+        sig = len(txt)
+        if sig != seen or logs > last:
+            seen, last = sig, max(now, logs) if logs > last else now
+        if _QUOTA in txt:
+            why = "provider quota reached"
+        elif now - last > stall_s:
+            why = f"no progress for {stall_s // 60} min"
+        elif now - t0 > timeout:
+            why = "round timed out"
+        if why:
+            try:
+                os.killpg(proc.pid, 9)
+            except OSError:
+                pass
+            proc.wait()
+            break
+    out = outp.read_text(encoding="utf-8", errors="replace") if outp.exists() else ""
+    return out, why
+
+
 def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                play_v: Dict[str, Any], log: Callable[[str], None] = print) -> Optional[Dict[str, Any]]:
     """Repair a failed build in a working copy. Returns the passing play verdict
@@ -283,15 +336,11 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                    "\nKeep working from where you are (REPAIR_BRIEF.md has the full context) until ./check passes.")
             args = ["opencode", "run", "-m", model, "--continue", msg]
         t0 = time.time()
-        try:
-            out = subprocess.run(args, cwd=str(rdir), env=env, stdin=subprocess.DEVNULL,
-                                 capture_output=True, text=True,
-                                 timeout=max(60, min(round_s, deadline - time.time())))
-            agent_out = (out.stdout or "") + (out.stderr or "")
-        except subprocess.TimeoutExpired as te:
-            agent_out = str(te.stdout or "")[-4000:] + "\n[round timed out]"
+        agent_out, why = _run_agent(args, rdir, env, max(60, min(round_s, deadline - time.time())))
+        if why:
+            log(f"[jules] {pid}: round {rnd} agent stopped ({why})")
         (rdir / f"round{rnd}.log").write_text(agent_out[-200000:], encoding="utf-8", errors="replace")
-        if "free-model token quota" in agent_out and keys:
+        if _QUOTA in agent_out and keys:
             ki = (ki + 1) % len(keys)
             env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
             log(f"[jules] {pid}: key quota reached, switching to key {ki + 1}/{len(keys)}")

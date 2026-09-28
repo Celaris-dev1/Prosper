@@ -51,3 +51,22 @@ def test_model_falls_back_to_keyless_free_model(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.delenv("PROSPER_REPAIR_MODEL", raising=False)
     assert R._model(R._keys()) == "opencode/big-pickle"
+
+
+def test_watchdog_kills_agent_that_hangs_on_quota(tmp_path):
+    import time
+    t = time.time()
+    out, why = R._run_agent(["sh", "-c", "echo 'free-model token quota exceeded'; sleep 300"],
+                            tmp_path, dict(__import__("os").environ), 120)
+    assert "quota" in why and "free-model token quota" in out and time.time() - t < 30
+
+
+def test_watchdog_kills_stalled_agent(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROSPER_REPAIR_STALL_MINUTES", "0")
+    out, why = R._run_agent(["sleep", "300"], tmp_path, dict(__import__("os").environ), 120)
+    assert "no progress" in why
+
+
+def test_watchdog_returns_normally(tmp_path):
+    out, why = R._run_agent(["sh", "-c", "echo hi"], tmp_path, dict(__import__("os").environ), 60)
+    assert why == "" and "hi" in out
