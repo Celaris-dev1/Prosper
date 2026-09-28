@@ -1,4 +1,4 @@
-"""Post-merge repair agent: make a failed build playable instead of failing it.
+"""Jules, Prosper's post-merge repair agent: make a failed build playable instead of failing it.
 
 When the post-merge play gate fails a browser game, Prosper copies the merged
 game to ``projects/<id>/repair/rN/units`` and runs an OpenCode agent on a free
@@ -166,7 +166,7 @@ def _spec_block(plan: Any) -> str:
 def _brief(plan: Any, family: str, scale: str, v: Dict[str, Any], glue_contract: str,
            caps: str, platform: str) -> str:
     title = getattr(getattr(plan, "spec", None), "title", "") or "the game"
-    return f"""You are Prosper's REPAIR AGENT. The game "{title}" was built by Prosper's pipeline but FAILED
+    return f"""You are JULES, Prosper's repair agent. The game "{title}" was built by Prosper's pipeline but FAILED
 its post-merge play gate. Your job: make THIS game fully playable and true to its spec. You are working
 on a copy of the game in `units/` (your current directory is the repair folder).
 
@@ -244,7 +244,7 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
         scale = plan_scale(plan)
     except Exception as e:
         glue_contract, caps, scale = "", "", "small"
-        log(f"[repair] context partly unavailable: {e}")
+        log(f"[jules] context partly unavailable: {e}")
 
     brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform)
     (rdir / "REPAIR_BRIEF.md").write_text(brief, encoding="utf-8")
@@ -268,11 +268,11 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
     journal = root / "repairs.jsonl"
     before_sig = _signature(play_v)
     v = play_v
-    log(f"[repair] {pid}: repair r{n} started with {model} ({len(keys)} key(s)); failure: {before_sig}")
+    log(f"[jules] {pid}: repair r{n} started with {model} ({len(keys)} key(s)); failure: {before_sig}")
 
     for rnd in range(1, max_rounds + 1):
         if time.time() > deadline:
-            log(f"[repair] {pid}: time budget spent after {rnd - 1} round(s)")
+            log(f"[jules] {pid}: time budget spent after {rnd - 1} round(s)")
             break
         if rnd == 1:
             msg = "Read REPAIR_BRIEF.md in this folder and do the job it describes."
@@ -294,7 +294,7 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
         if "free-model token quota" in agent_out and keys:
             ki = (ki + 1) % len(keys)
             env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
-            log(f"[repair] {pid}: key quota reached, switching to key {ki + 1}/{len(keys)}")
+            log(f"[jules] {pid}: key quota reached, switching to key {ki + 1}/{len(keys)}")
 
         # Restore anything generated the agent touched, then judge it ourselves.
         now = _snapshot(work)
@@ -312,7 +312,7 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                  "files_changed": changed, "restored_generated": restored, "ts": time.time()}
         with journal.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({**entry, "diff": diff[:60000]}) + "\n")
-        log(f"[repair] {pid}: round {rnd} -> {v.get('verdict')} ({len(changed)} file(s) changed"
+        log(f"[jules] {pid}: round {rnd} -> {v.get('verdict')} ({len(changed)} file(s) changed"
             + (f", restored {len(restored)} generated" if restored else "") + ")")
         if v.get("verdict") == "playable":
             for rel in changed:
@@ -322,10 +322,10 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                     shutil.copyfile(src, dst)
                 elif dst.is_file():
                     dst.unlink()
-            log(f"[repair] {pid}: ✅ repaired in {rnd} round(s); copied {len(changed)} file(s) back")
+            log(f"[jules] {pid}: ✅ repaired in {rnd} round(s); copied {len(changed)} file(s) back")
             return {**v, "repaired": True, "repair_rounds": rnd, "repair_files": changed,
                     "repair_failure": before_sig}
-    log(f"[repair] {pid}: ❌ not repaired; build fails as before")
+    log(f"[jules] {pid}: ❌ not repaired; build fails as before")
     return None
 
 

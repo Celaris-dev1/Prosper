@@ -2,7 +2,7 @@
 
     venv/bin/python scripts/repair_check.py <units_dir> [--platform phaser+js] [--family side_view]
 
-Used by the repair agent (conductor/repair_agent.py) to check its working copy:
+Used by Jules, the repair agent (conductor/repair_agent.py) to check its working copy:
 runs ConductorService._ensure_browser_entrypoint (the real merger/bundler) and
 _verify_browser_playable (the real post-merge play gate, family probes and
 add-on self-tests included), then prints the verdict and every console error.

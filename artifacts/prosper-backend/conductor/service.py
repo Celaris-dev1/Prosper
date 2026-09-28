@@ -1351,7 +1351,7 @@ class ConductorService:
                     verdict = play_v.get("verdict", "not-run")
                     print(f"[conductor] Browser playability for {plan.spec.id}: {verdict} ({play_v.get('detail','')[:80]})")
                     browser_native = any(tok in platform for tok in ("phaser", "javascript", "js"))
-                    # Repair agent (conductor/repair_agent.py): before failing a
+                    # Jules, the repair agent (conductor/repair_agent.py): before failing a
                     # merged browser game, an agent with the full spec and the
                     # gate evidence repairs a working copy until the real gate
                     # passes. Only a gated pass is copied back; every round is
@@ -1497,7 +1497,7 @@ class ConductorService:
 
     async def _try_repair(self, plan, units_dir, platform: str, play_v: Dict[str, Any],
                           verdict: str) -> tuple:
-        """Run the repair agent on a failed play gate. Returns (play_v, verdict):
+        """Run Jules, the repair agent, on a failed play gate. Returns (play_v, verdict):
         the re-gated real build when the repair held, else the original ones.
         At most two repair runs per project per server lifetime."""
         pid = plan.spec.id
@@ -1530,10 +1530,10 @@ class ConductorService:
                 "rounds": fixed.get("repair_rounds"), "files": fixed.get("repair_files"),
                 "failure": fixed.get("repair_failure")}))
             self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="browser.play", payload=again))
-            print(f"[conductor] 🛠 repair agent: {pid} {verdict} -> {again.get('verdict')}")
+            print(f"[conductor] 🛠 Jules: {pid} {verdict} -> {again.get('verdict')}")
             return again, again.get("verdict", "not-run")
         except Exception as e:
-            print(f"[conductor] repair agent skipped for {pid}: {e}")
+            print(f"[conductor] Jules skipped for {pid}: {e}")
             return play_v, verdict
 
     def _ensure_browser_entrypoint(self, pid: str, units_dir, platform: str) -> None:
