@@ -53,7 +53,8 @@ _DEFAULT_KEY_VARS = ("XKIRO_API_KEY,XKIRO_API_KEY_2,XKIRO_API_KEY_3,XKIRO_API_KE
                      "XKIRO_API_KEY_5,XKIRO_API_KEY_6")
 
 
-_PROVIDERS = {"xkiro": "https://api.xkiro.com/v1", "vyce": "https://vyceai.com/v1"}
+_PROVIDERS = {"xkiro": "https://api.xkiro.com/v1", "vyce": "https://vyceai.com/v1",
+              "nvidia": "https://integrate.api.nvidia.com/v1"}
 
 
 def enabled() -> bool:

@@ -77,3 +77,11 @@ def test_vyce_provider_config_uses_env_key(monkeypatch):
     cfg = R._opencode_config("vyce/deepseek-v4.1")
     o = cfg["provider"]["vyce"]["options"]
     assert o["baseURL"] == "https://vyceai.com/v1" and o["apiKey"] == "{env:PROSPER_REPAIR_KEY}"
+
+
+def test_nvidia_provider_keeps_namespaced_model_id(monkeypatch):
+    monkeypatch.delenv("PROSPER_REPAIR_BASE_URL", raising=False)
+    cfg = R._opencode_config("nvidia/z-ai/glm-5.3")
+    p = cfg["provider"]["nvidia"]
+    assert p["options"]["baseURL"] == "https://integrate.api.nvidia.com/v1"
+    assert list(p["models"]) == ["z-ai/glm-5.3"] and "nvapi" not in json.dumps(cfg)
