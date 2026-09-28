@@ -39,15 +39,15 @@ def _free_port() -> int:
     return p
 
 
-def regenerate_game_scene(units: Path) -> Path:
+def regenerate_game_scene(units: Path, family: str = "") -> Path:
     gs = units / "integration_pass" / "integration_pass" / "scenes" / "GameScene.ts"
     src = gs.read_text(encoding="utf-8")
-    key = re.search(r"super\('([^']+)'\)", src).group(1)
+    key = re.search(r"super\((?:\{\s*key:\s*)?'([^']+)'", src).group(1)
     over = re.search(r"gameOver:.*?this\.finish\('([^']+)'", src).group(1)
     menu = re.search(r"toMenu:.*?this\.finish\('([^']+)'", src).group(1)
     ov = re.search(r"const OVERLAYS: string\[\] = \[([^\]]*)\]", src)
     overlays = re.findall(r"'([^']+)'", ov.group(1)) if ov else []
-    gs.write_text(P._game("GameScene", key, over, menu, overlays, []), encoding="utf-8")
+    gs.write_text(P._game("GameScene", key, over, menu, overlays, [], family), encoding="utf-8")
     return gs
 
 
@@ -79,7 +79,7 @@ def main() -> int:
             c["opts"] = opts
     print(f"family={family} scale={a.scale} add-ons={[c['id'] for c in chosen]}")
 
-    regenerate_game_scene(units)
+    regenerate_game_scene(units, family)
     ip = units / "integration_pass"
     for rel, body in A.files(chosen):
         p = ip / rel

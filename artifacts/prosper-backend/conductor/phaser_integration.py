@@ -449,7 +449,7 @@ export class {cls} extends Phaser.Scene {{
 
 
 def _game(cls: str, key: str, over: Optional[str], menu: Optional[str], hud_keys: list[str],
-          sibling_updates: list[str]) -> str:
+          sibling_updates: list[str], family: str = "") -> str:
     over_k = over or menu or key
     menu_k = menu or over or key
     # Keys go through a constant: sibling overlays may be re-keyed (not in the
@@ -459,6 +459,11 @@ def _game(cls: str, key: str, over: Optional[str], menu: Optional[str], hud_keys
               "\n    }")
     stop = "\n    for (const k of OVERLAYS) { try { this.scene.stop(k); } catch (e) {} }"
     overlays = "[" + ", ".join(repr(h) for h in hud_keys) + "]"
+    # e809757d: a physics_toy game config lists matter, but a scene only gets
+    # scene.matter when its own config asks for it; the glue's
+    # scene.matter.add crashed setup (the seed's hand-made scene had it).
+    sup = (f"super({{ key: '{key}', physics: {{ matter: {{}} }} }});" if family == "physics_toy"
+           else f"super('{key}');")
     return f"""import Phaser from 'phaser';
 import {{ createSystems, Systems, SIBLING_SCENES }} from '../systems';
 import * as glue from '../glue';
@@ -488,7 +493,7 @@ export class {cls} extends Phaser.Scene {{
   private addons?: AddonRunner;
 
   constructor() {{
-    super('{key}');
+    {sup}
   }}
 
   preload() {{}}
@@ -652,7 +657,7 @@ def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list
         if role == "preloader":
             body = _preloader(cls, k, (nxt or [menu_k or game_k])[0], load_lines)
         elif role == "game":
-            body = _game(cls, k, over_k, menu_k, hud_keys, [])
+            body = _game(cls, k, over_k, menu_k, hud_keys, [], family)
         elif role == "game_over":
             back = next((t for t in nxt if roles.get(t) == "menu"), None) or (nxt or [menu_k or game_k])[0]
             body = _game_over(cls, k, back, [t for t in nxt if t != back])
