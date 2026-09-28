@@ -1352,8 +1352,11 @@ class ConductorService:
                     print(f"[conductor] Browser playability for {plan.spec.id}: {verdict} ({play_v.get('detail','')[:80]})")
                     browser_native = any(tok in platform for tok in ("phaser", "javascript", "js"))
                     # missing-assets (rc 7) was produced but never gated.
+                    # c3b4723c: a gate that timed out ("error") skipped this
+                    # block and the build went on to pass post-merge.
                     if verdict in ("not-playable", "frozen", "no-boot", "scene-mismatch", "blank-render",
-                                   "missing-assets", "game-error") and browser_native:
+                                   "missing-assets", "game-error",
+                                   "error", "harness-error", "not-run", "no-run") and browser_native:
                         # §1.1: the gate MUST gate. Inconclusive verdicts (harness
                         # error/timeout/not-run) also block for browser-native builds —
                         # a check that could not run has not passed (§6.2). This is
@@ -1361,7 +1364,7 @@ class ConductorService:
                         detail = play_v.get("detail", "")
                         if verdict in ("no-boot", "frozen", "not-playable", "scene-mismatch", "blank-render",
                                        "missing-assets", "game-error") \
-                           or verdict in ("harness-error", "not-run", "no-run"):
+                           or verdict in ("error", "harness-error", "not-run", "no-run"):
                             print(f"[conductor] HARD FAIL: {plan.spec.id} is not playable ({verdict}). Marking post-merge verification FAILED. {detail[:160]}")
                             # Close the loop: a playability failure used to
                             # just fail the whole build even when the crash
@@ -2007,7 +2010,7 @@ class ConductorService:
                     pass
             r = _subprocess.run(
                 ["node", str(script), "15000"],
-                capture_output=True, text=True, timeout=120, env=env,
+                capture_output=True, text=True, timeout=300, env=env,  # family probes play for real (grid_puzzle: careful + fast swaps)
             )
             line = (r.stdout or "").strip().splitlines()[-1] if (r.stdout or "").strip() else ""
             # New play-agent exit codes:

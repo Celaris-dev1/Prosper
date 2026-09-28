@@ -243,6 +243,143 @@ KITS["top_down_adventure"] = {
     "always": ("player", "enemy", "weapon", "terrain", "props", "pickup", "hud", "effect", "sfx"),
 }
 
+# physics_toy: from the seed template's own assets (matched by content)
+_PHYSICS_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "kit": (('block', 'wood', 'stone', 'glass', 'alien', 'enemy', 'projectile', 'ball', 'plank', 'background', 'slingshot', 'ground'), [
+        ('background', 'PNG/Backgrounds/colored_land.png', 'sprite', 'background'),
+        ('debris_stone', 'PNG/Debris/debrisStone_1.png', 'sprite', 'debris stone'),
+        ('debris_wood', 'PNG/Debris/debrisWood_1.png', 'sprite', 'debris wood'),
+        ('element_glass', 'PNG/Glass elements/elementGlass047.png', 'sprite', 'element glass'),
+        ('element_stone', 'PNG/Stone elements/elementStone047.png', 'sprite', 'element stone'),
+        ('element_wood', 'PNG/Wood elements/elementWood047.png', 'sprite', 'element wood'),
+        ('enemy_alien', 'PNG/Aliens/alienGreen_square.png', 'sprite', 'enemy alien'),
+        ('explosion', 'PNG/Explosive elements/elementExplosive001.png', 'sprite', 'explosion'),
+        ('glass_large', 'PNG/Glass elements/elementGlass019.png', 'sprite', 'glass large'),
+        ('glass_large_damaged', 'PNG/Glass elements/elementGlass040.png', 'sprite', 'glass large damaged'),
+        ('glass_med', 'PNG/Glass elements/elementGlass010.png', 'sprite', 'glass med'),
+        ('glass_med_damaged', 'PNG/Glass elements/elementGlass048.png', 'sprite', 'glass med damaged'),
+        ('glass_small', 'PNG/Glass elements/elementGlass012.png', 'sprite', 'glass small'),
+        ('glass_small_damaged', 'PNG/Glass elements/elementGlass044.png', 'sprite', 'glass small damaged'),
+        ('ground', 'PNG/Other/dirt.png', 'sprite', 'ground'),
+        ('projectile', 'PNG/Aliens/alienBlue_round.png', 'sprite', 'projectile'),
+        ('slingshot', 'PNG/Other/rock.png', 'sprite', 'slingshot'),
+        ('star_empty', 'PNG/Other/starBronze.png', 'sprite', 'star empty'),
+        ('star_filled', 'PNG/Other/starGold.png', 'sprite', 'star filled'),
+        ('stone_large', 'PNG/Stone elements/elementStone039.png', 'sprite', 'stone large'),
+        ('stone_large_damaged', 'PNG/Stone elements/elementStone034.png', 'sprite', 'stone large damaged'),
+        ('stone_med', 'PNG/Stone elements/elementStone009.png', 'sprite', 'stone med'),
+        ('stone_med_damaged', 'PNG/Stone elements/elementStone044.png', 'sprite', 'stone med damaged'),
+        ('stone_small', 'PNG/Stone elements/elementStone010.png', 'sprite', 'stone small'),
+        ('stone_small_damaged', 'PNG/Stone elements/elementStone043.png', 'sprite', 'stone small damaged'),
+        ('trajectory_dot', 'PNG/Other/starBronze.png', 'sprite', 'trajectory dot'),
+        ('wood_large', 'PNG/Wood elements/elementWood038.png', 'sprite', 'wood large'),
+        ('wood_large_damaged', 'PNG/Wood elements/elementWood049.png', 'sprite', 'wood large damaged'),
+        ('wood_med', 'PNG/Wood elements/elementWood011.png', 'sprite', 'wood med'),
+        ('wood_med_damaged', 'PNG/Wood elements/elementWood043.png', 'sprite', 'wood med damaged'),
+        ('wood_small', 'PNG/Wood elements/elementWood009.png', 'sprite', 'wood small'),
+        ('wood_small_damaged', 'PNG/Wood elements/elementWood044.png', 'sprite', 'wood small damaged'),
+    ]),
+}
+_PHYSICS_SFX: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "sfx": (("sfx", "sound", "audio"), [
+        ('sfx_break', 'Audio/glass_001.ogg', "sfx", 'sfx break'),
+        ('sfx_die', 'Audio/error_001.ogg', "sfx", 'sfx die'),
+        ('sfx_hit', 'Audio/confirmation_001.ogg', "sfx", 'sfx hit'),
+        ('sfx_launch', 'Audio/select_003.ogg', "sfx", 'sfx launch'),
+        ('sfx_lose', 'Audio/error_005.ogg', "sfx", 'sfx lose'),
+        ('sfx_music', 'Audio/bong_001.ogg', "sfx", 'sfx music'),
+        ('sfx_powerup', 'Audio/drop_001.ogg', "sfx", 'sfx powerup'),
+        ('sfx_release', 'Audio/select_004.ogg', "sfx", 'sfx release'),
+        ('sfx_select', 'Audio/select_001.ogg', "sfx", 'sfx select'),
+        ('sfx_win', 'Audio/confirmation_003.ogg', "sfx", 'sfx win'),
+    ]),
+}
+KITS['physics_toy'] = {"pack": 'physics-assets', "pack_name": 'Kenney Physics Assets', "roles": _PHYSICS_ROLES, "sfx_pack": "interface-sounds", "sfx_pack_name": "Kenney Interface Sounds", "sfx_roles": _PHYSICS_SFX, "always": ("kit", "sfx")}
+
+# wave_defense: from the seed template's own assets (matched by content)
+_TOWER_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "kit": (('tower', 'turret', 'enemy', 'tank', 'path', 'grass', 'pad', 'projectile', 'explosion', 'map', 'tile'), [
+        ('enemy_boss', 'PNG/Default size/towerDefense_tile271.png', 'sprite', 'enemy boss'),
+        ('enemy_brown', 'PNG/Default size/towerDefense_tile247.png', 'sprite', 'enemy brown'),
+        ('enemy_green', 'PNG/Default size/towerDefense_tile245.png', 'sprite', 'enemy green'),
+        ('enemy_grey', 'PNG/Default size/towerDefense_tile248.png', 'sprite', 'enemy grey'),
+        ('enemy_red', 'PNG/Default size/towerDefense_tile246.png', 'sprite', 'enemy red'),
+        ('enemy_tank_green', 'PNG/Default size/towerDefense_tile268.png', 'sprite', 'enemy tank green'),
+        ('enemy_tank_sand', 'PNG/Default size/towerDefense_tile269.png', 'sprite', 'enemy tank sand'),
+        ('explosion_1', 'PNG/Default size/towerDefense_tile019.png', 'sprite', 'explosion 1'),
+        ('explosion_2', 'PNG/Default size/towerDefense_tile020.png', 'sprite', 'explosion 2'),
+        ('explosion_3', 'PNG/Default size/towerDefense_tile021.png', 'sprite', 'explosion 3'),
+        ('fire_1', 'PNG/Default size/towerDefense_tile295.png', 'sprite', 'fire 1'),
+        ('fire_2', 'PNG/Default size/towerDefense_tile296.png', 'sprite', 'fire 2'),
+        ('fire_3', 'PNG/Default size/towerDefense_tile297.png', 'sprite', 'fire 3'),
+        ('fire_4', 'PNG/Default size/towerDefense_tile298.png', 'sprite', 'fire 4'),
+        ('projectile_bullet', 'PNG/Default size/towerDefense_tile272.png', 'sprite', 'projectile bullet'),
+        ('projectile_rocket', 'PNG/Default size/towerDefense_tile251.png', 'sprite', 'projectile rocket'),
+        ('projectile_shell', 'PNG/Default size/towerDefense_tile274.png', 'sprite', 'projectile shell'),
+        ('tank_turret_green', 'PNG/Default size/towerDefense_tile249.png', 'sprite', 'tank turret green'),
+        ('tank_turret_sand', 'PNG/Default size/towerDefense_tile250.png', 'sprite', 'tank turret sand'),
+        ('tile_build_pad', 'PNG/Default size/towerDefense_tile038.png', 'sprite', 'tile build pad'),
+        ('tile_bush_a', 'PNG/Default size/towerDefense_tile130.png', 'sprite', 'tile bush a'),
+        ('tile_bush_b', 'PNG/Default size/towerDefense_tile131.png', 'sprite', 'tile bush b'),
+        ('tile_dirt_path', 'PNG/Default size/towerDefense_tile050.png', 'sprite', 'tile dirt path'),
+        ('tile_grass', 'PNG/Default size/towerDefense_tile024.png', 'sprite', 'tile grass'),
+        ('tile_rock_a', 'PNG/Default size/towerDefense_tile135.png', 'sprite', 'tile rock a'),
+        ('tile_rock_b', 'PNG/Default size/towerDefense_tile136.png', 'sprite', 'tile rock b'),
+        ('tower_base', 'PNG/Default size/towerDefense_tile181.png', 'sprite', 'tower base'),
+        ('turret_cannon', 'PNG/Default size/towerDefense_tile205.png', 'sprite', 'turret cannon'),
+        ('turret_frost', 'PNG/Default size/towerDefense_tile206.png', 'sprite', 'turret frost'),
+        ('turret_gun', 'PNG/Default size/towerDefense_tile203.png', 'sprite', 'turret gun'),
+    ]),
+}
+_TOWER_SFX: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "sfx": (("sfx", "sound", "audio"), [
+        ('sfx_click', 'Audio/click_001.ogg', "sfx", 'sfx click'),
+        ('sfx_confirm', 'Audio/confirmation_001.ogg', "sfx", 'sfx confirm'),
+        ('sfx_explode', 'Audio/glass_001.ogg', "sfx", 'sfx explode'),
+        ('sfx_gold', 'Audio/drop_001.ogg', "sfx", 'sfx gold'),
+        ('sfx_select', 'Audio/select_001.ogg', "sfx", 'sfx select'),
+        ('sfx_upgrade', 'Audio/maximize_002.ogg', "sfx", 'sfx upgrade'),
+    ]),
+}
+KITS['wave_defense'] = {"pack": 'tower-defense-top-down', "pack_name": 'Kenney Tower Defense (top-down)', "roles": _TOWER_ROLES, "sfx_pack": "interface-sounds", "sfx_pack_name": "Kenney Interface Sounds", "sfx_roles": _TOWER_SFX, "always": ("kit", "sfx")}
+
+# racing: from the seed template's own assets (matched by content)
+_RACING_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "kit": (('car', 'road', 'track', 'grass', 'cone', 'barrier', 'tyre', 'finish', 'racer'), [
+        ('ai_car', 'PNG/Cars/car_red_1.png', 'sprite', 'ai car'),
+        ('ai_car2', 'PNG/Cars/car_yellow_1.png', 'sprite', 'ai car2'),
+        ('ai_car3', 'PNG/Cars/car_black_1.png', 'sprite', 'ai car3'),
+        ('background', 'PNG/Tiles/Grass/land_grass11.png', 'sprite', 'background'),
+        ('barrier', 'PNG/Objects/barrier_red_race.png', 'sprite', 'barrier'),
+        ('checkpoint', 'PNG/Objects/arrow_white.png', 'sprite', 'checkpoint'),
+        ('cone', 'PNG/Objects/cone_straight.png', 'sprite', 'cone'),
+        ('dust_particle', 'PNG/Objects/tires_white.png', 'sprite', 'dust particle'),
+        ('finish_flag', 'PNG/Objects/arrow_yellow.png', 'sprite', 'finish flag'),
+        ('grass_tile', 'PNG/Tiles/Grass/land_grass04.png', 'sprite', 'grass tile'),
+        ('hud_best_lap', 'PNG/Objects/arrow_white.png', 'sprite', 'hud best lap'),
+        ('hud_lap', 'PNG/Cars/car_blue_small_1.png', 'sprite', 'hud lap'),
+        ('hud_minimap', 'PNG/Objects/arrow_white.png', 'sprite', 'hud minimap'),
+        ('hud_position', 'PNG/Objects/arrow_white.png', 'sprite', 'hud position'),
+        ('hud_timer', 'PNG/Objects/arrow_white.png', 'sprite', 'hud timer'),
+        ('player_car', 'PNG/Cars/car_blue_1.png', 'sprite', 'player car'),
+        ('road_corner_tl', 'PNG/Tiles/Asphalt road/road_asphalt05.png', 'sprite', 'road corner tl'),
+        ('road_finish_h', 'PNG/Tiles/Asphalt road/road_asphalt43.png', 'sprite', 'road finish h'),
+        ('road_finish_v', 'PNG/Tiles/Asphalt road/road_asphalt42.png', 'sprite', 'road finish v'),
+        ('road_straight_h', 'PNG/Tiles/Asphalt road/road_asphalt02.png', 'sprite', 'road straight h'),
+        ('road_straight_v', 'PNG/Tiles/Asphalt road/road_asphalt01.png', 'sprite', 'road straight v'),
+        ('skid_particle', 'PNG/Objects/skidmark_long_1.png', 'sprite', 'skid particle'),
+    ]),
+}
+_RACING_SFX: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "sfx": (("sfx", "sound", "audio"), [
+        ('sfx_crash', 'Audio/click_001.ogg', "sfx", 'sfx crash'),
+        ('sfx_engine', 'Audio/drop_001.ogg', "sfx", 'sfx engine'),
+        ('sfx_horn', 'Audio/click_002.ogg', "sfx", 'sfx horn'),
+        ('sfx_select', 'Audio/select_001.ogg', "sfx", 'sfx select'),
+    ]),
+}
+KITS['racing'] = {"pack": 'racing-pack', "pack_name": 'Kenney Racing Pack', "roles": _RACING_ROLES, "sfx_pack": "interface-sounds", "sfx_pack_name": "Kenney Interface Sounds", "sfx_roles": _RACING_SFX, "always": ("kit", "sfx")}
+
 # kits are keyed by core-loop family (conductor.game_families)
 KITS["side_view"] = KITS["platformer"]
 
