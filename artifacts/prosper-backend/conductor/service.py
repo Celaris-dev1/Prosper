@@ -1504,7 +1504,9 @@ class ConductorService:
         tries = getattr(self, "_repair_tries", {})
         self._repair_tries = tries
         try:
+            import importlib
             from conductor import repair_agent as _ra
+            _ra = importlib.reload(_ra)  # Jules upgrades apply without a server restart
             if not _ra.enabled() or tries.get(pid, 0) >= 2:
                 return play_v, verdict
             tries[pid] = tries.get(pid, 0) + 1

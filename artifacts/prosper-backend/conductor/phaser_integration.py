@@ -742,9 +742,16 @@ def glue_prompt(cat: list[dict], texture_keys: list[str], fns: Optional[list[dic
     else:
         shape_lines = []
     parts += [f"  ctx.sys.{_camel(c['name'])} — " + _desc(c)[2:] for c in autos] or ["  (none)"]
-    parts += ["", "YOU MUST CONSTRUCT these in setup() (they need arguments only you can supply) "
-              "and drive them from tick() if they have update():"]
-    parts += [_desc(c) for c in manual] or ["  (none)"]
+    core_m = [c for c in manual if not _OTHER_SCREEN_UI.search(c["name"])]
+    other_ui = [c for c in manual if _OTHER_SCREEN_UI.search(c["name"])]
+    parts += ["", "Gameplay classes that need arguments only you can supply — construct the ones this "
+              "game needs in setup() and drive them from tick() if they have update() (skip helpers or "
+              "duplicates the game does not use):"]
+    parts += [_desc(c) for c in core_m] or ["  (none)"]
+    if other_ui:
+        parts += ["", "UI for OTHER screens (menus, pause, results) — the generated scenes own those "
+                  "screens; do NOT build them in GameScene:"]
+        parts += [f"- {c['name']} ({c['file']})" for c in other_ui]
     if ents:
         parts += ["", "Entity classes (usually spawned by a manager above; construct directly only if no manager does):"]
         parts += [_desc(c) for c in ents]
@@ -888,6 +895,11 @@ def _top_object(args: str) -> Optional[str]:
     return args[start:]
 
 
+_OTHER_SCREEN_UI = re.compile(
+    r"(?:Main)?Menu|Title|LevelSelect|Pause|GameOver|Victory|LevelComplete|Credits|Settings|Options|Leaderboard|Analytics",
+)
+
+
 def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
     """UNWIRED check for the generated layout: the glue must build the
     classes only it can build, and must not bypass ./systems."""
@@ -898,15 +910,24 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
         problems.append("it does not export `setup(ctx)`")
     if not re.search(r"export\s+function\s+tick\b", glue_src):
         problems.append("it does not export `tick(ctx, time, delta)`")
-    for c in cat:
-        if c["kind"] == "manual" and not re.search(r"\bnew\s+" + c["name"] + r"\s*\(", glue_src):
+    # Units ship helpers, alternatives and other screens' UI next to the core
+    # classes (e809757d: MenuUI; 27193399: SeededRng, AnalyticsPlugin, two deck
+    # systems). Demanding every one in GameScene looped the regen 12 times; an
+    # unused class is dead code, and missing gameplay is the play gate's call.
+    # The glue must wire at least one core class, never through a cast alias.
+    core = [c for c in cat if c["kind"] == "manual" and not _OTHER_SCREEN_UI.search(c["name"])]
+    built = [c for c in core if re.search(r"\bnew\s+" + c["name"] + r"\s*\(", glue_src)]
+    uses_sys = re.search(r"\bctx\.sys\.\w+", glue_src)
+    if core and not built and not uses_sys:
+        problems.append("it wires none of the gameplay classes — construct the ones this game needs "
+                        "(" + "; ".join(c["ctor"] for c in core[:6]) + ")")
+    for c in core:
+        alias = re.search(r"(\w+)\s*=\s*" + c["name"] + r"\s+as\b", glue_src)
+        if alias:
             # 45777d31: `const Controller = PlayerController as unknown as new
             # (...args: any[]) => any` hid the call from every signature check.
-            alias = re.search(r"(\w+)\s*=\s*" + c["name"] + r"\s+as\b", glue_src)
-            problems.append(f"it never constructs {c['name']} ({c['ctor']})"
-                            + (f" — it aliases the class as {alias.group(1)}; call "
-                               f"`new {c['name']}(...)` directly, never through a cast alias"
-                               if alias else ""))
+            problems.append(f"it aliases {c['name']} as {alias.group(1)}; call "
+                            f"`new {c['name']}(...)` directly, never through a cast alias")
     # runtime loads only: `import('./systems').Foo` in a type position is
     # erased by esbuild (b94f98b3 was regenerated for one).
     if re.search(r"\bawait\s+import\s*\(|\bimport\s*\([^)]*\)\s*(?:\.then\b|;|,|\))|=\s*import\s*\(", glue_src):

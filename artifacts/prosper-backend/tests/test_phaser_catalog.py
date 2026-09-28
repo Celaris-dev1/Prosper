@@ -22,3 +22,16 @@ def test_physics_toy_game_scene_gets_matter():
     assert "super({ key: 'game', physics: { matter: {} } });" in P._game(
         "GameScene", "game", "game_over", "main_menu", [], [], "physics_toy")
     assert "super('game');" in P._game("GameScene", "game", "game_over", "main_menu", [], [])
+
+
+def test_glue_need_not_build_every_class_or_other_screens_ui():
+    from conductor.phaser_integration import glue_defect
+    cat = [{"name": n, "kind": "manual", "ctor": f"new {n}(x: number)", "methods": [],
+            "private_members": []} for n in ("Slingshot", "SeededRng", "MenuUI")]
+    head = "export async function setup(ctx) {\n"
+    tail = "}\nexport function tick(ctx, t, d) {}\n"
+    assert glue_defect(head + "const s = new Slingshot(1);\n" + tail, cat) is None
+    none = glue_defect(head + "console.log(1);\n" + tail, cat)
+    assert none and "wires none" in none and "MenuUI" not in none
+    alias = glue_defect(head + "const S = Slingshot as any; new S(1);\n" + tail, cat)
+    assert alias and "cast alias" in alias
