@@ -684,6 +684,7 @@ function parseVision(text) {
   console.log('   render:', JSON.stringify({ frames: bootProbe && bootProbe.frames, hashChanges: bootProbe && bootProbe.canvasChanges, scenes: bootProbe && bootProbe.scenes.slice(0, 6), input: bootProbe && bootProbe.input }));
   if (!canvasPresent) {
     console.error('VERDICT: NO-BOOT (no canvas sampled by probe)');
+    console.log('CONSOLE_ERRORS_JSON: ' + JSON.stringify(consoleErrors.slice(0, 10)));
     await browser.close();
     process.exit(2);
   }
