@@ -1351,6 +1351,14 @@ class ConductorService:
                     verdict = play_v.get("verdict", "not-run")
                     print(f"[conductor] Browser playability for {plan.spec.id}: {verdict} ({play_v.get('detail','')[:80]})")
                     browser_native = any(tok in platform for tok in ("phaser", "javascript", "js"))
+                    # Repair agent (conductor/repair_agent.py): before failing a
+                    # merged browser game, an agent with the full spec and the
+                    # gate evidence repairs a working copy until the real gate
+                    # passes. Only a gated pass is copied back; every round is
+                    # logged to repairs.jsonl so repeat fixes become pipeline fixes.
+                    if browser_native and verdict != "playable":
+                        play_v, verdict = await self._try_repair(plan, units_dir, platform, play_v, verdict)
+                        _play_transcript = play_v.get("transcript") or play_v.get("detail") or ""
                     # missing-assets (rc 7) was produced but never gated.
                     # c3b4723c: a gate that timed out ("error") skipped this
                     # block and the build went on to pass post-merge.
@@ -1486,6 +1494,47 @@ class ConductorService:
             await self._crystallize_build_success(plan, play_v, ok)
 
         return bool(ok)
+
+    async def _try_repair(self, plan, units_dir, platform: str, play_v: Dict[str, Any],
+                          verdict: str) -> tuple:
+        """Run the repair agent on a failed play gate. Returns (play_v, verdict):
+        the re-gated real build when the repair held, else the original ones.
+        At most two repair runs per project per server lifetime."""
+        pid = plan.spec.id
+        tries = getattr(self, "_repair_tries", {})
+        self._repair_tries = tries
+        try:
+            from conductor import repair_agent as _ra
+            if not _ra.enabled() or tries.get(pid, 0) >= 2:
+                return play_v, verdict
+            tries[pid] = tries.get(pid, 0) + 1
+            fam = self._family(plan)
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.start",
+                                               payload={"verdict": verdict, "attempt": tries[pid]}))
+            fixed = await asyncio.to_thread(_ra.run_repair, self, plan, units_dir, platform, fam, play_v)
+            if not fixed:
+                self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.done",
+                                                   payload={"repaired": False, "verdict": verdict}))
+                return play_v, verdict
+            # The fix landed in the real build: merge and gate THAT, not the copy.
+            for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+                (units_dir / _stale).unlink(missing_ok=True)
+            self._ensure_browser_entrypoint(pid, units_dir, platform)
+            scenes = units_dir / "scenes.json"
+            again = self._verify_browser_playable(pid, units_dir, platform,
+                                                  str(scenes) if scenes.is_file() else None, family=fam) or {}
+            again = {**again, "repaired": True, "repair_rounds": fixed.get("repair_rounds"),
+                     "repair_files": fixed.get("repair_files"), "repair_failure": fixed.get("repair_failure")}
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.done", payload={
+                "repaired": again.get("verdict") == "playable", "verdict": again.get("verdict"),
+                "rounds": fixed.get("repair_rounds"), "files": fixed.get("repair_files"),
+                "failure": fixed.get("repair_failure")}))
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="browser.play", payload=again))
+            print(f"[conductor] 🛠 repair agent: {pid} {verdict} -> {again.get('verdict')}")
+            return again, again.get("verdict", "not-run")
+        except Exception as e:
+            print(f"[conductor] repair agent skipped for {pid}: {e}")
+            return play_v, verdict
 
     def _ensure_browser_entrypoint(self, pid: str, units_dir, platform: str) -> None:
         """Synthesize (or repair) a browser-native boot entrypoint for Phaser/JS

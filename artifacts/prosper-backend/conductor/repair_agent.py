@@ -1,0 +1,336 @@
+"""Post-merge repair agent: make a failed build playable instead of failing it.
+
+When the post-merge play gate fails a browser game, Prosper copies the merged
+game to ``projects/<id>/repair/rN/units`` and runs an OpenCode agent on a free
+model there. The agent gets the goal, the FULL game spec, the exact gate
+evidence, the glue contract, the family's add-on vocabulary and a ``check``
+command that runs the real merger + play gate (scripts/repair_check.py). It
+edits the game's own sources (mostly glue.ts, sometimes a unit) round after
+round for as long as the build needs, within a generous time budget.
+
+Prosper never trusts the agent's word: after every round it re-runs the real
+gate on the working copy itself. Generated files (systems.ts, the scenes,
+main.ts, add-ons, bundles) are restored if the agent touched them, so it
+can't route around the pipeline. Only a copy that passes the gate is copied
+back into the build, and every round is logged to ``projects/<id>/repairs.jsonl``
+with the diff and the error it fixed — repeated repairs of the same kind are
+pipeline bugs to fix at the source.
+
+Configuration (environment):
+  PROSPER_REPAIR=0                 disable
+  PROSPER_REPAIR_MODEL             OpenCode model id (default xkiro/qwen/qwen3.8-max:free
+                                   when an xkiro key is set, else opencode/big-pickle)
+  PROSPER_REPAIR_BASE_URL          OpenAI-compatible base URL for the xkiro-style provider
+  PROSPER_REPAIR_KEY_VARS          comma list of env var NAMES holding keys (rotated on quota)
+  PROSPER_REPAIR_MAX_ROUNDS        default 20
+  PROSPER_REPAIR_MAX_MINUTES       total budget, default 360
+  PROSPER_REPAIR_ROUND_MINUTES     one agent session, default 90
+"""
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+BACKEND = Path(__file__).resolve().parent.parent
+CHECK = BACKEND / "scripts" / "repair_check.py"
+PY = BACKEND / "venv" / "bin" / "python"
+
+# Written by the pipeline, never by the agent (restored if touched).
+_GENERATED = re.compile(r"(^|/)(systems\.ts|main\.ts|scenes/[^/]+\.ts|addons/.*)$")
+_SKIP_DIRS = {"node_modules", "__pycache__", ".oc", "_failed", "_patch_debug"}
+_SKIP_FILES = {"main.js", "phaser.min.js", "phaser-shim.js", "index.html", "scenes.json",
+               ".merge_failed", "__MERGE_MANIFEST__.json"}
+_SOURCE_EXT = {".ts", ".js", ".json", ".mjs"}
+_DEFAULT_KEY_VARS = ("XKIRO_API_KEY,XKIRO_API_KEY_2,XKIRO_API_KEY_3,XKIRO_API_KEY_4,"
+                     "XKIRO_API_KEY_5,XKIRO_API_KEY_6")
+
+
+def enabled() -> bool:
+    return os.environ.get("PROSPER_REPAIR", "1") != "0"
+
+
+def _keys() -> List[str]:
+    names = os.environ.get("PROSPER_REPAIR_KEY_VARS", _DEFAULT_KEY_VARS)
+    return [n.strip() for n in names.split(",") if n.strip() and os.environ.get(n.strip())]
+
+
+def _model(keys: List[str]) -> str:
+    m = os.environ.get("PROSPER_REPAIR_MODEL")
+    if m:
+        return m
+    return "xkiro/qwen/qwen3.8-max:free" if keys else "opencode/big-pickle"
+
+
+def _opencode_config(model: str) -> Dict[str, Any]:
+    cfg: Dict[str, Any] = {
+        "$schema": "https://opencode.ai/config.json",
+        "model": model,
+        "autoupdate": False,
+        "share": "disabled",
+        # edits stay inside the working copy (cwd); no web access needed
+        "permission": {"edit": "allow", "bash": "allow", "webfetch": "deny",
+                       "external_directory": "deny"},
+    }
+    if model.startswith("xkiro/"):
+        mid = model.split("/", 1)[1]
+        cfg["provider"] = {"xkiro": {
+            "npm": "@ai-sdk/openai-compatible", "name": "xkiro",
+            "options": {"baseURL": os.environ.get("PROSPER_REPAIR_BASE_URL", "https://api.xkiro.com/v1"),
+                        "apiKey": "{env:PROSPER_REPAIR_KEY}"},
+            "models": {mid: {"name": mid, "limit": {"context": 262144, "output": 32768}}}}}
+        cfg["small_model"] = model
+    return cfg
+
+
+def _snapshot(units: Path) -> Dict[str, str]:
+    out = {}
+    for p in units.rglob("*"):
+        if not p.is_file() or p.name in _SKIP_FILES or p.suffix not in _SOURCE_EXT:
+            continue
+        rel = p.relative_to(units)
+        if any(part in _SKIP_DIRS for part in rel.parts) or "downloaded" in rel.parts:
+            continue
+        try:
+            out[rel.as_posix()] = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    return out
+
+
+def _diff(before: Dict[str, str], after: Dict[str, str]) -> tuple:
+    changed, chunks = [], []
+    for rel in sorted(set(before) | set(after)):
+        a, b = before.get(rel), after.get(rel)
+        if a == b:
+            continue
+        changed.append(rel)
+        chunks.append("".join(difflib.unified_diff(
+            (a or "").splitlines(True), (b or "").splitlines(True), f"a/{rel}", f"b/{rel}", n=2)))
+    return changed, "\n".join(chunks)
+
+
+def _signature(v: Dict[str, Any]) -> str:
+    """A short, stable label for the failure (for spotting repeat pipeline bugs)."""
+    errs = v.get("console_errors_detail") or v.get("console_errors") or []
+    if isinstance(errs, str):
+        errs = [errs]
+    real = [e for e in errs if "Failed to load resource" not in str(e)]
+    head = str(real[0]).splitlines()[0] if real else ""
+    head = re.sub(r"https?://\S+", "", head)
+    head = re.sub(r"\d+", "N", head)[:160]
+    return f"{v.get('verdict')}: {head}".strip()
+
+
+def _evidence(v: Dict[str, Any]) -> str:
+    detail = v.get("detail", "") or ""
+    keep = [l for l in detail.splitlines()
+            if any(k in l for k in ("VERDICT", "addon", "[game]", "PAGEERROR", "probe", "core loop",
+                                    "CONSOLE_ERRORS_JSON", "idle:", "assets:"))]
+    errs = v.get("console_errors_detail") or v.get("console_errors")
+    return ("\n".join(keep)[-12000:] + ("\n\nERRORS (full):\n" + json.dumps(errs, indent=1)[:12000] if errs else ""))
+
+
+def _spec_block(plan: Any) -> str:
+    def dump(x: Any) -> Any:
+        if x is None:
+            return None
+        if hasattr(x, "model_dump"):
+            return x.model_dump()
+        if hasattr(x, "dict"):
+            try:
+                return x.dict()
+            except Exception:
+                pass
+        return x
+    spec = dump(getattr(plan, "spec", None)) or {}
+    units = [{"id": u.id, "title": getattr(u, "title", ""), "kind": getattr(u, "kind", ""),
+              "summary": (getattr(u, "summary", "") or getattr(u, "description", "") or "")[:600]}
+             for u in getattr(plan, "units", []) or []]
+    blob = {
+        "spec": spec,
+        "frontend_plan": dump(getattr(plan, "frontend_plan", None)),
+        "design_spec": dump(getattr(plan, "design_spec", None)),
+        "units": units,
+    }
+    return json.dumps(blob, indent=1, default=str)[:40000]
+
+
+def _brief(plan: Any, family: str, scale: str, v: Dict[str, Any], glue_contract: str,
+           caps: str, platform: str) -> str:
+    title = getattr(getattr(plan, "spec", None), "title", "") or "the game"
+    return f"""You are Prosper's REPAIR AGENT. The game "{title}" was built by Prosper's pipeline but FAILED
+its post-merge play gate. Your job: make THIS game fully playable and true to its spec. You are working
+on a copy of the game in `units/` (your current directory is the repair folder).
+
+## GOAL
+The game must pass Prosper's real play gate — run `./check` — which merges `units/` exactly like a
+build does, boots it headless, plays it (family `{family}`: its core-loop probe must pass), runs every
+installed add-on's self-test, and fails on ANY game error. Done means `./check` prints
+`REPAIR_CHECK_VERDICT: playable`. Beyond passing, the game must still be the game in the spec below:
+same title, genre, scenes, mechanics, win and lose conditions, and size ({scale}). Never "fix" it by
+deleting features, stubbing gameplay, skipping the menu, or making it trivially winnable.
+
+## HOW TO WORK
+1. Read the gate evidence below, then the code it points at. The bundle `units/main.js` is rebuilt by
+   `./check`; esbuild's `// <path>.ts` comments above a crashing line name the source file.
+2. Fix the ROOT CAUSE in the game's own sources: usually `units/integration_pass/integration_pass/glue.ts`
+   (the wiring), sometimes a unit's own code under `units/<unit>/`.
+3. Run `./check` after every meaningful change. Keep going — round after round — until it passes.
+   Prosper builds are long; take the time the game needs.
+4. When `./check` passes, stop and print a short summary: the cause, the files you changed, and why.
+
+## RULES
+- Edit ONLY files under `units/`. Never edit files the pipeline generates — they are restored if you
+  do: `integration_pass/integration_pass/systems.ts`, `main.ts`, `scenes/*.ts`, `addons/**`, and any
+  `main.js` / `index.html` / `phaser-shim.js`. Use what they export instead.
+- Never touch `*.env`, never run git, never use the network, never write outside this folder.
+- Keep tool calls small (write files in pieces of <=150 lines), use relative paths.
+- Do not open image files.
+- Platform: {platform}. Phaser 3.80 API only.
+
+## THE GATE EVIDENCE (why it failed)
+{_evidence(v)}
+
+## THE FULL GAME SPEC (what the game must be)
+{_spec_block(plan)}
+
+## THE GLUE CONTRACT (how glue.ts may use the units)
+{glue_contract or '(not available)'}
+
+{('## ADD-ON CAPABILITIES (the installed add-ons need these from the glue)' + chr(10) + caps) if caps else ''}
+"""
+
+
+def _write_check(rdir: Path, platform: str, family: str) -> None:
+    sh = rdir / "check"
+    sh.write_text(f"#!/bin/bash\n# Prosper's real merge + play gate on ./units (read-only for you).\n"
+                  f"cd \"$(dirname \"$0\")\" && exec {PY} {CHECK} units --platform '{platform}' --family '{family}'\n")
+    sh.chmod(0o755)
+
+
+def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
+               play_v: Dict[str, Any], log: Callable[[str], None] = print) -> Optional[Dict[str, Any]]:
+    """Repair a failed build in a working copy. Returns the passing play verdict
+    (after copying the repaired sources back into ``units_dir``), or None."""
+    if not enabled():
+        return None
+    pid = plan.spec.id
+    root = Path(units_dir).parent
+    n = 1
+    while (root / "repair" / f"r{n}").exists():
+        n += 1
+    rdir = root / "repair" / f"r{n}"
+    work = rdir / "units"
+    shutil.copytree(units_dir, work, ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
+    base = _snapshot(work)
+    generated = {k: v for k, v in base.items() if _GENERATED.search(k)}
+
+    try:
+        from conductor import addons as _addons
+        from conductor import phaser_integration as _phi
+        from conductor.build_skills import plan_scale
+        cat = _phi.catalog(work)
+        glue_contract = _phi.glue_prompt(cat, [], _phi.helpers(work, cat))
+        fam, chosen = _addons.for_plan(plan)
+        caps = _addons.glue_block(fam, chosen)
+        scale = plan_scale(plan)
+    except Exception as e:
+        glue_contract, caps, scale = "", "", "small"
+        log(f"[repair] context partly unavailable: {e}")
+
+    brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform)
+    (rdir / "REPAIR_BRIEF.md").write_text(brief, encoding="utf-8")
+    _write_check(rdir, platform, family)
+
+    keys = _keys()
+    model = _model(keys)
+    oc = rdir / ".oc"
+    oc.mkdir(exist_ok=True)
+    (oc / "opencode.json").write_text(json.dumps(_opencode_config(model), indent=1))
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("VYCE", "XKIRO"))}
+    env.update({"OPENCODE_CONFIG": str(oc / "opencode.json"), "XDG_DATA_HOME": str(oc / "data")})
+    ki = 0
+    if keys:
+        env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
+
+    max_rounds = int(os.environ.get("PROSPER_REPAIR_MAX_ROUNDS", "20"))
+    deadline = time.time() + 60 * int(os.environ.get("PROSPER_REPAIR_MAX_MINUTES", "360"))
+    round_s = 60 * int(os.environ.get("PROSPER_REPAIR_ROUND_MINUTES", "90"))
+    journal = root / "repairs.jsonl"
+    before_sig = _signature(play_v)
+    v = play_v
+    log(f"[repair] {pid}: repair r{n} started with {model} ({len(keys)} key(s)); failure: {before_sig}")
+
+    for rnd in range(1, max_rounds + 1):
+        if time.time() > deadline:
+            log(f"[repair] {pid}: time budget spent after {rnd - 1} round(s)")
+            break
+        if rnd == 1:
+            msg = "Read REPAIR_BRIEF.md in this folder and do the job it describes."
+            args = ["opencode", "run", "-m", model, msg]
+        else:
+            msg = ("Prosper re-ran its real play gate on your copy and it is still NOT playable. "
+                   "Latest evidence:\n" + _evidence(v)[-6000:] +
+                   "\nKeep working from where you are (REPAIR_BRIEF.md has the full context) until ./check passes.")
+            args = ["opencode", "run", "-m", model, "--continue", msg]
+        t0 = time.time()
+        try:
+            out = subprocess.run(args, cwd=str(rdir), env=env, stdin=subprocess.DEVNULL,
+                                 capture_output=True, text=True,
+                                 timeout=max(60, min(round_s, deadline - time.time())))
+            agent_out = (out.stdout or "") + (out.stderr or "")
+        except subprocess.TimeoutExpired as te:
+            agent_out = str(te.stdout or "")[-4000:] + "\n[round timed out]"
+        (rdir / f"round{rnd}.log").write_text(agent_out[-200000:], encoding="utf-8", errors="replace")
+        if "free-model token quota" in agent_out and keys:
+            ki = (ki + 1) % len(keys)
+            env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
+            log(f"[repair] {pid}: key quota reached, switching to key {ki + 1}/{len(keys)}")
+
+        # Restore anything generated the agent touched, then judge it ourselves.
+        now = _snapshot(work)
+        restored = [k for k, body in generated.items() if now.get(k) != body]
+        for k in restored:
+            (work / k).write_text(generated[k], encoding="utf-8")
+        try:
+            v = _check(work, platform, family, pid)
+        except Exception as e:
+            v = {"verdict": "error", "detail": f"repair check crashed: {e}"}
+        changed, diff = _diff(base, _snapshot(work))
+        entry = {"round": rnd, "repair": f"r{n}", "model": model, "minutes": round((time.time() - t0) / 60, 1),
+                 "failure_before": before_sig, "verdict_after": v.get("verdict"),
+                 "failure_after": _signature(v) if v.get("verdict") != "playable" else "",
+                 "files_changed": changed, "restored_generated": restored, "ts": time.time()}
+        with journal.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({**entry, "diff": diff[:60000]}) + "\n")
+        log(f"[repair] {pid}: round {rnd} -> {v.get('verdict')} ({len(changed)} file(s) changed"
+            + (f", restored {len(restored)} generated" if restored else "") + ")")
+        if v.get("verdict") == "playable":
+            for rel in changed:
+                src, dst = work / rel, Path(units_dir) / rel
+                if src.is_file():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(src, dst)
+                elif dst.is_file():
+                    dst.unlink()
+            log(f"[repair] {pid}: ✅ repaired in {rnd} round(s); copied {len(changed)} file(s) back")
+            return {**v, "repaired": True, "repair_rounds": rnd, "repair_files": changed,
+                    "repair_failure": before_sig}
+    log(f"[repair] {pid}: ❌ not repaired; build fails as before")
+    return None
+
+
+def _check(work: Path, platform: str, family: str, pid: str) -> Dict[str, Any]:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("prosper_repair_check", CHECK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    return mod.check(work, platform, family, pid)

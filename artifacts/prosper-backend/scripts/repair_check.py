@@ -1,0 +1,59 @@
+"""Merge + play-gate a game folder exactly as a Prosper build does.
+
+    venv/bin/python scripts/repair_check.py <units_dir> [--platform phaser+js] [--family side_view]
+
+Used by the repair agent (conductor/repair_agent.py) to check its working copy:
+runs ConductorService._ensure_browser_entrypoint (the real merger/bundler) and
+_verify_browser_playable (the real post-merge play gate, family probes and
+add-on self-tests included), then prints the verdict and every console error.
+Exit 0 only when the verdict is playable.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+
+def check(units: Path, platform: str = "phaser+js", family: str = "", pid: str = "repair") -> dict:
+    from conductor.service import ConductorService as C
+    # The two methods only need these hooks for browser-native games.
+    stub = SimpleNamespace(_backend_bringup=lambda _d: ([], []))
+    for name in dir(C):
+        if name.startswith("_") and not name.startswith("__") and callable(getattr(C, name)):
+            setattr(stub, name, getattr(C, name).__get__(stub))
+    for stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+        (units / stale).unlink(missing_ok=True)
+    C._ensure_browser_entrypoint(stub, pid, units, platform)
+    mf = units / ".merge_failed"
+    if mf.is_file():
+        return {"verdict": "merge-failed", "detail": mf.read_text(encoding="utf-8", errors="replace")}
+    scenes = units / "scenes.json"
+    return C._verify_browser_playable(stub, pid, units, platform, str(scenes) if scenes.is_file() else None,
+                                      family=family) or {"verdict": "not-run", "detail": ""}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("units")
+    ap.add_argument("--platform", default="phaser+js")
+    ap.add_argument("--family", default="")
+    a = ap.parse_args()
+    v = check(Path(a.units).resolve(), a.platform, a.family)
+    detail = v.get("detail", "") or ""
+    for line in detail.splitlines():
+        if any(k in line for k in ("VERDICT", "addon", "[game]", "PAGEERROR", "CONSOLE_ERRORS_JSON", a.family or "@@")):
+            print(line[:2000])
+    errs = v.get("console_errors_detail") or v.get("console_errors")
+    if errs:
+        print("ERRORS:", json.dumps(errs)[:6000])
+    print(f"REPAIR_CHECK_VERDICT: {v.get('verdict')}")
+    return 0 if v.get("verdict") == "playable" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

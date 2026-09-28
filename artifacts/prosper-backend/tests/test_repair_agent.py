@@ -1,0 +1,53 @@
+"""Repair agent guardrails: what it may edit, what it records, no keys on disk."""
+import json
+
+from conductor import repair_agent as R
+
+
+def test_generated_files_are_protected():
+    for rel in ("integration_pass/integration_pass/systems.ts",
+                "integration_pass/integration_pass/main.ts",
+                "integration_pass/integration_pass/scenes/GameScene.ts",
+                "integration_pass/integration_pass/addons/boss/index.ts",
+                "integration_pass/integration_pass/addons/host.ts"):
+        assert R._GENERATED.search(rel), rel
+    for rel in ("integration_pass/integration_pass/glue.ts",
+                "combat_system/systems/combat/EnemyFactory.ts"):
+        assert not R._GENERATED.search(rel), rel
+
+
+def test_snapshot_and_diff_cover_sources_only(tmp_path):
+    (tmp_path / "integration_pass/integration_pass").mkdir(parents=True)
+    glue = tmp_path / "integration_pass/integration_pass/glue.ts"
+    glue.write_text("a\n")
+    (tmp_path / "main.js").write_text("bundle")
+    (tmp_path / "asset_manifest/assets/downloaded/x").mkdir(parents=True)
+    (tmp_path / "asset_manifest/assets/downloaded/x/data.json").write_text("{}")
+    before = R._snapshot(tmp_path)
+    assert list(before) == ["integration_pass/integration_pass/glue.ts"]
+    glue.write_text("b\n")
+    changed, diff = R._diff(before, R._snapshot(tmp_path))
+    assert changed == ["integration_pass/integration_pass/glue.ts"] and "-a" in diff and "+b" in diff
+
+
+def test_signature_is_stable_and_skips_404s():
+    v = {"verdict": "game-error", "console_errors_detail": [
+        "Failed to load resource: the server responded with a status of 404",
+        "[game] glue.setup failed TypeError: Cannot read properties of undefined (reading 'add')\n at http://127.0.0.1:33715/main.js:711:31"]}
+    assert R._signature(v) == "game-error: [game] glue.setup failed TypeError: Cannot read properties of undefined (reading 'add')"
+
+
+def test_config_references_key_by_env_only(monkeypatch):
+    monkeypatch.setenv("XKIRO_API_KEY", "sk-xt-secret-value")
+    keys = R._keys()
+    assert keys and "sk-xt" not in ",".join(keys)
+    cfg = json.dumps(R._opencode_config(R._model(keys)))
+    assert "sk-xt" not in cfg and "{env:PROSPER_REPAIR_KEY}" in cfg
+    assert '"external_directory": "deny"' in cfg
+
+
+def test_model_falls_back_to_keyless_free_model(monkeypatch):
+    for k in R._DEFAULT_KEY_VARS.split(","):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.delenv("PROSPER_REPAIR_MODEL", raising=False)
+    assert R._model(R._keys()) == "opencode/big-pickle"
