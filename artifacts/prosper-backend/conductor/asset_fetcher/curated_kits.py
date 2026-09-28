@@ -155,6 +155,58 @@ _UI_SFX_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]
     ]),
 }
 
+# Zelda-like dungeon crawlers (seed: Dungeon Delve). Kenney Tiny Dungeon has no
+# hearts or explosions: life shows as potions, hits as white slash marks.
+_DUNGEON_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "player": (("player", "hero", "character", "knight", "adventurer", "avatar"), [
+        ("player_character", "Tiles/tile_0097.png", "sprite", "knight player character"),
+    ]),
+    "enemy": (("enemy", "slime", "bat", "skeleton", "spider", "boss", "monster", "goblin", "creature"), [
+        ("enemy_slime", "Tiles/tile_0108.png", "sprite", "slime enemy"),
+        ("enemy_bat", "Tiles/tile_0120.png", "sprite", "bat enemy"),
+        ("enemy_spider", "Tiles/tile_0122.png", "sprite", "spider enemy"),
+        ("enemy_boss", "Tiles/tile_0110.png", "sprite", "red demon boss (scale it up)"),
+    ]),
+    "weapon": (("sword", "weapon", "attack", "blade"), [
+        ("sword", "Tiles/tile_0104.png", "sprite", "sword swing sprite"),
+    ]),
+    "terrain": (("floor", "wall", "dungeon", "tile", "room", "terrain", "map"), [
+        ("floor_floor", "Tiles/tile_0048.png", "sprite", "floor tile under every walkable cell"),
+        ("floor_floor_02", "Tiles/tile_0049.png", "sprite", "floor tile variant"),
+        ("floor_floor_03", "Tiles/tile_0051.png", "sprite", "floor tile variant"),
+        ("wall_tile", "Tiles/tile_0040.png", "sprite", "stone brick wall tile"),
+    ]),
+    "props": (("door", "chest", "stairs", "exit", "treasure", "key"), [
+        ("door_open", "Tiles/tile_0045.png", "sprite", "open wooden door"),
+        ("door_locked", "Tiles/tile_0033.png", "sprite", "locked door (needs the key)"),
+        ("chest", "Tiles/tile_0089.png", "sprite", "closed treasure chest"),
+        ("chest_open", "Tiles/tile_0090.png", "sprite", "opened treasure chest"),
+        ("stairs", "Tiles/tile_0039.png", "sprite", "stairs to the next floor"),
+        ("key_gold", "Tiles/tile_0102.png", "sprite", "key (tint it gold 0xffd700)"),
+    ]),
+    "pickup": (("coin", "potion", "item", "pickup", "loot", "health"), [
+        ("coin", "Tiles/tile_0101.png", "sprite", "coin pickup"),
+    ]),
+    "hud": (("heart", "hud", "health", "life", "lives"), [
+        ("potion_life", "Tiles/tile_0115.png", "sprite", "full life icon (red potion)"),
+        ("potion_empty", "Tiles/tile_0113.png", "sprite", "empty life icon (grey potion)"),
+    ]),
+    "effect": (("explosion", "effect", "particle", "hit", "slash"), [
+        ("explosion", "Tiles/tile_0062.png", "sprite", "hit/slash effect"),
+    ]),
+}
+_DUNGEON_SFX_ROLES: Dict[str, Tuple[Tuple[str, ...], List[Tuple[str, str, str, str]]]] = {
+    "sfx": (("sfx", "sound", "audio"), [
+        ("sfx_sword", "Audio/bong_001.ogg", "sfx", "play on sword attack"),
+        ("sfx_hit", "Audio/glass_001.ogg", "sfx", "play when something takes damage"),
+        ("sfx_pickup", "Audio/drop_001.ogg", "sfx", "play on item pickup"),
+        ("sfx_select", "Audio/select_001.ogg", "sfx", "play on menu select"),
+        ("sfx_door", "Audio/open_001.ogg", "sfx", "play on door open"),
+        ("sfx_death", "Audio/error_001.ogg", "sfx", "play on player death"),
+        ("sfx_win", "Audio/confirmation_001.ogg", "sfx", "play on victory"),
+    ]),
+}
+
 KITS: Dict[str, Dict[str, Any]] = {
     "platformer": {
         "pack": "new-platformer-pack",
@@ -179,6 +231,16 @@ KITS["grid_puzzle"] = {
     "sfx_pack_name": "Kenney Interface Sounds",
     "sfx_roles": _UI_SFX_ROLES,
     "always": ("tile", "background", "effect", "sfx"),
+}
+
+KITS["top_down_adventure"] = {
+    "pack": "tiny-dungeon",
+    "pack_name": "Kenney Tiny Dungeon",
+    "roles": _DUNGEON_ROLES,
+    "sfx_pack": "interface-sounds",
+    "sfx_pack_name": "Kenney Interface Sounds",
+    "sfx_roles": _DUNGEON_SFX_ROLES,
+    "always": ("player", "enemy", "weapon", "terrain", "props", "pickup", "hud", "effect", "sfx"),
 }
 
 # kits are keyed by core-loop family (conductor.game_families)
