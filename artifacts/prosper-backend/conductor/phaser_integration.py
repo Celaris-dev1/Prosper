@@ -23,6 +23,8 @@ import re
 from pathlib import Path
 from typing import Optional
 
+_LOADED_MTIME = __import__('os').path.getmtime(__file__)
+
 GLUE_REL = "integration_pass/glue.ts"
 SYSTEMS_REL = "integration_pass/systems.ts"
 _OWN = "integration_pass"
@@ -318,7 +320,8 @@ def _role(key: str, boot: str) -> str:
         return "game_over"
     if "menu" in k or "title" in k or "select" in k or "start" in k:
         return "menu"
-    if k in ("game", "play", "main", "level", "world") or "game" in k or "play" in k or "level" in k:
+    if k in ("game", "play", "main", "level", "world") or re.search(
+            r"game|play|level|battle|fight|arena|race|track|dungeon|field", k):
         return "game"
     return "other"
 
@@ -637,8 +640,15 @@ def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list
     roles = {k: _role(k, boot) for k in scenes}
     game_k = next((k for k in scenes if roles[k] == "game"), None)
     if not game_k:
-        game_k = next(k for k in scenes if k != boot)
+        # 75f6700d/6ac9d2d3: a plan of preloader, main_menu, game_over, victory
+        # turned main_menu into the game scene, so the game had no menu and
+        # the gate's bot never reached a board. Add the play scene instead.
+        game_k = "game"
+        scenes.append(game_k)
         roles[game_k] = "game"
+        for k in scenes:
+            if roles[k] == "menu":
+                trans[k] = [game_k] + [t for t in trans.get(k, []) if roles.get(t) != "game_over"]
     over_k = next((k for k in scenes if roles[k] == "game_over"), None)
     menu_k = next((k for k in scenes if roles[k] == "menu"), None)
     # A sibling scene named like a generated one (5b5eb647's player_controller

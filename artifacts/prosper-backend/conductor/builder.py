@@ -1584,6 +1584,7 @@ def build_prompt(
     if _is_phaser_integration(unit) and workspace_root and project_id:
         try:
             from conductor import phaser_integration as _phi
+            _phi = _fresh(_phi)
             _cat = _phi.catalog(workspace_root / "projects" / project_id / "units")
             _tex = [e.get("entity_id") for e in (_ASSET_CATALOG_CTX.get() or [])
                     if e.get("entity_id")]
@@ -1986,6 +1987,19 @@ def _sibling_export_catalog(units_root: Path) -> tuple[dict, dict]:
     return file_exports, siblings
 
 
+def _fresh(mod):
+    """Reload a pure integration module when its source changed on disk since
+    it was loaded, so a pipeline fix applies to builds already running
+    instead of needing a server restart that kills them."""
+    import importlib
+    try:
+        if Path(mod.__file__).stat().st_mtime > getattr(mod, "_LOADED_MTIME", 0):
+            mod = importlib.reload(mod)
+    except Exception as e:
+        print(f"[conductor] hot reload of {getattr(mod, '__name__', mod)} skipped: {e}")
+    return mod
+
+
 def _is_phaser_integration(unit) -> bool:
     """integration_pass on a Phaser/web build: its wiring is generated
     (conductor/phaser_integration.py) and the model writes only glue.ts."""
@@ -2248,6 +2262,7 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
     if not any(t in plat for t in ("phaser", "javascript", "web", "html")) or "three" in plat:
         return None
     from conductor import phaser_integration as _phi
+    _phi = _fresh(_phi)
     if (unit_dir / _phi.SYSTEMS_REL).is_file():
         # Generated layout: the wiring is correct by construction; judge the glue.
         try:
@@ -2589,6 +2604,7 @@ class UnitBuilder:
         if _is_phaser_integration(unit):
             try:
                 from conductor import addons as _addons
+                _addons = _fresh(_addons)
                 _fam, _chosen = _addons.for_plan(plan)
                 context += _addons.glue_block(_fam, _chosen)
             except Exception as _ab_e:
@@ -3351,11 +3367,13 @@ class UnitBuilder:
         if _is_phaser_integration(unit):
             try:
                 from conductor import phaser_integration as _phi
+                _phi = _fresh(_phi)
                 from conductor.game_families import family_of
                 _glue_body = next((b for r, b in gen
                                    if posixpath.basename(r) in ("glue.ts", "glue.js")), None)
                 _discarded = [r for r, _ in gen if posixpath.basename(r) not in ("glue.ts", "glue.js")]
                 from conductor import addons as _addons
+                _addons = _fresh(_addons)
                 _fam, _chosen = _addons.for_plan(plan)
                 if _chosen:
                     print(f"[conductor] 🧩 integration_pass: add-ons {[a['id'] for a in _chosen]}")

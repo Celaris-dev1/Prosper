@@ -815,8 +815,24 @@ Example system entry:
         # template screens. Every Phaser family template uses main_menu ->
         # game -> game_over; guarantee that flow.
         if is_phaser:
+            # Genre profiles carry multiplayer-template screens (tower_defense:
+            # hero_select, shop, scoreboard; card_game: matchmaking, collection).
+            # A browser game gets the core flow plus only the screens its
+            # description asks for.
+            _desc = (description or "").lower()
+            _core = {boot, "preloader", "main_menu", "game", "game_over"}
+            scenes = [sc for sc in scenes if str(sc.get("key", "")) in _core or any(
+                len(w) > 3 and w not in ("screen", "scene", "game", "menu", "over", "main", "view", "mode", "select")
+                and w in _desc for w in re.split(r"[_\W]+", str(sc.get("key", "")).lower()))]
+            _kept = {str(sc.get("key", "")) for sc in scenes}
+            for sc in scenes:
+                sc["transitions_to"] = [t for t in sc.get("transitions_to") or [] if t in _kept]
             keys = [str(sc.get("key", "")) for sc in scenes]
-            play = [k for k in keys if k not in ("main_menu", "game_over") and not re.search(r"boot|preload|menu|over|pause|setting|credit|hud", k, re.I)]
+            # victory/results screens are not where the game is played (75f6700d:
+            # main_menu -> victory, and no game scene was ever declared).
+            play = [k for k in keys if k not in ("main_menu", "game_over") and not re.search(
+                r"boot|preload|menu|over|pause|setting|credit|hud|victory|win|result|complete|end|leaderboard|shop|collection|select", k, re.I)]
+            play.sort(key=lambda k: 0 if re.search(r"game|play|battle|fight|level|arena|race|track|board|dungeon|field", k, re.I) else 1)
             flow = [("main_menu", ["game" if not play else play[0]]),
                     ("game", ["game_over"]), ("game_over", ["main_menu"])]
             for key, to in flow:
@@ -826,8 +842,9 @@ Example system entry:
                     scenes.append({"key": key, "transitions_to": to, "api_deps": []})
                     keys.append(key)
             for sc in scenes:
-                if sc.get("key") == "main_menu" and not sc.get("transitions_to"):
-                    sc["transitions_to"] = [play[0] if play else "game"]
+                if sc.get("key") == "main_menu":
+                    _p = play[0] if play else "game"
+                    sc["transitions_to"] = [_p] + [t for t in sc.get("transitions_to") or [] if t != _p]
         if is_phaser and not any(
             re.search(r"boot|preload", str(sc.get("key", "")), re.I) for sc in scenes
         ):

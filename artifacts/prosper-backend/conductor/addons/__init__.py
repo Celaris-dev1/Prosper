@@ -24,6 +24,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+_LOADED_MTIME = __import__('os').path.getmtime(__file__)
+
 ROOT = Path(__file__).resolve().parent
 RUNTIME = ROOT / "runtime" / "host.ts"
 OUT_DIR = "integration_pass/addons"          # unit-relative, next to systems.ts
