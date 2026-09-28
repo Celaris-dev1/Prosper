@@ -679,6 +679,51 @@ def _try_pip_install_top(top: str, timeout: float = 20.0) -> bool:
         return False
 
 
+def _ts_syntax_check(unit, unit_dir: Path) -> Optional[CheckResult]:
+    """Parse every .ts/.js file of a browser unit with esbuild (no bundling).
+
+    Only integration_pass ever bundled, so a sibling's syntax error (c3b4723c
+    animation_fx: `t.once?(...)` for `t.once?.(...)`) passed that unit's L1 and
+    then burned integration_pass's patch budget on a file it cannot edit."""
+    import re
+    import shutil
+    import subprocess
+    import tempfile
+    plat = (getattr(unit, "platform", "") or "").lower()
+    if not any(t in plat for t in ("phaser", "web", "html", "javascript", "js")):
+        return None
+    npx = shutil.which("npx")
+    if not npx:
+        return None
+    files = [f for f in unit_dir.rglob("*") if f.suffix in (".ts", ".tsx", ".js", ".mjs") and f.is_file()
+             and not any(x in f.parts for x in ("_failed", "node_modules"))
+             and not f.name.endswith((".min.js", ".d.ts")) and f.name not in ("main.js", "phaser-shim.js")]
+    if not files:
+        return None
+    from core.esbuild_cmd import ESBUILD
+    with tempfile.TemporaryDirectory() as td:
+        try:
+            proc = subprocess.run(
+                [npx, "--yes", ESBUILD, *[str(f.relative_to(unit_dir)) for f in files],
+                 f"--outdir={td}", "--loader:.ts=ts", "--loader:.tsx=tsx", "--loader:.js=ts",
+                 "--loader:.mjs=ts", "--log-limit=0", "--log-level=error"],
+                cwd=str(unit_dir), capture_output=True, text=True, timeout=120)
+        except Exception as e:
+            print(f"[verify_l1] ts syntax check skipped: {e}")
+            return None
+    errs = [l.strip() for l in (proc.stderr or "").splitlines() if "[ERROR]" in l]
+    locs = [l.strip() for l in (proc.stderr or "").splitlines() if re.search(r"\.(ts|tsx|js|mjs):\d+:\d+:$", l.strip())]
+    detail = "; ".join(f"{e} ({l})" for e, l in zip(errs, locs + [""] * len(errs)))[:1500]
+    return CheckResult(
+        name="ts_syntax",
+        tool="esbuild",
+        exit_code=0 if proc.returncode == 0 else 1,
+        stdout_excerpt=("all files parse" if proc.returncode == 0 else detail),
+        stderr_excerpt="" if proc.returncode == 0 else detail,
+        duration_ms=0,
+    )
+
+
 def _integration_bundle_check(unit, unit_dir: Path) -> Optional[CheckResult]:
     """Bundle integration_pass's Phaser entry with esbuild against the real
     units tree, the same way the merger will.
@@ -1630,6 +1675,9 @@ async def verify_l1(unit, unit_dir: Path, config: Optional[L1CheckConfig] = None
     # Additional L1 checks
     checks.append(_reference_integrity_check(unit, unit_dir))
     checks.append(_js_import_integrity_check(unit, unit_dir))
+    _ts = _ts_syntax_check(unit, unit_dir)
+    if _ts is not None:
+        checks.append(_ts)
     if getattr(unit, "id", "") == "integration_pass":
         _ib = _integration_bundle_check(unit, unit_dir)
         if _ib is not None:
