@@ -57,6 +57,11 @@ _PROVIDERS = {"xkiro": "https://api.xkiro.com/v1", "vyce": "https://vyceai.com/v
               "nvidia": "https://integrate.api.nvidia.com/v1"}
 
 
+_PIPELINE_DIRS = ("prosper-backend/conductor", "prosper-backend/scripts", "prosper-backend/routes",
+                  "prosper-backend/core", "prosper-backend/data", ".env")
+_FIXES = BACKEND / "data" / "jules_fixes.jsonl"
+
+
 def enabled() -> bool:
     return os.environ.get("PROSPER_REPAIR", "1") != "0"
 
@@ -80,8 +85,10 @@ def _opencode_config(model: str) -> Dict[str, Any]:
         "autoupdate": False,
         "share": "disabled",
         # edits stay inside the working copy (cwd); no web access needed
-        "permission": {"edit": "allow", "bash": "allow", "webfetch": "deny",
-                       "external_directory": "deny"},
+        "permission": {"edit": "allow", "webfetch": "deny", "external_directory": "deny",
+                       # The game is the job, not Prosper: two runs spent most of
+                       # their time grepping conductor/ and scripts/ (6ac9d2d3, e809757d).
+                       "bash": {"*": "allow", **{f"*{d}*": "deny" for d in _PIPELINE_DIRS}}},
     }
     prov = model.split("/", 1)[0]
     if prov in _PROVIDERS:
@@ -91,8 +98,16 @@ def _opencode_config(model: str) -> Dict[str, Any]:
             "options": {"baseURL": os.environ.get("PROSPER_REPAIR_BASE_URL", _PROVIDERS[prov]),
                         "apiKey": "{env:PROSPER_REPAIR_KEY}"},
             "models": {mid: {"name": mid, "limit": {"context": 262144, "output": 32768}}}}}
-        cfg["small_model"] = model
+    cfg["small_model"] = model
     return cfg
+
+
+def _fallbacks(model: str) -> List[str]:
+    """Models to switch to when the main one stalls without progress. Keyless
+    OpenCode Zen free models by default, so a spent or slow provider never
+    ends the repair."""
+    raw = os.environ.get("PROSPER_REPAIR_FALLBACK_MODELS", "opencode/big-pickle")
+    return [m.strip() for m in raw.split(",") if m.strip() and m.strip() != model]
 
 
 def _snapshot(units: Path) -> Dict[str, str]:
@@ -134,13 +149,74 @@ def _signature(v: Dict[str, Any]) -> str:
     return f"{v.get('verdict')}: {head}".strip()
 
 
+def _map_stack(work: Path, text: str) -> str:
+    """Point at the source: turn `main.js:LINE:COL` frames into the unit .ts
+    file and line they came from (esbuild writes `// <path>.ts` above each
+    module in the bundle; paths are relative to the merger's temp dir)."""
+    bundle = work / "main.js"
+    if not bundle.is_file():
+        return ""
+    try:
+        lines = bundle.read_text(encoding="utf-8", errors="replace").splitlines()
+    except Exception:
+        return ""
+    out, seen = [], set()
+    for m in re.finditer(r"main\.js:(\d+):(\d+)", text):
+        ln = int(m.group(1))
+        if ln in seen or not 0 < ln <= len(lines):
+            continue
+        seen.add(ln)
+        src = None
+        for i in range(ln - 1, -1, -1):
+            c = re.match(r"^// (\S+\.(?:ts|js))$", lines[i])
+            if c:
+                src = re.sub(r"^(?:\.\./)*(?:tmp/[^/]+/)?", "", c.group(1))
+                src = re.sub(r"^.*?/tmp[^/]*/", "", src)
+                break
+        code = lines[ln - 1].strip()
+        where = f"units/{src}" if src else "?"
+        if src and (work / src).is_file() and code:
+            key = code[:50]
+            for j, sl in enumerate((work / src).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if key and key in sl.strip():
+                    where += f":{j}"
+                    break
+        out.append(f"- main.js:{ln} -> {where}\n    {code[:200]}")
+        if len(out) >= 8:
+            break
+    return "\n".join(out)
+
+
 def _evidence(v: Dict[str, Any]) -> str:
     detail = v.get("detail", "") or ""
     keep = [l for l in detail.splitlines()
             if any(k in l for k in ("VERDICT", "addon", "[game]", "PAGEERROR", "probe", "core loop",
                                     "CONSOLE_ERRORS_JSON", "idle:", "assets:"))]
     errs = v.get("console_errors_detail") or v.get("console_errors")
-    return ("\n".join(keep)[-12000:] + ("\n\nERRORS (full):\n" + json.dumps(errs, indent=1)[:12000] if errs else ""))
+    trans = (v.get("transcript") or "")[-3000:]
+    return ("\n".join(keep)[-12000:] + ("\n\nERRORS (full):\n" + json.dumps(errs, indent=1)[:12000] if errs else "")
+            + ("\n\nPLAY TRANSCRIPT (what the gate's bot did and saw):\n" + trans if trans else ""))
+
+
+def _past_fixes(family: str, sig: str, limit: int = 3) -> str:
+    """Earlier successful repairs of similar failures, as hints."""
+    if not _FIXES.is_file():
+        return ""
+    words = set(re.findall(r"[A-Za-z_]{4,}", sig))
+    scored = []
+    for line in _FIXES.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]:
+        try:
+            f = json.loads(line)
+        except Exception:
+            continue
+        overlap = len(words & set(re.findall(r"[A-Za-z_]{4,}", f.get("signature", ""))))
+        score = overlap + (2 if f.get("family") == family else 0)
+        if overlap:
+            scored.append((score, f))
+    scored.sort(key=lambda x: -x[0])
+    return "\n\n".join(f"- [{f.get('family')}] {f.get('signature')}\n  fixed in: {', '.join(f.get('files', []))}\n"
+                        + "\n".join("    " + l for l in (f.get("diff") or "").splitlines()[:40])
+                        for _, f in scored[:limit])
 
 
 def _spec_block(plan: Any) -> str:
@@ -169,7 +245,7 @@ def _spec_block(plan: Any) -> str:
 
 
 def _brief(plan: Any, family: str, scale: str, v: Dict[str, Any], glue_contract: str,
-           caps: str, platform: str) -> str:
+           caps: str, platform: str, where: str = "", past: str = "") -> str:
     title = getattr(getattr(plan, "spec", None), "title", "") or "the game"
     return f"""You are JULES, Prosper's repair agent. The game "{title}" was built by Prosper's pipeline but FAILED
 its post-merge play gate. Your job: make THIS game fully playable and true to its spec. You are working
@@ -200,10 +276,15 @@ deleting features, stubbing gameplay, skipping the menu, or making it trivially 
 - Keep tool calls small (write files in pieces of <=150 lines), use relative paths.
 - Do not open image files.
 - Platform: {platform}. Phaser 3.80 API only.
+- The game is your whole job. Prosper's own code (conductor/, scripts/) is off limits and you do not
+  need it: `./check` tells you everything. If you become convinced the failure is caused by Prosper
+  itself (the merger, the generated files, the gate) and not by the game, write your evidence to
+  `PIPELINE_SUSPECT.md` in this folder and keep fixing whatever you can in the game.
 
 ## THE GATE EVIDENCE (why it failed)
 {_evidence(v)}
-
+{('## WHERE IT CRASHED (bundle frames mapped to source files)' + chr(10) + where + chr(10)) if where else ''}
+{('## PAST REPAIRS OF SIMILAR FAILURES (hints only: verify against this game before applying)' + chr(10) + past + chr(10)) if past else ''}
 ## THE FULL GAME SPEC (what the game must be)
 {_spec_block(plan)}
 
@@ -304,7 +385,9 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
         glue_contract, caps, scale = "", "", "small"
         log(f"[jules] context partly unavailable: {e}")
 
-    brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform)
+    ev_text = json.dumps(play_v.get("console_errors_detail") or play_v.get("console_errors") or "") + (play_v.get("detail") or "")
+    brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform,
+                   where=_map_stack(work, ev_text), past=_past_fixes(family, _signature(play_v)))
     (rdir / "REPAIR_BRIEF.md").write_text(brief, encoding="utf-8")
     _write_check(rdir, platform, family)
 
@@ -326,6 +409,8 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
     journal = root / "repairs.jsonl"
     before_sig = _signature(play_v)
     v = play_v
+    fallbacks = _fallbacks(model)
+    stuck, prev_changed, last_sus = 0, None, ""
     log(f"[jules] {pid}: repair r{n} started with {model} ({len(keys)} key(s)); failure: {before_sig}")
 
     for rnd in range(1, max_rounds + 1):
@@ -360,12 +445,27 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
         except Exception as e:
             v = {"verdict": "error", "detail": f"repair check crashed: {e}"}
         changed, diff = _diff(base, _snapshot(work))
+        # A model that keeps stalling without touching the game gets replaced
+        # (the session continues on the fallback with the same context).
+        stuck = stuck + 1 if (why and diff == prev_changed) else 0
+        prev_changed = diff
+        if stuck >= 2 and fallbacks:
+            model = fallbacks.pop(0)
+            (oc / "opencode.json").write_text(json.dumps(_opencode_config(model), indent=1))
+            stuck = 0
+            log(f"[jules] {pid}: no progress on two rounds; switching model to {model}")
         entry = {"round": rnd, "repair": f"r{n}", "model": model, "minutes": round((time.time() - t0) / 60, 1),
                  "failure_before": before_sig, "verdict_after": v.get("verdict"),
                  "failure_after": _signature(v) if v.get("verdict") != "playable" else "",
                  "files_changed": changed, "restored_generated": restored, "ts": time.time()}
         with journal.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({**entry, "diff": diff[:60000]}) + "\n")
+        sus = pipeline_suspicions(rdir)
+        if sus and sus != last_sus:
+            last_sus = sus
+            with journal.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"round": rnd, "repair": f"r{n}", "pipeline_suspect": sus}) + "\n")
+            log(f"[jules] {pid}: ⚠️ agent suspects the pipeline: {sus[:200]}")
         log(f"[jules] {pid}: round {rnd} -> {v.get('verdict')} ({len(changed)} file(s) changed"
             + (f", restored {len(restored)} generated" if restored else "") + ")")
         if v.get("verdict") == "playable":
@@ -377,10 +477,24 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                 elif dst.is_file():
                     dst.unlink()
             log(f"[jules] {pid}: ✅ repaired in {rnd} round(s); copied {len(changed)} file(s) back")
+            try:
+                _FIXES.parent.mkdir(parents=True, exist_ok=True)
+                with _FIXES.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"ts": time.time(), "project": pid, "family": family,
+                                         "signature": before_sig, "files": changed, "model": model,
+                                         "rounds": rnd, "diff": diff[:6000]}) + "\n")
+            except Exception:
+                pass
             return {**v, "repaired": True, "repair_rounds": rnd, "repair_files": changed,
                     "repair_failure": before_sig}
     log(f"[jules] {pid}: ❌ not repaired; build fails as before")
     return None
+
+
+def pipeline_suspicions(rdir: Path) -> str:
+    """What Jules thinks is Prosper's fault, if it wrote anything."""
+    f = rdir / "PIPELINE_SUSPECT.md"
+    return f.read_text(encoding="utf-8", errors="replace")[:4000] if f.is_file() else ""
 
 
 def _check(work: Path, platform: str, family: str, pid: str) -> Dict[str, Any]:

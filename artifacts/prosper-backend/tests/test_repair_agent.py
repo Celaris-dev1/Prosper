@@ -85,3 +85,33 @@ def test_nvidia_provider_keeps_namespaced_model_id(monkeypatch):
     p = cfg["provider"]["nvidia"]
     assert p["options"]["baseURL"] == "https://integrate.api.nvidia.com/v1"
     assert list(p["models"]) == ["z-ai/glm-5.3"] and "nvapi" not in json.dumps(cfg)
+
+
+def test_stack_frames_map_to_unit_sources(tmp_path):
+    (tmp_path / "combat/src").mkdir(parents=True)
+    (tmp_path / "combat/src/Enemy.ts").write_text("export class Enemy {\n  hit() {\n    this.hp.add(1);\n  }\n}\n")
+    (tmp_path / "main.js").write_text("var a;\n// ../../tmp/tmpab12/combat/src/Enemy.ts\nvar Enemy = class {\n  hit() {\n    this.hp.add(1);\n  }\n};\n")
+    out = R._map_stack(tmp_path, "TypeError at hit (http://127.0.0.1:1/main.js:5:13)")
+    assert "units/combat/src/Enemy.ts:3" in out and "this.hp.add(1)" in out
+
+
+def test_bash_cannot_read_the_pipeline():
+    cfg = R._opencode_config("nvidia/z-ai/glm-5.3")
+    bash = cfg["permission"]["bash"]
+    assert bash["*"] == "allow" and bash["*prosper-backend/conductor*"] == "deny"
+    assert bash["*prosper-backend/scripts*"] == "deny" and bash["*.env*"] == "deny"
+
+
+def test_past_fixes_are_offered_for_similar_failures(tmp_path, monkeypatch):
+    f = tmp_path / "fixes.jsonl"
+    f.write_text(json.dumps({"family": "side_view", "signature": "game-error: glue.setup failed TypeError reading add",
+                             "files": ["integration_pass/integration_pass/glue.ts"], "diff": "-a\n+b"}) + "\n"
+                 + json.dumps({"family": "racing", "signature": "no-boot: unrelated", "files": ["x.ts"]}) + "\n")
+    monkeypatch.setattr(R, "_FIXES", f)
+    hint = R._past_fixes("side_view", "game-error: glue.setup failed TypeError reading sprite")
+    assert "glue.ts" in hint and "x.ts" not in hint
+
+
+def test_fallback_excludes_current_model(monkeypatch):
+    monkeypatch.setenv("PROSPER_REPAIR_FALLBACK_MODELS", "opencode/big-pickle,nvidia/z-ai/glm-5.3")
+    assert R._fallbacks("nvidia/z-ai/glm-5.3") == ["opencode/big-pickle"]
