@@ -115,3 +115,12 @@ def test_past_fixes_are_offered_for_similar_failures(tmp_path, monkeypatch):
 def test_fallback_excludes_current_model(monkeypatch):
     monkeypatch.setenv("PROSPER_REPAIR_FALLBACK_MODELS", "opencode/big-pickle,nvidia/z-ai/glm-5.3")
     assert R._fallbacks("nvidia/z-ai/glm-5.3") == ["opencode/big-pickle"]
+
+
+def test_repaired_glue_must_meet_the_glue_contract(tmp_path):
+    g = tmp_path / "integration_pass/integration_pass/glue.ts"
+    g.parent.mkdir(parents=True)
+    g.write_text("export function tick(ctx, t, d) {}\n")
+    assert "setup" in R._glue_contract_defect(tmp_path)
+    g.write_text("export async function setup(ctx) {}\nexport function tick(ctx, t, d) {}\n")
+    assert R._glue_contract_defect(tmp_path) == ""

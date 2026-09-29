@@ -445,6 +445,13 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
             v = _check(work, platform, family, pid)
         except Exception as e:
             v = {"verdict": "error", "detail": f"repair check crashed: {e}"}
+        if v.get("verdict") == "playable":
+            # The agent's glue must meet the same contract as the pipeline's
+            # (d072e129's repair drew its own HUD text beside the HUD overlay).
+            gd = _glue_contract_defect(work)
+            if gd:
+                v = {**v, "verdict": "glue-contract", "detail": gd,
+                     "console_errors_detail": [gd]}
         changed, diff = _diff(base, _snapshot(work))
         # A model that keeps stalling without touching the game gets replaced
         # (the session continues on the fallback with the same context).
@@ -496,6 +503,17 @@ def pipeline_suspicions(rdir: Path) -> str:
     """What Jules thinks is Prosper's fault, if it wrote anything."""
     f = rdir / "PIPELINE_SUSPECT.md"
     return f.read_text(encoding="utf-8", errors="replace")[:4000] if f.is_file() else ""
+
+
+def _glue_contract_defect(work: Path) -> str:
+    glue = work / "integration_pass" / "integration_pass" / "glue.ts"
+    if not glue.is_file():
+        return ""
+    try:
+        from conductor import phaser_integration as _phi
+        return _phi.glue_defect(glue.read_text(encoding="utf-8", errors="replace"), _phi.catalog(work)) or ""
+    except Exception:
+        return ""
 
 
 def _check(work: Path, platform: str, family: str, pid: str) -> Dict[str, Any]:
