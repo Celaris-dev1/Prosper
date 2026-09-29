@@ -105,7 +105,7 @@ def _opencode_config(model: str) -> Dict[str, Any]:
                         "apiKey": "{env:PROSPER_REPAIR_KEY}"},
             "models": {mid: {"name": mid, "limit": {"context": 262144, "output": 32768},
                              # Unbounded thinking made single steps run 10+ minutes.
-                             "options": {"reasoning_effort": os.environ.get("PROSPER_REPAIR_REASONING", "medium")}}}}}
+                             "options": {"reasoning_effort": os.environ.get("PROSPER_REPAIR_REASONING", "low")}}}}}
     cfg["small_model"] = model
     return cfg
 
