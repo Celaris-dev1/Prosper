@@ -1911,6 +1911,10 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
         r = str(rel)
         if not r.endswith((".ts", ".js")) or "/tests/" in f"/{r}" or ".test." in r or r.endswith("index.html"):
             continue
+        # Add-on files are installed by the pipeline, not written by the model;
+        # judging them made every f9b5c58c integration pass "regenerate" forever.
+        if "/addons/" in f"/{r}":
+            continue
         try:
             code = (unit_dir / r).read_text(encoding="utf-8", errors="replace")
         except Exception:
