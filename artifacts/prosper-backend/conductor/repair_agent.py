@@ -388,6 +388,28 @@ def _run_agent(args: List[str], rdir: Path, env: Dict[str, str], timeout: float)
     return out, why
 
 
+def _resume_from_previous(root: Path, work: Path) -> None:
+    """A restart used to throw away hours of repair work (only a passing repair
+    is copied back). Start from the newest earlier repair's edited files instead;
+    ``base`` stays the pristine build so the diff/journal still show the full fix."""
+    try:
+        last = None
+        for line in (root / "repairs.jsonl").read_text(encoding="utf-8").splitlines():
+            d = json.loads(line)
+            if d.get("files_changed") and d.get("repair"):
+                last = d
+        if not last:
+            return
+        prev = root / "repair" / last["repair"] / "units"
+        for rel in last["files_changed"]:
+            src = prev / rel
+            if src.is_file() and not _GENERATED.search(rel):
+                (work / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, work / rel)
+    except Exception:
+        pass
+
+
 def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                play_v: Dict[str, Any], log: Callable[[str], None] = print) -> Optional[Dict[str, Any]]:
     """Repair a failed build in a working copy. Returns the passing play verdict
@@ -403,6 +425,7 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
     work = rdir / "units"
     shutil.copytree(units_dir, work, ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
     base = _snapshot(work)
+    _resume_from_previous(root, work)
     generated = {k: v for k, v in base.items() if _GENERATED.search(k)}
 
     try:
