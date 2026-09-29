@@ -1800,7 +1800,16 @@ class ConductorService:
             pass
         keys: List[str] = []
         for code in js_files:
-            keys += re.findall(r"super\(\s*['\"]([A-Za-z0-9_]+)['\"]", code)
+            # Only Scene subclasses register scenes (ccaa31ff: WoodBlock's
+            # super('wood') made 'wood' and 'stone' scenes, and the object form
+            # super({ key: 'game' }) of the real game scene was missed).
+            for cm in re.finditer(r"\bclass(?:\s+[\w$]+)?\s+extends\s+([\w.$]+)\s*\{", code):
+                if not re.search(r"Scene\d*$", cm.group(1)):
+                    continue
+                sk = re.search(r"super\(\s*(?:\{\s*key\s*:\s*)?['\"]([A-Za-z0-9_]+)['\"]",
+                               code[cm.end():cm.end() + 4000])
+                if sk:
+                    keys.append(sk.group(1))
             keys += re.findall(
                 r"scene\s*:\s*\[\s*([^\]\n]+?)\]", code, re.S)
         # Flatten scene: [BootScene, GameScene] name lists -> keys
