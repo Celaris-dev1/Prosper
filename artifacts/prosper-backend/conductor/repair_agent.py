@@ -410,7 +410,8 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
     before_sig = _signature(play_v)
     v = play_v
     fallbacks = _fallbacks(model)
-    stuck, prev_changed, last_sus = 0, None, ""
+    # "" = nothing changed yet, so a first stalled round already counts.
+    stuck, prev_changed, last_sus = 0, "", ""
     log(f"[jules] {pid}: repair r{n} started with {model} ({len(keys)} key(s)); failure: {before_sig}")
 
     for rnd in range(1, max_rounds + 1):
