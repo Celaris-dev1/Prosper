@@ -5045,7 +5045,11 @@ Be surgical."""
             if not src_p.exists():
                 print(f"[conductor] asset_manifest: missing source file {src_p} — skipped")
                 continue
-            rel_dest = Path(e["entity_id"]) / src_p.name
+            # Remote names arrive URL-encoded ("crypt%20of%20dracula.png"); a
+            # server decodes %20 and then misses the file (12bf7d38 gate: 404).
+            from urllib.parse import unquote as _unq
+            _safe = re.sub(r"[^A-Za-z0-9._-]+", "_", _unq(src_p.name)).strip("_") or "asset"
+            rel_dest = Path(e["entity_id"]) / _safe
             dest = asset_dir / "downloaded" / rel_dest
             dest.parent.mkdir(parents=True, exist_ok=True)
             try:

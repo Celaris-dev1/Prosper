@@ -653,6 +653,37 @@ export function tick(_ctx: GameContext, _time: number, _delta: number): void {}
 """
 
 
+def _safe_asset_paths(units_root: Path, load_lines: list[str]) -> list[str]:
+    """Rename asset files whose names a web server cannot round-trip (spaces,
+    %-escapes) and point their load lines at the new names. 12bf7d38 shipped
+    'crypt%20of%20dracula.png': the server decoded %20 and 404'd."""
+    from urllib.parse import unquote
+    out = []
+    for line in load_lines:
+        m = re.search(r"(['\"])([^'\"]+\.(?:png|jpe?g|gif|webp|svg|mp3|ogg|wav|m4a|json|xml|fnt))\1", line)
+        if not m or not re.search(r"[%\s]", m.group(2)) or m.group(2).startswith("http"):
+            out.append(line)
+            continue
+        rel = m.group(2)
+        d, _, name = rel.rpartition("/")
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", unquote(name)).strip("_") or "asset"
+        new_rel = f"{d}/{safe}" if d else safe
+        for cand in (rel, unquote(rel)):
+            src = units_root / cand
+            if src.is_file():
+                try:
+                    src.rename(units_root / new_rel)
+                except OSError:
+                    break
+                line = line.replace(rel, new_rel)
+                break
+        else:
+            if (units_root / new_rel).is_file():
+                line = line.replace(rel, new_rel)
+        out.append(line)
+    return out
+
+
 def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list[str],
                title: str = "Game", family: str = "",
                addons: Optional[list] = None) -> tuple[list[tuple[str, str]], list[dict], str]:
@@ -661,6 +692,7 @@ def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list
     ``addons``: conductor.addons.select(...) output; their sources, the host
     runtime and addons/index.ts are always emitted (an empty list installs none)."""
     cat = catalog(units_root)
+    load_lines = _safe_asset_paths(units_root, load_lines)
     fp = frontend_plan or {}
     scenes = [s.get("key") if isinstance(s, dict) else getattr(s, "key", None)
               for s in (fp.get("scenes") or [])]

@@ -58,3 +58,15 @@ def test_catalog_ignores_unit_folders_not_in_the_plan(tmp_path):
     assert {d.name for d in PI._unit_dirs(tmp_path)} == {"core_loop", "arena"}
     (tmp_path / ".plan_units.json").write_text(json.dumps(["arena"]))
     assert {d.name for d in PI._unit_dirs(tmp_path)} == {"arena"}
+
+
+def test_asset_files_with_unsafe_names_are_renamed_and_relinked(tmp_path):
+    from conductor.phaser_integration import _safe_asset_paths
+    d = tmp_path / "asset_manifest/assets/downloaded/bg"
+    d.mkdir(parents=True)
+    (d / "crypt%20of%20dracula.png").write_bytes(b"x")
+    lines = ["this.load.image('bg', 'asset_manifest/assets/downloaded/bg/crypt%20of%20dracula.png');",
+             "this.load.image('ok', 'asset_manifest/assets/downloaded/bg/ok.png');"]
+    out = _safe_asset_paths(tmp_path, lines)
+    assert "bg/crypt_of_dracula.png" in out[0] and (d / "crypt_of_dracula.png").is_file()
+    assert out[1] == lines[1]
