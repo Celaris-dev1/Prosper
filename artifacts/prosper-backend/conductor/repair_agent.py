@@ -244,8 +244,28 @@ def _spec_block(plan: Any) -> str:
     return json.dumps(blob, indent=1, default=str)[:40000]
 
 
+def _inline_sources(work: Path, where: str, budget: int = 45000) -> str:
+    """The files a repair almost always needs, pasted into the brief so the
+    agent skips the read-one-file-per-step warm-up (each step costs ~1 min)."""
+    rels = ["integration_pass/integration_pass/glue.ts"]
+    for m in re.finditer(r"units/(\S+?\.(?:ts|js))", where or ""):
+        rels.append(m.group(1))
+    out, seen = [], set()
+    for rel in rels:
+        if rel in seen or _GENERATED.search(rel) or not (work / rel).is_file():
+            continue
+        seen.add(rel)
+        body = (work / rel).read_text(encoding="utf-8", errors="replace")
+        if len(body) > budget:
+            continue
+        budget -= len(body)
+        numbered = "\n".join(f"{i}: {l}" for i, l in enumerate(body.splitlines(), 1))
+        out.append(f"### units/{rel}\n```ts\n{numbered}\n```")
+    return "\n\n".join(out)
+
+
 def _brief(plan: Any, family: str, scale: str, v: Dict[str, Any], glue_contract: str,
-           caps: str, platform: str, where: str = "", past: str = "") -> str:
+           caps: str, platform: str, where: str = "", past: str = "", sources: str = "") -> str:
     title = getattr(getattr(plan, "spec", None), "title", "") or "the game"
     return f"""You are JULES, Prosper's repair agent. The game "{title}" was built by Prosper's pipeline but FAILED
 its post-merge play gate. Your job: make THIS game fully playable and true to its spec. You are working
@@ -273,7 +293,11 @@ deleting features, stubbing gameplay, skipping the menu, or making it trivially 
   do: `integration_pass/integration_pass/systems.ts`, `main.ts`, `scenes/*.ts`, `addons/**`, and any
   `main.js` / `index.html` / `phaser-shim.js`. Use what they export instead.
 - Never touch `*.env`, never run git, never use the network, never write outside this folder.
-- Keep tool calls small (write files in pieces of <=150 lines), use relative paths.
+- SPEED MATTERS: every model step costs about a minute, so use as few steps as possible. The
+  key source files are pasted below: do not re-read them. When you need more, read several files in
+  ONE step (issue multiple tool calls together, or one `cat a b c`). Make all related edits in one
+  step, then run `./check`. Do not explore, list directories or narrate between steps.
+- Write files in pieces of <=250 lines, use relative paths.
 - Do not open image files.
 - Platform: {platform}. Phaser 3.80 API only.
 - The game is your whole job. Prosper's own code (conductor/, scripts/) is off limits and you do not
@@ -285,6 +309,7 @@ deleting features, stubbing gameplay, skipping the menu, or making it trivially 
 {_evidence(v)}
 {('## WHERE IT CRASHED (bundle frames mapped to source files)' + chr(10) + where + chr(10)) if where else ''}
 {('## PAST REPAIRS OF SIMILAR FAILURES (hints only: verify against this game before applying)' + chr(10) + past + chr(10)) if past else ''}
+{('## KEY SOURCES (already read for you; line-numbered)' + chr(10) + sources + chr(10)) if sources else ''}
 ## THE FULL GAME SPEC (what the game must be)
 {_spec_block(plan)}
 
@@ -323,7 +348,7 @@ def _run_agent(args: List[str], rdir: Path, env: Dict[str, str], timeout: float)
     """Run opencode, killing it if the provider reports a spent quota (it hangs
     instead of exiting) or if it makes no progress for STALL minutes.
     Returns (output, reason-it-was-stopped-or-empty)."""
-    stall_s = 60 * int(os.environ.get("PROSPER_REPAIR_STALL_MINUTES", "10"))
+    stall_s = 60 * int(os.environ.get("PROSPER_REPAIR_STALL_MINUTES", "7"))
     outp = rdir / ".agent_out.txt"
     with outp.open("wb") as fh:
         proc = subprocess.Popen(args, cwd=str(rdir), env=env, stdin=subprocess.DEVNULL,
@@ -386,8 +411,9 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
         log(f"[jules] context partly unavailable: {e}")
 
     ev_text = json.dumps(play_v.get("console_errors_detail") or play_v.get("console_errors") or "") + (play_v.get("detail") or "")
-    brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform,
-                   where=_map_stack(work, ev_text), past=_past_fixes(family, _signature(play_v)))
+    where = _map_stack(work, ev_text)
+    brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform, where=where,
+                   past=_past_fixes(family, _signature(play_v)), sources=_inline_sources(work, where))
     (rdir / "REPAIR_BRIEF.md").write_text(brief, encoding="utf-8")
     _write_check(rdir, platform, family)
 
