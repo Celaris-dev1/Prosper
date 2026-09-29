@@ -88,7 +88,13 @@ def _opencode_config(model: str) -> Dict[str, Any]:
         "permission": {"edit": "allow", "webfetch": "deny", "external_directory": "deny",
                        # The game is the job, not Prosper: two runs spent most of
                        # their time grepping conductor/ and scripts/ (6ac9d2d3, e809757d).
-                       "bash": {"*": "allow", **{f"*{d}*": "deny" for d in _PIPELINE_DIRS}}},
+                       "bash": {"*": "allow", **{f"*{d}*": "deny" for d in _PIPELINE_DIRS}},
+                       # The repair folder lives inside Prosper's git repo, so opencode
+                       # treats the repo as internal: block reads of pipeline code too
+                       # (not data/: the repair folder itself is under it).
+                       **{t: {"*": "allow", **{f"*{d}*": "deny" for d in _PIPELINE_DIRS
+                                                   if d != "prosper-backend/data"}}
+                          for t in ("read", "grep", "glob", "list")}},
     }
     prov = model.split("/", 1)[0]
     if prov in _PROVIDERS:
