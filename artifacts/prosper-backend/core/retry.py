@@ -193,13 +193,22 @@ async def retry_with_backoff(
     _EMPTY_WAIVE_CAP = 9
     _waives = [0]  # shared mutable so the exception branch above can bump it
     _drops = [0]   # consecutive mid-stream disconnects
+    _open_waits = [0]  # recovery windows waited out on an open breaker
     attempt = 0
     while True:
         _budget = max_retries + _waives[0]
         suggested_delay: Optional[float] = None
         try:
-            # Check circuit breaker
+            # Check circuit breaker. While it is open, wait out the recovery
+            # window instead of spending attempts: six builds sharing one
+            # provider each burned their retries in the 30 s a trip lasts, and
+            # Grave Hand (12bf7d38) failed on nothing but "Circuit breaker open".
             if circuit_breaker and not circuit_breaker.can_attempt():
+                if _open_waits[0] < 2:
+                    _open_waits[0] += 1
+                    left = circuit_breaker.recovery_timeout - (time.time() - circuit_breaker.last_failure_time)
+                    await asyncio.sleep(max(1.0, left) + random.uniform(0, 3))
+                    continue
                 raise RuntimeError("Circuit breaker open")
 
             try:
