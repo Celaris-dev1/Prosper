@@ -790,6 +790,16 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
     wire to siblings by contract and cannot self-repair), matching the Python
     reference-integrity exemption.
     """
+    # Mechanical export/import mismatches are fixed here, before judging, so
+    # the patch budget goes to real defects (b3ffd2ac enemy_ai parked on
+    # "'EnemyBase' imported from './EnemyBase' but not exported there").
+    try:
+        from conductor import import_fixer as _imf
+        for _c in _imf.fix_unit_imports(unit_dir)[:20]:
+            print(f"[l1] import fix in {getattr(unit, 'id', '?')}: {_c}")
+    except Exception as _imf_e:
+        print(f"[l1] import fixer skipped: {_imf_e}")
+
     import re
     import posixpath
     # integration_pass's CROSS-unit imports are checked by the builder's wiring
@@ -921,7 +931,7 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
 
     def _exports(name: str, content: str) -> bool:
         return bool(re.search(
-            rf'\bexport\s+(?:default\s+)?(?:class|function\*?|const|let|var|interface|type|enum)\s+{re.escape(name)}\b',
+            rf'\bexport\s+(?:class|function\*?|const|let|var|interface|type|enum)\s+{re.escape(name)}\b',
             content,
         )) or bool(re.search(rf'\bexport\s*(?:type\s*)?\{{[^}}]*\b{re.escape(name)}\b[^}}]*\}}', content)) \
             or bool(re.search(r'\bexport\s*\*\s*from\b', content))
