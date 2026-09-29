@@ -1,0 +1,174 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Slime Hopper 4 Security Schema",
+  "description": "JWT auth model, RBAC roles, rate limits, and hardening headers for Slime Hopper 4",
+  "type": "object",
+  "required": ["jwt", "rbac", "rateLimiting", "headers", "sanitisation"],
+  "properties": {
+    "jwt": {
+      "type": "object",
+      "required": ["algorithm", "issuer", "audience", "accessTokenTtlSeconds", "refreshTokenTtlSeconds", "header", "prefix"],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": ["RS256"],
+          "description": "Asymmetric signing to prevent auth-bypass via none algorithm"
+        },
+        "issuer": {
+          "type": "string",
+          "const": "slime-hopper-4"
+        },
+        "audience": {
+          "type": "string",
+          "const": "slime-hopper-client"
+        },
+        "accessTokenTtlSeconds": {
+          "type": "integer",
+          "const": 900
+        },
+        "refreshTokenTtlSeconds": {
+          "type": "integer",
+          "const": 604800
+        },
+        "header": {
+          "type": "string",
+          "const": "Authorization"
+        },
+        "prefix": {
+          "type": "string",
+          "const": "Bearer "
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions", "defaultRole"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["guest", "player", "admin"]
+          },
+          "uniqueItems": true
+        },
+        "permissions": {
+          "type": "object",
+          "required": ["guest", "player", "admin"],
+          "properties": {
+            "guest": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Unauthenticated permissions"
+            },
+            "player": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "admin": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "defaultRole": {
+          "type": "string",
+          "const": "player"
+        }
+      }
+    },
+    "rateLimiting": {
+      "type": "object",
+      "required": ["global", "perEndpoint"],
+      "properties": {
+        "global": {
+          "type": "object",
+          "required": ["windowMs", "maxRequests"],
+          "properties": {
+            "windowMs": { "type": "integer" },
+            "maxRequests": { "type": "integer" }
+          }
+        },
+        "perEndpoint": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["windowMs", "maxRequests"],
+            "properties": {
+              "windowMs": { "type": "integer" },
+              "maxRequests": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "headers": {
+      "type": "object",
+      "required": ["contentSecurityPolicy", "xFrameOptions", "xContentTypeOptions", "referrerPolicy", "strictTransportSecurity"],
+      "properties": {
+        "contentSecurityPolicy": { "type": "string" },
+        "xFrameOptions": { "type": "string" },
+        "xContentTypeOptions": { "type": "string" },
+        "referrerPolicy": { "type": "string" },
+        "strictTransportSecurity": { "type": "string" }
+      }
+    },
+    "sanitisation": {
+      "type": "object",
+      "required": ["xss", "sqlInjection", "csrf"],
+      "properties": {
+        "xss": { "type": "string" },
+        "sqlInjection": { "type": "string" },
+        "csrf": { "type": "string" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "jwt": {
+        "algorithm": "RS256",
+        "issuer": "slime-hopper-4",
+        "audience": "slime-hopper-client",
+        "accessTokenTtlSeconds": 900,
+        "refreshTokenTtlSeconds": 604800,
+        "header": "Authorization",
+        "prefix": "Bearer "
+      },
+      "rbac": {
+        "roles": ["guest", "player", "admin"],
+        "permissions": {
+          "guest": ["auth:register", "auth:login", "levels:read", "scores:read"],
+          "player": ["auth:*", "levels:read", "scores:write", "scores:read", "progress:*"],
+          "admin": ["*"]
+        },
+        "defaultRole": "player"
+      },
+      "rateLimiting": {
+        "global": {
+          "windowMs": 60000,
+          "maxRequests": 100
+        },
+        "perEndpoint": {
+          "POST /auth/login": { "windowMs": 60000, "maxRequests": 5 },
+          "POST /auth/register": { "windowMs": 3600000, "maxRequests": 10 },
+          "POST /auth/refresh": { "windowMs": 60000, "maxRequests": 20 },
+          "POST /scores": { "windowMs": 60000, "maxRequests": 30 },
+          "GET /scores/leaderboard": { "windowMs": 60000, "maxRequests": 60 },
+          "POST /progress": { "windowMs": 60000, "maxRequests": 60 }
+        }
+      },
+      "headers": {
+        "contentSecurityPolicy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
+        "xFrameOptions": "DENY",
+        "xContentTypeOptions": "nosniff",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "strictTransportSecurity": "max-age=31536000; includeSubDomains"
+      },
+      "sanitisation": {
+        "xss": "All user input escaped via DOMPurify + textContent only, no innerHTML with unsanitized data",
+        "sqlInjection": "Parameterized queries / prepared statements only, no string interpolation, ORM with escaping",
+        "csrf": "SameSite=Strict cookies, double-submit token for state-changing requests, Origin/Referer validation"
+      }
+    }
+  ]
+}

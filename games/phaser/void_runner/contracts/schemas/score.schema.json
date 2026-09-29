@@ -1,0 +1,97 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "schemas/score.schema.json",
+  "title": "Void Runner score/run schemas",
+  "definitions": {
+    "ScoreSubmitRequest": {
+      "type": "object",
+      "required": ["score", "waveReached", "durationMs"],
+      "additionalProperties": false,
+      "properties": {
+        "score": { "type": "integer", "minimum": 0, "maximum": 100000000 },
+        "waveReached": { "type": "integer", "minimum": 1, "maximum": 999 },
+        "durationMs": { "type": "integer", "minimum": 1000, "maximum": 86400000 },
+        "enemiesDestroyed": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "powerupsCollected": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "bossDefeated": { "type": "boolean", "default": false }
+      }
+    },
+    "ScoreRecord": {
+      "type": "object",
+      "required": ["id", "userId", "username", "score", "waveReached", "durationMs", "createdAt"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "userId": { "type": "string", "format": "uuid" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "score": { "type": "integer", "minimum": 0 },
+        "waveReached": { "type": "integer", "minimum": 1 },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "enemiesDestroyed": { "type": "integer", "minimum": 0 },
+        "powerupsCollected": { "type": "integer", "minimum": 0 },
+        "bossDefeated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "LeaderboardResponse": {
+      "type": "object",
+      "required": ["scores", "total"],
+      "additionalProperties": false,
+      "properties": {
+        "scores": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/definitions/ScoreRecord" }
+        },
+        "total": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ScoreListResponse": {
+      "type": "object",
+      "required": ["scores"],
+      "additionalProperties": false,
+      "properties": {
+        "scores": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/definitions/ScoreRecord" }
+        }
+      }
+    },
+    "RunTelemetryRequest": {
+      "type": "object",
+      "required": ["sessionId", "events"],
+      "additionalProperties": false,
+      "properties": {
+        "sessionId": { "type": "string", "format": "uuid" },
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "required": ["type", "atMs"],
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["wave_start", "enemy_destroyed", "player_hit", "powerup_collected", "boss_spawn", "boss_defeated", "game_over"]
+              },
+              "atMs": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+              "wave": { "type": "integer", "minimum": 1, "maximum": 999 },
+              "detail": { "type": "string", "maxLength": 64 }
+            }
+          }
+        }
+      }
+    },
+    "RunTelemetryResponse": {
+      "type": "object",
+      "required": ["accepted"],
+      "additionalProperties": false,
+      "properties": {
+        "accepted": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

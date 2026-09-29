@@ -1,0 +1,116 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "security.schema.json",
+  "title": "Void Runner security model",
+  "type": "object",
+  "required": ["auth", "rbac", "rateLimits", "headers", "inputSanitisation"],
+  "properties": {
+    "auth": {
+      "type": "object",
+      "required": ["scheme", "tokenFormat", "accessTokenTtlSeconds", "refreshTokenTtlSeconds", "claims"],
+      "properties": {
+        "scheme": { "const": "http-bearer-jwt" },
+        "tokenFormat": { "const": "JWT HS256" },
+        "accessTokenTtlSeconds": { "const": 900 },
+        "refreshTokenTtlSeconds": { "const": 1209600 },
+        "claims": {
+          "type": "object",
+          "required": ["sub", "role", "iat", "exp"],
+          "properties": {
+            "sub": { "type": "string", "description": "player UUID" },
+            "role": { "enum": ["player", "moderator", "admin"] },
+            "iat": { "type": "integer" },
+            "exp": { "type": "integer" }
+          }
+        },
+        "secretSource": { "const": "env:JWT_SECRET", "description": "Never hardcoded; loaded from environment." }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "endpointPermissions"],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": { "enum": ["player", "moderator", "admin"] }
+        },
+        "endpointPermissions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["method", "path", "roles"],
+            "properties": {
+              "method": { "enum": ["GET", "POST", "PUT", "DELETE"] },
+              "path": { "type": "string" },
+              "roles": { "type": "array", "items": { "enum": ["player", "moderator", "admin", "anonymous"] } }
+            }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["default", "auth", "scoreSubmit"],
+      "properties": {
+        "default": {
+          "type": "object",
+          "required": ["requestsPerMinute", "keyedBy"],
+          "properties": {
+            "requestsPerMinute": { "const": 120 },
+            "keyedBy": { "const": "ip+userId" }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "required": ["requestsPerMinute", "keyedBy"],
+          "properties": {
+            "requestsPerMinute": { "const": 10 },
+            "keyedBy": { "const": "ip" }
+          }
+        },
+        "scoreSubmit": {
+          "type": "object",
+          "required": ["requestsPerMinute", "keyedBy"],
+          "properties": {
+            "requestsPerMinute": { "const": 12 },
+            "keyedBy": { "const": "userId" }
+          }
+        }
+      }
+    },
+    "headers": {
+      "type": "object",
+      "required": ["contentSecurityPolicy", "xContentTypeOptions", "xFrameOptions", "referrerPolicy"],
+      "properties": {
+        "contentSecurityPolicy": {
+          "const": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
+        },
+        "xContentTypeOptions": { "const": "nosniff" },
+        "xFrameOptions": { "const": "DENY" },
+        "referrerPolicy": { "const": "no-referrer" }
+      }
+    },
+    "inputSanitisation": {
+      "type": "object",
+      "required": ["validateAgainstJsonSchema", "escapeHtmlInResponses", "parameterisedSqlOnly", "maxBodyBytes"],
+      "properties": {
+        "validateAgainstJsonSchema": { "const": true },
+        "escapeHtmlInResponses": { "const": true },
+        "parameterisedSqlOnly": { "const": true },
+        "maxBodyBytes": { "const": 16384 }
+      }
+    }
+  },
+  "definitions": {
+    "defaultEndpointPermissions": [
+      { "method": "POST", "path": "/api/v1/auth/register", "roles": ["anonymous"] },
+      { "method": "POST", "path": "/api/v1/auth/login", "roles": ["anonymous"] },
+      { "method": "POST", "path": "/api/v1/auth/refresh", "roles": ["anonymous"] },
+      { "method": "POST", "path": "/api/v1/scores", "roles": ["player", "moderator", "admin"] },
+      { "method": "GET", "path": "/api/v1/scores", "roles": ["player", "moderator", "admin"] },
+      { "method": "GET", "path": "/api/v1/scores/me", "roles": ["player", "moderator", "admin"] },
+      { "method": "POST", "path": "/api/v1/runs", "roles": ["player", "moderator", "admin"] },
+      { "method": "POST", "path": "/api/v1/runs/{runId}/finish", "roles": ["player", "moderator", "admin"] }
+    ]
+  }
+}

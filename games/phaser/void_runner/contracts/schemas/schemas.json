@@ -1,0 +1,209 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://voidrunner.example/schemas/schemas.json",
+  "title": "Void Runner JSON Schema Bundle",
+  "description": "All request/response JSON schemas for the Void Runner API. Each schema is addressable as #/definitions/<Name>.",
+  "definitions": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 }
+      }
+    },
+    "RegisterRequest": {
+      "type": "object",
+      "required": ["username", "email", "password"],
+      "additionalProperties": false,
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "password": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 128
+        }
+      }
+    },
+    "LoginRequest": {
+      "type": "object",
+      "required": ["username", "password"],
+      "additionalProperties": false,
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "password": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    },
+    "AuthResponse": {
+      "type": "object",
+      "required": ["accessToken", "tokenType", "expiresIn", "player"],
+      "additionalProperties": false,
+      "properties": {
+        "accessToken": { "type": "string", "minLength": 20 },
+        "tokenType": { "type": "string", "const": "Bearer" },
+        "expiresIn": { "type": "integer", "minimum": 60, "maximum": 86400 },
+        "player": { "$ref": "#/definitions/Player" }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "required": ["id", "username", "email", "role", "createdAt"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/Uuid" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "PlayerStats": {
+      "type": "object",
+      "required": ["playerId", "totalRuns", "bestScore", "totalScore", "totalWavesCleared", "totalPlaytimeSeconds"],
+      "additionalProperties": false,
+      "properties": {
+        "playerId": { "$ref": "#/definitions/Uuid" },
+        "totalRuns": { "type": "integer", "minimum": 0 },
+        "bestScore": { "type": "integer", "minimum": 0 },
+        "totalScore": { "type": "integer", "minimum": 0 },
+        "totalWavesCleared": { "type": "integer", "minimum": 0 },
+        "totalPlaytimeSeconds": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "RunSubmitRequest": {
+      "type": "object",
+      "required": ["score", "wavesCleared", "durationSeconds", "endedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "score": { "type": "integer", "minimum": 0, "maximum": 100000000 },
+        "wavesCleared": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "durationSeconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "enemiesKilled": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "powerupsCollected": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "endedAt": { "type": "string", "format": "date-time" },
+        "clientSeed": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "Run": {
+      "type": "object",
+      "required": ["id", "playerId", "score", "wavesCleared", "durationSeconds", "endedAt", "createdAt"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/Uuid" },
+        "playerId": { "$ref": "#/definitions/Uuid" },
+        "score": { "type": "integer", "minimum": 0 },
+        "wavesCleared": { "type": "integer", "minimum": 0 },
+        "durationSeconds": { "type": "integer", "minimum": 1 },
+        "enemiesKilled": { "type": "integer", "minimum": 0 },
+        "powerupsCollected": { "type": "integer", "minimum": 0 },
+        "endedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "flagged": { "type": "boolean" }
+      }
+    },
+    "RunList": {
+      "type": "object",
+      "required": ["runs", "total", "limit", "offset"],
+      "additionalProperties": false,
+      "properties": {
+        "runs": { "type": "array", "items": { "$ref": "#/definitions/Run" } },
+        "total": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "offset": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "required": ["rank", "playerId", "username", "score", "wavesCleared", "endedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "rank": { "type": "integer", "minimum": 1 },
+        "playerId": { "$ref": "#/definitions/Uuid" },
+        "username": { "type": "string" },
+        "score": { "type": "integer", "minimum": 0 },
+        "wavesCleared": { "type": "integer", "minimum": 0 },
+        "endedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Leaderboard": {
+      "type": "object",
+      "required": ["scope", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "scope": { "type": "string", "enum": ["daily", "weekly", "alltime"] },
+        "entries": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/definitions/LeaderboardEntry" }
+        }
+      }
+    },
+    "WaveEnemyGroup": {
+      "type": "object",
+      "required": ["enemyType", "count", "formation"],
+      "additionalProperties": false,
+      "properties": {
+        "enemyType": { "type": "string", "enum": ["scout", "fighter", "heavy", "ufo"] },
+        "count": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "formation": { "type": "string", "enum": ["line", "vee", "column", "swarm"] }
+      }
+    },
+    "Wave": {
+      "type": "object",
+      "required": ["waveNumber", "spawnIntervalMs", "enemyGroups"],
+      "additionalProperties": false,
+      "properties": {
+        "waveNumber": { "type": "integer", "minimum": 1 },
+        "spawnIntervalMs": { "type": "integer", "minimum": 100, "maximum": 10000 },
+        "enemySpeedMultiplier": { "type": "number", "minimum": 0.5, "maximum": 3 },
+        "enemyGroups": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/WaveEnemyGroup" }
+        }
+      }
+    },
+    "WaveList": {
+      "type": "object",
+      "required": ["waves"],
+      "additionalProperties": false,
+      "properties": {
+        "waves": { "type": "array", "items": { "$ref": "#/definitions/Wave" } }
+      }
+    },
+    "RevalidationReport": {
+      "type": "object",
+      "required": ["checked", "flagged", "removed"],
+      "additionalProperties": false,
+      "properties": {
+        "checked": { "type": "integer", "minimum": 0 },
+        "flagged": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Health": {
+      "type": "object",
+      "required": ["status"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "type": "string", "enum": ["ok"] },
+        "version": { "type": "string" }
+      }
+    }
+  }
+}
