@@ -327,8 +327,28 @@ async def list_projects():
     """List all conductor projects."""
     from conductor.service import get_conductor_service
     service = get_conductor_service()
-    # This would need a store method - for now return empty
-    return {"projects": []}
+    from pathlib import Path as _P
+    root = _P(service.workspace) / "projects"
+    projects = []
+    for p in service.store.project_summaries():
+        last = p["last"]
+        play = last.get("browser.play")
+        failed = last.get("build.failed")
+        playable = bool(play and play["payload"].get("verdict") == "playable"
+                        and (not failed or failed["id"] < play["id"]))
+        rs, rd = last.get("repair.start"), last.get("repair.done")
+        repairing = bool(rs and (not rd or rd["id"] < rs["id"]))
+        has_game = (root / p["id"] / "units" / "index.html").is_file()
+        projects.append({
+            **{k: p[k] for k in ("id", "title", "genre", "platform", "scale", "created_at")},
+            "verdict": play["payload"].get("verdict") if play else None,
+            "playable": playable and has_game,
+            "play_url": f"/builds/{p['id']}/units/index.html" if has_game else None,
+            "repairing": repairing,
+            "repaired": bool(play and play["payload"].get("repaired")),
+            "failed": bool(failed and (not play or failed["id"] > play["id"])),
+        })
+    return {"projects": projects}
 
 
 @router.get("/health")
@@ -395,7 +415,7 @@ async def get_events(project_id: str, limit: int = 50):
         "project_id": project_id,
         "events": [
             {
-                "id": i,
+                "id": ev.__dict__.get("event_id", i),
                 "kind": ev.kind,
                 "unit_id": ev.unit_id,
                 "created_at": ev.created_at.isoformat() if ev.created_at else None,

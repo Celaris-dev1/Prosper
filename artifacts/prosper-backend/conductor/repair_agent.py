@@ -413,6 +413,8 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
     # "" = nothing changed yet, so a first stalled round already counts.
     stuck, prev_changed, last_sus = 0, "", ""
     log(f"[jules] {pid}: repair r{n} started with {model} ({len(keys)} key(s)); failure: {before_sig}")
+    _emit(svc, pid, "repair.begin", {"repair": f"r{n}", "model": model, "failure": before_sig,
+                                     "max_rounds": max_rounds})
 
     for rnd in range(1, max_rounds + 1):
         if time.time() > deadline:
@@ -468,6 +470,10 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                  "files_changed": changed, "restored_generated": restored, "ts": time.time()}
         with journal.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({**entry, "diff": diff[:60000]}) + "\n")
+        _emit(svc, pid, "repair.round", {
+            "round": rnd, "max_rounds": max_rounds, "model": model, "verdict": v.get("verdict"),
+            "failure": entry["failure_after"] or before_sig, "files_changed": changed,
+            "minutes": entry["minutes"], "stopped": why or ""})
         sus = pipeline_suspicions(rdir)
         if sus and sus != last_sus:
             last_sus = sus
@@ -497,6 +503,15 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                     "repair_failure": before_sig}
     log(f"[jules] {pid}: ❌ not repaired; build fails as before")
     return None
+
+
+def _emit(svc: Any, pid: str, kind: str, payload: Dict[str, Any]) -> None:
+    """Live progress for the UI (Jules panel); never lets a store error stop a repair."""
+    try:
+        from conductor.models import BuildEvent
+        svc.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind=kind, payload=payload))
+    except Exception:
+        pass
 
 
 def pipeline_suspicions(rdir: Path) -> str:

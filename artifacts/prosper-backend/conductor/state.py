@@ -7,6 +7,7 @@ CC0 Merge: Extended with game job fields for GameBuildJob persistence.
 """
 from __future__ import annotations
 import json
+from datetime import datetime
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -259,15 +260,46 @@ class Store:
                 "SELECT * FROM events WHERE project_id = ? ORDER BY id DESC LIMIT ?",
                 (project_id, limit),
             ).fetchall()
-        return [
-            BuildEvent(
-                project_id=r["project_id"],
-                unit_id=r["unit_id"],
-                kind=r["kind"],
-                payload=json.loads(r["payload"]),
-            )
-            for r in rows
-        ]
+        out = []
+        for r in rows:
+            ev = BuildEvent(project_id=r["project_id"], unit_id=r["unit_id"], kind=r["kind"],
+                            payload=json.loads(r["payload"]))
+            # Keep the stored time and id: the UI orders and ages events by them.
+            try:
+                ev.created_at = datetime.fromisoformat(str(r["created_at"]).replace(" ", "T"))
+            except Exception:
+                pass
+            ev.__dict__["event_id"] = r["id"]
+            out.append(ev)
+        return out
+
+    def project_summaries(self) -> list[dict]:
+        """Every project with its latest play verdict and repair activity."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, title, genre, platform, created_at, frontend_plan_json, spec_json FROM projects "
+                "ORDER BY created_at DESC").fetchall()
+            out = []
+            for r in rows:
+                last = {}
+                for kind in ("browser.play", "repair.start", "repair.done", "build.failed", "build.completed"):
+                    e = c.execute("SELECT id, payload, created_at FROM events WHERE project_id = ? AND kind = ? "
+                                  "ORDER BY id DESC LIMIT 1", (r["id"], kind)).fetchone()
+                    if e:
+                        last[kind] = {"id": e["id"], "created_at": e["created_at"],
+                                      "payload": json.loads(e["payload"] or "{}")}
+                try:
+                    scale = json.loads(r["frontend_plan_json"] or "{}").get("scale")
+                except Exception:
+                    scale = None
+                try:
+                    spec = json.loads(r["spec_json"] or "{}")
+                except Exception:
+                    spec = {}
+                out.append({"id": r["id"], "title": r["title"], "genre": r["genre"] or spec.get("genre"),
+                            "platform": r["platform"] or spec.get("platform"),
+                            "scale": scale, "created_at": r["created_at"], "last": last})
+        return out
 
     def get_unit_events(self, project_id: str, unit_id: str) -> list[BuildEvent]:
         """Get events for a specific unit."""

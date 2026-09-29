@@ -18,6 +18,7 @@ export function Layout({
     { id: "build", label: "🏗️ Build", icon: "🏗️" },
     { id: "code", label: "💻 Code", icon: "💻" },
     { id: "conductor", label: "🎼 Conductor", icon: "🎼" },
+    { id: "arcade", label: "🕹️ Arcade", icon: "🕹️" },
     { id: "creative", label: "🎨 Creative", icon: "🎨" },
     { id: "settings", label: "⚙️ Settings", icon: "⚙️" },
   ];

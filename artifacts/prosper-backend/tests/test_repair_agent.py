@@ -124,3 +124,7 @@ def test_repaired_glue_must_meet_the_glue_contract(tmp_path):
     assert "setup" in R._glue_contract_defect(tmp_path)
     g.write_text("export async function setup(ctx) {}\nexport function tick(ctx, t, d) {}\n")
     assert R._glue_contract_defect(tmp_path) == ""
+
+
+def test_emit_never_raises_without_a_service():
+    R._emit(None, "p", "repair.round", {"round": 1})

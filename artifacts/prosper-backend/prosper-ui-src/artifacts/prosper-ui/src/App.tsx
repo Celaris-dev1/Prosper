@@ -13,6 +13,7 @@ import { GamePage } from "@/pages/GamePage";
 import { BuildPage } from "@/pages/BuildPage";
 import { CodePage } from "@/pages/CodePage";
 import { ConductorPage } from "@/pages/ConductorPage";
+import { ArcadePage } from "@/pages/ArcadePage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
 // ── CREATIVE (Combined into one) ─────────────────────
@@ -103,6 +104,7 @@ function AppContent() {
       case "build":      return <BuildPage />;
       case "code":       return <CodePage />;
       case "conductor":  return <ConductorPage />;
+      case "arcade":     return <ArcadePage />;
       case "creative":   return <CreativePage />;
       case "settings":   return <SettingsPage />;
 

@@ -13,6 +13,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { Play, GitBranch, Package, CheckCircle, XCircle, Clock, Download, Trash2, RefreshCw, ChevronRight, AlertTriangle, Shield, FileText, Terminal, Settings, Activity, Gamepad2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { JulesPanel, repairStateFrom } from "@/components/Jules";
+import { GamePlayer, backendUrl } from "@/components/GamePlayer";
 
 interface Unit {
   id: string;
@@ -108,18 +110,79 @@ export function ConductorPage() {
   // The build output layout is nested (e.g. …/units/game-frontend/frontend/index.html)
   // rather than a single root index.html, so we probe a few known candidates.
   const candidatePlayPaths = (id: string) => [
+    `/builds/${id}/units/index.html`,
     `/builds/${id}/units/game-frontend/frontend/index.html`,
     `/builds/${id}/units/frontend-game/frontend/index.html`,
     `/builds/${id}/units/frontend-game/frontend/game.html`,
     `/builds/${id}/index.html`,
   ];
   const [playUrl, setPlayUrl] = useState<string | null>(null);
+  const [projects, setProjects] = useState<{ id: string; title: string; verdict: string | null; repairing: boolean; playable: boolean }[]>([]);
+  const [lastPlayable, setLastPlayable] = useState<number | null>(null);
+
+  const loadProjects = async () => {
+    try {
+      const res = await prosperFetch("/api/conductor/projects");
+      setProjects(res.projects || []);
+    } catch { /* toasted */ }
+  };
+  useEffect(() => { loadProjects(); }, []);
+
+  const openProject = async (id: string) => {
+    try {
+      const status = await prosperFetch(`/api/conductor/status/${id}`);
+      setPlan({
+        spec: { id, title: status.title, one_liner: "", description: "", constraints: [], target_stack: {} },
+        units: status.units,
+        rationale: "",
+      });
+      const st: Record<string, string> = {};
+      for (const u of status.units) st[u.id] = String(u.status || "PENDING").toUpperCase();
+      setUnitStates(st);
+      setUnitErrors({});
+      setEvents([]);
+      setPlayOpen(false);
+      setLastPlayable(null);
+    } catch { /* toasted */ }
+  };
+
+  // Live view: unit states and the event stream (drives the Jules panel).
+  useEffect(() => {
+    if (!plan) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const [status, ev] = await Promise.all([
+          prosperFetch(`/api/conductor/status/${plan.spec.id}`),
+          prosperFetch(`/api/conductor/events/${plan.spec.id}?limit=300`),
+        ]);
+        if (stop) return;
+        const st: Record<string, string> = {};
+        for (const u of status.units || []) st[u.id] = String(u.status || "PENDING").toUpperCase();
+        setUnitStates(st);
+        const list: ServerEvent[] = ev.events || [];
+        setEvents(list);
+        const play = list.find((e) => e.kind === "browser.play");
+        if (play && play.payload?.verdict === "playable" && play.id !== lastPlayable) {
+          if (lastPlayable !== null) toast.success(`${plan.spec.title} is playable`, { action: { label: "Play", onClick: () => findPlayable() } });
+          setLastPlayable(play.id);
+        }
+      } catch { /* backend busy; next tick */ }
+    };
+    tick();
+    const t = setInterval(tick, 6000);
+    return () => { stop = true; clearInterval(t); };
+  }, [plan?.spec.id, lastPlayable]);
+
+  const repair = repairStateFrom(events);
+  const latestPlay = events.find((e) => e.kind === "browser.play");
+  const gamePlayable = latestPlay?.payload?.verdict === "playable";
 
   const findPlayable = async () => {
     if (!plan) return;
     for (const p of candidatePlayPaths(plan.spec.id)) {
       try {
-        const r = await fetch(p, { method: "HEAD" });
+        const r = await fetch(backendUrl(p), { method: "HEAD" });
         if (r.ok) { setPlayUrl(p); setPlayOpen(true); return; }
       } catch { /* keep probing */ }
     }
@@ -170,7 +233,7 @@ export function ConductorPage() {
       };
       setPlan(freshPlan);
       const statesFromServer: Record<string, string> = {};
-      for (const u of status.units) statesFromServer[u.id] = u.status || "PENDING";
+      for (const u of status.units) statesFromServer[u.id] = String(u.status || "PENDING").toUpperCase();
       setUnitStates(statesFromServer);
       setUnitErrors({});
       setUnitResults({});
@@ -217,7 +280,7 @@ export function ConductorPage() {
           rationale: ""
         });
         const statesFromServer: Record<string, string> = {};
-        for (const u of status.units) statesFromServer[u.id] = u.status || "PENDING";
+        for (const u of status.units) statesFromServer[u.id] = String(u.status || "PENDING").toUpperCase();
         setUnitStates(statesFromServer);
         setUnitErrors({});
       }
@@ -381,6 +444,20 @@ export function ConductorPage() {
       {/* Left Sidebar - Project Config */}
       <div className="w-80 flex flex-col gap-3 shrink-0">
         <div className="space-y-1">
+          <Label className="text-xs text-muted-foreground">Open a project</Label>
+          <Select value={plan?.spec.id || ""} onValueChange={openProject} onOpenChange={(o) => o && loadProjects()}>
+            <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Choose a build…" /></SelectTrigger>
+            <SelectContent>
+              {projects.slice(0, 60).map((p) => (
+                <SelectItem key={p.id} value={p.id} className="text-xs">
+                  {p.playable ? "▶ " : p.repairing ? "🔧 " : ""}{p.title} <span className="opacity-50 font-mono">{p.id.slice(0, 8)}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">Project Goal</Label>
           <Textarea
             value={goal}
@@ -507,7 +584,7 @@ export function ConductorPage() {
               </Button>
             </div>
 
-            <Button size="sm" variant="outline" className="w-full text-xs gap-1.5" onClick={() => playOpen ? setPlayOpen(false) : findPlayable()} disabled={doneCount === 0}>
+            <Button size="sm" variant={gamePlayable ? "default" : "outline"} className="w-full text-xs gap-1.5" onClick={() => playOpen ? setPlayOpen(false) : findPlayable()} disabled={doneCount === 0 && !gamePlayable}>
               <Gamepad2 className={`w-3 h-3 ${playOpen ? "text-green-400" : ""}`} />
               {playOpen ? "Close Game Preview" : "Play in Browser"}
             </Button>
@@ -531,6 +608,9 @@ export function ConductorPage() {
 
       {/* Main Content - Units Tabs */}
       <div className="flex-1 flex flex-col min-h-0">
+        <AnimatePresence>
+          {repair && <JulesPanel state={repair} onPlay={gamePlayable ? () => findPlayable() : undefined} />}
+        </AnimatePresence>
         <Tabs defaultValue="units" className="flex-1 flex flex-col min-h-0" onValueChange={setActiveTab}>
           <TabsList className="self-start mb-3">
             <TabsTrigger value="units">Units {plan && `(${totalUnits})`}</TabsTrigger>
@@ -553,7 +633,7 @@ export function ConductorPage() {
                 <div className="space-y-2 pr-2">
                   <AnimatePresence>
                     {plan.units.map((unit, i) => {
-                      const state = unitStates[unit.id] || unit.status || "PENDING";
+                      const state = String(unitStates[unit.id] || unit.status || "PENDING").toUpperCase();
                       const isBuilding = buildingUnit === unit.id;
                       const isSelected = selectedUnit?.id === unit.id;
 
@@ -750,24 +830,10 @@ export function ConductorPage() {
           </TabsContent>
         </Tabs>
 
-        {/* In-browser game player (Phaser/Godot exports) */}
-        {playOpen && playUrl && (
-          <div className="mt-3 border rounded-xl overflow-hidden bg-card flex flex-col">
-            <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
-              <span className="text-xs font-mono text-muted-foreground truncate">▶ {playUrl.split("/").slice(-2).join("/")}</span>
-              <Button size="sm" variant="ghost" className="text-xs gap-1" onClick={() => setPlayOpen(false)}>
-                <XCircle className="w-3 h-3" /> Close
-              </Button>
-            </div>
-            <iframe
-              src={playUrl}
-              width="100%"
-              height="600px"
-              sandbox="allow-scripts allow-same-origin allow-modals"
-              title="Game Preview"
-              style={{ border: "none", borderRadius: 0, background: "#000" }}
-            />
-            <p className="text-[10px] text-muted-foreground px-3 py-1.5 border-t">Loaded from {playUrl}</p>
+        {/* In-browser game player */}
+        {playOpen && playUrl && plan && (
+          <div className="mt-3">
+            <GamePlayer src={playUrl} title={plan.spec.title} onClose={() => setPlayOpen(false)} />
           </div>
         )}
       </div>
