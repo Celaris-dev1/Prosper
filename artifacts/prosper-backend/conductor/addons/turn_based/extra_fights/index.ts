@@ -49,7 +49,7 @@ function pipsForFight(opts: ExtraFightsOpts, fightIndex: number, total: number):
 
 export const addon: AddonModule = {
   id: 'extra_fights',
-  needs: ['setTotalFights', 'setEnemySpec', 'startFight', 'hud'],
+  needs: ['setTotalFights', 'setEnemySpec', 'startFight'],
   install(host: AddonHost, opts: any): AddonInstance {
     const o: ExtraFightsOpts = {
       extraFights: 0, eliteFights: 0, bossPhases: 1, baseEnemyHp: 12, hpPerFight: 6,

@@ -4,7 +4,7 @@ import { BossConfig, BossState, pickTexture, sfx, telegraph } from './bosskit';
 
 export const addon: AddonModule = {
   id: 'boss',
-  needs: ['scene', 'waypoints', 'enemies', 'spawnEnemy', 'waveSystem', 'waveNumber', 'isWaveInProgress', 'addScore', 'addGold'],
+  needs: ['scene', 'waypoints', 'spawnEnemy', 'waveSystem', 'waveNumber', 'addScore', 'addGold'],
   install(host: AddonHost, opts: Record<string, any>): AddonInstance {
     const scene: Phaser.Scene = host.scene;
     const waypoints = host.cap<{ x: number; y: number }[]>('waypoints');

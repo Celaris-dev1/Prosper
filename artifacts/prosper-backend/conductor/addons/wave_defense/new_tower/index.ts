@@ -3,7 +3,7 @@ import type { AddonModule, AddonHost, AddonInstance } from '../host';
 
 export const addon: AddonModule = {
   id: 'new_tower',
-  needs: ['scene', 'towerSystem', 'enemies', 'waypoints', 'spawnEnemy', 'registerTowerType', 'selectTowerType', 'getGold', 'spendGold', 'buildPads', 'addScore', 'waveSystem'],
+  needs: ['scene', 'towerSystem', 'enemies', 'waypoints', 'spawnEnemy', 'registerTowerType', 'selectTowerType', 'getGold', 'spendGold', 'buildPads', 'waveSystem'],
   install(host: AddonHost, opts: Record<string, any>): AddonInstance {
     const scene: Phaser.Scene = host.scene;
     const towerSystem = host.cap<any>('towerSystem');

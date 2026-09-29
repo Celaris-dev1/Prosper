@@ -42,7 +42,7 @@ function relicDefs(opts: RelicOpts): Relic[] {
 
 export const addon: AddonModule = {
   id: 'relics',
-  needs: ['scene', 'width', 'height', 'player', 'gainEnergy', 'healPlayer', 'hud', 'addScore', 'battle', 'dealEnemyDamage'],
+  needs: ['scene', 'width', 'height', 'player', 'gainEnergy', 'healPlayer', 'battle', 'dealEnemyDamage'],
   install(host: AddonHost, opts: any): AddonInstance {
     const o: RelicOpts = { relics: [], iconKey: 'player_energy', maxRelics: 0, turn1Energy: 1, healPerFight: 5, firstAttackBonus: 3, ...(opts || {}) };
     const relics = relicDefs(o).slice(0, o.maxRelics);

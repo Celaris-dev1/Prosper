@@ -7,7 +7,7 @@ const ACCENT = '#7fd8ff';
 
 export const addon: AddonModule = {
   id: 'tower_upgrades',
-  needs: ['scene', 'towerSystem', 'getGold', 'spendGold', 'addGold', 'addScore', 'enemies'],
+  needs: ['scene', 'towerSystem', 'getGold', 'spendGold', 'addGold'],
   install(host: AddonHost, opts: Record<string, any>): AddonInstance {
     const scene: Phaser.Scene = host.scene;
     const towerSystem = host.cap<any>('towerSystem');

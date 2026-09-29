@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 
 export const addon: AddonModule = {
   id: 'extra_waves',
-  needs: ['scene', 'waypoints', 'enemies', 'waveSystem', 'spawnEnemy', 'setTotalWaves', 'startNextWave', 'isWaveInProgress', 'waveNumber', 'totalWaveCount', 'addScore'],  install(host: AddonHost, opts: Record<string, any>): AddonInstance {
+  needs: ['scene', 'waypoints', 'enemies', 'waveSystem', 'spawnEnemy', 'setTotalWaves', 'startNextWave', 'isWaveInProgress', 'waveNumber', 'totalWaveCount'],  install(host: AddonHost, opts: Record<string, any>): AddonInstance {
     const { scene } = host;
     const extraWaves = (opts && typeof opts.extraWaves === 'number') ? opts.extraWaves : 4;
     const fastHealth = (opts && typeof opts.fastHealth === 'number') ? opts.fastHealth : 2;
