@@ -356,7 +356,7 @@ def _run_agent(args: List[str], rdir: Path, env: Dict[str, str], timeout: float)
     """Run opencode, killing it if the provider reports a spent quota (it hangs
     instead of exiting) or if it makes no progress for STALL minutes.
     Returns (output, reason-it-was-stopped-or-empty)."""
-    stall_s = 60 * int(os.environ.get("PROSPER_REPAIR_STALL_MINUTES", "13"))
+    stall_s = 60 * int(os.environ.get("PROSPER_REPAIR_STALL_MINUTES", "4"))
     outp = rdir / ".agent_out.txt"
     with outp.open("wb") as fh:
         proc = subprocess.Popen(args, cwd=str(rdir), env=env, stdin=subprocess.DEVNULL,
@@ -464,6 +464,18 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
             args = ["opencode", "run", "-m", model, "--continue", msg]
         t0 = time.time()
         agent_out, why = _run_agent(args, rdir, env, max(60, min(round_s, deadline - time.time())))
+        # A hung provider request is the usual cause of a stall: retry the same
+        # session right away instead of paying a whole gate round for it.
+        hangs = 0
+        while ("no progress" in why and hangs < int(os.environ.get("PROSPER_REPAIR_HANG_RETRIES", "8"))
+               and time.time() - t0 < round_s and time.time() < deadline):
+            hangs += 1
+            log(f"[jules] {pid}: model request hung ({why}); retrying session ({hangs})")
+            more, why = _run_agent(
+                ["opencode", "run", "-m", model, "--continue",
+                 "Your last request timed out. Continue exactly where you left off."],
+                rdir, env, max(60, min(round_s - (time.time() - t0), deadline - time.time())))
+            agent_out += "\n" + more
         if why:
             log(f"[jules] {pid}: round {rnd} agent stopped ({why})")
         (rdir / f"round{rnd}.log").write_text(agent_out[-200000:], encoding="utf-8", errors="replace")
