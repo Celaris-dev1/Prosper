@@ -348,7 +348,7 @@ def _run_agent(args: List[str], rdir: Path, env: Dict[str, str], timeout: float)
     """Run opencode, killing it if the provider reports a spent quota (it hangs
     instead of exiting) or if it makes no progress for STALL minutes.
     Returns (output, reason-it-was-stopped-or-empty)."""
-    stall_s = 60 * int(os.environ.get("PROSPER_REPAIR_STALL_MINUTES", "7"))
+    stall_s = 60 * int(os.environ.get("PROSPER_REPAIR_STALL_MINUTES", "13"))
     outp = rdir / ".agent_out.txt"
     with outp.open("wb") as fh:
         proc = subprocess.Popen(args, cwd=str(rdir), env=env, stdin=subprocess.DEVNULL,
