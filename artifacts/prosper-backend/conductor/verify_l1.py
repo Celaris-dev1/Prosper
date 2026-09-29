@@ -931,7 +931,7 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
 
     def _exports(name: str, content: str) -> bool:
         return bool(re.search(
-            rf'\bexport\s+(?:class|function\*?|const|let|var|interface|type|enum)\s+{re.escape(name)}\b',
+            rf'\bexport\s+(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:class|function\*?|const|let|var|interface|type|enum)\s+{re.escape(name)}\b',
             content,
         )) or bool(re.search(rf'\bexport\s*(?:type\s*)?\{{[^}}]*\b{re.escape(name)}\b[^}}]*\}}', content)) \
             or bool(re.search(r'\bexport\s*\*\s*from\b', content))

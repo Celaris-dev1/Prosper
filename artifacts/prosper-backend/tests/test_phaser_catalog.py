@@ -47,3 +47,14 @@ def test_only_clock_shaped_updates_are_driven_by_the_scene():
     src = _game("GameScene", "game", "game_over", "main_menu", [], ["arenaBuilder"])
     assert "const CLOCK_SYSTEMS: string[] = ['arenaBuilder'];" in src
     assert "Object.values(this.ctx.sys)" not in src
+
+
+def test_catalog_ignores_unit_folders_not_in_the_plan(tmp_path):
+    import json
+    from conductor import phaser_integration as PI
+    for u in ("core_loop", "arena"):
+        (tmp_path / u).mkdir()
+        (tmp_path / u / "A.ts").write_text(f"export class {u.title().replace('_','')}Sys {{\n  constructor(scene: Phaser.Scene) {{}}\n}}\n")
+    assert {d.name for d in PI._unit_dirs(tmp_path)} == {"core_loop", "arena"}
+    (tmp_path / ".plan_units.json").write_text(json.dumps(["arena"]))
+    assert {d.name for d in PI._unit_dirs(tmp_path)} == {"arena"}

@@ -99,6 +99,33 @@ class ConductorService:
         # threaded so mutation is safe without a lock.
         self._building: set[str] = set()
 
+    def _retire_stale_units(self, plan) -> None:
+        """A rebuild of the same project id decomposes afresh; unit folders
+        the new plan no longer has were bundled into the game (f9b5c58c,
+        12bf7d38, b3ffd2ac: stale core_loop/main.ts and bare sibling imports
+        broke every integration pass). Move them aside and record the plan's
+        units so the integration pass catalogs only those."""
+        try:
+            import json as _json
+            import shutil as _shutil
+            import time as _time
+            root = Path(self.workspace) / "projects" / plan.spec.id / "units"
+            if not root.is_dir():
+                return
+            keep = {u.id for u in plan.units}
+            stale = [d for d in root.iterdir() if d.is_dir() and d.name not in keep
+                     and not d.name.startswith((".", "_"))]
+            if stale:
+                dest = root.parent / "_stale_units" / _time.strftime("%Y%m%d-%H%M%S")
+                dest.mkdir(parents=True, exist_ok=True)
+                for d in stale:
+                    _shutil.move(str(d), str(dest / d.name))
+                print(f"[conductor] {plan.spec.id}: retired {len(stale)} stale unit folder(s) "
+                      f"from an earlier plan: {sorted(d.name for d in stale)}")
+            (root / ".plan_units.json").write_text(_json.dumps(sorted(keep)))
+        except Exception as e:
+            print(f"[conductor] stale-unit cleanup skipped for {plan.spec.id}: {e}")
+
     async def start_build(self, spec: ProjectSpec, options: Dict[str, Any]) -> str:
         """
         Start a conductor build from a ProjectSpec.
@@ -125,6 +152,7 @@ class ConductorService:
         # because store.get_plan() ran before the background decompose saved).
         plan = await self._decompose(spec)
         self.store.save_plan(plan)
+        self._retire_stale_units(plan)
         for unit in plan.units:
             self.store.set_unit_state(spec.id, unit.id, UnitState.PENDING)
         self.store.append_event(BuildEvent(
@@ -2227,6 +2255,7 @@ class ConductorService:
             plan = self.store.get_plan(project_id)
             if not plan:
                 return False
+            self._retire_stale_units(plan)
 
             # Check if all units are already approved
             states = self.store.all_unit_states(project_id)

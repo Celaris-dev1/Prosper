@@ -36,3 +36,11 @@ def test_leaves_unknown_names_and_correct_imports_alone(tmp_path):
     _w(tmp_path, "b.ts", "import { A, Missing } from './a';\n")
     assert fix_unit_imports(tmp_path) == []
     assert (tmp_path / "b.ts").read_text() == "import { A, Missing } from './a';\n"
+
+
+def test_async_exports_count_and_are_never_rerouted(tmp_path):
+    _w(tmp_path, "boss/selftest.ts", "export async function runSelfTest() {}\n")
+    _w(tmp_path, "shots/selftest.ts", "export function runSelfTest() {}\n")
+    _w(tmp_path, "boss/index.ts", "import { runSelfTest } from './selftest';\n")
+    assert fix_unit_imports(tmp_path) == []
+    assert (tmp_path / "boss/index.ts").read_text() == "import { runSelfTest } from './selftest';\n"

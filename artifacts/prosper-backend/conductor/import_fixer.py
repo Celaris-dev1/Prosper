@@ -24,7 +24,7 @@ from typing import Dict, List, Optional
 
 _EXT = (".ts", ".tsx", ".js", ".mjs")
 _IMPORT = re.compile(r"""import\s+(type\s+)?\{([^}]*)\}\s+from\s+(["'])(\.{1,2}/[^"']+)\3;?""")
-_DECL = r"(?:abstract\s+)?(?:class|function\*?|const|let|var|interface|type|enum)"
+_DECL = r"(?:abstract\s+)?(?:async\s+)?(?:class|function\*?|const|let|var|interface|type|enum)"
 
 
 def _exports(name: str, src: str) -> bool:

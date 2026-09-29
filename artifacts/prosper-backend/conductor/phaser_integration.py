@@ -19,6 +19,7 @@ collisions, pickups, win/lose. It imports only from './systems'.
 from __future__ import annotations
 
 import posixpath
+import json
 import re
 from pathlib import Path
 from typing import Optional
@@ -130,11 +131,20 @@ def _parked_units(units_root: Path) -> set:
         return set()
 
 
+def _plan_units(units_root: Path) -> Optional[set]:
+    """The current plan's unit ids (written at build start); None if unknown."""
+    try:
+        return set(json.loads((units_root / ".plan_units.json").read_text()))
+    except Exception:
+        return None
+
+
 def _unit_dirs(units_root: Path) -> list:
     parked = _parked_units(units_root)
+    plan = _plan_units(units_root)
     return [d for d in sorted(p for p in units_root.iterdir() if p.is_dir())
             if d.name not in _SKIP_UNITS and not d.name.startswith((".", "_"))
-            and d.name not in parked]
+            and d.name not in parked and (plan is None or d.name in plan)]
 
 
 # Classes that start a Phaser.Game and helpers that build one's config belong
