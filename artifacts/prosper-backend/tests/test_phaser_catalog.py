@@ -35,3 +35,15 @@ def test_glue_need_not_build_every_class_or_other_screens_ui():
     assert none and "wires none" in none and "MenuUI" not in none
     alias = glue_defect(head + "const S = Slingshot as any; new S(1);\n" + tail, cat)
     assert alias and "cast alias" in alias
+
+
+def test_only_clock_shaped_updates_are_driven_by_the_scene():
+    from conductor.phaser_integration import _clock_update, _game
+    assert _clock_update("class A {\n  update(time: number, delta: number) {}\n}")
+    assert _clock_update("class A {\n  update(_time: number, _delta: number) {}\n}")
+    assert _clock_update("class A {\n  update() {}\n}")
+    assert not _clock_update("class A {\n  update(sprite: SpriteLike, body: BodyLike, state: S) {}\n}")
+    assert not _clock_update("class A {\n  update(player: Player) {}\n}")
+    src = _game("GameScene", "game", "game_over", "main_menu", [], ["arenaBuilder"])
+    assert "const CLOCK_SYSTEMS: string[] = ['arenaBuilder'];" in src
+    assert "Object.values(this.ctx.sys)" not in src

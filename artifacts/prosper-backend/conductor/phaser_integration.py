@@ -143,6 +143,28 @@ _BOOT_RE = re.compile(r"\bnew\s+(?:Phaser\d*\.)?Game\s*\(")
 _BOOT_FN_RE = re.compile(r"GameConfig$|^(?:boot|start|create|launch)Game$")
 
 
+def _clock_update(body: str) -> bool:
+    """True when update() can be driven as update(time, delta): at most two
+    parameters, all numeric clock values. d072e129: AnimationController's
+    update(sprite, body, state, facing, until) was called as update(time,
+    delta) by the generated scene every frame and threw."""
+    m = re.search(r"^\s+(?:public\s+)?update\s*\(([^)]*)\)", body, re.M)
+    if not m:
+        return False
+    ps = _split_params(m.group(1)) if m.group(1).strip() else []
+    if len(ps) > 2:
+        return False
+    for p in ps:
+        name, _, typ = p.partition(":")
+        name = name.strip().lstrip("_").rstrip("?")
+        typ = typ.split("=")[0].strip()
+        if typ and typ != "number":
+            return False
+        if not typ and not re.fullmatch(r"(time|delta|dt|now|t|ms|elapsed|deltaMs|deltaTime|timeMs)", name):
+            return False
+    return True
+
+
 def catalog(units_root: Path) -> list[dict]:
     """Every exported class of the gameplay units, classified."""
     out: list[dict] = []
@@ -217,6 +239,7 @@ def catalog(units_root: Path) -> list[dict]:
                     "spawns_sprites": bool(re.search(r"physics\.add\.(?:sprite|image|staticImage|staticSprite)\s*\(|"
                                                      r"\bnew\s+[A-Z]\w*\s*\(\s*\{\s*scene", body)),
                     "has_update": bool(re.search(r"^\s+(?:public\s+)?update\s*\(", body, re.M)),
+                    "clock_update": _clock_update(body),
                     "draws_shapes": len(re.findall(r"\.add\.(?:rectangle|circle|ellipse|triangle)\s*\(|"
                                                    r"generateTexture\s*\(", body)) >= 2,
                     # Responsibilities the glue must not duplicate.
@@ -475,6 +498,7 @@ def _game(cls: str, key: str, over: Optional[str], menu: Optional[str], hud_keys
               "\n    }")
     stop = "\n    for (const k of OVERLAYS) { try { this.scene.stop(k); } catch (e) {} }"
     overlays = "[" + ", ".join(repr(h) for h in hud_keys) + "]"
+    clock = "[" + ", ".join(repr(n) for n in sibling_updates) + "]"
     # e809757d: a physics_toy game config lists matter, but a scene only gets
     # scene.matter when its own config asks for it; the glue's
     # scene.matter.add crashed setup (the seed's hand-made scene had it).
@@ -487,6 +511,7 @@ import {{ AddonHost, AddonRunner }} from '../addons/host';
 import {{ ADDONS }} from '../addons/index';
 
 const OVERLAYS: string[] = {overlays};
+const CLOCK_SYSTEMS: string[] = {clock};
 
 /** What glue.ts receives: the scene, every built manager, and the exits. */
 export interface GameContext {{
@@ -548,9 +573,10 @@ export class {cls} extends Phaser.Scene {{
 
   update(time: number, delta: number) {{
     if (!this.ready || this.ended) return;
-    for (const s of Object.values(this.ctx.sys) as any[]) {{
+    for (const n of CLOCK_SYSTEMS) {{
+      const s = (this.ctx.sys as any)[n];
       if (s && typeof s.update === 'function') {{
-        try {{ s.update(time, delta); }} catch (e) {{ console.error('[game] system update failed', e); }}
+        try {{ s.update(time, delta); }} catch (e) {{ console.error('[game] system update failed', n, e); }}
       }}
     }}
     glue.tick(this.ctx, time, delta);
@@ -680,7 +706,8 @@ def synthesize(units_root: Path, frontend_plan: Optional[dict], load_lines: list
         if role == "preloader":
             body = _preloader(cls, k, (nxt or [menu_k or game_k])[0], load_lines)
         elif role == "game":
-            body = _game(cls, k, over_k, menu_k, hud_keys, [], family)
+            body = _game(cls, k, over_k, menu_k, hud_keys,
+                         [_camel(c["name"]) for c in cat if c["kind"] == "auto" and c.get("clock_update")], family)
         elif role == "game_over":
             back = next((t for t in nxt if roles.get(t) == "menu"), None) or (nxt or [menu_k or game_k])[0]
             body = _game_over(cls, k, back, [t for t in nxt if t != back])
@@ -738,8 +765,9 @@ def glue_prompt(cat: list[dict], texture_keys: list[str], fns: Optional[list[dic
         "GameContext = { scene, sys, state, width, height, siblingScenes, gameOver(data?), toMenu() }.",
         "ctx.state.score is reported on the game-over screen; call ctx.gameOver({ won }) to end the run.",
         "",
-        "ALREADY BUILT for you as ctx.sys.<name> (their update(time, delta) and destroy() are called for you; "
-        "do NOT construct them again):",
+        "ALREADY BUILT for you as ctx.sys.<name> (do NOT construct them again; destroy() is called for you. "
+        "Those marked [clock] get update(time, delta) called for you every frame; call update(...) yourself "
+        "from tick() ONLY for the ones marked [you drive update], with the arguments its signature asks for):",
     ]
     seen = {}
     for c in cat:
@@ -751,7 +779,9 @@ def glue_prompt(cat: list[dict], texture_keys: list[str], fns: Optional[list[dic
         shape_lines += [f"  interface {n} {{ {b} }}" for n, b in list(seen.items())[:30]]
     else:
         shape_lines = []
-    parts += [f"  ctx.sys.{_camel(c['name'])} — " + _desc(c)[2:] for c in autos] or ["  (none)"]
+    parts += [f"  ctx.sys.{_camel(c['name'])} "
+              + ("[clock] " if c.get("clock_update") else "[you drive update] " if c.get("has_update") else "")
+              + "— " + _desc(c)[2:] for c in autos] or ["  (none)"]
     core_m = [c for c in manual if not _OTHER_SCREEN_UI.search(c["name"])]
     other_ui = [c for c in manual if _OTHER_SCREEN_UI.search(c["name"])]
     parts += ["", "Gameplay classes that need arguments only you can supply — construct the ones this "
