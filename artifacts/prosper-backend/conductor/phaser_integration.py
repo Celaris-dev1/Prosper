@@ -1003,6 +1003,31 @@ _OTHER_SCREEN_UI = re.compile(
 )
 
 
+_INIT_NAMES = re.compile(r"^(?:init|setup|create|start|boot|begin)\w*$", re.I)
+_TICK_NAMES = re.compile(r"^(?:update|tick|step|frame|loop)\w*$", re.I)
+
+
+def adapt_glue_exports(glue_src: str) -> str:
+    """The prompt fixes the glue's entry points (setup/tick) but the model
+    sometimes ships an equivalent pair under its own names (f9b5c58c: initRun /
+    updateRun in a default export, rejected twice as UNWIRED). When exactly one
+    exported init-like and one update-like function take ctx first, add the
+    two wrapper exports instead of throwing away a whole regeneration."""
+    has_setup = re.search(r"export\s+(?:async\s+)?function\s+setup\b", glue_src)
+    has_tick = re.search(r"export\s+function\s+tick\b", glue_src)
+    if has_setup and has_tick:
+        return glue_src
+    fns = re.findall(r"export\s+(?:async\s+)?function\s+(\w+)\s*\(\s*(\w+)\s*(?::[^,)]*)?", glue_src)
+    inits = [n for n, a in fns if _INIT_NAMES.match(n) and n != "setup"]
+    ticks = [n for n, a in fns if _TICK_NAMES.match(n) and n != "tick"]
+    add = ""
+    if not has_setup and len(inits) == 1:
+        add += f"\nexport async function setup(ctx: GameContext): Promise<void> {{ await {inits[0]}(ctx); }}\n"
+    if not has_tick and len(ticks) == 1:
+        add += f"\nexport function tick(ctx: GameContext, time: number, delta: number): void {{ {ticks[0]}(ctx, time, delta); }}\n"
+    return glue_src + add if add else glue_src
+
+
 def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
     """UNWIRED check for the generated layout: the glue must build the
     classes only it can build, and must not bypass ./systems."""

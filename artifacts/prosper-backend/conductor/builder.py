@@ -2273,6 +2273,11 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
             _glue_src = (unit_dir / _phi.GLUE_REL).read_text(encoding="utf-8", errors="replace")
         except Exception:
             _glue_src = ""
+        _adapted = _phi.adapt_glue_exports(_glue_src)
+        if _adapted != _glue_src:
+            (unit_dir / _phi.GLUE_REL).write_text(_adapted, encoding="utf-8")
+            print("[conductor] 🛠 integration_pass: glue.ts entry points adapted to setup/tick")
+            _glue_src = _adapted
         return _phi.glue_defect(_glue_src, _phi.catalog(units_root))
     # Exports per FILE (units-root-relative path without extension): the
     # model must import each name from the file that defines it. A per-unit
