@@ -70,3 +70,16 @@ def test_asset_files_with_unsafe_names_are_renamed_and_relinked(tmp_path):
     out = _safe_asset_paths(tmp_path, lines)
     assert "bg/crypt_of_dracula.png" in out[0] and (d / "crypt_of_dracula.png").is_file()
     assert out[1] == lines[1]
+
+
+def test_classes_that_import_a_units_demo_boot_file_are_not_cataloged(tmp_path):
+    from conductor import phaser_integration as PI
+    d = tmp_path / "core_loop/systems"
+    d.mkdir(parents=True)
+    (d / "main.ts").write_text("import { VictoryScene } from './VictoryScene';\nexport const SCENE_KEYS = {};\n"
+                               "export function createGame() { return new Phaser.Game({}); }\n")
+    (d / "BootScene.ts").write_text("import { SCENE_KEYS } from './main';\n"
+                                    "export class BootScene extends Phaser.Scene {\n  constructor() { super('boot'); }\n}\n")
+    (d / "Arena.ts").write_text("export class Arena {\n  constructor(scene: Phaser.Scene) {}\n}\n")
+    names = {c["name"] for c in PI.catalog(tmp_path)}
+    assert "Arena" in names and "BootScene" not in names

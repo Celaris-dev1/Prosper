@@ -175,6 +175,23 @@ def _clock_update(body: str) -> bool:
     return True
 
 
+def _imports_boot_file(f: Path, src: str) -> bool:
+    """True when this file imports a module that starts its own Phaser.Game.
+    b3ffd2ac: core_loop's BootScene imported SCENE_KEYS from core_loop/main.ts,
+    a demo boot file importing a VictoryScene that never existed; cataloged
+    as a sibling scene, it dragged main.ts into the bundle and integration
+    failed every round. Such files are the unit's demo, not the game's."""
+    for spec in re.findall(r"""from\s+['"](\.{1,2}/[^'"]+)['"]""", src):
+        base = (f.parent / spec)
+        for cand in (base, base.with_suffix(".ts"), Path(str(base) + ".ts"), base / "index.ts"):
+            try:
+                if cand.is_file() and _BOOT_RE.search(cand.read_text(encoding="utf-8", errors="replace")):
+                    return True
+            except Exception:
+                pass
+    return False
+
+
 def catalog(units_root: Path) -> list[dict]:
     """Every exported class of the gameplay units, classified."""
     out: list[dict] = []
@@ -189,6 +206,8 @@ def catalog(units_root: Path) -> list[dict]:
             try:
                 src = f.read_text(encoding="utf-8", errors="replace")
             except Exception:
+                continue
+            if _imports_boot_file(f, src):
                 continue
             for m in re.finditer(r"\bexport\s+(?:default\s+)?(?:abstract\s+)?class\s+([A-Z]\w*)"
                                  r"(?:\s+extends\s+([\w.]+))?", src):
