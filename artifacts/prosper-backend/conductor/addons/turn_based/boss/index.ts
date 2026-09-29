@@ -30,7 +30,7 @@ function getTexture(scene: any, boss: boolean): string {
 
 export const addon: AddonModule = {
   id: 'boss',
-  needs: ['setEnemySpec', 'battle', 'enemySprite', 'setEnemyHp', 'dealEnemyDamage', 'showPhaseBanner', 'addScore', 'scene', 'width', 'height', 'hud', 'setEnemyIntent', 'totalFights', 'startFight'],
+  needs: ['setEnemySpec', 'battle', 'enemySprite', 'setEnemyHp', 'dealEnemyDamage', 'addScore', 'scene', 'width', 'height', 'hud', 'setEnemyIntent', 'startFight'],
   install(host: AddonHost, opts: any): AddonInstance {
     const o: BossOpts = { hp: 30, phases: 2, phaseHpMult: 1.0, multiAttack: 2, summonTurn: 0, buffAmount: 1, phaseEffect: 'flash', ...(opts || {}) };
     const s: BossState = {

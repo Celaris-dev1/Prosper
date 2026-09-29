@@ -25,6 +25,8 @@ Add-ons read them with `host.cap('name')`.
 | `enemySprite` | `Phaser.GameObjects.Image` | The sprite the glue renders for the enemy (for hit flashes, tint, scale, entrance effects). |
 | `enemies` | `Phaser.Physics.Arcade.Group | Phaser.GameObjects.Container[]` | Enemy sprite group (may contain multiple sprites for summons). |
 | `deck` | `DeckInfo` | `{ size: number, drawPile: number, discardPile: number, addToDeck(cardDef: CardDef): void, shuffle(): void }`. |
+| `setEnemySpec` | `(factory: (fightIndex: number, isBoss: boolean) => EnemySpec \| null) => void` | Add-ons CALL this to register an enemy-spec factory (they pass a function, not a spec object). The glue keeps the latest registered factory, and each time it starts a fight it calls `factory(fightIndex, isBoss)`; a non-null result `{ id, health, maxHealth, pips, texture, isBoss, tint, name }` replaces the default enemy for that fight, `null` keeps the default. |
+| `setTotalFights` | `(n: number) => void` | Set how many fights the run has (updates `battle.totalFights` and the win check). |
 | `startFight` | `(fightIndex: number) => void` | Start a specific fight (1-based index) — used to jump to elite/boss/content. |
 | `endTurn` | `() => void` | End the current turn (player → enemy turn). |
 | `startPlayerTurn` | `() => void` | Force-start the player's turn (draw cards, reset energy). |
