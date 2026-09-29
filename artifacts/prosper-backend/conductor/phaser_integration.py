@@ -327,6 +327,8 @@ def helpers(units_root: Path, cat: Optional[list] = None) -> list[dict]:
                 src = f.read_text(encoding="utf-8", errors="replace")
             except Exception:
                 continue
+            if _imports_boot_file(f, src):
+                continue
             for m in re.finditer(r"^export\s+(?:async\s+)?function\s+([a-zA-Z_]\w*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)", src, re.M):
                 name = m.group(1)
                 if name in taken or _BOOT_FN_RE.search(name):

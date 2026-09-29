@@ -83,3 +83,15 @@ def test_classes_that_import_a_units_demo_boot_file_are_not_cataloged(tmp_path):
     (d / "Arena.ts").write_text("export class Arena {\n  constructor(scene: Phaser.Scene) {}\n}\n")
     names = {c["name"] for c in PI.catalog(tmp_path)}
     assert "Arena" in names and "BootScene" not in names
+
+
+def test_helpers_skip_files_that_import_a_demo_boot_file(tmp_path):
+    from conductor import phaser_integration as PI
+    d = tmp_path / "core_loop/systems"
+    d.mkdir(parents=True)
+    (d / "main.ts").write_text("export function createGame() { return new Phaser.Game({}); }\n")
+    (d / "BootScene.ts").write_text("import { x } from './main';\nexport const ASSET_CATALOG = {};\n"
+                                    "export function loadAll() {}\n")
+    (d / "util.ts").write_text("export function clampHp(n: number) { return n; }\n")
+    names = {h["sig"].split("(")[0] for h in PI.helpers(tmp_path, [])}
+    assert "clampHp" in names and "loadAll" not in names
