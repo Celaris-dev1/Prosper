@@ -34,7 +34,9 @@ import json
 import os
 import re
 import shutil
+import queue
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -352,7 +354,8 @@ def _newest_mtime(*roots: Path) -> float:
     return m
 
 
-def _run_agent(args: List[str], rdir: Path, env: Dict[str, str], timeout: float) -> tuple:
+def _run_agent(args: List[str], rdir: Path, env: Dict[str, str], timeout: float,
+               stop: Optional[threading.Event] = None) -> tuple:
     """Run opencode, killing it if the provider reports a spent quota (it hangs
     instead of exiting) or if it makes no progress for STALL minutes.
     Returns (output, reason-it-was-stopped-or-empty)."""
@@ -371,7 +374,9 @@ def _run_agent(args: List[str], rdir: Path, env: Dict[str, str], timeout: float)
         sig = len(txt)
         if sig != seen or logs > last:
             seen, last = sig, max(now, logs) if logs > last else now
-        if _QUOTA in txt:
+        if stop is not None and stop.is_set():
+            why = "cancelled"
+        elif _QUOTA in txt:
             why = "provider quota reached"
         elif now - last > stall_s:
             why = f"no progress for {stall_s // 60} min"
@@ -410,22 +415,64 @@ def _resume_from_previous(root: Path, work: Path) -> None:
         pass
 
 
+# Racers start from different angles so they do not all chase the same wrong cause.
+_HINTS = ("",
+          "YOUR ANGLE: run ./check first, trace the live failure backwards from the crashing line, and "
+          "if glue.ts is structured wrongly rewrite that part of it cleanly rather than patching around it.",
+          "YOUR ANGLE: compare glue.ts against the glue contract and the add-on capabilities line by line "
+          "and fix every mismatch you find in one pass before running ./check again.")
+_ALLOC = threading.Lock()
+_WIN = threading.Lock()
+
+
 def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                play_v: Dict[str, Any], log: Callable[[str], None] = print) -> Optional[Dict[str, Any]]:
-    """Repair a failed build in a working copy. Returns the passing play verdict
-    (after copying the repaired sources back into ``units_dir``), or None."""
+    """Repair a failed build. Up to PROSPER_REPAIR_RACERS (default 2) sessions race, each in its own
+    copy of the game on its own key; the first to pass the real gate wins and the rest are cancelled.
+    A hung provider request then costs nothing while another session is still working."""
     if not enabled():
         return None
+    racers = max(1, min(int(os.environ.get("PROSPER_REPAIR_RACERS", "2")), len(_keys()) or 1, len(_HINTS)))
+    stop, won, results = threading.Event(), threading.Event(), queue.Queue()
+    if racers == 1:
+        return _repair_one(svc, plan, units_dir, platform, family, play_v, log, 0, stop, won)
+
+    def _go(i: int) -> None:
+        try:
+            results.put(_repair_one(svc, plan, units_dir, platform, family, play_v, log, i, stop, won))
+        except Exception as e:
+            log(f"[jules] racer {i + 1} crashed: {e}")
+            results.put(None)
+
+    log(f"[jules] racing {racers} repair sessions")
+    for i in range(racers):
+        threading.Thread(target=_go, args=(i,), daemon=True).start()
+    for _ in range(racers):
+        r = results.get()
+        if r is not None:
+            stop.set()
+            return r
+    return None
+
+
+def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
+                play_v: Dict[str, Any], log: Callable[[str], None], racer: int,
+                stop: threading.Event, won: threading.Event) -> Optional[Dict[str, Any]]:
+    """One repair session in its own working copy. Returns the passing play verdict
+    (after copying the repaired sources back into ``units_dir``), or None."""
     pid = plan.spec.id
     root = Path(units_dir).parent
-    n = 1
-    while (root / "repair" / f"r{n}").exists():
-        n += 1
-    rdir = root / "repair" / f"r{n}"
+    with _ALLOC:
+        n = 1
+        while (root / "repair" / f"r{n}").exists():
+            n += 1
+        rdir = root / "repair" / f"r{n}"
+        rdir.mkdir(parents=True)
     work = rdir / "units"
     shutil.copytree(units_dir, work, ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
     base = _snapshot(work)
-    _resume_from_previous(root, work)
+    if racer == 0:
+        _resume_from_previous(root, work)
     generated = {k: v for k, v in base.items() if _GENERATED.search(k)}
 
     try:
@@ -445,6 +492,8 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
     where = _map_stack(work, ev_text)
     brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform, where=where,
                    past=_past_fixes(family, _signature(play_v)), sources=_inline_sources(work, where))
+    if _HINTS[racer % len(_HINTS)]:
+        brief += "\n## " + _HINTS[racer % len(_HINTS)] + "\n"
     (rdir / "REPAIR_BRIEF.md").write_text(brief, encoding="utf-8")
     _write_check(rdir, platform, family)
 
@@ -456,7 +505,7 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
     env = {k: v for k, v in os.environ.items() if not k.startswith(("VYCE", "XKIRO"))}
     env.update({"OPENCODE_CONFIG": str(oc / "opencode.json"), "XDG_DATA_HOME": str(oc / "data"),
                 "PWD": str(rdir)})
-    ki = 0
+    ki = racer % len(keys) if keys else 0
     if keys:
         env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
 
@@ -474,6 +523,8 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                                      "max_rounds": max_rounds})
 
     for rnd in range(1, max_rounds + 1):
+        if stop.is_set():
+            return None
         if time.time() > deadline:
             log(f"[jules] {pid}: time budget spent after {rnd - 1} round(s)")
             break
@@ -486,7 +537,7 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                    "\nKeep working from where you are (REPAIR_BRIEF.md has the full context) until ./check passes.")
             args = ["opencode", "run", "-m", model, "--continue", msg]
         t0 = time.time()
-        agent_out, why = _run_agent(args, rdir, env, max(60, min(round_s, deadline - time.time())))
+        agent_out, why = _run_agent(args, rdir, env, max(60, min(round_s, deadline - time.time())), stop)
         # A hung provider request is the usual cause of a stall: retry the same
         # session right away instead of paying a whole gate round for it.
         hangs = 0
@@ -497,8 +548,10 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
             more, why = _run_agent(
                 ["opencode", "run", "-m", model, "--continue",
                  "Your last request timed out. Continue exactly where you left off."],
-                rdir, env, max(60, min(round_s - (time.time() - t0), deadline - time.time())))
+                rdir, env, max(60, min(round_s - (time.time() - t0), deadline - time.time())), stop)
             agent_out += "\n" + more
+        if stop.is_set():
+            return None
         if why:
             log(f"[jules] {pid}: round {rnd} agent stopped ({why})")
         (rdir / f"round{rnd}.log").write_text(agent_out[-200000:], encoding="utf-8", errors="replace")
@@ -552,6 +605,11 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
         log(f"[jules] {pid}: round {rnd} -> {v.get('verdict')} ({len(changed)} file(s) changed"
             + (f", restored {len(restored)} generated" if restored else "") + ")")
         if v.get("verdict") == "playable":
+            with _WIN:
+                if won.is_set() or stop.is_set():
+                    return None
+                won.set()
+                stop.set()
             for rel in changed:
                 src, dst = work / rel, Path(units_dir) / rel
                 if src.is_file():
