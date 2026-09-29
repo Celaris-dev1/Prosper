@@ -3227,7 +3227,14 @@ class UnitBuilder:
             # silent provider hangs, raise a TRANSIENT-labeled error so the queue's
             # _is_transient_failure matches and the unit is re-attempted (BUG-019)
             # instead of the whole DAG hard-halting on a transient outage.
-            if _hang_count == 3:
+            if _hang_count and not (_hang_count == 3):
+                # Mixed failure (e.g. one unparseable reply, then hangs). Ship
+                # any complete files already received rather than failing.
+                if best_salvage[2]:
+                    return best_salvage[1] or {}, [f for f in best_salvage[2] if f.get("body")]
+                if _carry:
+                    return {}, list(_carry.values())
+            if _hang_count:
                 raise RuntimeError(
                     f"Unit {unit.id}{chunk_label}: all 3 attempts were silent "
                     f"provider TIMEOUTS (no response in {_CHUNK_LLM_TIMEOUT_S}s each) "
