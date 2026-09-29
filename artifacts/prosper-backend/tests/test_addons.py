@@ -57,3 +57,19 @@ def test_game_scene_hooks():
     assert "this.addons!.installAll(); this.ready = true;" in src
     assert src.index("glue.tick(this.ctx, time, delta);") < src.index("this.addons!.update(time, delta);")
     assert "host: AddonHost;" in src
+
+
+def test_shipped_addons_are_contract_consistent():
+    """addon.json == index.ts needs, every host.cap() is declared, every need documented."""
+    assert A.lint() == []
+
+
+def test_provide_defect_names_missing_capabilities():
+    chosen = [{"id": "boss", "needs": ["scene", "player", "addScore"]}]
+    ok = "ctx.host.provide({ scene, player: p, // note\n addScore(n) { x(n, 1); } });"
+    assert A.provide_defect(ok, chosen) == ""
+    bad = A.provide_defect("h.provide({ scene, player });", chosen)
+    assert "addScore" in bad and "UNWIRED_INTEGRATION" in bad
+    assert "never calls" in A.provide_defect("export function setup() {}", chosen)
+    # keys built elsewhere cannot be judged statically
+    assert A.provide_defect("host.provide(caps);", chosen) == ""

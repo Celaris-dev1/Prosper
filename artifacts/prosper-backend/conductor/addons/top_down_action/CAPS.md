@@ -28,6 +28,8 @@ throughout update. Capabilities are stable objects the add-on reads with
 | `startWaveAt` | `(n:number)=>void` | jump to wave n (clamp 1..waveTotal+extra) |
 | `clearScreenEnemies` | `(damage?:number)=>number` | hurt every live enemy by `damage`; returns count killed |
 | `setPlayerSpeed` | `(multiplier:number, ms?:number)=>void` | multiply player move speed for `ms` (0 = permanent) |
+| `bosses` | `Phaser.Physics.Arcade.Group` | group the boss add-on's mothership lives in; the glue creates it and collides it with player bullets |
+| `setEnemyDifficulty` | `(n:number)=>void` | scale enemy speed/health/fire rate for extra waves (`EnemyAI.setDifficulty`) |
 | `enemySpawnBox` | `{x:number;y:number;w:number;h:number}` | top region where enemies drop in |
 | `depths` | `{bg:number;enemy:number;pickup:number;bullet:number;effect:number;ui:number}` | z-order helpers |
 

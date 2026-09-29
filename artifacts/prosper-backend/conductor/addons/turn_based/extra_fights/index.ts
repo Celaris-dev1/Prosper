@@ -49,7 +49,7 @@ function pipsForFight(opts: ExtraFightsOpts, fightIndex: number, total: number):
 
 export const addon: AddonModule = {
   id: 'extra_fights',
-  needs: ['setTotalFights', 'setEnemySpec', 'startFight'],
+  needs: ['setTotalFights', 'setEnemySpec', 'startFight', 'battle', 'dealEnemyDamage'],
   install(host: AddonHost, opts: any): AddonInstance {
     const o: ExtraFightsOpts = {
       extraFights: 0, eliteFights: 0, bossPhases: 1, baseEnemyHp: 12, hpPerFight: 6,
@@ -60,7 +60,7 @@ export const addon: AddonModule = {
 
     const onFightStart = (fightIndex: number, isBoss: boolean) => {
       state.fightIndex = fightIndex;
-      state.totalFights = host.cap('totalFights') || o.extraFights + 4;
+      state.totalFights = host.cap('battle').totalFights || o.extraFights + 4;
       state.isBossFight = isBoss;
     };
 
@@ -103,7 +103,7 @@ export const addon: AddonModule = {
 
     const selfTest = async (): Promise<{ ok: boolean; detail: string }> => {
       try {
-        const t = host.cap('totalFights')();
+        const t = host.cap('battle').totalFights;
         if (t < 4 + o.extraFights) {
           return { ok: false, detail: `totalFights ${t} < expected ${4 + o.extraFights}` };
         }

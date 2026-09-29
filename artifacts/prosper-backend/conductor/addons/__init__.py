@@ -48,8 +48,97 @@ def catalog(family: str) -> List[Dict[str, Any]]:
             continue
         meta.setdefault("id", d.name)
         meta["dir"] = d
+        # index.ts is what the runtime enforces (AddonRunner.installAll), so it
+        # is the one source of truth; addon.json's copy drifted and the glue was
+        # told to provide a different list than the add-on required.
+        ts_needs = ts_needs_of(entry)
+        if ts_needs is not None:
+            meta["needs"] = ts_needs
         out.append(meta)
     return out
+
+
+def ts_needs_of(entry: Path) -> Optional[List[str]]:
+    try:
+        m = re.search(r"\bneeds\s*:\s*\[([^\]]*)\]", entry.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    return re.findall(r"""['"]([\w$]+)['"]""", m.group(1)) if m else None
+
+
+def provide_defect(glue_src: str, chosen: List[Dict[str, Any]]) -> str:
+    """Fail-fast (seconds, at integration) instead of at the play gate (an hour
+    later): every capability an installed add-on needs must be named in the
+    glue's `ctx.host.provide({ ... })`."""
+    needs = sorted({c for a in chosen for c in a.get("needs", [])})
+    if not needs:
+        return ""
+    named, dynamic = set(), False
+    glue_src = re.sub(r"/\*.*?\*/|(?<![:'\"])//[^\n]*", " ", glue_src, flags=re.S)
+    calls = list(re.finditer(r"\.provide\s*\(\s*(\{)?", glue_src))
+    if not calls:
+        return ("UNWIRED_INTEGRATION: the glue never calls ctx.host.provide({...}); the installed add-ons ("
+                + ", ".join(a["id"] for a in chosen) + ") need: " + ", ".join(needs))
+    for m in calls:
+        if not m.group(1):
+            dynamic = True      # provide(caps): keys built elsewhere, cannot judge statically
+            continue
+        depth, i = 1, m.end()
+        while i < len(glue_src) and depth:
+            depth += {"{": 1, "}": -1}.get(glue_src[i], 0)
+            i += 1
+        flat, d = [], 0
+        for ch in glue_src[m.end():i - 1]:
+            if ch in "({[":
+                flat.append("(" if d == 0 else " ")
+                d += 1
+            elif ch in ")}]":
+                d -= 1
+                flat.append(" ")
+            else:
+                flat.append(ch if d == 0 else " ")
+        named |= set(re.findall(r"""(?:^|,)\s*['"]?([A-Za-z_$][\w$]*)['"]?\s*(?=[,:(]|$)""", "".join(flat)))
+    if dynamic:
+        return ""
+    missing = [n for n in needs if n not in named]
+    if missing:
+        return ("UNWIRED_INTEGRATION: ctx.host.provide({...}) must also provide " + ", ".join(missing)
+                + " (each is required by an installed add-on: "
+                + ", ".join(a["id"] for a in chosen if set(a.get("needs", [])) & set(missing)) + ")")
+    return ""
+
+
+def lint(families: Optional[List[str]] = None) -> List[str]:
+    """Static contract check of every add-on package; run in CI / before a launch.
+    Problems: a capability read with host.cap() but missing from `needs` (throws
+    at install if the glue omits it), a need that CAPS.md never documents (the glue
+    model cannot know to provide it), addon.json drifting from index.ts."""
+    problems: List[str] = []
+    for fdir in sorted(x for x in ROOT.iterdir() if x.is_dir() and x.name != "runtime"):
+        if families and fdir.name not in families:
+            continue
+        caps_doc = (fdir / "CAPS.md").read_text(encoding="utf-8") if (fdir / "CAPS.md").is_file() else ""
+        for d in sorted(fdir.iterdir()):
+            if not (d / "addon.json").is_file():
+                continue
+            tag = f"{fdir.name}/{d.name}"
+            src = (d / "index.ts").read_text(encoding="utf-8")
+            ts = set(ts_needs_of(d / "index.ts") or [])
+            try:
+                js = set(json.loads((d / "addon.json").read_text(encoding="utf-8")).get("needs", []))
+            except Exception as e:
+                problems.append(f"{tag}: addon.json unreadable ({e})")
+                continue
+            if ts != js:
+                problems.append(f"{tag}: addon.json needs differ from index.ts ({sorted(ts ^ js)})")
+            guarded = set(re.findall(r"host\.has\(\s*['\"](\w+)['\"]", src))
+            hard = set(re.findall(r"host\.cap(?:<[^>]*>)?\(\s*['\"](\w+)['\"]", src)) - guarded
+            for c in sorted(hard - ts):
+                problems.append(f"{tag}: reads host.cap('{c}') but it is not in needs")
+            for c in sorted(ts):
+                if not re.search(r"(^|[^\w])" + re.escape(c) + r"([^\w]|$)", caps_doc):
+                    problems.append(f"{tag}: need '{c}' is not documented in {fdir.name}/CAPS.md")
+    return problems
 
 
 def select(family: str, scale: str, description: str = "") -> List[Dict[str, Any]]:

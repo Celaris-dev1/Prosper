@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 
 export const addon: AddonModule = {
   id: 'extra_waves',
-  needs: ['scene', 'width', 'height', 'enemies', 'combat', 'addScore', 'player', 'startWave', 'enemySpawnBox', 'setEnemyDifficulty', 'state'],
+  needs: ['scene', 'width', 'height', 'enemies', 'combat', 'addScore', 'player', 'startWave', 'enemySpawnBox', 'setEnemyDifficulty', 'state', 'playerState', 'startWaveAt'],
   install(host: AddonHost, opts: Record<string, any>): AddonInstance {
     const scene = host.cap('scene') as Phaser.Scene;
     const width = host.cap('width') as number;

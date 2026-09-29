@@ -2251,7 +2251,7 @@ def _repair_integration_imports(unit: "Unit", unit_dir: Path, written: list,
 
 
 def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
-                                units_root: Path) -> Optional[str]:
+                                units_root: Path, plan: Any = None) -> Optional[str]:
     """Return a defect when the Phaser integration_pass ignores the sibling
     gameplay units it is supposed to assemble.
 
@@ -2278,7 +2278,19 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
             (unit_dir / _phi.GLUE_REL).write_text(_adapted, encoding="utf-8")
             print("[conductor] 🛠 integration_pass: glue.ts entry points adapted to setup/tick")
             _glue_src = _adapted
-        return _phi.glue_defect(_glue_src, _phi.catalog(units_root))
+        _gd = _phi.glue_defect(_glue_src, _phi.catalog(units_root))
+        if _gd or plan is None:
+            return _gd
+        # Every capability the installed add-ons require must be provided; checked
+        # here in seconds instead of by a play-gate failure an hour later.
+        try:
+            from conductor import addons as _addons
+            _addons = _fresh(_addons)
+            _fam, _chosen = _addons.for_plan(plan)
+            return _addons.provide_defect(_glue_src, _chosen) or None
+        except Exception as _pd_e:
+            print(f"[conductor] add-on provide check skipped: {_pd_e}")
+            return None
     # Exports per FILE (units-root-relative path without extension): the
     # model must import each name from the file that defines it. A per-unit
     # name list made it import MapLoader/EntityFactory from LevelManager.ts,
@@ -4580,7 +4592,7 @@ class UnitBuilder:
             try:
                 _unwired = _unwired_integration_defect(
                     unit, unit_dir, _written,
-                    workspace_root / "projects" / plan.spec.id / "units")
+                    workspace_root / "projects" / plan.spec.id / "units", plan=plan)
                 if _unwired:
                     _placeholder_art = f"{_placeholder_art or ''} {_unwired}".strip()
             except Exception as _uw_e:

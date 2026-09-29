@@ -12,7 +12,7 @@ Add-ons read them with `host.cap('name')`.
 | `width` | `number` | Scene width in px. |
 | `height` | `number` | Scene height in px. |
 | `addScore` | `(n: number) => void` | Add score points. |
-| `player` | `PlayerInfo` | Player status: `{ hp: number, maxHp: number, block: number, energy: number, maxEnergy: number, getHp(): number, getMaxHp(): number }`. The glue updates this live each turn; add-ons mutate via `hurtPlayer`/`healPlayer`. |
+| `player` | `PlayerInfo` | Player status: `{ hp, maxHp, block, energy, maxEnergy }` — each may be a number or a `() => number` getter (add-ons accept both), plus optional `getHp()`/`getMaxHp()`. The glue updates this live each turn; add-ons mutate via `hurtPlayer`/`healPlayer`. |
 | `hurtPlayer` | `(amount: number) => void` | Hurt the player by `amount` (positive = damage). |
 | `healPlayer` | `(amount: number) => void` | Heal the player by `amount`. |
 | `gainBlock` | `(amount: number) => void` | Give the player block for this turn. |

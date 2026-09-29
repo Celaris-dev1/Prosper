@@ -77,9 +77,10 @@ function makeNodes(o: MapOpts, width: number, height: number): NodeDef[] {
   return nodes;
 }
 
+const val = (x: any) => (typeof x === 'function' ? x() : x);
 export const addon: AddonModule = {
   id: 'map',
-  needs: ['scene', 'width', 'height', 'hurtPlayer', 'healPlayer', 'battle', 'startFight', 'hud', 'addScore'],
+  needs: ['scene', 'width', 'height', 'hurtPlayer', 'healPlayer', 'battle', 'startFight', 'hud', 'addScore', 'player'],
   install(host: AddonHost, opts: any): AddonInstance {
     const o: MapOpts = { nodesPerAct: 3, restHeal: 50, shopHeal: 0, showNodes: true, shopUpgrades: 1, ...(opts || {}) };
     const state: MapState = { active: false, nodes: [], current: 0, act: 1, totalActs: 1 };
@@ -188,9 +189,9 @@ export const addon: AddonModule = {
         const player = host.cap('player');
         // Simulate selecting a rest node: hurt then heal.
         host.cap('hurtPlayer')(15);
-        const hpBefore = player.hp();
+        const hpBefore = val(player.hp);
         host.cap('healPlayer')(o.restHeal);
-        const hpAfter = host.cap('player').hp();
+        const hpAfter = val(host.cap('player').hp);
         hideMap();
         if (hpAfter <= hpBefore) {
           return { ok: false, detail: `rest did not heal ${hpBefore} -> ${hpAfter}` };

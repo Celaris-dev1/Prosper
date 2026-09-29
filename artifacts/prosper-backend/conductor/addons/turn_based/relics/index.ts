@@ -40,9 +40,10 @@ function relicDefs(opts: RelicOpts): Relic[] {
   return out;
 }
 
+const val = (x: any) => (typeof x === 'function' ? x() : x);
 export const addon: AddonModule = {
   id: 'relics',
-  needs: ['scene', 'width', 'height', 'player', 'gainEnergy', 'healPlayer', 'battle', 'dealEnemyDamage'],
+  needs: ['scene', 'width', 'height', 'player', 'gainEnergy', 'healPlayer', 'battle', 'dealEnemyDamage', 'hurtPlayer'],
   install(host: AddonHost, opts: any): AddonInstance {
     const o: RelicOpts = { relics: [], iconKey: 'player_energy', maxRelics: 0, turn1Energy: 1, healPerFight: 5, firstAttackBonus: 3, ...(opts || {}) };
     const relics = relicDefs(o).slice(0, o.maxRelics);
@@ -180,17 +181,17 @@ export const addon: AddonModule = {
         }
         // Fight-start relic: gain energy on turn 1.
         const player = host.cap('player');
-        const eBefore = player.energy();
+        const eBefore = val(player.energy);
         host.cap('gainEnergy')(1);
-        const eAfter = host.cap('player').energy();
+        const eAfter = val(host.cap('player').energy);
         if (eAfter !== eBefore + 1) {
           return { ok: false, detail: `gainEnergy did not raise energy ${eBefore} -> ${eAfter}` };
         }
         // Heal relic: hurt then heal to verify the healing works.
         host.cap('hurtPlayer')(15);
-        const hpBefore = player.hp();
+        const hpBefore = val(player.hp);
         host.cap('healPlayer')(o.healPerFight);
-        const hpAfter = host.cap('player').hp();
+        const hpAfter = val(host.cap('player').hp);
         if (hpAfter <= hpBefore) {
           return { ok: false, detail: `healPlayer did not increase HP ${hpBefore} -> ${hpAfter}` };
         }
