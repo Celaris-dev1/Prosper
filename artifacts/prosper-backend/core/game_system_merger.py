@@ -31,6 +31,20 @@ FileTree = Dict[str, str]   # filename → content
 
 # ── Merger ─────────────────────────────────────────────────────────────────────
 
+_GAME_CONFIG_TYPE = re.compile(r"(?m)^[ \t]*type\s*:\s*[\w.]*(?:AUTO|WEBGL|CANVAS)\b")
+
+
+def _in_game_config(code: str, edit):
+    """Apply a config-key injection only from the Phaser game config onward
+    (its `type: Phaser.AUTO|WEBGL|CANVAS` line), never to other objects or
+    strings earlier in the bundle (ccaa31ff: 'scene:changed' was taken for
+    the config's scene key and the bundle stopped parsing)."""
+    m = _GAME_CONFIG_TYPE.search(code)
+    if not m:
+        return edit(code)
+    return code[:m.start()] + edit(code[m.start():])
+
+
 class GameSystemMerger:
     """
     Merges independently-scaffolded game systems into a single coherent codebase.
@@ -1744,16 +1758,18 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 # usually OMITS a `physics` block — so `scene.physics` is undefined
                 # at runtime and the whole scene throws on first body creation. Add
                 # an Arcade physics block to the boot config so those calls resolve.
-                if "physics:" not in code:
-                    code = re.sub(
-                        r"(\b(?:scale|input|render|scene|callbacks|loader)\s*:)",
-                        "physics: {\n"
-                        "      default: \"arcade\",\n"
-                        "      arcade: { gravity: { y: 0 }, debug: false }\n"
-                        "    },\n    \\1",
-                        code,
+                if not re.search(r"(?m)^[ \t]*physics\s*:", code):
+                    code = _in_game_config(code, lambda _c: re.sub(
+                        # Line-anchored: a key inside a string ("scene:changed")
+                        # must never be taken for a config property (ccaa31ff).
+                        r"(?m)^([ \t]*)((?:scale|input|render|scene|callbacks|loader)\s*:)",
+                        "\\1physics: {\n"
+                        "\\1  default: \"arcade\",\n"
+                        "\\1  arcade: { gravity: { y: 0 }, debug: false }\n"
+                        "\\1},\n\\1\\2",
+                        _c,
                         count=1,
-                    )
+                    ))
                 # preserveDrawingBuffer injection: Phaser defaults this to false,
                 # which lets the browser clear/swap the WebGL drawing buffer before
                 # JS can read it back. The play gate's blank-render check samples
@@ -1761,21 +1777,21 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 # drawn (not just a solid color) — without this flag readPixels
                 # reliably returns an all-zero buffer even for a fully-working,
                 # visibly-rendering game, so force it on in the boot config.
-                if re.search(r"\brender\s*:\s*\{", code):
+                if re.search(r"(?m)^[ \t]*render\s*:\s*\{", code):
                     if "preserveDrawingBuffer" not in code:
-                        code = re.sub(
-                            r"(\brender\s*:\s*\{)",
+                        code = _in_game_config(code, lambda _c: re.sub(
+                            r"(?m)(^[ \t]*render\s*:\s*\{)",
                             r"\1 preserveDrawingBuffer: true,",
-                            code,
+                            _c,
                             count=1,
-                        )
+                        ))
                 else:
-                    code = re.sub(
-                        r"(\b(?:scale|input|physics|scene|callbacks|loader)\s*:)",
-                        "render: { preserveDrawingBuffer: true },\n    \\1",
-                        code,
+                    code = _in_game_config(code, lambda _c: re.sub(
+                        r"(?m)^([ \t]*)((?:scale|input|physics|scene|callbacks|loader)\s*:)",
+                        "\\1render: { preserveDrawingBuffer: true },\n\\1\\2",
+                        _c,
                         count=1,
-                    )
+                    ))
                 # Instance capture: bind the newly-created game so the play gate
                 # sees {game:true} and can drive it. Prefer a direct assignment when
                 # the boot constructs with `new`, else fall back to Phaser registry.
