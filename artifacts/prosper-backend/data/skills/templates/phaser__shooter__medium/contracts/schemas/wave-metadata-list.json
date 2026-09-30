@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://hivebreaker.example/schemas/wave-metadata-list.json",
+  "title": "WaveMetadataList",
+  "description": "Metadata describing the wave definitions available to the wave director.",
+  "type": "object",
+  "required": ["waves"],
+  "additionalProperties": false,
+  "properties": {
+    "waves": {
+      "type": "array",
+      "description": "Ordered wave definitions.",
+      "items": {
+        "type": "object",
+        "required": ["waveNumber", "enemyComposition", "spawnIntervalMs"],
+        "additionalProperties": false,
+        "properties": {
+          "waveNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "1-based wave index."
+          },
+          "enemyComposition": {
+            "type": "array",
+            "description": "Enemy types and counts spawned in this wave.",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["enemyType", "count"],
+              "additionalProperties": false,
+              "properties": {
+                "enemyType": {
+                  "type": "string",
+                  "enum": ["runner", "spitter", "tank", "ufo"],
+                  "description": "Enemy archetype identifier."
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Number of this enemy type in the wave."
+                }
+              }
+            }
+          },
+          "spawnIntervalMs": {
+            "type": "integer",
+            "minimum": 100,
+            "description": "Milliseconds between spawn ticks for this wave."
+          },
+          "bossWave": {
+            "type": "boolean",
+            "default": false,
+            "description": "True if this wave contains a boss encounter."
+          }
+        }
+      }
+    }
+  }
+}

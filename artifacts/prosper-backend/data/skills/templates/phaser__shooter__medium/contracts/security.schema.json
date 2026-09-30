@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "security.schema.json",
+  "title": "Hive Breaker Security Model",
+  "description": "JWT auth model, rate limits, RBAC roles, and CSP policy for the Hive Breaker platform.",
+  "type": "object",
+  "required": ["auth", "roles", "rateLimits", "csp", "mitigations"],
+  "additionalProperties": false,
+  "properties": {
+    "auth": {
+      "type": "object",
+      "required": ["scheme", "tokenType", "accessTokenTtlSeconds", "refreshTokenTtlSeconds", "issuer", "audience", "algorithms"],
+      "additionalProperties": false,
+      "properties": {
+        "scheme": { "const": "bearer" },
+        "tokenType": { "const": "JWT" },
+        "accessTokenTtlSeconds": { "type": "integer", "minimum": 300, "maximum": 3600, "const": 900 },
+        "refreshTokenTtlSeconds": { "type": "integer", "const": 1209600 },
+        "issuer": { "type": "string", "const": "hive-breaker-auth" },
+        "audience": { "type": "string", "const": "hive-breaker-api" },
+        "algorithms": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "const": "HS256" } },
+        "requiredClaims": {
+          "type": "array",
+          "items": { "type": "string" },
+          "contains": { "const": "sub" },
+          "minContains": 1
+        },
+        "refreshRotation": { "type": "boolean", "const": true }
+      }
+    },
+    "roles": {
+      "type": "object",
+      "required": ["player", "moderator", "admin"],
+      "additionalProperties": false,
+      "properties": {
+        "player": {
+          "type": "object",
+          "required": ["rank", "permissions"],
+          "properties": {
+            "rank": { "type": "integer", "const": 1 },
+            "permissions": {
+              "type": "array",
+              "items": { "enum": ["runs:write", "runs:read", "profile:write", "profile:read", "wallet:read", "wallet:write", "leaderboard:read"] }
+            }
+          }
+        },
+        "moderator": {
+          "type": "object",
+          "required": ["rank", "permissions"],
+          "properties": {
+            "rank": { "type": "integer", "const": 2 },
+            "permissions": {
+              "type": "array",
+              "items": { "enum": ["runs:write", "runs:read", "profile:write", "profile:read", "wallet:read", "wallet:write", "leaderboard:read", "leaderboard:moderate"] }
+            }
+          }
+        },
+        "admin": {
+          "type": "object",
+          "required": ["rank", "permissions"],
+          "properties": {
+            "rank": { "type": "integer", "const": 3 },
+            "permissions": {
+              "type": "array",
+              "items": { "enum": ["runs:write", "runs:read", "profile:write", "profile:read", "wallet:read", "wallet:write", "leaderboard:read", "leaderboard:moderate", "admin:all"] }
+            }
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["auth_write", "player_write", "run_write", "wallet_write", "read_heavy"],
+      "additionalProperties": false,
+      "properties": {
+        "auth_write": {
+          "type": "object",
+          "required": ["requestsPerWindow", "windowSeconds"],
+          "properties": {
+            "requestsPerWindow": { "type": "integer", "const": 10 },
+            "windowSeconds": { "type": "integer", "const": 60 },
+            "keyedBy": { "const": "ip" }
+          }
+        },
+        "player_write": {
+          "type": "object",
+          "required": ["requestsPerWindow", "windowSeconds"],
+          "properties": {
+            "requestsPerWindow": { "type": "integer", "const": 30 },
+            "windowSeconds": { "type": "integer", "const": 60 },
+            "keyedBy": { "const": "userId" }
+          }
+        },
+        "run_write": {
+          "type": "object",
+          "required": ["requestsPerWindow", "windowSeconds"],
+          "properties": {
+            "requestsPerWindow": { "type": "integer", "const": 60 },
+            "windowSeconds": { "type": "integer", "const": 60 },
+            "keyedBy": { "const": "userId" }
+          }
+        },
+        "wallet_write": {
+          "type": "object",
+          "required": ["requestsPerWindow", "windowSeconds"],
+          "properties": {
+            "requestsPerWindow": { "type": "integer", "const": 20 },
+            "windowSeconds": { "type": "integer", "const": 60 },
+            "keyedBy": { "const": "userId" }
+          }
+        },
+        "read_heavy": {
+          "type": "object",
+          "required": ["requestsPerWindow", "windowSeconds"],
+          "properties": {
+            "requestsPerWindow": { "type": "integer", "const": 120 },
+            "windowSeconds": { "type": "integer", "const": 60 },
+            "keyedBy": { "const": "userId" }
+          }
+        }
+      }
+    },
+    "csp": {
+      "type": "object",
+      "required": ["defaultSrc", "scriptSrc", "styleSrc", "imgSrc", "connectSrc", "fontSrc", "objectSrc", "frameAncestors", "baseUri", "formAction"],
+      "properties": {
+        "defaultSrc": { "const": "'self'" },
+        "scriptSrc": { "type": "string", "const": "'self'" },
+        "styleSrc": { "const": "'self' 'unsafe-inline'" },
+        "imgSrc": { "const": "'self' data:" },
+        "connectSrc": { "const": "'self' https://api.hivebreaker.example" },
+        "fontSrc": { "const": "'self'" },
+        "objectSrc": { "const": "'none'" },
+        "frameAncestors": { "const": "'none'" },
+        "baseUri": { "const": "'self'" },
+        "formAction": { "const": "'self'" }
+      }
+    },
+    "mitigations": {
+      "type": "object",
+      "required": ["authBypass", "xss", "csrf", "sqli"],
+      "properties": {
+        "authBypass": {
+          "type": "object",
+          "required": ["strategy"],
+          "properties": {
+            "strategy": { "const": "JWT+RBAC on every endpoint except /auth/register, /auth/login, /auth/refresh" },
+            "denyByDefault": { "type": "boolean", "const": true }
+          }
+        },
+        "xss": {
+          "type": "object",
+          "required": ["strategy"],
+          "properties": {
+            "strategy": { "const": "sanitise all user-supplied strings server-side; CSP blocks inline scripts" },
+            "outputEncoding": { "const": "html" }
+          }
+        },
+        "csrf": {
+          "type": "object",
+          "required": ["strategy"],
+          "properties": {
+            "strategy": { "const": "bearer-token-only auth (no cookies) plus SameSite=Strict on any session cookie" }
+          }
+        },
+        "sqli": {
+          "type": "object",
+          "required": ["strategy"],
+          "properties": {
+            "strategy": { "const": "parameterised queries only; no string interpolation into SQL" }
+          }
+        }
+      }
+    }
+  }
+}

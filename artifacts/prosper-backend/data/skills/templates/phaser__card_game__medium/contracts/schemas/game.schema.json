@@ -1,0 +1,134 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "grave-hand/schemas/game.schema.json",
+  "title": "Grave Hand game schemas",
+  "definitions": {
+    "CardType": {
+      "type": "string",
+      "enum": ["attack", "block", "heal"]
+    },
+    "Card": {
+      "type": "object",
+      "required": ["cardId", "name", "type", "cost"],
+      "additionalProperties": false,
+      "properties": {
+        "cardId": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "type": { "$ref": "#/definitions/CardType" },
+        "cost": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "value": { "type": "integer", "minimum": 0 },
+        "description": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "DeckCard": {
+      "type": "object",
+      "required": ["instanceId", "cardId"],
+      "additionalProperties": false,
+      "properties": {
+        "instanceId": { "type": "string", "format": "uuid" },
+        "cardId": { "type": "string", "pattern": "^[a-z0-9_]+$" }
+      }
+    },
+    "Deck": {
+      "type": "object",
+      "required": ["cards"],
+      "additionalProperties": false,
+      "properties": {
+        "cards": { "type": "array", "items": { "$ref": "#/definitions/DeckCard" } }
+      }
+    },
+    "EnemyIntent": {
+      "type": "object",
+      "required": ["kind", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string", "enum": ["attack", "buff", "debuff", "heal"] },
+        "value": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "EnemyState": {
+      "type": "object",
+      "required": ["enemyId", "name", "hp", "maxHp", "intent"],
+      "additionalProperties": false,
+      "properties": {
+        "enemyId": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "hp": { "type": "integer", "minimum": 0 },
+        "maxHp": { "type": "integer", "minimum": 1 },
+        "intent": { "$ref": "#/definitions/EnemyIntent" }
+      }
+    },
+    "HandCard": {
+      "type": "object",
+      "required": ["instanceId", "cardId", "name", "type", "cost"],
+      "additionalProperties": false,
+      "properties": {
+        "instanceId": { "type": "string", "format": "uuid" },
+        "cardId": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "type": { "$ref": "#/definitions/CardType" },
+        "cost": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "value": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "CombatState": {
+      "type": "object",
+      "required": ["runId", "turn", "energy", "maxEnergy", "playerHp", "playerBlock", "enemy", "hand", "phase"],
+      "additionalProperties": false,
+      "properties": {
+        "runId": { "type": "string", "format": "uuid" },
+        "turn": { "type": "integer", "minimum": 1 },
+        "energy": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "maxEnergy": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "playerHp": { "type": "integer", "minimum": 0 },
+        "playerBlock": { "type": "integer", "minimum": 0 },
+        "enemy": { "$ref": "#/definitions/EnemyState" },
+        "hand": { "type": "array", "maxItems": 10, "items": { "$ref": "#/definitions/HandCard" } },
+        "drawPileCount": { "type": "integer", "minimum": 0 },
+        "discardPileCount": { "type": "integer", "minimum": 0 },
+        "phase": { "type": "string", "enum": ["player_turn", "enemy_turn", "won", "lost"] }
+      }
+    },
+    "RunState": {
+      "type": "object",
+      "required": ["runId", "playerId", "floor", "hp", "maxHp", "gold", "status", "deck"],
+      "additionalProperties": false,
+      "properties": {
+        "runId": { "type": "string", "format": "uuid" },
+        "playerId": { "type": "string", "format": "uuid" },
+        "floor": { "type": "integer", "minimum": 0 },
+        "hp": { "type": "integer", "minimum": 0 },
+        "maxHp": { "type": "integer", "minimum": 1 },
+        "gold": { "type": "integer", "minimum": 0 },
+        "status": { "type": "string", "enum": ["in_progress", "victory", "defeat"] },
+        "deck": { "$ref": "#/definitions/Deck" }
+      }
+    },
+    "PlayCardRequest": {
+      "type": "object",
+      "required": ["instanceId"],
+      "additionalProperties": false,
+      "properties": {
+        "instanceId": { "type": "string", "format": "uuid" },
+        "targetIndex": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "RewardChoiceRequest": {
+      "type": "object",
+      "required": ["cardId"],
+      "additionalProperties": false,
+      "properties": {
+        "cardId": { "type": "string", "pattern": "^[a-z0-9_]+$" }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string", "maxLength": 500 }
+      }
+    }
+  }
+}

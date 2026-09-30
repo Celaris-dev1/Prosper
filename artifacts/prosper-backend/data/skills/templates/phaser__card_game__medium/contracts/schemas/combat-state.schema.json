@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "combat-state.schema.json",
+  "title": "CombatState",
+  "type": "object",
+  "required": ["runId", "turn", "player", "enemy", "hand", "energy", "energyMax", "drawPerTurn", "isPlayerTurn", "enemyIntent", "combatLog"],
+  "additionalProperties": false,
+  "properties": {
+    "runId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "turn": { "type": "integer", "minimum": 1 },
+    "player": {
+      "type": "object",
+      "required": ["hp", "hpMax", "block"],
+      "additionalProperties": false,
+      "properties": {
+        "hp": { "type": "integer", "minimum": 0 },
+        "hpMax": { "type": "integer", "minimum": 1 },
+        "block": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "enemy": {
+      "type": "object",
+      "required": ["id", "name", "hp", "hpMax", "block"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "hp": { "type": "integer", "minimum": 0 },
+        "hpMax": { "type": "integer", "minimum": 1 },
+        "block": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "hand": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "$ref": "card.schema.json" }
+    },
+    "energy": { "type": "integer", "minimum": 0 },
+    "energyMax": { "type": "integer", "minimum": 1, "maximum": 10 },
+    "drawPerTurn": { "type": "integer", "minimum": 1, "maximum": 10 },
+    "isPlayerTurn": { "type": "boolean" },
+    "enemyIntent": {
+      "type": "object",
+      "required": ["kind", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["attack", "block", "heal", "buff", "multi-attack"] },
+        "value": { "type": "integer", "minimum": 0 },
+        "hits": { "type": "integer", "minimum": 1, "maximum": 5 }
+      }
+    },
+    "combatLog": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "type": "string", "maxLength": 256 }
+    },
+    "status": { "enum": ["in-progress", "won", "lost"] }
+  }
+}

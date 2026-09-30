@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gravehand.local/schemas/security.schema.json",
+  "title": "Grave Hand Security Model",
+  "description": "JWT auth model, RBAC roles, rate limits, and CSP policy for Grave Hand.",
+  "type": "object",
+  "required": ["auth", "roles", "rateLimits", "headers"],
+  "properties": {
+    "auth": {
+      "type": "object",
+      "required": ["scheme", "tokenFormat", "tokenLifetimeSeconds", "refresh", "claims"],
+      "properties": {
+        "scheme": { "const": "Bearer" },
+        "tokenFormat": { "const": "JWT RS256" },
+        "tokenLifetimeSeconds": { "type": "integer", "minimum": 60, "default": 900 },
+        "refresh": {
+          "type": "object",
+          "required": ["enabled", "tokenLifetimeSeconds"],
+          "properties": {
+            "enabled": { "const": true },
+            "tokenLifetimeSeconds": { "type": "integer", "minimum": 3600, "default": 604800 }
+          }
+        },
+        "claims": {
+          "type": "object",
+          "required": ["sub", "role", "iat", "exp"],
+          "properties": {
+            "sub": { "type": "string", "description": "User UUID" },
+            "role": { "$ref": "#/$defs/roleName" },
+            "iat": { "type": "integer" },
+            "exp": { "type": "integer" }
+          }
+        },
+        "tokenStorage": {
+          "type": "string",
+          "enum": ["httpOnly-cookie", "memory"],
+          "default": "httpOnly-cookie",
+          "description": "Access token stored in httpOnly, Secure, SameSite=Strict cookie to mitigate XSS."
+        }
+      }
+    },
+    "roles": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/role" }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["default", "auth", "write"],
+      "properties": {
+        "default": { "$ref": "#/$defs/rateLimit" },
+        "auth": { "$ref": "#/$defs/rateLimit" },
+        "write": { "$ref": "#/$defs/rateLimit" }
+      }
+    },
+    "headers": {
+      "type": "object",
+      "required": ["contentSecurityPolicy", "xContentTypeOptions", "xFrameOptions", "referrerPolicy"],
+      "properties": {
+        "contentSecurityPolicy": {
+          "type": "object",
+          "required": ["default-src", "script-src", "style-src", "img-src", "connect-src", "object-src", "base-uri", "frame-ancestors"],
+          "properties": {
+            "default-src": { "const": "'self'" },
+            "script-src": { "const": "'self'" },
+            "style-src": { "const": "'self' 'unsafe-inline'" },
+            "img-src": { "const": "'self' data:" },
+            "connect-src": { "const": "'self'" },
+            "object-src": { "const": "'none'" },
+            "base-uri": { "const": "'self'" },
+            "frame-ancestors": { "const": "'none'" }
+          }
+        },
+        "xContentTypeOptions": { "const": "nosniff" },
+        "xFrameOptions": { "const": "DENY" },
+        "referrerPolicy": { "const": "no-referrer" },
+        "strictTransportSecurity": { "const": "max-age=31536000; includeSubDomains" }
+      }
+    },
+    "csrf": {
+      "type": "object",
+      "required": ["enabled", "mechanism"],
+      "properties": {
+        "enabled": { "const": true },
+        "mechanism": { "const": "double-submit cookie with SameSite=Strict cookies" }
+      }
+    },
+    "inputSanitisation": {
+      "type": "object",
+      "required": ["stripHtml", "maxLengths", "parameterisedSql"],
+      "properties": {
+        "stripHtml": { "const": true },
+        "maxLengths": {
+          "type": "object",
+          "properties": {
+            "playerName": { "type": "integer", "const": 32 },
+            "deckName": { "type": "integer", "const": 64 },
+            "generalText": { "type": "integer", "const": 512 }
+          }
+        },
+        "parameterisedSql": { "const": true }
+      }
+    }
+  },
+  "$defs": {
+    "roleName": {
+      "type": "string",
+      "enum": ["player", "admin"]
+    },
+    "role": {
+      "type": "object",
+      "required": ["name", "description", "permissions"],
+      "properties": {
+        "name": { "$ref": "#/$defs/roleName" },
+        "description": { "type": "string" },
+        "permissions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        }
+      }
+    },
+    "rateLimit": {
+      "type": "object",
+      "required": ["windowSeconds", "maxRequests", "keyedBy"],
+      "properties": {
+        "windowSeconds": { "type": "integer", "minimum": 1 },
+        "maxRequests": { "type": "integer", "minimum": 1 },
+        "keyedBy": { "type": "string", "enum": ["ip", "userId", "ip+userId"] }
+      }
+    }
+  },
+  "examples": [
+    {
+      "auth": {
+        "scheme": "Bearer",
+        "tokenFormat": "JWT RS256",
+        "tokenLifetimeSeconds": 900,
+        "refresh": { "enabled": true, "tokenLifetimeSeconds": 604800 },
+        "claims": { "sub": "00000000-0000-4000-8000-000000000001", "role": "player", "iat": 1700000000, "exp": 1700000900 },
+        "tokenStorage": "httpOnly-cookie"
+      },
+      "roles": [
+        { "name": "player", "description": "Standard player: manages own runs, decks, and profile.", "permissions": ["run:create", "run:play-card", "run:end-turn", "deck:read:own", "deck:write:own", "profile:read:own", "profile:write:own"] },
+        { "name": "admin", "description": "Administrator: full read access plus card catalog management.", "permissions": ["run:read:any", "deck:read:any", "card:manage", "player:read:any", "player:ban"] }
+      ],
+      "rateLimits": {
+        "default": { "windowSeconds": 60, "maxRequests": 120, "keyedBy": "userId" },
+        "auth": { "windowSeconds": 60, "maxRequests": 10, "keyedBy": "ip" },
+        "write": { "windowSeconds": 60, "maxRequests": 30, "keyedBy": "ip+userId" }
+      },
+      "headers": {
+        "contentSecurityPolicy": {
+          "default-src": "'self'",
+          "script-src": "'self'",
+          "style-src": "'self' 'unsafe-inline'",
+          "img-src": "'self' data:",
+          "connect-src": "'self'",
+          "object-src": "'none'",
+          "base-uri": "'self'",
+          "frame-ancestors": "'none'"
+        },
+        "xContentTypeOptions": "nosniff",
+        "xFrameOptions": "DENY",
+        "referrerPolicy": "no-referrer",
+        "strictTransportSecurity": "max-age=31536000; includeSubDomains"
+      },
+      "csrf": { "enabled": true, "mechanism": "double-submit cookie with SameSite=Strict cookies" },
+      "inputSanitisation": {
+        "stripHtml": true,
+        "maxLengths": { "playerName": 32, "deckName": 64, "generalText": 512 },
+        "parameterisedSql": true
+      }
+    }
+  ]
+}

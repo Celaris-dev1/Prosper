@@ -1,0 +1,180 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://bastion-pass.local/schemas/security.schema.json",
+  "title": "Bastion Pass security model",
+  "type": "object",
+  "required": ["auth", "rbac", "rateLimits", "headers", "inputSanitisation"],
+  "additionalProperties": false,
+  "properties": {
+    "auth": {
+      "type": "object",
+      "required": ["model", "tokenType", "accessTokenTtlMinutes", "refreshTokenTtlDays", "claims"],
+      "additionalProperties": false,
+      "properties": {
+        "model": { "const": "jwt-bearer" },
+        "tokenType": { "const": "JWT" },
+        "algorithm": { "const": "RS256" },
+        "accessTokenTtlMinutes": { "type": "integer", "minimum": 5, "maximum": 120 },
+        "refreshTokenTtlDays": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "claims": {
+          "type": "object",
+          "required": ["sub", "role", "iat", "exp"],
+          "additionalProperties": false,
+          "properties": {
+            "sub": { "type": "string", "description": "Player UUID" },
+            "role": { "$ref": "#/definitions/Role" },
+            "iat": { "type": "integer" },
+            "exp": { "type": "integer" },
+            "jti": { "type": "string" }
+          }
+        },
+        "publicEndpoints": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Paths exempt from bearer auth",
+          "default": ["/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/health"]
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["roles", "permissions"],
+      "additionalProperties": false,
+      "properties": {
+        "roles": {
+          "type": "array",
+          "minItems": 3,
+          "items": { "$ref": "#/definitions/Role" }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "description": "role -> allowed permission strings",
+          "default": {
+            "player": ["run:create", "run:read:own", "run:update:own", "tower:manage:own", "leaderboard:read", "profile:manage:own"],
+            "moderator": ["run:read:any", "leaderboard:read", "player:read:any"],
+            "admin": ["*"]
+          }
+        }
+      }
+    },
+    "rateLimits": {
+      "type": "object",
+      "required": ["default", "auth", "towerActions"],
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/RateLimit"
+        },
+        "auth": {
+          "$ref": "#/definitions/RateLimit"
+        },
+        "towerActions": {
+          "$ref": "#/definitions/RateLimit"
+        }
+      }
+    },
+    "headers": {
+      "type": "object",
+      "required": ["contentSecurityPolicy", "csrf"],
+      "additionalProperties": false,
+      "properties": {
+        "contentSecurityPolicy": {
+          "type": "string",
+          "description": "CSP header value; blocks inline scripts and untrusted origins",
+          "default": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        },
+        "csrf": {
+          "type": "object",
+          "required": ["strategy", "tokenHeader"],
+          "additionalProperties": false,
+          "properties": {
+            "strategy": { "const": "double-submit-cookie" },
+            "tokenHeader": { "const": "X-CSRF-Token" },
+            "cookieName": { "const": "csrf_token" },
+            "sameSite": { "const": "Strict" }
+          }
+        },
+        "xContentTypeOptions": { "const": "nosniff" },
+        "xFrameOptions": { "const": "DENY" },
+        "referrerPolicy": { "const": "no-referrer" }
+      }
+    },
+    "inputSanitisation": {
+      "type": "object",
+      "required": ["validateAllBodies", "rejectUnknownFields", "escapeOnRender", "parameterizedSqlOnly"],
+      "additionalProperties": false,
+      "properties": {
+        "validateAllBodies": { "const": true },
+        "rejectUnknownFields": { "const": true },
+        "escapeOnRender": {
+          "type": "boolean",
+          "description": "All user strings HTML-escaped at render time (XSS mitigation)",
+          "const": true
+        },
+        "parameterizedSqlOnly": {
+          "const": true,
+          "description": "SQL must use bound parameters; raw interpolation is forbidden"
+        },
+        "maxBodyBytes": { "type": "integer", "minimum": 1024, "maximum": 1048576, "default": 16384 }
+      }
+    }
+  },
+  "definitions": {
+    "Role": {
+      "type": "string",
+      "enum": ["player", "moderator", "admin"]
+    },
+    "RateLimit": {
+      "type": "object",
+      "required": ["requests", "windowSeconds"],
+      "additionalProperties": false,
+      "properties": {
+        "requests": { "type": "integer", "minimum": 1 },
+        "windowSeconds": { "type": "integer", "minimum": 1 },
+        "key": {
+          "type": "string",
+          "description": "Bucket key composition",
+          "default": "playerId:route"
+        }
+      }
+    }
+  },
+  "examples": {
+    "production": {
+      "auth": {
+        "model": "jwt-bearer",
+        "tokenType": "JWT",
+        "algorithm": "RS256",
+        "accessTokenTtlMinutes": 15,
+        "refreshTokenTtlDays": 7,
+        "claims": { "sub": "00000000-0000-0000-0000-000000000000", "role": "player", "iat": 0, "exp": 0 }
+      },
+      "rbac": {
+        "roles": ["player", "moderator", "admin"]
+      },
+      "rateLimits": {
+        "default": { "requests": 120, "windowSeconds": 60, "key": "playerId:route" },
+        "auth": { "requests": 10, "windowSeconds": 60, "key": "ip:route" },
+        "towerActions": { "requests": 60, "windowSeconds": 60, "key": "playerId:route" }
+      },
+      "headers": {
+        "contentSecurityPolicy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        "csrf": { "strategy": "double-submit-cookie", "tokenHeader": "X-CSRF-Token", "cookieName": "csrf_token", "sameSite": "Strict" },
+        "xContentTypeOptions": "nosniff",
+        "xFrameOptions": "DENY",
+        "referrerPolicy": "no-referrer"
+      },
+      "inputSanitisation": {
+        "validateAllBodies": true,
+        "rejectUnknownFields": true,
+        "escapeOnRender": true,
+        "parameterizedSqlOnly": true,
+        "maxBodyBytes": 16384
+      }
+    }
+  }
+}
