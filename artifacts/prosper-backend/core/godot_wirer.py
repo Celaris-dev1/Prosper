@@ -423,8 +423,10 @@ def _strip_class_name(target_path: Path) -> None:
 def _declares_or_preloads(src: str, cls: str) -> bool:
     if re.search(r"^\s*class_name\s+" + re.escape(cls) + r"\b", src, re.MULTILINE):
         return True
-    # already bound or loaded
-    if re.search(r"const\s+" + re.escape(cls) + r"\s*=\s*(preload|load)\(", src):
+    # already declared under that name: `const X = preload(..)`, `const X := preload(..)`,
+    # `const X: Script = preload(..)`, or any var/enum/class of the same name. Injecting a second
+    # `const X` gave "Constant X has the same name as a previously declared constant".
+    if re.search(r"^\s*(?:const|var|enum|class|signal)\s+" + re.escape(cls) + r"\b", src, re.MULTILINE):
         return True
     return False
 

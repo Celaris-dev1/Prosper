@@ -93,3 +93,15 @@ def test_scene_path_kept_in_a_string_constant_is_rewritten(tmp_path):
            'func _process(_d):\n\tvar s = load(METEOR)\n')
     W.assemble_godot(u, "godot+gdscript")
     assert 'const METEOR := "res://scenes/hud.tscn"' in (u / "scripts" / "spawner" / "spawner.gd").read_text()
+
+
+def test_existing_typed_const_is_not_injected_twice(tmp_path):
+    u = _project(tmp_path)
+    _write(u / "signals" / "scripts" / "signal_map.gd", "extends Node\nclass_name SignalMap\nfunc go():\n\tpass\n")
+    _write(u / "root" / "scripts" / "game_root.gd",
+           'extends Node2D\nconst SignalMap := preload("res://scripts/signals/signal_map.gd")\n'
+           'func _process(_d):\n\tSignalMap.new().go()\n')
+    W.assemble_godot(u, "godot+gdscript")
+    W.assemble_godot(u, "godot+gdscript")
+    src = (u / "scripts" / "root" / "game_root.gd").read_text()
+    assert src.count("const SignalMap") == 1
