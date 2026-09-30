@@ -1308,6 +1308,12 @@ def build_prompt(
     _is_godot_unit = any(
         tok in (unit.platform or "").lower() for tok in ("godot", "gdscript")
     )
+    if _is_godot_unit:
+        try:
+            from core import godot_scenes as _gscn
+            context += _gscn.prompt_block(unit.id, _gscn.manifest(all_units, frontend_plan))
+        except Exception:
+            pass
     if _is_godot_unit and unit.id == "integration_pass":
         # The contract used to say "the world is a Node3D subtree" for EVERY Godot game (it was
         # written for one 3D build), so 2D games got a Node3D world and 3D physics: Lantern Hopper's

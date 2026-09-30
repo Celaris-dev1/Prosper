@@ -897,11 +897,41 @@ class ConductorService:
             if _is_godot and project_dir.is_dir():
                 try:
                     from core.godot_wirer import assemble_godot
-                    assembly_report = assemble_godot(project_dir, platform)
+                    from core import godot_scenes as _gscn
+                    _required_scenes = _gscn.manifest(plan.units, getattr(plan, "frontend_plan", None))
+                    assembly_report = assemble_godot(project_dir, platform, required_scenes=_required_scenes)
                 except Exception as _as_e:
                     print(f"[conductor] ⚠️  Godot assembly skipped: {_as_e}")
                     assembly_report = {"status": "ERROR", "reason": str(_as_e)}
                     import traceback; traceback.print_exc()
+
+            # ── Godot SCENE CONTRACT: every required scene has one owning unit. A scene nobody
+            # shipped (the assembler wrote a bootable stand-in) or a malformed .tscn is the owner's
+            # defect, and naming the exact file beats letting the parse probe report a preload
+            # error against whichever script happened to mention it.
+            if _is_godot and assembly_report and assembly_report.get("status") == "WIRED":
+                _scene_fail: Dict[str, List[str]] = {}
+                for _k, _o in (assembly_report.get("scenes_synthesized") or {}).items():
+                    _scene_fail.setdefault(_o, []).append(
+                        f"res://scenes/{_k}.tscn is missing: you must ship it as scenes/{_k}.tscn in your unit")
+                for _sn, _probs in (assembly_report.get("scene_defects") or {}).items():
+                    _stem = _sn[:-5]
+                    _o = _required_scenes.get(_stem) or self._godot_owner_units(
+                        project_dir, plan, f"res://scenes/{_sn}")[0]
+                    _scene_fail.setdefault(_o, []).extend(f"{_sn}: {x}" for x in _probs[:6])
+                if _scene_fail:
+                    _detail = "\n".join(f"[{o}] {m}" for o, ms in _scene_fail.items() for m in ms)[:2000]
+                    print(f"[conductor] ❌ Godot scene contract: {dict(list(_scene_fail.items())[:6])}")
+                    for _o, _ms in _scene_fail.items():
+                        self.store.append_event(BuildEvent(
+                            project_id=plan.spec.id, unit_id=_o, kind="unit.wiring",
+                            payload={"verdict": "SCENE_CONTRACT", "files": [m.split(" ")[0] for m in _ms],
+                                     "error": "\n".join(_ms)[:1500], "action": "REGEN_WIRING"}))
+                    self._project_regen_units = list(_scene_fail)
+                    self._persist_regen_evidence(plan.spec.id, {
+                        "gate": "godot-scene-contract", "verdict": "SCENE_CONTRACT",
+                        "unit": ", ".join(self._project_regen_units), "detail": _detail})
+                    return False
 
             # ── Godot HEADLESS PARSE PROBE: boot the wired tree once headless
             # and collect any SCRIPT ERROR on a flat res://scripts/<unit>/...gd
@@ -1767,8 +1797,16 @@ class ConductorService:
             for uid in known:
                 if _re.search(r"ui|menu|flow|screen", uid) and uid != "integration_pass":
                     _add(uid)
+        try:
+            from core import godot_scenes as _gscn
+            _man = _gscn.manifest(plan.units, getattr(plan, "frontend_plan", None))
+        except Exception:
+            _man = {}
         for m in _re.finditer(r"res://scenes/([\w\-]+)\.tscn", text):
             name = m.group(1)
+            if name in _man:                    # a required scene has exactly one owner
+                _add(_man[name])
+                continue
             holder = next((u for u in known if u != "integration_pass"
                            and any((_P(project_dir) / u).rglob(f"{name}.tscn"))), None)
             if holder:

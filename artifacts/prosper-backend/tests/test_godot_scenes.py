@@ -1,0 +1,103 @@
+"""Scene ownership, linting and fallbacks for assembled Godot games."""
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+from core import godot_scenes as S
+from core import godot_wirer as W
+
+UNITS = [NS(id="player_controller"), NS(id="ui_flow_system"), NS(id="integration_pass")]
+
+
+def _write(p: Path, text: str) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+def test_manifest_assigns_one_owner_per_scene():
+    m = S.manifest(UNITS, {"boot": "main_menu"})
+    assert m == {"main_menu": "ui_flow_system", "game": "integration_pass", "game_over": "ui_flow_system"}
+
+
+def test_manifest_without_ui_unit_falls_back_to_integration():
+    m = S.manifest([NS(id="player"), NS(id="integration_pass")])
+    assert set(m.values()) == {"integration_pass"}
+
+
+def test_prompt_block_tells_the_owner_what_to_ship():
+    m = S.manifest(UNITS)
+    mine = S.prompt_block("integration_pass", m)
+    assert "YOU MUST SHIP: `game.tscn`" in mine and "do NOT instance them" in mine
+    assert "YOU MUST SHIP" not in S.prompt_block("player_controller", m)
+    assert "parent=\".\"" in S.prompt_block("player_controller", m)
+
+
+def test_lint_flags_missing_parent_undeclared_parent_and_resources(tmp_path):
+    text = ('[gd_scene format=3]\n[ext_resource type="Script" path="res://nope.gd" id="1"]\n'
+            '[node name="Root" type="Control"]\nscript = ExtResource("2")\n'
+            '[node name="A" type="Label"]\n[node name="B" type="Label" parent="Z"]\n')
+    bad = "\n".join(S.lint_scene(text, tmp_path))
+    assert "res://nope.gd does not exist" in bad and "'A' has no parent" in bad
+    assert 'parent="Z"' in bad and 'ExtResource("2") is used but never declared' in bad
+
+
+def test_lint_accepts_a_valid_scene_with_groups_and_nesting(tmp_path):
+    text = ('[gd_scene format=3]\n[node name="Root" type="Node2D"]\n'
+            '[node name="A" type="Node2D" parent="." groups=["enemy"]]\n'
+            '[node name="B" type="Sprite2D" parent="A"]\n')
+    assert S.lint_scene(text, tmp_path) == []
+
+
+def test_fix_scene_adds_root_parent_and_is_idempotent():
+    text = '[gd_scene format=3]\n[node name="R" type="Node2D"]\n[node name="A" type="Label"]\n'
+    once = S.fix_scene(text)
+    assert '[node name="A" type="Label" parent="."]' in once
+    assert S.fix_scene(once) == once
+
+
+def test_fallbacks_are_written_marked_and_replaced_by_the_owner(tmp_path):
+    made = S.ensure_required_scenes(tmp_path, S.manifest(UNITS))
+    assert set(made) == {"main_menu", "game", "game_over"}
+    assert S.lint_tree(tmp_path) == {}
+    assert (tmp_path / "scripts" / "_fallback" / "main_menu.gd").is_file()
+    # next round: the stand-ins are dropped, then reported again if still unshipped
+    assert S.drop_fallbacks(tmp_path) == 3
+    assert set(S.ensure_required_scenes(tmp_path, S.manifest(UNITS))) == {"main_menu", "game", "game_over"}
+
+
+def _project(tmp_path: Path) -> Path:
+    u = tmp_path / "units"
+    _write(u / "project.godot", '[application]\nconfig/name="x"\nrun/main_scene="res://Main.tscn"\n')
+    _write(u / "player" / "player.gd", "extends Node2D\nfunc _process(_d):\n\tpass\n")
+    return u
+
+
+def test_assembly_synthesizes_missing_scenes_and_mounts_them(tmp_path):
+    u = _project(tmp_path)
+    req = S.manifest(UNITS)
+    rep = W.assemble_godot(u, "godot+gdscript", required_scenes=req)
+    assert rep["status"] == "WIRED"
+    assert set(rep["scenes_synthesized"]) == set(req)
+    root = (u / "game_root.gd").read_text()
+    assert "res://scenes/main_menu.tscn" in root and "res://scenes/game.tscn" in root
+    assert "move_child" in root
+
+
+def test_integration_units_game_scene_is_promoted_and_beats_the_fallback(tmp_path):
+    u = _project(tmp_path)
+    _write(u / "integration_pass" / "scenes" / "game.tscn",
+           '[gd_scene format=3]\n[node name="World" type="Node2D"]\n[node name="Floor" type="Node2D"]\n')
+    req = S.manifest(UNITS)
+    W.assemble_godot(u, "godot+gdscript", required_scenes=req)
+    text = (u / "scenes" / "game.tscn").read_text()
+    assert 'name="World"' in text and S.FALLBACK_MARK not in text
+    assert 'parent="."' in text                       # the missing parent was repaired
+
+
+def test_regenerated_scene_replaces_the_copy_promoted_last_round(tmp_path):
+    u = _project(tmp_path)
+    _write(u / "ui_flow_system" / "scenes" / "main_menu.tscn", '[gd_scene format=3]\n[node name="Old" type="Control"]\n')
+    req = S.manifest(UNITS)
+    W.assemble_godot(u, "godot+gdscript", required_scenes=req)
+    _write(u / "ui_flow_system" / "scenes" / "main_menu.tscn", '[gd_scene format=3]\n[node name="New" type="Control"]\n')
+    W.assemble_godot(u, "godot+gdscript", required_scenes=req)
+    assert 'name="New"' in (u / "scenes" / "main_menu.tscn").read_text()

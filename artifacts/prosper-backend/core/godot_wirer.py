@@ -260,7 +260,8 @@ def _satisfy_dangling(scripts_root: Path, units: Dict[str, Any]) -> None:
 # Main entry point.
 # ──────────────────────────────────────────────────────────────────────────────
 
-def assemble_godot(units_dir: Path, platform: str = "", write=True) -> Dict[str, Any]:
+def assemble_godot(units_dir: Path, platform: str = "", write=True,
+                   required_scenes: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Flat-pack + wire an approved Godot units tree into a playable archive.
 
     Mutates ``units_dir`` (writes res://scripts/, game_root.gd, Main.tscn) so
@@ -299,13 +300,17 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True) -> Dict[str,
     _satisfy_dangling(scripts_root, units)
     _promote_assets(units_dir)
     _convert_gifs(units_dir)
-    _promote_scenes(units_dir)
+    _promote_scenes(units_dir, required=set(required_scenes or ()))
+    from core import godot_scenes as _gs
+    report["scenes_fixed"] = _gs.fix_tree(units_dir)
+    report["scenes_synthesized"] = _gs.ensure_required_scenes(units_dir, required_scenes or {})
+    report["scene_defects"] = _gs.lint_tree(units_dir)
     _ensure_constant_classes(scripts_root)
     class_map = _build_class_map_from_disk(scripts_root)
     _inject_const_bindings(scripts_root, class_map)
     register_autoloads(units_dir)
     _ensure_input_map(units_dir)
-    synthesized = _render_root(units_dir, scripts_root, units)
+    synthesized = _render_root(units_dir, scripts_root, units, required=list(required_scenes or ()))
     _hide_unit_sources(units_dir)
     report["status"] = "WIRED"
     report["wired_units"] = len([u for u in units.values() if u["script_count"] > 0])
@@ -565,7 +570,7 @@ def _convert_gifs(units_dir: Path) -> int:
     return sum(1 for g in assets.rglob("*.gif") if g.with_suffix(".png").is_file())
 
 
-def _promote_scenes(units_dir: Path) -> None:
+def _promote_scenes(units_dir: Path, required: Optional[set] = None) -> None:
     """Lift every unit-owned .tscn into a root res://scenes/, then rewrite the
     references inside the promoted scenes (and the scripts that load them).
 
@@ -582,17 +587,27 @@ def _promote_scenes(units_dir: Path) -> None:
     integration unit's own scenes are skipped: the assembler renders the root scene.
     """
     scenes_root = units_dir / "scenes"
+    from core import godot_scenes as _gs
+    _gs.drop_fallbacks(units_dir)
+    written: set = set()
     for sub in sorted(units_dir.iterdir()):
-        if not sub.is_dir() or sub.name in ("__pycache__", "scenes", "scripts", "assets") \
-                or sub.name.startswith("integration"):
+        if not sub.is_dir() or sub.name in ("__pycache__", "scenes", "scripts", "assets"):
             continue
+        # the integration unit's own scenes are skipped (the assembler renders the root scene),
+        # except the ones the scene manifest assigns to it: the gameplay scene is its job
+        integ = sub.name.startswith("integration")
         for p in sorted(sub.rglob("*.tscn")):
             if "tests" in p.relative_to(sub).parts:
                 continue
+            if integ and p.stem not in (required or ()):
+                continue
             dst = scenes_root / p.name
             dst.parent.mkdir(parents=True, exist_ok=True)
-            if not dst.exists():
+            # first unit wins within ONE pass; a copy promoted in an earlier round is replaced, or a
+            # regenerated scene never reached the game (the owner's fix was ignored)
+            if p.name not in written:
                 dst.write_text(p.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+                written.add(p.name)
     _rewrite_scene_refs(units_dir)
 
     # Rewrite res:// scene references in the flat-packed scripts to the promoted location.
@@ -899,7 +914,8 @@ def _ensure_input_map(units_dir: Path) -> None:
 # Root + Main.tscn rendering.
 # ──────────────────────────────────────────────────────────────────────────────
 
-def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> List[str]:
+def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any],
+                 required: Optional[List[str]] = None) -> List[str]:
     """Emit res://game_root.gd (a Node2D that instantiates discovered gameplay)
     and res://Main.tscn mounting it. Only node types observed on disk are used.
 
@@ -973,6 +989,7 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> 
     L.append("\tadd_child(_ui)")
 
     wired = 0
+    _placed: set = set()
     scene_for = _scene_for_scripts(units_dir / "scenes")
     for uid in sorted(units):
         node_scripts = [s for s in units[uid]["scripts"] if s.extends in _NODE_BASE]
@@ -990,6 +1007,7 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> 
             if _scenes:
                 # the unit authored scene(s) for this script: instantiate each whole, named after its file
                 for _sc in _scenes:
+                    _placed.add(_sc)
                     _sn = f"{var_n}_{Path(_sc).stem}".replace("-", "_")
                     L.append(f"\tvar {_sn} = _load_scene({_sc!r}, {Path(_sc).stem!r})")
                     L.append(f"\tif {_sn}:")
@@ -1013,6 +1031,21 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> 
             wired += 1
         L.append(f"\tadd_child({var_c})")
         L.append("")
+
+    # Required scenes no script roots (the gameplay scene, a fallback menu) are mounted directly.
+    for key in required or []:
+        sc = f"res://scenes/{key}.tscn"
+        if sc in _placed or not (units_dir / "scenes" / f"{key}.tscn").is_file():
+            continue
+        L.append(f"\tvar _req_{key} = _load_scene({sc!r}, {key!r})")
+        L.append(f"\tif _req_{key}:")
+        L.append(f"\t\tif _req_{key} is Control:")
+        L.append(f"\t\t\t_ui.add_child(_req_{key})")
+        L.append("\t\telse:")
+        L.append(f"\t\t\tadd_child(_req_{key})")
+        L.append(f"\t\t\tmove_child(_req_{key}, 0)   # the world draws behind every unit")
+        wired += 1
+    L.append("")
 
     game_root = units_dir / "game_root.gd"
     game_root.write_text("\n".join(L) + "\n", encoding="utf-8")
