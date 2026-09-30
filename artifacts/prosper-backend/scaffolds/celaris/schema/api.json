@@ -1,0 +1,239 @@
+{
+  "version": 1,
+  "http": [
+    {
+      "method": "POST",
+      "path": "/api/auth/register",
+      "auth": false,
+      "doc": "Create an account and receive a token.",
+      "body": {
+        "username": "string",
+        "password": "string"
+      },
+      "response": {
+        "token": "string",
+        "user": "User"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "auth": false,
+      "doc": "Exchange credentials for a token.",
+      "body": {
+        "username": "string",
+        "password": "string"
+      },
+      "response": {
+        "token": "string",
+        "user": "User"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/me",
+      "auth": true,
+      "doc": "The signed-in player: profile, wallet, inventory and guild.",
+      "response": {
+        "user": "User",
+        "credits": "int",
+        "inventory": "Item[]",
+        "guild": "Guild?"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/market/orders",
+      "auth": true,
+      "doc": "Open orders for an item, best price first.",
+      "query": {
+        "item": "string",
+        "side": "string?"
+      },
+      "response": {
+        "orders": "Order[]"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/market/mine",
+      "auth": true,
+      "doc": "Your own orders, newest first.",
+      "response": {
+        "orders": "Order[]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/market/orders",
+      "auth": true,
+      "doc": "Place a limit order. Buys escrow credits, sells escrow items; it matches immediately when it crosses.",
+      "body": {
+        "side": "string",
+        "item": "string",
+        "qty": "int",
+        "price": "int"
+      },
+      "response": {
+        "order": "Order"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/market/orders/:id/cancel",
+      "auth": true,
+      "doc": "Cancel an open order and get the escrow back.",
+      "response": {
+        "order": "Order"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/market/stats",
+      "auth": true,
+      "doc": "Last price, 24h volume, best bid and ask.",
+      "query": {
+        "item": "string"
+      },
+      "response": {
+        "item": "string",
+        "last": "int?",
+        "volume24h": "int",
+        "bestBid": "int?",
+        "bestAsk": "int?"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/market/history",
+      "auth": true,
+      "doc": "Recent trades for an item.",
+      "query": {
+        "item": "string"
+      },
+      "response": {
+        "trades": "Trade[]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/leaderboard/:board",
+      "auth": true,
+      "doc": "Submit a score. Only a personal best is kept. Scores are capped server-side.",
+      "body": {
+        "score": "int"
+      },
+      "response": {
+        "board": "string",
+        "best": "int",
+        "rank": "int"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/leaderboard/:board",
+      "auth": false,
+      "doc": "Top 50 scores on a board.",
+      "response": {
+        "board": "string",
+        "top": "Score[]"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/guilds",
+      "auth": true,
+      "doc": "All guilds with member counts.",
+      "response": {
+        "guilds": "Guild[]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/guilds",
+      "auth": true,
+      "doc": "Found a guild and become its owner.",
+      "body": {
+        "name": "string"
+      },
+      "response": {
+        "guild": "Guild"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/guilds/:id/join",
+      "auth": true,
+      "doc": "Join a guild.",
+      "response": {
+        "guild": "Guild"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/guilds/leave",
+      "auth": true,
+      "doc": "Leave your guild. An owner passes ownership to the longest-standing member, or the guild is deleted when empty.",
+      "response": {
+        "left": "bool"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "auth": false,
+      "doc": "Liveness probe.",
+      "response": {
+        "ok": "bool",
+        "time": "int"
+      }
+    }
+  ],
+  "ws": {
+    "client": {
+      "auth": {
+        "token": "string"
+      },
+      "chat": {
+        "channel": "string?",
+        "text": "string"
+      },
+      "join_room": {
+        "room": "string"
+      },
+      "leave_room": {},
+      "input": {
+        "dx": "number",
+        "dz": "number"
+      },
+      "ping": {}
+    },
+    "server": {
+      "hello": {
+        "user": "User"
+      },
+      "chat": {
+        "channel": "string",
+        "from": "string",
+        "text": "string",
+        "time": "int"
+      },
+      "presence": {
+        "room": "string",
+        "players": "string[]"
+      },
+      "state": {
+        "room": "string",
+        "tick": "int",
+        "players": "Player[]"
+      },
+      "market": {
+        "item": "string"
+      },
+      "error": {
+        "message": "string"
+      },
+      "pong": {}
+    }
+  }
+}
