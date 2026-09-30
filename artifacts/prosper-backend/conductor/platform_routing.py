@@ -9,8 +9,18 @@ renders it. Small builds stay client-only.
 """
 from __future__ import annotations
 
+import os
 import re
 from typing import Optional, Tuple
+
+# Engines that build 3D games. Godot is the default until the head-to-head comparison says otherwise;
+# PROSPER_3D_ENGINE=threejs flips the default, and an explicit platform always wins.
+ENGINES_3D = ("godot", "threejs")
+
+
+def default_3d_engine() -> str:
+    e = (os.environ.get("PROSPER_3D_ENGINE") or "godot").strip().lower().replace(".", "")
+    return e if e in ENGINES_3D else "godot"
 
 _SIGNALS_3D = [
     "3d", "3-d", "three dimensional", "three-dimensional", "first person", "first-person", "fps",
@@ -50,16 +60,21 @@ def dimension_of(genre: Optional[str] = "", description: Optional[str] = "") -> 
 
 def route_platform(platform: Optional[str], genre: Optional[str] = "",
                    description: Optional[str] = "") -> Tuple[str, Optional[str]]:
-    """(platform, reason). `reason` is set only when the request's platform was changed."""
-    plat = (platform or "").strip().lower().split("+")[0]
+    """(platform, reason). `reason` is set only when the request's platform was changed.
+
+    2D goes to Phaser and 3D to the default 3D engine. An explicit 3D engine (godot or three.js) is
+    respected when the request is 3D; a 2D request naming either is redirected to Phaser."""
+    plat = (platform or "").strip().lower().split("+")[0].replace(".", "")
     dim = dimension_of(genre, description)
-    if plat in ("", "godot", "phaser", "javascript", "js", "generic-web"):
-        if dim == "3d" and plat != "godot":
-            why = "a 3D game: Godot builds 3D" + (f" (was {plat})" if plat else "")
-            return "godot", why
-        if dim == "2d" and plat in ("", "godot"):
-            why = "a 2D game: Phaser builds 2D" + (" (Godot is for 3D)" if plat == "godot" else "")
-            return "phaser", why
+    if plat in ("", "godot", "threejs", "phaser", "javascript", "js", "generic-web"):
+        if dim == "3d":
+            if plat in ENGINES_3D:
+                return plat, None
+            eng = default_3d_engine()
+            return eng, f"a 3D game: {eng} builds 3D" + (f" (was {plat})" if plat else "")
+        if plat in ("", "godot", "threejs"):
+            was = {"godot": " (Godot is for 3D)", "threejs": " (three.js is for 3D)"}.get(plat, "")
+            return "phaser", "a 2D game: Phaser builds 2D" + was
     return (plat or "phaser"), None
 
 
@@ -74,7 +89,7 @@ def is_solo(description: Optional[str] = "") -> bool:
 
 
 def build_shape(platform: Optional[str], description: Optional[str] = "", n_units: int = 0) -> str:
-    """'client_server' (a Node backend plus a Godot client) or 'client_only'."""
-    if (platform or "").split("+")[0].lower() != "godot":
+    """'client_server' (a Node backend plus a 3D client) or 'client_only'."""
+    if (platform or "").split("+")[0].lower().replace(".", "") not in ENGINES_3D:
         return "client_only"
     return "client_server" if wants_backend(description, n_units) else "client_only"

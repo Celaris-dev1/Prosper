@@ -230,9 +230,9 @@ class ConductorService:
         platform, _route_why = _route.route_platform(platform, spec.genre, user_text)
         if _route_why:
             print(f"[conductor] 🧭 Engine routing → {platform}: {_route_why}")
-        if platform == "godot":
+        if platform in _route.ENGINES_3D:
             from conductor.game_families import family_of_3d as _fam3d
-            print(f"[conductor] 🧭 Godot 3D family: {_fam3d(spec.genre, user_text)}; "
+            print(f"[conductor] 🧭 {platform} 3D family: {_fam3d(spec.genre, user_text)}; "
                   f"shape: {_route.build_shape(platform, user_text)}")
 
         game_decomposer = GameDecomposer()

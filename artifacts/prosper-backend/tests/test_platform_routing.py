@@ -43,3 +43,20 @@ def test_3d_families():
     assert family_of_3d("survival", "co-op survival crafting") == "survival_coop_3d"
     assert family_of_3d("puzzle", "match 3 gems") == "unknown_3d"
     assert family_of_3d("racing_3d", "") == "racing_3d"
+
+
+def test_threejs_is_a_3d_engine(monkeypatch):
+    assert R.route_platform("threejs", "shooter", "3d arena shooter") == ("threejs", None)
+    assert R.route_platform("three.js", "shooter", "3d arena shooter") == ("threejs", None)
+    plat, why = R.route_platform("threejs", "puzzle", "match 3 gems")
+    assert plat == "phaser" and "three.js" in why
+    assert R.build_shape("threejs", "online 3d arena", 2) == "client_server"
+
+
+def test_default_3d_engine_knob(monkeypatch):
+    monkeypatch.setenv("PROSPER_3D_ENGINE", "threejs")
+    assert R.route_platform("", "shooter", "3d arena shooter")[0] == "threejs"
+    assert R.route_platform("phaser", "racing", "low-poly kart racer")[0] == "threejs"
+    assert R.route_platform("godot", "shooter", "3d arena shooter") == ("godot", None)
+    monkeypatch.setenv("PROSPER_3D_ENGINE", "nonsense")
+    assert R.route_platform("", "shooter", "3d arena shooter")[0] == "godot"
