@@ -44,8 +44,9 @@ _EXTRA_PROVIDERS: List[Tuple[str, str, str]] = [
     # First, so it is the main provider whenever HCN_API_KEY is set.
     ("hcn",     "https://api.hcnsec.cn/v1", "kimi-k3"),
     # GLM 5.3 through gwarden: ~2-4 s per small request, ~35 s per agent step
+    # gwarden is out of the chain while the account is suspended (every call was a 403); re-enable on appeal.
     # (NVIDIA: 85-260 s per step). Second choice.
-    ("gwarden", "https://gwarden.su/v1",    "glm-5.3"),
+    #     ("gwarden", "https://gwarden.su/v1",    "glm-5.3"),
     ("seekai", "https://seekai.cc/v1",     "deepseek-ai/DeepSeek-V4-Flash-0731"),
     ("xkiro",  "https://api.xkiro.com/v1", "qwen/qwen3-coder-plus:free"),
     ("kios",   "https://kiosapi.com/v1",   "agnes-3.0-flash"),
