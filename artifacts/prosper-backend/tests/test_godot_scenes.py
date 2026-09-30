@@ -206,3 +206,12 @@ def test_res_prefix_is_stripped_from_unit_paths():
     assert v("res://scripts/arena/A.gd") == "scripts/arena/A.gd"
     assert v("res:/scripts/a.gd") == "scripts/a.gd"
     assert v("../x") is None and v("a b.py") is None
+
+
+def test_carry_key_treats_prefix_variants_as_one_module():
+    from conductor.builder import _carry_key as k
+    u = "player_controller"
+    keys = {k(u, p) for p in ("systems/player_controller/constants.ts", "player_controller/constants.ts",
+                              "constants.ts", "res://systems/player_controller/constants.ts")}
+    assert keys == {"constants.ts"}
+    assert k(u, "systems/player_controller/sub/a.ts") != k(u, "systems/player_controller/a.ts")

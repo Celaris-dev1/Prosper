@@ -411,6 +411,19 @@ def _completeness_gate(raw_files: list[dict]) -> list[str]:
     return violations
 
 
+def _carry_key(unit_id: str, path: str | None) -> str:
+    """Path identity for merging files kept from a truncated attempt with its retry: the same
+    module written as systems/<unit>/x.ts, <unit>/x.ts or x.ts must not survive as three forks
+    (c6892d8b player_controller)."""
+    p = re.sub(r"^(?:res:/+)", "", (path or "").strip()).lstrip("/")
+    for pre in ("systems/", "src/"):
+        if p.startswith(pre):
+            p = p[len(pre):]
+    if unit_id and p.startswith(unit_id + "/"):
+        p = p[len(unit_id) + 1:]
+    return p
+
+
 def _validated_unit_rel(rel: str) -> str | None:
     """
     Sanity-sanitize a path from the LLM before it becomes a filesystem path.
@@ -3142,9 +3155,9 @@ class UnitBuilder:
                             f"risking a degenerate re-generation."
                         )
                     if _carry:
-                        _new_paths = {f.get("path") for f in files_chunk}
+                        _new_paths = {_carry_key(unit.id, f.get("path")) for f in files_chunk}
                         files_chunk = files_chunk + [f for pth, f in _carry.items()
-                                                     if pth not in _new_paths]
+                                                     if _carry_key(unit.id, pth) not in _new_paths]
                         print(f"[conductor] Unit {unit.id}{chunk_label}: merged "
                               f"{len(_carry)} file(s) kept from the truncated attempt")
                     return parsed_chunk, files_chunk
@@ -3186,9 +3199,9 @@ class UnitBuilder:
                                 f"(missing terminator: {('=== END OF RESPONSE ===' not in text)}; "
                                 f"gate: {trunc_violations or 'ok'})."
                             )
-                            _p2_paths = {f.get("path") for f in _f2}
+                            _p2_paths = {_carry_key(unit.id, f.get("path")) for f in _f2}
                             return _p2 or parsed_chunk, _f2 + [
-                                f for pth, f in _carry.items() if pth not in _p2_paths]
+                                f for pth, f in _carry.items() if _carry_key(unit.id, pth) not in _p2_paths]
                         # If the FINAL attempt itself was degenerate (empty / no
                         # complete files) but an EARLIER attempt emitted fully-formed
                         # files, prefer that attempt. A provider that consistently
