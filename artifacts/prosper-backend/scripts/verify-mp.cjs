@@ -14,8 +14,9 @@ const BENIGN = /leaked at exit|Build configuration|favicon|GPU stall|ReadPixels|
 (async () => {
   const browser = await chromium.launch({ headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const lines = [];
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, ignoreHTTPSErrors: true });
   const open = async (guest) => {
-    const p = await browser.newPage({ viewport: { width: W, height: H } });
+    const p = await ctx.newPage();   // ctx ignores HTTPS errors: see verify-3d.cjs
     p.on('console', (m) => lines.push(`${guest}: ${m.type()}: ${m.text()}`));
     p.on('pageerror', (e) => lines.push(`${guest}: error: PAGEERROR ${e.message}`));
     await p.goto(`${BASE}/index.html?online=1&guest=${guest}&room=gate`);

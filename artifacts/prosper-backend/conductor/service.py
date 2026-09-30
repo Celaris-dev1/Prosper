@@ -2148,6 +2148,24 @@ class ConductorService:
         except Exception:
             return ""
 
+    # 3D verdicts (conductor/web3d_play) in the vocabulary the play-gate machinery already acts on:
+    # attribution to a unit, integration_pass regen, the repair agent.
+    _WEB3D_VERDICTS = {"playable": "playable", "no-state": "no-boot", "blank-render": "blank-render",
+                       "game-error": "game-error", "no-start": "frozen", "no-response": "frozen",
+                       "no-world": "not-playable", "no-canvas": "no-boot", "not-run": "not-run"}
+
+    def _verify_threejs_playable(self, pid: str, units_dir, platform: str) -> Optional[Dict[str, Any]]:
+        """A three.js build is judged on the state the game reports, not on pixel change: software rendering
+        runs 3D at a few frames per second."""
+        if not (units_dir / "index.html").exists():
+            return None
+        from conductor import web3d_play
+        r = web3d_play.check(units_dir, keep=units_dir.parent / "web3d_play")
+        v = r.get("verdict", "not-run")
+        return {"project_id": pid, "platform": platform, "verdict": self._WEB3D_VERDICTS.get(v, "error"),
+                "gate_verdict": v, "detail": r.get("detail", ""), "console_errors": r.get("console_errors"),
+                "frames": r.get("frames"), "probe": r.get("probe"), "shots": r.get("shots")}
+
     def _verify_browser_playable(self, pid: str, units_dir, platform: str,
                                  scenes_path: Optional[str] = None,
                                  family: str = "") -> Optional[Dict[str, Any]]:
@@ -2168,6 +2186,8 @@ class ConductorService:
         is_js = any(tok in platform for tok in ("phaser", "javascript", "js"))
         if not is_js or not units_dir or not units_dir.is_dir():
             return None
+        if "three" in (platform or "").lower():
+            return self._verify_threejs_playable(pid, units_dir, platform)
         if not (units_dir / "index.html").exists():
             return None
         verdict: Dict[str, Any] = {"project_id": pid, "platform": platform, "verdict": "not-run"}

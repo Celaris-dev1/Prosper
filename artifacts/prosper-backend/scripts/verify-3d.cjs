@@ -20,7 +20,10 @@ const EPS = 0.05;
     headless: true,
     args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
   });
-  const page = await browser.newPage({ viewport: { width: W, height: H } });
+  // The gate's browser is a throwaway: behind a TLS-inspecting proxy it cannot verify the CDN that serves three.js,
+  // so HTTPS errors are ignored here (the page holds no secrets).
+  const context = await browser.newContext({ viewport: { width: W, height: H }, ignoreHTTPSErrors: true });
+  const page = await context.newPage();
   const lines = [];
   page.on('console', (m) => lines.push(m.type() + ': ' + m.text()));
   page.on('pageerror', (e) => lines.push('error: PAGEERROR ' + e.message));

@@ -1308,6 +1308,25 @@ def build_prompt(
     _is_godot_unit = any(
         tok in (unit.platform or "").lower() for tok in ("godot", "gdscript")
     )
+    if _is_3d_web:
+        context += (
+            "\n\nTHREE.JS 3D CONTRACT (a state-based play gate enforces it):\n"
+            "- Import three as `import * as THREE from 'three'` (an import map resolves it; never vendor or "
+            "rewrite the path). Addons come from 'three/addons/...' (EffectComposer, UnrealBloomPass, ...).\n"
+            "- Create ONE THREE.WebGLRenderer. The pipeline wraps it so the gate can read the scene: you need "
+            "call nothing. Drive the loop with requestAnimationFrame and clamp the step: "
+            "`const dt = Math.min(clock.getDelta(), 0.05)`.\n"
+            "- Mark every controllable or hostile entity (the player, enemies, vehicles, remote players) with "
+            "`object.userData.body = true`, and set `visible = false` while it is not in play. Floors, walls and "
+            "decor are NOT bodies. Without a marked body the gate reports no-world.\n"
+            "- The first screen can be a DOM menu. The gate presses Tab+Enter, Enter, Space and clicks the middle "
+            "of the page to start it, then holds W, D, Space and the arrow keys and requires a body or the camera "
+            "to move. Real keyboard input (keydown/keyup by `event.code`), no pointer lock required.\n"
+            "- Publish your own numbers with `window.__prosperState = { score, wave, health }`.\n"
+            "- Make it look good: emissive materials with bloom, a gradient sky, fog, coloured lights, "
+            "particle bursts on hits, camera shake. Flat default-grey meshes are a defect.\n"
+            "- Files under `prosper/` are pipeline-owned: never write or edit them.\n"
+        )
     if _is_godot_unit:
         try:
             from core import godot_scenes as _gscn
@@ -1343,6 +1362,13 @@ def build_prompt(
                 "`Area3D`/`RigidBody3D`/`CollisionShape3D` + `BoxShape3D`/"
                 "`SphereShape3D` — never the 2D shapes. Spawns/movement in the "
                 "world must be 3-vectored (`Vector3(0, y, z)`), UI stays Vector2.\n"
+                "- The play gate starts the game with Tab+Enter / Enter / Space / a click, then holds W, D, Space "
+                "and the arrows, and requires a CharacterBody3D / RigidBody3D / VehicleBody3D (the player) or the "
+                "camera to move. Ship your own Camera3D and a light (or the assembler adds a default pair). Publish "
+                "numbers with `get_tree().root.set_meta(\"prosper_state\", {\"score\": 0})`. Files under "
+                "scripts/_prosper/ are pipeline-owned: never write them.\n"
+                "- Make it look good: emissive materials with Environment glow, a sky, fog, coloured lights, "
+                "CPUParticles3D bursts, camera shake. Default-grey meshes are a defect.\n"
             )
         else:
             _dim = (

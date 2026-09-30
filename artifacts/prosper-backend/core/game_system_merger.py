@@ -950,6 +950,7 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
         return file_tree
 
     import_map_entries: dict[str, str] = {}
+    need_addons = False
     has_phaser_shim = "phaser.js" in file_tree
     for spec in bare:
         if spec == "phaser":
@@ -973,19 +974,19 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
                     "https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/" + sub
                 )
         elif spec == "three":
-            # three's +esm build provides BOTH named and default exports, so
-            # a direct mapping satisfies `import * as THREE from 'three'` and
-            # `import THREE from 'three'` alike — no shim needed.
-            import_map_entries[spec] = "https://cdn.jsdelivr.net/npm/three@0.160.0/+esm"
-        elif spec.startswith("three/examples/"):
-            import_map_entries[spec] = (
-                "https://cdn.jsdelivr.net/npm/three@0.160.0/" + spec[len("three/"):]
-            )
-        elif spec.startswith("three/addons/"):
-            import_map_entries[spec] = (
-                "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-                + spec[len("three/addons/"):]
-            )
+            # 'three' resolves to the pipeline's wrapper, which installs the play-gate state probe on every
+            # WebGLRenderer; 'three-real' is the vendored library (no CDN: it works offline, in the headless
+            # gate, and is pinned to one version).
+            import_map_entries[spec] = "./prosper/three-probe.js"
+            import_map_entries["three-real"] = "./prosper/three/three.module.min.js"
+            _wt = Path(__file__).parent / "web_templates"
+            file_tree["prosper/three-probe.js"] = (_wt / "three-probe.js").read_text(encoding="utf-8")
+            file_tree["prosper/prosper-probe.js"] = (_wt / "prosper-probe.js").read_text(encoding="utf-8")
+            file_tree["prosper/three/three.module.min.js"] = (_wt / "three" / "three.module.min.js").read_text(encoding="utf-8")
+        elif spec.startswith("three/examples/jsm/") or spec.startswith("three/addons/"):
+            tail = spec.split("/jsm/", 1)[1] if "/jsm/" in spec else spec[len("three/addons/"):]
+            import_map_entries[spec] = "./prosper/three/addons/" + tail
+            need_addons = True
         elif spec == "three-mesh-bvh" or spec == "cannon-es":
             import_map_entries[spec] = f"https://cdn.jsdelivr.net/npm/{spec}/+esm"
         # unknown bare specifier with no resolvable CDN: leave to checker to flag
@@ -1006,8 +1007,10 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
         # guaranteed set by the time this shim executes. No CDN needed.
         file_tree["phaser-shim.js"] = _phaser_shim_source()
 
-    _vendored = _vendored_phaser()
-    if _vendored is not None:
+    _vendored = _vendored_phaser() if (need_phaser or "phaser" in bare) else None
+    if not (need_phaser or "phaser" in bare):
+        phaser_script = ""          # a three.js build needs no Phaser
+    elif _vendored is not None:
         file_tree[_VENDORED_PHASER_FILENAME] = _vendored
         phaser_script = f'<script src="./{_VENDORED_PHASER_FILENAME}"></script>'
     else:
@@ -1181,18 +1184,51 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
             file_tree["index.html"] = body
             return file_tree
 
-    if not import_map_entries or has_map:
+    if need_addons:
+        # the vendored addon set (postprocessing, shaders, controls, loaders, ...) keeps its directory layout so
+        # the addons' own relative imports resolve
+        _root = Path(__file__).parent / "web_templates" / "three" / "addons"
+        for f in _root.rglob("*.js"):
+            file_tree["prosper/three/addons/" + f.relative_to(_root).as_posix()] = f.read_text(encoding="utf-8")
+    if not import_map_entries:
+        return file_tree
+    if has_map:
+        # The unit wrote its own import map. three must still resolve through the pipeline's probe
+        # wrapper, with the unit's own three URL (or the default) as 'three-real'.
+        if "three" in import_map_entries:
+            html = _route_three_through_probe(html, import_map_entries["three-real"])
+            file_tree[index_path] = html
         return file_tree
     # Inject import map immediately after the phaser CDN script (or after <head>).
-    if '<script src="' in html and "phaser" in html:
+    if '<script src="' in html and "phaser" in html and re.search(r'<script src="[^"]*phaser[^"]*"></script>', html):
         # Put importmap right after the phaser script so module resolution works.
         phaser_match = re.search(r'<script src="[^"]*phaser[^"]*"></script>', html)
-        if phaser_match:
-            html = html.replace(phaser_match.group(0), phaser_match.group(0) + "\n  " + importmap)
-    else:
+        html = html.replace(phaser_match.group(0), phaser_match.group(0) + "\n  " + importmap)
+    elif "<head>" in html:
         html = html.replace("<head>", "<head>\n  " + importmap, 1)
+    elif re.search(r"<script\b", html):
+        html = re.sub(r"<script\b", lambda m: importmap + "\n  " + m.group(0), html, count=1)   # before the first script
+    else:
+        html = importmap + "\n" + html
     file_tree[index_path] = html
     return file_tree
+
+
+def _route_three_through_probe(html: str, default_real: str) -> str:
+    """Point an existing import map's 'three' at the probe wrapper, keeping its URL as 'three-real'."""
+    m = re.search(r'(<script[^>]*type="importmap"[^>]*>)(.*?)(</script>)', html, re.S)
+    if not m:
+        return html
+    try:
+        data = json.loads(m.group(2))
+    except ValueError:
+        return html
+    imports = data.setdefault("imports", {})
+    if imports.get("three") == "./prosper/three-probe.js":
+        return html
+    imports["three-real"] = imports.get("three") or default_real
+    imports["three"] = "./prosper/three-probe.js"
+    return html[:m.start(2)] + "\n" + json.dumps(data, indent=2) + "\n" + html[m.end(2):]
 
 
 def _find_phaser_boot_module(file_tree: FileTree) -> str | None:
