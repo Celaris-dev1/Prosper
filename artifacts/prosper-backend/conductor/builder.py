@@ -3476,6 +3476,14 @@ class UnitBuilder:
                 continue
             body = _strip_markdown(f.get("body") or "")
             gen.append((rel, body))
+        # A unit that emits both name.ts and name.js for the same module makes esbuild
+        # fail with "Two output files share the same path" (c576a0b4 player_controller
+        # and audio_system). The TypeScript source is the contract; drop the .js twin.
+        _ts_stems = {posixpath.splitext(r)[0] for r, _ in gen if r.endswith((".ts", ".tsx"))}
+        _twins = [r for r, _ in gen if r.endswith(".js") and posixpath.splitext(r)[0] in _ts_stems]
+        if _twins:
+            gen = [(r, b) for r, b in gen if r not in _twins]
+            print(f"[conductor] 🔧 {unit.id}: dropped {len(_twins)} .js file(s) that duplicate a .ts module")
         new_paths = {rel for rel, _ in gen}
 
         # Phaser integration_pass: code writes the wiring (conductor/
