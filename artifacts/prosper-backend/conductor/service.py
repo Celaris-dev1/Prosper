@@ -985,6 +985,39 @@ class ConductorService:
                     })
                     return False
 
+            # ── Godot PLAY GATE: the parse probe above only sees `SCRIPT ERROR` lines, so
+            # a game that boots into an empty scene passed it (Lantern Hopper: completeness
+            # 1.0, verified, one flat colour on screen). Export it to the web and play it
+            # in headless Chromium; a blank or erroring game re-arms the owning units with
+            # the exact evidence. PROSPER_GODOT_PLAY=0 turns this off.
+            if _is_godot and assembly_report and assembly_report.get("status") == "WIRED" \
+                    and os.environ.get("PROSPER_GODOT_PLAY", "1") != "0":
+                _gp = None
+                try:
+                    from conductor import godot_play as _godot_play
+                    _gp = _godot_play.check(project_dir)
+                except Exception as _gpe:
+                    print(f"[conductor] ⚠️  Godot play gate skipped: {_gpe}")
+                if _gp and _gp.get("verdict") != "not-run":
+                    _gv = _gp["verdict"]
+                    self.store.append_event(BuildEvent(
+                        project_id=plan.spec.id, unit_id=None, kind="browser.play",
+                        payload={"project_id": plan.spec.id, "platform": "godot", "verdict": _gv,
+                                 "detail": (_gp.get("detail") or "")[:1500],
+                                 "frames": _gp.get("frames"), "diffs": _gp.get("diffs")},
+                    ))
+                    print(f"[conductor] 🎮 Godot play gate: {_gv} — {(_gp.get('detail') or '')[:160]}")
+                    if _gv != "playable":
+                        _owners = self._godot_owner_units(project_dir, plan, _gp.get("detail") or "")
+                        self._project_regen_units = _owners or ["integration_pass"]
+                        self._persist_regen_evidence(plan.spec.id, {
+                            "gate": "godot-play", "verdict": _gv,
+                            "unit": ", ".join(self._project_regen_units),
+                            "detail": f"The game was exported and played in a browser: {_gv}. "
+                                      + (_gp.get("detail") or "")[:1800],
+                        })
+                        return False
+
             result = validate_completeness(project_dir, platform, scope="project")
             print(f"[conductor] 🎮 Project completeness check ({platform}): "
                   f"score {result.completeness_score:.0%}, "
@@ -1699,6 +1732,42 @@ class ConductorService:
             except Exception:
                 pass
 
+    @staticmethod
+    def _godot_owner_units(project_dir, plan, text: str) -> list:
+        """Units that own the scripts/scenes a Godot play-gate error names. Scripts live at
+        res://scripts/<unit>/, scenes were promoted to res://scenes/<name>.tscn (the owner is
+        whichever unit still holds a file of that name); a scene nobody ships goes to the unit
+        whose id shares a word with it (level_01 -> level_system)."""
+        import re as _re
+        from pathlib import Path as _P
+        known = [u.id for u in plan.units]
+        owners: list = []
+
+        def _add(uid):
+            if uid in known and uid not in owners:
+                owners.append(uid)
+
+        for m in _re.finditer(r"res://scripts/([^/\s\"']+)/", text):
+            _add(m.group(1))
+        # node paths in engine messages: /root/Main/Game/<unit>/<node>
+        for m in _re.finditer(r"/Game/([A-Za-z0-9_\-]+)/", text):
+            _add(m.group(1))
+        for m in _re.finditer(r"res://scenes/([\w\-]+)\.tscn", text):
+            name = m.group(1)
+            holder = next((u for u in known if u != "integration_pass"
+                           and any((_P(project_dir) / u).rglob(f"{name}.tscn"))), None)
+            if holder:
+                _add(holder)
+                continue
+            words = {w for w in _re.split(r"[_\-\d]+", name) if len(w) > 2}
+            hit = [u for u in known if u != "integration_pass"
+                   and words & {w for w in _re.split(r"[_\-]+", u) if len(w) > 2}]
+            for u in hit:
+                _add(u)
+            if not hit:
+                _add("integration_pass")   # nobody plausibly owns this scene: the integrator must
+        return owners
+
     def _promote_godot_root(self, pid: str, units_dir, platform: str) -> None:
         """Promote integration_pass's synthesized Godot entry points flat into
         the units/ archive root so the project is actually runnable (res:// root).
@@ -1725,16 +1794,31 @@ class ConductorService:
             from pathlib import Path
             import shutil as _shutil
             _src = units_dir / "integration_pass"
+            from core import godot_wirer as _gw
             _synth = (("project.godot", self._godot_project_godot()),
                       ("main.gd", self._godot_main_gd()),
                       ("Main.tscn", self._godot_main_tscn()))
             _placed = []
             for rel, body in _synth:
-                # Prefer the synthesized body so the flat root is deterministic
-                # even if a prior round hand-wrote a variant into the unit dir.
                 _target = units_dir / rel
+                # This step runs AFTER the wirer, so it must not undo it. The wirer
+                # writes a Main.tscn that mounts the assembled game root and a
+                # project.godot carrying the input map and the units' autoloads;
+                # rewriting both from the bare template left an empty scene as the
+                # main scene (Lantern Hopper: one flat colour on screen).
+                if rel == "project.godot" and _target.is_file() and "run/main_scene" in \
+                        _target.read_text(encoding="utf-8", errors="replace"):
+                    continue
+                if rel == "main.gd" and _target.is_file():
+                    continue
+                if rel == "Main.tscn" and (units_dir / "game_root.gd").is_file():
+                    body = _gw.main_scene_source()
                 _target.write_text(body, encoding="utf-8")
                 _placed.append(str(_target.relative_to(units_dir)))
+            # Whatever project.godot we now have gets the autoloads the units declared
+            # and the default input map, however many times this step runs.
+            _gw.register_autoloads(units_dir)
+            _gw._ensure_input_map(units_dir)
             try:
                 # Mirror the .tscn's sibling references instead of relying on
                 # auto-synthesis alone — copy any ext_resource-relative scenes

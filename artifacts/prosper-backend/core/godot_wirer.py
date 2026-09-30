@@ -132,7 +132,11 @@ def derive_manifest(units_dir: Path) -> Dict[str, Any]:
         return {"schema": "prosper/godot-assembly/v1", "units": {}, "scripts": []}
 
     for sub in sorted(units_dir.iterdir()):
-        if not sub.is_dir() or sub.name == "__pycache__":
+        # scripts/, scenes/ and assets/ are the assembler's OWN output. Treating them as units
+        # re-discovered the flat-packed scripts on the next gate round and packed them again
+        # (scripts/scripts/...), declaring every class_name twice.
+        if not sub.is_dir() or sub.name in ("__pycache__", "scripts", "scenes", "assets") \
+                or sub.name.startswith("."):
             continue
         script_dir = sub / "scripts"
         # LLM-emitted units ship scripts FLAT in the unit root (e.g.
@@ -298,8 +302,10 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True) -> Dict[str,
     _ensure_constant_classes(scripts_root)
     class_map = _build_class_map_from_disk(scripts_root)
     _inject_const_bindings(scripts_root, class_map)
+    register_autoloads(units_dir)
     _ensure_input_map(units_dir)
     synthesized = _render_root(units_dir, scripts_root, units)
+    _hide_unit_sources(units_dir)
     report["status"] = "WIRED"
     report["wired_units"] = len([u for u in units.values() if u["script_count"] > 0])
     report["flat_packed"] = sum(len(u["scripts"]) for u in units.values())
@@ -519,35 +525,42 @@ def _inside_quoted(body: str, pos: int) -> bool:
 # Asset promotion: satisfy res://assets/... references from unit sibling assets.
 # ──────────────────────────────────────────────────────────────────────────────
 
-def _promote_scenes(units_dir: Path) -> None:
-    """Lift unit-owned .tscn scenes into a root res://scenes/ and rewrite
-    script preload/load paths to match.
+_EXT_PATH_RE = re.compile(r'(\[ext_resource\b[^\]\n]*?\bpath=")(res://[^"]+)(")')
+_EXT_ANY_RE = re.compile(r'\[ext_resource\b[^\]\n]*\]')
+_ATTR_RE = re.compile(r'\b(path|id|type)="([^"]*)"')
 
-    Why: _flat_pack relocates SCRIPTS to res://scripts/<unit>/ and rewrites
-    .gd references, but .tscn scenes stay at units/<unit>/scenes/*.tscn while
-    authored scripts preload them at res://scenes/<name>.tscn. Every such
-    preload dangles -> headless PARSE_FAIL -> regen loop that can never
-    converge (the regen "fixes" units whose code was already correct).
-    Promote scenes/ dirs to the root (same contract as _promote_assets) and
-    rewrite .tscn res:// references to the promoted path. Collision policy:
-    first unit wins; a name-collision across units is a real design defect
-    the parse probe will still surface (ext_resource path mismatch).
+
+def _promote_scenes(units_dir: Path) -> None:
+    """Lift every unit-owned .tscn into a root res://scenes/, then rewrite the
+    references inside the promoted scenes (and the scripts that load them).
+
+    Units ship scenes wherever they like (`<unit>/scenes/`, or next to their
+    scripts in `<unit>/systems/<unit>/`), but the flat layout the assembler owns
+    puts scripts at res://scripts/<unit>/ and scenes at res://scenes/. Before this
+    step only `<unit>/scenes/` was promoted and no scene's own ext_resource paths
+    were rewritten, so every scene pointed at scripts/scenes that no longer existed
+    ("[ext_resource] referenced non-existent resource", 'Preload file
+    "res://scenes/player.tscn" does not exist'), the regen loop never converged, and
+    the instantiated game root ignored the scenes altogether.
+
+    Collision policy: first unit (sorted) wins for a given file name. The
+    integration unit's own scenes are skipped: the assembler renders the root scene.
     """
     scenes_root = units_dir / "scenes"
     for sub in sorted(units_dir.iterdir()):
-        if not sub.is_dir() or sub.name == "__pycache__":
+        if not sub.is_dir() or sub.name in ("__pycache__", "scenes", "scripts", "assets") \
+                or sub.name.startswith("integration"):
             continue
-        unit_scenes = sub / "scenes"
-        if not unit_scenes.is_dir():
-            continue
-        for p in sorted(unit_scenes.rglob("*.tscn")):
+        for p in sorted(sub.rglob("*.tscn")):
+            if "tests" in p.relative_to(sub).parts:
+                continue
             dst = scenes_root / p.name
             dst.parent.mkdir(parents=True, exist_ok=True)
             if not dst.exists():
-                dst.write_text(p.read_text(encoding="utf-8", errors="replace"))
+                dst.write_text(p.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+    _rewrite_scene_refs(units_dir)
 
-    # Rewrite res:// scene references in the flat-packed scripts to the
-    # promoted location. Same _RES_RE capture as _flat_pack; only .tscn refs.
+    # Rewrite res:// scene references in the flat-packed scripts to the promoted location.
     scripts_root = units_dir / "scripts"
     if not scripts_root.is_dir():
         return
@@ -568,6 +581,79 @@ def _promote_scenes(units_dir: Path) -> None:
         rewritten = _RES_RE.sub(_tsub, src)
         if rewritten != src:
             gd.write_text(rewritten, encoding="utf-8")
+
+
+def _rewrite_scene_refs(units_dir: Path) -> None:
+    """Point every ext_resource in the promoted scenes at where the file now lives:
+    scripts -> res://scripts/<unit>/<name>.gd, scenes -> res://scenes/<name>.tscn,
+    everything else -> res://assets/... (matched by file name)."""
+    scenes_root = units_dir / "scenes"
+    if not scenes_root.is_dir():
+        return
+    scripts_root = units_dir / "scripts"
+    assets_root = units_dir / "assets"
+    by_gd: Dict[str, str] = {}
+    if scripts_root.is_dir():
+        for gd in sorted(scripts_root.rglob("*.gd")):
+            by_gd.setdefault(gd.name, "res://scripts/" + gd.relative_to(scripts_root).as_posix())
+    scenes = {p.name for p in scenes_root.rglob("*.tscn")}
+    assets: Dict[str, str] = {}
+    if assets_root.is_dir():
+        for f in sorted(assets_root.rglob("*")):
+            if f.is_file():
+                assets.setdefault(f.name, "res://assets/" + f.relative_to(assets_root).as_posix())
+
+    def _sub(m):
+        name = m.group(2).rsplit("/", 1)[-1]
+        if name.endswith(".gd"):
+            target = by_gd.get(name)
+        elif name.endswith(".tscn"):
+            target = f"res://scenes/{name}" if name in scenes else None
+        else:
+            target = assets.get(name)
+        return m.group(1) + target + m.group(3) if target else m.group(0)
+
+    for scene in scenes_root.rglob("*.tscn"):
+        try:
+            src = scene.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        out = _EXT_PATH_RE.sub(_sub, src)
+        if out != src:
+            scene.write_text(out, encoding="utf-8")
+
+
+def _scene_for_scripts(scenes_root: Path) -> Dict[str, str]:
+    """res:// script path -> res:// scene whose ROOT node carries that script."""
+    found: Dict[str, str] = {}
+    if not scenes_root.is_dir():
+        return found
+    for scene in sorted(scenes_root.rglob("*.tscn")):
+        try:
+            text = scene.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        ids: Dict[str, str] = {}
+        for line in _EXT_ANY_RE.findall(text):
+            attrs = dict(_ATTR_RE.findall(line))
+            if attrs.get("type") == "Script" and attrs.get("id") and attrs.get("path"):
+                ids[attrs["id"]] = attrs["path"]
+        root_seen = False
+        for line in text.splitlines():
+            if line.startswith("[node "):
+                if root_seen:
+                    break            # the root node's block ended without a script
+                if " parent=" in line:
+                    break
+                root_seen = True
+                continue
+            if root_seen and line.startswith("["):
+                break
+            m = re.match(r'\s*script\s*=\s*ExtResource\(\s*"([^"]+)"\s*\)', line)
+            if root_seen and m and m.group(1) in ids:
+                found.setdefault(ids[m.group(1)], f"res://scenes/{scene.name}")
+                break
+    return found
 
 
 def _promote_assets(units_dir: Path) -> None:
@@ -602,6 +688,119 @@ _INPUT_DEFAULTS = {
     "move_down": [("key", "KEY_S"), ("joy", "JOY_BUTTON_DPAD_DOWN")],
     "pause": [("key", "KEY_ESCAPE"), ("joy", "JOY_BUTTON_START")],
 }
+
+
+def _hide_unit_sources(units_dir: Path) -> None:
+    """Make Godot ignore the per-unit source trees.
+
+    The assembler COPIES scripts to res://scripts/<unit>/ and scenes to res://scenes/,
+    but the originals stay in units/<unit>/... inside the same project. Godot scans the
+    whole project, so every `class_name` was declared twice ("Class X hides a global
+    script class") and stale scenes/imports were picked up. A `.gdignore` file makes
+    Godot skip a directory (and keeps it out of the web export)."""
+    keep = {"scripts", "scenes", "assets", "addons", ".godot"}
+    for sub in sorted(units_dir.iterdir()):
+        if sub.is_dir() and sub.name not in keep and not sub.name.startswith("."):
+            try:
+                (sub / ".gdignore").write_text("", encoding="utf-8")
+            except OSError:
+                pass
+
+
+def main_scene_source() -> str:
+    """Main.tscn that mounts the assembled game root (res://game_root.gd)."""
+    return (
+        "[gd_scene load_steps=3 format=3]\n"
+        "\n"
+        "[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1_prosper\"]\n"
+        "[ext_resource type=\"Script\" path=\"res://game_root.gd\" id=\"2_root\"]\n"
+        "\n"
+        "[node name=\"Main\" type=\"Node\"]\n"
+        "script = ExtResource(\"1_prosper\")\n"
+        "\n"
+        "[node name=\"Game\" type=\"Node2D\" parent=\".\"]\n"
+        "script = ExtResource(\"2_root\")\n"
+        "\n"
+    )
+
+
+_AUTOLOAD_ENTRY_RE = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*"(\*?)res://([^"]+)"\s*$')
+
+
+def register_autoloads(units_dir: Path) -> List[str]:
+    """Give the root project.godot a real [autoload] section.
+
+    Units declare singletons in their own project.godot ([autoload] InputConfig=...,
+    checked at boot by project_scaffold/boot.gd), but the root project.godot the
+    pipeline writes is a fixed template with no [autoload] section (only a
+    `config/autoload/Prosper` line Godot 4 does not read), so every declared
+    singleton was dropped. Merge them into the root file, mapping each script to
+    where the flat layout put it, and register the Prosper boot script properly.
+    Returns the registered autoload names."""
+    if not units_dir or not (units_dir / "project.godot").is_file():
+        return []
+    root = units_dir / "project.godot"
+    try:
+        text = root.read_text(encoding="utf-8")
+    except Exception:
+        return []
+    scripts_root = units_dir / "scripts"
+    by_gd: Dict[str, str] = {}
+    if scripts_root.is_dir():
+        for gd in sorted(scripts_root.rglob("*.gd")):
+            by_gd.setdefault(gd.name, "res://scripts/" + gd.relative_to(scripts_root).as_posix())
+
+    wanted: Dict[str, str] = {}
+    if (units_dir / "main.gd").is_file():
+        wanted["Prosper"] = "*res://main.gd"
+    for sub in sorted(units_dir.iterdir()):
+        cfg = sub / "project.godot"
+        if not sub.is_dir() or not cfg.is_file() or sub.name.startswith("integration"):
+            continue
+        in_auto = False
+        for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.strip().startswith("["):
+                in_auto = line.strip() == "[autoload]"
+                continue
+            m = _AUTOLOAD_ENTRY_RE.match(line) if in_auto else None
+            if not m:
+                continue
+            name, star, path = m.group(1), m.group(2), m.group(3)
+            target = by_gd.get(path.rsplit("/", 1)[-1]) if path.endswith(".gd") else None
+            if target:
+                wanted.setdefault(name, f"{star or '*'}{target}")
+            elif (units_dir / path).is_file():
+                wanted.setdefault(name, f"{star or '*'}res://{path}")
+
+    if not wanted:
+        return []
+    # Drop the unread legacy line; replace an existing [autoload] block IN PLACE (so a second run
+    # is byte-identical), otherwise add one before [display] (or at the end).
+    block = ["[autoload]", ""] + [f'{k}="{v}"' for k, v in wanted.items()] + [""]
+    out: List[str] = []
+    skip = False
+    placed = False
+    for line in text.splitlines():
+        st = line.strip()
+        if st.startswith("config/autoload/"):
+            continue
+        if st.startswith("["):
+            skip = st == "[autoload]"
+            if skip:
+                if not placed:
+                    out.extend(block)
+                    placed = True
+                continue
+            if st == "[display]" and not placed:
+                out.extend(block)
+                placed = True
+        if skip:
+            continue
+        out.append(line)
+    if not placed:
+        out.extend([""] + block)
+    root.write_text("\n".join(out).rstrip("\n") + "\n", encoding="utf-8")
+    return list(wanted)
 
 
 def _ensure_input_map(units_dir: Path) -> None:
@@ -700,9 +899,21 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> 
     L.append("\tinst.name = node_name")
     L.append("\treturn inst")
     L.append("")
+    L.append("# Instantiate a unit's own scene (its nodes, textures and children come with it).")
+    L.append("func _load_scene(res_path: String, node_name: String) -> Node:")
+    L.append("\tvar ps = load(res_path)")
+    L.append("\tif not (ps is PackedScene):")
+    L.append("\t\treturn null")
+    L.append("\tvar inst = ps.instantiate()")
+    L.append("\tif inst == null:")
+    L.append("\t\treturn null")
+    L.append("\tinst.name = node_name")
+    L.append("\treturn inst")
+    L.append("")
     L.append("func _wire_units() -> void:")
 
     wired = 0
+    scene_for = _scene_for_scripts(units_dir / "scenes")
     for uid in sorted(units):
         node_scripts = [s for s in units[uid]["scripts"] if s.extends in _NODE_BASE]
         if not node_scripts:
@@ -715,6 +926,14 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> 
             ntype = _NODE_BASE[s.extends]
             var_n = f"_n_{uid}_{s.stem}_{_ci}".replace("-", "_")
             _ci += 1
+            _scene = scene_for.get(s.res_path)
+            if _scene:
+                # the unit authored a scene for this script: use it whole
+                L.append(f"\tvar {var_n} = _load_scene({_scene!r}, {s.stem!r})")
+                L.append(f"\tif {var_n}:")
+                L.append(f"\t\t{var_c}.add_child({var_n})")
+                wired += 1
+                continue
             L.append(f"\tvar {var_n} = _load_child({s.res_path!r}, {s.stem!r})")
             L.append(f"\tif {var_n}:")
             for _var, typ, node in s.lookups[:8]:
@@ -733,19 +952,5 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> 
     game_root = units_dir / "game_root.gd"
     game_root.write_text("\n".join(L) + "\n", encoding="utf-8")
 
-    main_tscn = units_dir / "Main.tscn"
-    main_tscn.write_text(
-        "[gd_scene load_steps=3 format=3]\n"
-        "\n"
-        "[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1_prosper\"]\n"
-        "[ext_resource type=\"Script\" path=\"res://game_root.gd\" id=\"2_root\"]\n"
-        "\n"
-        "[node name=\"Main\" type=\"Node\"]\n"
-        "script = ExtResource(\"1_prosper\")\n"
-        "\n"
-        "[node name=\"Game\" type=\"Node2D\" parent=\".\"]\n"
-        "script = ExtResource(\"2_root\")\n"
-        "\n",
-        encoding="utf-8",
-    )
+    (units_dir / "Main.tscn").write_text(main_scene_source(), encoding="utf-8")
     return ["game_root.gd", "Main.tscn"]

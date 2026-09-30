@@ -1,0 +1,86 @@
+"""Godot assembler: scenes are promoted and instantiated, autoloads registered, and a second
+assembly of the same tree changes nothing (it used to re-pack its own output)."""
+import hashlib
+from pathlib import Path
+
+from core import godot_wirer as W
+
+
+def _write(p: Path, text: str) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+def _project(tmp_path: Path) -> Path:
+    u = tmp_path / "units"
+    _write(u / "project_scaffold" / "project.godot",
+           '[application]\nconfig/name="x"\n\n[autoload]\n\nInputConfig="*res://scripts/input_config.gd"\n')
+    _write(u / "project_scaffold" / "scripts" / "input_config.gd", "extends Node\nfunc _ready():\n\tpass\n")
+    # scene lives next to its script, not under scenes/ (the layout Lantern Hopper used)
+    _write(u / "hud" / "systems" / "hud" / "hud.gd",
+           "extends CanvasLayer\nclass_name Hud\nfunc _process(_d):\n\tpass\n")
+    _write(u / "hud" / "systems" / "hud" / "hud.tscn",
+           '[gd_scene load_steps=2 format=3]\n\n'
+           '[ext_resource type="Script" path="res://systems/hud/hud.gd" id="1_h"]\n\n'
+           '[node name="Hud" type="CanvasLayer"]\nscript = ExtResource("1_h")\n\n'
+           '[node name="Label" type="Label" parent="."]\n')
+    _write(u / "project.godot", '[application]\nconfig/name="x"\nrun/main_scene="res://Main.tscn"\n')
+    return u
+
+
+def _tree_hash(root: Path) -> str:
+    h = hashlib.sha1()
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and ".godot" not in p.parts:
+            h.update(p.relative_to(root).as_posix().encode())
+            h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def test_scene_is_promoted_rewritten_and_instantiated(tmp_path):
+    u = _project(tmp_path)
+    assert W.assemble_godot(u, "godot+gdscript")["status"] == "WIRED"
+    scene = (u / "scenes" / "hud.tscn").read_text()
+    assert 'path="res://scripts/hud/hud.gd"' in scene          # script ref follows the flat pack
+    root = (u / "game_root.gd").read_text()
+    assert "_load_scene('res://scenes/hud.tscn', 'hud')" in root  # the scene, not a bare script.new()
+    assert "game_root.gd" in (u / "Main.tscn").read_text()
+
+
+def test_units_autoloads_reach_the_root_project(tmp_path):
+    u = _project(tmp_path)
+    W.assemble_godot(u, "godot+gdscript")
+    proj = (u / "project.godot").read_text()
+    assert "[autoload]" in proj and 'InputConfig="*res://scripts/project_scaffold/input_config.gd"' in proj
+    assert "config/autoload/" not in proj                        # the line Godot 4 never read
+
+
+def test_second_assembly_is_a_no_op(tmp_path):
+    u = _project(tmp_path)
+    W.assemble_godot(u, "godot+gdscript")
+    first = _tree_hash(u)
+    W.assemble_godot(u, "godot+gdscript")
+    assert _tree_hash(u) == first
+    assert not (u / "scripts" / "scripts").exists()
+
+
+def test_unit_source_trees_are_hidden_from_godot(tmp_path):
+    u = _project(tmp_path)
+    W.assemble_godot(u, "godot+gdscript")
+    assert (u / "hud" / ".gdignore").is_file()
+    assert not (u / "scripts" / ".gdignore").exists()
+
+
+def test_play_errors_are_attributed_to_the_owning_units(tmp_path):
+    from types import SimpleNamespace
+    from conductor.service import ConductorService as C
+    u = tmp_path / "units"
+    _write(u / "player_controller" / "systems" / "p" / "player.tscn", "[gd_scene]\n")
+    plan = SimpleNamespace(units=[SimpleNamespace(id=i) for i in
+                                  ("player_controller", "hud_system", "level_system", "ui_flow_system", "integration_pass")])
+    text = ("Node not found: \"Root/Hearts\" (relative to \"/root/Main/Game/hud_system/hud\")\n"
+            "GameRoot: missing world scene 'res://scenes/level_01.tscn'\n"
+            "res://scenes/player.tscn:13 - Parse Error\n"
+            "GameRoot: missing UI scene 'res://scenes/end_screen.tscn'")
+    owners = C._godot_owner_units(u, plan, text)
+    assert {"hud_system", "level_system", "player_controller", "integration_pass"} <= set(owners)

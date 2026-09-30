@@ -96,8 +96,12 @@ const BENIGN = /leaked at exit|Build configuration|favicon|GPU stall|ReadPixels|
     for (let k = 0; k < grids[i].length; k++) s += Math.abs(grids[i][k] - grids[i - 1][k]);
     diffs.push(+(s / grids[i].length).toFixed(3));
   }
-  const errors = lines.filter((l) => /^(error|assert)/i.test(l) || /SCRIPT ERROR|Parse Error|Node not found|Invalid (get|call|access)/.test(l))
-    .filter((l) => !BENIGN.test(l));
+  // each engine error is printed twice (message, then an "at: file:line" line): keep the message
+  const errors = [...new Set(lines
+    .filter((l) => /^(error|assert)/i.test(l) || /SCRIPT ERROR|Parse Error|Node not found|Invalid (get|call|access)/.test(l))
+    .filter((l) => !BENIGN.test(l))
+    .filter((l) => !/^error:\s+at:/i.test(l))
+    .map((l) => l.replace(/^error:\s*/i, '')))];
   console.log(JSON.stringify({ canvas, frames, diffs, console: lines.slice(0, 60), errors: errors.slice(0, 25) }));
   await browser.close();
 })().catch((e) => {
