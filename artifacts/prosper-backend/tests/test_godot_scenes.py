@@ -193,3 +193,9 @@ def test_scene_type_lint_flags_godot3_names():
     probs = lint_scene(tscn)
     assert any("OmniLight" in p and "OmniLight3D" in p for p in probs)
     assert not any('type="Node3D"' in p for p in probs)
+
+
+def test_alias_hint_for_invented_light_name():
+    from core.godot_scenes import _closest_class, _api_members
+    assert _closest_class("PointLight3D", set(_api_members())) == "OmniLight3D"
+    assert _closest_class("KinematicBody3D", set(_api_members())) == "CharacterBody3D"

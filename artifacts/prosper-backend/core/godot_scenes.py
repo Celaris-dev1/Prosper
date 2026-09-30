@@ -591,9 +591,25 @@ _CONST_CALLS = {"preload", "Vector2", "Vector2i", "Vector3", "Vector3i", "Vector
                 "sqrt", "pow", "floor", "ceil", "round", "sign", "lerp", "range", "len"}
 
 
+# Names models invent or carry over from Godot 3 whose Godot 4 class shares no spelling.
+_CLASS_ALIASES = {
+    "PointLight3D": "OmniLight3D", "PointLight": "OmniLight3D", "OmniLight": "OmniLight3D",
+    "Spatial": "Node3D", "KinematicBody": "CharacterBody3D", "KinematicBody3D": "CharacterBody3D",
+    "KinematicBody2D": "CharacterBody2D", "Particles": "GPUParticles3D", "Particles2D": "GPUParticles2D",
+    "CPUParticles3DMaterial": "ParticleProcessMaterial", "ParticlesMaterial": "ParticleProcessMaterial",
+    "SpatialMaterial": "StandardMaterial3D", "ProceduralSky": "ProceduralSkyMaterial",
+    "WorldEnvironment3D": "WorldEnvironment", "Camera": "Camera3D", "Area": "Area3D",
+    "RigidBody": "RigidBody3D", "StaticBody": "StaticBody3D", "CollisionShape": "CollisionShape3D",
+    "MeshInstance": "MeshInstance3D", "DirectionalLight": "DirectionalLight3D", "SpotLight": "SpotLight3D",
+    "AudioStreamPlayer2D3D": "AudioStreamPlayer3D", "PoolVector3Array": "PackedVector3Array",
+}
+
+
 def _closest_class(name: str, names: set) -> Optional[str]:
-    """Closest Godot class: same CamelCase words in another order first, then spelling similarity."""
+    """Closest Godot class: known alias first, then the same CamelCase words reordered, then spelling."""
     import difflib
+    if name in _CLASS_ALIASES and _CLASS_ALIASES[name] in names:
+        return _CLASS_ALIASES[name]
     words = sorted(re.findall(r"[A-Z][a-z0-9]*|\d+", name))
     for n in sorted(names):
         if sorted(re.findall(r"[A-Z][a-z0-9]*|\d+", n)) == words:

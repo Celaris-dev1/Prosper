@@ -1389,8 +1389,12 @@ def build_prompt(
                 "Environment.TONE_MAPPER_ACES (not tone_mapper / TONE_MAP_ACES); ParticleProcessMaterial "
                 "(not ProcessParticleMaterial); GPUParticles3D (not GPUParticles); PackedVector3Array (not "
                 "PoolVector3Array); InputEventKey (not EventKey); blend modes live on BaseMaterial3D "
-                "(BaseMaterial3D.BLEND_MODE_ADD), not GPUParticles3D. A `const` must be a literal or "
-                "preload(): never call functions or read an autoload in a `const` (use `var`).\n"
+                "(BaseMaterial3D.BLEND_MODE_ADD), not GPUParticles3D; OmniLight3D (there is no PointLight3D); "
+                "CharacterBody3D (not KinematicBody3D); StandardMaterial3D (not SpatialMaterial). "
+                "A `const` must be a literal or preload(): never call functions or read an autoload "
+                "in a `const` (use `var`). There is NO global `Events` or signal bus unless your own unit "
+                "ships the script AND declares it in project.godot [autoload]; otherwise put signals on "
+                "your own nodes and connect them by node path or group.\n"
             )
         else:
             _dim = (
