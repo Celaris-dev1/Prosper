@@ -481,6 +481,11 @@ async def llm_call(
                 # 402 / exhausted balance cannot heal within a build: skip the
                 # provider (CodeCraft ran out mid-build and every call first
                 # burned a round trip on it before falling back).
+                # 412 / suspended account (Fireworks: monthly spend limit reached) is
+                # just as permanent for the build; park it so the chain moves on.
+                if "412 precondition" in err_l or "suspended" in err_l \
+                        or "401 unauthorized" in err_l or "403 forbidden" in err_l:
+                    _mark_rate_limited_skipped(provider)
                 if "402" in str(e) or "insufficient" in err_l or "balance" in err_l \
                         or "peer closed" in err_l or "incomplete chunked" in err_l \
                         or ("circuit breaker open" in err_l and provider != attempt_list[-1][0]):
