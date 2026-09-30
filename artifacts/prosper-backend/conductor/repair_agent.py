@@ -56,7 +56,8 @@ _DEFAULT_KEY_VARS = ("XKIRO_API_KEY,XKIRO_API_KEY_2,XKIRO_API_KEY_3,XKIRO_API_KE
 
 
 _PROVIDERS = {"xkiro": "https://api.xkiro.com/v1", "vyce": "https://vyceai.com/v1",
-              "nvidia": "https://integrate.api.nvidia.com/v1"}
+              "nvidia": "https://integrate.api.nvidia.com/v1", "gwarden": "https://gwarden.su/v1",
+              "hcn": "https://api.hcnsec.cn/v1"}
 
 
 _PIPELINE_DIRS = ("prosper-backend/conductor", "prosper-backend/scripts", "prosper-backend/routes",

@@ -39,7 +39,13 @@ GATEAI_BASE         = os.getenv("GATEAI_BASE",       "https://api.gate.ai/openai
 # (provider, default base, default model); key/base/model env vars are
 # <PROVIDER>_API_KEY / <PROVIDER>_BASE / <PROVIDER>_MODEL.
 _EXTRA_PROVIDERS: List[Tuple[str, str, str]] = [
-    ("hcn",    "https://api.hcnsec.cn/v1", "DeepSeek-V4.1-Flash"),
+    # hcn (kimi-k3): tool calls answer in ~5-8 s and it is the only hcn model that
+    # replies reliably (DeepSeek and GLM there timed out at 90 s on 2026-09-30).
+    # First, so it is the main provider whenever HCN_API_KEY is set.
+    ("hcn",     "https://api.hcnsec.cn/v1", "kimi-k3"),
+    # GLM 5.3 through gwarden: ~2-4 s per small request, ~35 s per agent step
+    # (NVIDIA: 85-260 s per step). Second choice.
+    ("gwarden", "https://gwarden.su/v1",    "glm-5.3"),
     ("seekai", "https://seekai.cc/v1",     "deepseek-ai/DeepSeek-V4-Flash-0731"),
     ("xkiro",  "https://api.xkiro.com/v1", "qwen/qwen3-coder-plus:free"),
     ("kios",   "https://kiosapi.com/v1",   "agnes-3.0-flash"),
@@ -516,10 +522,15 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
     # silent mid-stream, so with CodeCraft out of credit and Vyce cutting
     # streams at ~120s, a chunk's whole wall clock was spent on them before
     # NVIDIA was ever tried (a80199bd, 2026-09-26).
+    # 2026-09-30: hcn (kimi-k3) and gwarden (glm-5.3) are the chosen mains, so
+    # NVIDIA now sits behind them as the fallback. If hcn goes silent again on a
+    # build payload the chain moves on to gwarden, then NVIDIA.
     _nv = [a for a in attempts if a[0] == "nvidia"]
     if _nv:
         attempts = [a for a in attempts if a[0] != "nvidia"]
-        _pos = sum(1 for a in attempts[:2] if a[0] in ("codecraft", "vyce"))
+        _pos = 0
+        while _pos < len(attempts) and attempts[_pos][0] in ("codecraft", "vyce", "hcn", "gwarden"):
+            _pos += 1
         attempts[_pos:_pos] = _nv
     return attempts
 
