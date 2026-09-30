@@ -464,7 +464,7 @@ class BuildQueue:
                 # Endpoint/SQL checks are structurally N/A for a spec/asset unit's
                 # declared role. Drop them so a stray backend emit can't quarantine
                 # and deadlock the DAG — no_hardcoded_secrets is still enforced.
-                _scoped_out = {"auth_on_all_endpoints", "rate_limiting_applied",
+                _scoped_out = {"auth_on_all_endpoints", "rate_limiting_applied", "rate_limiting",
                                "no_raw_sql_interpolation"}
                 _before = set(failed_checks)
                 failed_checks = [c for c in failed_checks if c not in _scoped_out]
@@ -490,7 +490,7 @@ class BuildQueue:
                 failed_checks = [c for c in failed_checks
                                  if c not in ("no_raw_sql_interpolation",
                                               "auth_on_all_endpoints",
-                                              "rate_limiting_applied")]
+                                              "rate_limiting_applied", "rate_limiting")]
 
             # Fabrication beats quarantine: if the builder already diagnosed this
             # unit as a defect to regenerate (REGEN_DEAD_STUB / REGEN_EMPTY_BUILD /

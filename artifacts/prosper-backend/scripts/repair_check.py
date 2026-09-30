@@ -23,6 +23,11 @@ def check(units: Path, platform: str = "phaser+js", family: str = "", pid: str =
     from conductor.service import ConductorService as C
     # The two methods only need these hooks for browser-native games.
     stub = SimpleNamespace(_backend_bringup=lambda _d: ([], []))
+    # Also copy non-callable class attributes the gate reads off `self`
+    # (e.g. _WEB3D_VERDICTS); the loop below only copies callables.
+    for name in dir(C):
+        if name.startswith("_") and not name.startswith("__") and not callable(getattr(C, name)):
+            setattr(stub, name, getattr(C, name))
     for name in dir(C):
         if name.startswith("_") and not name.startswith("__") and callable(getattr(C, name)):
             setattr(stub, name, getattr(C, name).__get__(stub))
