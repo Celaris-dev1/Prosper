@@ -7,6 +7,7 @@ signal health_changed(health: int)
 signal wave_changed(wave: int)
 signal player_died(score: int, wave: int)
 signal arena_cleared(score: int, wave: int)
+signal shake_requested(amount: float)
 
 var score: int = 0
 var wave: int = 0

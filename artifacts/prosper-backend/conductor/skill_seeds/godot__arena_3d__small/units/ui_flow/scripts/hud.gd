@@ -12,6 +12,7 @@ func _ready() -> void:
 	row.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	row.offset_left = 14
 	row.offset_right = -14
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.offset_top = 10
 	row.add_theme_constant_override("separation", 24)
 	add_child(row)
@@ -23,13 +24,26 @@ func _ready() -> void:
 	_hp.value = 100
 	_hp.show_percentage = false
 	_hp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_hp.custom_minimum_size = Vector2(120, 14)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.04, 0.06, 0.16, 0.85)
+	bg.set_corner_radius_all(7)
+	bg.border_color = Color(0.15, 0.9, 1.0)
+	bg.set_border_width_all(1)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.15, 0.9, 1.0)
+	fill.set_corner_radius_all(7)
+	_hp.add_theme_stylebox_override("background", bg)
+	_hp.add_theme_stylebox_override("fill", fill)
 	row.add_child(_hp)
 	_wave = _label("WAVE 0")
 	row.add_child(_wave)
 	Events.start_requested.connect(func() -> void: show())
 	Events.score_changed.connect(func(s: int) -> void: _score.text = "SCORE %d" % s)
-	Events.health_changed.connect(func(h: int) -> void: _hp.value = h)
+	Events.health_changed.connect(func(h: int) -> void:
+		_hp.value = h
+		(_hp.get_theme_stylebox("fill") as StyleBoxFlat).bg_color = Color(0.15, 0.9, 1.0).lerp(Color(1.0, 0.25, 0.3), 1.0 - float(h) / 100.0))
 	Events.wave_changed.connect(func(w: int) -> void: _wave.text = "WAVE %d" % w)
 	Events.player_died.connect(func(_s: int, _w: int) -> void: hide())
 	Events.arena_cleared.connect(func(_s: int, _w: int) -> void: hide())

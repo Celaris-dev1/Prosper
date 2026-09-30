@@ -8,7 +8,7 @@ var _again: Button
 
 func _ready() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color(0.02, 0.0, 0.05, 0.85)
+	bg.color = Color(0.02, 0.0, 0.06, 0.7)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var center := CenterContainer.new()
@@ -27,7 +27,19 @@ func _ready() -> void:
 	box.add_child(_detail)
 	_again = Button.new()
 	_again.text = "PLAY AGAIN"
-	_again.custom_minimum_size = Vector2(200, 44)
+	_again.custom_minimum_size = Vector2(220, 48)
+	_again.add_theme_font_size_override("font_size", 20)
+	_again.add_theme_color_override("font_color", Color(0.02, 0.04, 0.1))
+	_again.add_theme_color_override("font_hover_color", Color(0.02, 0.04, 0.1))
+	_again.add_theme_color_override("font_focus_color", Color(0.02, 0.04, 0.1))
+	for state in ["normal", "hover", "focus", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(1.0, 0.3, 0.65) if state != "pressed" else Color(0.7, 0.2, 0.45)
+		sb.set_corner_radius_all(8)
+		sb.shadow_color = Color(1.0, 0.3, 0.65, 0.55)
+		sb.shadow_size = 14
+		_again.add_theme_stylebox_override(state, sb)
+	_again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_again.pressed.connect(_restart)
 	box.add_child(_again)
 	Events.player_died.connect(func(s: int, w: int) -> void: _show("GAME OVER", Color(1.0, 0.3, 0.4), s, w))
