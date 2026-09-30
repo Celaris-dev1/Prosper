@@ -31,6 +31,7 @@ func _process(delta: float) -> void:
 		"cam": _camera(root),
 		"state": root.get_meta("prosper_state", {}),
 		"ui": _ui_text(root),
+		"net": root.get_meta("prosper_net", null),
 		"uid": multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1,
 		"peers": Array(multiplayer.get_peers()) if multiplayer.has_multiplayer_peer() else [],
 	}

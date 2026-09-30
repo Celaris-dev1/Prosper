@@ -2,6 +2,8 @@ extends Control
 # Main menu: Play (button, Enter or Space) starts the arena.
 
 var _play: Button
+var _online: Button
+var _status: Label
 
 
 func _ready() -> void:
@@ -38,6 +40,27 @@ func _ready() -> void:
 	_play.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_play.pressed.connect(_start)
 	box.add_child(_play)
+	_online = Button.new()
+	_online.text = "PLAY ONLINE"
+	_online.custom_minimum_size = Vector2(200, 48)
+	_online.add_theme_font_size_override("font_size", 20)
+	_online.add_theme_color_override("font_color", Color(0.02, 0.04, 0.1))
+	_online.add_theme_color_override("font_hover_color", Color(0.02, 0.04, 0.1))
+	_online.add_theme_color_override("font_focus_color", Color(0.02, 0.04, 0.1))
+	for state in ["normal", "hover", "focus", "pressed"]:
+		var ob := StyleBoxFlat.new()
+		ob.bg_color = Color(1.0, 0.3, 0.65) if state != "pressed" else Color(0.7, 0.2, 0.45)
+		ob.set_corner_radius_all(8)
+		ob.shadow_color = Color(1.0, 0.3, 0.65, 0.55)
+		ob.shadow_size = 14
+		_online.add_theme_stylebox_override(state, ob)
+	_online.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_online.pressed.connect(_go_online)
+	box.add_child(_online)
+	_status = _label("press Enter or click PLAY", 14, Color(0.6, 0.7, 0.95))
+	box.add_child(_status)
+	Events.online_failed.connect(_on_online_failed)
+	Events.start_requested.connect(hide)
 	_play.grab_focus()
 
 
@@ -59,4 +82,15 @@ func _start() -> void:
 	if not visible:
 		return
 	hide()
+	Events.offline_requested.emit()
 	Events.start_requested.emit()
+
+
+func _go_online() -> void:
+	_status.text = "connecting..."
+	Events.online_requested.emit()
+
+
+func _on_online_failed(message: String) -> void:
+	_status.text = "online play needs the game server (%s)" % message
+	show()

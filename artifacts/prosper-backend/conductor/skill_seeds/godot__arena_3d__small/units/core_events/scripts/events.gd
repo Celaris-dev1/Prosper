@@ -8,6 +8,9 @@ signal wave_changed(wave: int)
 signal player_died(score: int, wave: int)
 signal arena_cleared(score: int, wave: int)
 signal shake_requested(amount: float)
+signal online_requested
+signal online_failed(message: String)
+signal offline_requested
 
 var score: int = 0
 var wave: int = 0

@@ -792,6 +792,24 @@ def main_scene_source(dimension: str = "2d") -> str:
     )
 
 
+def _autoload_script_paths(units_dir: Path) -> set:
+    """res:// paths of the scripts the root project.godot registers as autoloads."""
+    out: set = set()
+    cfg = units_dir / "project.godot"
+    if not cfg.is_file():
+        return out
+    in_auto = False
+    for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+        st = line.strip()
+        if st.startswith("["):
+            in_auto = st == "[autoload]"
+        elif in_auto:
+            m = _AUTOLOAD_ENTRY_RE.match(line)
+            if m and m.group(3).endswith(".gd"):
+                out.add("res://" + m.group(3))
+    return out
+
+
 def _install_probe(units_dir: Path) -> None:
     """Copy the pipeline-owned state reporter the play gate reads (window.__prosper)."""
     src = Path(__file__).parent / "godot_templates" / "prosper_probe.gd"
@@ -1013,8 +1031,10 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any],
     wired = 0
     _placed: set = set()
     scene_for = _scene_for_scripts(units_dir / "scenes")
+    # A script registered as an autoload already has its one instance: never add a second to the tree.
+    _auto = _autoload_script_paths(units_dir)
     for uid in sorted(units):
-        node_scripts = [s for s in units[uid]["scripts"] if s.extends in _NODE_BASE]
+        node_scripts = [s for s in units[uid]["scripts"] if s.extends in _NODE_BASE and s.res_path not in _auto]
         if not node_scripts:
             continue
         var_c = f"_c_{uid}".replace("-", "_")

@@ -76,6 +76,15 @@ def normalize_platform(platform: Optional[str]) -> str:
     return (platform or "phaser+js").split("+")[0].strip().lower() or "phaser"
 
 
+def family_key(platform: Optional[str], genre: Optional[str], description: str = "") -> str:
+    """The core-loop family used to match a build to a template. 3D engines (Godot, three.js) have their own
+    families; a 3D build must never be matched against, or fall back to, a 2D family."""
+    if normalize_platform(platform) in ("godot", "threejs"):
+        from conductor.game_families import family_of_3d
+        return "3d:" + family_of_3d(genre, description)
+    return family_of(genre, description)
+
+
 def normalize_scale(scale: Optional[str]) -> str:
     s = (scale or "small").strip().lower()
     return s if s in SCALE_ORDER else "small"
@@ -397,7 +406,7 @@ def find_build_skill(platform: str, genre: str, scale: str):
             dist = abs(SCALE_ORDER.index(normalize_scale(s.scale)) - want)
             # same family (same core loop) counts as a genre match: a "space
             # shooter" build may use a "twin-stick" template, never a platformer.
-            key = (int((s.genre or "") == genre), int(family_of(s.genre) == family_of(genre)),
+            key = (int((s.genre or "") == genre), int(family_key(platform, s.genre) == family_key(platform, genre)),
                    -dist, s.quality_score or 0.0)
             if best_key is None or key > best_key:
                 best, best_key = s, key
@@ -428,7 +437,8 @@ def build_skill_context(unit: Any, plan: Any, *, budget: int = 14000) -> str:
         # A template of another genre (a shooter handed the platformer seed)
         # only lends its boot/asset-loading shape: its gameplay files would
         # pull gravity, jumping and stomping into a game that has none.
-        cross = bool(want_genre) and family_of(skill.genre) != family_of(want_genre, getattr(plan.spec, "description", "") or "")
+        cross = bool(want_genre) and family_key(skill.platform, skill.genre) != family_key(
+            skill.platform, want_genre, getattr(plan.spec, "description", "") or "")
         tunit = None if cross else match_template_unit(unit, _template_units(tpl))
         own = [(p, r) for p, r in files if tunit and r.split("/")[0] == tunit]
         shared = [(p, r) for p, r in files
@@ -555,6 +565,8 @@ def template_scene_overrides(plan: Any, generated: list, loaded_keys: set) -> di
     template's title is swapped for this game's."""
     out: dict = {}
     try:
+        if normalize_platform(plan.spec.platform) in ("godot", "threejs"):
+            return out          # these overrides are Phaser scene files
         skill = find_build_skill(plan.spec.platform, plan.spec.genre or "", plan_scale(plan))
         if skill is None or family_of(skill.genre) != family_of(plan.spec.genre or "",
                                                                  getattr(plan.spec, "description", "") or ""):

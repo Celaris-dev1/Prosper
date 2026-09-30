@@ -186,3 +186,15 @@ def test_2d_assembly_is_unchanged(tmp_path):
     root = (units / "game_root.gd").read_text()
     assert rep["dimension"] == "2d" and root.startswith("extends Node2D") and "_ensure_3d_view" not in root
     assert 'type="Node2D"' in (units / "scenes" / "game.tscn").read_text()
+
+
+def test_autoload_scripts_are_not_instantiated_a_second_time(tmp_path):
+    units = _mini_units(tmp_path)
+    (units / "bus" / "scripts").mkdir(parents=True)
+    (units / "bus" / "scripts" / "events.gd").write_text("extends Node\nsignal done\n")
+    (units / "bus" / "project.godot").write_text('[autoload]\nEvents="*res://scripts/bus/events.gd"\n')
+    W.assemble_godot(units, "godot", required_scenes={"game": "player"}, dimension="3d")
+    root = (units / "game_root.gd").read_text()
+    assert 'Events="*res://scripts/bus/events.gd"' in (units / "project.godot").read_text()
+    assert "scripts/bus/events.gd" not in root            # the autoload is the one instance
+    assert "scripts/player/player.gd" in root
