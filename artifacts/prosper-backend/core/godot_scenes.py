@@ -266,7 +266,8 @@ def lint_tree(units_dir: Path) -> Dict[str, List[str]]:
         return found
     for p in sorted(root.rglob("*.tscn")):
         try:
-            bad = lint_scene(p.read_text(encoding="utf-8", errors="replace"), units_dir)
+            _txt = p.read_text(encoding="utf-8", errors="replace")
+            bad = lint_scene(_txt, units_dir) + lint_scene_types(_txt, units_dir)
         except Exception:
             continue
         if bad:
@@ -290,3 +291,161 @@ def fix_tree(units_dir: Path) -> int:
             p.write_text(out, encoding="utf-8")
             n += 1
     return n
+
+
+# ── Script-level contracts ────────────────────────────────────────────────────
+# Two defects the models kept shipping that neither the scene lint nor the parse probe could
+# attribute usefully: a script that names a singleton nobody registered (GameState.score with no
+# such autoload or class_name), and a script attached to a node of an incompatible type
+# (a CanvasLayer script on a Control). Both are checked statically so the owning unit is told
+# the exact name or node instead of a generic parse failure.
+
+_BUILTIN_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _builtins() -> Dict[str, Any]:
+    global _BUILTIN_CACHE
+    if _BUILTIN_CACHE is None:
+        import json
+        try:
+            raw = json.loads((Path(__file__).parent / "data" / "godot_builtin_names.json").read_text())
+            _BUILTIN_CACHE = {"names": set(raw.get("names", [])), "inherits": raw.get("inherits", {})}
+        except Exception:
+            _BUILTIN_CACHE = {"names": set(), "inherits": {}}
+    return _BUILTIN_CACHE
+
+
+_CLASS_NAME_RE = re.compile(r"^\s*class_name\s+(\w+)", re.M)
+_EXTENDS_RE = re.compile(r'^\s*extends\s+("[^"]+"|[\w.]+)', re.M)
+_DECL_RE = re.compile(r"\b(?:const|var|enum|class|func|signal|static func)\s+(\w+)")
+_PARAM_RE = re.compile(r"\bfunc\s+\w+\s*\(([^)]*)\)")
+_FOR_RE = re.compile(r"\bfor\s+(\w+)\s+in\b")
+_MEMBER_USE_RE = re.compile(r"(?<![\w.$%@\"'/])([A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*)\s*\.\s*[A-Za-z_]")
+_STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+
+
+def _strip_code(src: str) -> str:
+    out = []
+    for line in src.splitlines():
+        line = _STRING_RE.sub('""', line)
+        out.append(line.split("#", 1)[0])
+    return "\n".join(out)
+
+
+def _script_files(units_dir: Path) -> List[Path]:
+    root = units_dir / "scripts"
+    return sorted(root.rglob("*.gd")) if root.is_dir() else []
+
+
+def _root_autoloads(units_dir: Path) -> set:
+    cfg = units_dir / "project.godot"
+    names: set = set()
+    if not cfg.is_file():
+        return names
+    in_auto = False
+    for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+        st = line.strip()
+        if st.startswith("["):
+            in_auto = st == "[autoload]"
+        elif in_auto and "=" in st:
+            names.add(st.split("=", 1)[0].strip())
+    return names
+
+
+def lint_autoloads(units_dir: Path) -> Dict[str, List[str]]:
+    """{script path relative to the project: [names used as a singleton but never defined]}.
+
+    A name counts as defined when it is a Godot class/singleton/enum, a class_name in any script,
+    a registered autoload, or declared in the using script itself."""
+    scripts = _script_files(units_dir)
+    texts: Dict[Path, str] = {}
+    for p in scripts:
+        try:
+            texts[p] = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+    known = set(_builtins()["names"]) | _root_autoloads(units_dir)
+    for t in texts.values():
+        known.update(_CLASS_NAME_RE.findall(t))
+    found: Dict[str, List[str]] = {}
+    for p, raw in texts.items():
+        code = _strip_code(raw)
+        local = set(_DECL_RE.findall(code)) | set(_FOR_RE.findall(code))
+        for params in _PARAM_RE.findall(code):
+            for part in params.split(","):
+                nm = part.split(":")[0].split("=")[0].strip()
+                if nm:
+                    local.add(nm)
+        bad = []
+        for name in _MEMBER_USE_RE.findall(code):
+            if name not in known and name not in local and name not in bad:
+                bad.append(name)
+        if bad:
+            found[p.relative_to(units_dir).as_posix()] = bad
+    return found
+
+
+def _script_base(units_dir: Path, res_path: str, classes: Dict[str, Path], depth: int = 0) -> Optional[str]:
+    """The native class a script ultimately extends, following class_name / path chains."""
+    if depth > 8:
+        return None
+    p = units_dir / res_path[6:] if res_path.startswith("res://") else Path(res_path)
+    try:
+        m = _EXTENDS_RE.search(_strip_code(p.read_text(encoding="utf-8", errors="replace")))
+    except Exception:
+        return None
+    if not m:
+        return "RefCounted"
+    base = m.group(1)
+    if base.startswith('"'):
+        return _script_base(units_dir, base.strip('"'), classes, depth + 1)
+    if base in classes:
+        return _script_base(units_dir, "res://" + classes[base].relative_to(units_dir).as_posix(),
+                            classes, depth + 1)
+    return base.split(".")[0]
+
+
+def _is_a(node_type: str, base: str) -> bool:
+    inh = _builtins()["inherits"]
+    t, hops = node_type, 0
+    while t and hops < 40:
+        if t == base:
+            return True
+        t, hops = inh.get(t), hops + 1
+    return False
+
+
+def lint_scene_types(text: str, units_dir: Path, classes: Optional[Dict[str, Path]] = None) -> List[str]:
+    """Nodes whose attached script extends a class the node is not (Godot refuses the assignment)."""
+    if classes is None:
+        classes = {}
+        for p in _script_files(units_dir):
+            try:
+                for n in _CLASS_NAME_RE.findall(p.read_text(encoding="utf-8", errors="replace")):
+                    classes.setdefault(n, p)
+            except Exception:
+                pass
+    inh = _builtins()["inherits"]
+    scripts: Dict[str, str] = {}
+    problems: List[str] = []
+    cur: Optional[Dict[str, str]] = None
+    for line in text.splitlines():
+        m = _HEADER_RE.match(line.strip())
+        if m:
+            at = _attrs(m.group(2))
+            cur = at if m.group(1) == "node" else None
+            if m.group(1) == "ext_resource" and at.get("id") and at.get("path", "").endswith(".gd"):
+                scripts[at["id"]] = at["path"]
+            continue
+        if cur is None or not line.startswith("script"):
+            continue
+        sm = re.match(r'script\s*=\s*ExtResource\(\s*"?([^"\)\s]+)"?\s*\)', line)
+        ntype = cur.get("type")
+        if not sm or not ntype or ntype not in inh and ntype != "Node" or sm.group(1) not in scripts:
+            continue
+        base = _script_base(units_dir, scripts[sm.group(1)], classes)
+        if base and base in _builtins()["names"] and not _is_a(ntype, base):
+            problems.append(f"node '{cur.get('name', '?')}' is a {ntype} but its script "
+                            f"{scripts[sm.group(1)].rsplit('/', 1)[-1]} extends {base}; "
+                            f"make the node a {base} or change the script to extend {ntype}")
+    return problems

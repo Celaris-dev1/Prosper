@@ -919,6 +919,14 @@ class ConductorService:
                     _o = _required_scenes.get(_stem) or self._godot_owner_units(
                         project_dir, plan, f"res://scenes/{_sn}")[0]
                     _scene_fail.setdefault(_o, []).extend(f"{_sn}: {x}" for x in _probs[:6])
+                for _sp, _names in (assembly_report.get("autoload_defects") or {}).items():
+                    _parts = _sp.split("/")
+                    _o = _parts[1] if len(_parts) > 2 and _parts[0] == "scripts" else ""
+                    if _o and _o in {u.id for u in plan.units}:
+                        _scene_fail.setdefault(_o, []).append(
+                            f"{_sp}: uses {', '.join(_names[:4])} as a global but nothing defines it; no autoload or "
+                            f"class_name provides it. Declare it in your own project.godot [autoload] (and ship the "
+                            f"script) or define a class_name, or stop using it")
                 if _scene_fail:
                     _detail = "\n".join(f"[{o}] {m}" for o, ms in _scene_fail.items() for m in ms)[:2000]
                     print(f"[conductor] ❌ Godot scene contract: {dict(list(_scene_fail.items())[:6])}")

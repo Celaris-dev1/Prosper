@@ -309,6 +309,7 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True,
     class_map = _build_class_map_from_disk(scripts_root)
     _inject_const_bindings(scripts_root, class_map)
     register_autoloads(units_dir)
+    report["autoload_defects"] = _gs.lint_autoloads(units_dir)
     _ensure_input_map(units_dir)
     synthesized = _render_root(units_dir, scripts_root, units, required=list(required_scenes or ()))
     _hide_unit_sources(units_dir)

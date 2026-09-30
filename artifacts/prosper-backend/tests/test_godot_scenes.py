@@ -101,3 +101,47 @@ def test_regenerated_scene_replaces_the_copy_promoted_last_round(tmp_path):
     _write(u / "ui_flow_system" / "scenes" / "main_menu.tscn", '[gd_scene format=3]\n[node name="New" type="Control"]\n')
     W.assemble_godot(u, "godot+gdscript", required_scenes=req)
     assert 'name="New"' in (u / "scenes" / "main_menu.tscn").read_text()
+
+
+# ── script-level contracts: undeclared singletons, script/node type mismatch ──
+
+def _proj(tmp_path, scripts, autoloads=""):
+    for rel, body in scripts.items():
+        p = tmp_path / "scripts" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body)
+    (tmp_path / "project.godot").write_text(f"[application]\nconfig/name=\"x\"\n{autoloads}")
+    return tmp_path
+
+
+def test_autoload_lint_flags_undefined_singleton(tmp_path):
+    d = _proj(tmp_path, {"ui/menu.gd": "extends Control\nfunc go():\n\tGameState.reset()\n\tInput.is_action_pressed('a')\n"})
+    assert S.lint_autoloads(d) == {"scripts/ui/menu.gd": ["GameState"]}
+
+
+def test_autoload_lint_accepts_defined_names(tmp_path):
+    d = _proj(tmp_path, {
+        "core/state.gd": "class_name GameState\nextends Node\nvar score = 0\n",
+        "ui/menu.gd": ("extends Control\nconst Hud = preload('res://scripts/ui/hud.gd')\n"
+                       "enum Mode {A}\nfunc go(Bus):\n\tGameState.score = 1\n\tEvents.fire()\n"
+                       "\tHud.new()\n\tMode.A\n\tBus.x()\n\t# Ghost.x()\n\tprint('Ghost.x')\n"),
+    }, autoloads='[autoload]\nEvents="*res://scripts/core/events.gd"\n')
+    assert S.lint_autoloads(d) == {}
+
+
+def test_scene_type_lint_flags_canvaslayer_script_on_control(tmp_path):
+    d = _proj(tmp_path, {"hud/hud.gd": "extends CanvasLayer\n"})
+    tscn = ('[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://scripts/hud/hud.gd" id="1"]\n'
+            '[node name="Root" type="Node2D"]\n[node name="Hud" type="Control" parent="."]\nscript = ExtResource("1")\n')
+    out = S.lint_scene_types(tscn, d)
+    assert len(out) == 1 and "Hud" in out[0] and "extends CanvasLayer" in out[0]
+
+
+def test_scene_type_lint_accepts_compatible_and_class_name_chains(tmp_path):
+    d = _proj(tmp_path, {"p/base.gd": "class_name Base\nextends CharacterBody2D\n",
+                         "p/player.gd": "extends Base\n"})
+    tscn = ('[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://scripts/p/player.gd" id="1"]\n'
+            '[node name="Player" type="CharacterBody2D"]\nscript = ExtResource("1")\n')
+    assert S.lint_scene_types(tscn, d) == []
+    tscn = tscn.replace("CharacterBody2D\"", "Node2D\"")
+    assert len(S.lint_scene_types(tscn, d)) == 1
