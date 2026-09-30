@@ -7,7 +7,10 @@ set -euo pipefail
 VER="${1:-4.7.2}"
 BASE="https://downloads.godotengine.org/?version=${VER}&flavor=stable"
 TOOLS="${GODOT_TOOLS_DIR:-$HOME/tools/godot}"
-TPL_DIR="${GODOT_TEMPLATES_DIR:-$HOME/.local/share/godot/export_templates/${VER}.stable}"
+# Templates live under a fixed XDG data dir that the pipeline passes to Godot (conductor/godot_play.py):
+# the server's home differs from the installing shell's.
+DATA_HOME="${GODOT_DATA_HOME:-/home/user/tools/godot-data}"
+TPL_DIR="${GODOT_TEMPLATES_DIR:-$DATA_HOME/godot/export_templates/${VER}.stable}"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 BIN="$TOOLS/Godot_v${VER}-stable_linux.x86_64"
 

@@ -84,13 +84,34 @@ def godot_bin() -> Optional[str]:
     return None
 
 
+def _data_home() -> Optional[Path]:
+    """The XDG data dir that holds godot/export_templates/<version>/. Godot resolves it from HOME,
+    and the server's effective home differs from the one scripts/install_godot.sh ran under
+    (the first web export in a build failed with 'No export template found' under /home/prosper),
+    so find the templates wherever they are and hand Godot that location explicitly."""
+    cands = [os.environ.get("GODOT_DATA_HOME"), "/home/user/tools/godot-data",
+             str(Path.home() / ".local" / "share"), "/root/.local/share"]
+    for c in cands:
+        if c and any(Path(c).glob("godot/export_templates/*/web_nothreads_release.zip")):
+            return Path(c)
+    return None
+
+
 def _templates_present() -> bool:
-    root = Path.home() / ".local" / "share" / "godot" / "export_templates"
-    return root.is_dir() and any(root.glob("*/web_release.zip"))
+    return _data_home() is not None
+
+
+def _godot_env() -> Dict[str, str]:
+    env = dict(os.environ)
+    home = _data_home()
+    if home:
+        env["XDG_DATA_HOME"] = str(home)
+    return env
 
 
 def _run(cmd: List[str], cwd: Path, timeout: int) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, timeout=timeout,
+                          env=_godot_env())
 
 
 def export_web(project: Path, out_dir: Path) -> Dict[str, Any]:
