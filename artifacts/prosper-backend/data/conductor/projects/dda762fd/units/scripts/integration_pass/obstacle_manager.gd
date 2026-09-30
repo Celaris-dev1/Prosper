@@ -1,1 +1,0 @@
-extends "res://scripts/core_gameplay/obstacle_manager.gd"

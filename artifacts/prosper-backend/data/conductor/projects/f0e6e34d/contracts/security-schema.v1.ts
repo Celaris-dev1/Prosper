@@ -1,1 +1,0 @@
-See security.schema.json

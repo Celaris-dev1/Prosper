@@ -1,1 +1,0 @@
-Security model with JWT, rate limits, RBAC

@@ -1,1 +1,0 @@
-DDL for players, moves, scores tables.

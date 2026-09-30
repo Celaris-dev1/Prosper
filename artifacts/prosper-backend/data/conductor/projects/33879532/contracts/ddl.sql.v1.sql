@@ -1,1 +1,0 @@
-PostgreSQL DDL for users and scores tables

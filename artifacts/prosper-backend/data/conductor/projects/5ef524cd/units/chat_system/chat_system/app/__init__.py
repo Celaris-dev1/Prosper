@@ -1,1 +1,0 @@
-# Chat System service package

@@ -1,1 +1,0 @@
-SQL DDL for users and scores tables

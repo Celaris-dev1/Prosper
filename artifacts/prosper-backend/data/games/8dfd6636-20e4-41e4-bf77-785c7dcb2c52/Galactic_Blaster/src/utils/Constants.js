@@ -1,9 +1,0 @@
-export const GAME_WIDTH = 800;
-export const GAME_HEIGHT = 600;
-export const PLAYER_SPEED = 200;
-export const LASER_SPEED = 500;
-export const ENEMY_SPEED = 100;
-export const ENEMY_HEALTH = 1;
-export const PLAYER_LIVES = 3;
-export const PLAYER_SCORE = 0;
-export const WAVE_NUMBER = 1;

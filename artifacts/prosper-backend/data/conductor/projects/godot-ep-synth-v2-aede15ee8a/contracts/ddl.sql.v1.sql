@@ -1,1 +1,0 @@
-PostgreSQL DDL for all tables with constraints

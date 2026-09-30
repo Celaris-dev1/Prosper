@@ -1,1 +1,0 @@
-PostgreSQL DDL for users, scores, and refresh_tokens tables

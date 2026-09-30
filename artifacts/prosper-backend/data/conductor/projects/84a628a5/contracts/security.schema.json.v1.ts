@@ -1,1 +1,0 @@
-JWT auth, rate limits, RBAC roles, CSP
