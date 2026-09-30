@@ -228,11 +228,12 @@ func _ready() -> void:
 '''
 
 
-def _fallback_scene(units_dir: Path, key: str, title: str) -> None:
+def _fallback_scene(units_dir: Path, key: str, title: str, dimension: str = "2d") -> None:
     scenes = units_dir / "scenes"
     scenes.mkdir(parents=True, exist_ok=True)
     if key == "game" or not _UI_SCENE_RE.search(key):
-        body = f'[gd_scene format=3]\n\n[node name="{key.title().replace("_", "")}" type="Node2D"]\n'
+        world = "Node3D" if dimension == "3d" else "Node2D"
+        body = f'[gd_scene format=3]\n\n[node name="{key.title().replace("_", "")}" type="{world}"]\n'
     else:
         gd_dir = units_dir / "scripts" / "_fallback"
         gd_dir.mkdir(parents=True, exist_ok=True)
@@ -245,7 +246,8 @@ def _fallback_scene(units_dir: Path, key: str, title: str) -> None:
     (scenes / f"{key}.tscn").write_text(body + FALLBACK_MARK + "\n", encoding="utf-8")
 
 
-def ensure_required_scenes(units_dir: Path, required: Dict[str, str], title: str = "PLAY") -> Dict[str, str]:
+def ensure_required_scenes(units_dir: Path, required: Dict[str, str], title: str = "PLAY",
+                           dimension: str = "2d") -> Dict[str, str]:
     """Write a minimal valid scene for every required scene that is still missing. Returns
     {key: owner} for the ones synthesized: the caller reports them to the owners, because the
     fallback only keeps the game bootable, it is not the unit's work."""
@@ -253,7 +255,7 @@ def ensure_required_scenes(units_dir: Path, required: Dict[str, str], title: str
     for key, owner in (required or {}).items():
         if (units_dir / "scenes" / f"{key}.tscn").is_file():
             continue
-        _fallback_scene(units_dir, key, title)
+        _fallback_scene(units_dir, key, title, dimension)
         made[key] = owner
     return made
 

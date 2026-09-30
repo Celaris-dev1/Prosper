@@ -910,7 +910,11 @@ class ConductorService:
                     from core.godot_wirer import assemble_godot
                     from core import godot_scenes as _gscn
                     _required_scenes = _gscn.manifest(plan.units, getattr(plan, "frontend_plan", None))
-                    assembly_report = assemble_godot(project_dir, platform, required_scenes=_required_scenes)
+                    from conductor.platform_routing import dimension_of as _dim_of
+                    _adim = _dim_of(plan.spec.genre, f"{plan.spec.title} {plan.spec.one_liner or ''} "
+                                                     f"{plan.spec.description}")
+                    assembly_report = assemble_godot(project_dir, platform, required_scenes=_required_scenes,
+                                                     dimension=_adim)
                 except Exception as _as_e:
                     print(f"[conductor] ⚠️  Godot assembly skipped: {_as_e}")
                     assembly_report = {"status": "ERROR", "reason": str(_as_e)}

@@ -82,6 +82,10 @@ _NODE_BASE = {
     "Area2D": "Area2D", "StaticBody2D": "StaticBody2D",
     "Sprite2D": "Sprite2D", "Label": "Label", "ProgressBar": "ProgressBar",
     "Timer": "Timer", "AudioStreamPlayer": "AudioStreamPlayer",
+    "CharacterBody3D": "CharacterBody3D", "RigidBody3D": "RigidBody3D", "StaticBody3D": "StaticBody3D",
+    "Area3D": "Area3D", "VehicleBody3D": "VehicleBody3D", "Camera3D": "Camera3D", "Marker3D": "Marker3D",
+    "MeshInstance3D": "MeshInstance3D", "DirectionalLight3D": "DirectionalLight3D", "OmniLight3D": "OmniLight3D",
+    "SpotLight3D": "SpotLight3D", "Sprite3D": "Sprite3D", "Label3D": "Label3D",
 }
 
 # className -> the res:// of the script that declares it (for cross-unit refs).
@@ -261,7 +265,8 @@ def _satisfy_dangling(scripts_root: Path, units: Dict[str, Any]) -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 def assemble_godot(units_dir: Path, platform: str = "", write=True,
-                   required_scenes: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+                   required_scenes: Optional[Dict[str, str]] = None,
+                   dimension: str = "2d") -> Dict[str, Any]:
     """Flat-pack + wire an approved Godot units tree into a playable archive.
 
     Mutates ``units_dir`` (writes res://scripts/, game_root.gd, Main.tscn) so
@@ -303,7 +308,7 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True,
     _promote_scenes(units_dir, required=set(required_scenes or ()))
     from core import godot_scenes as _gs
     report["scenes_fixed"] = _gs.fix_tree(units_dir)
-    report["scenes_synthesized"] = _gs.ensure_required_scenes(units_dir, required_scenes or {})
+    report["scenes_synthesized"] = _gs.ensure_required_scenes(units_dir, required_scenes or {}, dimension=dimension)
     report["scene_defects"] = _gs.lint_tree(units_dir)
     _ensure_constant_classes(scripts_root)
     class_map = _build_class_map_from_disk(scripts_root)
@@ -312,9 +317,11 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True,
     report["autoload_defects"] = _gs.lint_autoloads(units_dir)
     report["godot3_defects"] = _gs.lint_godot3(units_dir)
     _ensure_input_map(units_dir)
-    synthesized = _render_root(units_dir, scripts_root, units, required=list(required_scenes or ()))
+    synthesized = _render_root(units_dir, scripts_root, units, required=list(required_scenes or ()),
+                               dimension=dimension)
     _hide_unit_sources(units_dir)
     report["status"] = "WIRED"
+    report["dimension"] = dimension
     report["wired_units"] = len([u for u in units.values() if u["script_count"] > 0])
     report["flat_packed"] = sum(len(u["scripts"]) for u in units.values())
     report["synthesized"] = synthesized
@@ -767,8 +774,9 @@ def _hide_unit_sources(units_dir: Path) -> None:
                 pass
 
 
-def main_scene_source() -> str:
+def main_scene_source(dimension: str = "2d") -> str:
     """Main.tscn that mounts the assembled game root (res://game_root.gd)."""
+    world = "Node3D" if dimension == "3d" else "Node2D"
     return (
         "[gd_scene load_steps=3 format=3]\n"
         "\n"
@@ -778,7 +786,7 @@ def main_scene_source() -> str:
         "[node name=\"Main\" type=\"Node\"]\n"
         "script = ExtResource(\"1_prosper\")\n"
         "\n"
-        "[node name=\"Game\" type=\"Node2D\" parent=\".\"]\n"
+        f"[node name=\"Game\" type=\"{world}\" parent=\".\"]\n"
         "script = ExtResource(\"2_root\")\n"
         "\n"
     )
@@ -927,7 +935,7 @@ def _ensure_input_map(units_dir: Path) -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any],
-                 required: Optional[List[str]] = None) -> List[str]:
+                 required: Optional[List[str]] = None, dimension: str = "2d") -> List[str]:
     """Emit res://game_root.gd (a Node2D that instantiates discovered gameplay)
     and res://Main.tscn mounting it. Only node types observed on disk are used.
 
@@ -943,8 +951,10 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any],
     the old hardcoded player_input/hud/enemy name matching that left most builds
     as empty `pass` stubs.
     """
+    d3 = dimension == "3d"
+    world = "Node3D" if d3 else "Node2D"
     L: List[str] = []
-    L.append("extends Node2D")
+    L.append(f"extends {world}")
     L.append("class_name GameRoot")
     L.append("")
     L.append("# Deterministically assembled by core/godot_wirer (Prosper).")
@@ -1008,7 +1018,7 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any],
         if not node_scripts:
             continue
         var_c = f"_c_{uid}".replace("-", "_")
-        L.append(f"\tvar {var_c} := Node2D.new()")
+        L.append(f"\tvar {var_c} := {world}.new()")
         L.append(f"\t{var_c}.name = {uid!r}")
         _ci = 0
         for s in node_scripts:
@@ -1059,8 +1069,27 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any],
         wired += 1
     L.append("")
 
+    if d3:
+        L.append("\tcall_deferred('_ensure_3d_view')")
+        L.append("")
+        L.append("# A 3D game that ships no camera or light would render a black frame; add the minimum so the")
+        L.append("# world is visible. Units that supply their own Camera3D / Light3D are left alone.")
+        L.append("func _ensure_3d_view() -> void:")
+        L.append("\tif get_viewport().get_camera_3d() == null:")
+        L.append("\t\tvar cam := Camera3D.new()")
+        L.append("\t\tcam.name = 'ProsperCamera'")
+        L.append("\t\tcam.position = Vector3(0, 8, 14)")
+        L.append("\t\tadd_child(cam)")
+        L.append("\t\tcam.look_at(Vector3.ZERO)")
+        L.append("\t\tcam.current = true")
+        L.append("\tif find_children('*', 'Light3D', true, false).is_empty():")
+        L.append("\t\tvar sun := DirectionalLight3D.new()")
+        L.append("\t\tsun.name = 'ProsperLight'")
+        L.append("\t\tsun.rotation_degrees = Vector3(-50, 30, 0)")
+        L.append("\t\tadd_child(sun)")
+        L.append("")
     game_root = units_dir / "game_root.gd"
     game_root.write_text("\n".join(L) + "\n", encoding="utf-8")
 
-    (units_dir / "Main.tscn").write_text(main_scene_source(), encoding="utf-8")
+    (units_dir / "Main.tscn").write_text(main_scene_source(dimension), encoding="utf-8")
     return ["game_root.gd", "Main.tscn"]

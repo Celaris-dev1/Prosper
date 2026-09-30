@@ -154,3 +154,35 @@ def test_assembly_installs_probe_autoload_and_it_lints_clean(tmp_path):
     before = text
     W.register_autoloads(units)
     assert (units / "project.godot").read_text() == before
+
+
+def _mini_units(tmp_path):
+    units = tmp_path / "integration_pass"
+    (units / "player" / "scripts").mkdir(parents=True)
+    (units / "player" / "scripts" / "player.gd").write_text("extends CharacterBody3D\nfunc _physics_process(d):\n\tmove_and_slide()\n")
+    (units / "project.godot").write_text('[application]\nconfig/name="x"\nrun/main_scene="res://Main.tscn"\n\n[display]\n\nwindow/size/viewport_width=960\n')
+    (units / "main.gd").write_text("extends Node\n")
+    return units
+
+
+def test_3d_assembly_uses_node3d_root_default_view_and_3d_fallback_game(tmp_path):
+    from core import godot_scenes as gs
+    units = _mini_units(tmp_path)
+    req = {"main_menu": "player", "game": "player", "game_over": "player"}
+    rep = W.assemble_godot(units, "godot", required_scenes=req, dimension="3d")
+    assert rep["status"] == "WIRED" and rep["dimension"] == "3d"
+    root = (units / "game_root.gd").read_text()
+    assert root.startswith("extends Node3D") and "Node2D.new()" not in root
+    assert "_ensure_3d_view" in root and "Camera3D.new()" in root and "DirectionalLight3D.new()" in root
+    assert 'type="Node3D"' in (units / "Main.tscn").read_text()
+    assert 'type="Node3D"' in (units / "scenes" / "game.tscn").read_text()
+    assert gs.lint_tree(units) == {}
+
+
+def test_2d_assembly_is_unchanged(tmp_path):
+    units = _mini_units(tmp_path)
+    (units / "player" / "scripts" / "player.gd").write_text("extends CharacterBody2D\nfunc _physics_process(d):\n\tmove_and_slide()\n")
+    rep = W.assemble_godot(units, "godot", required_scenes={"game": "player"})
+    root = (units / "game_root.gd").read_text()
+    assert rep["dimension"] == "2d" and root.startswith("extends Node2D") and "_ensure_3d_view" not in root
+    assert 'type="Node2D"' in (units / "scenes" / "game.tscn").read_text()

@@ -7,7 +7,8 @@ const r = (n) => Math.round(n * 100) / 100;
 export function installProbe(renderer, opts = {}) {
   let last = null, frames = 0, lastFrames = 0, lastT = performance.now(), fps = 0;
   const orig = renderer.render.bind(renderer);
-  renderer.render = (scene, camera) => { last = { scene, camera }; frames++; return orig(scene, camera); };
+  // post-processing passes render full-screen quads with an orthographic camera: only the game's own (perspective) render counts
+  renderer.render = (scene, camera) => { if (camera.isPerspectiveCamera) { last = { scene, camera }; frames++; } return orig(scene, camera); };
 
   setInterval(() => {
     if (!last) return;

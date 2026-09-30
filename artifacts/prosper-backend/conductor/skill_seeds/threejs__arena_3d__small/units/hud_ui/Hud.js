@@ -1,5 +1,6 @@
 // DOM overlay: menu, in-game HUD, game-over. Text is real DOM so screen readers and the gate can see it.
 const css = `
+#hud::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(2,3,12,.55) 100%)}
 #hud{position:fixed;inset:0;pointer-events:none;font-family:'Segoe UI',system-ui,sans-serif;color:#e8f1ff}
 #hud .bar{position:absolute;top:14px;left:16px;right:16px;display:flex;justify-content:space-between;font-weight:700;letter-spacing:.08em;text-shadow:0 0 8px #2b6bff}
 #hud .hp{width:min(260px,40vw);height:12px;border:1px solid #35e0ff;border-radius:7px;overflow:hidden;background:#0a1030}

@@ -30,6 +30,7 @@ func _process(delta: float) -> void:
 		"bodies": bodies,
 		"cam": _camera(root),
 		"state": root.get_meta("prosper_state", {}),
+		"ui": _ui_text(root),
 		"uid": multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1,
 		"peers": Array(multiplayer.get_peers()) if multiplayer.has_multiplayer_peer() else [],
 	}
@@ -47,6 +48,16 @@ func _collect(n: Node, out: Array) -> void:
 		out.append({"n": str(n.name), "p": [snappedf(q.x, 0.01), snappedf(q.y, 0.01), 0.0]})
 	for c in n.get_children():
 		_collect(c, out)
+
+
+# Text of every visible label and button: a menu closing or a screen opening changes it.
+func _ui_text(n: Node, out: Array = []) -> String:
+	if out.size() < 24:
+		if (n is Label or n is Button) and n.is_visible_in_tree():
+			out.append(str(n.text).substr(0, 40))
+		for c in n.get_children():
+			_ui_text(c, out)
+	return " ".join(out).substr(0, 240)
 
 
 func _camera(root: Window) -> Array:
