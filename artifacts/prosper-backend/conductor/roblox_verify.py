@@ -100,16 +100,20 @@ def make_sourcemap(project_dir: Path) -> Dict[str, Any]:
 
 # ── layer 1 ───────────────────────────────────────────────────────────────────
 
-_DIAG_RE = re.compile(r"^(?P<file>.+?)\((?P<line>\d+)(?::(?P<col>\d+))?(?:-\d+(?::\d+)?)?\): (?P<kind>\w+): (?P<msg>.*)$")
+# luau-lsp prints `<abs path> [game/ServerScriptService/X](91,12): TypeError: ...` (a DataModel path in
+# brackets, and `(line,col)` with a comma); luau-analyze prints `file(91:12-20): TypeError: ...`.
+_DIAG_RE = re.compile(r"^(?P<file>.+?)(?: \[[^\]]*\])?\((?P<line>\d+)(?:[:,](?P<col>\d+))?(?:-\d+(?:[:,]\d+)?)?\): (?P<kind>\w+): (?P<msg>.*)$")
 
 
 def parse_diagnostics(text: str) -> List[Dict[str, Any]]:
     """luau-lsp / luau-analyze output -> [{file, line, kind, message}]. Kinds: TypeError, SyntaxError, *Warning."""
-    out = []
+    out: List[Dict[str, Any]] = []
     for raw in (text or "").splitlines():
         m = _DIAG_RE.match(raw.strip())
         if m:
             out.append({"file": m["file"], "line": int(m["line"]), "kind": m["kind"], "message": m["msg"].strip()})
+        elif out and raw.startswith(("caused by:", "  ")) and raw.strip():
+            out[-1]["message"] += " " + raw.strip()        # the type checker's explanation lines
     return out
 
 
@@ -145,6 +149,11 @@ def static_check(project_dir: Path, scope: str = "src") -> Dict[str, Any]:
         r = subprocess.run([lsp, "analyze", "--sourcemap", str(smap), "--definitions", str(types), scope],
                            cwd=project_dir, capture_output=True, text=True, timeout=300)
         res["diagnostics"] = parse_diagnostics(r.stdout + "\n" + r.stderr)
+        for d in res["diagnostics"]:
+            try:
+                d["file"] = Path(d["file"]).resolve().relative_to(project_dir.resolve()).as_posix()
+            except ValueError:
+                pass
         res["raw"] = (r.stdout + r.stderr)[-2000:]
     return res
 

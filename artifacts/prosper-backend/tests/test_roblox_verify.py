@@ -84,3 +84,41 @@ def test_engine_access_in_a_pure_module_is_reported_by_name(tmp_path):
     f.write_text(f.read_text().replace("local Damage = {}", 'local Damage = {}\nlocal _ = game:GetService("Players")'))
     t = rv.run_unit_tests(proj)
     assert t["failed"] >= 1 and any("touched the engine" in (x.get("error") or "") for x in t["tests"]), t
+
+
+def test_parse_the_real_luau_lsp_line_format():
+    text = ("/abs/p/src/server/init.server.luau [game/ServerScriptService/Server](91,12): TypeError: Expected this to be "
+            "'Player', but got 'Instance?'\ncaused by:\n  Not all union options are compatible.\n"
+            "[INFO] Loading definitions file: @roblox\n")
+    d = rv.parse_diagnostics(text)
+    assert len(d) == 1 and d[0]["line"] == 91 and d[0]["kind"] == "TypeError"
+    assert d[0]["file"].endswith("src/server/init.server.luau")
+    assert "union options" in d[0]["message"]              # the explanation lines stay with the diagnostic
+
+
+needs_lsp = pytest.mark.skipif(not rv.tool("luau-lsp") or not rv.roblox_types(), reason="luau-lsp or the Roblox types are missing")
+
+
+@needs_lsp
+def test_the_seed_type_checks_clean():
+    r = rv.static_check(SEED)
+    assert not r["missing"] and r["diagnostics"] == [], r
+
+
+@needs_lsp
+def test_a_type_error_is_caught_and_attributed(tmp_path):
+    proj = tmp_path / "p"
+    shutil.copytree(SEED, proj)
+    f = proj / "src/shared/Logic/Damage.luau"
+    f.write_text(f.read_text().replace("local left = hp - (amount or Config.BOLT_DAMAGE)", 'local left: number = "not a number"'))
+    r = rv.static_check(proj)
+    errs = [d for d in r["diagnostics"] if d["kind"] == "TypeError"]
+    assert errs and errs[0]["file"] == "src/shared/Logic/Damage.luau", r["diagnostics"]
+    assert rv.judge(r, {"ran": True, "passed": 1, "failed": 0, "tests": []})["verdict"] == "rbx-type-error"
+
+
+@needs_lsp
+@needs_lune
+def test_the_whole_check_passes_on_the_seed():
+    v = rv.check(SEED)
+    assert v["verdict"] == "rbx-logic-ok", v

@@ -81,7 +81,7 @@ local function finishMatch()
 	end)
 end
 
-Players.PlayerAdded:Connect(function(player)
+Players.PlayerAdded:Connect(function(player: Player)
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
 	local score = Instance.new("IntValue")
@@ -94,7 +94,7 @@ Players.PlayerAdded:Connect(function(player)
 	end
 end)
 
-Players.PlayerRemoving:Connect(function(player)
+Players.PlayerRemoving:Connect(function(player: Player)
 	fireState[player] = nil
 end)
 
