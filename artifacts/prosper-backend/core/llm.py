@@ -187,6 +187,10 @@ async def _try_call(
         payload["response_format"] = {"type": "json_object"}
     if reasoning_effort:
         payload["reasoning_effort"] = reasoning_effort
+    # Kimi K2/K3 reject any temperature but 1 ("field Temperature invalid, only 1 is
+    # allowed for this model"), which failed every hcn call before falling through.
+    if "kimi" in (model or "").lower():
+        payload["temperature"] = 1
 
     parts: List[str] = []
     usage: dict = {}
