@@ -1,6 +1,6 @@
-// verify-godot-3d.cjs — state-based play probe for exported 3D Godot games.
+// verify-3d.cjs — state-based play probe for 3D web games (exported Godot or three.js).
 //
-//   NODE_PATH=$(npm root -g) node verify-godot-3d.cjs <baseUrl> <outDir>
+//   NODE_PATH=$(npm root -g) node verify-3d.cjs <baseUrl> <outDir>
 //
 // Software rendering makes a 3D game run at a few frames per second, so this probe never judges by
 // elapsed time or by how much the picture changed. It reads window.__prosper (written by the
@@ -45,7 +45,8 @@ const EPS = 0.05;
     const ma = bodyMap(a), mb = bodyMap(b); let moved = 0;
     for (const k of Object.keys(mb)) if (ma[k]) moved = Math.max(moved, dist(ma[k], mb[k]));
     const cam = a.cam.length && b.cam.length ? dist(a.cam, b.cam) : 0;
-    return { moved, cam, scene: a.scene_name !== b.scene_name || a.scene !== b.scene,
+    const ui = a.ui !== undefined && b.ui !== undefined && a.ui !== b.ui;   // a DOM menu/overlay appeared or went away
+    return { moved, cam, scene: a.scene_name !== b.scene_name || a.scene !== b.scene || ui,
              bodies: Object.keys(mb).length - Object.keys(ma).length };
   };
   const changed = (d) => d.moved > EPS || d.cam > EPS || d.scene || d.bodies !== 0;
@@ -93,16 +94,20 @@ const EPS = 0.05;
   ];
   let cur = sIdle || s0, startedBy = null;
   const hasBodies = (s) => ((s && s.bodies) || []).length > 0;
-  // a world with a controllable body on the first screen needs no start: go straight to input
-  if (hasBodies(cur)) startedBy = 'world-present';
-  else if (!out.live) {
+  // Bodies already moving on their own mean the game is running. Otherwise always try to start it:
+  // a menu can sit on top of a scene that already holds a body. If nothing reacts but a body exists,
+  // treat the world as already running and go on to the input test.
+  const running = hasBodies(cur) && idle.moved > EPS;
+  if (running) startedBy = 'already-running';
+  else {
     for (const [name, act] of attempts) {
       await act();
-      const after = await waitChange(cur, 6000);
+      const after = await waitChange(cur, hasBodies(cur) ? 3000 : 6000);
       await snap('s_' + name);
       if (after) { startedBy = name; cur = after; break; }
     }
-  } else startedBy = 'already-running';
+    if (!startedBy && hasBodies(cur)) startedBy = 'world-present';
+  }
   out.startedBy = startedBy;
   out.started = !!startedBy || out.live;
   out.scene1 = cur.scene_name;

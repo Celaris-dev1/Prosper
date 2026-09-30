@@ -1,0 +1,63 @@
+"""Play gate for 3D web games that are plain files (three.js): serve the directory, drive it with
+scripts/verify-3d.cjs, and judge the reported state with the same verdicts the Godot gate uses.
+
+    python -m conductor.web3d_play <dir with index.html> [--keep shots_dir]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from conductor import godot_play as _gp
+
+
+def check(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
+    root = Path(root)
+    if not (root / "index.html").is_file():
+        return {"verdict": "no-canvas", "detail": f"{root} has no index.html"}
+    work = Path(tempfile.mkdtemp(prefix="web3d_play_"))
+    shots = Path(keep) if keep else work / "shots"
+    shots.mkdir(parents=True, exist_ok=True)
+    srv = _gp._serve(root)
+    try:
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        res = subprocess.run(["node", str(_gp.PROBE_3D), base, str(shots)], capture_output=True, text=True,
+                             timeout=300, env=_gp._node_env())
+    except subprocess.TimeoutExpired:
+        return {"verdict": "not-run", "detail": "browser probe timed out", "shots": str(shots)}
+    finally:
+        srv.shutdown()
+    last = (res.stdout or "").strip().splitlines()[-1:] or ["{}"]
+    try:
+        probe = json.loads(last[0])
+    except ValueError:
+        return {"verdict": "not-run", "detail": "browser probe printed no result: " + (res.stderr or "")[-300:],
+                "shots": str(shots)}
+    out = _gp.judge3d(probe)
+    out.update({"frames": probe.get("frames"), "console_errors": probe.get("errors"), "shots": str(shots),
+                "probe": {k: probe.get(k) for k in ("scene0", "scene1", "startedBy", "movedBy", "bodies",
+                                                    "response", "fps", "gameState", "live")}})
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Play a 3D web game in a headless browser.")
+    ap.add_argument("root")
+    ap.add_argument("--keep")
+    a = ap.parse_args()
+    v = check(Path(a.root).resolve(), Path(a.keep) if a.keep else None)
+    print(f"WEB3D_PLAY_VERDICT: {v['verdict']}")
+    print(v.get("detail", ""))
+    print("probe:", json.dumps(v.get("probe")))
+    if v.get("shots"):
+        print("screenshots:", v["shots"])
+    return 0 if v["verdict"] == "playable" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional
 
 BACKEND = Path(__file__).resolve().parent.parent
 PROBE = BACKEND / "scripts" / "verify-godot-play.cjs"
-PROBE_3D = BACKEND / "scripts" / "verify-godot-3d.cjs"
+PROBE_3D = BACKEND / "scripts" / "verify-3d.cjs"
 
 # Colours below this in EVERY frame means nothing but the clear colour is on screen.
 BLANK_MAX_COLORS = 2
