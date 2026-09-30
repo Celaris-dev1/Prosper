@@ -169,3 +169,17 @@ def test_engine_constant_lint_names_the_real_member(tmp_path):
     msgs = " ".join(out["scripts/p/bad.gd"])
     assert "Environment.TONE_MAP_ACES" in msgs and "Environment.TONE_MAPPER_ACES" in msgs
     assert "MOUSE_MODE_CAPTURED" not in msgs
+
+
+def test_type_and_const_lint(tmp_path):
+    bad = ("extends Node3D\nconst ALLOWED = [Constants.A, make_thing()]\nconst OK = [1, Vector2(1, 2), preload(\"res://a.tscn\")]\n"
+           "var m: ProcessParticleMaterial\nvar q := PoolVector3Array()\nfunc f(a: Node3D) -> Variant:\n\treturn null\n")
+    good = "class_name Thing\nextends Node3D\nconst OK = [1, Vector2(1, 2)]\nvar m: ParticleProcessMaterial\nvar t: Thing\n"
+    d = _proj(tmp_path, {"p/bad.gd": bad, "p/good.gd": good})
+    (d / "project.godot").write_text("[autoload]\nConstants=\"*res://scripts/p/c.gd\"\n")
+    out = S.lint_types_and_consts(d)
+    assert list(out) == ["scripts/p/bad.gd"]
+    msgs = " ".join(out["scripts/p/bad.gd"])
+    assert "ProcessParticleMaterial" in msgs and "ParticleProcessMaterial" in msgs
+    assert "const ALLOWED" in msgs and "const OK" not in msgs
+    assert "Variant" not in msgs and "Node3D" not in msgs

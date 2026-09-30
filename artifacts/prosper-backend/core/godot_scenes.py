@@ -540,6 +540,86 @@ def lint_engine_constants(units_dir: Path) -> Dict[str, List[str]]:
     return found
 
 
+_TYPE_USE_RE = re.compile(
+    r"(?::\s*|->\s*|\bas\s+|\bis\s+|\bextends\s+|Array\[\s*)([A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*)\b"
+    r"|(?<![\w.$%@])([A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*)(?:\.new)?\s*\(")
+_CONST_RE = re.compile(r"^\s*const\s+(\w+)\s*(?::\s*[\w\[\]]+\s*)?(?::?=)\s*(.+)$", re.M)
+_CALL_RE = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*\(")
+# Calls Godot can evaluate at parse time, so they are fine on the right of a `const`.
+_CONST_CALLS = {"preload", "Vector2", "Vector2i", "Vector3", "Vector3i", "Vector4", "Vector4i", "Color",
+                "Rect2", "Rect2i", "Transform2D", "Transform3D", "Basis", "Quaternion", "Plane", "AABB",
+                "NodePath", "StringName", "Array", "Dictionary", "PackedStringArray", "PackedInt32Array",
+                "PackedFloat32Array", "PackedVector2Array", "PackedVector3Array", "PackedColorArray",
+                "int", "float", "str", "bool", "deg_to_rad", "rad_to_deg", "abs", "min", "max", "clamp",
+                "sqrt", "pow", "floor", "ceil", "round", "sign", "lerp", "range", "len"}
+
+
+def _closest_class(name: str, names: set) -> Optional[str]:
+    """Closest Godot class: same CamelCase words in another order first, then spelling similarity."""
+    import difflib
+    words = sorted(re.findall(r"[A-Z][a-z0-9]*|\d+", name))
+    for n in sorted(names):
+        if sorted(re.findall(r"[A-Z][a-z0-9]*|\d+", n)) == words:
+            return n
+    near = difflib.get_close_matches(name, sorted(names), n=1, cutoff=0.75)
+    return near[0] if near else None
+
+
+def lint_types_and_consts(units_dir: Path) -> Dict[str, List[str]]:
+    """{script: [unknown type names, and `const` values Godot cannot evaluate at parse time]}.
+
+    A type is known when it is a Godot class, a class_name, an autoload, or declared in the script
+    (const/enum/class); an unknown one is usually a Godot 3 or invented name (ProcessParticleMaterial
+    for ParticleProcessMaterial)."""
+    import difflib
+    names = set(_builtins()["names"])
+    if not names:
+        return {}
+    autoloads = _root_autoloads(units_dir)
+    texts: Dict[Path, str] = {}
+    for p in _script_files(units_dir):
+        try:
+            texts[p] = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+    known = names | autoloads | {"Variant", "void"}
+    for t in texts.values():
+        known.update(_CLASS_NAME_RE.findall(t))
+    found: Dict[str, List[str]] = {}
+    for p, raw in texts.items():
+        if "_prosper" in p.parts or "_fallback" in p.parts:
+            continue
+        code = _strip_code(raw)
+        local = set(_DECL_RE.findall(code))
+        bad: List[str] = []
+        for a, b in _TYPE_USE_RE.findall(code):
+            t = a or b
+            if t in known or t in local:
+                continue
+            near = _closest_class(t, names)
+            msg = f"type `{t}` does not exist in Godot 4" + (f"; did you mean {near}?" if near else "")
+            if msg not in bad:
+                bad.append(msg)
+        for name, rhs in _CONST_RE.findall(code):
+            rhs = rhs.strip()
+            why = None
+            for call in _CALL_RE.findall(rhs):
+                if call not in _CONST_CALLS and call not in known:
+                    why = f"calls {call}()"
+                    break
+            if why is None:
+                for au in autoloads:
+                    if re.search(r"(?<![\w.])" + re.escape(au) + r"\s*\.", rhs):
+                        why = f"reads the autoload {au}"
+                        break
+            if why:
+                bad.append(f"`const {name}` {why}, which Godot cannot evaluate at parse time; use `var` "
+                           f"(or a literal / preload) instead")
+        if bad:
+            found[p.relative_to(units_dir).as_posix()] = bad
+    return found
+
+
 def lint_godot3(units_dir: Path) -> Dict[str, List[str]]:
     """{script path: [Godot 3 constructs and their Godot 4 replacements]}."""
     found: Dict[str, List[str]] = {}
@@ -558,5 +638,7 @@ def lint_godot3(units_dir: Path) -> Dict[str, List[str]]:
         if hits:
             found[p.relative_to(units_dir).as_posix()] = hits
     for path, msgs in lint_engine_constants(units_dir).items():
+        found.setdefault(path, []).extend(msgs)
+    for path, msgs in lint_types_and_consts(units_dir).items():
         found.setdefault(path, []).extend(msgs)
     return found

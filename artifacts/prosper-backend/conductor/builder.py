@@ -1350,6 +1350,12 @@ def build_prompt(
                 "scripts/_prosper/ are pipeline-owned: never write them.\n"
                 "- Make it look good: emissive materials with Environment glow, a sky, fog, coloured lights, "
                 "CPUParticles3D bursts, camera shake. Default-grey meshes are a defect.\n"
+                "- Godot 4 NAMES models get wrong (each is a hard error): Environment.tonemap_mode = "
+                "Environment.TONE_MAPPER_ACES (not tone_mapper / TONE_MAP_ACES); ParticleProcessMaterial "
+                "(not ProcessParticleMaterial); GPUParticles3D (not GPUParticles); PackedVector3Array (not "
+                "PoolVector3Array); InputEventKey (not EventKey); blend modes live on BaseMaterial3D "
+                "(BaseMaterial3D.BLEND_MODE_ADD), not GPUParticles3D. A `const` must be a literal or "
+                "preload(): never call functions or read an autoload in a `const` (use `var`).\n"
             )
         else:
             _dim = (
