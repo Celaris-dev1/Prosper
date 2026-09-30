@@ -1003,7 +1003,9 @@ class ConductorService:
                 _gp = None
                 try:
                     from conductor import godot_play as _godot_play
-                    _gp = _godot_play.check(project_dir)
+                    # keep the frames next to the project (not in units/, which regen clears)
+                    _shots = project_dir.parent / "godot_play"
+                    _gp = _godot_play.check(project_dir, keep=_shots)
                 except Exception as _gpe:
                     print(f"[conductor] ⚠️  Godot play gate skipped: {_gpe}")
                 if _gp and _gp.get("verdict") != "not-run":
@@ -1012,7 +1014,8 @@ class ConductorService:
                         project_id=plan.spec.id, unit_id=None, kind="browser.play",
                         payload={"project_id": plan.spec.id, "platform": "godot", "verdict": _gv,
                                  "detail": (_gp.get("detail") or "")[:1500],
-                                 "frames": _gp.get("frames"), "diffs": _gp.get("diffs")},
+                                 "frames": _gp.get("frames"), "diffs": _gp.get("diffs"),
+                                 "shots": _gp.get("shots")},
                     ))
                     print(f"[conductor] 🎮 Godot play gate: {_gv} — {(_gp.get('detail') or '')[:160]}")
                     if _gv != "playable":
