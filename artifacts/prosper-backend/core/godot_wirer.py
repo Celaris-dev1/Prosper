@@ -525,6 +525,7 @@ def _inside_quoted(body: str, pos: int) -> bool:
 # Asset promotion: satisfy res://assets/... references from unit sibling assets.
 # ──────────────────────────────────────────────────────────────────────────────
 
+_SCENE_LITERAL_RE = re.compile(r'"res://([^"\n]+\.tscn)"')
 _EXT_PATH_RE = re.compile(r'(\[ext_resource\b[^\]\n]*?\bpath=")(res://[^"]+)(")')
 _EXT_ANY_RE = re.compile(r'\[ext_resource\b[^\]\n]*\]')
 _ATTR_RE = re.compile(r'\b(path|id|type)="([^"]*)"')
@@ -569,16 +570,14 @@ def _promote_scenes(units_dir: Path) -> None:
             src = gd.read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
+        # ANY string literal naming a scene, not just load()/preload() arguments: units keep the
+        # path in a const (`const METEOR := "res://scenes/meteors/meteor.tscn"`) and load it later.
         def _tsub(m):
-            res = m.group(1)
-            if not res.endswith(".tscn"):
-                return m.group(0)
-            name = res.rsplit("/", 1)[-1]
+            name = m.group(1).rsplit("/", 1)[-1]
             if (scenes_root / name).is_file():
-                kind = "preload" if m.group(0).startswith("preload") else "load"
-                return f'{kind}("res://scenes/{name}")'
+                return f'"res://scenes/{name}"'
             return m.group(0)
-        rewritten = _RES_RE.sub(_tsub, src)
+        rewritten = _SCENE_LITERAL_RE.sub(_tsub, src)
         if rewritten != src:
             gd.write_text(rewritten, encoding="utf-8")
 

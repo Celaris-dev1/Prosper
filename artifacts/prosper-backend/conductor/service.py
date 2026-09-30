@@ -917,6 +917,14 @@ class ConductorService:
                     import subprocess as _sp
                     if not GODOT_BIN:
                         raise RuntimeError("Godot binary not found")
+                    # Import first: an un-imported project reports every texture as
+                    # "referenced non-existent resource", which read as a wiring failure and
+                    # burned repair rounds on units whose assets were fine.
+                    try:
+                        _sp.run([GODOT_BIN, "--headless", "--path", str(project_dir), "--import"],
+                                capture_output=True, text=True, timeout=180)
+                    except Exception as _ie:
+                        print(f"[conductor] ⚠️  Godot import skipped: {_ie}")
                     _log = _sp.run([GODOT_BIN, "--headless", "--path", str(project_dir),
                                     "--quit-after", "120"],
                                    capture_output=True, text=True, timeout=60)

@@ -84,3 +84,12 @@ def test_play_errors_are_attributed_to_the_owning_units(tmp_path):
             "GameRoot: missing UI scene 'res://scenes/end_screen.tscn'")
     owners = C._godot_owner_units(u, plan, text)
     assert {"hud_system", "level_system", "player_controller", "integration_pass"} <= set(owners)
+
+
+def test_scene_path_kept_in_a_string_constant_is_rewritten(tmp_path):
+    u = _project(tmp_path)
+    _write(u / "spawner" / "scripts" / "spawner.gd",
+           'extends Node\nconst METEOR := "res://scenes/meteors/hud.tscn"\n'
+           'func _process(_d):\n\tvar s = load(METEOR)\n')
+    W.assemble_godot(u, "godot+gdscript")
+    assert 'const METEOR := "res://scenes/hud.tscn"' in (u / "scripts" / "spawner" / "spawner.gd").read_text()
