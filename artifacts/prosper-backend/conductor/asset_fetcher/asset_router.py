@@ -198,6 +198,11 @@ _MANIFEST_TYPES: Dict[str, Dict[str, List[str]]] = {
         "sfx": ["click", "select", "match", "win", "lose", "rotate"],
         "music": ["calm", "relaxing", "ambient", "puzzle theme"],
     },
+    "arena_3d": {
+        "model": ["crate", "barrel", "pillar", "rock"],
+        "sfx": ["laser", "explosion", "hit", "pickup"],
+        "music": ["synthwave", "combat theme", "electronic"],
+    },
     "racing": {
         "model": ["car", "race car", "vehicle", "track prop"],
         "sprite": ["car", "road", "track", "tire", "finish line"],
@@ -248,12 +253,15 @@ def build_asset_manifest_from_spec(
     # priority — the user's intent is "derive the EXACT assets the game lists",
     # not "fill from genre defaults". Each hint is classified sfx/music/model.
     used = 0
+    _plat = (platform or "").lower()
+    _is_3d = "threejs" in _plat or g.endswith("3d")
+    _is_2d_web = any(t in _plat for t in ("phaser", "javascript", "web", "html"))
     for hint in hint_list:
         if used >= max_assets:
             return entries
         name = hint if isinstance(hint, str) else str(hint.get("name", ""))
         prompt = "" if isinstance(hint, str) else str(hint.get("prompt", ""))
-        ptype = _hint_asset_type(hint)
+        ptype = _hint_asset_type(hint, "model" if _is_3d else "sprite")
         # A 2D browser engine can't use a 3D mesh as a texture.
         if ptype == "model" and any(t in (platform or "").lower() for t in ("phaser", "javascript", "web", "html")):
             ptype = "sprite"
@@ -271,7 +279,7 @@ def build_asset_manifest_from_spec(
     ordered_types = ["model", "sprite", "sfx", "music"]
     for asset_type in ordered_types:
         terms = mapping.get(asset_type, [])
-        if not terms:
+        if not terms or (asset_type == "model" and _is_2d_web):
             continue
         for i, term in enumerate(terms[:2]):  # max 2 terms per type
             if used >= max_assets:
@@ -296,7 +304,7 @@ _MODEL_MARKERS = ("model", "3d", "mesh", "ship", "weapon", "character", "enemy",
                   "vehicle", "prop", "rigged", "glb")
 
 
-def _hint_asset_type(hint) -> str:
+def _hint_asset_type(hint, default: str = "sprite") -> str:
     """Classify a design asset-prompt entry into model/sprite/sfx/music.
 
     Word-boundary matching (regex \\b) — substring matching has a real bug:
@@ -335,7 +343,7 @@ def _hint_asset_type(hint) -> str:
     for m in _MODEL_MARKERS:
         if _re.search(rf"\b{_re.escape(m)}\b", blob):
             return "model"
-    return "sprite"
+    return default
 
 
 _AUDIO_KW_MAP = {

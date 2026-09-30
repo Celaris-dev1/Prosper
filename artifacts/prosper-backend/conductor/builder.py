@@ -5136,10 +5136,45 @@ Be surgical."""
             dest = asset_dir / "downloaded" / rel_dest
             dest.parent.mkdir(parents=True, exist_ok=True)
             try:
-                shutil.copy2(src_p, dest)
+                if src_p.suffix.lower() == ".gltf":
+                    # A .gltf points at a .bin and textures next to it by relative
+                    # path: copy the whole model folder and keep the file names.
+                    dest = asset_dir / "downloaded" / e["entity_id"] / src_p.name
+                    shutil.copytree(src_p.parent, dest.parent, dirs_exist_ok=True)
+                    rel_dest = Path(e["entity_id"]) / src_p.name
+                else:
+                    shutil.copy2(src_p, dest)
                 e["local_path"] = f"assets/downloaded/{rel_dest.as_posix()}"
             except OSError as eerr:
                 print(f"[conductor] asset_manifest: copy failed for {src}: {eerr}")
+
+        # Asset gate: a model that does not parse, has no geometry, is missing its
+        # buffers or textures, or is absurdly scaled is dropped to the fallback
+        # list now, not discovered during play.
+        try:
+            from .asset_fetcher.asset_gate import inspect_model
+            _kept, _rejected = [], []
+            for e in _sourced:
+                lp = e.get("local_path") or ""
+                if lp.lower().endswith((".glb", ".gltf")):
+                    info = inspect_model(asset_dir.parent / lp)
+                    if info["problems"]:
+                        _rejected.append({"entity_id": e.get("entity_id"), "problems": info["problems"]})
+                        continue
+                    e["model_size"] = info.get("size")
+                    e["model_triangles"] = info.get("triangles")
+                    e["model_animations"] = info.get("animations")
+                _kept.append(e)
+            if _rejected:
+                print(f"[conductor] asset_manifest: asset gate rejected {_rejected}")
+                _sourced = _kept
+                result["sourced"] = _kept
+                result["sourced_count"] = len(_kept)
+                result["fallbacks"] = list(result.get("fallbacks", [])) + [r["entity_id"] for r in _rejected]
+                result["fallback_count"] = len(result["fallbacks"])
+                result["gate_rejected"] = _rejected
+        except Exception as gerr:
+            print(f"[conductor] asset_manifest: asset gate skipped: {gerr}")
 
         manifest_bytes = json.dumps(
             {
@@ -5153,6 +5188,7 @@ Be surgical."""
                 "fallback_count": result.get("fallback_count", 0),
                 "sourced": _sourced,
                 "fallbacks": result.get("fallbacks", []),
+                "gate_rejected": result.get("gate_rejected", []),
                 "manifest": result.get("manifest", []),
             },
             indent=2,
