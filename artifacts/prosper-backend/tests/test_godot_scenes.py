@@ -157,3 +157,15 @@ def test_godot3_lint_flags_old_syntax_and_spares_godot4(tmp_path):
     out = S.lint_godot3(d)
     assert list(out) == ["scripts/p/bad.gd"]
     assert len(out["scripts/p/bad.gd"]) >= 6
+
+
+def test_engine_constant_lint_names_the_real_member(tmp_path):
+    bad = ("extends Node3D\nfunc f(e: Environment):\n\te.tonemap_mode = Environment.TONE_MAP_ACES\n"
+           "\tInput.mouse_mode = Input.MOUSE_MODE_CAPTURED\n\tvar z = Environment.NOPE_NOT_REAL\n")
+    good = "extends Node3D\nfunc f(e: Environment):\n\te.tonemap_mode = Environment.TONE_MAPPER_ACES\n"
+    d = _proj(tmp_path, {"p/bad.gd": bad, "p/good.gd": good})
+    out = S.lint_godot3(d)
+    assert list(out) == ["scripts/p/bad.gd"]
+    msgs = " ".join(out["scripts/p/bad.gd"])
+    assert "Environment.TONE_MAP_ACES" in msgs and "Environment.TONE_MAPPER_ACES" in msgs
+    assert "MOUSE_MODE_CAPTURED" not in msgs

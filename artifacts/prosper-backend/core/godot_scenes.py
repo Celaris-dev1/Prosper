@@ -473,6 +473,73 @@ _GODOT3 = [
 ]
 
 
+_API_CACHE: Optional[Dict[str, Any]] = None
+_CONST_USE_RE = re.compile(r"(?<![\w.$%@])([A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*)\.([A-Z][A-Z0-9_]*)\b(?!\s*\()")
+
+
+def _api_members() -> Dict[str, Any]:
+    """{class: {"p": parent, "m": set(enum values + constants)}} from the Godot extension API."""
+    global _API_CACHE
+    if _API_CACHE is None:
+        import json
+        try:
+            raw = json.loads((Path(__file__).parent / "data" / "godot_api_members.json").read_text())
+            _API_CACHE = {k: {"p": v.get("p", ""), "m": set(v.get("m", []))} for k, v in raw["classes"].items()}
+        except Exception:
+            _API_CACHE = {}
+    return _API_CACHE
+
+
+def _class_has_member(api: Dict[str, Any], cls: str, name: str) -> bool:
+    hops = 0
+    while cls and hops < 40:
+        info = api.get(cls)
+        if info is None:
+            return True  # not an engine class we know: stay silent
+        if name in info["m"]:
+            return True
+        cls, hops = info["p"], hops + 1
+    return False
+
+
+def lint_engine_constants(units_dir: Path) -> Dict[str, List[str]]:
+    """{script: [Class.CONSTANT references that do not exist in Godot 4, with the closest real name]}."""
+    import difflib
+    api = _api_members()
+    if not api:
+        return {}
+    scripts = _script_files(units_dir)
+    user_classes: set = set()
+    texts: Dict[Path, str] = {}
+    for p in scripts:
+        try:
+            t = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        texts[p] = t
+        user_classes.update(_CLASS_NAME_RE.findall(t))
+    found: Dict[str, List[str]] = {}
+    for p, raw in texts.items():
+        code = _strip_code(raw)
+        local = set(_DECL_RE.findall(code))
+        bad: List[str] = []
+        for cls, const in _CONST_USE_RE.findall(code):
+            if cls in user_classes or cls in local or cls not in api or _class_has_member(api, cls, const):
+                continue
+            pool: List[str] = []
+            c, hops = cls, 0
+            while c and hops < 40 and c in api:
+                pool.extend(api[c]["m"])
+                c, hops = api[c]["p"], hops + 1
+            near = difflib.get_close_matches(const, pool, n=1, cutoff=0.6)
+            msg = f"`{cls}.{const}` does not exist in Godot 4" + (f"; did you mean {cls}.{near[0]}?" if near else "")
+            if msg not in bad:
+                bad.append(msg)
+        if bad:
+            found[p.relative_to(units_dir).as_posix()] = bad
+    return found
+
+
 def lint_godot3(units_dir: Path) -> Dict[str, List[str]]:
     """{script path: [Godot 3 constructs and their Godot 4 replacements]}."""
     found: Dict[str, List[str]] = {}
@@ -490,4 +557,6 @@ def lint_godot3(units_dir: Path) -> Dict[str, List[str]]:
                 hits.append(f"`{m.group(0).strip()[:40]}` is Godot 3; use {want}")
         if hits:
             found[p.relative_to(units_dir).as_posix()] = hits
+    for path, msgs in lint_engine_constants(units_dir).items():
+        found.setdefault(path, []).extend(msgs)
     return found
