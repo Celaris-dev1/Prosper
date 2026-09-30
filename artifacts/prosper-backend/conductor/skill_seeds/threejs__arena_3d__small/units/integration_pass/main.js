@@ -9,6 +9,8 @@ import { ArenaWorld } from '../arena_world/ArenaWorld.js';
 import { PlayerController } from '../player_controller/PlayerController.js';
 import { EnemyAI } from '../enemy_ai/EnemyAI.js';
 import { Hud } from '../hud_ui/Hud.js';
+import { NetSession } from '../net_client/NetSession.js';
+import { RemotePlayers } from '../net_client/RemotePlayers.js';
 
 const WAVES_TO_WIN = 5;
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -33,7 +35,10 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(512, 288), 0.42, 0.38, 0.72)
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-const hud = new Hud(() => { if (mode !== 'playing') start(); });
+const remotes = new RemotePlayers(scene);
+let net = null;
+const params = new URLSearchParams(location.search);
+const hud = new Hud(() => { if (mode !== 'playing') { leaveOnline(); start(); } }, () => startOnline());
 installProbe(renderer, { sceneName: () => (mode === 'playing' ? 'arena' : mode) });
 
 function publish() {
@@ -43,6 +48,15 @@ function start() {
   score = 0; waveDelay = 0; camYaw = 0; lastHealth = 100; player.reset(); enemies.clear(); enemies.spawnWave();
   mode = 'playing'; hud.showPlaying(); publish();
 }
+async function startOnline(guest = '', room = 'arena1') {
+  if (mode === 'playing') return;
+  hud.setStatus('connecting...');
+  try { net = await new NetSession().start(params.get('room') || room, guest); }
+  catch (e) { net = null; hud.setStatus('online play needs the game server (' + (e.message || 'offline') + ')'); return; }
+  start();
+}
+function leaveOnline() { if (net) { net.close(); net = null; } remotes.clear(); window.__prosperNet = undefined; }
+
 function finish(won) {
   mode = 'over'; hud.showOver(score, enemies.wave, won); publish();
   fx.burst(player.position.clone().setY(1.2), won ? 0x27e6ff : 0xff2e9a, 80, 12);
@@ -64,6 +78,7 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);   // long frames (slow machines) slow the game down, never teleport it
   world.update(dt); fx.update(dt);
+  if (net) remotes.update(dt, net.remotes, mode === 'playing');
   if (mode === 'playing') {
     if (player.keys.has('KeyQ')) camYaw += dt * 2; if (player.keys.has('KeyR')) camYaw -= dt * 2;
     player.update(dt, camYaw, enemies.list);
@@ -74,6 +89,15 @@ function frame() {
       if (waveDelay > 1.4) { waveDelay = 0; if (enemies.wave >= WAVES_TO_WIN) finish(true); else enemies.spawnWave(); }
     }
     if (player.health <= 0) finish(false);
+    if (net) {
+      net.sendInput(player.intent.x, player.intent.z);
+      const l = net.local;       // the server is the authority on position: glide to it, snap if far
+      if (l) {
+        const dx = l.x - player.position.x, dz = l.z - player.position.z;
+        if (Math.hypot(dx, dz) > 2.5) { player.position.x = l.x; player.position.z = l.z; }
+        else { player.position.x += dx * Math.min(1, dt * 6); player.position.z += dz * Math.min(1, dt * 6); }
+      }
+    }
     hud.update(score, player.health, enemies.wave);
     publish();
   } else if (mode === 'menu') { camYaw += dt * 0.12; }   // the menu orbits the arena
@@ -86,3 +110,5 @@ function frame() {
   composer.render(dt);
 }
 hud.showMenu(); publish(); frame();
+// ?online=1[&guest=NAME][&room=ROOM] joins a room straight away (the multiplayer gate uses this)
+if (params.get('online')) startOnline(params.get('guest') || '', params.get('room') || 'arena1');

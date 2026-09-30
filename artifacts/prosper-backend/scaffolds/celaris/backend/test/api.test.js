@@ -160,7 +160,12 @@ test('rooms: server owns positions, clients send only intent, movement is clampe
   await new Promise((r) => setTimeout(r, 600));
   const after = [...wb.inbox].reverse().find((m) => m.type === 'state').data.players.find((p) => p.name === a.name);
   const moved = after.x - before.x;
-  assert.ok(moved > 1 && moved < 6 * 0.9, `moved ${moved} in ~0.6s at speed 6`);
+  assert.ok(moved > 1 && moved < 9 * 0.9, `moved ${moved} in ~0.6s at speed 9`);
+  // the arena's pillars and walls stop movement on the server too
+  wa.send('input', { dx: 0, dz: -1 });
+  await new Promise((r) => setTimeout(r, 2500));
+  const far = [...wb.inbox].reverse().find((m) => m.type === 'state').data.players.find((p) => p.name === a.name);
+  assert.ok(far.z > -29, `stayed inside the wall (z=${far.z})`);
   wa.send('input', { dx: 'x', dz: null }); // garbage is treated as no input
   wa.send('join_room', { room: 'BAD ROOM!' });
   await wa.wait((m) => m.type === 'error' && /room/.test(m.data.message));

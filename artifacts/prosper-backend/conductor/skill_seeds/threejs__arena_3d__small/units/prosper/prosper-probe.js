@@ -32,6 +32,7 @@ export function installProbe(renderer, opts = {}) {
       ui: (document.body.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 240),
       uid: (window.__prosperNet && window.__prosperNet.uid) || 1,
       peers: (window.__prosperNet && window.__prosperNet.peers) || [],
+      net: window.__prosperNet || null,
     };
   }, 250);
 }

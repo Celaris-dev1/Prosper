@@ -11,7 +11,7 @@ const visorMat = new THREE.MeshStandardMaterial({ color: 0x06121c, emissive: 0x2
 function part(geo, mat, x, y, z) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; return m; }
 
 // Hover-mech: steel torso, visor head, shoulder pods, a gun arm, a glowing core and thrusters.
-function buildMech() {
+export function buildMech() {
   const rig = new THREE.Group();
   rig.add(part(new THREE.CapsuleGeometry(0.42, 0.55, 6, 14), steel, 0, 1.15, 0));            // torso
   rig.add(part(new THREE.BoxGeometry(0.62, 0.3, 0.42), dark, 0, 0.72, 0));                   // hips
@@ -52,6 +52,7 @@ export class PlayerController {
     this.group.visible = false;   // not in play until reset() (the menu shows an empty arena)
     scene.add(this.group);
     this.vy = 0; this.yaw = 0; this.cool = 0; this.bolts = []; this.t = 0; this.walk = 0; this.recoil = 0;
+    this.intent = { x: 0, z: 0 };   // world-space move direction this frame: what online play sends to the server
     this.health = 100; this.hurtT = 0;
     this.keys = new Set(); this.wantFire = false;
     addEventListener('keydown', (e) => { this.keys.add(e.code); if (e.code === 'Space') e.preventDefault(); });
@@ -82,7 +83,8 @@ export class PlayerController {
       const wx = ix * c + iz * s, wz = -ix * s + iz * c;       // input rotated by camera yaw
       this.group.position.x += wx * SPEED * dt; this.group.position.z += wz * SPEED * dt;
       this.yaw = Math.atan2(wx, wz);
-    }
+      this.intent.x = wx; this.intent.z = wz;
+    } else { this.intent.x = 0; this.intent.z = 0; }
     this.group.rotation.y += (((this.yaw - this.group.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * Math.min(1, dt * 14);
     if (k.has('KeyE') && this.group.position.y <= 0.001) this.vy = JUMP;
     this.vy -= GRAVITY * dt; this.group.position.y = Math.max(0, this.group.position.y + this.vy * dt);

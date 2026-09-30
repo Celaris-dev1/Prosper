@@ -24,7 +24,18 @@ const WS_MESSAGES = {
   },
 };
 
-const TICK_MS = 50, SPEED = 6, ARENA = 50, ROOM_CAP = 16;
+const TICK_MS = 50, SPEED = 9, ARENA = 30, ROOM_CAP = 16;
+// Same layout as the game's arena, so a client's local prediction and the server agree.
+const PILLARS = [[-12, -10], [12, -10], [-12, 10], [12, 10], [0, 0], [0, -20], [0, 20], [-22, 0], [22, 0]];
+const PILLAR_R = 2.0, BODY_R = 0.6;
+function collide(p) {
+  const lim = ARENA - 1.4 - BODY_R;
+  p.x = Math.max(-lim, Math.min(lim, p.x)); p.z = Math.max(-lim, Math.min(lim, p.z));
+  for (const [cx, cz] of PILLARS) {
+    const dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz), need = PILLAR_R + BODY_R;
+    if (d < need && d > 1e-4) { p.x = cx + (dx / d) * need; p.z = cz + (dz / d) * need; }
+  }
+}
 const send = (ws, type, data = {}) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type, data })); };
 
 function attach(server, ctx) {
@@ -48,7 +59,7 @@ function attach(server, ctx) {
     leave(ws);
     rooms.set(name, room);
     const angle = (room.players.size / ROOM_CAP) * Math.PI * 2;
-    room.players.set(ws, { x: Math.cos(angle) * 10, z: Math.sin(angle) * 10, dx: 0, dz: 0 });
+    room.players.set(ws, { x: Math.cos(angle) * 8, z: 8 + Math.sin(angle) * 3, dx: 0, dz: 0 });
     ws.room = name;
     for (const w of room.players.keys()) send(w, 'presence', { room: name, players: names(room) });
   }
@@ -57,8 +68,8 @@ function attach(server, ctx) {
     for (const [name, room] of rooms) {
       room.tick++;
       for (const p of room.players.values()) {
-        p.x = Math.max(-ARENA, Math.min(ARENA, p.x + p.dx * SPEED * TICK_MS / 1000));
-        p.z = Math.max(-ARENA, Math.min(ARENA, p.z + p.dz * SPEED * TICK_MS / 1000));
+        p.x += p.dx * SPEED * TICK_MS / 1000; p.z += p.dz * SPEED * TICK_MS / 1000;
+        collide(p);
       }
       const players = [...room.players].map(([w, p]) => ({ id: w.user.id, name: w.user.name,
         x: +p.x.toFixed(2), z: +p.z.toFixed(2) }));

@@ -25,6 +25,9 @@ def build_threejs(seed_dir: Path) -> Path:
     if not (cache / "node_modules" / "three").is_dir():
         cache.mkdir(parents=True, exist_ok=True)
         subprocess.run(["npm", "install", "--no-audit", "--no-fund", "--prefix", str(cache), f"three@{THREE_VERSION}"], check=True)
+    gen = Path(__file__).resolve().parents[2] / "scaffolds" / "celaris" / "clients" / "js" / "api.js"
+    if gen.is_file() and (units / "net_client").is_dir():
+        shutil.copyfile(gen, units / "net_client" / "api.js")   # generated from the backend schema
     out = units / "main.js"
     env = dict(os.environ, NODE_PATH=str(cache / "node_modules"))
     subprocess.run(
