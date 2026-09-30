@@ -298,6 +298,7 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True) -> Dict[str,
     _flat_pack(scripts_root, units)
     _satisfy_dangling(scripts_root, units)
     _promote_assets(units_dir)
+    _convert_gifs(units_dir)
     _promote_scenes(units_dir)
     _ensure_constant_classes(scripts_root)
     class_map = _build_class_map_from_disk(scripts_root)
@@ -527,10 +528,41 @@ def _inside_quoted(body: str, pos: int) -> bool:
 # Asset promotion: satisfy res://assets/... references from unit sibling assets.
 # ──────────────────────────────────────────────────────────────────────────────
 
+_GIF_LITERAL_RE = re.compile(r'"res://([^"\n]+\.gif)"')
 _SCENE_LITERAL_RE = re.compile(r'"res://([^"\n]+\.tscn)"')
 _EXT_PATH_RE = re.compile(r'(\[ext_resource\b[^\]\n]*?\bpath=")(res://[^"]+)(")')
 _EXT_ANY_RE = re.compile(r'\[ext_resource\b[^\]\n]*\]')
 _ATTR_RE = re.compile(r'\b(path|id|type)="([^"]*)"')
+
+
+def _convert_gifs(units_dir: Path) -> int:
+    """Godot cannot load .gif as a Texture2D ('No loader found for resource ... Walk_1.gif'), yet the
+    asset step picks GIF sprites, so scenes that use them failed to parse and the player never
+    appeared. Write a PNG (first frame) next to each GIF, decoded by headless Chromium
+    (scripts/gif_to_png.cjs; there is no ffmpeg/PIL here). References are pointed at the PNG by
+    _rewrite_scene_refs and the script rewrite. Returns how many PNGs exist afterwards."""
+    import os as _os
+    import shutil as _sh
+    import subprocess as _sp
+    assets = units_dir / "assets"
+    if not assets.is_dir():
+        return 0
+    todo = [g for g in sorted(assets.rglob("*.gif")) if not g.with_suffix(".png").exists()]
+    if todo and _sh.which("node"):
+        env = dict(_os.environ)
+        try:
+            root = _sp.run(["npm", "root", "-g"], capture_output=True, text=True, timeout=15).stdout.strip()
+        except Exception:
+            root = ""
+        if root:
+            env["NODE_PATH"] = root + (_os.pathsep + env["NODE_PATH"] if env.get("NODE_PATH") else "")
+        script = Path(__file__).resolve().parent.parent / "scripts" / "gif_to_png.cjs"
+        try:
+            _sp.run(["node", str(script)] + [str(g) for g in todo], capture_output=True, text=True,
+                    timeout=120, env=env)
+        except Exception:
+            pass
+    return sum(1 for g in assets.rglob("*.gif") if g.with_suffix(".png").is_file())
 
 
 def _promote_scenes(units_dir: Path) -> None:
@@ -580,6 +612,13 @@ def _promote_scenes(units_dir: Path) -> None:
                 return f'"res://scenes/{name}"'
             return m.group(0)
         rewritten = _SCENE_LITERAL_RE.sub(_tsub, src)
+
+        def _gsub(m):
+            png = (units_dir / "assets")
+            hit = next((f for f in sorted(png.rglob(m.group(1).rsplit("/", 1)[-1][:-4] + ".png"))), None) \
+                if png.is_dir() else None
+            return f'"res://assets/{hit.relative_to(png).as_posix()}"' if hit else m.group(0)
+        rewritten = _GIF_LITERAL_RE.sub(_gsub, rewritten)
         if rewritten != src:
             gd.write_text(rewritten, encoding="utf-8")
 
@@ -610,6 +649,8 @@ def _rewrite_scene_refs(units_dir: Path) -> None:
             target = by_gd.get(name)
         elif name.endswith(".tscn"):
             target = f"res://scenes/{name}" if name in scenes else None
+        elif name.endswith(".gif"):
+            target = assets.get(name[:-4] + ".png") or assets.get(name)   # PNG made by _convert_gifs
         else:
             target = assets.get(name)
         return m.group(1) + target + m.group(3) if target else m.group(0)
@@ -909,6 +950,10 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> 
     L.append("\tif inst == null:")
     L.append("\t\treturn null")
     L.append("\tinst.name = node_name")
+    L.append("\t# A Control added under a plain Node2D sits at (0,0) with no layout (the main menu was")
+    L.append("\t# clipped off the left edge); anchor it to the whole viewport like a UI screen.")
+    L.append("\tif inst is Control:")
+    L.append("\t\tinst.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)")
     L.append("\treturn inst")
     L.append("")
     L.append("func _wire_units() -> void:")

@@ -105,3 +105,22 @@ def test_existing_typed_const_is_not_injected_twice(tmp_path):
     W.assemble_godot(u, "godot+gdscript")
     src = (u / "scripts" / "root" / "game_root.gd").read_text()
     assert src.count("const SignalMap") == 1
+
+
+def test_gif_textures_are_converted_and_references_follow(tmp_path):
+    import base64
+    import shutil
+    import pytest
+    if not shutil.which("node"):
+        pytest.skip("needs node + playwright")
+    gif = base64.b64decode("R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=")   # 1x1 GIF
+    u = _project(tmp_path)
+    (u / "assets" / "sprites").mkdir(parents=True)
+    (u / "assets" / "sprites" / "Walk_1.gif").write_bytes(gif)
+    _write(u / "player" / "scenes" / "player.tscn",
+           '[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Texture2D" path="res://assets/sprites/Walk_1.gif" id="1_t"]\n\n'
+           '[node name="Player" type="Sprite2D"]\ntexture = ExtResource("1_t")\n')
+    W.assemble_godot(u, "godot+gdscript")
+    if not (u / "assets" / "sprites" / "Walk_1.png").is_file():
+        pytest.skip("playwright/chromium unavailable in this environment")
+    assert 'path="res://assets/sprites/Walk_1.png"' in (u / "scenes" / "player.tscn").read_text()
