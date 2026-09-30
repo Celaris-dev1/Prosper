@@ -199,3 +199,10 @@ def test_alias_hint_for_invented_light_name():
     from core.godot_scenes import _closest_class, _api_members
     assert _closest_class("PointLight3D", set(_api_members())) == "OmniLight3D"
     assert _closest_class("KinematicBody3D", set(_api_members())) == "CharacterBody3D"
+
+
+def test_res_prefix_is_stripped_from_unit_paths():
+    from conductor.builder import _validated_unit_rel as v
+    assert v("res://scripts/arena/A.gd") == "scripts/arena/A.gd"
+    assert v("res:/scripts/a.gd") == "scripts/a.gd"
+    assert v("../x") is None and v("a b.py") is None

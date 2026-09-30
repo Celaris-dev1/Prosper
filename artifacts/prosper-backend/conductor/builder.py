@@ -416,7 +416,10 @@ def _validated_unit_rel(rel: str) -> str | None:
     Sanity-sanitize a path from the LLM before it becomes a filesystem path.
     Returns None when the path must be dropped (nil, traversal, or junk names).
     """
-    rel = (rel or "").strip().lstrip("/")
+    rel = (rel or "").strip()
+    # Godot paths arrive as res://scripts/x.gd; the unit tree is res:// itself. Left alone the
+    # prefix became a folder literally named "res:" (6d5d2598 arena_world, tscn_references fail).
+    rel = re.sub(r"^(?:res:/+|user:/+)", "", rel).lstrip("/")
     if not rel:
         return None
     # path traversal + absolute escapes
