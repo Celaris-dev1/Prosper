@@ -224,6 +224,17 @@ class ConductorService:
         if platform in (None, "", "godot+gdscript"):
             platform = "godot"
 
+        # Engine routing: Phaser builds 2D, Godot builds 3D. A 2D request that names Godot is
+        # redirected, and a 3D request with no engine (or Phaser) goes to Godot.
+        from conductor import platform_routing as _route
+        platform, _route_why = _route.route_platform(platform, spec.genre, user_text)
+        if _route_why:
+            print(f"[conductor] 🧭 Engine routing → {platform}: {_route_why}")
+        if platform == "godot":
+            from conductor.game_families import family_of_3d as _fam3d
+            print(f"[conductor] 🧭 Godot 3D family: {_fam3d(spec.genre, user_text)}; "
+                  f"shape: {_route.build_shape(platform, user_text)}")
+
         game_decomposer = GameDecomposer()
         result = await game_decomposer.decompose(
             title=spec.title,

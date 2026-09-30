@@ -102,3 +102,46 @@ def family_of(genre: Optional[str], description: str = "") -> str:
 
 def describe(family: str) -> str:
     return FAMILIES.get(family, ("",))[0]
+
+
+# ── 3D families (Godot) ───────────────────────────────────────────────────────
+# Kept apart from FAMILIES: those key 2D templates, asset kits and Phaser play-gate bots, and a 3D
+# request must not pick up a 2D one. family_of_3d is consulted when platform_routing says '3d'.
+FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
+    "arena_3d": ("3D arena combat: first/third-person shooter, deathmatch, wave survival in an arena",
+                 ["fps", "first person shooter", "first-person shooter", "deathmatch", "arena", "shooter", "capture the flag",
+                  "battle royale", "team fight", "gun", "shoot", "horde", "survival shooter"]),
+    "third_person_3d": ("Third-person action/adventure: exploration, melee, quests, small open world",
+                        ["third person", "third-person", "action adventure", "hack and slash", "souls", "melee", "sword",
+                         "dungeon", "open world", "explore", "rpg", "quest", "adventure", "stealth"]),
+    "racing_3d": ("Vehicle racing on a 3D track: kart, arcade racer, drift, time trial",
+                  ["racing", "racer", "race", "kart", "drift", "lap", "time trial", "rally", "car", "driving"]),
+    "platformer_3d": ("3D platforming: collect-a-thon, obstacle course, parkour",
+                      ["platformer", "parkour", "obstacle course", "collectathon", "collect-a-thon", "jump", "climb",
+                       "mario 64", "obby"]),
+    "survival_coop_3d": ("Co-op survival and crafting: gather, build, defend, persist a shared world",
+                         ["survival", "crafting", "craft", "base building", "build a base", "co-op", "coop", "sandbox",
+                          "gather", "resource", "minecraft", "voxel", "zombie"]),
+    "strategy_3d": ("3D strategy and economy: RTS, city builder, tycoon, tower defense viewed in 3D",
+                    ["rts", "real time strategy", "real-time strategy", "city builder", "tycoon", "tower defense",
+                     "tower defence", "strategy", "colony", "base defense", "empire", "trade"]),
+}
+
+
+def family_of_3d(genre: Optional[str], description: str = "") -> str:
+    """3D family for a request, or 'unknown_3d' when nothing matches."""
+    g = _norm(genre)
+    if g in FAMILIES_3D:
+        return g
+    text = f" {(genre or '').lower()} {(description or '').lower()} "
+    best, best_score = "unknown_3d", 0
+    for fam, (_, signals) in FAMILIES_3D.items():
+        score = sum(len(s.split()) ** 2 for s in signals if _hits(s, text))
+        score += sum(2 for s in signals if genre and _hits(s, genre.lower()))
+        if score > best_score:
+            best, best_score = fam, score
+    return best
+
+
+def describe_3d(family: str) -> str:
+    return FAMILIES_3D.get(family, ("",))[0]
