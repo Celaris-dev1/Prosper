@@ -119,6 +119,42 @@ def _blocks(text: str):
             yield m.group(1), _attrs(m.group(2)), i
 
 
+def _api_is_a(api: Dict[str, Any], cls: str, base: str) -> bool:
+    hops = 0
+    while cls and hops < 40:
+        if cls == base:
+            return True
+        info = api.get(cls)
+        if info is None:
+            return False
+        cls, hops = info["p"], hops + 1
+    return False
+
+
+def _scene_type_problems(text: str) -> List[str]:
+    """Node and resource `type=` names in a .tscn that are not Godot 4 classes of the right kind
+    (OmniLight for OmniLight3D, a Node used as a sub_resource)."""
+    api = _api_members()
+    if not api:
+        return []
+    out: List[str] = []
+    for kind, at, _ in _blocks(text):
+        t = at.get("type")
+        if not t or kind not in ("node", "sub_resource", "ext_resource"):
+            continue
+        base = "Node" if kind == "node" else "Resource"
+        if kind == "node" and "instance" in at:
+            continue
+        if t in api and _api_is_a(api, t, base):
+            continue
+        hint = _closest_class(t, {n for n in api if _api_is_a(api, n, base)})
+        if t in api:
+            out.append(f"{kind} type=\"{t}\" is not a {base}" + (f"; use {hint}" if hint else ""))
+        else:
+            out.append(f"{kind} type=\"{t}\" is not a Godot 4 class" + (f" (did you mean {hint}?)" if hint else ""))
+    return out
+
+
 def lint_scene(text: str, project_dir: Optional[Path] = None) -> List[str]:
     """Structural defects in one .tscn: nodes without a parent, parents that do not exist,
     resources that are used but never declared, ext_resource files that are not on disk."""
@@ -151,6 +187,7 @@ def lint_scene(text: str, project_dir: Optional[Path] = None) -> List[str]:
             if parent not in node_paths:
                 problems.append(f"node '{name}' has parent=\"{parent}\", which is not declared above it")
             node_paths.append(name if parent == "." else f"{parent}/{name}")
+    problems.extend(_scene_type_problems(text))
     for i in _EXTRES_USE_RE.findall(text):
         if i not in ext_ids:
             problems.append(f"ExtResource(\"{i}\") is used but never declared")

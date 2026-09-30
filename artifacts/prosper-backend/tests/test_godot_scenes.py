@@ -183,3 +183,13 @@ def test_type_and_const_lint(tmp_path):
     assert "ProcessParticleMaterial" in msgs and "ParticleProcessMaterial" in msgs
     assert "const ALLOWED" in msgs and "const OK" not in msgs
     assert "Variant" not in msgs and "Node3D" not in msgs
+
+
+def test_scene_type_lint_flags_godot3_names():
+    from core.godot_scenes import lint_scene
+    tscn = ('[gd_scene format=3]\n\n[sub_resource type="OmniLight" id="1"]\n\n'
+            '[node name="Root" type="Node3D"]\n[node name="L" type="OmniLight" parent="."]\n'
+            '[node name="M" type="Node3D" parent="."]\n')
+    probs = lint_scene(tscn)
+    assert any("OmniLight" in p and "OmniLight3D" in p for p in probs)
+    assert not any('type="Node3D"' in p for p in probs)
