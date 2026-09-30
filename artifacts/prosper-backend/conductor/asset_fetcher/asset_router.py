@@ -16,6 +16,7 @@ from .kenney_fetcher import fetch_kenney_asset
 from .opengameart_fetcher import fetch_oga_asset
 from .itch_fetcher import fetch_itch_asset
 from .polyhaven_fetcher import fetch_polyhaven_model
+from .ambientcg_fetcher import fetch_ambientcg_material
 from .asset_credits import AssetCredits
 
 
@@ -69,6 +70,20 @@ def route_asset(entity_id: str, keywords: List[str], asset_type: str) -> Optiona
     if cached_result:
         _current_manifest.results.append(cached_result)
         return _convert_to_cc4_format(cached_result)
+
+    if asset_type.lower() in ("material", "texture_pbr"):
+        for kw_cand in (keywords or []):
+            cand = [kw_cand] if isinstance(kw_cand, str) else list(kw_cand)
+            try:
+                mat = fetch_ambientcg_material(entity_id, cand, asset_type)
+            except Exception as e:
+                print(f"[asset_router] ambientcg candidate {cand[:1]} threw: {e}")
+                mat = None
+            if mat:
+                _current_manifest.results.append(mat)
+                return _convert_to_cc4_format(mat)
+        _current_manifest.generation_fallbacks.append(entity_id)
+        return None
 
     # Tier 1a: Kenney fetcher (handles both 2D sprites and 3D models)
     result = fetch_kenney_asset(entity_id, keywords, asset_type)
@@ -200,6 +215,7 @@ _MANIFEST_TYPES: Dict[str, Dict[str, List[str]]] = {
     },
     "arena_3d": {
         "model": ["crate", "barrel", "pillar", "rock"],
+        "material": ["metal floor", "concrete wall"],
         "sfx": ["laser", "explosion", "hit", "pickup"],
         "music": ["synthwave", "combat theme", "electronic"],
     },
@@ -246,7 +262,7 @@ def build_asset_manifest_from_spec(
     mapping = _MANIFEST_TYPES.get(g, _DEFAULT_TYPES) if isinstance(_MANIFEST_TYPES.get(g), dict) else _DEFAULT_TYPES
     entries: List[Dict[str, Any]] = []
 
-    formats = {"model": "glb", "sprite": "png", "sfx": "mp3", "music": "mp3"}
+    formats = {"model": "glb", "material": "jpg", "sprite": "png", "sfx": "mp3", "music": "mp3"}
     hint_list = entity_hints if isinstance(entity_hints, list) else []
 
     # Typed entity hints (from the design subagent's asset prompts) take
@@ -276,7 +292,7 @@ def build_asset_manifest_from_spec(
 
     # Fill remaining budget from genre defaults (ordered: model > sprite > sfx
     # > music), only when the design didn't already name what it needs.
-    ordered_types = ["model", "sprite", "sfx", "music"]
+    ordered_types = ["model", "material", "sprite", "sfx", "music"]
     for asset_type in ordered_types:
         terms = mapping.get(asset_type, [])
         if not terms or (asset_type == "model" and _is_2d_web):
@@ -325,6 +341,8 @@ def _hint_asset_type(hint, default: str = "sprite") -> str:
     # also SFX markers. Classifying on the prompt first turned player_sprite
     # and coin_collectible into sound effects (project 4d48e4b7).
     name_words = _re.sub(r"[_\-]+", " ", name)
+    if default == "model" and _re.search(r"\b(floor|wall|ground|surface|material|texture|pavement|concrete|metal plate)\b", name_words):
+        return "material"
     if _re.search(r"\b(sprite|tile|tileset|background|icon|texture|image|collectible|hazard|platform|portrait|sheet)\b", name_words):
         return "sprite"
     if _re.search(r"\b(sfx|sound|audio)\b", name_words):
@@ -370,6 +388,12 @@ def _audio_search_keywords(ptype: str, name: str, prompt: str) -> List[str]:
     engine (which indexes content titles/tags) actually returns a track.
     """
     name_l = name.lower()
+    if ptype == "material":
+        # Surface searches work on short material words ("metal floor"), not sentences.
+        stop = {"a", "an", "the", "of", "with", "and", "for", "dark", "light", "neon", "arena", "game", "style", "texture"}
+        words = [w for w in re.sub(r"[^a-z ]+", " ", f"{name_l.replace('_', ' ')} {prompt.lower()}").split() if w not in stop and len(w) > 2]
+        uniq = list(dict.fromkeys(words))
+        return [" ".join(uniq[:2])] + uniq[:4] if uniq else [name_l.replace("_", " ")]
     if ptype == "music":
         if name_l in _AUDIO_KW_MAP:
             return [_AUDIO_KW_MAP[name_l]]

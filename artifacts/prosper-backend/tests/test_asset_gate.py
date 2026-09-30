@@ -43,3 +43,18 @@ def test_credits_name_the_real_source(tmp_path):
     c.add_result(AssetResult("crate", tmp_path, "CC0", "", "https://polyhaven.com/a/crate", "Poly Haven: crate", 4))
     text = c.generate_credits_file().read_text()
     assert "polyhaven.com/a/crate" in text and "Kenney" not in text
+
+
+def test_material_keywords_are_short_surface_words():
+    from conductor.asset_fetcher.asset_router import _audio_search_keywords
+    kws = _audio_search_keywords("material", "arena_floor", "dark metal floor plates")
+    assert kws[0] == "floor metal" and "dark" not in " ".join(kws) and "arena" not in " ".join(kws)
+
+
+def test_3d_hints_become_models_and_materials_2d_get_no_models():
+    from conductor.asset_fetcher.asset_router import build_asset_manifest_from_spec as b
+    hints = [{"name": "crate", "prompt": "wooden crate"}, {"name": "arena_floor", "prompt": "metal floor"}]
+    t = {e["entity_id"]: e["type"] for e in b("Rift", "arena_3d", "threejs", hints, 6)}
+    assert t["hint_crate"] == "model" and t["hint_arena_floor"] == "material"
+    flat = b("Hop", "platformer", "phaser", hints, 8)
+    assert all(e["type"] != "model" for e in flat)

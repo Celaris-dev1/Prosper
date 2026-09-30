@@ -1184,6 +1184,19 @@ def build_prompt(
                             "\n\n3D MODELS (real CC0 glTF, sizes in metres): scale each to the size the game needs "
                             "instead of assuming 1 unit.\n" + "\n".join(_mlines) + "\n" + _how + "\n"
                         )
+                    _mats = [e for e in _sourced if e.get("type") == "material" and e.get("local_path")]
+                    if _mats and _lines:
+                        _plat_m = (unit.platform or "").lower()
+                        _mm = "\n".join(f"- `{e.get('entity_id')}` colour map `{_served(e.get('local_path'))}` "
+                                        f"(sibling files `_NormalGL.jpg`, `_Roughness.jpg`, `_Metalness.jpg`, `_AmbientOcclusion.jpg` in the same folder)"
+                                        for e in _mats)
+                        _use = ("three.js: `new THREE.TextureLoader().load(path)` for each map, set `wrapS = wrapT = THREE.RepeatWrapping`, "
+                                "`repeat.set(n, n)`, `colorSpace = THREE.SRGBColorSpace` on the colour map only; use them as `map`, `normalMap`, "
+                                "`roughnessMap` of a MeshStandardMaterial."
+                                if "three" in _plat_m else
+                                "Godot: `var m = StandardMaterial3D.new(); m.albedo_texture = load(colour_path); m.normal_enabled = true; "
+                                "m.normal_texture = load(normal_path); m.roughness_texture = load(rough_path); m.uv1_scale = Vector3(n, n, n)`.")
+                        context += ("\n\nSURFACE MATERIALS (CC0 PBR, tile them on floors and walls):\n" + _mm + "\n" + _use + "\n")
                     if _lines:
                         context += (
                             "\n\nASSET CATALOG (AUTHORITATIVE — real downloaded files, "
@@ -5158,7 +5171,7 @@ Be surgical."""
             dest = asset_dir / "downloaded" / rel_dest
             dest.parent.mkdir(parents=True, exist_ok=True)
             try:
-                if src_p.suffix.lower() == ".gltf":
+                if src_p.suffix.lower() == ".gltf" or e.get("type") == "material":
                     # A .gltf points at a .bin and textures next to it by relative
                     # path: copy the whole model folder and keep the file names.
                     dest = asset_dir / "downloaded" / e["entity_id"] / src_p.name
