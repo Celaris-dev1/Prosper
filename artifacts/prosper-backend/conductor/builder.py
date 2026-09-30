@@ -1309,28 +1309,64 @@ def build_prompt(
         tok in (unit.platform or "").lower() for tok in ("godot", "gdscript")
     )
     if _is_godot_unit and unit.id == "integration_pass":
+        # The contract used to say "the world is a Node3D subtree" for EVERY Godot game (it was
+        # written for one 3D build), so 2D games got a Node3D world and 3D physics: Lantern Hopper's
+        # integration scene had `GameWorld` as a Node3D in a 2D platformer. Decide the dimension from
+        # what the plan says, defaulting to 2D.
+        _plan_text = " ".join(
+            f"{getattr(u, 'title', '')} {getattr(u, 'summary', '')} {getattr(u, 'genre', '')}"
+            for u in (all_units or [])
+        ).lower()
+        _is_3d_game = bool(re.search(
+            r"\b3d\b|node3d|first[- ]person|third[- ]person|voxel|isometric 3d|\bfps\b", _plan_text))
+        if _is_3d_game:
+            _dim = (
+                "- The game world is a Node3D subtree; the UI overlay is a "
+                "CanvasLayer/Control subtree. They are SIBLINGS under the root, "
+                "never parent-child.\n"
+                "- Declare vars with the exact node type they hold: "
+                "`var game_world: Node3D`, `var ui_layer: CanvasLayer` (or Control). "
+                "NEVER assign a 2D node to a 3D-typed var or vice versa — it is a "
+                "hard Parse Error in Godot 4, not a warning.\n"
+                "- 2D-vs-3D API TRAPS (hard parse/arity errors — the 2D form does "
+                "NOT exist on Node3D): Node3D.rotate(axis: Vector3, angle: float) "
+                "needs TWO args, never `rotate(angle)`; spin with "
+                "`rotate_object_local(Vector3.UP, delta * speed)` or set "
+                "`rotation.y`. Use `position: Vector3` / `look_at(from, to)` "
+                "(Node2D uses Vector2 and `rotation` in radians). Collision: "
+                "`Area3D`/`RigidBody3D`/`CollisionShape3D` + `BoxShape3D`/"
+                "`SphereShape3D` — never the 2D shapes. Spawns/movement in the "
+                "world must be 3-vectored (`Vector3(0, y, z)`), UI stays Vector2.\n"
+            )
+        else:
+            _dim = (
+                "- This is a 2D game. The world is a Node2D subtree (CharacterBody2D, Area2D, "
+                "Sprite2D, CollisionShape2D, TileMap...) and the UI is a CanvasLayer/Control "
+                "subtree; they are SIBLINGS under the root, never parent-child. NEVER use "
+                "Node3D, Vector3, Area3D/RigidBody3D or any 3D shape anywhere: positions and "
+                "velocities are Vector2, `rotation` is a float in radians.\n"
+                "- Declare vars with the exact node type they hold: `var world: Node2D`, "
+                "`var ui_layer: CanvasLayer`. Assigning a node of one type to a var of another "
+                "is a hard Parse Error in Godot 4.\n"
+            )
         context += (
-            "\n\nGODOT WIRING TYPE CONTRACT (parse-probe enforced):\n"
-            "- The game world is a Node3D subtree; the UI overlay is a "
-            "CanvasLayer/Control subtree. They are SIBLINGS under the root, "
-            "never parent-child.\n"
-            "- Declare vars with the exact node type they hold: "
-            "`var game_world: Node3D`, `var ui_layer: CanvasLayer` (or Control). "
-            "NEVER assign a 2D node to a 3D-typed var or vice versa — it is a "
-            "hard Parse Error in Godot 4, not a warning.\n"
+            "\n\nGODOT WIRING CONTRACT (the parse probe AND a real browser play enforce it):\n"
+            + _dim +
             "- Scene preloads must point at files that exist. Prefer "
-            "`preload(\"res://scenes/<name>.tscn\")` — the assembler promotes "
-            "unit `scenes/` folders to a root `res://scenes/`, so reference "
-            "sibling scenes by that flat path.\n"
-            "- 2D-vs-3D API TRAPS (hard parse/arity errors — the 2D form does "
-            "NOT exist on Node3D): Node3D.rotate(axis: Vector3, angle: float) "
-            "needs TWO args, never `rotate(angle)`; spin with "
-            "`rotate_object_local(Vector3.UP, delta * speed)` or set "
-            "`rotation.y`. Use `position: Vector3` / `look_at(from, to)` "
-            "(Node2D uses Vector2 and `rotation` in radians). Collision: "
-            "`Area3D`/`RigidBody3D`/`CollisionShape3D` + `BoxShape3D`/"
-            "`SphereShape3D` — never the 2D shapes. Spawns/movement in the "
-            "world must be 3-vectored (`Vector3(0, y, z)`), UI stays Vector2.\n"
+            "`preload(\"res://scenes/<name>.tscn\")` — the assembler promotes every unit scene "
+            "to a flat `res://scenes/<name>.tscn` and rewrites the paths inside them, so reference "
+            "sibling scenes by that flat path. The assembler also instantiates each unit's own "
+            "scene under the root for you.\n"
+            "- GDScript pitfalls that fail the parse probe (each one cost a repair round): "
+            "(1) never use `:=` when the right side is untyped — a Dictionary lookup, `get()`, "
+            "`load()`, `call()`, an Array element — write the type: `var handler: Callable = ...`; "
+            "(2) a `const` must be a constant expression: literals and `preload(\"res://...\")` only, "
+            "never `load()`, never a function call; (3) a script that has `class_name Foo` is "
+            "already global — do not also declare `const Foo`; (4) typed node vars need the real "
+            "type: `@onready var light: PointLight2D = $Light as PointLight2D`; "
+            "(5) only use singletons declared in project.godot [autoload] (InputConfig, Prosper). "
+            "Do NOT reference undeclared globals such as EventBus or GameState — pass references "
+            "explicitly or emit signals.\n"
         )
     if frontend_plan and _is_browser_client:
         scenes = (frontend_plan or {}).get("scenes") or []
