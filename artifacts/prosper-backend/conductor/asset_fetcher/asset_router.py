@@ -15,6 +15,7 @@ from .asset_cache import AssetCache
 from .kenney_fetcher import fetch_kenney_asset
 from .opengameart_fetcher import fetch_oga_asset
 from .itch_fetcher import fetch_itch_asset
+from .polyhaven_fetcher import fetch_polyhaven_model
 from .asset_credits import AssetCredits
 
 
@@ -100,6 +101,19 @@ def route_asset(entity_id: str, keywords: List[str], asset_type: str) -> Optiona
     # So itch runs ONLY for 2D sprite requests.
     is_model = asset_type.lower() in ("model", "3d", "3d model", "3d_model")
     is_audio = asset_type.lower() in ("sfx", "music", "sound", "audio")
+
+    if is_model:
+        # Tier 1d: Poly Haven (CC0 real-world props) when Kenney has no match.
+        for kw_cand in (keywords or []):
+            cand = [kw_cand] if isinstance(kw_cand, str) else list(kw_cand)
+            try:
+                ph = fetch_polyhaven_model(entity_id, cand, asset_type)
+            except Exception as e:
+                print(f"[asset_router] polyhaven candidate {cand[:1]} threw: {e}")
+                ph = None
+            if ph:
+                _current_manifest.results.append(ph)
+                return _convert_to_cc4_format(ph)
 
     if not is_model:
         # Tier 1b: OpenGameArt fetcher (covers sprites + audio libraries).

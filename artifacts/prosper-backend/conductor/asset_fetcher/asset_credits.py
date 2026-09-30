@@ -18,11 +18,13 @@ class AssetCredits:
         self.output_path = Path(output_path)
         self.cc0_assets = defaultdict(list)  # pack_name -> [entity_ids]
         self.cc_by_assets = defaultdict(list)  # attribution -> [entity_ids]
+        self.cc0_sources = {}  # pack_name -> source url
 
     def add_result(self, result: AssetResult):
         """Add an asset result to the credits"""
         if result.license == "CC0":
             self.cc0_assets[result.pack_name].append(result.entity_id)
+            self.cc0_sources[result.pack_name] = result.source_url
         elif result.license in ["CC-BY 3.0", "CC-BY 4.0"]:
             self.cc_by_assets[result.attribution].append(result.entity_id)
 
@@ -35,7 +37,8 @@ class AssetCredits:
         content += "## CC0 (No attribution required, included for transparency)\n"
         if self.cc0_assets:
             for pack_name, entity_ids in sorted(self.cc0_assets.items()):
-                content += f"\n- {pack_name} by Kenney (kenney.nl) — used for: {', '.join(sorted(entity_ids))}"
+                src = self.cc0_sources.get(pack_name, "")
+                content += f"\n- {pack_name}{' (' + src + ')' if src else ''} — used for: {', '.join(sorted(entity_ids))}"
         else:
             content += "\nNo CC0 assets used."
 
