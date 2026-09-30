@@ -1554,7 +1554,9 @@ class ConductorService:
                             # covers "the merged game boots but throws."
                             _errs = play_v.get("console_errors_detail") or play_v.get("console_errors")
                             _known = {u.id for u in plan.units}
-                            _attributed = self._attribute_play_failure_to_unit(units_dir, _errs, _known)
+                            _attributed = play_v.get("attributed_unit") if play_v.get("attributed_unit") in _known else None
+                            _attributed = _attributed or self._attribute_play_failure_to_unit(units_dir, _errs, _known)
+                            _attributed = _attributed or (play_v.get("ts_owner") if play_v.get("ts_owner") in _known else None)
                             if _attributed:
                                 # A regenerated gameplay unit may change its
                                 # API; the glue written against the old one
@@ -2196,9 +2198,30 @@ class ConductorService:
         from conductor import web3d_play
         r = web3d_play.check(units_dir, keep=units_dir.parent / "web3d_play")
         v = r.get("verdict", "not-run")
-        return {"project_id": pid, "platform": platform, "verdict": self._WEB3D_VERDICTS.get(v, "error"),
-                "gate_verdict": v, "detail": r.get("detail", ""), "console_errors": r.get("console_errors"),
-                "frames": r.get("frames"), "probe": r.get("probe"), "shots": r.get("shots")}
+        out = {"project_id": pid, "platform": platform, "verdict": self._WEB3D_VERDICTS.get(v, "error"),
+               "gate_verdict": v, "detail": r.get("detail", ""), "console_errors": r.get("console_errors"),
+               "frames": r.get("frames"), "probe": r.get("probe"), "shots": r.get("shots")}
+        if v != "playable":
+            # The type checker is evidence, not a gate: types are stripped at bundle time, so a call to a
+            # method the class never had only fails at runtime. On a failure it names the exact member and
+            # the owning unit, which the stack trace in a bundle often cannot.
+            try:
+                from conductor import ts_check
+                issues = ts_check.check(units_dir)
+                if issues:
+                    units = {d.name for d in units_dir.iterdir() if d.is_dir()}
+                    err_text = " ".join(str(e) for e in (r.get("console_errors") or [])) + " " + str(r.get("detail", ""))
+                    hit = next((i for i in issues if i["unit"] in units and
+                                any(w in err_text for w in re.findall(r"'(\w+)'", i["message"])[:1])), None)
+                    if hit:
+                        out["attributed_unit"] = hit["unit"]
+                    out["ts_owner"] = ts_check.owner(issues, units)
+                    out["ts_issues"] = issues[:30]
+                    out["detail"] = (str(out["detail"]) + "\nTYPE ERRORS (these are what crashes at runtime; fix "
+                                     "the call or the definition so they agree):\n" + ts_check.summarize(issues)).strip()
+            except Exception as e:
+                print(f"[conductor] ts_check skipped: {e}")
+        return out
 
     def _verify_browser_playable(self, pid: str, units_dir, platform: str,
                                  scenes_path: Optional[str] = None,
