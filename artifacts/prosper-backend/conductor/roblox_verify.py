@@ -228,7 +228,8 @@ def check(project_dir: Path) -> Dict[str, Any]:
     tests = run_unit_tests(project_dir)
     out = judge(static, tests)
     out.update({"static": {k: static.get(k) for k in ("formatted", "missing")},
-                "diagnostics": static.get("diagnostics", [])[:30], "tests": {k: tests.get(k) for k in ("passed", "failed")}})
+                "diagnostics": static.get("diagnostics", [])[:30], "tests": {k: tests.get(k) for k in ("passed", "failed")},
+                "failed_tests": [t for t in tests.get("tests", []) if not t.get("ok")][:20]})
     return out
 
 

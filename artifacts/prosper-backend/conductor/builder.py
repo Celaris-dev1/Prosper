@@ -784,51 +784,32 @@ def _validate_cross_file_consistency(files: list) -> list[str]:
 
 
 def roblox_context_block(unit: Unit) -> str:
-    """
-    Phase 3: Roblox-specific context injection.
-    Appends Rojo structure hints and Selene-clean examples.
-    """
-    studio_service = getattr(unit, "studio_service", "ServerScriptService")
-
-    rojo_hint = f"""
-ROJO STRUCTURE HINT
-===================
-This unit belongs in: {studio_service}
-Place file at: game/{studio_service}/{unit.id}.lua
-
-Rojo project structure:
-  game/
-    ServerScriptService/
-      {unit.id}/
-        init.lua          ← your main script
-        (other modules)
-    ReplicatedStorage/
-      (RemoteEvents/Functions)
-    ServerStorage/
-      (prefab assets)
+    """Roblox contract for a unit: strict Luau in the Rojo layout, game rules in pure modules with specs, thin engine
+    glue. conductor/roblox_verify type-checks the merged project and runs the specs, so these rules are enforced."""
+    return f"""
+ROBLOX CONTRACT (the build is merged into one Rojo project, type-checked in strict mode, and its specs are run):
+- Write strict Luau: `--!strict` on every file, typed signatures, `export type` for shared shapes, `.luau` files.
+  No untyped `local function f(a, b)`; annotate event callback parameters (`function(player: Player)`).
+- Put your files under THIS unit's directory in the Rojo layout:
+    units/{unit.id}/src/shared/...   -> ReplicatedStorage.Shared  (pure rules, config, remotes)
+    units/{unit.id}/src/server/...   -> ServerScriptService.Server (init.server.luau + ModuleScripts beside it)
+    units/{unit.id}/src/client/...   -> StarterPlayer.StarterPlayerScripts.Client (init.client.luau + modules)
+    units/{unit.id}/tests/<Name>.spec.luau
+  Another unit owns any file it already wrote: never write the same path. integration_pass owns default.project.json.
+- GAME RULES LIVE IN PURE MODULES under src/shared/Logic/: wave sizes, damage, scoring, validation, cooldowns, economy math.
+  A pure module takes plain numbers and tables, touches no `game`, `workspace`, Instance or Roblox datatype, and
+  `require`s siblings with `require(script.Parent.X)`. Engine glue (Parts, Players, RemoteEvents, GUIs) stays thin
+  and calls the pure modules.
+- Every pure module has a spec. A spec file returns a table of named test functions and uses two globals the test
+  harness provides: `import("Shared.Logic.Damage")` (a dot path into the Rojo tree) and `check.eq / near / truthy / falsy / throws`.
+  Cover the boundaries and the exploit cases (nil, NaN, huge numbers, wrong types).
+- Multiplayer: Roblox hosts the servers. The SERVER decides position-affecting actions, damage, score and currency.
+  A RemoteEvent handler validates its payload with a pure validator (type, finite numbers, range, cooldown) and never
+  trusts a client-sent value for health, currency, hit results or position. Clients send intent only.
+- DataStore calls go through `pcall`; a failed save must not break the match.
+- Do not use deprecated APIs (`wait`, `spawn`, `delay`): use `task.wait`, `task.spawn`, `task.delay`.
+- Make it look good: neon materials, colour, lighting, particles, a readable HUD. Default-grey parts are a defect.
 """
-
-    selene_example = """
-SELENE-CLEAN LUA EXAMPLE
-========================
--- Always declare types with ---@ annotations
----@param player Player
----@return boolean
-local function canPerformAction(player)
-    -- Use strict equality (==) not assignment (=)
-    if player:GetAttribute("AdminLevel") == 3 then
-        return true
-    end
-    return false
-end
-
--- Never use loadstring
--- Never use HttpService without pcall
--- Always validate RemoteEvent arguments
-"""
-
-    return f"\n{rojo_hint}\n{selene_example}\n"
-
 
 def _platform_block(unit: Unit) -> str:
     """

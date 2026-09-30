@@ -1091,6 +1091,40 @@ class ConductorService:
                         })
                         return False
 
+            # ── Roblox verification, layers 1-2: merge the units into one Rojo project, type-check it in strict
+            # mode against the Roblox API, and run the pure-rule specs in Lune. A pass is logic-verified only:
+            # the real engine (layer 3) and multiplayer behaviour (layer 4) are stated as not verified.
+            if "roblox" in _plat_low and project_dir.is_dir() and os.environ.get("PROSPER_ROBLOX_VERIFY", "1") != "0":
+                try:
+                    from core import roblox_assembler as _ra
+                    from conductor import roblox_verify as _rv
+                    _rb_dir = project_dir.parent / "roblox_build"
+                    _asm = _ra.assemble(project_dir, _rb_dir)
+                    _rb = _rv.check(_rb_dir)
+                except Exception as _rbe:
+                    print(f"[conductor] ⚠️  Roblox verification skipped: {_rbe}")
+                    _rb, _asm = None, {}
+                if _rb and _rb.get("verdict") != "rbx-not-run":
+                    _rv_name = _rb["verdict"]
+                    self.store.append_event(BuildEvent(
+                        project_id=plan.spec.id, unit_id=None, kind="roblox.verify",
+                        payload={"project_id": plan.spec.id, "platform": "roblox", "verdict": _rv_name,
+                                 "detail": (_rb.get("detail") or "")[:1500], "layers": "static+logic (engine and multiplayer not verified)",
+                                 "conflicts": _asm.get("conflicts", []), "tests": _rb.get("tests")}))
+                    print(f"[conductor] 🧱 Roblox verification: {_rv_name} — {(_rb.get('detail') or '')[:160]}")
+                    if _rv_name != "rbx-logic-ok" or _asm.get("conflicts"):
+                        _known = {u.id for u in plan.units}
+                        _owners = [o for o in _ra.owners_of_failures(_rb, _asm.get("provenance", {})) if o in _known]
+                        if _asm.get("conflicts") and "integration_pass" in _known and "integration_pass" not in _owners:
+                            _owners.append("integration_pass")
+                        self._project_regen_units = _owners or (["integration_pass"] if "integration_pass" in _known else [])
+                        self._persist_regen_evidence(plan.spec.id, {
+                            "gate": "roblox-verify", "verdict": _rv_name,
+                            "unit": ", ".join(self._project_regen_units),
+                            "detail": (_rb.get("detail") or "")[:1800]
+                                      + ("\n" + "\n".join(_asm.get("conflicts", [])) if _asm.get("conflicts") else "")})
+                        return False
+
             result = validate_completeness(project_dir, platform, scope="project")
             print(f"[conductor] 🎮 Project completeness check ({platform}): "
                   f"score {result.completeness_score:.0%}, "
