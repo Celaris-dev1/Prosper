@@ -1162,6 +1162,28 @@ def build_prompt(
                     # wires these entries in mechanically rather than trusting
                     # the LLM to have followed this catalog block.
                     _ASSET_CATALOG_CTX.set(_sourced)
+                    _models = [e for e in _sourced if str(e.get("local_path", "")).lower().endswith((".glb", ".gltf"))]
+                    if _models and _lines:
+                        _plat3 = (unit.platform or "").lower()
+                        _mlines = [
+                            f"- `{e.get('entity_id')}` `{_served(e.get('local_path'))}` real size "
+                            f"{e.get('model_size')} units, animations {e.get('model_animations') or 'none'}"
+                            for e in _models
+                        ]
+                        if "three" in _plat3:
+                            _how = ("three.js: `import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'`; "
+                                    "`const gltf = await new GLTFLoader().loadAsync(path)`; add `gltf.scene`; clone with "
+                                    "`SkeletonUtils.clone` when a model appears more than once; wrap the load in try/catch "
+                                    "and fall back to a primitive mesh so a failed load never blocks the game.")
+                        else:
+                            _how = ("Godot: Godot imports .glb/.gltf under res:// on export, so use "
+                                    "`if ResourceLoader.exists(path): var inst = load(path).instantiate(); add_child(inst)`; "
+                                    "set `inst.scale` from the real size above; fall back to a MeshInstance3D primitive "
+                                    "when the model is missing so a failed load never blocks the game.")
+                        context += (
+                            "\n\n3D MODELS (real CC0 glTF, sizes in metres): scale each to the size the game needs "
+                            "instead of assuming 1 unit.\n" + "\n".join(_mlines) + "\n" + _how + "\n"
+                        )
                     if _lines:
                         context += (
                             "\n\nASSET CATALOG (AUTHORITATIVE — real downloaded files, "
