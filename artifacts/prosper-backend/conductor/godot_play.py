@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional
 
 BACKEND = Path(__file__).resolve().parent.parent
 PROBE = BACKEND / "scripts" / "verify-godot-play.cjs"
+PROBE_3D = BACKEND / "scripts" / "verify-godot-3d.cjs"
 
 # Colours below this in EVERY frame means nothing but the clear colour is on screen.
 BLANK_MAX_COLORS = 2
@@ -199,7 +200,47 @@ def judge(probe: Dict[str, Any]) -> Dict[str, Any]:
             "detail": f"{most} colours on screen, no errors, picture changes (largest frame change {moved})"}
 
 
-def check(project: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
+def judge3d(probe: Dict[str, Any]) -> Dict[str, Any]:
+    """Verdict for the state-based 3D probe. Pure, so it is unit-tested.
+
+    Judged on the game's own reported state (scene, bodies, camera), never on elapsed time or on
+    how much the picture changed: software rendering runs 3D at a few frames per second."""
+    if probe.get("fatal"):
+        return {"verdict": "not-run", "detail": f"browser probe failed: {probe['fatal']}"}
+    errors = probe.get("errors") or []
+    if not probe.get("hook"):
+        if errors:
+            return {"verdict": "game-error", "detail": "\n".join(errors[:12])}
+        return {"verdict": "no-state",
+                "detail": "the game never reported state (no frames after 120s): it did not boot, or "
+                          "the ProsperProbe autoload is missing or was removed"}
+    frames = probe.get("frames") or []
+    most = max((f.get("colors", 0) for f in frames), default=0)
+    if most <= BLANK_MAX_COLORS:
+        return {"verdict": "blank-render",
+                "detail": f"the canvas never held more than {most} colour(s) in {len(frames)} frames "
+                          "(nothing visible: check the camera, lights and that the world is under the scene)"}
+    if errors:
+        return {"verdict": "game-error", "detail": "\n".join(errors[:12])}
+    if not probe.get("started"):
+        return {"verdict": "no-start",
+                "detail": "the game never left its first screen: Enter, Space and clicks changed neither the "
+                          "scene, the camera nor any body. The menu's Play button must start the game and be "
+                          "reachable by Enter/Space or a click."}
+    if not probe.get("bodies"):
+        return {"verdict": "no-world",
+                "detail": "the game started but has no CharacterBody3D, RigidBody3D or VehicleBody3D in the "
+                          "scene: there is nothing for the player to control"}
+    if not probe.get("responded"):
+        return {"verdict": "no-response",
+                "detail": "W, D, Space, Up and mouse-look moved no body and not the camera "
+                          f"({probe.get('bodies')} bodies in the scene); the player is not wired to input"}
+    return {"verdict": "playable",
+            "detail": f"{most} colours, no errors, started by {probe.get('startedBy')}, "
+                      f"'{probe.get('movedBy')}' moved the player ({probe.get('bodies')} bodies)"}
+
+
+def check(project: Path, keep: Optional[Path] = None, mode: str = "2d") -> Dict[str, Any]:
     """Export ``project`` to the web, play it in headless Chromium, and judge it."""
     project = Path(project)
     work = Path(tempfile.mkdtemp(prefix="godot_play_out_"))
@@ -213,8 +254,9 @@ def check(project: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
         srv = _serve(work / "out")
         try:
             base = f"http://127.0.0.1:{srv.server_address[1]}"
-            res = subprocess.run(["node", str(PROBE), base, str(shots)], capture_output=True, text=True,
-                                 timeout=240, env=_node_env())
+            res = subprocess.run(["node", str(PROBE_3D if mode == "3d" else PROBE), base, str(shots)],
+                                 capture_output=True, text=True, timeout=420 if mode == "3d" else 240,
+                                 env=_node_env())
         except subprocess.TimeoutExpired:
             return {"verdict": "not-run", "detail": "browser probe timed out", "shots": str(shots)}
         finally:
@@ -225,9 +267,12 @@ def check(project: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
         except ValueError:
             return {"verdict": "not-run", "detail": "browser probe printed no result: " + (res.stderr or "")[-300:],
                     "shots": str(shots)}
-        out = judge(probe)
+        out = judge3d(probe) if mode == "3d" else judge(probe)
         out.update({"frames": probe.get("frames"), "diffs": probe.get("diffs"),
                     "console_errors": probe.get("errors"), "shots": str(shots)})
+        if mode == "3d":
+            out["probe"] = {k: probe.get(k) for k in ("scene0", "scene1", "startedBy", "movedBy", "bodies",
+                                                        "response", "fps", "gameState", "live")}
         return out
     finally:
         shutil.rmtree(work / "out", ignore_errors=True)
@@ -239,8 +284,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Play a Godot project in a headless browser.")
     ap.add_argument("project")
     ap.add_argument("--keep", help="directory to keep the screenshots in")
+    ap.add_argument("--mode", choices=("2d", "3d"), default="2d")
     a = ap.parse_args()
-    v = check(Path(a.project).resolve(), Path(a.keep) if a.keep else None)
+    v = check(Path(a.project).resolve(), Path(a.keep) if a.keep else None, a.mode)
     print(f"GODOT_PLAY_VERDICT: {v['verdict']}")
     print(v.get("detail", ""))
     if v.get("frames"):

@@ -449,3 +449,43 @@ def lint_scene_types(text: str, units_dir: Path, classes: Optional[Dict[str, Pat
                             f"{scripts[sm.group(1)].rsplit('/', 1)[-1]} extends {base}; "
                             f"make the node a {base} or change the script to extend {ntype}")
     return problems
+
+
+# ── Godot 3 syntax the models keep writing ────────────────────────────────────
+# (pattern, what Godot 4 wants). Checked on comment- and string-stripped code.
+_GODOT3 = [
+    (re.compile(r"^\s*extends\s+(KinematicBody2D|KinematicBody)\b", re.M), "extends CharacterBody2D / CharacterBody3D"),
+    (re.compile(r"^\s*extends\s+Spatial\b", re.M), "extends Node3D"),
+    (re.compile(r"^\s*extends\s+(RigidBody|StaticBody|Area|Camera|MeshInstance|CollisionShape)\b(?!\dD)", re.M),
+     "the 3D class name ends in 3D (RigidBody3D, Area3D, Camera3D, ...)"),
+    (re.compile(r"^\s*(remote|master|puppet|remotesync|mastersync|puppetsync)\s+func\b", re.M),
+     "@rpc annotations instead of remote/master/puppet func"),
+    (re.compile(r"\bNetworkedMultiplayer(ENet|Peer)\b"), "ENetMultiplayerPeer / WebSocketMultiplayerPeer"),
+    (re.compile(r"\byield\s*\("), "await"),
+    (re.compile(r"^\s*(export|onready)\s+(var|\()|^\s*export\s*\(", re.M), "@export / @onready annotations"),
+    (re.compile(r"\bsetget\b"), "property setters/getters (set: / get:)"),
+    (re.compile(r"^\s*tool\s*$", re.M), "@tool"),
+    (re.compile(r"\bconnect\(\s*\"[^\"]*\"\s*,\s*(self|[A-Za-z_]\w*)\s*,\s*\""), "signal.connect(callable)"),
+    (re.compile(r"\bget_tree\(\)\.network_peer\b|\bis_network_master\(\)|\bget_network_unique_id\(\)"),
+     "multiplayer.multiplayer_peer / is_multiplayer_authority() / multiplayer.get_unique_id()"),
+]
+
+
+def lint_godot3(units_dir: Path) -> Dict[str, List[str]]:
+    """{script path: [Godot 3 constructs and their Godot 4 replacements]}."""
+    found: Dict[str, List[str]] = {}
+    for p in _script_files(units_dir):
+        if "_prosper" in p.parts or "_fallback" in p.parts:
+            continue
+        try:
+            code = _strip_code(p.read_text(encoding="utf-8", errors="replace"))
+        except Exception:
+            continue
+        hits = []
+        for rx, want in _GODOT3:
+            m = rx.search(code)
+            if m:
+                hits.append(f"`{m.group(0).strip()[:40]}` is Godot 3; use {want}")
+        if hits:
+            found[p.relative_to(units_dir).as_posix()] = hits
+    return found

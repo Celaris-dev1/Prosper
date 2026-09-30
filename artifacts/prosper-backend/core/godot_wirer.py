@@ -310,6 +310,7 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True,
     _inject_const_bindings(scripts_root, class_map)
     register_autoloads(units_dir)
     report["autoload_defects"] = _gs.lint_autoloads(units_dir)
+    report["godot3_defects"] = _gs.lint_godot3(units_dir)
     _ensure_input_map(units_dir)
     synthesized = _render_root(units_dir, scripts_root, units, required=list(required_scenes or ()))
     _hide_unit_sources(units_dir)
@@ -783,6 +784,14 @@ def main_scene_source() -> str:
     )
 
 
+def _install_probe(units_dir: Path) -> None:
+    """Copy the pipeline-owned state reporter the play gate reads (window.__prosper)."""
+    src = Path(__file__).parent / "godot_templates" / "prosper_probe.gd"
+    dst = units_dir / "scripts" / "_prosper" / "prosper_probe.gd"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+
+
 _AUTOLOAD_ENTRY_RE = re.compile(r'^\s*([A-Za-z_]\w*)\s*=\s*"(\*?)res://([^"]+)"\s*$')
 
 
@@ -810,6 +819,8 @@ def register_autoloads(units_dir: Path) -> List[str]:
             by_gd.setdefault(gd.name, "res://scripts/" + gd.relative_to(scripts_root).as_posix())
 
     wanted: Dict[str, str] = {}
+    _install_probe(units_dir)
+    wanted["ProsperProbe"] = "*res://scripts/_prosper/prosper_probe.gd"
     if (units_dir / "main.gd").is_file():
         wanted["Prosper"] = "*res://main.gd"
     for sub in sorted(units_dir.iterdir()):

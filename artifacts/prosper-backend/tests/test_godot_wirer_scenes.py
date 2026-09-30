@@ -139,3 +139,18 @@ def test_one_script_that_roots_two_scenes_gets_both_and_end_screens_start_hidden
     root = (u / "game_root.gd").read_text()
     assert "res://scenes/main_menu.tscn" in root and "res://scenes/game_over.tscn" in root
     assert "'game_over', 'gameover', 'victory'" in root            # end screens are hidden by name
+
+
+def test_assembly_installs_probe_autoload_and_it_lints_clean(tmp_path):
+    from core import godot_scenes as gs
+    units = tmp_path / "integration_pass"
+    (units / "scripts").mkdir(parents=True)
+    (units / "project.godot").write_text('[application]\nconfig/name="x"\n\n[display]\n\nwindow/size/viewport_width=960\n')
+    W.register_autoloads(units)
+    text = (units / "project.godot").read_text()
+    assert 'ProsperProbe="*res://scripts/_prosper/prosper_probe.gd"' in text
+    assert (units / "scripts/_prosper/prosper_probe.gd").is_file()
+    assert gs.lint_autoloads(units) == {}
+    before = text
+    W.register_autoloads(units)
+    assert (units / "project.godot").read_text() == before

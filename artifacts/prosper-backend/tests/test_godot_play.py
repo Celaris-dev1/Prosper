@@ -67,3 +67,33 @@ def test_judge_no_start_when_the_first_screen_never_advances():
 def test_judge_menu_less_live_scene_needs_no_start():
     assert G.judge(_probe(started=False, live=True))["verdict"] == "playable"
     assert G.judge(_probe(started=True, live=False))["verdict"] == "playable"
+
+
+# ── 3D state-based judge ─────────────────────────────────────────────────────
+
+def _p3(**k):
+    base = dict(hook=True, frames=[{"name": "f", "colors": 40}], errors=[], started=True,
+                bodies=3, responded=True, startedBy="enter", movedBy="w")
+    base.update(k)
+    return base
+
+
+def test_judge3d_playable():
+    assert G.judge3d(_p3())["verdict"] == "playable"
+
+
+def test_judge3d_no_state_and_error_paths():
+    assert G.judge3d({"hook": False, "errors": []})["verdict"] == "no-state"
+    assert G.judge3d({"hook": False, "errors": ["SCRIPT ERROR: x"]})["verdict"] == "game-error"
+    assert G.judge3d({"fatal": "boom"})["verdict"] == "not-run"
+
+
+def test_judge3d_blank_beats_error_and_error_beats_start():
+    assert G.judge3d(_p3(frames=[{"colors": 1}]))["verdict"] == "blank-render"
+    assert G.judge3d(_p3(errors=["boom"], started=False))["verdict"] == "game-error"
+
+
+def test_judge3d_start_world_response():
+    assert G.judge3d(_p3(started=False))["verdict"] == "no-start"
+    assert G.judge3d(_p3(bodies=0))["verdict"] == "no-world"
+    assert G.judge3d(_p3(responded=False))["verdict"] == "no-response"

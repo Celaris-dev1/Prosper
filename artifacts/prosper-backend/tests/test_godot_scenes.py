@@ -145,3 +145,15 @@ def test_scene_type_lint_accepts_compatible_and_class_name_chains(tmp_path):
     assert S.lint_scene_types(tscn, d) == []
     tscn = tscn.replace("CharacterBody2D\"", "Node2D\"")
     assert len(S.lint_scene_types(tscn, d)) == 1
+
+
+def test_godot3_lint_flags_old_syntax_and_spares_godot4(tmp_path):
+    bad = ("extends KinematicBody2D\nexport var speed = 5\nonready var a = $A\nremote func hit():\n\tpass\n"
+           "func f():\n\tyield(get_tree(), 'idle_frame')\n\tbutton.connect(\"pressed\", self, \"_on\")\n"
+           "\tvar p = NetworkedMultiplayerENet.new()\n")
+    good = ("extends CharacterBody3D\n@export var speed := 5\n@onready var a = $A\n@rpc\nfunc hit():\n\tpass\n"
+            "func f():\n\tawait get_tree().process_frame\n\tbutton.pressed.connect(_on)\n")
+    d = _proj(tmp_path, {"p/bad.gd": bad, "p/good.gd": good, "_prosper/x.gd": bad})
+    out = S.lint_godot3(d)
+    assert list(out) == ["scripts/p/bad.gd"]
+    assert len(out["scripts/p/bad.gd"]) >= 6
