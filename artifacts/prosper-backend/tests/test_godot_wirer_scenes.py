@@ -44,6 +44,7 @@ def test_scene_is_promoted_rewritten_and_instantiated(tmp_path):
     assert 'path="res://scripts/hud/hud.gd"' in scene          # script ref follows the flat pack
     root = (u / "game_root.gd").read_text()
     assert "_load_scene('res://scenes/hud.tscn', 'hud')" in root  # the scene, not a bare script.new()
+    assert "CanvasLayer.new()" in root                             # UI gets a viewport-sized parent
     assert "game_root.gd" in (u / "Main.tscn").read_text()
 
 
@@ -124,3 +125,17 @@ def test_gif_textures_are_converted_and_references_follow(tmp_path):
     if not (u / "assets" / "sprites" / "Walk_1.png").is_file():
         pytest.skip("playwright/chromium unavailable in this environment")
     assert 'path="res://assets/sprites/Walk_1.png"' in (u / "scenes" / "player.tscn").read_text()
+
+
+def test_one_script_that_roots_two_scenes_gets_both_and_end_screens_start_hidden(tmp_path):
+    u = _project(tmp_path)
+    _write(u / "ui" / "scripts" / "menu.gd", "extends Control\nfunc _process(_d):\n\tpass\n")
+    for name in ("main_menu", "game_over"):
+        _write(u / "ui" / "scenes" / f"{name}.tscn",
+               '[gd_scene load_steps=2 format=3]\n\n'
+               '[ext_resource type="Script" path="res://scripts/menu.gd" id="1_m"]\n\n'
+               f'[node name="{name}" type="Control"]\nscript = ExtResource("1_m")\n')
+    W.assemble_godot(u, "godot+gdscript")
+    root = (u / "game_root.gd").read_text()
+    assert "res://scenes/main_menu.tscn" in root and "res://scenes/game_over.tscn" in root
+    assert "'game_over', 'gameover', 'victory'" in root            # end screens are hidden by name

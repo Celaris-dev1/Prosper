@@ -665,9 +665,10 @@ def _rewrite_scene_refs(units_dir: Path) -> None:
             scene.write_text(out, encoding="utf-8")
 
 
-def _scene_for_scripts(scenes_root: Path) -> Dict[str, str]:
-    """res:// script path -> res:// scene whose ROOT node carries that script."""
-    found: Dict[str, str] = {}
+def _scene_for_scripts(scenes_root: Path) -> Dict[str, List[str]]:
+    """res:// script path -> every res:// scene whose ROOT node carries that script (one controller
+    script is often the root of several screens: main_menu.tscn and game_over.tscn)."""
+    found: Dict[str, List[str]] = {}
     if not scenes_root.is_dir():
         return found
     for scene in sorted(scenes_root.rglob("*.tscn")):
@@ -693,7 +694,7 @@ def _scene_for_scripts(scenes_root: Path) -> Dict[str, str]:
                 break
             m = re.match(r'\s*script\s*=\s*ExtResource\(\s*"([^"]+)"\s*\)', line)
             if root_seen and m and m.group(1) in ids:
-                found.setdefault(ids[m.group(1)], f"res://scenes/{scene.name}")
+                found.setdefault(ids[m.group(1)], []).append(f"res://scenes/{scene.name}")
                 break
     return found
 
@@ -950,13 +951,26 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> 
     L.append("\tif inst == null:")
     L.append("\t\treturn null")
     L.append("\tinst.name = node_name")
-    L.append("\t# A Control added under a plain Node2D sits at (0,0) with no layout (the main menu was")
-    L.append("\t# clipped off the left edge); anchor it to the whole viewport like a UI screen.")
+    L.append("\t# A Control under a plain Node2D sits at (0,0) with no layout (menus were clipped off the")
+    L.append("\t# left edge). Anchor it to the whole viewport, deferred: before it is in the tree the")
+    L.append("\t# viewport size is unknown and the preset computes a zero-sized rect.")
     L.append("\tif inst is Control:")
-    L.append("\t\tinst.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)")
+    L.append("\t\tinst.call_deferred('set_anchors_and_offsets_preset', Control.PRESET_FULL_RECT)")
+    L.append("\t# Every screen used to show at once, so the game opened on its Game Over screen. End-state")
+    L.append("\t# and overlay screens start hidden; the unit's own flow shows them when it needs them.")
+    L.append("\tvar lowered := node_name.to_lower()")
+    L.append("\tfor word in ['game_over', 'gameover', 'victory', 'win', 'end_screen', 'pause', 'settings', 'credits']:")
+    L.append("\t\tif lowered.contains(word) and inst is CanvasItem:")
+    L.append("\t\t\tinst.visible = false")
+    L.append("\t\t\tbreak")
     L.append("\treturn inst")
     L.append("")
     L.append("func _wire_units() -> void:")
+    L.append("\t# UI screens live under a CanvasLayer: a Control under a plain Node2D has an empty parent")
+    L.append("\t# rect, so its anchors collapse to zero size and menus were clipped off the left edge.")
+    L.append("\tvar _ui := CanvasLayer.new()")
+    L.append("\t_ui.name = 'UI'")
+    L.append("\tadd_child(_ui)")
 
     wired = 0
     scene_for = _scene_for_scripts(units_dir / "scenes")
@@ -972,13 +986,18 @@ def _render_root(units_dir: Path, scripts_root: Path, units: Dict[str, Any]) -> 
             ntype = _NODE_BASE[s.extends]
             var_n = f"_n_{uid}_{s.stem}_{_ci}".replace("-", "_")
             _ci += 1
-            _scene = scene_for.get(s.res_path)
-            if _scene:
-                # the unit authored a scene for this script: use it whole
-                L.append(f"\tvar {var_n} = _load_scene({_scene!r}, {s.stem!r})")
-                L.append(f"\tif {var_n}:")
-                L.append(f"\t\t{var_c}.add_child({var_n})")
-                wired += 1
+            _scenes = scene_for.get(s.res_path)
+            if _scenes:
+                # the unit authored scene(s) for this script: instantiate each whole, named after its file
+                for _sc in _scenes:
+                    _sn = f"{var_n}_{Path(_sc).stem}".replace("-", "_")
+                    L.append(f"\tvar {_sn} = _load_scene({_sc!r}, {Path(_sc).stem!r})")
+                    L.append(f"\tif {_sn}:")
+                    L.append(f"\t\tif {_sn} is Control:")
+                    L.append(f"\t\t\t_ui.add_child({_sn})")
+                    L.append("\t\telse:")
+                    L.append(f"\t\t\t{var_c}.add_child({_sn})")
+                    wired += 1
                 continue
             L.append(f"\tvar {var_n} = _load_child({s.res_path!r}, {s.stem!r})")
             L.append(f"\tif {var_n}:")

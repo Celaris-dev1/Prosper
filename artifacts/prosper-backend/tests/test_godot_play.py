@@ -9,8 +9,8 @@ from conductor import godot_play as G
 FIXTURE = Path(__file__).parent / "fixtures" / "godot_play_ok"
 
 
-def _probe(colors=(25, 25), diffs=(1.0,), errors=(), canvas=True):
-    return {"canvas": {"w": 1280, "h": 720} if canvas else None,
+def _probe(colors=(25, 25), diffs=(1.0,), errors=(), canvas=True, **extra):
+    return {**extra, "canvas": {"w": 1280, "h": 720} if canvas else None,
             "frames": [{"name": f"f{i}", "colors": c} for i, c in enumerate(colors)],
             "diffs": list(diffs), "errors": list(errors)}
 
@@ -56,3 +56,14 @@ def test_control_game_is_playable_and_empty_project_is_blank(tmp_path):
     bare.mkdir()
     (bare / "project.godot").write_text('config_version=5\n\n[application]\n\nconfig/name="bare"\n')
     assert G.check(bare, keep=tmp_path / "bare_shots")["verdict"] in ("export-failed", "blank-render")
+
+
+def test_judge_no_start_when_the_first_screen_never_advances():
+    tried = [{"name": "enter", "diff": 0.1}, {"name": "click_395", "diff": 0.2}]
+    v = G.judge(_probe(started=False, live=False, tried=tried))
+    assert v["verdict"] == "no-start" and "click_395=0.2" in v["detail"]
+
+
+def test_judge_menu_less_live_scene_needs_no_start():
+    assert G.judge(_probe(started=False, live=True))["verdict"] == "playable"
+    assert G.judge(_probe(started=True, live=False))["verdict"] == "playable"

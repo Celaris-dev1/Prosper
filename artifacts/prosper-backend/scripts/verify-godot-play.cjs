@@ -68,41 +68,63 @@ const BENIGN = /leaked at exit|Build configuration|favicon|GPU stall|ReadPixels|
   await page.waitForTimeout(1500);
   await snap('f2_idle');
 
-  await page.mouse.click(640, 360);
-  await page.waitForTimeout(800);
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(1200);
-  await snap('f3_after_click_enter');
+  // ---- start the game: a title screen that never advances is not a playable game ----
+  // Try, in order: Tab+Enter (focus the first button, press it), Enter, Space, then clicks down the
+  // middle of the screen where a Play button usually is. Stop at the first attempt that changes the
+  // picture a lot compared with the first frame (mean luminance change over the 32x18 grid).
+  const gridDiff = (a, b) => { let t = 0; for (let k = 0; k < a.length; k++) t += Math.abs(a[k] - b[k]); return t / a.length; };
+  const START_MIN = 1.5;
+  const LIVE_MIN = 0.6;                       // a menu-less game animates on its own
+  const idleDiff = gridDiff(grids[0], grids[1]);
+  const live = idleDiff >= LIVE_MIN;
+  const attempts = [
+    ['tab_enter', async () => { await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); }],
+    ['enter', async () => { await page.keyboard.press('Enter'); }],
+    ['space', async () => { await page.keyboard.press('Space'); }],
+    ['click_395', async () => { await page.mouse.click(640, 395); }],
+    ['click_360', async () => { await page.mouse.click(640, 360); }],
+    ['click_430', async () => { await page.mouse.click(640, 430); }],
+    ['click_470', async () => { await page.mouse.click(640, 470); }],
+    ['click_520', async () => { await page.mouse.click(640, 520); }],
+  ];
+  const tried = [];
+  let startedBy = null;
+  for (const [name, act] of (live ? [] : attempts)) {
+    await act();
+    await page.waitForTimeout(1300);
+    await snap('s_' + name);
+    const d = gridDiff(grids[0], grids[grids.length - 1]);
+    tried.push({ name, diff: +d.toFixed(3) });
+    if (d >= START_MIN) { startedBy = name; break; }
+  }
+  const idxAfterStart = grids.length;
 
-  await page.keyboard.down('ArrowRight');
-  await page.keyboard.down('d');
-  await page.keyboard.press('Space');
-  await page.waitForTimeout(1200);
-  await snap('f4_moving_right');
-  await page.keyboard.up('ArrowRight');
-  await page.keyboard.up('d');
-
-  await page.keyboard.down('ArrowLeft');
-  await page.keyboard.down('a');
-  await page.keyboard.press('ArrowUp');
-  await page.waitForTimeout(1200);
-  await snap('f5_moving_left');
-  await page.keyboard.up('ArrowLeft');
-  await page.keyboard.up('a');
+  if (startedBy || live) {
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.down('d');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(1200);
+    await snap('g1_moving_right');
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.up('d');
+    await page.keyboard.down('ArrowLeft');
+    await page.keyboard.down('a');
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(1200);
+    await snap('g2_moving_left');
+    await page.keyboard.up('ArrowLeft');
+    await page.keyboard.up('a');
+  }
 
   const diffs = [];
-  for (let i = 1; i < grids.length; i++) {
-    let s = 0;
-    for (let k = 0; k < grids[i].length; k++) s += Math.abs(grids[i][k] - grids[i - 1][k]);
-    diffs.push(+(s / grids[i].length).toFixed(3));
-  }
+  for (let i = Math.max(1, idxAfterStart - 1); i < grids.length; i++) diffs.push(+gridDiff(grids[i - 1], grids[i]).toFixed(3));
   // each engine error is printed twice (message, then an "at: file:line" line): keep the message
   const errors = [...new Set(lines
     .filter((l) => /^(error|assert)/i.test(l) || /SCRIPT ERROR|Parse Error|Node not found|Invalid (get|call|access)/.test(l))
     .filter((l) => !BENIGN.test(l))
     .filter((l) => !/^error:\s+at:/i.test(l))
     .map((l) => l.replace(/^error:\s*/i, '')))];
-  console.log(JSON.stringify({ canvas, frames, diffs, console: lines.slice(0, 60), errors: errors.slice(0, 25) }));
+  console.log(JSON.stringify({ canvas, frames, diffs, started: !!startedBy, startedBy, tried, idleDiff: +idleDiff.toFixed(3), live, console: lines.slice(0, 60), errors: errors.slice(0, 25) }));
   await browser.close();
 })().catch((e) => {
   console.log(JSON.stringify({ fatal: String(e && e.message || e), canvas: null, frames: [], diffs: [], console: [], errors: [] }));

@@ -11,7 +11,8 @@ Verdicts (same vocabulary as the Phaser gate where it applies):
   playable      pixels drawn, no engine errors, the picture changes with time or input
   blank-render  the canvas never holds more than a couple of colours
   game-error    the engine or a script logged errors while running
-  no-response   something is drawn but nothing ever changes, idle or under input
+  no-start      the game never left its first screen (Play never worked)
+  no-response   the game started but nothing changes under input
   export-failed the project could not be exported to the web
   no-canvas     the exported page never created a canvas
   not-run       Godot, its export templates or Playwright are missing
@@ -182,6 +183,13 @@ def judge(probe: Dict[str, Any]) -> Dict[str, Any]:
     errors = probe.get("errors") or []
     if errors:
         return {"verdict": "game-error", "detail": "\n".join(errors[:12])}
+    if "started" in probe and not probe.get("started") and not probe.get("live"):
+        tried = ", ".join(f"{a['name']}={a['diff']}" for a in probe.get("tried") or [])
+        return {"verdict": "no-start",
+                "detail": "the game never left its first screen: Tab+Enter, Enter, Space and clicks down the "
+                          f"middle of the screen changed nothing (change vs the first frame: {tried}). "
+                          "The menu's Play button must start the game and the first screen must be reachable "
+                          "by Enter/Space or a click."}
     moved = max(probe.get("diffs") or [0])
     if moved < MOTION_MIN_DIFF:
         return {"verdict": "no-response",

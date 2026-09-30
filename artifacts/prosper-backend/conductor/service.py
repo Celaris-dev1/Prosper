@@ -1763,6 +1763,10 @@ class ConductorService:
         # node paths in engine messages: /root/Main/Game/<unit>/<node>
         for m in _re.finditer(r"/Game/([A-Za-z0-9_\-]+)/", text):
             _add(m.group(1))
+        if "never left its first screen" in text:      # the menu flow owns starting the game
+            for uid in known:
+                if _re.search(r"ui|menu|flow|screen", uid) and uid != "integration_pass":
+                    _add(uid)
         for m in _re.finditer(r"res://scenes/([\w\-]+)\.tscn", text):
             name = m.group(1)
             holder = next((u for u in known if u != "integration_pass"
