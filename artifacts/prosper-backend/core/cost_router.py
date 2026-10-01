@@ -537,6 +537,13 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
         while _pos < len(attempts) and attempts[_pos][0] in ("codecraft", "vyce", "hcn", "gwarden"):
             _pos += 1
         attempts[_pos:_pos] = _nv
+    # PROSPER_FIRST_PROVIDER=gonka moves that provider to the head of the chain. Measured 2026-10-01 on one
+    # 1.2-1.7k token coding prompt: gonka DeepSeek 7.7 s (~160 tok/s), vyce gpt-6-luna 80.7 s (~21 tok/s, 4 concurrent).
+    _first = os.getenv("PROSPER_FIRST_PROVIDER", "").strip().lower()
+    if _first:
+        _head = [a for a in attempts if a[0] == _first]
+        if _head:
+            attempts = _head + [a for a in attempts if a[0] != _first]
     return attempts
 
 def _invalidate_cache():
