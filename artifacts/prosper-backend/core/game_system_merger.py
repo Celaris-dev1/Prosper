@@ -1973,7 +1973,8 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 _is_three_code = bool(
                     ("from \"three\"" in code or "from 'three'" in code or "new THREE" in code
                      or "THREE2" in code)
-                    and "Phaser" not in code
+                    # The merger's own shim tail mentions window.Phaser, so test real Phaser use.
+                    and not re.search(r"from\s+[\"']phaser[\"']|extends\s+Phaser\.Scene|new\s+Phaser\.Game", code)
                 )
                 _scene_keys = re.findall(r'super\(\s*["\']([^"\']+)["\']', code)
                 _starts = re.findall(r'.scene\.start\(\s*["\']([^"\']+)["\']', code)
