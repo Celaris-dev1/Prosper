@@ -1065,7 +1065,24 @@ class ConductorService:
                                 _ctx = "\n".join(f"    {i + 1}: {_src[i]}" for i in range(max(_n - 3, 0), min(_n + 1, len(_src))))
                                 _shown.append(_m.group(0))
                                 _err_detail += f"\nSOURCE {_m.group(1)}:{_n}\n{_ctx}"
-                        _err_detail = _err_detail[:3200]
+                        # "Invalid access to property or key 'X' on a base object of type 'C (file.gd)'": say who uses X and what
+                        # the file really declares, so the owner adds the member (or the user stops using it).
+                        for _m in re.finditer(r"Invalid access to property or key '(\w+)' on a base object of type '[^']*\((\w+\.gd)\)'", _err_detail):
+                            _prop, _gdname = _m.group(1), _m.group(2)
+                            _users, _decl = [], []
+                            for _g in project_dir.rglob("*.gd"):
+                                if "_prosper" in _g.parts or ".godot" in _g.parts:
+                                    continue
+                                _t = _g.read_text(encoding="utf-8", errors="replace")
+                                if _g.name == _gdname:
+                                    _decl = re.findall(r"^\s*(?:signal|var|const|func)\s+(\w+)", _t, re.M)[:40]
+                                for _i, _l in enumerate(_t.splitlines()):
+                                    if re.search(r"\b" + _prop + r"\b", _l) and _g.name != _gdname:
+                                        _users.append(f"{_g.relative_to(project_dir).as_posix()}:{_i + 1}: {_l.strip()[:110]}")
+                            _err_detail += (f"\nMISSING MEMBER '{_prop}': {_gdname} declares only: {', '.join(_decl) or '(file not found)'}. "
+                                            f"Used by: {' | '.join(_users[:4]) or 'unknown'}. Either {_gdname} declares `{_prop}` (add it) "
+                                            f"or the caller stops using it.")
+                        _err_detail = _err_detail[:3600]
                     except Exception as _se:
                         print(f"[conductor] parse-source excerpt skipped: {_se}")
                 except Exception as _pe:
