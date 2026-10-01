@@ -3424,6 +3424,12 @@ class UnitBuilder:
         if _is_phaser_integration(unit):
             # One file (glue.ts); chunking would ask for files that get discarded.
             planned_files, est_files, need_chunk = [], 0, False
+        elif unit.id == "integration_pass" and "three" in (getattr(unit, "platform", "") or "").lower():
+            # The three.js integration unit is a handful of small files whose entry (main/bootstrap)
+            # imports the helpers beside it. Count-based chunks wrote the helpers in one slice and lost the
+            # entry in the next (T7 dd83ac34: four rounds of UNWIRED_INTEGRATION, nothing started).
+            # One emit keeps the entry and the code it imports consistent.
+            planned_files, est_files, need_chunk = [], 0, False
         # A unit with no declared files and a small estimate used to enter the
         # count-based branch with n_chunks = 0: no LLM call at all, zero files
         # (a80199bd's integration_pass once chunking was turned off for it).
