@@ -1328,7 +1328,14 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
     # frozen stub. Collect three.js boots FIRST so they outrank Phaser
     # fallbacks on a three platform.
     three_candidates: List[str] = []
+
+    def _is_test_file(path: str) -> bool:
+        low = path.lower()
+        return ".test." in low or ".spec." in low or "/tests/" in low or "/__tests__/" in low
+
     for p, c in file_tree.items():
+        if _is_test_file(p):
+            continue
         if p.endswith((".ts", ".tsx", ".js", ".mjs")) and (
             "new THREE.WebGLRenderer(" in c
             or "new WebGLRenderer(" in c
@@ -1344,6 +1351,7 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
     for p, c in list(file_tree.items()):
         if (
             p in three_candidates
+            or _is_test_file(p)
             or not p.startswith("integration_pass/")
             or not p.endswith((".ts", ".tsx", ".js", ".mjs"))
         ):
