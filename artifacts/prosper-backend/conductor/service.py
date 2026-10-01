@@ -1092,9 +1092,23 @@ class ConductorService:
                                                 and g.parent.name in {u.id for u in plan.units}), None)
                             if _owner_unit:
                                 godot_parse_failures.setdefault(_owner_unit, []).append(_gdname)
-                            _err_detail += (f"\nMISSING FUNCTION '{_prop}()': {_gdname} has no such function. Its owner "
-                                            f"({_owner_unit or 'unknown'}) must add `func {_prop}(...)` to {_gdname}, or the caller must use the "
-                                            f"functions {_gdname} really declares.")
+                            # The name may be a SIGNAL on that script (a signal bus): then the call is wrong, not the
+                            # script. Adding `func x` beside `signal x` is a parse error (G7 bus_events.gd set_wave).
+                            _is_signal = False
+                            for _g in project_dir.rglob(_gdname):
+                                if "_prosper" in _g.parts or ".godot" in _g.parts:
+                                    continue
+                                if re.search(r"^\s*signal\s+" + re.escape(_prop) + r"\b", _g.read_text(encoding="utf-8", errors="replace"), re.M):
+                                    _is_signal = True
+                                    break
+                            if _is_signal:
+                                _err_detail += (f"\nWRONG CALL '{_prop}()': {_gdname} declares `signal {_prop}`, not a function. The caller "
+                                                f"must write `<bus>.{_prop}.emit(...)` (to fire it) or `<bus>.{_prop}.connect(...)` (to listen). "
+                                                f"Do NOT add `func {_prop}` to {_gdname}: a function and a signal cannot share a name.")
+                            else:
+                                _err_detail += (f"\nMISSING FUNCTION '{_prop}()': {_gdname} has no such function. Its owner "
+                                                f"({_owner_unit or 'unknown'}) must add `func {_prop}(...)` to {_gdname}, or the caller must use the "
+                                                f"functions {_gdname} really declares.")
                         for _m in re.finditer(r"Invalid access to property or key '(\w+)' on a base object of type '[^']*\((\w+\.gd)\)'", _err_detail):
                             _prop, _gdname = _m.group(1), _m.group(2)
                             _users, _decl = [], []
