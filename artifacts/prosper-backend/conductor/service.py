@@ -928,6 +928,20 @@ class ConductorService:
                                  "the THREE scene/renderer, creates the player, enemies, combat, effects and HUD, and "
                                  "starts the game loop:"]
                                 + [f"{u}: {d}" for u, d in _unwired.items()])
+                    # Compiler errors in the integration unit itself (hud.hide() that does not exist, a call with the
+                    # wrong argument count) are knowable before any browser run: regenerate it with the exact lines now
+                    # (T7 reached the play gate four times with `hud.showMenu`/`hud.hide` is not a function).
+                    if "integration_pass" in _ids and "integration_pass" not in _imp_fail:
+                        _tg = getattr(self, "_ts_gate_rounds", {})
+                        self._ts_gate_rounds = _tg
+                        if _tg.get(plan.spec.id, 0) < 3:
+                            _own = [i for i in _tsc.check(project_dir) if i.get("unit") == "integration_pass"]
+                            if _own:
+                                _tg[plan.spec.id] = _tg.get(plan.spec.id, 0) + 1
+                                _imp_fail["integration_pass"] = (
+                                    ["TYPE_CONTRACT: integration_pass calls members or functions that do not exist or passes the wrong "
+                                     "number of arguments. Fix each line below using ONLY the signatures listed in the prompt:"]
+                                    + _tsc.summarize(_own, limit=12, per_unit=12).splitlines())
                     if _imp_fail:
                         _idetail = "\n".join(f"[{u}] {x}" for u, ms in _imp_fail.items() for x in ms[:8])[:2400]
                         print(f"[conductor] ❌ three.js import contract: {dict((u, len(m)) for u, m in _imp_fail.items())}")
