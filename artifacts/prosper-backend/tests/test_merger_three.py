@@ -26,3 +26,14 @@ def test_bundled_threejs_game_ships_the_addons_its_import_map_names():
     out = m._ensure_phaser_entrypoint(tree, "Arena", "threejs")
     assert "three/addons/postprocessing/EffectComposer.js" in out["index.html"]
     assert "prosper/three/addons/postprocessing/EffectComposer.js" in out
+
+
+def test_completeness_ignores_the_pipelines_vendored_libraries(tmp_path):
+    from conductor.quality.completeness_validator import validate_completeness
+    (tmp_path / "prosper/three/addons").mkdir(parents=True)
+    for i in range(6):
+        (tmp_path / f"prosper/three/addons/a{i}.js").write_text("// TODO: implement\nexport function f(){ throw new Error('not implemented'); }\n")
+    (tmp_path / "main.js").write_text("export function start(){ return 1; }\nstart();\n")
+    (tmp_path / "index.html").write_text("<html><script type='module' src='./main.js'></script></html>")
+    r = validate_completeness(tmp_path, "threejs", scope="project")
+    assert not any(f.startswith("prosper/") for f in r.placeholder_files)

@@ -252,11 +252,24 @@ def validate_completeness(
     placeholder_files = []
     all_placeholder_patterns = []
 
+    # The pipeline's own vendored libraries (prosper/three/addons: three.js postprocessing and
+    # controls with TODO-style comments) are not the game's code: scanning them scored a finished
+    # T7 build 0.4 ("6 files contain placeholder code").
+    _VENDORED_TOP = {"prosper", "node_modules"}
+
+    def _vendored(fp: Path) -> bool:
+        try:
+            return fp.relative_to(project_dir).parts[0] in _VENDORED_TOP
+        except Exception:
+            return False
+
     # Scan all code files for placeholders
     for file_path in project_dir.rglob('*'):
         if not file_path.is_file():
             continue
         if file_path.suffix not in ['.py', '.js', '.ts', '.gd', '.lua', '.cs']:
+            continue
+        if _vendored(file_path):
             continue
 
         placeholders = detect_placeholders(file_path, platform)
@@ -281,7 +294,7 @@ def validate_completeness(
     if scope == "unit":
         code_files = [
             f for f in project_dir.rglob('*')
-            if f.is_file() and f.suffix in ('.py', '.js', '.ts', '.gd', '.lua', '.cs')
+            if f.is_file() and f.suffix in ('.py', '.js', '.ts', '.gd', '.lua', '.cs') and not _vendored(f)
         ]
         if not code_files:
             completeness_score = 1.0  # No code = nothing to stub (docs/asset unit)
