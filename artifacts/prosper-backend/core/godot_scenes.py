@@ -107,6 +107,12 @@ def prompt_block(unit_id: str, required: Dict[str, str]) -> str:
                          "`get_tree().change_scene_to_file(\"res://scenes/game.tscn\")` (also on Enter/Space via "
                          "ui_accept), and Quit calls `get_tree().quit()`. Do not start gameplay inside the menu "
                          "scene, and do not leave the button disabled.\n")
+    if unit_id == "integration_pass":
+        lines.append("- THE GAME SCENE IS THE WHOLE GAME: the menu switches scenes with `change_scene_to_file(\"res://scenes/game.tscn\")`, "
+                     "which REMOVES everything the pipeline had instantiated. So `game.gd` (the root of game.tscn) must itself create the "
+                     "player (the script that extends CharacterBody3D/RigidBody3D, with a CollisionShape3D and a visible mesh), the camera, "
+                     "the light, the enemies/wave spawner and the HUD, and add them to the tree in `_ready()`. Nothing else creates them "
+                     "(G7 a47df081: a level with no player, `no-world`).\n")
     lines.append(
         "- NODE LOOKUPS: `get_node(\"/root/Name\")` works only for a name registered under [autoload] in project.godot "
         "(the pipeline registers scripts/_prosper/bus_*.gd buses and the autoloads your unit declares). Never invent "
@@ -1166,3 +1172,27 @@ def infer_class_names(units_dir: Path) -> List[str]:
         p.write_text(f"class_name {name}\n" + text, encoding="utf-8")
         added.append(f"{name} -> {p.relative_to(root).as_posix()}")
     return added
+
+
+def uninstantiated_bodies(units_dir: Path) -> List[str]:
+    """Physics-body scripts (CharacterBody*/RigidBody*/VehicleBody3D) that no other script references.
+
+    Used as evidence when the play gate finds no body in the scene: the player script exists, nobody creates it."""
+    root = Path(units_dir)
+    texts: Dict[Path, str] = {}
+    for p in _script_files(root):
+        try:
+            texts[p] = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    out: List[str] = []
+    for p, text in texts.items():
+        em = re.search(r"^extends\s+(\w+)", text, re.M)
+        if not em or not re.match(r"(CharacterBody|RigidBody|VehicleBody)", em.group(1)):
+            continue
+        cn = re.search(r"^class_name\s+(\w+)", text, re.M)
+        refs = [re.escape(p.name)] + ([r"\b" + re.escape(cn.group(1)) + r"\b"] if cn else [])
+        if any(re.search("|".join(refs), t) for q, t in texts.items() if q != p):
+            continue
+        out.append(f"res://{p.relative_to(root).as_posix()} (extends {em.group(1)}" + (f", class_name {cn.group(1)}" if cn else "") + ")")
+    return out

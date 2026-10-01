@@ -1214,6 +1214,15 @@ class ConductorService:
                                  "shots": _gp.get("shots")},
                     ))
                     print(f"[conductor] 🎮 Godot play gate: {_gv} — {(_gp.get('detail') or '')[:160]}")
+                    if _gv == "no-world":
+                        try:
+                            from core import godot_scenes as _gscn_nw
+                            _nb = _gscn_nw.uninstantiated_bodies(project_dir)
+                            if _nb:
+                                _gp["detail"] = (str(_gp.get("detail") or "") + " Body scripts that nothing creates: "
+                                                 + "; ".join(_nb[:4]) + ". The game scene script (game.gd) must instantiate the player.")
+                        except Exception as _nb_e:
+                            print(f"[conductor] uninstantiated-bodies hint skipped: {_nb_e}")
                     if _gv != "playable":
                         # Keep the assembled tree the gate judged: the next regen round replaces it, and a probe
                         # of the raw units directory skips the wirer and shows a different game.

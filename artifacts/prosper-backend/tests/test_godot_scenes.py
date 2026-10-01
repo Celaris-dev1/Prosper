@@ -453,3 +453,13 @@ def test_a_script_gets_the_class_name_its_filename_implies_when_others_use_it_as
     assert (d / "fx.gd").read_text().startswith("class_name Fx\n")
     assert not gs.lint_autoloads(tmp_path)
     assert gs.infer_class_names(tmp_path) == []
+
+
+def test_a_body_script_nobody_creates_is_reported(tmp_path):
+    from core import godot_scenes as gs
+    d = tmp_path / "scripts" / "core"
+    d.mkdir(parents=True)
+    (d / "player.gd").write_text("extends CharacterBody3D\nclass_name ArenaPlayer\n")
+    (d / "enemy.gd").write_text("extends CharacterBody3D\nclass_name Drone\n")
+    (d / "game.gd").write_text("extends Node3D\nfunc _ready():\n\tadd_child(Drone.new())\n")
+    assert gs.uninstantiated_bodies(tmp_path) == ["res://scripts/core/player.gd (extends CharacterBody3D, class_name ArenaPlayer)"]
