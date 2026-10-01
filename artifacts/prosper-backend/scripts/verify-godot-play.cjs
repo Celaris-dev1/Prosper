@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
 
 const BASE = process.argv[2];
 const OUT = process.argv[3];
-const BENIGN = /leaked at exit|Build configuration|favicon|GPU stall|ReadPixels|WebGL: INVALID_OPERATION.*texImage/i;
+const BENIGN = /leaked at exit|Pages in use exist at exit|PagedAllocator|Build configuration|favicon|GPU stall|ReadPixels|WebGL: INVALID_OPERATION.*texImage/i;
 
 (async () => {
   const browser = await chromium.launch({

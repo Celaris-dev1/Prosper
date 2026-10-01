@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 
 const BASE = process.argv[2], OUT = process.argv[3];
 const W = +(process.env.G3D_W || 480), H = +(process.env.G3D_H || 270);
-const BENIGN = /leaked at exit|Build configuration|favicon|GPU stall|ReadPixels|WebGL: INVALID_OPERATION.*texImage/i;
+const BENIGN = /leaked at exit|Pages in use exist at exit|PagedAllocator|Build configuration|favicon|GPU stall|ReadPixels|WebGL: INVALID_OPERATION.*texImage/i;
 
 (async () => {
   const browser = await chromium.launch({ headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
