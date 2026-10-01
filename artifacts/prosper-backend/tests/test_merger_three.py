@@ -37,3 +37,13 @@ def test_completeness_ignores_the_pipelines_vendored_libraries(tmp_path):
     (tmp_path / "index.html").write_text("<html><script type='module' src='./main.js'></script></html>")
     r = validate_completeness(tmp_path, "threejs", scope="project")
     assert not any(f.startswith("prosper/") for f in r.placeholder_files)
+
+
+def test_import_map_entry_for_an_addon_barrel_gets_a_generated_index(tmp_path):
+    from core import game_system_merger as m
+    html = ('<script type="importmap">{"imports": {"three": "./prosper/three/three.module.js", '
+            '"three/addons/postprocessing/index.js": "./prosper/three/addons/postprocessing/index.js"}}</script>')
+    tree = {"index.html": html, "main.js": "import 'three/addons/postprocessing/index.js';\\n"}
+    out = m._ensure_phaser_entrypoint(tree, "t", "threejs")
+    barrel = out.get("prosper/three/addons/postprocessing/index.js", "")
+    assert "export * from './EffectComposer.js';" in barrel
