@@ -494,9 +494,12 @@ async def llm_call(
                 if "412 precondition" in err_l or "suspended" in err_l \
                         or "401 unauthorized" in err_l or "403 forbidden" in err_l:
                     _mark_rate_limited_skipped(provider)
-                if "402" in str(e) or "insufficient" in err_l or "balance" in err_l \
-                        or "peer closed" in err_l or "incomplete chunked" in err_l \
-                        or ("circuit breaker open" in err_l and provider != attempt_list[-1][0]):
+                # An open breaker heals in ~30 s: park the provider for that long, not 15 minutes (Vyce sat out 15 minutes
+                # while the integration unit, which needs the stronger model, ran on the weaker one).
+                if "circuit breaker open" in err_l and provider != attempt_list[-1][0]:
+                    _mark_rate_limited_skipped(provider, _RATE_LIMIT_SHORT_TTL)
+                elif "402" in str(e) or "insufficient" in err_l or "balance" in err_l \
+                        or "peer closed" in err_l or "incomplete chunked" in err_l:
                     _mark_rate_limited_skipped(provider)
                 if circuit:
                     circuit.rearm(e)
