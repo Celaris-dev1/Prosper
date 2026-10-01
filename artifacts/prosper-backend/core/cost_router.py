@@ -387,6 +387,11 @@ def _low_context_can_take(provider: str, prompt_tokens: int = 0) -> bool:
     return True
 
 
+# Per-call override of PROSPER_FIRST_PROVIDER (set by the unit builder for units that need the stronger model).
+import contextvars as _cv
+FIRST_PROVIDER_OVERRIDE: "_cv.ContextVar[str]" = _cv.ContextVar("prosper_first_provider", default="")
+
+
 def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: int = 0) -> list:
     """
     Returns [(provider, base_url, model, [keys])] in priority order.
@@ -539,7 +544,7 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
         attempts[_pos:_pos] = _nv
     # PROSPER_FIRST_PROVIDER=gonka moves that provider to the head of the chain. Measured 2026-10-01 on one
     # 1.2-1.7k token coding prompt: gonka DeepSeek 7.7 s (~160 tok/s), vyce gpt-6-luna 80.7 s (~21 tok/s, 4 concurrent).
-    _first = os.getenv("PROSPER_FIRST_PROVIDER", "").strip().lower()
+    _first = (FIRST_PROVIDER_OVERRIDE.get() or os.getenv("PROSPER_FIRST_PROVIDER", "")).strip().lower()
     if _first:
         _head = [a for a in attempts if a[0] == _first]
         if _head:

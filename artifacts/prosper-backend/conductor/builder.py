@@ -2780,6 +2780,28 @@ class UnitBuilder:
         registry: ContractRegistry,
         workspace_root: Path,
     ) -> UnitBuildResult:
+        # The fast provider writes ordinary units; the unit that wires every sibling must follow an exact export
+        # list, which the fast model ignored (T7: PlayerController, EnemyWaves, EffectsSystem, UIHud invented).
+        # PROSPER_STRONG_UNITS names those units; PROSPER_STRONG_PROVIDER is the provider they use first.
+        _strong = [u.strip() for u in os.environ.get("PROSPER_STRONG_UNITS", "integration_pass").split(",") if u.strip()]
+        _tok = None
+        if unit.id in _strong and os.environ.get("PROSPER_FIRST_PROVIDER"):
+            from core import cost_router as _cr
+            _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(os.environ.get("PROSPER_STRONG_PROVIDER", "vyce"))
+        try:
+            return await self._build_impl(plan, unit, registry, workspace_root)
+        finally:
+            if _tok is not None:
+                from core import cost_router as _cr
+                _cr.FIRST_PROVIDER_OVERRIDE.reset(_tok)
+
+    async def _build_impl(
+        self,
+        plan: ProjectPlan,
+        unit: Unit,
+        registry: ContractRegistry,
+        workspace_root: Path,
+    ) -> UnitBuildResult:
         # These two bookend units are deterministic and never use the LLM
         # output. This dispatch used to sit AFTER the chunked emit below, so
         # every build first paid for several full LLM generations (minutes
