@@ -123,6 +123,15 @@ def play(pid: str, entries: Optional[Dict[str, List[registry.Entry]]] = None, ga
            "detail": detail[:1500], "errors": errors, "seconds": round(time.time() - t0, 1), "pipeline": registry.pipeline_sha(),
            "at": int(time.time())}
     record(res)
+    for en in entries[pid]:                               # keep the failure on the manifest too, so `packs list` shows it
+        if not (en.dir / mf.MANIFEST).is_file():
+            continue
+        cur = mf.read(en.dir)
+        if verdict == "playable":
+            cur.pop("failing", None)
+        else:
+            cur["failing"] = {"verdict": verdict, "at": res["at"], "hash": res["hash"], "detail": detail[:200]}
+        mf.write(en.dir, cur)
     if verdict == "playable":
         for en in entries[pid]:                           # seed and its installed copy carry the same record
             cur = mf.read(en.dir) if (en.dir / mf.MANIFEST).is_file() else registry.refresh(en, bump=False)

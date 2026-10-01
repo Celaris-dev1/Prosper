@@ -60,3 +60,17 @@ def test_parent_relative_index_import_resolves_exactly_not_by_basename():
     }
     out = m._fix_imports(dict(tree), "phaser+js")
     assert out["integration_pass/integration_pass/scenes/GameScene.ts"].splitlines()[0] == "import { ADDONS } from '../addons/index';"
+
+
+def test_an_import_that_already_resolves_is_not_fuzzy_matched_to_another_unit():
+    """Regression: './tower_upgrades/index' resolved exactly, but the fuzzy unit-name matching ran first and moved it to
+    the unit 'tower_system' (common prefix 'tower'), then to an arbitrary index.ts (tower defense large: MERGE_FAILED)."""
+    from core import game_system_merger as m
+    tree = {
+        "integration_pass/integration_pass/addons/index.ts": "import { addon as a } from './tower_upgrades/index';\nexport const ADDONS = [a];\n",
+        "integration_pass/integration_pass/addons/tower_upgrades/index.ts": "export const addon = { id: 'tu' };\n",
+        "tower_system/systems/tower/index.ts": "export class TowerSystem {}\n",
+        "economy_system/systems/economy/index.ts": "export class Gold {}\n",
+    }
+    out = m._fix_imports(dict(tree), "phaser+js")
+    assert out["integration_pass/integration_pass/addons/index.ts"].splitlines()[0] == "import { addon as a } from './tower_upgrades/index';"

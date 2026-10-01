@@ -336,6 +336,16 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                 # to the basename search below, which picks an ARBITRARY file with that stem (set order): GameScene's
                 # '../addons/index' became '../addons/weapon_upgrades/index' and the shooter medium template booted blank
                 candidate = posixpath.normpath(str(PurePosixPath(base) / imported))
+                # An import that already resolves EXACTLY (and exports what it asks for) is left alone. The structural
+                # and fuzzy-unit-name guesses below are for imports that do not resolve; run first, a segment like
+                # 'tower_upgrades' fuzzy-matched the unit 'tower_system' and replaced a correct './tower_upgrades/index'
+                # (phaser tower defense large template: MERGE_FAILED).
+                for _x in ("", ".js", ".ts", ".tsx", ".mjs", "/index.js", "/index.ts"):
+                    if candidate + _x in all_paths:
+                        _nm = _clause_names()
+                        if not _nm or _target_exports(working.get(candidate + _x, ""), _nm):
+                            return match.group(0)
+                        break
                 # A file nested two-plus directories deep inside its OWN unit
                 # (e.g. integration_pass/integration_pass/GameScene.ts) whose
                 # import has only enough `../` to reach the wrong ancestor

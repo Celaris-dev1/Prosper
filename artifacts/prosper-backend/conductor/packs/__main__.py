@@ -94,7 +94,9 @@ def main(argv=None) -> int:
                 continue
             v = m.get("verified") or {}
             lic = ",".join((m.get("license") or {}).get("assets") or []) or "-"
-            print(f"{pid:42s} {m['kind']:8s} {m['engine']:7s} v{m['version']:7s} {v.get('level', 'none'):9s} {lic}")
+            f = m.get("failing")
+            flag = f" FAILING:{f['verdict']}" if f and f.get("hash") == registry.hash_of(entries[pid][0])["hash"] else ""
+            print(f"{pid:42s} {m['kind']:8s} {m['engine']:7s} v{m['version']:7s} {v.get('level', 'none'):9s} {lic}{flag}")
         return 0
     if a.cmd == "validate":
         bad = registry.validate_all()

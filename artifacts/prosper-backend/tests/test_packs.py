@@ -360,3 +360,12 @@ def test_real_packs_have_no_new_problems():
     r = RG.static()
     assert r["new"] == {}, f"new pack problems: {r['new']}"
     assert r["stale_known"] == {}, f"remove from known_issues.json: {r['stale_known']}"
+
+
+def test_failing_run_is_recorded_on_the_manifest_and_cleared_by_a_pass(logged):
+    seed = logged / "seeds" / "phaser__demo__small"
+    RG.play("phaser.shooter.small", R.discover(), gate=lambda c, m, s: {"verdict": "blank-render", "detail": "black"})
+    f = mf.read(seed)["failing"]
+    assert f["verdict"] == "blank-render" and f["hash"] == mf.read(seed)["content"]["hash"]
+    RG.play("phaser.shooter.small", R.discover(), gate=lambda c, m, s: {"verdict": "playable"})
+    assert "failing" not in mf.read(seed)
