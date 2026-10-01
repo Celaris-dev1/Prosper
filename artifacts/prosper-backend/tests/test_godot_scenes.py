@@ -337,3 +337,12 @@ def test_input_map_registers_every_action_the_scripts_use(tmp_path):
     before = proj
     _ensure_input_map(tmp_path)
     assert (tmp_path / "project.godot").read_text() == before
+
+
+def test_scene_contract_assigns_the_game_flow():
+    from core import godot_scenes as gs
+    req = {"main_menu": "ui_system", "game": "integration_pass", "game_over": "ui_system"}
+    game = gs.prompt_block("integration_pass", req)
+    menu = gs.prompt_block("ui_system", req)
+    assert "must NOT build a menu" in game and "change_scene_to_file" not in game
+    assert "change_scene_to_file(\"res://scenes/game.tscn\")" in menu

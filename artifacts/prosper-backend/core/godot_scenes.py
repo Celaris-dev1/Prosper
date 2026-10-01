@@ -97,6 +97,16 @@ def prompt_block(unit_id: str, required: Dict[str, str]) -> str:
             lines.append("- `game.tscn` is the world container: a Node2D (Node3D for a 3D game) root with "
                          "the level, background and walls only. Player, enemies and HUD are added by "
                          "their own units: do NOT instance them inside game.tscn.\n")
+            lines.append("- GAME FLOW: only `main_menu.tscn` has a title or start screen. The game scene and its "
+                         "scripts must NOT build a menu, a title, a DEPLOY/PLAY/START button or a wait-for-start "
+                         "state: gameplay (player, enemies, waves) begins as soon as the scene is ready. "
+                         "A second start screen inside the game scene leaves the player stuck on a menu "
+                         "after pressing Play (G7 a47df081).\n")
+        if "main_menu" in mine:
+            lines.append("- GAME FLOW: the Play/Deploy button handler must be exactly "
+                         "`get_tree().change_scene_to_file(\"res://scenes/game.tscn\")` (also on Enter/Space via "
+                         "ui_accept), and Quit calls `get_tree().quit()`. Do not start gameplay inside the menu "
+                         "scene, and do not leave the button disabled.\n")
     lines.append(
         "- .tscn format (a node without `parent=` is a hard load error unless it is the FIRST node):\n"
         "```\n[gd_scene load_steps=2 format=3]\n\n"
