@@ -909,6 +909,7 @@ _CONST_CALLS = {"preload", "Vector2", "Vector2i", "Vector3", "Vector3i", "Vector
 
 # Names models invent or carry over from Godot 3 whose Godot 4 class shares no spelling.
 _CLASS_ALIASES = {
+    "SkyMaterial": "ProceduralSkyMaterial", "ProceduralSky": "ProceduralSkyMaterial", "PanoramaSky": "PanoramaSkyMaterial",
     "PointLight3D": "OmniLight3D", "PointLight": "OmniLight3D", "OmniLight": "OmniLight3D",
     "Spatial": "Node3D", "KinematicBody": "CharacterBody3D", "KinematicBody3D": "CharacterBody3D",
     "KinematicBody2D": "CharacterBody2D", "Particles": "GPUParticles3D", "Particles2D": "GPUParticles2D",
