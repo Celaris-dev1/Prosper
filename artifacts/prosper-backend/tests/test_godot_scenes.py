@@ -244,3 +244,9 @@ def test_undefined_signal_bus_is_synthesized_and_registered(tmp_path):
     register_autoloads(units)
     assert 'SignalBus="*res://scripts/_prosper/bus_SignalBus.gd"' in (units / "project.godot").read_text()
     assert not gs.lint_autoloads(units)
+
+
+def test_raycast_result_alias_points_to_dictionary():
+    from core.godot_scenes import _closest_class, _api_members
+    assert _closest_class("PhysicsRayQueryResult3D", set(_api_members())) == "Dictionary"
+    assert _closest_class("ParticleMaterial", set(_api_members())) == "ParticleProcessMaterial"

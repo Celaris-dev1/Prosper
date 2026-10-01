@@ -703,13 +703,15 @@ _CLASS_ALIASES = {
     "RigidBody": "RigidBody3D", "StaticBody": "StaticBody3D", "CollisionShape": "CollisionShape3D",
     "MeshInstance": "MeshInstance3D", "DirectionalLight": "DirectionalLight3D", "SpotLight": "SpotLight3D",
     "AudioStreamPlayer2D3D": "AudioStreamPlayer3D", "PoolVector3Array": "PackedVector3Array",
+    "PhysicsRayQueryResult3D": "Dictionary", "PhysicsRayQueryResult2D": "Dictionary",
+    "RayCastResult": "Dictionary", "ParticleMaterial": "ParticleProcessMaterial",
 }
 
 
 def _closest_class(name: str, names: set) -> Optional[str]:
     """Closest Godot class: known alias first, then the same CamelCase words reordered, then spelling."""
     import difflib
-    if name in _CLASS_ALIASES and _CLASS_ALIASES[name] in names:
+    if name in _CLASS_ALIASES and (_CLASS_ALIASES[name] in names or _CLASS_ALIASES[name] in ("Dictionary", "Array")):
         return _CLASS_ALIASES[name]
     words = sorted(re.findall(r"[A-Z][a-z0-9]*|\d+", name))
     for n in sorted(names):
