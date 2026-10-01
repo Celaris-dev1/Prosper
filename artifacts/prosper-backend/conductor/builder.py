@@ -1388,6 +1388,22 @@ def build_prompt(
             "particle bursts on hits, camera shake. Flat default-grey meshes are a defect.\n"
             "- Files under `prosper/` are pipeline-owned: never write or edit them.\n"
         )
+        # The unit that wires every sibling gets the real imports, resolved from its own entry file. This used to
+        # sit in a branch the three.js integration unit never reaches, so it guessed names every round (T7:
+        # PlayerController, EnemyWaves, EffectsSystem, UIHud do not exist).
+        if unit.id == "integration_pass" and workspace_root is not None and project_id:
+            try:
+                from conductor import ts_check as _tsc
+                _il = _tsc.import_lines(workspace_root / "projects" / project_id / "units")
+                if _il:
+                    context += (
+                        "\n\nREAL IMPORTS (as seen from integration_pass/src/integration/main.ts; copy these lines, then call the "
+                        "classes and functions they name. Any other name or path does not exist and fails the build). "
+                        "Import and start every unit:\n" + "\n".join(_il) + "\n"
+                        "Examples of names that do NOT exist unless listed above: PlayerController, EnemyWaves, EffectsSystem, "
+                        "UIHud, Hud. Use the exact exported names.\n")
+            except Exception as _il_e:
+                print(f"[conductor] real-import block skipped for integration_pass: {_il_e}")
     if _is_godot_unit:
         try:
             from core import godot_scenes as _gscn
