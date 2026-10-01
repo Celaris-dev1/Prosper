@@ -2395,6 +2395,14 @@ class ConductorService:
                                      "the call or the definition so they agree):\n" + ts_check.summarize(issues)).strip()
             except Exception as e:
                 print(f"[conductor] ts_check skipped: {e}")
+        # esbuild errors from the merge that produced this build, whether or not tsc found anything
+        try:
+            from core import game_system_merger as _gsm
+            if _gsm.LAST_BUNDLE_ERRORS and out.get("verdict") != "playable":
+                out["detail"] = (str(out.get("detail", "")) + "\nBUNDLE ERRORS (esbuild could not build the game entry, which is "
+                                 "why it did not boot):\n" + "\n".join(_gsm.LAST_BUNDLE_ERRORS[:6])).strip()
+        except Exception:
+            pass
         return out
 
     def _verify_browser_playable(self, pid: str, units_dir, platform: str,

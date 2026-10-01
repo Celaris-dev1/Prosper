@@ -1280,6 +1280,11 @@ def _find_phaser_boot_module(file_tree: FileTree) -> str | None:
     return "./" + (integration or candidates[0]).lstrip("./")
 
 
+# esbuild errors from the most recent merge, so the play-gate evidence can name them (a failed entry bundle used to
+# fall back silently to a smaller one and the game "did not boot" with no reason given).
+LAST_BUNDLE_ERRORS: List[str] = []
+
+
 def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Optional[List[str]]]:
     """Bundle the TypeScript frontend to a single plain-JS ESM entry.
 
@@ -1292,6 +1297,7 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
     missing esbuild), returns (None, None) so the caller keeps whatever index
     already exists rather than synthesizing a broken boot.
     """
+    LAST_BUNDLE_ERRORS.clear()
     import shutil
     import subprocess
     import tempfile
@@ -1753,6 +1759,7 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                                 _head.append(_pair)
                             if len(_head) >= 6:
                                 break
+                        LAST_BUNDLE_ERRORS.extend(f"{cand}: {_u}" for _u in _head)
                         print(f"[merger] ⚠️  esbuild could not bundle {cand} "
                               f"({len(_head)} error(s)); last error: {_err}")
                         for _u in _head:
