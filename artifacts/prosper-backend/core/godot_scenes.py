@@ -1106,6 +1106,11 @@ def promote_singleton_classes(units_dir: Path) -> Dict[str, str]:
         static_fns = set(re.findall(r"^static\s+func\s+([A-Za-z]\w*)", text, re.M))
         used_members = set()
         blocked = False
+        # the script's own body: `var x: GameEvents`, `GameEvents.new()` or `is GameEvents` stop working once class_name is dropped
+        _own = re.sub(r"^class_name[^\n]*\n?", "", _strip_code(text), count=1, flags=re.M)
+        if re.search(r"\b" + re.escape(name) + r"\s*\.\s*new\b", _own) or \
+                re.search(r"(?::[ \t]*|->[ \t]*|\bas[ \t]+|\bis[ \t]+|Array\[[ \t]*)" + re.escape(name) + r"\b", _own):
+            continue
         for q, other in texts.items():
             if q == p:
                 continue

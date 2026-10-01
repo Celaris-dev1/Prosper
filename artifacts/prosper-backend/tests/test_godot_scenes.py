@@ -426,3 +426,15 @@ def test_a_class_that_is_instantiated_or_used_as_a_type_is_not_promoted(tmp_path
     (d / "gun.gd").write_text("extends Node3D\nfunc _ready():\n\tvar b = Bolt.new()\n\tBolt.fire()\n")
     (tmp_path / "project.godot").write_text("[application]\nconfig/name=\"x\"\n")
     assert gs.promote_singleton_classes(tmp_path) == {}
+
+
+def test_a_class_that_uses_its_own_name_as_a_type_is_not_promoted(tmp_path):
+    from core import godot_scenes as gs
+    d = tmp_path / "scripts" / "core"
+    d.mkdir(parents=True)
+    (d / "game_events.gd").write_text(
+        "class_name GameEvents\nextends Node\nfunc add_score(n):\n\tpass\nfunc merge(other: GameEvents):\n\tpass\n")
+    (d / "drone.gd").write_text("extends Node3D\nfunc _ready():\n\tGameEvents.add_score(1)\n")
+    (tmp_path / "project.godot").write_text("[application]\nconfig/name=\"x\"\n")
+    assert gs.promote_singleton_classes(tmp_path) == {}
+    assert "class_name GameEvents" in (d / "game_events.gd").read_text()
