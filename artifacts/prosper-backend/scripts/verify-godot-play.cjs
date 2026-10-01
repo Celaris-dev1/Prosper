@@ -78,7 +78,6 @@ const BENIGN = /leaked at exit|Pages in use exist at exit|PagedAllocator|Build c
   const idleDiff = gridDiff(grids[0], grids[1]);
   const live = idleDiff >= LIVE_MIN;
   const attempts = [
-    ['tab_enter', async () => { await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); }],
     ['enter', async () => { await page.keyboard.press('Enter'); }],
     ['space', async () => { await page.keyboard.press('Space'); }],
     ['click_395', async () => { await page.mouse.click(640, 395); }],
@@ -86,6 +85,7 @@ const BENIGN = /leaked at exit|Pages in use exist at exit|PagedAllocator|Build c
     ['click_430', async () => { await page.mouse.click(640, 430); }],
     ['click_470', async () => { await page.mouse.click(640, 470); }],
     ['click_520', async () => { await page.mouse.click(640, 520); }],
+    ['tab_enter', async () => { await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); }],
   ];
   const tried = [];
   let startedBy = null;

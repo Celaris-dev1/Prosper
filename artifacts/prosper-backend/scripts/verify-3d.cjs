@@ -90,11 +90,11 @@ const EPS = 0.05;
 
   // ---- start: Enter, Space, click the middle, click lower; success = the world changed ----
   const attempts = [
-    ['tab_enter', async () => { await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); }],
     ['enter', async () => { await page.keyboard.press('Enter'); }],
     ['space', async () => { await page.keyboard.press('Space'); }],
     ['click_mid', async () => { await page.mouse.click(W / 2, H * 0.55); }],
     ['click_low', async () => { await page.mouse.click(W / 2, H * 0.72); }],
+    ['tab_enter', async () => { await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); }],
   ];
   let cur = sIdle || s0, startedBy = null;
   const hasBodies = (s) => ((s && s.bodies) || []).length > 0;
