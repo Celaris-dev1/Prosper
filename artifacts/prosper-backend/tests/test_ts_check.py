@@ -267,3 +267,14 @@ def test_type_errors_carry_the_offending_source_line(tmp_path, monkeypatch):
     issues = ts_check.check(tmp_path)
     assert issues[0]["src"] == "const d = new Spawner(scene, cfg);"
     assert "| const d = new Spawner(scene, cfg);" in ts_check.summarize(issues)
+
+
+def test_window_global_properties_are_not_reported(tmp_path, monkeypatch):
+    from conductor import ts_check
+    import types
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": "window.__prosperState = {};\\nhud.nope();\\n"})
+    out = ("integration_pass/src/integration/main.ts(1,8): error TS2339: Property '__prosperState' does not exist on type 'Window & typeof globalThis'.\\n"
+           "integration_pass/src/integration/main.ts(2,5): error TS2339: Property 'nope' does not exist on type 'Hud'.\\n")
+    monkeypatch.setattr(ts_check.shutil, "which", lambda n: "/usr/bin/tsc")
+    monkeypatch.setattr(ts_check.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=out))
+    assert [i["line"] for i in ts_check.check(tmp_path)] == [2]

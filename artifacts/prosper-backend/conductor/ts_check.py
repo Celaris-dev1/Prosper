@@ -56,6 +56,9 @@ def check(units_dir: Path, timeout: int = 120) -> List[Dict[str, Any]]:
         if not m or m.group("code") not in _KEEP:
             continue
         rel = m.group("file")
+        # `window.__prosperState = ...` is required by the play-gate contract; TS cannot know the property, JS does not care
+        if "on type 'Window & typeof globalThis'" in m.group("msg") or "on type 'Window'" in m.group("msg"):
+            continue
         # tests are never bundled into the game: their type errors (jest globals, mocks) are not runtime defects
         if ".test." in rel or ".spec." in rel or "/__tests__/" in rel or "/tests/" in rel:
             continue
