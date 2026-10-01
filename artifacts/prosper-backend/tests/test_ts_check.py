@@ -211,8 +211,8 @@ def test_api_surface_lists_constructor_and_public_methods(tmp_path):
         "export function makeBus(name: string) { return name; }\n")})
     _unit(tmp_path, "integration_pass", "integration", {"main.ts": "export const x = 1;\n"})
     out = ts_check.api_surface(tmp_path)
-    assert any(l.startswith("UiHud: constructor(root: HTMLElement, bus: EventBus); showMenu(title: string)") for l in out)
-    assert "function makeBus(name: string)" in out
+    assert any(l.startswith("[ui_hud] UiHud: constructor(root: HTMLElement, bus: EventBus); showMenu(title: string)") for l in out)
+    assert "[ui_hud] function makeBus(name: string)" in out
     assert not any("_tick" in l for l in out)
 
 
@@ -226,3 +226,15 @@ def test_type_errors_in_test_files_are_not_reported(tmp_path, monkeypatch):
     monkeypatch.setattr(ts_check.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=out))
     issues = ts_check.check(tmp_path)
     assert [i["file"] for i in issues] == ["integration_pass/src/integration/main.ts"]
+
+
+def test_every_unit_gets_a_share_of_the_surface_and_public_fields_are_listed(tmp_path):
+    from conductor import ts_check
+    big = "".join(f"export function helper{n}(a: number, b: number, c: number, d: number) {{ return a; }}\n" for n in range(120))
+    _unit(tmp_path, "arena_world", "arena", {"index.ts": "export * from './big.ts';\n", "big.ts": big})
+    _unit(tmp_path, "ui_hud", "ui_hud", {"index.ts": (
+        "export class UiHud {\n  readonly menu: MenuScreen;\n  readonly hud: CombatHud;\n  destroy(): void {}\n}\n")})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": "export const x = 1;\n"})
+    out = ts_check.api_surface(tmp_path)
+    ui = [l for l in out if l.startswith("[ui_hud]")]
+    assert ui and "fields menu: MenuScreen, hud: CombatHud" in ui[0]

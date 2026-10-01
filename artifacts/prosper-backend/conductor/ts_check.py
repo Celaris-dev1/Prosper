@@ -527,23 +527,27 @@ _IFACE_RE = re.compile(r"^export\s+interface\s+(\w+)[^{]*\{([^}]*)\}", re.M)
 _FUNC_RE = re.compile(r"^export\s+(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*([^{;=]+))?", re.M)
 
 
-def api_surface(units_dir: Path, limit_chars: int = 8000) -> List[str]:
-    """One line per exported class or function: constructor and public method signatures.
+_FIELD_RE = re.compile(r"^ {2}(?:public\s+)?(?:static\s+)?(?:readonly\s+)([A-Za-z]\w*)\??\s*:\s*([^;=\n]+)", re.M)
 
-    The integration unit invented methods and argument counts (hud.showMenu(), 3 arguments for a 0-argument call)
-    because it only saw export names. Signatures are what it needs to call each unit correctly."""
+
+def api_surface(units_dir: Path, limit_chars: int = 9000) -> List[str]:
+    """One line per exported class, function or interface of every unit: constructor, public fields and methods, return types.
+
+    The integration unit invented methods and argument counts (hud.showMenu(), UiHud.show()) because it only saw export names.
+    Each unit gets its own share of the budget: with one shared cap the last unit alphabetically (ui_hud, the one the
+    integration unit gets most wrong) was cut off entirely."""
     units_dir = Path(units_dir)
     files, unit_files = _scan(units_dir)
+    units = [u for u in sorted(unit_files) if u != "integration_pass"]
+    share = max(limit_chars // max(len(units), 1), 700)
     out: List[str] = []
-    size = 0
-    for unit in sorted(unit_files):
-        if unit == "integration_pass":
-            continue
+    for unit in units:
         # only what the unit's barrel exports: helpers inside one unit would crowd out the others' real surface
         barrels = [r for r in unit_files[unit] if posixpath.basename(r).rsplit(".", 1)[0] == "index"]
         public = set()
         for b in barrels:
             public |= _exports(units_dir, b, files)
+        lines: List[str] = []
         for rel in sorted(unit_files[unit]):
             if not rel.endswith((".ts", ".tsx")):
                 continue
@@ -551,10 +555,17 @@ def api_surface(units_dir: Path, limit_chars: int = 8000) -> List[str]:
                 t = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
             except Exception:
                 continue
+            for m in _IFACE_RE.finditer(t):
+                if public and m.group(1) not in public:
+                    continue
+                fields = re.sub(r"\s+", " ", re.sub(r"//[^\n]*|/\*.*?\*/", "", m.group(2), flags=re.S)).strip().rstrip(";")
+                if fields:
+                    lines.append(f"interface {m.group(1)} {{ {fields[:240]} }}")
             for m in _CLASS_RE.finditer(t):
                 if public and m.group(1) not in public:
                     continue
                 body = t[m.end():m.end() + 6000]
+                parts = [f"{fm.group(1)}: {re.sub(r'\\s+', ' ', fm.group(2)).strip()}" for fm in _FIELD_RE.finditer(body)][:8]
                 sigs = []
                 for mm in _METHOD_RE.finditer(body):
                     name = mm.group(1)
@@ -564,20 +575,19 @@ def api_surface(units_dir: Path, limit_chars: int = 8000) -> List[str]:
                     sigs.append(f"{name}({re.sub(r'\s+', ' ', mm.group(2)).strip()})" + (f": {ret}" if ret and name != "constructor" else ""))
                     if len(sigs) >= 10:
                         break
-                if sigs:
-                    out.append(f"{m.group(1)}: " + "; ".join(sigs))
-            for m in _IFACE_RE.finditer(t):
-                if public and m.group(1) not in public:
-                    continue
-                fields = re.sub(r"\s+", " ", re.sub(r"//[^\n]*|/\*.*?\*/", "", m.group(2), flags=re.S)).strip().rstrip(";")
-                if fields:
-                    out.append(f"interface {m.group(1)} {{ {fields[:240]} }}")
+                if sigs or parts:
+                    lines.append(f"{m.group(1)}: " + ("fields " + ", ".join(parts) + "; " if parts else "") + "; ".join(sigs))
             for m in _FUNC_RE.finditer(t):
                 if public and m.group(1) not in public:
                     continue
                 ret = re.sub(r'\s+', ' ', m.group(3) or '').strip()
-                out.append(f"function {m.group(1)}({re.sub(r'\s+', ' ', m.group(2)).strip()})" + (f": {ret}" if ret else ""))
-            size = sum(len(x) for x in out)
-            if size > limit_chars:
-                return out
+                lines.append(f"function {m.group(1)}({re.sub(r'\s+', ' ', m.group(2)).strip()})" + (f": {ret}" if ret else ""))
+        # classes first (the objects the integration unit calls), then interfaces, then functions
+        lines.sort(key=lambda l: (0 if not l.startswith(("interface ", "function ")) else 1 if l.startswith("interface ") else 2))
+        used = 0
+        for l in lines:
+            if used + len(l) > share:
+                break
+            out.append(f"[{unit}] {l}")
+            used += len(l)
     return out
