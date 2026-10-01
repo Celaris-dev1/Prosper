@@ -69,8 +69,15 @@ def check(units_dir: Path, timeout: int = 120) -> List[Dict[str, Any]]:
             ln, col = int(m.group("line")), int(m.group("col"))
             if 0 < ln <= len(cache[path]) and _on_this(cache[path][ln - 1], col):
                 continue
-        found.append({"unit": rel.split("/", 1)[0], "file": rel, "line": int(m.group("line")),
-                      "code": m.group("code"), "message": m.group("msg")})
+        if path not in cache:
+            try:
+                cache[path] = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+            except Exception:
+                cache[path] = []
+        _ln = int(m.group("line"))
+        _src = cache[path][_ln - 1].strip()[:140] if 0 < _ln <= len(cache[path]) else ""
+        found.append({"unit": rel.split("/", 1)[0], "file": rel, "line": _ln,
+                      "code": m.group("code"), "message": m.group("msg"), "src": _src})
     return found
 
 
@@ -83,7 +90,8 @@ def summarize(issues: List[Dict[str, Any]], limit: int = 24, per_unit: int = 6) 
     picked: List[Dict[str, Any]] = []
     for _, lst in sorted(by_unit.items(), key=lambda kv: -len(kv[1])):
         picked.extend(lst[:per_unit])
-    return "\n".join(f"{i['file']}:{i['line']} {i['code']} {i['message']}" for i in picked[:limit])
+    return "\n".join(f"{i['file']}:{i['line']} {i['code']} {i['message']}" + (f"   | {i['src']}" if i.get("src") else "")
+                     for i in picked[:limit])
 
 
 def owner(issues: List[Dict[str, Any]], known_units: set) -> str:

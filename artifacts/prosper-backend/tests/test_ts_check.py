@@ -255,3 +255,15 @@ def test_a_sibling_that_exists_or_belongs_to_another_unit_is_not_reported(tmp_pa
     _unit(tmp_path, "scene_renderer", "scene_renderer", {
         "index.ts": "import { a } from './camera';\nimport { b } from '../../../other/src/other/x';\n", "camera.ts": "export const a = 1;\n"})
     assert ts_check.missing_sibling_modules(tmp_path) == []
+
+
+def test_type_errors_carry_the_offending_source_line(tmp_path, monkeypatch):
+    from conductor import ts_check
+    import types
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": "const a = 1;\nconst d = new Spawner(scene, cfg);\n"})
+    out = "integration_pass/src/integration/main.ts(2,11): error TS2554: Expected 6 arguments, but got 2.\n"
+    monkeypatch.setattr(ts_check.shutil, "which", lambda n: "/usr/bin/tsc")
+    monkeypatch.setattr(ts_check.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=out))
+    issues = ts_check.check(tmp_path)
+    assert issues[0]["src"] == "const d = new Spawner(scene, cfg);"
+    assert "| const d = new Spawner(scene, cfg);" in ts_check.summarize(issues)
