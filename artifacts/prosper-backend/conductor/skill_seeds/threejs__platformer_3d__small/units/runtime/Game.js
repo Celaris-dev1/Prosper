@@ -68,6 +68,8 @@ export class Game {
 
   async boot(manifest = {}, { music = 'menu' } = {}) {
     await this.assets.load(manifest, (f) => this.ui.setLoading(f, f < 1 ? 'loading assets' : 'ready'));
+    // manifest.sounds = { name: 'audio/file.ogg' }: sample files override the procedural recipe of the same name (a failed file keeps the recipe)
+    for (const [n, u] of Object.entries(manifest.sounds || {})) this.audio.register(n, this.assets.url(u));
     if (this.assets.failed.length) console.warn('[game] assets failed:', this.assets.failed.map((f) => f.name).join(', '));
     this.ui.hideLoading();
     this.mode = 'menu'; this.ui.showMenu(); this.audio.music(music);

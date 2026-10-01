@@ -29,7 +29,10 @@ async function main() {
   const KIT = 'asset_manifest/assets3d/';
   const names = ['character-human', 'character-orc', 'floor', 'floor-detail', 'wall', 'column', 'chest', 'key', 'potion', 'coin', 'gate', 'trap', 'barrel', 'pot', 'rocks', 'stones'];
   const models = {}; for (const n of names) models[n] = KIT + n + '.glb';
-  await game.boot({ models });
+  const AU = 'asset_manifest/audio/';
+  const sounds = { swing: 'knifeSlice.ogg', hit: 'impactPunch_medium_000.ogg', hurt: 'impactSoft_heavy_000.ogg', coin: 'handleCoins.ogg', step: 'footstep00.ogg', gate: 'doorOpen_1.ogg', chest: 'creak2.ogg', clang: 'impactMetal_light_001.ogg', pickup: 'cloth1.ogg', boom: 'impactMetal_heavy_000.ogg' };
+  for (const k of Object.keys(sounds)) sounds[k] = AU + sounds[k];
+  await game.boot({ models, sounds });
 
   const hero = new Hero(game, { model: K.hero }); game.scene.add(hero.object);
   const cam = new ChaseCam(game.camera, { distance: 6.5, height: 6.5, lookHeight: 0.8, stiffness: 7, fov: 52, minPitch: 0.4, maxPitch: 1.2 });
@@ -69,12 +72,12 @@ async function main() {
   function interact() {
     const p = hero.pos;
     for (const c of dungeon.chests) if (!c.open && Math.hypot(c.x - p.x, c.z - p.z) < 2.2) {
-      c.open = true; c.anim.play('open', { loop: false }); game.audio.play('powerup', { volume: 0.7 });
+      c.open = true; c.anim.play('open', { loop: false }); game.audio.play('chest', { volume: 0.8 });
       const r = Math.random(); if (r < 0.5) { hero.potions++; floaters.add('+POTION', c.obj.position, '#7ef'); } else { hero.coins += 25; floaters.add('+25', c.obj.position, '#fd3'); }
     }
     const g = dungeon.gate;
     if (Math.hypot(g.x - p.x, g.z - p.z) < 3.4) {
-      if (!g.open && hero.keys > 0) { hero.keys--; dungeon.openGate(); game.audio.play('win', { volume: 0.7 }); game.ui.toast('GATE UNLOCKED'); }
+      if (!g.open && hero.keys > 0) { hero.keys--; dungeon.openGate(); game.audio.play('gate'); game.ui.toast('GATE UNLOCKED'); }
       else if (!g.open) game.ui.toast('LOCKED – find the key');
     }
   }
@@ -96,7 +99,7 @@ async function main() {
         for (const e of swingTargets(hero, orcs)) {
           const dmg = Math.round(HERO.damage * (0.9 + Math.random() * 0.2)), dead = e.hurt(dmg, hero.pos, HERO.knockback);
           floaters.add(String(dmg), e.pos, '#ffd23f'); game.audio.play('hit', { volume: 0.8 }); cam.shake.add(e.boss ? 0.12 : 0.18);
-          if (dead) { kills++; game.score += e.boss ? 1000 : 100; hero.coins += e.boss ? 100 : 5; game.audio.play('explosion', { volume: 0.5 }); }
+          if (dead) { kills++; game.score += e.boss ? 1000 : 100; hero.coins += e.boss ? 100 : 5; game.audio.play('boom', { volume: 0.7 }); }
         }
       }
       else if (kind === 'roll') game.audio.play('boost', { volume: 0.5 });
@@ -109,8 +112,8 @@ async function main() {
     for (const it of dungeon.items) if (!it.taken && Math.hypot(it.x - hero.pos.x, it.z - hero.pos.z) < 1.4) {
       it.taken = true; it.obj.visible = false;
       if (it.kind === 'coin') { hero.coins += 10; game.score += 10; game.audio.play('coin'); }
-      else if (it.kind === 'potion') { hero.potions++; game.audio.play('powerup', { volume: 0.6 }); floaters.add('+POTION', hero.pos, '#7ef'); }
-      else if (it.kind === 'key') { hero.keys++; game.audio.play('powerup'); game.ui.toast('KEY FOUND – reach the gate'); }
+      else if (it.kind === 'potion') { hero.potions++; game.audio.play('pickup'); floaters.add('+POTION', hero.pos, '#7ef'); }
+      else if (it.kind === 'key') { hero.keys++; game.audio.play('clang'); game.ui.toast('KEY FOUND – reach the gate'); }
     }
     for (const t of dungeon.traps) if (t.active && Math.hypot(t.x - hero.pos.x, t.z - hero.pos.z) < 1.0) hero.hurt(12 * D.dmg);
     // gate: stepping onto the open gate descends

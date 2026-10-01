@@ -207,7 +207,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("fetch"); p.add_argument("slug", nargs="+")
     p = sub.add_parser("list"); p.add_argument("slug"); p.add_argument("--tag")
-    p = sub.add_parser("pick"); p.add_argument("slug"); p.add_argument("names", nargs="+"); p.add_argument("--to", required=True)
+    p = sub.add_parser("pick"); p.add_argument("slug"); p.add_argument("names", nargs="+"); p.add_argument("--to", required=True); p.add_argument("--subdir", default="")
     a = ap.parse_args(argv)
     if a.cmd == "fetch":
         for s in a.slug:
@@ -218,7 +218,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             extra = f" size={r.get('size')} tris={r.get('triangles')} anim={len(r.get('animations') or [])}" if "triangles" in r else ""
             print(f"{r['name']:34s}{extra}")
     elif a.cmd == "pick":
-        print(pick(a.slug, a.names, Path(a.to)))
+        kind = KITS.get(a.slug, {}).get("kind", "models")
+        print(pick(a.slug, a.names, Path(a.to), a.subdir or ("audio" if kind == "audio" else "assets3d")))
     return 0
 
 
