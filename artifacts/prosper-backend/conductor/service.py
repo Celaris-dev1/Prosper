@@ -897,6 +897,34 @@ class ConductorService:
             _plat_low = (platform or "").lower()
             _is_godot = any(tok in _plat_low for tok in ("godot", "gdscript"))
 
+            # ── three.js IMPORT CONTRACT: every relative import between units must resolve to a
+            # real file. The integration unit writes `../enemy_waves/EnemyWaves.js` for modules the
+            # sibling never had (T7 dd83ac34, T5 f93d21f6); the merger then finds no real boot, falls
+            # back to a lone renderer or the seed, and the LLM units never run. Name each missing
+            # import with the sibling's real files and exports, and regenerate the importer.
+            if "three" in _plat_low:
+                try:
+                    from conductor import ts_check as _tsc
+                    _imp_fail = _tsc.cross_unit_imports(project_dir)
+                    _ids = {u.id for u in plan.units}
+                    _imp_fail = {u: m for u, m in _imp_fail.items() if u in _ids}
+                    if _imp_fail:
+                        _idetail = "\n".join(f"[{u}] {x}" for u, ms in _imp_fail.items() for x in ms[:8])[:2400]
+                        print(f"[conductor] ❌ three.js import contract: {dict((u, len(m)) for u, m in _imp_fail.items())}")
+                        for _u, _ms in _imp_fail.items():
+                            self.store.append_event(BuildEvent(
+                                project_id=plan.spec.id, unit_id=_u, kind="unit.wiring",
+                                payload={"verdict": "IMPORT_CONTRACT", "files": [m.split(":")[0] for m in _ms[:8]],
+                                         "error": ("Imports that resolve to no file. Import only files and names that exist:\n"
+                                                   + "\n".join(_ms[:8]))[:1500], "action": "REGEN_WIRING"}))
+                        self._project_regen_units = list(_imp_fail)
+                        self._persist_regen_evidence(plan.spec.id, {
+                            "gate": "threejs-import-contract", "verdict": "IMPORT_CONTRACT",
+                            "unit": ", ".join(self._project_regen_units), "detail": _idetail})
+                        return False
+                except Exception as _ic_e:
+                    print(f"[conductor] three.js import check skipped: {_ic_e}")
+
             # ── Godot assembly (wirer) runs BEFORE the gate so the gate judges
             # the WIRED game, not the bare entry points. Flat-packs scripts to
             # res://scripts/, registers constants as class_names, binds bare

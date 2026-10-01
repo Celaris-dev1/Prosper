@@ -82,3 +82,69 @@ def owner(issues: List[Dict[str, Any]], known_units: set) -> str:
         if i["unit"] in known_units:
             counts[i["unit"]] = counts.get(i["unit"], 0) + 1
     return max(counts, key=counts.get) if counts else ""
+
+
+# ── cross-unit import check ──────────────────────────────────────────────────
+
+_IMPORT_RE = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}/[^'"]+)['"]""")
+_EXPORT_RE = re.compile(r"export\s+(?:default\s+)?(?:async\s+)?(?:function|class|const|let|var|enum|type|interface)\s+(\w+)|export\s*\{([^}]*)\}")
+_SRC_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs")
+_ASSET_EXT = (".json", ".png", ".jpg", ".jpeg", ".webp", ".glb", ".gltf", ".bin", ".mp3", ".ogg", ".wav", ".css", ".svg", ".html", ".txt", ".wasm")
+_SKIP_DIRS = {"prosper", "node_modules", "assets", "contracts", "design_subagent", "asset_manifest"}
+
+
+def _candidates(path: str) -> List[str]:
+    stem = path.rsplit(".", 1)[0] if path.endswith(_SRC_EXT) else path
+    out = [path] + [stem + e for e in _SRC_EXT]
+    out += [path.rstrip("/") + "/index" + e for e in _SRC_EXT]
+    return out
+
+
+def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
+    """{importing unit: [relative imports that resolve nowhere]} for a merged three.js tree.
+
+    An import is fine when it resolves inside the importing unit, or in the tree with every unit's
+    folder overlaid (src/<unit>/x.ts reachable as src/<unit>/x.ts from any unit). Each defect names
+    the real files and exports of the unit the path points at, so the owner can fix the path."""
+    import posixpath
+    units_dir = Path(units_dir)
+    files: Dict[str, str] = {}
+    unit_files: Dict[str, List[str]] = {}
+    for p in units_dir.rglob("*"):
+        if not p.is_file() or p.suffix not in _SRC_EXT:
+            continue
+        rel = p.relative_to(units_dir).as_posix()
+        top = rel.split("/", 1)[0]
+        if top in _SKIP_DIRS or "/node_modules/" in rel or rel.startswith("main.js") or "/" not in rel:
+            continue
+        files[rel] = ""
+        unit_files.setdefault(top, []).append(rel)
+    overlay = {rel.split("/", 1)[1] for rel in files}
+    found: Dict[str, List[str]] = {}
+    for rel in files:
+        unit, inner = rel.split("/", 1)
+        try:
+            text = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for spec in dict.fromkeys(_IMPORT_RE.findall(text)):
+            if spec.lower().endswith(_ASSET_EXT):
+                continue
+            own = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
+            over = posixpath.normpath(posixpath.join(posixpath.dirname(inner), spec))
+            if own.split("/", 1)[0] in _SKIP_DIRS:
+                continue  # the probe shim, assets and contracts belong to the pipeline
+            if any(c in files for c in _candidates(own)) or any(c in overlay for c in _candidates(over)):
+                continue
+            hint = ""
+            for seg in over.split("/") + own.split("/"):
+                if seg in unit_files and seg != unit:
+                    names = []
+                    for f in unit_files[seg][:12]:
+                        body = (units_dir / f).read_text(encoding="utf-8", errors="replace")
+                        ex = [a or b for a, b in _EXPORT_RE.findall(body)]
+                        names.append(f"{f.split('/', 1)[1]} exports {', '.join(x.strip() for e in ex for x in e.split(',') if x.strip())[:80] or 'nothing'}")
+                    hint = f"; unit {seg} has: " + " | ".join(names)
+                    break
+            found.setdefault(unit, []).append(f"{inner}: import '{spec}' resolves to no file{hint}")
+    return found

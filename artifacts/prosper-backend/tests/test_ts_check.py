@@ -37,3 +37,18 @@ def test_flags_type_only_import_used_as_value(tmp_path):
                           "b/use.ts": "import type { DeathFx } from '../a/fx';\nexport const x = new DeathFx();\n"})
     out = T.check(u)
     assert any(i["code"] == "TS1361" and i["unit"] == "b" for i in out)
+
+
+def test_cross_unit_imports_flag_missing_sibling_files_with_real_names(tmp_path):
+    from conductor import ts_check
+    (tmp_path / "enemy_waves/src/enemy_waves").mkdir(parents=True)
+    (tmp_path / "enemy_waves/src/enemy_waves/wave_manager.ts").write_text("export class WaveManager {}\nexport function spawn() {}\n")
+    (tmp_path / "integration_pass/src/integration").mkdir(parents=True)
+    (tmp_path / "integration_pass/src/integration/bootstrap.ts").write_text(
+        "import { WaveManager } from '../enemy_waves/wave_manager.js';\n"      # fine: overlay resolves it
+        "import { EnemyWaves } from '../enemy_waves/EnemyWaves.js';\n"          # missing file
+        "import { x } from './local.js';\n")                                     # missing, own unit
+    out = ts_check.cross_unit_imports(tmp_path)
+    msgs = out["integration_pass"]
+    assert any("EnemyWaves.js" in m and "wave_manager.ts exports WaveManager, spawn" in m for m in msgs)
+    assert not any("wave_manager.js" in m for m in msgs)
