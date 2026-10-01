@@ -301,7 +301,7 @@ def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
             missing = [n for n in want if n and n not in have]
             if missing and have:
                 found.setdefault(unit, []).append(
-                    f"{inner}: imports {', '.join(missing)} from '{spec}', which exports only {', '.join(sorted(have))[:160]}")
+                    f"{inner}: imports {', '.join(missing)} from '{spec}', which exports only {', '.join(sorted(have))[:600]}")
     return found
 
 
