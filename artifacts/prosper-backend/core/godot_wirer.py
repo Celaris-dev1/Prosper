@@ -304,6 +304,7 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True,
     _flat_pack(scripts_root, units)
     _satisfy_dangling(scripts_root, units)
     _promote_assets(units_dir)
+    _ensure_icon(units_dir)
     _convert_gifs(units_dir)
     _promote_scenes(units_dir, required=set(required_scenes or ()))
     from core import godot_scenes as _gs
@@ -551,6 +552,22 @@ _SCENE_LITERAL_RE = re.compile(r'"res://([^"\n]+\.tscn)"')
 _EXT_PATH_RE = re.compile(r'(\[ext_resource\b[^\]\n]*?\bpath=")(res://[^"]+)(")')
 _EXT_ANY_RE = re.compile(r'\[ext_resource\b[^\]\n]*\]')
 _ATTR_RE = re.compile(r'\b(path|id|type)="([^"]*)"')
+
+
+_DEFAULT_ICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">'
+    '<rect width="128" height="128" rx="24" fill="#0b1020"/>'
+    '<circle cx="64" cy="64" r="34" fill="none" stroke="#2fd4ff" stroke-width="8"/>'
+    '<circle cx="64" cy="64" r="12" fill="#ff3d8b"/></svg>\n'
+)
+
+
+def _ensure_icon(units_dir: Path) -> None:
+    """Godot projects ship res://icon.svg and models preload it (G7: Preload file res://icon.svg does
+    not exist). Write a neutral default when no unit shipped one."""
+    icon = Path(units_dir) / "icon.svg"
+    if not icon.exists():
+        icon.write_text(_DEFAULT_ICON, encoding="utf-8")
 
 
 def _convert_gifs(units_dir: Path) -> int:

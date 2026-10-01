@@ -307,3 +307,12 @@ def test_scene_lint_flags_a_resource_used_before_its_declaration():
             '[node name="Root" type="MeshInstance3D"]\nmesh = SubResource("m")\n')
     assert any("used before it is declared" in p for p in lint_scene(bad))
     assert not any("used before it is declared" in p for p in lint_scene(good))
+
+
+def test_wirer_provides_a_default_icon(tmp_path):
+    from core.godot_wirer import _ensure_icon
+    _ensure_icon(tmp_path)
+    assert (tmp_path / "icon.svg").read_text().startswith("<svg")
+    (tmp_path / "icon.svg").write_text("<svg>mine</svg>")
+    _ensure_icon(tmp_path)
+    assert (tmp_path / "icon.svg").read_text() == "<svg>mine</svg>"
