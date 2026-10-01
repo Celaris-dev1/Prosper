@@ -295,4 +295,5 @@ def test_probe_never_reads_meta_with_a_null_default():
     from pathlib import Path
     import re
     src = (Path(__file__).parent.parent / "core" / "godot_templates" / "prosper_probe.gd").read_text()
-    assert not re.search(r"get_meta\([^)]*,\s*null\s*\)", src)
+    code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
+    assert not re.search(r"get_meta\([^)]*,\s*null\s*\)", code)
