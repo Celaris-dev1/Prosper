@@ -61,6 +61,28 @@ def static(ids: Optional[List[str]] = None) -> Dict[str, Any]:
     return {"problems": probs, "new": new, "stale_known": stale, "known": seen_known}
 
 
+def static_node(ids: Optional[List[str]] = None) -> Dict[str, List[str]]:
+    """Export every Node service pack (with its dependencies) to a scratch folder and lint it. Needs
+    PROSPER_PACK_SOURCES pointing at a source repo. {pack id: problems}."""
+    from . import node_lint
+    packs = registry.primary(registry.discover())
+    out: Dict[str, List[str]] = {}
+    for pid, m in sorted(packs.items()):
+        if m.get("kind") != "service" or (ids and pid not in ids):
+            continue
+        scratch = Path(tempfile.mkdtemp(prefix="pack_lint_"))
+        try:
+            registry.export(pid, scratch)
+            probs = [p for ps in node_lint.check_export(scratch).values() for p in ps]
+        except Exception as e:
+            probs = [f"export failed: {e}"]
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        if probs:
+            out[pid] = probs
+    return out
+
+
 def _gate(content: Path, m: Dict[str, Any], scratch: Path) -> Dict[str, Any]:
     """Run the real gate for a pack's engine on a scratch copy."""
     units = scratch / "units"

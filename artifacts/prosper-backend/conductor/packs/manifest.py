@@ -4,7 +4,7 @@
 
     id         "phaser.shooter.small"         unique, dot-separated lowercase [a-z0-9_-]
     name       human title
-    kind       template | addon | asset | skill | service
+    kind       template | addon | asset | skill | service | module   (module = engine/UI code library)
     version    semver "1.2.0"
     engine     phaser | threejs | godot | roblox | node | any
     family     core-loop family ("top_down_action", "3d:arena_3d", ...) or ""
@@ -17,6 +17,8 @@
     verified   {"level": "none|gated|perfected", "gate": "play|smoke|static", "at": epoch,
                 "pipeline": "<git sha>", "hash": "<content hash it was verified at>"}
     knobs      [{"name", "type": "string|int|float|bool|choice", "default", "choices", "min", "max", "doc"}]
+    recommends [{"id": "...", "range": "^1.0.0"}]       optional companions (a gateway routes to services it does not need)
+    service    {"ports": [..], "env": [..], "db": [..], "paths": [..], "endpoints": N}   node services / source packs
     source     {"origin": "seed|build|celaris|external", "ref": "..."}
     content    {"hash": "<sha256 of the pack's files>", "files": N, "bytes": N}
 
@@ -32,7 +34,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 SCHEMA = 1
-KINDS = ("template", "addon", "asset", "skill", "service")
+KINDS = ("template", "addon", "asset", "skill", "service", "module")
 ENGINES = ("phaser", "threejs", "godot", "roblox", "node", "any")
 SCALES = ("", "small", "medium", "large")
 LEVELS = ("none", "gated", "perfected")
@@ -139,12 +141,30 @@ def content_hash(root: Path) -> Dict[str, Any]:
     return {"hash": h.hexdigest(), "files": n, "bytes": size}
 
 
+def content_hash_paths(root: Path, paths: List[str]) -> Dict[str, Any]:
+    """Hash for a pack whose files are listed as paths (files or directories) relative to ``root``."""
+    h, n, size = hashlib.sha256(), 0, 0
+    root = Path(root)
+    files: List[Path] = []
+    for rel in sorted(paths):
+        p = root / rel
+        if p.is_dir():
+            files += list(iter_content(p))
+        elif p.is_file():
+            files.append(p)
+    for p in sorted(set(files)):
+        data = p.read_bytes()
+        h.update(p.relative_to(root).as_posix().encode() + b"\0" + hashlib.sha256(data).digest())
+        n, size = n + 1, size + len(data)
+    return {"hash": h.hexdigest(), "files": n, "bytes": size}
+
+
 # ── manifest ──────────────────────────────────────────────────────────────
 
 def new_manifest(**kw: Any) -> Dict[str, Any]:
     m: Dict[str, Any] = {
         "schema": SCHEMA, "id": "", "name": "", "kind": "template", "version": "1.0.0", "engine": "any",
-        "family": "", "scale": "", "summary": "", "requires": [], "provides": [], "needs": [],
+        "family": "", "scale": "", "summary": "", "requires": [], "recommends": [], "provides": [], "needs": [],
         "license": {"code": "", "assets": []},
         "verified": {"level": "none", "gate": "", "at": 0, "pipeline": "", "hash": ""},
         "knobs": [], "source": {"origin": "build", "ref": ""}, "content": {"hash": "", "files": 0, "bytes": 0},

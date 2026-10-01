@@ -158,6 +158,12 @@ def _scan_roots() -> Iterable[tuple]:
             for d in sorted(fam.iterdir()):
                 if (d / "addon.json").is_file() and (d / "index.ts").is_file():
                     yield d, d, "addon", (lambda f=fam.name, p=d: synth_addon(f, p))
+    for src in (x for x in os.environ.get("PROSPER_PACK_SOURCES", "").split(os.pathsep) if x):
+        pk = Path(src) / "packs"                     # a source repo (Celaris): <repo>/packs/<name>/pack.json
+        if pk.is_dir():
+            for d in sorted(pk.iterdir()):
+                if (d / mf.MANIFEST).is_file():
+                    yield d, Path(src), "source", None
     if PACKS.is_dir():
         for kind in sorted(PACKS.iterdir()):
             if not kind.is_dir():
@@ -191,15 +197,20 @@ def primary(entries: Dict[str, List[Entry]]) -> Dict[str, Dict[str, Any]]:
 
 # ── refreshing manifests ──────────────────────────────────────────────────
 
+def hash_of(e: Entry) -> Dict[str, Any]:
+    paths = (e.manifest.get("service") or {}).get("paths")
+    return mf.content_hash_paths(e.content, paths) if (e.origin == "source" and paths) else mf.content_hash(e.content)
+
+
 def refresh(e: Entry, bump: bool = True, pipeline: Optional[str] = None) -> Dict[str, Any]:
     """Recompute content hash, license record and version for one pack. Returns the updated manifest."""
     m = dict(e.manifest)
-    ch = mf.content_hash(e.content)
+    ch = hash_of(e)
     old = (m.get("content") or {}).get("hash", "")
     if old and old != ch["hash"] and bump:
         m["version"] = mf.bump(m["version"], "patch")
     m["content"] = ch
-    if m.get("kind") in ("template", "asset", "skill", "service", "addon"):
+    if m.get("kind") in ("template", "asset", "skill", "addon") or (m.get("kind") in ("service", "module") and e.origin != "source"):
         s = licenses.scan(e.content)
         m["license"] = {"code": (m.get("license") or {}).get("code") or OWN_CODE_LICENSE,
                         "assets": s["licenses"], "uncovered": len(s["uncovered"])}
@@ -241,15 +252,17 @@ def validate_all() -> Dict[str, List[str]]:
             if pid.startswith("?"):
                 continue
             probs += mf.validate(e.manifest)
-            if (e.dir / mf.MANIFEST).is_file() and mf.drifted(e.manifest, e.content):
+            if (e.dir / mf.MANIFEST).is_file() and (e.manifest.get("verified") or {}).get("hash") \
+                    and e.manifest["verified"]["hash"] != hash_of(e)["hash"]:
                 probs.append(f"drifted: content changed since it was verified ({e.origin} copy at {e.dir})")
             if (e.dir / mf.MANIFEST).is_file():
-                ch = mf.content_hash(e.content)["hash"]
+                ch = hash_of(e)["hash"]
                 if (e.manifest.get("content") or {}).get("hash") not in ("", ch):
                     probs.append(f"version not bumped: content changed but still v{e.manifest['version']} ({e.origin})")
         if not pid.startswith("?"):
-            a = licenses.audit(es[0].content, "commercial", (es[0].manifest.get("license") or {}).get("assets"))
-            probs += [f"license: {b['license']} - {b['reason']}" for b in a["blocked"]]
+            if es[0].origin != "source":
+                a = licenses.audit(es[0].content, "commercial", (es[0].manifest.get("license") or {}).get("assets"))
+                probs += [f"license: {b['license']} - {b['reason']}" for b in a["blocked"]]
             probs += mf.resolve(pid, packs)["problems"]
             seed = next((x for x in es if x.origin == "seed"), None)
             for e in es:
@@ -259,3 +272,42 @@ def validate_all() -> Dict[str, List[str]]:
         if probs:
             out[pid] = sorted(set(probs))
     return out
+
+
+def export(pid: str, out: Path, with_deps: bool = True) -> Dict[str, Any]:
+    """Copy a pack (and its required packs, dependencies first) into ``out`` keeping relative paths, and write
+    ``PACKS.lock.json`` (id, version, content hash per pack) and ``PACKS.md`` (ports, env, databases, how to run)."""
+    import shutil
+    entries = discover()
+    packs = primary(entries)
+    r = mf.resolve(pid, packs) if with_deps else {"order": [pid], "problems": []}
+    if r["problems"]:
+        raise ValueError("; ".join(r["problems"]))
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    lock, notes = [], []
+    for i in r["order"]:
+        e = entries[i][0]
+        m = e.manifest
+        paths = (m.get("service") or {}).get("paths")
+        if e.origin == "source" and paths:
+            for rel in paths:
+                src = e.content / rel
+                dst = out / rel
+                if src.is_dir():
+                    shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("node_modules", "package-lock.json", "__pycache__", ".godot"))
+                elif src.is_file():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(src, dst)
+        else:
+            shutil.copytree(e.content, out / i.replace(".", "/"), dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("node_modules", "__pycache__", ".git", "pack.json"))
+        lock.append({"id": i, "version": m["version"], "hash": hash_of(e)["hash"], "kind": m["kind"], "license": m.get("license", {})})
+        sv = m.get("service") or {}
+        notes.append(f"## {m['name']} (`{i}` v{m['version']})\n{m.get('summary', '')}\n"
+                     + (f"- ports: {', '.join(sv['ports'])}\n" if sv.get("ports") else "")
+                     + (f"- databases: {', '.join(sv['db'])}\n" if sv.get("db") else "")
+                     + (f"- env: {', '.join(sv['env'])}\n" if sv.get("env") else ""))
+    (out / "PACKS.lock.json").write_text(json.dumps({"root": pid, "packs": lock}, indent=2) + "\n", encoding="utf-8")
+    (out / "PACKS.md").write_text(f"# {pid}\n\nInstalled packs, dependencies first:\n\n" + "\n".join(notes), encoding="utf-8")
+    return {"order": r["order"], "out": str(out), "files": sum(1 for _ in out.rglob("*") if _.is_file())}

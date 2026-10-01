@@ -9,6 +9,8 @@
     regress [ID ...] [--static] [--engine E] [--jobs N]
                                     static checks, or the real play gate on each template (records the result)
     history [ID]                    past regression runs
+    export ID --to DIR              copy a pack and the packs it requires (dependencies first) into DIR
+    celaris REPO [--write]          carve the Celaris repo into service and module packs (writes REPO/packs/*)
 """
 from __future__ import annotations
 
@@ -31,11 +33,27 @@ def main(argv=None) -> int:
     p = sub.add_parser("regress"); p.add_argument("ids", nargs="*"); p.add_argument("--static", action="store_true")
     p.add_argument("--engine"); p.add_argument("--jobs", type=int, default=1)
     p = sub.add_parser("history"); p.add_argument("id", nargs="?")
+    p = sub.add_parser("export"); p.add_argument("id"); p.add_argument("--to", required=True)
+    p = sub.add_parser("celaris"); p.add_argument("repo"); p.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
 
     if a.cmd == "migrate":
         lines = registry.migrate(write=not a.dry_run)
         print("\n".join(lines) or "nothing to do")
+        return 0
+    if a.cmd == "export":
+        from . import registry as _r
+        res = _r.export(a.id, a.to)
+        print(" -> ".join(res["order"]), f"\n{res['files']} files in {res['out']}")
+        return 0
+    if a.cmd == "celaris":
+        from . import celaris
+        packs = celaris.carve(a.repo, a.write)
+        for pid, m in sorted(packs.items()):
+            sv = m["service"]
+            print(f"{pid:28s} {m['kind']:8s} v{m['version']} {sv.get('lines', 0):6d}L  requires: "
+                  + (", ".join(r["id"].split(".", 1)[1] for r in m["requires"]) or "-")
+                  + ("  | recommends: " + ", ".join(r["id"].split(".", 1)[1] for r in m["recommends"]) if m["recommends"] else ""))
         return 0
     if a.cmd == "history":
         from . import regress
@@ -46,6 +64,8 @@ def main(argv=None) -> int:
         from . import regress
         if a.static:
             r = regress.static(a.ids or None)
+            for pid, ps in sorted(regress.static_node(a.ids or None).items()):
+                r["new"].setdefault(pid, []).extend(ps)
             for pid, ps in sorted(r["new"].items()):
                 print("NEW", pid)
                 for x in ps:
