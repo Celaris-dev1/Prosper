@@ -1044,3 +1044,88 @@ def relax_untyped_inference(units_dir: Path) -> List[str]:
             gd.write_text(out, encoding="utf-8")
             changed.append(gd.name)
     return changed
+
+
+# ── Singleton classes ─────────────────────────────────────────────────────────
+# Models write `GameManager.register_enemy(self)` and `GameEvents.add_score(1)` as if those scripts were
+# autoloads, but ship them as plain `class_name` scripts with instance functions. Godot refuses ("Cannot call
+# non-static function on the class directly") and a regeneration round did not fix it three times running (G7).
+# The unit's intent is a singleton: register the script as an autoload and drop its class_name (a class_name equal to
+# an autoload name is an error). Skipped whenever the class is also instantiated or used as a type.
+
+_SINGLETON_FILE = "scripts/_prosper/promoted_singletons.json"
+
+
+def promoted_singletons(units_dir: Path) -> Dict[str, str]:
+    """{autoload name: res:// path} promoted earlier in this assembly (kept so later register_autoloads calls keep them)."""
+    import json as _json
+    f = Path(units_dir) / _SINGLETON_FILE
+    try:
+        return dict(_json.loads(f.read_text(encoding="utf-8"))) if f.is_file() else {}
+    except Exception:
+        return {}
+
+
+def promote_singleton_classes(units_dir: Path) -> Dict[str, str]:
+    """Promote node scripts that other scripts call through their class name; returns {name: res path} for new ones."""
+    import json as _json
+    root = Path(units_dir)
+    scripts_root = root / "scripts"
+    if not scripts_root.is_dir():
+        return {}
+    files = [p for p in sorted(scripts_root.rglob("*.gd")) if "_prosper" not in p.parts]
+    texts: Dict[Path, str] = {}
+    for p in files:
+        try:
+            texts[p] = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    already = set(promoted_singletons(root))
+    cfg = root / "project.godot"
+    if cfg.is_file():
+        in_auto = False
+        for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+            st = line.strip()
+            if st.startswith("["):
+                in_auto = st == "[autoload]"
+            elif in_auto:
+                m = re.match(r"([A-Za-z_]\w*)\s*=", st)
+                if m:
+                    already.add(m.group(1))
+    promoted: Dict[str, str] = {}
+    for p, text in texts.items():
+        cm = re.search(r"^class_name\s+(\w+)", text, re.M)
+        em = re.search(r"^extends\s+(\w+)", text, re.M)
+        if not cm or not em or cm.group(1) in already:
+            continue
+        name, base = cm.group(1), em.group(1)
+        if base not in _builtins()["names"] or not _is_a(base, "Node"):
+            continue
+        members = set(re.findall(r"^func\s+([A-Za-z]\w*)", text, re.M)) | set(re.findall(r"^var\s+([A-Za-z]\w*)", text, re.M)) \
+            | set(re.findall(r"^signal\s+([A-Za-z]\w*)", text, re.M))
+        static_fns = set(re.findall(r"^static\s+func\s+([A-Za-z]\w*)", text, re.M))
+        used_members = set()
+        blocked = False
+        for q, other in texts.items():
+            if q == p:
+                continue
+            code = _strip_code(other)
+            if re.search(r"\b" + re.escape(name) + r"\s*\.\s*new\b", code) or \
+                    re.search(r"(?::[ \t]*|->[ \t]*|\bas[ \t]+|\bis[ \t]+|Array\[[ \t]*)" + re.escape(name) + r"\b", code):
+                blocked = True
+                break
+            for m in re.finditer(r"\b" + re.escape(name) + r"\s*\.\s*([A-Za-z]\w*)", code):
+                if m.group(1) in members and m.group(1) not in static_fns:
+                    used_members.add(m.group(1))
+        if blocked or not used_members:
+            continue
+        new = re.sub(r"^class_name\s+" + re.escape(name) + r"[ \t]*\n?", "", text, count=1, flags=re.M)
+        p.write_text(new, encoding="utf-8")
+        promoted[name] = "res://" + p.relative_to(root).as_posix()
+    if promoted:
+        allp = promoted_singletons(root)
+        allp.update(promoted)
+        f = root / _SINGLETON_FILE
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(_json.dumps(allp, indent=1), encoding="utf-8")
+    return promoted

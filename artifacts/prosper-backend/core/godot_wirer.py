@@ -315,6 +315,7 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True,
     class_map = _build_class_map_from_disk(scripts_root)
     _inject_const_bindings(scripts_root, class_map)
     report["inference_relaxed"] = _gs.relax_untyped_inference(units_dir)
+    report["singletons_promoted"] = _gs.promote_singleton_classes(units_dir)
     register_autoloads(units_dir)
     report["signal_buses"] = _gs.synthesize_signal_buses(units_dir)
     if report["signal_buses"]:
@@ -873,6 +874,9 @@ def register_autoloads(units_dir: Path) -> List[str]:
         wanted[bus.stem[len("bus_"):]] = f"*res://scripts/_prosper/{bus.name}"
     if (units_dir / "main.gd").is_file():
         wanted["Prosper"] = "*res://main.gd"
+    from core import godot_scenes as _gs_sing
+    for _n, _p in _gs_sing.promoted_singletons(units_dir).items():
+        wanted.setdefault(_n, "*" + _p)
     for sub in sorted(units_dir.iterdir()):
         cfg = sub / "project.godot"
         if not sub.is_dir() or not cfg.is_file() or sub.name.startswith("integration"):

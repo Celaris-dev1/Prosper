@@ -402,3 +402,27 @@ def test_node_type_is_widened_to_the_class_its_script_extends(tmp_path):
     fixed = (tmp_path / "scenes" / "game.tscn").read_text()
     assert 'type="Node3D"' in fixed
     assert not gs.lint_scene_types(fixed, tmp_path)
+
+
+def test_node_script_called_through_its_class_name_becomes_an_autoload(tmp_path):
+    from core import godot_scenes as gs
+    d = tmp_path / "scripts" / "core"
+    d.mkdir(parents=True)
+    (d / "game_manager.gd").write_text("class_name GameManager\nextends Node\nvar enemies = 0\nfunc register_enemy(e):\n\tenemies += 1\n")
+    (d / "drone.gd").write_text("extends Node3D\nfunc _ready():\n\tGameManager.register_enemy(self)\n")
+    (tmp_path / "project.godot").write_text("[application]\nconfig/name=\"x\"\n")
+    got = gs.promote_singleton_classes(tmp_path)
+    assert got == {"GameManager": "res://scripts/core/game_manager.gd"}
+    assert "class_name" not in (d / "game_manager.gd").read_text()
+    assert gs.promote_singleton_classes(tmp_path) == {}          # second run changes nothing
+    assert gs.promoted_singletons(tmp_path) == got
+
+
+def test_a_class_that_is_instantiated_or_used_as_a_type_is_not_promoted(tmp_path):
+    from core import godot_scenes as gs
+    d = tmp_path / "scripts" / "core"
+    d.mkdir(parents=True)
+    (d / "bolt.gd").write_text("class_name Bolt\nextends Node3D\nfunc fire():\n\tpass\n")
+    (d / "gun.gd").write_text("extends Node3D\nfunc _ready():\n\tvar b = Bolt.new()\n\tBolt.fire()\n")
+    (tmp_path / "project.godot").write_text("[application]\nconfig/name=\"x\"\n")
+    assert gs.promote_singleton_classes(tmp_path) == {}
