@@ -1325,6 +1325,30 @@ class ConductorService:
                                       + ("\n" + "\n".join(_asm.get("conflicts", [])) if _asm.get("conflicts") else "")})
                         return False
 
+            # ── License audit: every asset the build ships needs a license record, attribution licenses need
+            # a named author, and the credits file the game must carry is written next to the build. Advisory by
+            # default (a gap is logged as an event); PROSPER_LICENSE_BLOCK=1 makes a blocked audit fail the build.
+            try:
+                from conductor.packs import licenses as _lic
+                _la = _lic.audit(project_dir, os.environ.get("PROSPER_LICENSE_POLICY", "commercial"))
+                if _la["records"]:
+                    (Path(project_dir) / "ATTRIBUTIONS.md").write_text(
+                        _lic.attribution_markdown(_la["records"], f"{plan.spec.title} - asset credits"), encoding="utf-8")
+                self.store.append_event(BuildEvent(
+                    project_id=plan.spec.id, unit_id=None, kind="license.audit",
+                    payload={"ok": _la["ok"], "licenses": _la["licenses"], "blocked": _la["blocked"][:6],
+                             "warnings": _la["warnings"][:6], "uncovered": len(_la["uncovered"]), "files": _la["files"]}))
+                if not _la["ok"]:
+                    print(f"[conductor] license audit: {len(_la['blocked'])} blocked ({_la['blocked'][0]['reason'][:120]})")
+                    if os.environ.get("PROSPER_LICENSE_BLOCK") == "1":
+                        self._persist_regen_evidence(plan.spec.id, {
+                            "gate": "license-audit", "verdict": "LICENSE_BLOCKED", "unit": "asset_manifest",
+                            "detail": "; ".join(b["reason"] for b in _la["blocked"][:4])})
+                        self._project_regen_units = ["asset_manifest"] if "asset_manifest" in {u.id for u in plan.units} else []
+                        return False
+            except Exception as _le:
+                print(f"[conductor] license audit skipped: {_le}")
+
             result = validate_completeness(project_dir, platform, scope="project")
             print(f"[conductor] 🎮 Project completeness check ({platform}): "
                   f"score {result.completeness_score:.0%}, "

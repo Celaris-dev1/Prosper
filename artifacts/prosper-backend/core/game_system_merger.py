@@ -1354,7 +1354,11 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
     # main.ts). If an integration entry imports a sibling that IS a three
     # candidate, the entry is the boot — add it (it executes; the sibling
     # only defines).
-    for p, c in list(file_tree.items()):
+    # Only on a tree that actually renders with three.js: on a Phaser build the same rule promoted every add-on
+    # `index.ts` (they import their siblings) over the real `new Phaser.Game` entry and the bundle booted to nothing
+    # (phaser card_game medium template: 6.7 KB main.js, no-boot).
+    _is_three_tree = bool(three_candidates)
+    for p, c in (list(file_tree.items()) if _is_three_tree else []):
         if (
             p in three_candidates
             or _is_test_file(p)

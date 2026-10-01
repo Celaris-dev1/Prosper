@@ -67,3 +67,29 @@ def test_integration_entry_without_renderer_tokens_is_still_a_boot_candidate():
     from core import game_system_merger as m
     src = open(m.__file__).read()
     assert "integration entry that imports its units" in src
+
+
+@pytest.mark.skipif(not shutil.which("esbuild") and not shutil.which("npx"), reason="needs esbuild")
+def test_phaser_build_with_addons_boots_from_its_game_entry_not_an_addon(capsys):
+    """Regression (phaser card_game medium template, 6.7 KB bundle): the three.js 'integration entry promotion'
+    ran on Phaser trees and promoted every add-on index.ts over the real `new Phaser.Game` entry."""
+    tree = {
+        "integration_pass/integration_pass/main.ts": (
+            "import { GameScene } from './scenes/GameScene';\n"
+            "const game = new Phaser.Game({ scene: [GameScene] });\n(window as any).game = game;\n"),
+        "integration_pass/integration_pass/scenes/GameScene.ts": (
+            "export class GameScene extends (window as any).Phaser.Scene {\n"
+            "  x = 0; player: any;\n"
+            "  create() { this.player = this.physics.add.sprite(10, 10, 'p'); this.cursors = this.input.keyboard.createCursorKeys();\n"
+            "    this.add.text(0, 0, 'real game'); }\n"
+            "  update() { if ((this as any).cursors.left.isDown) { this.player.setVelocityX(-100); } this.x += 1; this.player.x += 1; }\n"
+            "}\n"),
+        "integration_pass/addons/map/index.ts": (
+            "import { helper } from './helper';\nexport const addon = { id: 'map', run: helper };\n"),
+        "integration_pass/addons/map/helper.ts": "export const helper = () => 'addon only';\n",
+    }
+    code, files = m._bundle_ts_tree(tree, "integration_pass/integration_pass/main.ts")
+    out = capsys.readouterr().out
+    assert "three.js entry promotion" not in out
+    assert "MERGE FAILED" not in (code or ""), code
+    assert "real game" in "".join(files.values() if isinstance(files, dict) else []) + (code or "")

@@ -6,11 +6,15 @@
     licenses [ID] [--policy P]      license audit (all packs, or one); exit 1 when blocked
     resolve ID                      dependency order for one pack
     knobs ID                        customisation knobs for one pack
+    regress [ID ...] [--static] [--engine E] [--jobs N]
+                                    static checks, or the real play gate on each template (records the result)
+    history [ID]                    past regression runs
 """
 from __future__ import annotations
 
 import argparse
 import sys
+import time
 
 from . import licenses, manifest as mf, registry
 
@@ -24,12 +28,37 @@ def main(argv=None) -> int:
     p = sub.add_parser("licenses"); p.add_argument("id", nargs="?"); p.add_argument("--policy", default="commercial")
     p = sub.add_parser("resolve"); p.add_argument("id")
     p = sub.add_parser("knobs"); p.add_argument("id")
+    p = sub.add_parser("regress"); p.add_argument("ids", nargs="*"); p.add_argument("--static", action="store_true")
+    p.add_argument("--engine"); p.add_argument("--jobs", type=int, default=1)
+    p = sub.add_parser("history"); p.add_argument("id", nargs="?")
     a = ap.parse_args(argv)
 
     if a.cmd == "migrate":
         lines = registry.migrate(write=not a.dry_run)
         print("\n".join(lines) or "nothing to do")
         return 0
+    if a.cmd == "history":
+        from . import regress
+        for r in regress.history(a.id):
+            print(f"{time.strftime('%F %T', time.localtime(r['at']))} {r['id']:36s} v{r['version']:7s} {r['verdict']:14s} {r['seconds']:6.1f}s {r['detail'][:70]}")
+        return 0
+    if a.cmd == "regress":
+        from . import regress
+        if a.static:
+            r = regress.static(a.ids or None)
+            for pid, ps in sorted(r["new"].items()):
+                print("NEW", pid)
+                for x in ps:
+                    print("   -", x)
+            for pid, ps in sorted(r["known"].items()):
+                print("known", pid, "-", "; ".join(ps)[:120])
+            for pid, ks in sorted(r["stale_known"].items()):
+                print("STALE known issue (remove from known_issues.json):", pid, ks)
+            return 1 if (r["new"] or r["stale_known"]) else 0
+        res = regress.play_all(a.ids or None, a.engine, a.jobs)
+        for r in res:
+            print(f"{r['verdict']:14s} {r['id']:36s} v{r.get('version', '-')} {r.get('seconds', 0)}s {r.get('detail', '')[:90]}")
+        return 1 if any(r["verdict"] not in ("playable", "skipped") for r in res) else 0
     entries = registry.discover()
     packs = registry.primary(entries)
     if a.cmd == "list":

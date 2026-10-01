@@ -282,3 +282,81 @@ def test_installed_copy_of_a_seed_must_match_the_seed_version(world):
     seed_m["version"] = "1.2.0"
     mf.write(world / "seeds" / "phaser__demo__small", seed_m)
     assert any("reinstall the seed" in p for p in R.validate_all()["phaser.shooter.small"])
+
+
+# ── regression runner ─────────────────────────────────────────────────────
+
+from conductor.packs import regress as RG
+
+
+@pytest.fixture
+def logged(world, monkeypatch):
+    monkeypatch.setenv("PROSPER_DATA_DIR", str(world / "data"))
+    R.migrate()
+    return world
+
+
+def test_play_pass_records_hash_and_raises_level(logged):
+    entries = R.discover()
+    res = RG.play("phaser.shooter.small", entries, gate=lambda c, m, s: {"verdict": "playable", "detail": "ok"})
+    assert res["verdict"] == "playable"
+    m = mf.read(logged / "seeds" / "phaser__demo__small")
+    assert m["verified"]["gate"] == "play" and m["verified"]["hash"] == m["content"]["hash"] != ""
+    assert m["verified"]["level"] == "perfected"                    # a pass never lowers an existing level
+    assert RG.history("phaser.shooter.small")[-1]["verdict"] == "playable"
+
+
+def test_play_fail_logs_and_leaves_verification_alone(logged):
+    before = mf.read(logged / "seeds" / "phaser__demo__small")["verified"]
+    res = RG.play("phaser.shooter.small", R.discover(), gate=lambda c, m, s: {"verdict": "blank-render", "detail": "black"})
+    assert res["verdict"] == "blank-render"
+    assert mf.read(logged / "seeds" / "phaser__demo__small")["verified"] == before
+    assert RG.history()[-1]["detail"] == "black"
+
+
+def test_a_crashing_gate_is_a_failure_not_a_pass(logged):
+    def boom(c, m, s):
+        raise RuntimeError("no browser")
+    res = RG.play("phaser.shooter.small", R.discover(), gate=boom)
+    assert res["verdict"] == "harness-error" and "no browser" in res["detail"]
+
+
+def test_gate_gets_a_scratch_copy_not_the_pack(logged):
+    seen = {}
+    def gate(content, m, scratch):
+        seen["scratch"] = scratch
+        seen["content"] = content
+        (scratch / "junk.txt").write_text("x")
+        return {"verdict": "playable"}
+    RG.play("phaser.shooter.small", R.discover(), gate=gate)
+    assert not seen["scratch"].exists()                              # cleaned up
+    assert not (seen["content"] / "junk.txt").exists()
+
+
+def test_only_templates_are_played(logged):
+    assert RG.play("phaser.top_down_action.boss", R.discover(), gate=lambda *a: {"verdict": "playable"})["verdict"] == "skipped"
+    assert RG.play("nope.nothing", R.discover())["verdict"] == "missing"
+    res = RG.play_all(gate=lambda c, m, s: {"verdict": "playable"})
+    assert [r["id"] for r in res] == ["phaser.shooter.small"]
+
+
+def test_static_separates_new_known_and_stale(logged, monkeypatch):
+    seed = logged / "seeds" / "phaser__demo__small"
+    (seed / "units" / "art.png").write_bytes(b"x")                    # an unlicensed asset
+    R.migrate()
+    monkeypatch.setattr(RG, "known_issues", lambda: {})
+    assert "phaser.shooter.small" in RG.static()["new"]
+    monkeypatch.setattr(RG, "known_issues", lambda: {"phaser.shooter.small": ["art.png"]})
+    r = RG.static()
+    assert not r["new"] and "phaser.shooter.small" in r["known"]
+    (seed / "units" / "art.png").unlink()
+    R.migrate()
+    monkeypatch.setattr(RG, "known_issues", lambda: {"phaser.shooter.small": ["art.png"]})
+    assert RG.static()["stale_known"] == {"phaser.shooter.small": ["art.png"]}
+
+
+def test_real_packs_have_no_new_problems():
+    """CI gate over the repository's own packs: schema, dependencies, licenses, version bumps, drift."""
+    r = RG.static()
+    assert r["new"] == {}, f"new pack problems: {r['new']}"
+    assert r["stale_known"] == {}, f"remove from known_issues.json: {r['stale_known']}"

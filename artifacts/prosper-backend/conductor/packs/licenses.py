@@ -237,7 +237,8 @@ def audit(root: Path, policy: str = "commercial", declared: Optional[Iterable[st
     c.update({"uncovered": s["uncovered"], "files": s["files"], "records": s["records"]})
     if s["uncovered"] and not POLICIES[policy]["allow_unknown"]:
         c["blocked"].append({"license": "LicenseRef-Unknown",
-                             "reason": f"{len(s['uncovered'])} asset file(s) have no license record"})
+                             "reason": f"{len(s['uncovered'])} asset file(s) have no license record: "
+                             + ", ".join(s["uncovered"][:3]) + (" ..." if len(s["uncovered"]) > 3 else "")})
     for r in s["records"]:
         if LICENSES[r["license"]]["attribution"]:
             who = (r.get("attribution") or "").strip()
