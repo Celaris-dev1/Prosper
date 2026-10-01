@@ -84,10 +84,14 @@ def owner(issues: List[Dict[str, Any]], known_units: set) -> str:
     return max(counts, key=counts.get) if counts else ""
 
 
-# ── cross-unit import check ──────────────────────────────────────────────────
+# ── cross-unit import check, repair and wiring ───────────────────────────────
+
+import posixpath
 
 _IMPORT_RE = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}/[^'"]+)['"]""")
+_NAMED_RE = re.compile(r"""import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*['"](\.{1,2}/[^'"]+)['"]""")
 _EXPORT_RE = re.compile(r"export\s+(?:default\s+)?(?:async\s+)?(?:function|class|const|let|var|enum|type|interface)\s+(\w+)|export\s*\{([^}]*)\}")
+_STAR_RE = re.compile(r"""export\s*\*\s*(?:as\s+\w+\s*)?from\s*['"](\.{1,2}/[^'"]+)['"]""")
 _SRC_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs")
 _ASSET_EXT = (".json", ".png", ".jpg", ".jpeg", ".webp", ".glb", ".gltf", ".bin", ".mp3", ".ogg", ".wav", ".css", ".svg", ".html", ".txt", ".wasm")
 _SKIP_DIRS = {"prosper", "node_modules", "assets", "contracts", "design_subagent", "asset_manifest"}
@@ -100,27 +104,140 @@ def _candidates(path: str) -> List[str]:
     return out
 
 
-def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
-    """{importing unit: [relative imports that resolve nowhere]} for a merged three.js tree.
-
-    An import is fine when it resolves inside the importing unit, or in the tree with every unit's
-    folder overlaid (src/<unit>/x.ts reachable as src/<unit>/x.ts from any unit). Each defect names
-    the real files and exports of the unit the path points at, so the owner can fix the path."""
-    import posixpath
-    units_dir = Path(units_dir)
+def _scan(units_dir: Path):
+    """({relative path: unit}, {unit: [relative paths]}) for the gameplay source files."""
     files: Dict[str, str] = {}
     unit_files: Dict[str, List[str]] = {}
-    for p in units_dir.rglob("*"):
+    for p in Path(units_dir).rglob("*"):
         if not p.is_file() or p.suffix not in _SRC_EXT:
             continue
         rel = p.relative_to(units_dir).as_posix()
         top = rel.split("/", 1)[0]
         if top in _SKIP_DIRS or "/node_modules/" in rel or rel.startswith("main.js") or "/" not in rel:
             continue
-        files[rel] = ""
+        files[rel] = top
         unit_files.setdefault(top, []).append(rel)
-    overlay = {rel.split("/", 1)[1] for rel in files}
+    return files, unit_files
+
+
+def _exports(units_dir: Path, rel: str, files: Dict[str, str], depth: int = 2) -> set:
+    """Names a source file exports, following `export * from` and `export { x } from` re-exports."""
+    try:
+        body = (Path(units_dir) / rel).read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return set()
+    names = set()
+    for a, b in _EXPORT_RE.findall(body):
+        if a:
+            names.add(a)
+        for part in b.split(","):
+            part = part.strip()
+            if part:
+                names.add(re.split(r"\s+as\s+", part)[-1].strip())
+    if depth:
+        for spec in _STAR_RE.findall(body):
+            tgt = next((c for c in _candidates(posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))) if c in files), None)
+            if tgt:
+                names |= _exports(units_dir, tgt, files, depth - 1)
+    return names
+
+
+def repair_relative_imports(units_dir: Path) -> List[str]:
+    """Rewrite relative imports that point at the wrong place into ones the bundler can resolve.
+
+    Units write `../enemy_waves/index.js` as if every unit's src/ were one folder, but each unit is its
+    own folder (`enemy_waves/src/enemy_waves/index.ts`) and the bundler resolves paths physically. When
+    the target exists in the overlaid tree, point the import at the real file. A directory with sources
+    and no index gets a barrel index.ts. Returns a log of the changes."""
+    units_dir = Path(units_dir)
+    files, unit_files = _scan(units_dir)
+    log: List[str] = []
+
+    # barrels for source folders that other units import as a directory (src/<dir>/index.*)
+    overlay_dirs: Dict[str, List[str]] = {}
+    for rel in files:
+        inner = rel.split("/", 1)[1]
+        overlay_dirs.setdefault(posixpath.dirname(inner), []).append(rel)
+    needed: set = set()
+    for rel in files:
+        inner = rel.split("/", 1)[1]
+        try:
+            text = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for spec in _IMPORT_RE.findall(text):
+            if spec.lower().endswith(_ASSET_EXT):
+                continue
+            over = posixpath.normpath(posixpath.join(posixpath.dirname(inner), spec))
+            m = re.match(r"(.+)/index(?:\.\w+)?$", over)
+            if m and m.group(1) in overlay_dirs and not any(c in {r.split("/", 1)[1] for r in files} for c in _candidates(over)):
+                needed.add(m.group(1))
+    for d in sorted(needed):
+        members = [r for r in overlay_dirs[d] if not posixpath.basename(r).startswith("index.")]
+        owners = {files[r] for r in members}
+        if len(owners) != 1 or not members:
+            continue
+        unit = next(iter(owners))
+        body = "".join(f"export * from './{posixpath.splitext(posixpath.basename(r))[0]}.js';\n" for r in sorted(members))
+        target = units_dir / unit / d / "index.ts"
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("// Generated barrel: this folder had no index.\n" + body, encoding="utf-8")
+            log.append(f"{unit}/{d}/index.ts: generated barrel over {len(members)} file(s)")
+    files, unit_files = _scan(units_dir)
+    overlay: Dict[str, List[str]] = {}
+    for rel in files:
+        overlay.setdefault(rel.split("/", 1)[1], []).append(rel)
+
+    for rel in list(files):
+        unit, inner = rel.split("/", 1)
+        path = units_dir / rel
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        new_text = text
+        for spec in dict.fromkeys(_IMPORT_RE.findall(text)):
+            if spec.lower().endswith(_ASSET_EXT):
+                continue
+            own = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
+            if own.split("/", 1)[0] in _SKIP_DIRS or any(c in files for c in _candidates(own)):
+                continue
+            over = posixpath.normpath(posixpath.join(posixpath.dirname(inner), spec))
+            hits = [overlay[c][0] for c in _candidates(over) if c in overlay and len(overlay[c]) == 1]
+            if not hits:
+                continue
+            tgt = hits[0]
+            ext = posixpath.splitext(spec)[1] if spec.endswith(_SRC_EXT) else ""
+            rel_new = posixpath.relpath(posixpath.splitext(tgt)[0], posixpath.dirname(rel))
+            if not rel_new.startswith("."):
+                rel_new = "./" + rel_new
+            if ext == "" and posixpath.basename(posixpath.splitext(tgt)[0]) == "index" and spec.rstrip("/").endswith("index") is False:
+                pass
+            new_spec = rel_new + (".js" if ext in (".js", ".ts", ".mjs") else ext)
+            new_text = re.sub(r"""(['"])""" + re.escape(spec) + r"""\1""", lambda m: m.group(1) + new_spec + m.group(1), new_text)
+            log.append(f"{rel}: '{spec}' -> '{new_spec}'")
+        if new_text != text:
+            path.write_text(new_text, encoding="utf-8")
+    return log
+
+
+def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
+    """{importing unit: [problems]} for imports the bundler cannot resolve or whose names do not exist.
+
+    Paths are resolved physically, exactly as the bundler does. Each problem names the real files and
+    exports of the unit the import points at, so the owner can fix it."""
+    units_dir = Path(units_dir)
+    files, unit_files = _scan(units_dir)
     found: Dict[str, List[str]] = {}
+
+    def surface(seg: str) -> str:
+        names = []
+        for f in unit_files.get(seg, [])[:12]:
+            ex = sorted(_exports(units_dir, f, files))
+            names.append(f"{f.split('/', 1)[1]} exports {', '.join(ex)[:90] or 'nothing'}")
+        return "; unit " + seg + " has: " + " | ".join(names) if names else ""
+
     for rel in files:
         unit, inner = rel.split("/", 1)
         try:
@@ -131,22 +248,23 @@ def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
             if spec.lower().endswith(_ASSET_EXT):
                 continue
             own = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
-            over = posixpath.normpath(posixpath.join(posixpath.dirname(inner), spec))
             if own.split("/", 1)[0] in _SKIP_DIRS:
                 continue  # the probe shim, assets and contracts belong to the pipeline
-            if any(c in files for c in _candidates(own)) or any(c in overlay for c in _candidates(over)):
+            if not any(c in files for c in _candidates(own)):
+                over = posixpath.normpath(posixpath.join(posixpath.dirname(inner), spec))
+                seg = next((x for x in over.split("/") + own.split("/") if x in unit_files and x != unit), "")
+                found.setdefault(unit, []).append(f"{inner}: import '{spec}' resolves to no file{surface(seg)}")
+        for names_blob, spec in _NAMED_RE.findall(text):
+            own = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
+            tgt = next((c for c in _candidates(own) if c in files), None)
+            if not tgt or own.split("/", 1)[0] in _SKIP_DIRS:
                 continue
-            hint = ""
-            for seg in over.split("/") + own.split("/"):
-                if seg in unit_files and seg != unit:
-                    names = []
-                    for f in unit_files[seg][:12]:
-                        body = (units_dir / f).read_text(encoding="utf-8", errors="replace")
-                        ex = [a or b for a, b in _EXPORT_RE.findall(body)]
-                        names.append(f"{f.split('/', 1)[1]} exports {', '.join(x.strip() for e in ex for x in e.split(',') if x.strip())[:80] or 'nothing'}")
-                    hint = f"; unit {seg} has: " + " | ".join(names)
-                    break
-            found.setdefault(unit, []).append(f"{inner}: import '{spec}' resolves to no file{hint}")
+            have = _exports(units_dir, tgt, files)
+            want = [re.sub(r"^type\s+", "", n.strip()).split(" as ")[0].strip() for n in names_blob.split(",") if n.strip()]
+            missing = [n for n in want if n and n not in have]
+            if missing and have:
+                found.setdefault(unit, []).append(
+                    f"{inner}: imports {', '.join(missing)} from '{spec}', which exports only {', '.join(sorted(have))[:160]}")
     return found
 
 
@@ -156,48 +274,28 @@ def unwired_units(units_dir: Path, integration: str = "integration_pass") -> Dic
     The integration unit owns the entry point: it must import and start every gameplay unit. When it
     ships only helpers (an event bus, a state machine) nothing runs and the merger boots whatever
     library is left (T7 dd83ac34: the scene renderer, silent, `no-boot`)."""
-    import posixpath
     units_dir = Path(units_dir)
-    files: Dict[str, Path] = {}
-    unit_files: Dict[str, List[str]] = {}
-    for p in units_dir.rglob("*"):
-        if not p.is_file() or p.suffix not in _SRC_EXT:
-            continue
-        rel = p.relative_to(units_dir).as_posix()
-        top = rel.split("/", 1)[0]
-        if top in _SKIP_DIRS or "/" not in rel or rel.startswith("main.js"):
-            continue
-        files[rel] = p
-        unit_files.setdefault(top, []).append(rel)
+    files, unit_files = _scan(units_dir)
     if integration not in unit_files:
         return {}
-    overlay: Dict[str, str] = {}
-    for rel in files:
-        overlay[rel.split("/", 1)[1]] = rel.split("/", 1)[0]
     imported = set()
     for rel in unit_files[integration]:
-        inner = rel.split("/", 1)[1]
         try:
-            text = files[rel].read_text(encoding="utf-8", errors="replace")
+            text = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
         for spec in _IMPORT_RE.findall(text):
             own = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
-            over = posixpath.normpath(posixpath.join(posixpath.dirname(inner), spec))
             for c in _candidates(own):
                 if c in files:
-                    imported.add(c.split("/", 1)[0])
-            for c in _candidates(over):
-                if c in overlay:
-                    imported.add(overlay[c])
+                    imported.add(files[c])
     out: Dict[str, str] = {}
     for unit, fl in unit_files.items():
         if unit == integration or unit in imported:
             continue
         names = []
         for f in fl[:10]:
-            body = files[f].read_text(encoding="utf-8", errors="replace")
-            ex = [x.strip() for a, b in _EXPORT_RE.findall(body) for x in (a or b).split(",") if x.strip()]
+            ex = sorted(_exports(units_dir, f, files))
             names.append(f"{f.split('/', 1)[1]} exports {', '.join(ex)[:90] or 'nothing'}")
         out[unit] = " | ".join(names)
     return out

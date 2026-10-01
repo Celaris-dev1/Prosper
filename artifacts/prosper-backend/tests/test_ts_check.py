@@ -39,30 +39,44 @@ def test_flags_type_only_import_used_as_value(tmp_path):
     assert any(i["code"] == "TS1361" and i["unit"] == "b" for i in out)
 
 
-def test_cross_unit_imports_flag_missing_sibling_files_with_real_names(tmp_path):
+def _unit(tmp, unit, folder, files):
+    d = tmp / unit / "src" / folder
+    d.mkdir(parents=True)
+    for name, body in files.items():
+        (d / name).write_text(body)
+
+
+def test_wrong_relative_paths_are_repaired_and_missing_indexes_get_a_barrel(tmp_path):
     from conductor import ts_check
-    (tmp_path / "enemy_waves/src/enemy_waves").mkdir(parents=True)
-    (tmp_path / "enemy_waves/src/enemy_waves/wave_manager.ts").write_text("export class WaveManager {}\nexport function spawn() {}\n")
-    (tmp_path / "integration_pass/src/integration").mkdir(parents=True)
-    (tmp_path / "integration_pass/src/integration/bootstrap.ts").write_text(
-        "import { WaveManager } from '../enemy_waves/wave_manager.js';\n"      # fine: overlay resolves it
-        "import { EnemyWaves } from '../enemy_waves/EnemyWaves.js';\n"          # missing file
-        "import { x } from './local.js';\n")                                     # missing, own unit
+    _unit(tmp_path, "enemy_waves", "enemy_waves", {"wave_manager.ts": "export class WaveManager {}\n"})
+    _unit(tmp_path, "player_controller", "player_controller", {"physics.ts": "export function stepPhysics() {}\n",
+                                                            "input.ts": "export class InputManager {}\n"})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": (
+        "import { WaveManager } from '../enemy_waves/wave_manager.js';\n"
+        "import { stepPhysics, InputManager } from '../player_controller/index.js';\n")})
+    log = ts_check.repair_relative_imports(tmp_path)
+    assert any("generated barrel" in l for l in log) and any("wave_manager" in l for l in log)
+    assert ts_check.cross_unit_imports(tmp_path) == {}
+    main = (tmp_path / "integration_pass/src/integration/main.ts").read_text()
+    assert "../../../enemy_waves/src/enemy_waves/wave_manager.js" in main
+
+
+def test_imported_names_that_a_unit_does_not_export_are_reported_with_the_real_ones(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "player_controller", "player_controller", {"input.ts": "export class InputManager {}\nexport const DEFAULT = 1;\n"})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": (
+        "import { PlayerController } from '../../../player_controller/src/player_controller/input.js';\n")})
     out = ts_check.cross_unit_imports(tmp_path)
-    msgs = out["integration_pass"]
-    assert any("EnemyWaves.js" in m and "wave_manager.ts exports WaveManager, spawn" in m for m in msgs)
-    assert not any("wave_manager.js" in m for m in msgs)
+    msg = out["integration_pass"][0]
+    assert "imports PlayerController" in msg and "InputManager" in msg and "DEFAULT" in msg
 
 
 def test_integration_unit_that_imports_no_gameplay_unit_is_reported(tmp_path):
     from conductor import ts_check
-    (tmp_path / "player_controller/src/player_controller").mkdir(parents=True)
-    (tmp_path / "player_controller/src/player_controller/physics.ts").write_text("export function stepPhysics() {}\n")
-    (tmp_path / "enemy_waves/src/enemy_waves").mkdir(parents=True)
-    (tmp_path / "enemy_waves/src/enemy_waves/wave_manager.ts").write_text("export class WaveManager {}\n")
-    (tmp_path / "integration_pass/src/integration").mkdir(parents=True)
-    (tmp_path / "integration_pass/src/integration/event_bus.ts").write_text("export const bus = {};\n")
-    (tmp_path / "integration_pass/src/integration/main.ts").write_text(
-        "import { stepPhysics } from '../player_controller/physics.js';\nstepPhysics();\n")
+    _unit(tmp_path, "player_controller", "player_controller", {"physics.ts": "export function stepPhysics() {}\n"})
+    _unit(tmp_path, "enemy_waves", "enemy_waves", {"wave_manager.ts": "export class WaveManager {}\n"})
+    _unit(tmp_path, "integration_pass", "integration", {
+        "event_bus.ts": "export const bus = {};\n",
+        "main.ts": "import { stepPhysics } from '../../../player_controller/src/player_controller/physics.js';\nstepPhysics();\n"})
     out = ts_check.unwired_units(tmp_path)
     assert set(out) == {"enemy_waves"} and "WaveManager" in out["enemy_waves"]

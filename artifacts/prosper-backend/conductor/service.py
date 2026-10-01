@@ -905,6 +905,10 @@ class ConductorService:
             if "three" in _plat_low:
                 try:
                     from conductor import ts_check as _tsc
+                    # Mechanical repairs first (wrong relative paths, folders without an index): they
+                    # cost no model round. What remains is a real naming mistake worth a regeneration.
+                    for _rl in _tsc.repair_relative_imports(project_dir)[:20]:
+                        print(f"[conductor] 🔧 three.js import repair: {_rl}")
                     _imp_fail = _tsc.cross_unit_imports(project_dir)
                     _ids = {u.id for u in plan.units}
                     _imp_fail = {u: m for u, m in _imp_fail.items() if u in _ids}
