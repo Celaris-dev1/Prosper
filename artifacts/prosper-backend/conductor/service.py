@@ -1251,6 +1251,13 @@ class ConductorService:
                             if _nb:
                                 _gp["detail"] = (str(_gp.get("detail") or "") + " Body scripts that nothing creates: "
                                                  + "; ".join(_nb[:4]) + ". The game scene script (game.gd) must instantiate the player.")
+                            else:
+                                _gp["detail"] = (str(_gp.get("detail") or "") +
+                                                 " No script in the project extends a physics body, so nothing can ever be a player. In game.gd `_ready()` "
+                                                 "create it in code: `var player := CharacterBody3D.new()`, give it a `CollisionShape3D` (shape = CapsuleShape3D.new()) "
+                                                 "and a `MeshInstance3D` (a visible mesh), `add_child(player)`, and add a Camera3D and a light. Move it in "
+                                                 "`_physics_process` with `velocity` and `move_and_slide()`. Scripts that extend plain Node (mech.gd) hold logic: "
+                                                 "add them as children of the player, do not expect them to be the body.")
                         except Exception as _nb_e:
                             print(f"[conductor] uninstantiated-bodies hint skipped: {_nb_e}")
                     if _gv != "playable":
