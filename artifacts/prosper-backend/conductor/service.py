@@ -1082,6 +1082,19 @@ class ConductorService:
                                 _err_detail += f"\nSOURCE {_m.group(1)}:{_n}\n{_ctx}"
                         # "Invalid access to property or key 'X' on a base object of type 'C (file.gd)'": say who uses X and what
                         # the file really declares, so the owner adds the member (or the user stops using it).
+                        # "Nonexistent function 'X' in base 'Node (file.gd)'": same defect, a call instead of a property.
+                        # The unit that owns file.gd must provide X; the caller must use what file.gd really offers.
+                        for _m in re.finditer(r"Nonexistent function '(\w+)[^']*' in base '[^']*\((\w+\.gd)\)'", _err_detail):
+                            _prop, _gdname = _m.group(1), _m.group(2)
+                            # scripts live at scripts/<unit>/file.gd (flat) or <unit>/scripts/<unit>/file.gd: the folder is the unit
+                            _owner_unit = next((g.parent.name for g in project_dir.rglob(_gdname)
+                                                if "_prosper" not in g.parts and ".godot" not in g.parts
+                                                and g.parent.name in {u.id for u in plan.units}), None)
+                            if _owner_unit:
+                                godot_parse_failures.setdefault(_owner_unit, []).append(_gdname)
+                            _err_detail += (f"\nMISSING FUNCTION '{_prop}()': {_gdname} has no such function. Its owner "
+                                            f"({_owner_unit or 'unknown'}) must add `func {_prop}(...)` to {_gdname}, or the caller must use the "
+                                            f"functions {_gdname} really declares.")
                         for _m in re.finditer(r"Invalid access to property or key '(\w+)' on a base object of type '[^']*\((\w+\.gd)\)'", _err_detail):
                             _prop, _gdname = _m.group(1), _m.group(2)
                             _users, _decl = [], []
