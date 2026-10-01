@@ -527,10 +527,13 @@ _IFACE_RE = re.compile(r"^export\s+interface\s+(\w+)[^{]*\{([^}]*)\}", re.M)
 _FUNC_RE = re.compile(r"^export\s+(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*([^{;=]+))?", re.M)
 
 
+_GETTER_RE = re.compile(r"^ {2}(?:public\s+)?get\s+([A-Za-z]\w*)\s*\(\s*\)\s*(?::\s*([^{;]+))?", re.M)
+_EMIT_RE = re.compile(r"\.emit\(\s*['\"]([\w:.\-]+)['\"]")
+_ON_RE = re.compile(r"\.on\(\s*['\"]([\w:.\-]+)['\"]")
 _FIELD_RE = re.compile(r"^ {2}(?:public\s+)?(?:static\s+)?(?:readonly\s+)([A-Za-z]\w*)\??\s*:\s*([^;=\n]+)", re.M)
 
 
-def api_surface(units_dir: Path, limit_chars: int = 9000) -> List[str]:
+def api_surface(units_dir: Path, limit_chars: int = 12000) -> List[str]:
     """One line per exported class, function or interface of every unit: constructor, public fields and methods, return types.
 
     The integration unit invented methods and argument counts (hud.showMenu(), UiHud.show()) because it only saw export names.
@@ -548,6 +551,8 @@ def api_surface(units_dir: Path, limit_chars: int = 9000) -> List[str]:
         for b in barrels:
             public |= _exports(units_dir, b, files)
         lines: List[str] = []
+        emits: set = set()
+        listens: set = set()
         for rel in sorted(unit_files[unit]):
             if not rel.endswith((".ts", ".tsx")):
                 continue
@@ -575,19 +580,29 @@ def api_surface(units_dir: Path, limit_chars: int = 9000) -> List[str]:
                     sigs.append(f"{name}({re.sub(r'\s+', ' ', mm.group(2)).strip()})" + (f": {ret}" if ret and name != "constructor" else ""))
                     if len(sigs) >= 10:
                         break
-                if sigs or parts:
-                    lines.append(f"{m.group(1)}: " + ("fields " + ", ".join(parts) + "; " if parts else "") + "; ".join(sigs))
+                getters = [f"{gm.group(1)}" + (f": {re.sub(r'\\s+', ' ', gm.group(2)).strip()}" if gm.group(2) else "")
+                           for gm in _GETTER_RE.finditer(body)][:8]
+                if sigs or parts or getters:
+                    lines.append(f"{m.group(1)}: " + ("fields " + ", ".join(parts) + "; " if parts else "")
+                                 + ("getters (read as properties, no parentheses) " + ", ".join(getters) + "; " if getters else "")
+                                 + "; ".join(sigs))
+            emits.update(_EMIT_RE.findall(t))
+            listens.update(_ON_RE.findall(t))
             for m in _FUNC_RE.finditer(t):
                 if public and m.group(1) not in public:
                     continue
                 ret = re.sub(r'\s+', ' ', m.group(3) or '').strip()
                 lines.append(f"function {m.group(1)}({re.sub(r'\s+', ' ', m.group(2)).strip()})" + (f": {ret}" if ret else ""))
+        if emits or listens:
+            lines.append("bus events: " + ("emits " + ", ".join(sorted(emits)[:10]) if emits else "")
+                         + ("; listens " + ", ".join(sorted(listens)[:10]) if listens else "")
+                         + " (react to these with the event bus; there is no onStart/onRestart method)")
         # classes first (the objects the integration unit calls), then interfaces, then functions
-        lines.sort(key=lambda l: (0 if not l.startswith(("interface ", "function ")) else 1 if l.startswith("interface ") else 2))
+        lines.sort(key=lambda l: (0 if not l.startswith(("interface ", "function ", "bus events")) else 1 if l.startswith("bus events") else 2 if l.startswith("interface ") else 3))
         used = 0
         for l in lines:
             if used + len(l) > share:
-                break
+                continue
             out.append(f"[{unit}] {l}")
             used += len(l)
     return out
