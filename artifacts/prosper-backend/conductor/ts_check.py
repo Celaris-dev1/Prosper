@@ -606,3 +606,43 @@ def api_surface(units_dir: Path, limit_chars: int = 12000) -> List[str]:
             out.append(f"[{unit}] {l}")
             used += len(l)
     return out
+
+
+def missing_sibling_modules(units_dir: Path, limit: int = 4) -> List[Dict[str, Any]]:
+    """Files a unit imports from its OWN folder but never wrote (`import './postprocess'` with no postprocess.ts).
+
+    Returns [{unit, target, importers: {rel: [names]}, stars}] for the first `limit`. The units are written in chunks and
+    a chunk can leave one module out; regenerating the whole unit moves the hole elsewhere, so the missing module is
+    written on its own from what its importers expect of it (arena_world collision, enemy_waves gyroscope, scene_renderer postprocess)."""
+    units_dir = Path(units_dir)
+    files, unit_files = _scan(units_dir)
+    found: Dict[str, Dict[str, Any]] = {}
+    for rel in sorted(files):
+        if not rel.endswith((".ts", ".tsx")):
+            continue
+        unit = files[rel]
+        try:
+            text = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        specs = set(_IMPORT_RE.findall(text))
+        for spec in specs:
+            own = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
+            if own.split("/", 1)[0] != unit:           # only imports that stay inside this unit
+                continue
+            if any(c in files for c in _candidates(own)):
+                continue
+            if own.endswith(_ASSET_EXT):
+                continue
+            stem = own.rsplit(".", 1)[0] if own.endswith(_SRC_EXT) else own
+            target = stem + ".ts"
+            d = found.setdefault(target, {"unit": unit, "target": target, "importers": {}, "stars": False})
+            names: List[str] = []
+            for blob, sp in _NAMED_RE.findall(text):
+                if sp == spec:
+                    names += [re.sub(r"^type\s+", "", n.strip()).split(" as ")[0].strip() for n in blob.split(",") if n.strip()]
+            if re.search(r"""export\s*\*\s*from\s*['"]""" + re.escape(spec), text):
+                d["stars"] = True
+            d["importers"].setdefault(rel, [])
+            d["importers"][rel] = sorted(set(d["importers"][rel]) | set(n for n in names if n))
+    return list(found.values())[:limit]

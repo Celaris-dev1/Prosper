@@ -913,6 +913,36 @@ class ConductorService:
                         print(f"[conductor] 🔧 three.js import name repair: {_rl}")
                     for _rl in _tsc.mark_type_imports(project_dir)[:20]:
                         print(f"[conductor] 🔧 three.js type-only import marked: {_rl}")
+                    # A unit that imports a sibling file of its own folder it never wrote: write just that module from what the
+                    # importers expect of it, instead of regenerating the whole unit (which moves the hole elsewhere).
+                    try:
+                        _missing = _tsc.missing_sibling_modules(project_dir)
+                        if _missing:
+                            from core.llm import llm_call as _llm_call
+                            for _mm in _missing:
+                                _ctx = []
+                                for _imp, _names in list(_mm["importers"].items())[:3]:
+                                    try:
+                                        _src = (project_dir / _imp).read_text(encoding="utf-8", errors="replace")[:3500]
+                                    except Exception:
+                                        _src = ""
+                                    _ctx.append(f"// {_imp} imports {', '.join(_names) or 'the module as a whole'}:\n{_src}")
+                                _prompt = (
+                                    f"Write the TypeScript module `{_mm['target']}` for a three.js game. Other files in the same unit import it "
+                                    f"but it was never written. It must export every name they import ({'; '.join(sorted({n for v in _mm['importers'].values() for n in v})) or 'see the code'}), "
+                                    "with signatures that match how the importing code calls them. Real working code, no placeholders, no TODO. "
+                                    "Import three only as `import * as THREE from 'three'`. Output ONLY the file's code in one ```ts block.\n\n"
+                                    + "\n\n".join(_ctx))
+                                _raw = await _llm_call(_prompt, system="You write one TypeScript module exactly as asked.", mode="code")
+                                _m = re.search(r"```(?:ts|typescript)?\s*\n(.*?)```", _raw or "", re.S)
+                                _code = (_m.group(1) if _m else (_raw or "")).strip()
+                                if _code and "export" in _code:
+                                    _dst = project_dir / _mm["target"]
+                                    _dst.parent.mkdir(parents=True, exist_ok=True)
+                                    _dst.write_text(_code + "\n", encoding="utf-8")
+                                    print(f"[conductor] ✍️  wrote missing module {_mm['target']} ({len(_code)} chars) for {_mm['unit']}")
+                    except Exception as _mm_e:
+                        print(f"[conductor] missing-module completion skipped: {_mm_e}")
                     _imp_fail = _tsc.cross_unit_imports(project_dir)
                     _ids = {u.id for u in plan.units}
                     _imp_fail = {u: m for u, m in _imp_fail.items() if u in _ids}

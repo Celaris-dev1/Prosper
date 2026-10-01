@@ -238,3 +238,20 @@ def test_every_unit_gets_a_share_of_the_surface_and_public_fields_are_listed(tmp
     out = ts_check.api_surface(tmp_path)
     ui = [l for l in out if l.startswith("[ui_hud]")]
     assert ui and "fields menu: MenuScreen, hud: CombatHud" in ui[0]
+
+
+def test_a_sibling_module_imported_but_never_written_is_found(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "scene_renderer", "scene_renderer", {"index.ts": (
+        "import { applyBloom, BloomOptions } from './postprocess';\nexport const x = 1;\n")})
+    out = ts_check.missing_sibling_modules(tmp_path)
+    assert len(out) == 1
+    assert out[0]["target"] == "scene_renderer/src/scene_renderer/postprocess.ts"
+    assert out[0]["importers"] == {"scene_renderer/src/scene_renderer/index.ts": ["BloomOptions", "applyBloom"]}
+
+
+def test_a_sibling_that_exists_or_belongs_to_another_unit_is_not_reported(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "scene_renderer", "scene_renderer", {
+        "index.ts": "import { a } from './camera';\nimport { b } from '../../../other/src/other/x';\n", "camera.ts": "export const a = 1;\n"})
+    assert ts_check.missing_sibling_modules(tmp_path) == []
