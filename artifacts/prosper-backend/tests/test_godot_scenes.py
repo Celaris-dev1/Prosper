@@ -498,3 +498,16 @@ def test_preload_type_follows_the_file_extension():
     assert 'const MECH: PackedScene = preload("res://scenes/mech.tscn")' in out
     assert 'var ok: PackedScene = preload("res://scenes/game.tscn")' in out
     assert 'var tex: Texture2D = preload("res://a.png")' in out
+
+
+def test_a_promoted_singleton_loses_its_class_name_again_after_the_unit_is_re_copied(tmp_path):
+    from core import godot_scenes as gs
+    d = tmp_path / "scripts" / "core"
+    d.mkdir(parents=True)
+    (d / "mech.gd").write_text("class_name Mech\nextends Node\nfunc go():\n\tpass\n")
+    (d / "drone.gd").write_text("extends Node3D\nfunc _ready():\n\tMech.go()\n")
+    (tmp_path / "project.godot").write_text("[application]\nconfig/name=\"x\"\n")
+    assert gs.promote_singleton_classes(tmp_path) == {"Mech": "res://scripts/core/mech.gd"}
+    (d / "mech.gd").write_text("class_name Mech\nextends Node\nfunc go():\n\tpass\n")   # the next assembly copies the unit's script again
+    assert gs.promote_singleton_classes(tmp_path) == {}
+    assert "class_name" not in (d / "mech.gd").read_text()

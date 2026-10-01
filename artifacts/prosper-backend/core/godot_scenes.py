@@ -1117,6 +1117,18 @@ def promote_singleton_classes(units_dir: Path) -> Dict[str, str]:
             texts[p] = p.read_text(encoding="utf-8", errors="replace")
         except Exception:
             pass
+    # Each assembly re-copies the unit's scripts, which brings `class_name X` back for a script promoted to an autoload in an
+    # earlier assembly: strip it again, or the class and the autoload collide ("Class X hides a global script class", G7 Mech).
+    for _name, _res in promoted_singletons(root).items():
+        _f = root / _res[len("res://"):] if _res.startswith("res://") else None
+        if _f is not None and _f.is_file():
+            try:
+                _t = _f.read_text(encoding="utf-8", errors="replace")
+                _n = re.sub(r"^class_name\s+" + re.escape(_name) + r"[ \t]*\n?", "", _t, count=1, flags=re.M)
+                if _n != _t:
+                    _f.write_text(_n, encoding="utf-8")
+            except Exception:
+                pass
     already = set(promoted_singletons(root))
     cfg = root / "project.godot"
     if cfg.is_file():
