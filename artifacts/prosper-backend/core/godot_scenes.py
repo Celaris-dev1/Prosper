@@ -1043,6 +1043,23 @@ def lint_godot3(units_dir: Path) -> Dict[str, List[str]]:
 _UNTYPED_INIT = re.compile(r"^(?P<lead>[ \t]*(?:@onready[ \t]+|@export[^\n]*?[ \t]+)?var[ \t]+\w+)[ \t]*:=[ \t]*(?P<rhs>[^\n]*)$", re.M)
 
 
+_PRELOAD_TYPED = re.compile(r'(?P<lead>\b(?:var|const)\s+\w+\s*:\s*)(?P<typ>\w+)(?P<mid>\s*=\s*preload\(\s*"(?P<path>[^"]+)"\s*\))')
+
+
+def fix_preload_types(text: str) -> str:
+    """`var s: PackedScene = preload("x.gd")` is a type error: the type follows what the file is.
+
+    The contract tells models to write `: PackedScene` for preloaded scenes and they apply it to everything they preload
+    (G7: Bolt script assigned to a PackedScene). .tscn/.scn -> PackedScene, .gd -> GDScript."""
+    def sub(m):
+        path, typ = m.group("path"), m.group("typ")
+        want = "PackedScene" if path.endswith((".tscn", ".scn")) else "GDScript" if path.endswith(".gd") else None
+        if want and typ in ("PackedScene", "GDScript", "Script", "Resource") and typ != want:
+            return f"{m.group('lead')}{want}{m.group('mid')}"
+        return m.group(0)
+    return _PRELOAD_TYPED.sub(sub, text)
+
+
 def relax_untyped_inference(units_dir: Path) -> List[str]:
     """Rewrite every `var x := <expression>` to `var x = <expression>` in the unit scripts.
 
@@ -1057,9 +1074,9 @@ def relax_untyped_inference(units_dir: Path) -> List[str]:
             src = gd.read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
-        out = _UNTYPED_INIT.sub(
+        out = fix_preload_types(_UNTYPED_INIT.sub(
             lambda m: m.group(0) if re.search(r"\bas\s+\w+\s*(?:#.*)?$", m.group("rhs")) else f"{m.group('lead')} = {m.group('rhs')}",
-            src)
+            src))
         if out != src:
             gd.write_text(out, encoding="utf-8")
             changed.append(gd.name)

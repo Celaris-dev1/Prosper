@@ -485,3 +485,16 @@ def test_a_missing_game_scene_without_a_script_stays_an_empty_world(tmp_path):
     gs.ensure_required_scenes(tmp_path, {"game": "integration_pass"}, dimension="3d")
     scene = (tmp_path / "scenes" / "game.tscn").read_text()
     assert 'type="Node3D"' in scene and "script" not in scene
+
+
+def test_preload_type_follows_the_file_extension():
+    from core import godot_scenes as gs
+    src = ('var bolt_scene: PackedScene = preload("res://scripts/core/bolt.gd")\n'
+           'const MECH: GDScript = preload("res://scenes/mech.tscn")\n'
+           'var ok: PackedScene = preload("res://scenes/game.tscn")\n'
+           'var tex: Texture2D = preload("res://a.png")\n')
+    out = gs.fix_preload_types(src)
+    assert 'var bolt_scene: GDScript = preload("res://scripts/core/bolt.gd")' in out
+    assert 'const MECH: PackedScene = preload("res://scenes/mech.tscn")' in out
+    assert 'var ok: PackedScene = preload("res://scenes/game.tscn")' in out
+    assert 'var tex: Texture2D = preload("res://a.png")' in out
