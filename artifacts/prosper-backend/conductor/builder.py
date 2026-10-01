@@ -1427,8 +1427,15 @@ def build_prompt(
                     _txt = _f.read_text(encoding="utf-8", errors="replace")
                     _ext = re.search(r"^extends\s+(\w+)", _txt, re.M)
                     _cn = re.search(r"^class_name\s+(\w+)", _txt, re.M)
+                    # the callable surface: public functions (with argument lists) and signals, so the unit that wires
+                    # scripts together calls what exists instead of inventing setup()/start_waves()
+                    _fns = [f"{m.group(1)}({m.group(2).strip()})" for m in re.finditer(
+                        r"^func\s+([A-Za-z]\w*)\s*\(([^)]*)\)", _txt, re.M)][:14]
+                    _sigs = [m.group(1) for m in re.finditer(r"^signal\s+(\w+)", _txt, re.M)][:10]
                     _scr.append(f"{_res} (extends {_ext.group(1) if _ext else '?'}"
-                                + (f", class_name {_cn.group(1)}" if _cn else "") + ")")
+                                + (f", class_name {_cn.group(1)}" if _cn else "")
+                                + (f"; funcs: {', '.join(_fns)}" if _fns else "")
+                                + (f"; signals: {', '.join(_sigs)}" if _sigs else "") + ")")
             context += (
                 "\n\nFILES THAT ACTUALLY EXIST FROM THE OTHER UNITS (preload()/load() ONLY these; a path "
                 "not listed is a hard parse error):\n"
@@ -1437,6 +1444,8 @@ def build_prompt(
                 "A unit that ships a script but no scene (a player, an enemy, a bolt) is built IN CODE: "
                 "`var p := preload(\"res://scripts/<unit>/player.gd\").new()` (or its class_name `.new()`), then add "
                 "the mesh/collision child nodes yourself. Never preload a .tscn you did not see listed above. "
+                "Call ONLY the funcs listed for a script and connect ONLY its listed signals; a function or signal "
+                "that is not listed does not exist (no setup(), start_waves(), initialize() unless shown). "
                 "Never write `var x := preload(...)`; write `var x: PackedScene = preload(...)`.\n")
         except Exception as _inv_e:
             print(f"[conductor] godot file inventory skipped: {_inv_e}")
