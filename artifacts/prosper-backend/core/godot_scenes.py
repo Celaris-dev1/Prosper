@@ -812,6 +812,18 @@ def lint_types_and_consts(units_dir: Path) -> Dict[str, List[str]]:
     known = names | autoloads | {"Variant", "void"}
     for t in texts.values():
         known.update(_CLASS_NAME_RE.findall(t))
+    # What the project itself defines: class_names, autoloads and PascalCase script names, so an
+    # invented `GameEvents` can point at the `Events` bus that exists instead of "Godot 3 syntax".
+    mine: Dict[str, str] = {}
+    for p, t in texts.items():
+        if "_prosper" in p.parts:
+            continue
+        rel = p.relative_to(units_dir).as_posix()
+        for n in _CLASS_NAME_RE.findall(t):
+            mine[n] = rel
+        mine.setdefault("".join(w.capitalize() for w in p.stem.split("_")), rel)
+    for a_name in autoloads:
+        mine.setdefault(a_name, "project.godot [autoload]")
     found: Dict[str, List[str]] = {}
     for p, raw in texts.items():
         if "_prosper" in p.parts or "_fallback" in p.parts:
@@ -824,7 +836,14 @@ def lint_types_and_consts(units_dir: Path) -> Dict[str, List[str]]:
             if t in known or t in local:
                 continue
             near = _closest_class(t, names)
-            msg = f"type `{t}` does not exist in Godot 4" + (f"; did you mean {near}?" if near else "")
+            if near:
+                msg = f"type `{t}` does not exist in Godot 4; did you mean {near}?"
+            else:
+                twin = next((m for m in sorted(mine, key=len) if len(m) > 3 and m != t and (m in t or t in m)), None) \
+                    or (difflib.get_close_matches(t, list(mine), n=1, cutoff=0.7) or [None])[0]
+                msg = (f"type `{t}` is not defined: no Godot 4 class, class_name or autoload has that name"
+                       + (f"; this project defines `{twin}` ({mine[twin]}), use that name, or declare `class_name {t}`"
+                          if twin else "; declare `class_name " + t + "` in a script or stop using it"))
             if msg not in bad:
                 bad.append(msg)
         for name, rhs in _CONST_RE.findall(code):

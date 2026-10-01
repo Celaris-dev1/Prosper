@@ -277,3 +277,15 @@ def test_existing_bus_script_gets_the_signals_other_units_use(tmp_path):
     assert added == {"scripts/core/events.gd": ["shake_requested"]}
     assert "signal shake_requested(a0, a1)" in body and body.count("signal score_changed") == 1
     assert gs.complete_signal_buses(units) == {}   # idempotent
+
+
+def test_unknown_type_points_at_the_project_class_it_resembles(tmp_path):
+    from core import godot_scenes as gs
+    (tmp_path / "project.godot").write_text("config_version=5\n")
+    s = tmp_path / "scripts" / "core"
+    s.mkdir(parents=True)
+    (s / "events.gd").write_text("extends Node\nclass_name Events\nsignal a\n")
+    (s / "root.gd").write_text("extends Node\nvar bus: GameEvents\nvar x: OmniLight3D\nvar y: PointLight3D\n")
+    msg = " ".join(gs.lint_types_and_consts(tmp_path)["scripts/core/root.gd"])
+    assert "this project defines `Events`" in msg and "GameEvents" in msg
+    assert "did you mean OmniLight3D" in msg and "OmniLight3D" in msg.split("PointLight3D")[1]
