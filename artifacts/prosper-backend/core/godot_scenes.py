@@ -919,3 +919,34 @@ def lint_godot3(units_dir: Path) -> Dict[str, List[str]]:
     for path, msgs in lint_types_and_consts(units_dir).items():
         found.setdefault(path, []).extend(msgs)
     return found
+
+
+# `var x := expr` is a Godot 4 parse error when expr has no static type. Models write it for values that
+# come out of preload().new(), instantiate(), get_node(), $Path and group lookups; `var x = expr` is always legal.
+_UNTYPED_INIT = re.compile(
+    r"^(?P<lead>\s*(?:@onready\s+)?var\s+\w+)\s*:=\s*(?P<rhs>.*(?:"
+    r"(?:preload|load)\s*\([^)]*\)\s*\.(?:new|instantiate)\s*\(|\.instantiate\s*\(|\bget_node(?:_or_null)?\s*\(|"
+    r"(?<![\w.])\$[\w\"/%]|get_first_node_in_group\s*\(|\bfind_child\s*\(|\bget_nodes_in_group\s*\(|"
+    r"\.get_child\s*\(|\bget_meta\s*\()"
+    r".*)$", re.M)
+
+
+def relax_untyped_inference(units_dir: Path) -> List[str]:
+    """Rewrite `var x := <untyped expression>` to `var x = <expression>` in every unit script.
+
+    Skips lines that already cast (`as Type`). Returns the files changed."""
+    changed: List[str] = []
+    for gd in sorted(Path(units_dir).rglob("*.gd")):
+        if "_prosper" in gd.parts or ".godot" in gd.parts:
+            continue
+        try:
+            src = gd.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        out = _UNTYPED_INIT.sub(
+            lambda m: m.group(0) if re.search(r"\bas\s+\w+\s*(?:#.*)?$", m.group("rhs")) else f"{m.group('lead')} = {m.group('rhs')}",
+            src)
+        if out != src:
+            gd.write_text(out, encoding="utf-8")
+            changed.append(gd.name)
+    return changed

@@ -314,6 +314,7 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True,
     _ensure_constant_classes(scripts_root)
     class_map = _build_class_map_from_disk(scripts_root)
     _inject_const_bindings(scripts_root, class_map)
+    report["inference_relaxed"] = _gs.relax_untyped_inference(units_dir)
     register_autoloads(units_dir)
     report["signal_buses"] = _gs.synthesize_signal_buses(units_dir)
     if report["signal_buses"]:

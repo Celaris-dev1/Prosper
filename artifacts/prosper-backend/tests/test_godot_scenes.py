@@ -346,3 +346,25 @@ def test_scene_contract_assigns_the_game_flow():
     menu = gs.prompt_block("ui_system", req)
     assert "must NOT build a menu" in game and "change_scene_to_file" not in game
     assert "change_scene_to_file(\"res://scenes/game.tscn\")" in menu
+
+
+def test_untyped_inference_is_relaxed_but_casts_are_kept(tmp_path):
+    from core import godot_scenes as gs
+    d = tmp_path / "scripts" / "u"
+    d.mkdir(parents=True)
+    (d / "g.gd").write_text(
+        'extends Node\n'
+        'func f():\n'
+        '\tvar p := preload("res://scripts/u/p.gd").new()\n'
+        '\tvar e := enemy_scene.instantiate()\n'
+        '\tvar n := get_tree().get_first_node_in_group("player") as Node3D\n'
+        '\tvar h := $Hud/Label\n'
+        '\tvar ok := 5\n'
+        '\tvar v := Vector3(1, 2, 3)\n')
+    assert gs.relax_untyped_inference(tmp_path) == ["g.gd"]
+    body = (d / "g.gd").read_text()
+    assert 'var p = preload("res://scripts/u/p.gd").new()' in body
+    assert "var e = enemy_scene.instantiate()" in body
+    assert 'var n := get_tree().get_first_node_in_group("player") as Node3D' in body
+    assert "var h = $Hud/Label" in body
+    assert "var ok := 5" in body and "var v := Vector3(1, 2, 3)" in body
