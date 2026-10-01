@@ -519,11 +519,12 @@ def mark_type_imports(units_dir: Path) -> List[str]:
 
 _CLASS_RE = re.compile(r"^export\s+(?:abstract\s+)?class\s+(\w+)[^{]*\{", re.M)
 _METHOD_RE = re.compile(
-    r"^ {2}(?:public\s+|static\s+|async\s+|override\s+)*(constructor|[A-Za-z]\w*)\s*\(([^)]*)\)\s*(?::\s*[^{;=]+)?\s*[{;]", re.M)
-_FUNC_RE = re.compile(r"^export\s+(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)", re.M)
+    r"^ {2}(?:public\s+|static\s+|async\s+|override\s+)*(constructor|[A-Za-z]\w*)\s*\(([^)]*)\)\s*(?::\s*([^{;=]+))?\s*[{;]", re.M)
+_IFACE_RE = re.compile(r"^export\s+interface\s+(\w+)[^{]*\{([^}]*)\}", re.M)
+_FUNC_RE = re.compile(r"^export\s+(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*([^{;=]+))?", re.M)
 
 
-def api_surface(units_dir: Path, limit_chars: int = 5000) -> List[str]:
+def api_surface(units_dir: Path, limit_chars: int = 8000) -> List[str]:
     """One line per exported class or function: constructor and public method signatures.
 
     The integration unit invented methods and argument counts (hud.showMenu(), 3 arguments for a 0-argument call)
@@ -556,15 +557,23 @@ def api_surface(units_dir: Path, limit_chars: int = 5000) -> List[str]:
                     name = mm.group(1)
                     if name.startswith("_") or name in ("if", "for", "while", "switch", "return"):
                         continue
-                    sigs.append(f"{name}({re.sub(r'\s+', ' ', mm.group(2)).strip()})")
+                    ret = re.sub(r'\s+', ' ', mm.group(3) or '').strip()
+                    sigs.append(f"{name}({re.sub(r'\s+', ' ', mm.group(2)).strip()})" + (f": {ret}" if ret and name != "constructor" else ""))
                     if len(sigs) >= 10:
                         break
                 if sigs:
                     out.append(f"{m.group(1)}: " + "; ".join(sigs))
+            for m in _IFACE_RE.finditer(t):
+                if public and m.group(1) not in public:
+                    continue
+                fields = re.sub(r"\s+", " ", re.sub(r"//[^\n]*|/\*.*?\*/", "", m.group(2), flags=re.S)).strip().rstrip(";")
+                if fields:
+                    out.append(f"interface {m.group(1)} {{ {fields[:240]} }}")
             for m in _FUNC_RE.finditer(t):
                 if public and m.group(1) not in public:
                     continue
-                out.append(f"function {m.group(1)}({re.sub(r'\s+', ' ', m.group(2)).strip()})")
+                ret = re.sub(r'\s+', ' ', m.group(3) or '').strip()
+                out.append(f"function {m.group(1)}({re.sub(r'\s+', ' ', m.group(2)).strip()})" + (f": {ret}" if ret else ""))
             size = sum(len(x) for x in out)
             if size > limit_chars:
                 return out
