@@ -206,6 +206,31 @@ def repair_relative_imports(units_dir: Path) -> List[str]:
             over = posixpath.normpath(posixpath.join(posixpath.dirname(inner), spec))
             hits = [overlay[c][0] for c in _candidates(over) if c in overlay and len(overlay[c]) == 1]
             if not hits:
+                # The model's layout guess names the unit but not the real folders ('../../arena_world/src/
+                # index.js'): find the unit among the path segments and match the file by name.
+                seg = next((q for q in reversed(own.split("/") + over.split("/")) if q in unit_files and q != unit), "")
+                base = posixpath.splitext(posixpath.basename(spec.rstrip("/")))[0]
+                if seg:
+                    same = [f for f in unit_files[seg] if posixpath.splitext(posixpath.basename(f))[0] == base]
+                    if len(same) == 1:
+                        hits = [same[0]]
+                    elif not same and base == "index":
+                        dirs: Dict[str, int] = {}
+                        for f in unit_files[seg]:
+                            dirs[posixpath.dirname(f)] = dirs.get(posixpath.dirname(f), 0) + 1
+                        if dirs:
+                            d = max(dirs, key=dirs.get)
+                            members = [f for f in unit_files[seg] if posixpath.dirname(f) == d]
+                            body = "".join(f"export * from './{posixpath.splitext(posixpath.basename(f))[0]}.js';\n"
+                                           for f in sorted(members))
+                            bt = units_dir / d / "index.ts"
+                            if not bt.exists():
+                                bt.write_text("// Generated barrel: this folder had no index.\n" + body, encoding="utf-8")
+                                log.append(f"{d}/index.ts: generated barrel over {len(members)} file(s)")
+                            files[d + "/index.ts"] = seg
+                            unit_files[seg].append(d + "/index.ts")
+                            hits = [d + "/index.ts"]
+            if not hits:
                 continue
             tgt = hits[0]
             ext = posixpath.splitext(spec)[1] if spec.endswith(_SRC_EXT) else ""

@@ -98,3 +98,18 @@ def test_l1_accepts_the_integration_units_sibling_imports(tmp_path):
     r = _js_import_integrity_check(SimpleNamespace(id="integration_pass"), ip)
     assert "nope.js" in r.stdout_excerpt                       # its own missing file is still a defect
     assert "arena_world" not in r.stdout_excerpt and "player_controller" not in r.stdout_excerpt
+
+
+def test_a_guessed_layout_that_names_the_unit_is_resolved_by_unit_and_file_name(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "arena_world", "arena_world", {"index.ts": "export class ArenaWorld {}\n"})
+    _unit(tmp_path, "player_controller", "player_controller", {"physics.ts": "export function stepPhysics() {}\n",
+                                                            "input.ts": "export class InputManager {}\n"})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": (
+        "import { ArenaWorld } from '../../arena_world/src/index.js';\n"
+        "import { stepPhysics } from '../../player_controller/src/physics.js';\n"
+        "import { InputManager } from '../../player_controller/src/index.js';\n")})
+    ts_check.repair_relative_imports(tmp_path)
+    assert ts_check.cross_unit_imports(tmp_path) == {}
+    main = (tmp_path / "integration_pass/src/integration/main.ts").read_text()
+    assert "arena_world/src/arena_world/index.js" in main and "player_controller/src/player_controller/physics.js" in main

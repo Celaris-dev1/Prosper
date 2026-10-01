@@ -995,9 +995,15 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
         to do (T7 dd83ac34: four rounds of UNWIRED_INTEGRATION)."""
         stem = re.sub(r"\.(?:js|mjs|ts|tsx|jsx)$", "", norm)
         exts = ("", ".ts", ".tsx", ".js", ".mjs", "/index.ts", "/index.js")
+        segs = set(norm.split("/"))
         for sib in unit_dir.parent.iterdir():
             if not sib.is_dir() or sib == unit_dir or sib.name == "prosper":
                 continue
+            # The model guesses the layout differently every round ('../arena_world/index.js',
+            # '../../arena_world/src/index.js'). An import that names a real sibling unit is the wiring we
+            # want; the project-level repair resolves it to the real file by unit name and file name.
+            if sib.name in segs and sib.name not in ("assets", "contracts"):
+                return True
             if any((sib / (stem + e)).exists() for e in exts):
                 return True
             if posixpath.basename(stem) == "index":       # a folder without an index gets a barrel
