@@ -250,3 +250,11 @@ def test_raycast_result_alias_points_to_dictionary():
     from core.godot_scenes import _closest_class, _api_members
     assert _closest_class("PhysicsRayQueryResult3D", set(_api_members())) == "Dictionary"
     assert _closest_class("ParticleMaterial", set(_api_members())) == "ParticleProcessMaterial"
+
+
+def test_threejs_geometry_names_map_to_godot_meshes():
+    from core.godot_scenes import _closest_class, _api_members
+    api = set(_api_members())
+    assert _closest_class("IcosahedronMesh", api) == "SphereMesh"
+    assert _closest_class("BoxGeometry", api) == "BoxMesh"
+    assert _closest_class("ConeMesh", api) == "CylinderMesh"

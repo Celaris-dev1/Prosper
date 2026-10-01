@@ -703,6 +703,10 @@ _CLASS_ALIASES = {
     "RigidBody": "RigidBody3D", "StaticBody": "StaticBody3D", "CollisionShape": "CollisionShape3D",
     "MeshInstance": "MeshInstance3D", "DirectionalLight": "DirectionalLight3D", "SpotLight": "SpotLight3D",
     "AudioStreamPlayer2D3D": "AudioStreamPlayer3D", "PoolVector3Array": "PackedVector3Array",
+    "IcosahedronMesh": "SphereMesh", "OctahedronMesh": "SphereMesh", "DodecahedronMesh": "SphereMesh",
+    "BoxGeometry": "BoxMesh", "SphereGeometry": "SphereMesh", "CylinderGeometry": "CylinderMesh",
+    "PlaneGeometry": "PlaneMesh", "TorusGeometry": "TorusMesh", "CapsuleGeometry": "CapsuleMesh",
+    "ConeMesh": "CylinderMesh", "ConeGeometry": "CylinderMesh", "CubeMesh": "BoxMesh", "Mesh3D": "MeshInstance3D",
     "PhysicsRayQueryResult3D": "Dictionary", "PhysicsRayQueryResult2D": "Dictionary",
     "RayCastResult": "Dictionary", "ParticleMaterial": "ParticleProcessMaterial",
 }
