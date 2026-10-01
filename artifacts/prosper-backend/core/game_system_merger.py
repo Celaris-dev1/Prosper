@@ -1182,6 +1182,13 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
             body += "  <script type=\"module\" src=\"./main.js\"></script>\n"
             body += "</head>\n<body></body>\n</html>\n"
             file_tree["index.html"] = body
+            if need_addons:
+                # This branch returns early, before the addon copy below: the import map then named
+                # three/addons/* files that were never written (T7 dd83ac34: every addon import 404,
+                # the game never booted).
+                _root = Path(__file__).parent / "web_templates" / "three" / "addons"
+                for f in _root.rglob("*.js"):
+                    file_tree["prosper/three/addons/" + f.relative_to(_root).as_posix()] = f.read_text(encoding="utf-8")
             return file_tree
 
     if need_addons:
