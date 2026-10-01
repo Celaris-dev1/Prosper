@@ -47,10 +47,11 @@ PY = BACKEND / "venv" / "bin" / "python"
 
 # Written by the pipeline, never by the agent (restored if touched).
 _GENERATED = re.compile(r"(^|/)(systems\.ts|main\.ts|scenes/[^/]+\.ts|addons/.*)$")
-_SKIP_DIRS = {"node_modules", "__pycache__", ".oc", "_failed", "_patch_debug"}
+_SKIP_DIRS = {"node_modules", "__pycache__", ".oc", "_failed", "_patch_debug", ".godot"}
+_GENERATED_GODOT = re.compile(r"(^|/)scripts/_prosper/")
 _SKIP_FILES = {"main.js", "phaser.min.js", "phaser-shim.js", "index.html", "scenes.json",
                ".merge_failed", "__MERGE_MANIFEST__.json"}
-_SOURCE_EXT = {".ts", ".js", ".json", ".mjs"}
+_SOURCE_EXT = {".ts", ".js", ".json", ".mjs", ".gd", ".tscn", ".tres", ".godot"}
 _DEFAULT_KEY_VARS = ("XKIRO_API_KEY,XKIRO_API_KEY_2,XKIRO_API_KEY_3,XKIRO_API_KEY_4,"
                      "XKIRO_API_KEY_5,XKIRO_API_KEY_6")
 
@@ -200,6 +201,9 @@ def _map_stack(work: Path, text: str) -> str:
 
 def _evidence(v: Dict[str, Any]) -> str:
     detail = v.get("detail", "") or ""
+    if v.get("platform") == "godot":
+        errs = v.get("console_errors_detail") or v.get("console_errors")
+        return detail[-9000:] + ("\n\nERRORS (full):\n" + json.dumps(errs, indent=1)[:9000] if errs else "")
     keep = [l for l in detail.splitlines()
             if any(k in l for k in ("VERDICT", "addon", "[game]", "PAGEERROR", "probe", "core loop",
                                     "CONSOLE_ERRORS_JSON", "idle:", "assets:"))]
@@ -331,10 +335,76 @@ deleting features, stubbing gameplay, skipping the menu, or making it trivially 
 """
 
 
-def _write_check(rdir: Path, platform: str, family: str) -> None:
+def _godot_sources(work: Path, text: str, budget: int = 45000) -> str:
+    """The scripts and scenes the gate evidence names, pasted line-numbered into the brief."""
+    out, seen = [], set()
+    for m in re.finditer(r"res://([\w/.\-]+\.(?:gd|tscn))", text or ""):
+        rel = m.group(1)
+        if rel in seen or _GENERATED_GODOT.search(rel) or not (work / rel).is_file():
+            continue
+        seen.add(rel)
+        body = (work / rel).read_text(encoding="utf-8", errors="replace")
+        if len(body) > budget:
+            continue
+        budget -= len(body)
+        numbered = "\n".join(f"{i}: {l}" for i, l in enumerate(body.splitlines(), 1))
+        out.append(f"### units/{rel}\n```\n{numbered}\n```")
+    return "\n\n".join(out)
+
+
+def _brief_godot(plan: Any, family: str, scale: str, v: Dict[str, Any], mode: str, past: str, sources: str,
+                 files: str) -> str:
+    title = getattr(getattr(plan, "spec", None), "title", "") or "the game"
+    return f"""You are JULES, Prosper's repair agent. The game "{title}" is a Godot 4 ({mode.upper()}) project built by
+Prosper's pipeline. It FAILED Prosper's gate repeatedly. Your job: make THIS game fully playable and true to
+its spec. You are working on a copy of the assembled Godot project in `units/` (your current directory is the
+repair folder; `units/project.godot` is the project root, so `res://x` is `units/x`).
+
+## GOAL
+`./check` runs Prosper's real gate: headless Godot parse of every script, then a web export played in a
+headless browser (menu -> game, input, frames, game errors). Done means `./check` prints
+`REPAIR_CHECK_VERDICT: playable`. The game must still be the game in the spec below: same title, scenes,
+mechanics, win and lose conditions, size ({scale}). Never fix it by deleting features, stubbing gameplay,
+skipping the menu or making it trivially winnable.
+
+## HOW TO WORK
+1. Read the gate evidence below and the sources it names (pasted). Fix the ROOT CAUSE in the game's own files.
+2. Run `./check` after every meaningful change. Keep going until it passes. Take the time the game needs.
+3. When it passes, stop and print a short summary: the cause, the files you changed, and why.
+
+## GODOT 4 RULES THAT BREAK THIS PIPELINE'S GAMES
+- Menu scene change REMOVES the wrapper: `game.gd` must create its own player, camera and world.
+- A script that extends Node cannot be the physics body; create CharacterBody3D/2D in code if needed.
+- `_ready` runs at `add_child`: set values (meta, properties) BEFORE `add_child`, or pass them via `init()`.
+- Preloaded files must exist; a script used as a class needs `class_name` (and must not collide with an autoload name).
+- Use `var x = expr` (untyped) when the type is not obvious. Godot 4 syntax only (`@export`, `await`, signals as objects).
+- Environment goes in a `WorldEnvironment` node, not on a plain Node3D.
+
+## RULES
+- Edit ONLY files under `units/`. Never edit `units/scripts/_prosper/` (restored if you do). Never touch `*.env`, never
+  run git, never use the network, never write outside this folder.
+- SPEED MATTERS: every model step costs about a minute. The key sources are pasted below: do not re-read them.
+  Read several files in ONE step (`cat a b c`), make all related edits in one step, then run `./check`.
+- Do not open image files. Do not explore or narrate between steps.
+- If you become convinced the failure is caused by Prosper itself and not the game, write your evidence to
+  `PIPELINE_SUSPECT.md` in this folder and keep fixing the game.
+
+## THE GATE EVIDENCE (why it failed)
+{_evidence(v)}
+{('## PAST REPAIRS OF SIMILAR FAILURES (hints only)' + chr(10) + past + chr(10)) if past else ''}
+## PROJECT FILES
+{files}
+
+{('## KEY SOURCES (line-numbered)' + chr(10) + sources + chr(10)) if sources else ''}
+## THE FULL GAME SPEC
+{_spec_block(plan)}
+"""
+
+
+def _write_check(rdir: Path, platform: str, family: str, mode: str = "2d") -> None:
     sh = rdir / "check"
     sh.write_text(f"#!/bin/bash\n# Prosper's real merge + play gate on ./units (read-only for you).\n"
-                  f"cd \"$(dirname \"$0\")\" && exec {PY} {CHECK} units --platform '{platform}' --family '{family}'\n")
+                  f"cd \"$(dirname \"$0\")\" && exec {PY} {CHECK} units --platform '{platform}' --family '{family}' --mode '{mode}'\n")
     sh.chmod(0o755)
 
 
@@ -427,7 +497,8 @@ _WIN = threading.Lock()
 
 
 def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
-               play_v: Dict[str, Any], log: Callable[[str], None] = print) -> Optional[Dict[str, Any]]:
+               play_v: Dict[str, Any], log: Callable[[str], None] = print,
+               mode: str = "2d") -> Optional[Dict[str, Any]]:
     """Repair a failed build. Up to PROSPER_REPAIR_RACERS (default 2) sessions race, each in its own
     copy of the game on its own key; the first to pass the real gate wins and the rest are cancelled.
     A hung provider request then costs nothing while another session is still working."""
@@ -436,11 +507,11 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
     racers = max(1, min(int(os.environ.get("PROSPER_REPAIR_RACERS", "2")), len(_keys()) or 1, len(_HINTS)))
     stop, won, results = threading.Event(), threading.Event(), queue.Queue()
     if racers == 1:
-        return _repair_one(svc, plan, units_dir, platform, family, play_v, log, 0, stop, won)
+        return _repair_one(svc, plan, units_dir, platform, family, play_v, log, 0, stop, won, mode)
 
     def _go(i: int) -> None:
         try:
-            results.put(_repair_one(svc, plan, units_dir, platform, family, play_v, log, i, stop, won))
+            results.put(_repair_one(svc, plan, units_dir, platform, family, play_v, log, i, stop, won, mode))
         except Exception as e:
             log(f"[jules] racer {i + 1} crashed: {e}")
             results.put(None)
@@ -458,7 +529,7 @@ def run_repair(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
 
 def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str,
                 play_v: Dict[str, Any], log: Callable[[str], None], racer: int,
-                stop: threading.Event, won: threading.Event) -> Optional[Dict[str, Any]]:
+                stop: threading.Event, won: threading.Event, mode: str = "2d") -> Optional[Dict[str, Any]]:
     """One repair session in its own working copy. Returns the passing play verdict
     (after copying the repaired sources back into ``units_dir``), or None."""
     pid = plan.spec.id
@@ -472,11 +543,17 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
     work = rdir / "units"
     shutil.copytree(units_dir, work, ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
     base = _snapshot(work)
-    if racer == 0:
+    godot = "godot" in (platform or "").lower()
+    gen_re = _GENERATED_GODOT if godot else _GENERATED
+    if racer == 0 and not godot:
         _resume_from_previous(root, work)
-    generated = {k: v for k, v in base.items() if _GENERATED.search(k)}
+    generated = {k: v for k, v in base.items() if gen_re.search(k)}
 
     try:
+        if godot:
+            from conductor.build_skills import plan_scale
+            glue_contract, caps, scale = "", "", plan_scale(plan)
+            raise StopIteration
         from conductor import addons as _addons
         from conductor import phaser_integration as _phi
         from conductor.build_skills import plan_scale
@@ -485,18 +562,25 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
         fam, chosen = _addons.for_plan(plan)
         caps = _addons.glue_block(fam, chosen)
         scale = plan_scale(plan)
+    except StopIteration:
+        pass
     except Exception as e:
         glue_contract, caps, scale = "", "", "small"
         log(f"[jules] context partly unavailable: {e}")
 
     ev_text = json.dumps(play_v.get("console_errors_detail") or play_v.get("console_errors") or "") + (play_v.get("detail") or "")
-    where = _map_stack(work, ev_text)
-    brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform, where=where,
-                   past=_past_fixes(family, _signature(play_v)), sources=_inline_sources(work, where))
+    if godot:
+        files = "\n".join(f"- {k}" for k in sorted(base) if k.endswith((".gd", ".tscn", ".godot")) and not gen_re.search(k))
+        brief = _brief_godot(plan, family, scale, play_v, mode, _past_fixes(family, _signature(play_v)),
+                             _godot_sources(work, ev_text + str(play_v.get("detail") or "")), files)
+    else:
+        where = _map_stack(work, ev_text)
+        brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform, where=where,
+                       past=_past_fixes(family, _signature(play_v)), sources=_inline_sources(work, where))
     if _HINTS[racer % len(_HINTS)]:
         brief += "\n## " + _HINTS[racer % len(_HINTS)] + "\n"
     (rdir / "REPAIR_BRIEF.md").write_text(brief, encoding="utf-8")
-    _write_check(rdir, platform, family)
+    _write_check(rdir, platform, family, mode)
 
     keys = _keys()
     model = _model(keys)
@@ -567,7 +651,7 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
         for k in restored:
             (work / k).write_text(generated[k], encoding="utf-8")
         try:
-            v = _check(work, platform, family, pid)
+            v = _check(work, platform, family, pid, mode)
         except Exception as e:
             v = {"verdict": "error", "detail": f"repair check crashed: {e}"}
         if v.get("verdict") == "playable":
@@ -659,9 +743,9 @@ def _glue_contract_defect(work: Path) -> str:
         return ""
 
 
-def _check(work: Path, platform: str, family: str, pid: str) -> Dict[str, Any]:
+def _check(work: Path, platform: str, family: str, pid: str, mode: str = "2d") -> Dict[str, Any]:
     import importlib.util
     spec = importlib.util.spec_from_file_location("prosper_repair_check", CHECK)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod.check(work, platform, family, pid)
+    return mod.check(work, platform, family, pid, mode)

@@ -1175,6 +1175,14 @@ class ConductorService:
                     print(f"[conductor] ⚠️  Godot parse probe skipped: {_pe}")
                     import traceback; traceback.print_exc()
                 if godot_parse_failures:
+                    try:
+                        from conductor.platform_routing import dimension_of as _dim_j
+                        _jm = _dim_j(plan.spec.genre, f"{plan.spec.title} {plan.spec.one_liner or ''} {plan.spec.description}")
+                    except Exception:
+                        _jm = "2d"
+                    if await self._godot_jules(plan, project_dir, _jm, "parse-failed", _err_detail):
+                        godot_parse_failures.clear()
+                if godot_parse_failures:
                     print(f"[conductor] ❌ Godot parse failures (authored-code): "
                           f"{dict(list(godot_parse_failures.items())[:6])}")
                     for unit, files in godot_parse_failures.items():
@@ -1244,6 +1252,8 @@ class ConductorService:
                                  "shots": _gp.get("shots")},
                     ))
                     print(f"[conductor] 🎮 Godot play gate: {_gv} — {(_gp.get('detail') or '')[:160]}")
+                    if _gv != "playable" and await self._godot_jules(plan, project_dir, _gmode, _gv, str(_gp.get("detail") or "")):
+                        _gv = "playable"
                     if _gv == "no-world":
                         try:
                             from core import godot_scenes as _gscn_nw
@@ -1854,6 +1864,44 @@ class ConductorService:
             await self._crystallize_build_success(plan, play_v, ok)
 
         return bool(ok)
+
+    async def _godot_jules(self, plan, project_dir, mode: str, verdict: str, detail: str) -> bool:
+        """Jules on a Godot game that keeps failing its gates (parse probe or browser play). The unit regen
+        loop runs first (PROSPER_GODOT_REPAIR_AFTER failing rounds, default 3); then the repair agent works
+        on a copy of the assembled project against the same gates. True when the repair held and its files
+        were copied back into the build. At most two repair runs per project per server lifetime."""
+        pid = plan.spec.id
+        fails = getattr(self, "_godot_fail_rounds", {})
+        self._godot_fail_rounds = fails
+        fails[pid] = fails.get(pid, 0) + 1
+        tries = getattr(self, "_repair_tries", {})
+        self._repair_tries = tries
+        if fails[pid] < int(os.environ.get("PROSPER_GODOT_REPAIR_AFTER", "3")):
+            return False
+        try:
+            import importlib
+            from conductor import repair_agent as _ra
+            _ra = importlib.reload(_ra)
+            if not _ra.enabled() or tries.get(pid, 0) >= 2:
+                return False
+            tries[pid] = tries.get(pid, 0) + 1
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.start",
+                                               payload={"verdict": verdict, "attempt": tries[pid], "platform": "godot"}))
+            play_v = {"verdict": verdict, "platform": "godot", "detail": detail,
+                      "console_errors_detail": [l for l in detail.splitlines() if l.strip()][:30]}
+            print(f"[conductor] 🛠 Jules (godot): {pid} failed {fails[pid]} gate round(s) ({verdict}); starting repair")
+            fixed = await asyncio.to_thread(_ra.run_repair, self, plan, Path(project_dir), "godot",
+                                            self._family(plan), play_v, mode=mode)
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.done", payload={
+                "repaired": bool(fixed), "verdict": verdict, "platform": "godot",
+                "rounds": (fixed or {}).get("repair_rounds"), "files": (fixed or {}).get("repair_files")}))
+            if fixed:
+                print(f"[conductor] 🛠 Jules (godot): {pid} repaired in {fixed.get('repair_rounds')} round(s)")
+                fails[pid] = 0
+                return True
+        except Exception as e:
+            print(f"[conductor] Jules (godot) skipped for {pid}: {e}")
+        return False
 
     async def _try_repair(self, plan, units_dir, platform: str, play_v: Dict[str, Any],
                           verdict: str) -> tuple:
