@@ -316,3 +316,24 @@ def test_wirer_provides_a_default_icon(tmp_path):
     (tmp_path / "icon.svg").write_text("<svg>mine</svg>")
     _ensure_icon(tmp_path)
     assert (tmp_path / "icon.svg").read_text() == "<svg>mine</svg>"
+
+
+def test_input_map_registers_every_action_the_scripts_use(tmp_path):
+    from core.godot_wirer import _ensure_input_map
+    (tmp_path / "project.godot").write_text('config_version=5\n\n[input]\n\nmove_left={"deadzone":0.5,"events":[]}\n')
+    s = tmp_path / "scripts" / "game"
+    s.mkdir(parents=True)
+    (s / "p.gd").write_text(
+        "extends Node\nfunc _process(d):\n"
+        "\tif Input.is_action_just_pressed(\"jump\"): pass\n"
+        "\tif Input.is_action_pressed(\"fire\"): pass\n"
+        "\tvar v = Input.get_vector(\"strafe_l\", \"strafe_r\", \"fwd\", \"back\")\n"
+        "\tif Input.is_action_pressed(\"ui_accept\"): pass\n")
+    _ensure_input_map(tmp_path)
+    proj = (tmp_path / "project.godot").read_text()
+    for a in ("jump", "fire", "strafe_l", "strafe_r", "fwd", "back", "move_right", "pause"):
+        assert f"\n{a}=" in proj, a
+    assert "ui_accept=" not in proj and proj.count("\nmove_left=") == 1
+    before = proj
+    _ensure_input_map(tmp_path)
+    assert (tmp_path / "project.godot").read_text() == before

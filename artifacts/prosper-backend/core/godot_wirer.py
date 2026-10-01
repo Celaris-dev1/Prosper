@@ -922,15 +922,78 @@ def register_autoloads(units_dir: Path) -> List[str]:
     return list(wanted)
 
 
-def _ensure_input_map(units_dir: Path) -> None:
-    """Add InputMap actions (move_up/down/left/right/pause) to project.godot.
+_ACTION_USE_RE = re.compile(
+    r"""(?:Input\s*\.\s*(?:is_action_pressed|is_action_just_pressed|is_action_just_released|is_action_released|"""
+    r"""get_action_strength|get_action_raw_strength)|\bevent\s*\.\s*is_action(?:_pressed|_released)?|"""
+    r"""\bis_action(?:_pressed|_released)?)\s*\(\s*["']([A-Za-z_]\w*)["']""")
+_AXIS_USE_RE = re.compile(r"""Input\s*\.\s*get_(?:vector|axis)\s*\(([^)]*)\)""")
 
-    Authored scripts read input via `Input.is_action_pressed("move_up")`, but no
-    unit declares the InputMap events, so headless and windowed runs throw
-    "InputMap action doesn't exist". Append the common action->key bindings to
-    project.godot (which already defines the app settings). Skips if the [input]
-    section already exists so a project that declares its own map is untouched.
-    """
+# Physical keycodes (Godot 4) and mouse buttons for the action names models commonly use. Anything else
+# is registered unbound: a missing action is an error on every frame, an unbound one is just inert.
+_KEYS = {"move_left": [65, 4194319], "move_right": [68, 4194321], "move_up": [87, 4194320],
+         "move_down": [83, 4194322], "pause": [4194305], "jump": [32], "dash": [4194325], "sprint": [4194325],
+         "boost": [4194325], "interact": [69], "use": [69], "reload": [82], "crouch": [67], "special": [81],
+         "ability": [81], "fire": [74], "shoot": [74], "attack": [74], "primary": [74]}
+_MOUSE = {"fire": 1, "shoot": 1, "attack": 1, "primary": 1, "secondary_fire": 2, "aim": 2, "secondary": 2}
+_JOY = {"move_left": 14, "move_right": 15, "move_up": 12, "move_down": 13, "pause": 6, "jump": 0, "fire": 2,
+        "shoot": 2, "attack": 2, "dash": 5, "interact": 3}
+
+
+def _input_action_line(action: str) -> str:
+    events = []
+    for code in _KEYS.get(action, []):
+        events.append(
+            f"Object(InputEventKey,\"resource_local_to_scene\":false,\"device\":-1,"
+            f"\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,"
+            f"\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,"
+            f"\"keycode\":{code},\"physical_keycode\":{code},"
+            f"\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,"
+            f"\"script\":null)")
+    if action in _MOUSE:
+        events.append(
+            f"Object(InputEventMouseButton,\"resource_local_to_scene\":false,\"device\":-1,"
+            f"\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,"
+            f"\"meta_pressed\":false,\"button_mask\":0,\"position\":Vector2(0, 0),"
+            f"\"global_position\":Vector2(0, 0),\"factor\":1.0,\"button_index\":{_MOUSE[action]},"
+            f"\"canceled\":false,\"pressed\":true,\"double_click\":false,\"script\":null)")
+    if action in _JOY:
+        events.append(
+            f"Object(InputEventJoypadButton,\"resource_local_to_scene\":false,"
+            f"\"device\":-1,\"button_index\":{_JOY[action]},\"pressure\":0.0,"
+            f"\"pressed\":false,\"script\":null,\"axis_value\":0.0)")
+    return f'{action}={{"deadzone":0.5,"events":[{",".join(events)}]}}\n'
+
+
+def _used_input_actions(units_dir: Path) -> List[str]:
+    """Action names the scripts read, in first-use order, plus the baseline movement/pause set."""
+    found: List[str] = ["move_left", "move_right", "move_up", "move_down", "pause"]
+    scripts = Path(units_dir) / "scripts"
+    for gd in sorted(scripts.rglob("*.gd")) if scripts.is_dir() else []:
+        if "_prosper" in gd.parts:
+            continue
+        try:
+            text = gd.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for name in _ACTION_USE_RE.findall(text):
+            found.append(name)
+        for args in _AXIS_USE_RE.findall(text):
+            found.extend(re.findall(r"""["']([A-Za-z_]\w*)["']""", args))
+    out: List[str] = []
+    for n in found:
+        if n not in out and not n.startswith("ui_"):
+            out.append(n)
+    return out
+
+
+def _ensure_input_map(units_dir: Path) -> None:
+    """Register every InputMap action the scripts use in project.godot.
+
+    Authored scripts read `Input.is_action_pressed("jump")` / `("fire")` / `get_vector(...)`, but no unit
+    declares InputMap events, so every frame logs "InputMap action doesn't exist" (G7 a47df081: the game
+    ran and the gate read the log spam as a crash). The old version added a fixed five and skipped an
+    existing [input] section; this one adds each missing action with a sensible default binding and
+    leaves the project's own actions alone."""
     if not units_dir:
         return
     proj = units_dir / "project.godot"
@@ -940,35 +1003,25 @@ def _ensure_input_map(units_dir: Path) -> None:
         src = proj.read_text(encoding="utf-8")
     except Exception:
         return
-    if "[input]" in src:
+    have = set()
+    in_input = False
+    for line in src.splitlines():
+        st = line.strip()
+        if st.startswith("["):
+            in_input = st == "[input]"
+        elif in_input:
+            m = re.match(r"([A-Za-z_]\w*)\s*=", st)
+            if m:
+                have.add(m.group(1))
+    missing = [a for a in _used_input_actions(units_dir) if a not in have]
+    if not missing:
         return
-    keycode = {
-        "move_left": 65, "move_right": 68, "move_up": 87, "move_down": 83, "pause": 4194305,
-    }
-    joy = {
-        "move_left": 14, "move_right": 15, "move_up": 12, "move_down": 13, "pause": 1,
-    }
-    # Godot 4 [input] section: action -> {"deadzone":..,"events":[Object(...)]}.
-    lines = ["\n[input]\n"]
-    for action, physical in keycode.items():
-        key_obj = (
-            f"Object(InputEventKey,\"resource_local_to_scene\":false,\"device\":-1,"
-            f"\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,"
-            f"\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,"
-            f"\"keycode\":{physical},\"physical_keycode\":{physical},"
-            f"\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,"
-            f"\"script\":null)"
-        )
-        joy_obj = (
-            f"Object(InputEventJoypadButton,\"resource_local_to_scene\":false,"
-            f"\"device\":-1,\"button_index\":{joy[action]},\"pressure\":0.0,"
-            f"\"pressed\":false,\"script\":null,\"axis_value\":0.0)"
-        )
-        lines.append(
-            f'{action}={{"deadzone":0.5,"events":['
-            f"{key_obj},{joy_obj}]}}\n"
-        )
-    proj.write_text(src.rstrip("\n") + "\n" + "\n".join(lines), encoding="utf-8")
+    block = "".join(_input_action_line(a) + "\n" for a in missing)
+    if "[input]" in src:
+        src = src.replace("[input]\n", "[input]\n\n" + block, 1)
+    else:
+        src = src.rstrip("\n") + "\n\n[input]\n\n" + block
+    proj.write_text(src, encoding="utf-8")
 
 
 # ──────────────────────────────────────────────────────────────────────────────
