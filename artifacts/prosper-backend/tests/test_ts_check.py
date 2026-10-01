@@ -183,3 +183,13 @@ def test_interface_imports_become_type_imports_so_the_bundle_does_not_fail(tmp_p
     body = (tmp_path / "integration_pass/src/integration/main.ts").read_text()
     assert len(log) == 1
     assert "{ type PhysicsState, stepPhysics }" in body
+
+
+def test_summary_shows_errors_from_every_unit_not_only_the_noisiest():
+    from conductor import ts_check
+    issues = [{"unit": "arena_world", "file": f"arena_world/a.ts", "line": n, "code": "TS2339", "message": "x"} for n in range(1, 20)]
+    issues.append({"unit": "integration_pass", "file": "integration_pass/main.ts", "line": 213, "code": "TS2588",
+                   "message": "Cannot assign to 'drones' because it is a constant."})
+    text = ts_check.summarize(issues)
+    assert "integration_pass/main.ts:213" in text
+    assert text.count("arena_world/a.ts") == 6

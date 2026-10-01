@@ -71,8 +71,16 @@ def check(units_dir: Path, timeout: int = 120) -> List[Dict[str, Any]]:
     return found
 
 
-def summarize(issues: List[Dict[str, Any]], limit: int = 12) -> str:
-    return "\n".join(f"{i['file']}:{i['line']} {i['code']} {i['message']}" for i in issues[:limit])
+def summarize(issues: List[Dict[str, Any]], limit: int = 24, per_unit: int = 6) -> str:
+    """Type errors for the evidence, spread over the units that have them: the first 12 used to be all one unit's
+    (arena_world), hiding the integration unit's own const-assignment error (T7)."""
+    by_unit: Dict[str, List[Dict[str, Any]]] = {}
+    for i in issues:
+        by_unit.setdefault(i.get("unit") or i["file"].split("/", 1)[0], []).append(i)
+    picked: List[Dict[str, Any]] = []
+    for _, lst in sorted(by_unit.items(), key=lambda kv: -len(kv[1])):
+        picked.extend(lst[:per_unit])
+    return "\n".join(f"{i['file']}:{i['line']} {i['code']} {i['message']}" for i in picked[:limit])
 
 
 def owner(issues: List[Dict[str, Any]], known_units: set) -> str:
