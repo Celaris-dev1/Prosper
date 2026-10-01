@@ -1048,6 +1048,15 @@ class ConductorService:
                             pm = re.search(r"res://scripts/([^/\"']+)/([^:\"' ]+\.gd)", lines[j])
                             if pm:
                                 godot_parse_failures.setdefault(pm.group(1), []).append(pm.group(2))
+                                # "Value of type res://scripts/<a>/x.gd cannot be assigned to a variable of type T": the
+                                # script's unit (a) and the unit whose code declares the variable (the `at:` line) both
+                                # own the fix: x.gd must extend T, or the variable must take x.gd's real type.
+                                if "cannot be assigned" in lines[j]:
+                                    for k in range(j + 1, min(j + 3, len(lines))):
+                                        pm2 = re.search(r"res://scripts/([^/\"']+)/([^:\"' ]+\.gd)", lines[k])
+                                        if pm2:
+                                            godot_parse_failures.setdefault(pm2.group(1), []).append(pm2.group(2))
+                                            break
                                 break
                     # Collect the raw error lines too (SCRIPT ERROR + the Parse
                     # Error detail) so regen evidence embeds the EXACT defect the
