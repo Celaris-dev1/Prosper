@@ -297,3 +297,13 @@ def test_probe_never_reads_meta_with_a_null_default():
     src = (Path(__file__).parent.parent / "core" / "godot_templates" / "prosper_probe.gd").read_text()
     code = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
     assert not re.search(r"get_meta\([^)]*,\s*null\s*\)", code)
+
+
+def test_scene_lint_flags_a_resource_used_before_its_declaration():
+    from core.godot_scenes import lint_scene
+    bad = ('[gd_scene format=3]\n\n[node name="Root" type="Node3D"]\nmesh = SubResource("m")\n\n'
+           '[sub_resource type="BoxMesh" id="m"]\n')
+    good = ('[gd_scene format=3]\n\n[sub_resource type="BoxMesh" id="m"]\n\n'
+            '[node name="Root" type="MeshInstance3D"]\nmesh = SubResource("m")\n')
+    assert any("used before it is declared" in p for p in lint_scene(bad))
+    assert not any("used before it is declared" in p for p in lint_scene(good))

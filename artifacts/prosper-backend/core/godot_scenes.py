@@ -188,6 +188,27 @@ def lint_scene(text: str, project_dir: Optional[Path] = None) -> List[str]:
                 problems.append(f"node '{name}' has parent=\"{parent}\", which is not declared above it")
             node_paths.append(name if parent == "." else f"{parent}/{name}")
     problems.extend(_scene_type_problems(text))
+    # Godot reads a .tscn top to bottom: a SubResource/ExtResource used above its own declaration is
+    # "Condition !int_resources.has(id)" at load (G7 game.tscn:14).
+    seen: set = set()
+    for n, line in enumerate(text.splitlines(), 1):
+        st = line.strip()
+        m = _HEADER_RE.match(st)
+        if m and m.group(1) in ("ext_resource", "sub_resource"):
+            rid = _attrs(m.group(2)).get("id")
+            for use in _SUBRES_USE_RE.findall(st) + _EXTRES_USE_RE.findall(st):
+                if use not in seen:
+                    problems.append(f"line {n}: resource \"{use}\" is used before it is declared; "
+                                    f"declare every [sub_resource]/[ext_resource] above its first use")
+            if rid:
+                seen.add(rid)
+            continue
+        if st.startswith("["):
+            continue
+        for use in _SUBRES_USE_RE.findall(st) + _EXTRES_USE_RE.findall(st):
+            if use not in seen:
+                problems.append(f"line {n}: resource \"{use}\" is used before it is declared; "
+                                f"declare every [sub_resource]/[ext_resource] above its first use")
     for i in _EXTRES_USE_RE.findall(text):
         if i not in ext_ids:
             problems.append(f"ExtResource(\"{i}\") is used but never declared")

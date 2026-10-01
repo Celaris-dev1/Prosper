@@ -145,9 +145,14 @@ def _is_rate_limited_skipped(provider: str) -> bool:
         return False
     return True
 
-def _mark_rate_limited_skipped(provider: str) -> None:
-    _RATE_LIMIT_SKIP[provider] = time.monotonic() + _RATE_LIMIT_SKIP_TTL
-    print(f"[LLM] rate-limited/unhealthy skip armed for {provider} ({_RATE_LIMIT_SKIP_TTL:.0f}s)")
+# A bare 429 is usually a concurrency cap (Vyce allows about 4 requests at once) that clears in seconds.
+# Parking the best provider for 15 minutes silently demoted whole builds to a weaker fallback.
+_RATE_LIMIT_SHORT_TTL = float(os.getenv("RATE_LIMIT_SHORT_TTL", "45"))
+
+def _mark_rate_limited_skipped(provider: str, ttl: Optional[float] = None) -> None:
+    ttl = _RATE_LIMIT_SKIP_TTL if ttl is None else ttl
+    _RATE_LIMIT_SKIP[provider] = time.monotonic() + ttl
+    print(f"[LLM] rate-limited/unhealthy skip armed for {provider} ({ttl:.0f}s)")
 
 def _auth_headers(key: str) -> Dict[str, str]:
     headers: Dict[str, str] = {"Content-Type": "application/json"}
@@ -477,7 +482,8 @@ async def llm_call(
                 err_l = str(e).lower()
                 if "429" in str(e) or "rate limit" in err_l or "timed out" in err_l \
                         or "timeout" in err_l:
-                    _mark_rate_limited_skipped(provider)
+                    _slow = "timed out" in err_l or "timeout" in err_l or "retry-after" in err_l
+                    _mark_rate_limited_skipped(provider, None if _slow else _RATE_LIMIT_SHORT_TTL)
                 # 402 / exhausted balance cannot heal within a build: skip the
                 # provider (CodeCraft ran out mid-build and every call first
                 # burned a round trip on it before falling back).
