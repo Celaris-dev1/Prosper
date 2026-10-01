@@ -333,6 +333,8 @@ def ensure_seed_skills(force: bool = False) -> list:
             shutil.rmtree(staging, ignore_errors=True)
             shutil.copytree(units, staging)
             (staging / "SKILL.json").write_text(json.dumps({**meta, "source": "seed"}, indent=2), encoding="utf-8")
+            if (seed / "pack.json").is_file():       # the seed's pack manifest travels with its deployment
+                shutil.copyfile(seed / "pack.json", staging / "pack.json")
             if tpl.exists():
                 shutil.rmtree(tpl, ignore_errors=True)
             staging.rename(tpl)

@@ -1,0 +1,84 @@
+"""python -m conductor.packs <command>
+
+    list [--kind K] [--engine E]    every pack with version, verification level, license summary
+    validate                        schema, dependencies, drift, version bumps (exit 1 on any problem)
+    migrate [--dry-run]             write/refresh pack.json for every pack
+    licenses [ID] [--policy P]      license audit (all packs, or one); exit 1 when blocked
+    resolve ID                      dependency order for one pack
+    knobs ID                        customisation knobs for one pack
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from . import licenses, manifest as mf, registry
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m conductor.packs")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("list"); p.add_argument("--kind"); p.add_argument("--engine")
+    sub.add_parser("validate")
+    p = sub.add_parser("migrate"); p.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("licenses"); p.add_argument("id", nargs="?"); p.add_argument("--policy", default="commercial")
+    p = sub.add_parser("resolve"); p.add_argument("id")
+    p = sub.add_parser("knobs"); p.add_argument("id")
+    a = ap.parse_args(argv)
+
+    if a.cmd == "migrate":
+        lines = registry.migrate(write=not a.dry_run)
+        print("\n".join(lines) or "nothing to do")
+        return 0
+    entries = registry.discover()
+    packs = registry.primary(entries)
+    if a.cmd == "list":
+        for pid in sorted(packs):
+            m = packs[pid]
+            if (a.kind and m["kind"] != a.kind) or (a.engine and m["engine"] != a.engine):
+                continue
+            v = m.get("verified") or {}
+            lic = ",".join((m.get("license") or {}).get("assets") or []) or "-"
+            print(f"{pid:42s} {m['kind']:8s} {m['engine']:7s} v{m['version']:7s} {v.get('level', 'none'):9s} {lic}")
+        return 0
+    if a.cmd == "validate":
+        bad = registry.validate_all()
+        for pid, probs in sorted(bad.items()):
+            print(pid)
+            for x in probs:
+                print("   -", x)
+        print(f"{len(packs)} packs, {len(bad)} with problems")
+        return 1 if bad else 0
+    if a.cmd == "licenses":
+        rc = 0
+        for pid in ([a.id] if a.id else sorted(packs)):
+            if pid not in entries:
+                print("no such pack:", pid)
+                return 2
+            e = entries[pid][0]
+            r = licenses.audit(e.content, a.policy)
+            flag = "ok " if r["ok"] else "BAD"
+            print(f"{flag} {pid:42s} {','.join(r['licenses']) or '-':40s} files={r['files']} uncovered={len(r['uncovered'])}")
+            for b in r["blocked"]:
+                print("      blocked:", b["license"], "-", b["reason"])
+            for u in r["uncovered"][:3]:
+                print("      no record:", u)
+            for w in r["warnings"]:
+                print("      warn:", w)
+            rc = rc or (0 if r["ok"] else 1)
+        return rc
+    if a.cmd == "resolve":
+        r = mf.resolve(a.id, packs)
+        print(" -> ".join(r["order"]))
+        for x in r["problems"]:
+            print("   problem:", x)
+        return 1 if r["problems"] else 0
+    if a.cmd == "knobs":
+        for k in packs[a.id].get("knobs", []):
+            print(k)
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
