@@ -50,6 +50,10 @@ _EXTRA_PROVIDERS: List[Tuple[str, str, str]] = [
     ("seekai", "https://seekai.cc/v1",     "deepseek-ai/DeepSeek-V4-Flash-0731"),
     ("xkiro",  "https://api.xkiro.com/v1", "qwen/qwen3-coder-plus:free"),
     ("kios",   "https://kiosapi.com/v1",   "agnes-3.0-flash"),
+    # Gonka network through an OpenAI-compatible Supabase proxy (verified 2026-10-01: DeepSeek-V4-Flash
+    # followed the file-block format and stopped cleanly in ~2 s; GLM-5.3-Flash rate-limited, MiniMax emits
+    # <think> blocks). Fallback behind Vyce; a bare "reply OK" prompt with no system message loops there.
+    ("gonka",  "https://hskyauefqcgbvgvxkluj.supabase.co/functions/v1/gonka", "deepseek-ai/DeepSeek-V4-Flash-0731"),
 ]
 
 # ── Mode → preferred logical model name ────────────────────────────────────────
