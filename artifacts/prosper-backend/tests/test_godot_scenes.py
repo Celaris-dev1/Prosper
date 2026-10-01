@@ -360,14 +360,17 @@ def test_untyped_inference_is_relaxed_but_casts_are_kept(tmp_path):
         '\tvar n := get_tree().get_first_node_in_group("player") as Node3D\n'
         '\tvar h := $Hud/Label\n'
         '\tvar ok := 5\n'
-        '\tvar v := Vector3(1, 2, 3)\n')
+        '\tvar count := DRONES[wave - 1]\n'
+        '\tvar dir := (a.global_position - b.global_position).normalized()\n')
     assert gs.relax_untyped_inference(tmp_path) == ["g.gd"]
     body = (d / "g.gd").read_text()
     assert 'var p = preload("res://scripts/u/p.gd").new()' in body
     assert "var e = enemy_scene.instantiate()" in body
     assert 'var n := get_tree().get_first_node_in_group("player") as Node3D' in body
     assert "var h = $Hud/Label" in body
-    assert "var ok := 5" in body and "var v := Vector3(1, 2, 3)" in body
+    assert "var ok = 5" in body
+    assert "var count = DRONES[wave - 1]" in body
+    assert "var dir = (a.global_position - b.global_position).normalized()" in body
 
 
 def test_resources_are_declared_above_their_first_use():
