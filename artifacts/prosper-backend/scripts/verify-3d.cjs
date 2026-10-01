@@ -169,6 +169,7 @@ const EPS = 0.05;
   }
   out.frames = shots;
   out.errors = pickErrors(lines);
+  out.console = lines.slice(0, 40).concat(lines.length > 40 ? ['... ' + (lines.length - 80 > 0 ? lines.length - 80 : 0) + ' lines skipped ...'] : [], lines.slice(40).slice(-40));  // boot AND the input phase
   console.log(JSON.stringify(out));
   await browser.close();
 
