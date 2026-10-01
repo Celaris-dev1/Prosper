@@ -222,6 +222,11 @@ def judge3d(probe: Dict[str, Any]) -> Dict[str, Any]:
                           "(nothing visible: check the camera, lights and that the world is under the scene)"}
     if errors:
         return {"verdict": "game-error", "detail": "\n".join(errors[:12])}
+    if probe.get("menuStuck"):
+        return {"verdict": "no-start",
+                "detail": f"the start menu ({str(probe.get('menu0'))[:80]!r}) never went away: Enter, Space and "
+                          "clicks left it on screen. Its Play/Deploy button must start the game, hide the menu "
+                          "and show the world."}
     if not probe.get("started"):
         return {"verdict": "no-start",
                 "detail": "the game never left its first screen: Enter, Space and clicks changed neither the "

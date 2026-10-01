@@ -31,6 +31,7 @@ func _process(delta: float) -> void:
 		"cam": _camera(root),
 		"state": root.get_meta("prosper_state", {}),
 		"ui": _ui_text(root),
+		"buttons": _button_text(root),
 		# get_meta(key, null) logs "does not have any 'meta' values" when the key is absent (a null default
 		# means no default in Godot 4), which the play gate read as a game error on every single-player game.
 		"net": (root.get_meta("prosper_net") if root.has_meta("prosper_net") else null),
@@ -61,6 +62,15 @@ func _ui_text(n: Node, out: Array = []) -> String:
 		for c in n.get_children():
 			_ui_text(c, out)
 	return " ".join(out).substr(0, 240)
+
+
+func _button_text(n: Node, out: Array = []) -> String:
+	if out.size() < 12:
+		if n is Button and n.is_visible_in_tree():
+			out.append(str(n.text).substr(0, 30))
+		for c in n.get_children():
+			_button_text(c, out)
+	return " | ".join(out).substr(0, 200)
 
 
 func _camera(root: Window) -> Array:

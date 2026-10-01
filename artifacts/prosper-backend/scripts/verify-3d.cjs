@@ -101,18 +101,35 @@ const EPS = 0.05;
   // a menu can sit on top of a scene that already holds a body. If nothing reacts but a body exists,
   // treat the world as already running and go on to the input test.
   const running = hasBodies(cur) && idle.moved > EPS;
-  if (running) startedBy = 'already-running';
+  // A start-like button on screen (Play, Deploy, ...) is a menu: it must go away after a start input.
+  // Bodies that move on their own under a menu (idle drones) do not mean the game was started
+  // (G7 a47df081 passed with the Deploy menu still on screen after every input).
+  const START_BTN = /\b(play|start|deploy|begin|launch|new game|continue)\b/i;
+  const menuUp = START_BTN.test((cur && cur.buttons) || '');
+  const menuGone = (st) => !!st && !START_BTN.test(st.buttons || '');
+  const waitMenu = async (ms) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      await page.waitForTimeout(400);
+      const st = await state();
+      if (menuGone(st)) return st;
+    }
+    return null;
+  };
+  out.menu0 = (cur && cur.buttons) || '';
+  if (running && !menuUp) startedBy = 'already-running';
   else {
     for (const [name, act] of attempts) {
       await act();
-      const after = await waitChange(cur, hasBodies(cur) ? 3000 : 6000);
+      const after = menuUp ? await waitMenu(3000) : await waitChange(cur, hasBodies(cur) ? 3000 : 6000);
       await snap('s_' + name);
       if (after) { startedBy = name; cur = after; break; }
     }
-    if (!startedBy && hasBodies(cur)) startedBy = 'world-present';
+    if (!startedBy && hasBodies(cur) && !menuUp) startedBy = 'world-present';
   }
+  out.menuStuck = menuUp && !startedBy;
   out.startedBy = startedBy;
-  out.started = !!startedBy || out.live;
+  out.started = (!!startedBy || out.live) && !out.menuStuck;
   out.scene1 = cur.scene_name;
 
   // ---- respond: drive with input and wait for any body or the camera to move ----

@@ -97,3 +97,11 @@ def test_judge3d_start_world_response():
     assert G.judge3d(_p3(started=False))["verdict"] == "no-start"
     assert G.judge3d(_p3(bodies=0))["verdict"] == "no-world"
     assert G.judge3d(_p3(responded=False))["verdict"] == "no-response"
+
+
+def test_judge3d_menu_that_never_goes_away_is_no_start():
+    p = _p3()
+    p["menuStuck"] = True
+    p["menu0"] = "DEPLOY | EXIT"
+    out = G.judge3d(p)
+    assert out["verdict"] == "no-start" and "DEPLOY" in out["detail"]
