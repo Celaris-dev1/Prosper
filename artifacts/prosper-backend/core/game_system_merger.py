@@ -1437,7 +1437,12 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
             score -= 2
         return -score
 
-    candidates.sort(key=_boot_rank)
+    # three.js candidates keep their own ranking (executes > re-export barrel): the composition score below
+    # prefers the module that imports the most siblings, which is the library `bootstrap.ts`, not the `main.ts`
+    # that calls it (T7: bundle exported bootstrap and never ran it).
+    _three_first = [c for c in candidates if c in three_candidates]
+    _others = sorted((c for c in candidates if c not in three_candidates), key=_boot_rank)
+    candidates = _three_first + _others
     # Spec/asset units never own the game. Observed (a80199bd): the
     # integration_pass bundle failed on bad imports and the merger shipped
     # contracts/src/main.ts, a rectangle demo, as the whole game.
