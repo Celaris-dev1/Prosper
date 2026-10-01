@@ -362,3 +362,67 @@ def import_lines(units_dir: Path, importer: str = "integration_pass/src/integrat
                 spec = "./" + spec
             out.append(f"import {{ {', '.join(names)} }} from '{spec}';")
     return out
+
+
+_IMPORT_STMT_RE = re.compile(r"""import\s+(type\s+)?\{([^}]*)\}\s*from\s*(['"])(\.{1,2}/[^'"]+)\3\s*;?""")
+
+
+def repair_named_imports(units_dir: Path) -> List[str]:
+    """Move names a unit imports from the wrong file of a sibling unit to the file that exports them.
+
+    The integration unit imports every name from a barrel (`combat/index`) that re-exports only one
+    class; the rest live in `combat/constants.ts` and friends. When exactly one file of that unit
+    exports a missing name, the import is split so each name comes from its real file."""
+    units_dir = Path(units_dir)
+    files, unit_files = _scan(units_dir)
+    exports = {f: _exports(units_dir, f, files) for f in files}
+    log: List[str] = []
+    for rel in sorted(files):
+        path = units_dir / rel
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        changed = False
+
+        def fix(m):
+            nonlocal changed
+            is_type, blob, q, spec = m.group(1) or "", m.group(2), m.group(3), m.group(4)
+            own = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
+            tgt = next((c for c in _candidates(own) if c in files), None)
+            if not tgt or files[tgt] == files[rel] or own.split("/", 1)[0] in _SKIP_DIRS:
+                return m.group(0)
+            have = exports.get(tgt, set())
+            if not have:
+                return m.group(0)
+            keep: List[str] = []
+            moved: Dict[str, List[str]] = {}
+            for tok in (t.strip() for t in blob.split(",") if t.strip()):
+                name = re.sub(r"^type\s+", "", tok).split(" as ")[0].strip()
+                if name in have:
+                    keep.append(tok)
+                    continue
+                homes = [f for f in unit_files.get(files[tgt], []) if name in exports.get(f, set()) and f != tgt]
+                if len(homes) == 1:
+                    moved.setdefault(homes[0], []).append(tok)
+                else:
+                    keep.append(tok)
+            if not moved:
+                return m.group(0)
+            changed = True
+            ext = ".js" if spec.endswith(".js") else ""
+            lines = []
+            if keep:
+                lines.append(f"import {is_type}{{ {', '.join(keep)} }} from {q}{spec}{q};")
+            for home, toks in sorted(moved.items()):
+                new = posixpath.relpath(home.rsplit(".", 1)[0], posixpath.dirname(rel))
+                if not new.startswith("."):
+                    new = "./" + new
+                lines.append(f"import {is_type}{{ {', '.join(toks)} }} from {q}{new}{ext}{q};")
+                log.append(f"{rel}: {', '.join(toks)} from '{spec}' -> '{new}{ext}'")
+            return "\n".join(lines)
+
+        new_text = _IMPORT_STMT_RE.sub(fix, text)
+        if changed:
+            path.write_text(new_text, encoding="utf-8")
+    return log

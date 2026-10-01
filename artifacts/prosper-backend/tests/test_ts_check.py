@@ -144,3 +144,17 @@ def test_import_lines_are_physical_and_name_real_exports(tmp_path):
     _unit(tmp_path, "integration_pass", "integration", {"main.ts": "export const x = 1;\\n"})
     lines = ts_check.import_lines(tmp_path)
     assert lines == ["import { GlowPipeline } from '../../../effects_system/src/effects/index';"]
+
+
+def test_names_imported_from_the_wrong_file_move_to_the_file_that_exports_them(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "combat_system", "combat", {"index.ts": "export class CombatSystem {}\\n",
+                                                "constants.ts": "export const BOLT_SPEED = 1;\\nexport function applyDamage() {}\\n"})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": (
+        "import { CombatSystem, BOLT_SPEED, applyDamage } from '../../../combat_system/src/combat/index.js';\\n")})
+    log = ts_check.repair_named_imports(tmp_path)
+    body = (tmp_path / "integration_pass/src/integration/main.ts").read_text()
+    assert len(log) == 1
+    assert "import { CombatSystem } from '../../../combat_system/src/combat/index.js';" in body
+    assert "import { BOLT_SPEED, applyDamage } from '../../../combat_system/src/combat/constants.js';" in body
+    assert ts_check.cross_unit_imports(tmp_path) == {}
