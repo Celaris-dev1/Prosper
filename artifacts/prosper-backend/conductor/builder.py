@@ -1078,6 +1078,16 @@ async def retrieve_learned_context(
         return ""
 
 
+def _plan_dimension(plan) -> str:
+    """'2d' or '3d' for the project, decided exactly as the Godot assembler decides it."""
+    try:
+        from conductor.platform_routing import dimension_of
+        sp = plan.spec
+        return dimension_of(sp.genre, f"{sp.title} {getattr(sp, 'one_liner', '') or ''} {sp.description}")
+    except Exception:
+        return ""
+
+
 def build_prompt(
     unit: Unit,
     registry: ContractRegistry,
@@ -1086,6 +1096,7 @@ def build_prompt(
     project_id: str | None = None,
     frontend_plan: dict | None = None,
     learned_context: str = "",
+    dimension: str = "",
 ) -> str:
     """
     Phase 3: Context threshold + platform-specific injection.
@@ -1423,6 +1434,10 @@ def build_prompt(
         ).lower()
         _is_3d_game = bool(re.search(
             r"\b3d\b|node3d|first[- ]person|third[- ]person|voxel|isometric 3d|\bfps\b", _plan_text))
+        # The assembler decides the dimension from the project spec (platform_routing.dimension_of); the
+        # integration prompt must agree with it, or the wirer builds a Node3D root around a Node2D game.gd.
+        if dimension == "3d":
+            _is_3d_game = True
         # The plan text may never say "3D" (G7: "hover-mech combat arena") while the sibling scripts
         # already extend CharacterBody3D / Node3D: what the code is decides, not the wording.
         if not _is_3d_game:
@@ -2807,6 +2822,7 @@ class UnitBuilder:
             workspace_root=workspace_root, project_id=plan.spec.id,
             frontend_plan=getattr(plan, "frontend_plan", None) or None,
             learned_context=_learned,
+            dimension=_plan_dimension(plan),
         )
         # Scale-up add-ons (conductor/addons): the glue must provide the
         # capabilities the same selection synthesize() installs will need.
