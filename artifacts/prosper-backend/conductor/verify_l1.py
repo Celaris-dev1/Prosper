@@ -986,6 +986,26 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
     import_re = re.compile(
         r"""import\s+([^'"]*?)\s+from\s+["'](\.{1,2}/[^"']+)["']"""
     )
+
+    def _sibling_has(norm: str) -> bool:
+        """True when a SIBLING unit holds the file `norm` names, as if every unit's src/ were one folder
+        (`../arena_world/index.ts` from src/integration/ means arena_world/src/arena_world/index.ts).
+        The integration unit writes imports this way; the project-level import repair rewrites them to
+        the real path. Failing them here made the patch step delete exactly the wiring the unit exists
+        to do (T7 dd83ac34: four rounds of UNWIRED_INTEGRATION)."""
+        stem = re.sub(r"\.(?:js|mjs|ts|tsx|jsx)$", "", norm)
+        exts = ("", ".ts", ".tsx", ".js", ".mjs", "/index.ts", "/index.js")
+        for sib in unit_dir.parent.iterdir():
+            if not sib.is_dir() or sib == unit_dir or sib.name == "prosper":
+                continue
+            if any((sib / (stem + e)).exists() for e in exts):
+                return True
+            if posixpath.basename(stem) == "index":       # a folder without an index gets a barrel
+                d = sib / posixpath.dirname(norm)
+                if d.is_dir() and any(f.suffix in (".ts", ".tsx", ".js", ".mjs") for f in d.iterdir()):
+                    return True
+        return False
+
     for file_path in unit_dir.rglob("*"):
         if not file_path.is_file() or file_path.suffix not in (".js", ".mjs", ".ts", ".tsx"):
             continue
@@ -1015,6 +1035,9 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
                     posixpath.join(posixpath.dirname(file_rel), spec)).startswith(".."):
                 continue  # leaves the unit: a sibling import, not ours to check here
             if not _resolves(file_rel, spec):
+                if _bookend_own_only and _sibling_has(posixpath.normpath(
+                        posixpath.join(posixpath.dirname(file_rel), spec))):
+                    continue  # a sibling's file; the project-level import repair points it at the real path
                 failures.append(f"{file_rel}: unresolved import '{spec}'")
                 continue
             # The path resolving is necessary but not sufficient: independently

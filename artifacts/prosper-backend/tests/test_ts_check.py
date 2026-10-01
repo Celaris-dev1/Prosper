@@ -80,3 +80,21 @@ def test_integration_unit_that_imports_no_gameplay_unit_is_reported(tmp_path):
         "main.ts": "import { stepPhysics } from '../../../player_controller/src/player_controller/physics.js';\nstepPhysics();\n"})
     out = ts_check.unwired_units(tmp_path)
     assert set(out) == {"enemy_waves"} and "WaveManager" in out["enemy_waves"]
+
+
+def test_l1_accepts_the_integration_units_sibling_imports(tmp_path):
+    from types import SimpleNamespace
+    from conductor.verify_l1 import _js_import_integrity_check
+    (tmp_path / "arena_world/src/arena_world").mkdir(parents=True)
+    (tmp_path / "arena_world/src/arena_world/index.ts").write_text("export class ArenaWorld {}\n")
+    (tmp_path / "player_controller/src/player_controller").mkdir(parents=True)
+    (tmp_path / "player_controller/src/player_controller/physics.ts").write_text("export function stepPhysics() {}\n")
+    ip = tmp_path / "integration_pass"
+    (ip / "src/integration").mkdir(parents=True)
+    (ip / "src/integration/main.ts").write_text(
+        "import { ArenaWorld } from '../arena_world/index.js';\n"
+        "import { stepPhysics } from '../player_controller/index.js';\n"
+        "import { missing } from './nope.js';\n")
+    r = _js_import_integrity_check(SimpleNamespace(id="integration_pass"), ip)
+    assert "nope.js" in r.stdout_excerpt                       # its own missing file is still a defect
+    assert "arena_world" not in r.stdout_excerpt and "player_controller" not in r.stdout_excerpt
