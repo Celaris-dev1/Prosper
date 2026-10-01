@@ -56,6 +56,9 @@ def check(units_dir: Path, timeout: int = 120) -> List[Dict[str, Any]]:
         if not m or m.group("code") not in _KEEP:
             continue
         rel = m.group("file")
+        # tests are never bundled into the game: their type errors (jest globals, mocks) are not runtime defects
+        if ".test." in rel or ".spec." in rel or "/__tests__/" in rel or "/tests/" in rel:
+            continue
         path = str((base / rel).resolve())
         if m.group("code") in _MEMBER_CODES:
             if path not in cache:

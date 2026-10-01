@@ -214,3 +214,15 @@ def test_api_surface_lists_constructor_and_public_methods(tmp_path):
     assert any(l.startswith("UiHud: constructor(root: HTMLElement, bus: EventBus); showMenu(title: string)") for l in out)
     assert "function makeBus(name: string)" in out
     assert not any("_tick" in l for l in out)
+
+
+def test_type_errors_in_test_files_are_not_reported(tmp_path, monkeypatch):
+    from conductor import ts_check
+    import subprocess, types
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": "export const x = 1;\n"})
+    out = ("integration_pass/src/integration/__tests__/bootstrap.test.ts(8,3): error TS2304: Cannot find name 'jest'.\n"
+           "integration_pass/src/integration/main.ts(2,1): error TS2339: Property 'hide' does not exist on type 'Hud'.\n")
+    monkeypatch.setattr(ts_check.shutil, "which", lambda n: "/usr/bin/tsc")
+    monkeypatch.setattr(ts_check.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=out))
+    issues = ts_check.check(tmp_path)
+    assert [i["file"] for i in issues] == ["integration_pass/src/integration/main.ts"]
