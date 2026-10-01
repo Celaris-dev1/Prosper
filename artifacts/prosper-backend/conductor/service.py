@@ -1163,6 +1163,16 @@ class ConductorService:
                     ))
                     print(f"[conductor] 🎮 Godot play gate: {_gv} — {(_gp.get('detail') or '')[:160]}")
                     if _gv != "playable":
+                        # Keep the assembled tree the gate judged: the next regen round replaces it, and a probe
+                        # of the raw units directory skips the wirer and shows a different game.
+                        try:
+                            import shutil as _sh
+                            _snap = Path(project_dir).parent / "debug" / "last_play_tree"
+                            _sh.rmtree(_snap, ignore_errors=True)
+                            _sh.copytree(project_dir, _snap, ignore=_sh.ignore_patterns(".godot", "_stale*", "node_modules"))
+                        except Exception as _snap_e:
+                            print(f"[conductor] play-tree snapshot skipped: {_snap_e}")
+                    if _gv != "playable":
                         _owners = self._godot_owner_units(project_dir, plan, _gp.get("detail") or "")
                         self._project_regen_units = _owners or ["integration_pass"]
                         self._persist_regen_evidence(plan.spec.id, {
