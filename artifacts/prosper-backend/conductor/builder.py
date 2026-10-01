@@ -3546,7 +3546,8 @@ class UnitBuilder:
         if _is_phaser_integration(unit):
             # One file (glue.ts); chunking would ask for files that get discarded.
             planned_files, est_files, need_chunk = [], 0, False
-        elif unit.id == "integration_pass" and "three" in (getattr(unit, "platform", "") or "").lower():
+        elif unit.id == "integration_pass" and any(
+                p in (getattr(unit, "platform", "") or "").lower() for p in ("three", "godot")):
             # The three.js integration unit is a handful of small files whose entry (main/bootstrap)
             # imports the helpers beside it. Count-based chunks wrote the helpers in one slice and lost the
             # entry in the next (T7 dd83ac34: four rounds of UNWIRED_INTEGRATION, nothing started).
