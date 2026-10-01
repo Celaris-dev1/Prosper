@@ -1018,6 +1018,11 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
         if "__pycache__" in file_path.parts:
             continue
         file_rel = file_path.relative_to(unit_dir).as_posix()
+        # Test files never ship in the game. One that imports a name the module lacks (tests/bootstrap.test.ts
+        # wanting `boot`) made the patch step rewrite the shipped entry to satisfy it, dropping the unit's
+        # sibling imports (T7 dd83ac34). A broken test is not a game defect.
+        if re.search(r"(^|/)(tests?|__tests__)/|\.(test|spec)\.[jt]sx?$", file_rel):
+            continue
         try:
             content = file_path.read_text(encoding="utf-8", errors="replace")
         except Exception:

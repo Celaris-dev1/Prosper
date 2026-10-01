@@ -113,3 +113,15 @@ def test_a_guessed_layout_that_names_the_unit_is_resolved_by_unit_and_file_name(
     assert ts_check.cross_unit_imports(tmp_path) == {}
     main = (tmp_path / "integration_pass/src/integration/main.ts").read_text()
     assert "arena_world/src/arena_world/index.js" in main and "player_controller/src/player_controller/physics.js" in main
+
+
+def test_l1_import_check_ignores_test_files(tmp_path):
+    from types import SimpleNamespace
+    from conductor.verify_l1 import _js_import_integrity_check
+    u = tmp_path / "integration_pass"
+    (u / "src/integration").mkdir(parents=True)
+    (u / "tests").mkdir()
+    (u / "src/integration/bootstrap.ts").write_text("export function start() {}\n")
+    (u / "tests/bootstrap.test.ts").write_text("import { boot } from '../src/integration/bootstrap.js';\n")
+    r = _js_import_integrity_check(SimpleNamespace(id="integration_pass"), u)
+    assert r.exit_code == 0, r.stdout_excerpt
