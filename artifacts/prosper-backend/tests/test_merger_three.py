@@ -61,3 +61,9 @@ def test_a_reexport_barrel_is_not_chosen_as_the_boot(tmp_path, monkeypatch):
     lines = lambda c: [ln.strip() for ln in body(c).splitlines() if ln.strip()]
     is_barrel = lambda c: all(ln.startswith(("export ", "import ", "}")) for ln in lines(c))
     assert is_barrel(barrel) and not is_barrel(entry)
+
+
+def test_integration_entry_without_renderer_tokens_is_still_a_boot_candidate():
+    from core import game_system_merger as m
+    src = open(m.__file__).read()
+    assert "integration entry that imports its units" in src

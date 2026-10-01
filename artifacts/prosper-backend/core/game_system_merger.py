@@ -1368,7 +1368,15 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
         # candidate lives in the same unit dir
         _sibling_imports = bool(re.search(r"from\s+['\"]\./", c))
         _unit_prefix = p.rsplit("/", 1)[0] + "/"
-        if _sibling_imports and any(q.startswith(_unit_prefix) and q in three_candidates for q in three_candidates):
+        # The integration unit's own entry (main/index) is always a candidate when it imports other modules: a unit that
+        # delegates rendering to scene_renderer has no renderer tokens, and without this the merger bundled scene_renderer
+        # alone and the page booted to nothing (T7 no-boot, empty console).
+        _is_entry_name = p.rsplit("/", 1)[-1].rsplit(".", 1)[0] in ("main", "index")
+        _imports_other = bool(re.search(r"from\s+['\"]\.", c)) or bool(re.search(r"^\s*import\s+['\"]\.", c, re.M))
+        if _is_entry_name and _imports_other and p not in three_candidates:
+            three_candidates.append(p)
+            print(f"[merger] three.js entry promotion: {p} (integration entry that imports its units)")
+        elif _sibling_imports and any(q.startswith(_unit_prefix) and q in three_candidates for q in three_candidates):
             if p not in three_candidates:
                 three_candidates.append(p)
                 print(f"[merger] three.js entry promotion: {p} (drives a renderer sibling)")
