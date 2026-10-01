@@ -286,6 +286,10 @@ async def retry_with_backoff(
                     if attempt >= max_retries + _EMPTY_WAIVE_CAP:
                         raise
                     last_exception = e
+                elif "currently unavailable" in error_str or "service_unavailable" in error_str:
+                    # The provider says this model is down: retrying the same model burned ~2 minutes per
+                    # attempt (G7, 7 attempts) before the chain reached the next provider. Fail over now.
+                    raise
                 elif any(x in error_str for x in ["timeout", "connection", "temporarily", "unavailable", "rate limit", "429"]) or is_circuit_open:
                     if attempt >= max_retries:
                         raise

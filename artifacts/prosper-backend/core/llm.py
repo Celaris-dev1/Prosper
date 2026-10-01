@@ -480,6 +480,8 @@ async def llm_call(
                 # 429 / sustained timeouts → cooldown so the next call skips
                 # this provider entirely instead of re-burning its retry cycle.
                 err_l = str(e).lower()
+                if "currently unavailable" in err_l or "service_unavailable" in err_l:
+                    _mark_rate_limited_skipped(provider, _RATE_LIMIT_SHORT_TTL)
                 if "429" in str(e) or "rate limit" in err_l or "timed out" in err_l \
                         or "timeout" in err_l:
                     _slow = "timed out" in err_l or "timeout" in err_l or "retry-after" in err_l
