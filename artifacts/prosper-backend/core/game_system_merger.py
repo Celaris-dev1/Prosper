@@ -1966,6 +1966,15 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 # a canvas but NEVER transitions to gameplay — the browser gate
                 # reports `frozen`, not playable. Detect that here and fall back
                 # to the self-playing boot instead of shipping an inert bundle.
+                # The Phaser guards below (frozen boot, dead stub, event-only) read Phaser scene
+                # structure. A three.js bundle has none of it, so they called every 3D game a
+                # dead stub (dd83ac34 T7: "gameplay scene is a DEAD STUB ... ['GameScene']").
+                # The 3D play gate judges whether it plays.
+                _is_three_code = bool(
+                    ("from \"three\"" in code or "from 'three'" in code or "new THREE" in code
+                     or "THREE2" in code)
+                    and "Phaser" not in code
+                )
                 _scene_keys = re.findall(r'super\(\s*["\']([^"\']+)["\']', code)
                 _starts = re.findall(r'.scene\.start\(\s*["\']([^"\']+)["\']', code)
                 _boot_only = bool(
@@ -1996,7 +2005,7 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 # so playability is deterministic rather than trusting the LLM to
                 # glue Python gameplay rules into the JS scene.
                 _declared = _scene_keys or ["GameScene"]
-                if _gamplay_is_dead_stub(code):
+                if not _is_three_code and _gamplay_is_dead_stub(code):
                     if deferred_fallback is None:
                         deferred_fallback = (
                             f"gameplay scene is a DEAD STUB (no input, no moving "
@@ -2041,7 +2050,7 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     re.search(r"game\.events\.emit\(\s*[\"'](score-updated|game-over|game-started)", code)
                     and not _has_movable_emitter
                 )
-                if _no_window_game or _event_only:
+                if not _is_three_code and (_no_window_game or _event_only):
                     if deferred_fallback is None:
                         deferred_fallback = (
                             f"bundled game BOOTS BUT IS UNPLAYABLE (window.game "
