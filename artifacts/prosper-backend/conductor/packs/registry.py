@@ -245,8 +245,9 @@ def validate_all() -> Dict[str, List[str]]:
     entries = discover()
     packs = primary(entries)
     out: Dict[str, List[str]] = {}
+    stale = stale_vendored(entries)
     for pid, es in entries.items():
-        probs: List[str] = []
+        probs: List[str] = list(stale.get(pid, []))
         for e in es:
             probs += [f"{p}" for p in e.problems]
             if pid.startswith("?"):
@@ -311,3 +312,46 @@ def export(pid: str, out: Path, with_deps: bool = True) -> Dict[str, Any]:
     (out / "PACKS.lock.json").write_text(json.dumps({"root": pid, "packs": lock}, indent=2) + "\n", encoding="utf-8")
     (out / "PACKS.md").write_text(f"# {pid}\n\nInstalled packs, dependencies first:\n\n" + "\n".join(notes), encoding="utf-8")
     return {"order": r["order"], "out": str(out), "files": sum(1 for _ in out.rglob("*") if _.is_file())}
+
+
+RUNTIME_ID = "threejs.runtime"
+
+
+def vendor(template_id: str, runtime_id: str = RUNTIME_ID) -> Dict[str, Any]:
+    """Copy a module pack's ``src/`` into a template as ``runtime/`` and record the hash it was copied at
+    (``vendored`` in the template's manifest). validate_all() reports a template whose copy no longer matches the pack."""
+    import shutil
+    entries = discover()
+    if template_id not in entries or runtime_id not in entries:
+        raise KeyError(f"unknown pack: {template_id if template_id not in entries else runtime_id}")
+    src = entries[runtime_id][0].content / "src"
+    h = mf.content_hash(src)["hash"]
+    done = []
+    for e in entries[template_id]:
+        if e.origin == "installed" and any(x.origin == "seed" for x in entries[template_id]):
+            continue                                    # the installer re-copies the seed
+        dst = e.content / "runtime"
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
+        m = mf.read(e.dir) if (e.dir / mf.MANIFEST).is_file() else dict(e.manifest)
+        m["vendored"] = {**(m.get("vendored") or {}), runtime_id: h}
+        if not any(r["id"] == runtime_id for r in m.get("requires", [])):
+            m["requires"] = list(m.get("requires", [])) + [{"id": runtime_id, "range": "^1.0.0"}]
+        mf.write(e.dir, m)
+        done.append(str(e.dir))
+    return {"hash": h, "vendored_into": done}
+
+
+def stale_vendored(entries: Dict[str, List[Entry]]) -> Dict[str, List[str]]:
+    out: Dict[str, List[str]] = {}
+    for pid, es in entries.items():
+        for e in es:
+            for rid, h in ((e.manifest.get("vendored") or {}).items()):
+                if rid not in entries:
+                    out.setdefault(pid, []).append(f"vendored {rid} is not an installed pack")
+                    continue
+                cur = mf.content_hash(entries[rid][0].content / "src")["hash"]
+                have = mf.content_hash(e.content / "runtime")["hash"] if (e.content / "runtime").is_dir() else ""
+                if have != cur:
+                    out.setdefault(pid, []).append(f"vendored {rid} is stale ({e.origin} copy): run `python -m conductor.packs vendor {pid}`")
+    return out

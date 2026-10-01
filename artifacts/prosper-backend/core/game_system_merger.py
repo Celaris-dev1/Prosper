@@ -1055,7 +1055,17 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
         # No entrypoint at all: synthesize one that boots the first module that
         # instantiates a Phaser.Game.  TS boots get bundled to plain main.js.
         boot = _find_phaser_boot_module(file_tree)
-        if boot and (boot.endswith(".ts") or boot.endswith(".tsx")):
+        if not boot and need_three:
+            # A three.js tree has no `new Phaser.Game`. Its entry is chosen by _bundle_ts_tree's three.js candidate
+            # ranking (renderer owner, integration entry), and works for plain .js modules as well as .ts: the
+            # pipeline's own seed templates are JavaScript and booted to a page with no <script> at all.
+            code, bundle = _bundle_ts_tree(file_tree, None)
+            if bundle:
+                file_tree.update(bundle)
+                boot = "./main.js"
+                if "__MERGE_MANIFEST__.json" in bundle:
+                    file_tree["__MERGE_MANIFEST__.json"] = bundle["__MERGE_MANIFEST__.json"]
+        elif boot and (boot.endswith(".ts") or boot.endswith(".tsx")):
             code, bundle = _bundle_ts_tree(file_tree, boot)
             if bundle:
                 file_tree.update(bundle)

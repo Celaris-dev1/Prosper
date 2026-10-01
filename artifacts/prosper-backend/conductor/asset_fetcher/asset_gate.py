@@ -19,8 +19,9 @@ def _read_gltf(path: Path) -> Dict[str, Any]:
         data = path.read_bytes()
         if data[:4] != b"glTF":
             raise ValueError("not a GLB (bad magic)")
+        # header: magic(4) version(4) length(4) | chunk0: length(4) type(4)=="JSON" data(length)
         length = struct.unpack_from("<I", data, 12)[0]
-        if struct.unpack_from("<I", data, 16)[0] and data[20:24] != b"JSON":
+        if data[16:20] != b"JSON":
             raise ValueError("first GLB chunk is not JSON")
         return json.loads(data[20:20 + length].decode("utf-8"))
     return json.loads(path.read_text(encoding="utf-8"))

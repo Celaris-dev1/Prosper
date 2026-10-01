@@ -173,3 +173,45 @@ test('rooms: server owns positions, clients send only intent, movement is clampe
   await wa.wait((m) => m.type === 'presence' && m.data.players.length === 1);
   wa.s.close();
 });
+
+
+test('relay rooms: poses are validated, rate-limited, fanned out to the room; events are relayed to the others', async () => {
+  const a = await signup(), b = await signup();
+  const wa = await ws(a.token), wb = await ws(b.token);
+  await wa.wait((m) => m.type === 'hello'); await wb.wait((m) => m.type === 'hello');
+  wa.send('join_room', { room: 'coop1' }); wb.send('join_room', { room: 'coop1' });
+  await wa.wait((m) => m.type === 'presence' && m.data.players.length === 2);
+  wa.send('pose', { x: 3.14159, y: 1, z: -2, ry: 4, anim: 'run', extra: 'hp=3' });
+  const got = await wb.wait((m) => m.type === 'poses' && m.data.players.some((p) => p.name === a.name));
+  const pa = got.data.players.find((p) => p.name === a.name);
+  assert.equal(pa.x, 3.14); assert.equal(pa.anim, 'run'); assert.equal(pa.extra, 'hp=3');
+  assert.ok(pa.ry >= -Math.PI && pa.ry <= Math.PI, 'heading is wrapped');
+  // garbage is rejected, not stored (poses closer than 40 ms are dropped silently, so wait between them)
+  await new Promise((r) => setTimeout(r, 60));
+  wa.send('pose', { x: 'a', y: 1, z: 1, ry: 0 }); await wa.wait((m) => m.type === 'error' && /pose/.test(m.data.message));
+  await new Promise((r) => setTimeout(r, 60));
+  wa.send('pose', { x: 99999, y: 0, z: 0, ry: 0 }); await wa.wait((m) => m.type === 'error' && /pose/.test(m.data.message));
+  const stillThere = [...wb.inbox].reverse().find((m) => m.type === 'poses').data.players.find((p) => p.name === a.name);
+  assert.ok(Math.abs(stillThere.x) < 100, 'an out-of-range pose did not replace the stored one');
+  // an event reaches the other player but not the sender; a bad kind is an error
+  wa.send('event', { kind: 'shot', payload: 'x=1' });
+  const ev = await wb.wait((m) => m.type === 'event' && m.data.kind === 'shot');
+  assert.equal(ev.data.from, a.name);
+  assert.ok(!wa.inbox.some((m) => m.type === 'event'), 'sender does not get its own event');
+  wa.send('event', { kind: 'BAD KIND!' }); await wa.wait((m) => m.type === 'error' && /event/.test(m.data.message));
+  // a flood of events is capped at 10/s
+  for (let i = 0; i < 40; i++) wa.send('event', { kind: 'spam' });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(wb.inbox.filter((m) => m.type === 'event' && m.data.kind === 'spam').length <= 10);
+  wa.s.close(); wb.s.close();
+});
+
+test('arena input rooms never receive pose traffic', async () => {
+  const a = await signup();
+  const wa = await ws(a.token);
+  await wa.wait((m) => m.type === 'hello');
+  wa.send('join_room', { room: 'arena2' });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!wa.inbox.some((m) => m.type === 'poses'));
+  wa.s.close();
+});

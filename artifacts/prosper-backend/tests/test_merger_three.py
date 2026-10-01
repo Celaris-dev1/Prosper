@@ -93,3 +93,18 @@ def test_phaser_build_with_addons_boots_from_its_game_entry_not_an_addon(capsys)
     assert "three.js entry promotion" not in out
     assert "MERGE FAILED" not in (code or ""), code
     assert "real game" in "".join(files.values() if isinstance(files, dict) else []) + (code or "")
+
+
+@pytest.mark.skipif(not shutil.which("esbuild") and not shutil.which("npx"), reason="needs esbuild")
+def test_plain_javascript_three_tree_gets_a_boot_script():
+    """Regression: a three.js tree written in plain .js modules (the pipeline's own seeds) was served as a page
+    with no <script> (only .ts and Phaser entries were bundled), so every JS three.js template booted to nothing."""
+    tree = {
+        "runtime/Game.js": "import * as THREE from 'three';\nexport class Game { constructor() { this.r = new THREE.WebGLRenderer(); } }\n",
+        "integration_pass/main.js": ("import { Game } from '../runtime/Game.js';\nimport * as THREE from 'three';\n"
+                                     "const g = new Game(); g.scene = new THREE.Scene(); window.__booted = 'js-three-boot';\n"),
+    }
+    out = m._ensure_phaser_entrypoint(dict(tree), "Racer", "threejs")
+    assert '<script type="module" src="./main.js">' in out["index.html"]
+    assert "js-three-boot" in out["main.js"]
+    assert '"three": "./prosper/three-probe.js"' in out["index.html"]       # three still resolves through the probe wrapper

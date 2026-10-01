@@ -210,7 +210,10 @@ def scan(root: Path) -> Dict[str, Any]:
             if m and p.name.lower().startswith("licen"):
                 records.append({"path": p.parent.relative_to(root).as_posix() or ".", "license": normalize(m.group(1)),
                                 "raw": m.group(1), "pack": p.parent.name, "attribution": "", "source": p.name})
-                covered.add(p.parent.resolve())
+                # only a plain LICENSE / LICENSE.txt speaks for its folder; LICENSE-<pack>.txt is a copy kept for
+                # the record (the files it applies to are named in licenses.json)
+                if re.match(r"^licen[sc]e(\.(txt|md))?$", p.name, re.I):
+                    covered.add(p.parent.resolve())
     uncovered: List[str] = []
     files = 0
     for p in root.rglob("*"):

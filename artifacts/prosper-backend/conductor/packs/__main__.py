@@ -9,6 +9,7 @@
     regress [ID ...] [--static] [--engine E] [--jobs N]
                                     static checks, or the real play gate on each template (records the result)
     history [ID]                    past regression runs
+    vendor TEMPLATE_ID              copy the three.js runtime pack into a template as runtime/ (records its hash)
     export ID --to DIR              copy a pack and the packs it requires (dependencies first) into DIR
     celaris REPO [--write]          carve the Celaris repo into service and module packs (writes REPO/packs/*)
 """
@@ -33,6 +34,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("regress"); p.add_argument("ids", nargs="*"); p.add_argument("--static", action="store_true")
     p.add_argument("--engine"); p.add_argument("--jobs", type=int, default=1)
     p = sub.add_parser("history"); p.add_argument("id", nargs="?")
+    p = sub.add_parser("vendor"); p.add_argument("id")
     p = sub.add_parser("export"); p.add_argument("id"); p.add_argument("--to", required=True)
     p = sub.add_parser("celaris"); p.add_argument("repo"); p.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
@@ -40,6 +42,10 @@ def main(argv=None) -> int:
     if a.cmd == "migrate":
         lines = registry.migrate(write=not a.dry_run)
         print("\n".join(lines) or "nothing to do")
+        return 0
+    if a.cmd == "vendor":
+        from . import registry as _r
+        print(_r.vendor(a.id))
         return 0
     if a.cmd == "export":
         from . import registry as _r
