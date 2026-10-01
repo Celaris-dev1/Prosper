@@ -1765,6 +1765,17 @@ class ConductorService:
         pid = plan.spec.id
         tries = getattr(self, "_repair_tries", {})
         self._repair_tries = tries
+        # Regenerate first when the compiler already names the unit at fault: a unit regen takes about a minute on
+        # the fast provider, a repair round 10-25 minutes (T7: five repair rounds, arena_world's type errors never
+        # went to its owner). The next failure with the same owner goes to the repair agent as before.
+        _owner = play_v.get("ts_owner")
+        if _owner and os.environ.get("PROSPER_REGEN_BEFORE_REPAIR", "1") != "0":
+            _seen = getattr(self, "_regen_first", set())
+            self._regen_first = _seen
+            if (pid, _owner) not in _seen:
+                _seen.add((pid, _owner))
+                print(f"[conductor] regen-first: sending {pid} to its owner '{_owner}' before the repair agent")
+                return play_v, verdict
         try:
             import importlib
             from conductor import repair_agent as _ra
