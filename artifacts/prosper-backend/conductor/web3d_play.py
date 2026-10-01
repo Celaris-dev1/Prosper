@@ -17,6 +17,19 @@ from conductor import godot_play as _gp
 
 
 def check(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
+    """Play the game; a run that reported no state at all gets one more try, because a probe that
+    never saw a frame under CPU load (another build's headless engine running) says nothing about
+    the game. T5 f93d21f6 failed no-boot this way and played fine by hand ten minutes later."""
+    out = _check_once(root, keep)
+    if out.get("verdict") == "no-state":
+        print("[web3d_play] no state reported; retrying once")
+        again = _check_once(root, keep)
+        again["retried"] = True
+        return again
+    return out
+
+
+def _check_once(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
     root = Path(root)
     if not (root / "index.html").is_file():
         return {"verdict": "no-canvas", "detail": f"{root} has no index.html"}
