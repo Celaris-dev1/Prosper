@@ -215,3 +215,32 @@ def test_carry_key_treats_prefix_variants_as_one_module():
                               "constants.ts", "res://systems/player_controller/constants.ts")}
     assert keys == {"constants.ts"}
     assert k(u, "systems/player_controller/sub/a.ts") != k(u, "systems/player_controller/a.ts")
+
+
+def test_undefined_signal_bus_is_synthesized_and_registered(tmp_path):
+    from core import godot_scenes as gs
+    from core.godot_wirer import register_autoloads
+    units = tmp_path
+    (units / "project.godot").write_text('config_version=5\n\n[application]\nconfig/name="x"\n\n[display]\nwindow/size/viewport_width=480\n')
+    s = units / "scripts" / "hud"
+    s.mkdir(parents=True)
+    (s / "hud.gd").write_text(
+        "extends Node\n"
+        "func _ready():\n"
+        "\tSignalBus.score_changed.connect(_on_score)\n"
+        "\tSignalBus.player_died.connect(func(): pass)\n"
+        "func _on_score(v): pass\n")
+    (s / "game.gd").write_text(
+        "extends Node\n"
+        "func hit():\n"
+        "\tSignalBus.score_changed.emit(10, Vector2(1, 2))\n"
+        "\tSignalBus.player_died.emit()\n"
+        "\tSignalBus.emit_signal(\"wave_started\", 3)\n")
+    assert "SignalBus" in {n for v in gs.lint_autoloads(units).values() for n in v}
+    made = gs.synthesize_signal_buses(units)
+    assert made == {"SignalBus": "res://scripts/_prosper/bus_SignalBus.gd"}
+    body = (units / "scripts" / "_prosper" / "bus_SignalBus.gd").read_text()
+    assert "signal score_changed(a0, a1)" in body and "signal player_died\n" in body and "signal wave_started(a0)" in body
+    register_autoloads(units)
+    assert 'SignalBus="*res://scripts/_prosper/bus_SignalBus.gd"' in (units / "project.godot").read_text()
+    assert not gs.lint_autoloads(units)

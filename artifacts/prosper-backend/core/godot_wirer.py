@@ -314,6 +314,9 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True,
     class_map = _build_class_map_from_disk(scripts_root)
     _inject_const_bindings(scripts_root, class_map)
     register_autoloads(units_dir)
+    report["signal_buses"] = _gs.synthesize_signal_buses(units_dir)
+    if report["signal_buses"]:
+        register_autoloads(units_dir)
     report["autoload_defects"] = _gs.lint_autoloads(units_dir)
     report["godot3_defects"] = _gs.lint_godot3(units_dir)
     _ensure_input_map(units_dir)
@@ -847,6 +850,8 @@ def register_autoloads(units_dir: Path) -> List[str]:
     wanted: Dict[str, str] = {}
     _install_probe(units_dir)
     wanted["ProsperProbe"] = "*res://scripts/_prosper/prosper_probe.gd"
+    for bus in sorted((units_dir / "scripts" / "_prosper").glob("bus_*.gd")) if (units_dir / "scripts" / "_prosper").is_dir() else []:
+        wanted[bus.stem[len("bus_"):]] = f"*res://scripts/_prosper/{bus.name}"
     if (units_dir / "main.gd").is_file():
         wanted["Prosper"] = "*res://main.gd"
     for sub in sorted(units_dir.iterdir()):
