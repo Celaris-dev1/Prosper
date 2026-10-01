@@ -90,6 +90,7 @@ import posixpath
 
 _IMPORT_RE = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}/[^'"]+)['"]""")
 _NAMED_RE = re.compile(r"""import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{([^}]*)\}\s*from\s*['"](\.{1,2}/[^'"]+)['"]""")
+_BARE_RE = re.compile(r"""(?:^|\n)\s*(?:import|export)\s+(?:[^'"\n]*?\s+from\s+)?['"]([^./'"][^'"]*)['"]""")
 _EXPORT_RE = re.compile(r"export\s+(?:default\s+)?(?:async\s+)?(?:function|class|const|let|var|enum|type|interface)\s+(\w+)|export\s*\{([^}]*)\}")
 _STAR_RE = re.compile(r"""export\s*\*\s*(?:as\s+\w+\s*)?from\s*['"](\.{1,2}/[^'"]+)['"]""")
 _SRC_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs")
@@ -302,6 +303,25 @@ def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
             if missing and have:
                 found.setdefault(unit, []).append(
                     f"{inner}: imports {', '.join(missing)} from '{spec}', which exports only {', '.join(sorted(have))[:600]}")
+    # Bare specifiers: only `three` and `three/...` exist in the browser build. Anything else (a made-up
+    # 'design-subagent' package) is bundled as a silent stub, so `combatDesign.boltSpeed` was undefined and
+    # the unit threw at load (T7). Tell the owner to define the values itself.
+    for rel in files:
+        if rel.split("/", 1)[1].startswith(("tests/", "test/")) or ".test." in rel:
+            continue
+        try:
+            text = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for spec in _BARE_RE.findall(text):
+            if spec == "three" or spec.startswith(("three/", "prosper", "node:")):
+                continue
+            found.setdefault(files[rel], []).append(
+                f"{rel.split('/', 1)[1]}: imports '{spec}', which is not a package in the browser build (only 'three' and "
+                f"'three/addons/...' resolve; anything else is bundled as an empty stub). Define those values in this unit's own "
+                f"file, or import a sibling unit by relative path")
+    for u in found:
+        found[u] = list(dict.fromkeys(found[u]))
     return found
 
 

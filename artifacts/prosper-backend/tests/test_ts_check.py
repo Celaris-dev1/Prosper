@@ -158,3 +158,14 @@ def test_names_imported_from_the_wrong_file_move_to_the_file_that_exports_them(t
     assert "import { CombatSystem } from '../../../combat_system/src/combat/index.js';" in body
     assert "import { BOLT_SPEED, applyDamage } from '../../../combat_system/src/combat/constants.js';" in body
     assert ts_check.cross_unit_imports(tmp_path) == {}
+
+
+def test_a_made_up_package_import_is_reported_not_silently_stubbed(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "combat_system", "combat", {"constants.ts": (
+        "import * as THREE from 'three';\n"
+        "import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';\n"
+        "import { combatDesign } from 'design-subagent';\n")})
+    found = ts_check.cross_unit_imports(tmp_path)
+    assert list(found) == ["combat_system"]
+    assert len(found["combat_system"]) == 1 and "design-subagent" in found["combat_system"][0]
