@@ -108,6 +108,12 @@ def prompt_block(unit_id: str, required: Dict[str, str]) -> str:
                          "ui_accept), and Quit calls `get_tree().quit()`. Do not start gameplay inside the menu "
                          "scene, and do not leave the button disabled.\n")
     lines.append(
+        "- NODE LOOKUPS: `get_node(\"/root/Name\")` works only for a name registered under [autoload] in project.godot "
+        "(the pipeline registers scripts/_prosper/bus_*.gd buses and the autoloads your unit declares). Never invent "
+        "`/root/SomethingBus`: reach a sibling through a group (`get_tree().get_first_node_in_group(\"x\")`), a signal on "
+        "the node you hold, or `get_parent()`. Adding children while a parent is still setting up its children fails "
+        "(\"Parent node is busy setting up children\"): inside `_ready()` use `parent.add_child.call_deferred(child)`.\n")
+    lines.append(
         "- .tscn format (a node without `parent=` is a hard load error unless it is the FIRST node):\n"
         "```\n[gd_scene load_steps=2 format=3]\n\n"
         "[ext_resource type=\"Script\" path=\"res://scripts/<unit>/<name>.gd\" id=\"1\"]\n\n"
