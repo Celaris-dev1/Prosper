@@ -1041,6 +1041,10 @@ class ConductorService:
                         if "SCRIPT ERROR" not in ln:
                             continue
                         for j in range(i, min(i + 3, len(lines))):
+                            # "Preload file res://scripts/<owner>/x.gd does not exist": the file is missing, so the
+                            # unit at fault is the one whose script preloads it (the `at:` line), not the named owner.
+                            if "Preload file" in lines[j] and "does not exist" in lines[j]:
+                                continue
                             pm = re.search(r"res://scripts/([^/\"']+)/([^:\"' ]+\.gd)", lines[j])
                             if pm:
                                 godot_parse_failures.setdefault(pm.group(1), []).append(pm.group(2))
