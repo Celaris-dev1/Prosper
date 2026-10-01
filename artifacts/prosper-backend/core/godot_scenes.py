@@ -481,6 +481,73 @@ def synthesize_signal_buses(units_dir: Path) -> Dict[str, str]:
     return written
 
 
+def complete_signal_buses(units_dir: Path) -> Dict[str, List[str]]:
+    """Declare the signals other scripts use on a bus script that exists but lacks them.
+
+    A unit ships events.gd (an autoload or class_name script) with its own signals while other
+    units emit or connect `Events.shake_requested` (G7: "Cannot find member shake_requested in
+    base events.gd"). Append `signal x(a0, ...)` for each missing one; never touch a name the
+    script already defines as a var, const or func. Returns {script: [signals added]}."""
+    root = Path(units_dir)
+    cfg = root / "project.godot"
+    bus_script: Dict[str, Path] = {}
+    if cfg.is_file():
+        in_auto = False
+        for line in cfg.read_text(encoding="utf-8", errors="replace").splitlines():
+            st = line.strip()
+            if st.startswith("["):
+                in_auto = st == "[autoload]"
+            elif in_auto:
+                m = re.match(r'([A-Za-z_]\w*)\s*=\s*"\*?res://([^"]+)"', st)
+                if m and (root / m.group(2)).is_file():
+                    bus_script[m.group(1)] = root / m.group(2)
+    scripts = _script_files(root)
+    for p in scripts:
+        try:
+            for n in _CLASS_NAME_RE.findall(p.read_text(encoding="utf-8", errors="replace")):
+                bus_script.setdefault(n, p)
+        except Exception:
+            pass
+    used: Dict[str, Dict[str, int]] = {}
+    for p in scripts:
+        try:
+            raw = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        code = _strip_code(raw)
+        raw = re.sub(r"#[^\n\"']*(?=\n)", "", raw)
+        for m in _BUS_SIG_RE.finditer(code):
+            bus, sig, how = m.group(1), m.group(2), m.group(3)
+            if bus not in bus_script:
+                continue
+            width = used.setdefault(bus, {}).setdefault(sig, 0)
+            if how == "emit":
+                oi = code.find("(", m.end())
+                if oi >= 0:
+                    used[bus][sig] = max(width, len(_call_args(code, oi)))
+        for m in _BUS_STR_RE.finditer(raw):
+            bus, how, sig = m.group(1), m.group(2), m.group(3)
+            if bus not in bus_script:
+                continue
+            width = used.setdefault(bus, {}).setdefault(sig, 0)
+            if how == "emit_signal":
+                args = _call_args(raw, raw.rfind("(", 0, m.end()))
+                used[bus][sig] = max(width, max(len(args) - 1, 0))
+    added: Dict[str, List[str]] = {}
+    for bus, sigs in used.items():
+        path = bus_script[bus]
+        text = path.read_text(encoding="utf-8", errors="replace")
+        have = set(re.findall(r"^\s*(?:signal|var|const|func|static var|enum)\s+(\w+)", text, re.M))
+        new = [(sg, n) for sg, n in sorted(sigs.items()) if sg not in have]
+        if not new:
+            continue
+        lines = [f"signal {sg}" + (f"({', '.join(f'a{i}' for i in range(n))})" if n else "") for sg, n in new]
+        path.write_text(text.rstrip("\n") + "\n\n# Declared by the pipeline: other units use these on this bus.\n"
+                        + "\n".join(lines) + "\n", encoding="utf-8")
+        added[path.relative_to(root).as_posix()] = [sg for sg, _ in new]
+    return added
+
+
 def lint_autoloads(units_dir: Path) -> Dict[str, List[str]]:
     """{script path relative to the project: [names used as a singleton but never defined]}.
 

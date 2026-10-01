@@ -258,3 +258,22 @@ def test_threejs_geometry_names_map_to_godot_meshes():
     assert _closest_class("IcosahedronMesh", api) == "SphereMesh"
     assert _closest_class("BoxGeometry", api) == "BoxMesh"
     assert _closest_class("ConeMesh", api) == "CylinderMesh"
+
+
+def test_existing_bus_script_gets_the_signals_other_units_use(tmp_path):
+    from core import godot_scenes as gs
+    units = tmp_path
+    (units / "project.godot").write_text('config_version=5\n\n[autoload]\n\nEvents="*res://scripts/core/events.gd"\n')
+    core = units / "scripts" / "core"
+    core.mkdir(parents=True)
+    (core / "events.gd").write_text("extends Node\nsignal score_changed(v)\nvar shake_cache = 1\n")
+    other = units / "scripts" / "ui"
+    other.mkdir(parents=True)
+    (other / "hud.gd").write_text(
+        "extends Node\nfunc _ready():\n\tEvents.score_changed.connect(_s)\n\tEvents.shake_requested.connect(_k)\n"
+        "func hit():\n\tEvents.shake_requested.emit(0.3, 2)\n\tEvents.shake_cache.emit()\n")
+    added = gs.complete_signal_buses(units)
+    body = (core / "events.gd").read_text()
+    assert added == {"scripts/core/events.gd": ["shake_requested"]}
+    assert "signal shake_requested(a0, a1)" in body and body.count("signal score_changed") == 1
+    assert gs.complete_signal_buses(units) == {}   # idempotent
