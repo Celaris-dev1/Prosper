@@ -1035,6 +1035,21 @@ class ConductorService:
                             k in ln for k in ("SCRIPT ERROR", "Parse Error", "at: GDScript")
                         )
                     )[:2000]
+                    # Show the offending source: a line number alone gives the regenerating unit
+                    # nothing to act on (G7 player.gd:245 "Expected : after class declaration").
+                    try:
+                        _shown = []
+                        for _m in re.finditer(r"at: GDScript::reload \(res://(scripts/[^:)]+\.gd):(\d+)\)", _err_detail):
+                            _f = project_dir / _m.group(1)
+                            if _f.is_file() and _m.group(0) not in _shown:
+                                _src = _f.read_text(encoding="utf-8", errors="replace").splitlines()
+                                _n = int(_m.group(2))
+                                _ctx = "\n".join(f"    {i + 1}: {_src[i]}" for i in range(max(_n - 3, 0), min(_n + 1, len(_src))))
+                                _shown.append(_m.group(0))
+                                _err_detail += f"\nSOURCE {_m.group(1)}:{_n}\n{_ctx}"
+                        _err_detail = _err_detail[:3200]
+                    except Exception as _se:
+                        print(f"[conductor] parse-source excerpt skipped: {_se}")
                 except Exception as _pe:
                     print(f"[conductor] ⚠️  Godot parse probe skipped: {_pe}")
                     import traceback; traceback.print_exc()
