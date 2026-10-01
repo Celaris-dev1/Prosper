@@ -136,3 +136,11 @@ def test_a_guess_that_names_a_folder_inside_the_unit_is_resolved(tmp_path):
     ts_check.repair_relative_imports(tmp_path)
     assert ts_check.cross_unit_imports(tmp_path) == {}
     assert "effects_system/src/effects/index.js" in (tmp_path / "integration_pass/src/integration/main.ts").read_text()
+
+
+def test_import_lines_are_physical_and_name_real_exports(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "effects_system", "effects", {"index.ts": "export * from './glow.ts';\\n", "glow.ts": "export class GlowPipeline {}\\n"})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": "export const x = 1;\\n"})
+    lines = ts_check.import_lines(tmp_path)
+    assert lines == ["import { GlowPipeline } from '../../../effects_system/src/effects/index';"]

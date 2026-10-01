@@ -336,3 +336,29 @@ def unwired_units(units_dir: Path, integration: str = "integration_pass") -> Dic
             names.append(f"{f.split('/', 1)[1]} exports {', '.join(ex)[:90] or 'nothing'}")
         out[unit] = " | ".join(names)
     return out
+
+
+def import_lines(units_dir: Path, importer: str = "integration_pass/src/integration/main.ts") -> List[str]:
+    """Ready-to-paste `import {…} from '…'` lines for every gameplay unit, as seen from `importer`.
+
+    One line per unit, from its barrel index when it has one, else from each file that exports something.
+    Paths are physical (what the bundler resolves), so the integration unit never guesses a layout."""
+    units_dir = Path(units_dir)
+    files, unit_files = _scan(units_dir)
+    own_unit = importer.split("/", 1)[0]
+    start = posixpath.dirname(importer)
+    out: List[str] = []
+    for unit in sorted(unit_files):
+        if unit == own_unit:
+            continue
+        rels = sorted(unit_files[unit])
+        barrels = [r for r in rels if posixpath.basename(r).rsplit(".", 1)[0] == "index"]
+        for rel in (barrels[:1] or rels):
+            names = sorted(n for n in _exports(units_dir, rel, files) if n)
+            if not names:
+                continue
+            spec = posixpath.relpath(rel.rsplit(".", 1)[0], start)
+            if not spec.startswith("."):
+                spec = "./" + spec
+            out.append(f"import {{ {', '.join(names)} }} from '{spec}';")
+    return out

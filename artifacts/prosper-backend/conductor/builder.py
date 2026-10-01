@@ -1598,6 +1598,14 @@ def build_prompt(
                           "and construct/drive these classes there (drop one '../' for files "
                           "directly in integration_pass/):\n"
                         + _ready_import_block(_fx) + "\n")
+                from conductor import ts_check as _tsc
+                _il = _tsc.import_lines(workspace_root / "projects" / project_id / "units")
+                if _il and any("/src/" in l for l in _il):
+                    context += (
+                        "\nTHREE.JS/BUNDLED LAYOUT: these are the REAL imports as seen from "
+                        "integration_pass/src/integration/main.ts. Use ONLY these paths and names; "
+                        "any other name or path will not resolve. Import and start every unit:\n"
+                        + "\n".join(_il) + "\n")
             except Exception as _cat_e:
                 print(f"[conductor] export catalog skipped for integration_pass: {_cat_e}")
         elif any(getattr(u, "id", "") == "integration_pass" for u in all_units):
