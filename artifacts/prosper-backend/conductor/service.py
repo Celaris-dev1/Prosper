@@ -1943,6 +1943,16 @@ class ConductorService:
         # node paths in engine messages: /root/Main/Game/<unit>/<node>
         for m in _re.finditer(r"/Game/([A-Za-z0-9_\-]+)/", text):
             _add(m.group(1))
+        # "look_at() failed", "set_scale() failed": an engine call named in the message. The unit whose
+        # scripts make that call owns the defect (G7: look_at in core_gameplay, blamed on integration_pass).
+        for m in _re.finditer(r"\b([a-z][a-z_0-9]{2,})\(\)\s+failed", text):
+            call = _re.compile(r"\b" + _re.escape(m.group(1)) + r"\s*\(")
+            for uid in known:
+                if uid == "integration_pass" or not (_P(project_dir) / uid).is_dir():
+                    continue
+                if any(call.search(g.read_text(encoding="utf-8", errors="replace"))
+                       for g in (_P(project_dir) / uid).rglob("*.gd")):
+                    _add(uid)
         if "never left its first screen" in text:      # the menu flow owns starting the game
             for uid in known:
                 if _re.search(r"ui|menu|flow|screen", uid) and uid != "integration_pass":
