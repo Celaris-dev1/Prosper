@@ -1384,6 +1384,35 @@ def build_prompt(
         except Exception:
             pass
     if _is_godot_unit and unit.id == "integration_pass":
+        try:
+            _ur = workspace_root / "projects" / project_id / "units"
+            _scn, _scr = [], []
+            for _f in sorted(_ur.rglob("*")):
+                _rel = _f.relative_to(_ur).as_posix()
+                _parts = _rel.split("/")
+                if len(_parts) < 3 or _parts[0] in _NON_WIRED_UNITS or _parts[0].startswith((".", "_")) \
+                        or _parts[0] == "integration_pass":
+                    continue
+                _res = "res://" + "/".join(_parts[1:])
+                if _f.suffix == ".tscn":
+                    _scn.append(_res)
+                elif _f.suffix == ".gd":
+                    _txt = _f.read_text(encoding="utf-8", errors="replace")
+                    _ext = re.search(r"^extends\s+(\w+)", _txt, re.M)
+                    _cn = re.search(r"^class_name\s+(\w+)", _txt, re.M)
+                    _scr.append(f"{_res} (extends {_ext.group(1) if _ext else '?'}"
+                                + (f", class_name {_cn.group(1)}" if _cn else "") + ")")
+            context += (
+                "\n\nFILES THAT ACTUALLY EXIST FROM THE OTHER UNITS (preload()/load() ONLY these; a path "
+                "not listed is a hard parse error):\n"
+                "SCENES:\n" + ("\n".join(f"- {x}" for x in _scn) or "- (none: no unit shipped a scene)") + "\n"
+                "SCRIPTS:\n" + ("\n".join(f"- {x}" for x in _scr) or "- (none)") + "\n"
+                "A unit that ships a script but no scene (a player, an enemy, a bolt) is built IN CODE: "
+                "`var p := preload(\"res://scripts/<unit>/player.gd\").new()` (or its class_name `.new()`), then add "
+                "the mesh/collision child nodes yourself. Never preload a .tscn you did not see listed above. "
+                "Never write `var x := preload(...)`; write `var x: PackedScene = preload(...)`.\n")
+        except Exception as _inv_e:
+            print(f"[conductor] godot file inventory skipped: {_inv_e}")
         # The contract used to say "the world is a Node3D subtree" for EVERY Godot game (it was
         # written for one 3D build), so 2D games got a Node3D world and 3D physics: Lantern Hopper's
         # integration scene had `GameWorld` as a Node3D in a 2D platformer. Decide the dimension from
