@@ -934,9 +934,14 @@ _AXIS_USE_RE = re.compile(r"""Input\s*\.\s*get_(?:vector|axis)\s*\(([^)]*)\)""")
 _KEYS = {"move_left": [65, 4194319], "move_right": [68, 4194321], "move_up": [87, 4194320],
          "move_down": [83, 4194322], "pause": [4194305], "jump": [32], "dash": [4194325], "sprint": [4194325],
          "boost": [4194325], "interact": [69], "use": [69], "reload": [82], "crouch": [67], "special": [81],
-         "ability": [81], "fire": [74], "shoot": [74], "attack": [74], "primary": [74]}
+         "ability": [81], "fire": [74], "shoot": [74], "attack": [74], "primary": [74],
+         # 3D movement names models use instead of move_up/move_down (G7: move_forward/move_back had no keys at all)
+         "move_forward": [87, 4194320], "move_back": [83, 4194322], "move_backward": [83, 4194322],
+         "forward": [87, 4194320], "back": [83, 4194322], "backward": [83, 4194322], "left": [65, 4194319],
+         "right": [68, 4194321], "strafe_left": [65, 4194319], "strafe_right": [68, 4194321],
+         "ascend": [32], "descend": [4194325]}
 _MOUSE = {"fire": 1, "shoot": 1, "attack": 1, "primary": 1, "secondary_fire": 2, "aim": 2, "secondary": 2}
-_JOY = {"move_left": 14, "move_right": 15, "move_up": 12, "move_down": 13, "pause": 6, "jump": 0, "fire": 2,
+_JOY = {"move_forward": 12, "move_back": 13, "move_left": 14, "move_right": 15, "move_up": 12, "move_down": 13, "pause": 6, "jump": 0, "fire": 2,
         "shoot": 2, "attack": 2, "dash": 5, "interact": 3}
 
 
@@ -1014,8 +1019,18 @@ def _ensure_input_map(units_dir: Path) -> None:
             m = re.match(r"([A-Za-z_]\w*)\s*=", st)
             if m:
                 have.add(m.group(1))
-    missing = [a for a in _used_input_actions(units_dir) if a not in have]
+    used = _used_input_actions(units_dir)
+    # An action declared with no events (`move_forward={"deadzone":0.5,"events":[]}`) is dead: the player reads it
+    # and nothing ever presses it (G7: W/S bound to nothing). Give it the default binding.
+    empty = [m.group(1) for m in re.finditer(r'^([A-Za-z_]\w*)=\{"deadzone":[\d.]+,"events":\[\]\}[ \t]*$', src, re.M)
+             if m.group(1) in used]
+    for name in empty:
+        src = re.sub(r'^' + re.escape(name) + r'=\{"deadzone":[\d.]+,"events":\[\]\}[ \t]*$',
+                     lambda _m, n=name: _input_action_line(n), src, count=1, flags=re.M)
+    missing = [a for a in used if a not in have]
     if not missing:
+        if empty:
+            proj.write_text(src, encoding="utf-8")
         return
     block = "".join(_input_action_line(a) + "\n" for a in missing)
     if "[input]" in src:

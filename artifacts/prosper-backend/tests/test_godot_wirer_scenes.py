@@ -198,3 +198,15 @@ def test_autoload_scripts_are_not_instantiated_a_second_time(tmp_path):
     assert 'Events="*res://scripts/bus/events.gd"' in (units / "project.godot").read_text()
     assert "scripts/bus/events.gd" not in root            # the autoload is the one instance
     assert "scripts/player/player.gd" in root
+
+
+def test_input_action_declared_with_no_events_gets_default_keys(tmp_path):
+    (tmp_path / "scripts" / "u").mkdir(parents=True)
+    (tmp_path / "scripts" / "u" / "p.gd").write_text(
+        'extends CharacterBody3D\nfunc _physics_process(d):\n\tif Input.is_action_pressed("move_forward"): pass\n')
+    (tmp_path / "project.godot").write_text(
+        '[application]\nconfig/name="x"\n\n[input]\n\nmove_forward={"deadzone":0.5,"events":[]}\n')
+    W._ensure_input_map(tmp_path)
+    out = (tmp_path / "project.godot").read_text()
+    line = [l for l in out.splitlines() if l.startswith("move_forward=")][0]
+    assert '"events":[]' not in line and "InputEventKey" in line
