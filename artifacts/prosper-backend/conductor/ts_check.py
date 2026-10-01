@@ -124,6 +124,9 @@ def _scan(units_dir: Path):
         top = rel.split("/", 1)[0]
         if top in _SKIP_DIRS or "/node_modules/" in rel or rel.startswith("main.js") or "/" not in rel:
             continue
+        # tests are never bundled: their imports (bootstrap.test.ts -> './bootstrap') must not fail the build
+        if ".test." in p.name or ".spec." in p.name or "/tests/" in rel or "/__tests__/" in rel:
+            continue
         files[rel] = top
         unit_files.setdefault(top, []).append(rel)
     return files, unit_files

@@ -193,3 +193,11 @@ def test_summary_shows_errors_from_every_unit_not_only_the_noisiest():
     text = ts_check.summarize(issues)
     assert "integration_pass/main.ts:213" in text
     assert text.count("arena_world/a.ts") == 6
+
+
+def test_test_files_are_not_part_of_the_import_contract(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "integration_pass", "integration", {
+        "main.ts": "export const x = 1;\n",
+        "bootstrap.test.ts": "import './bootstrap';\nimport { nope } from './missing';\n"})
+    assert ts_check.cross_unit_imports(tmp_path) == {}
