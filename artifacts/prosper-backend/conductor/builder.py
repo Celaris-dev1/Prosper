@@ -1200,6 +1200,24 @@ def build_prompt(
                             "\n\n3D MODELS (real CC0 glTF, sizes in metres): scale each to the size the game needs "
                             "instead of assuming 1 unit.\n" + "\n".join(_mlines) + "\n" + _how + "\n"
                         )
+                    _aud = [e for e in _sourced if str(e.get("local_path", "")).lower().endswith((".mp3", ".ogg", ".wav"))]
+                    if _aud and _lines:
+                        _plat_a = (unit.platform or "").lower()
+                        _al = "\n".join(f"- `{e.get('entity_id')}` ({e.get('type')}) `{_served(e.get('local_path'))}`" for e in _aud)
+                        if "three" in _plat_a:
+                            _ah = ("three.js: browsers block audio until the first click or key press, so create the AudioContext "
+                                   "(or call `new THREE.AudioListener()`) inside the first input handler; load files with "
+                                   "`new THREE.AudioLoader().loadAsync(path)` and play through `THREE.Audio` or `THREE.PositionalAudio`; "
+                                   "loop music, one-shot sfx; wrap each load in try/catch and fall back to a short WebAudio "
+                                   "oscillator beep so a missing file is silent, never fatal.")
+                        elif "godot" in _plat_a:
+                            _ah = ("Godot: `if ResourceLoader.exists(path): var p = AudioStreamPlayer.new(); p.stream = load(path); "
+                                   "add_child(p); p.play()` (AudioStreamPlayer3D for positional sfx); loop music by setting "
+                                   "`stream.loop = true` on the imported stream; skip silently when the file is missing.")
+                        else:
+                            _ah = ""
+                        if _ah:
+                            context += "\n\nAUDIO (real CC0/CC-BY files):\n" + _al + "\n" + _ah + "\n"
                     _mats = [e for e in _sourced if e.get("type") == "material" and e.get("local_path")]
                     if _mats and _lines:
                         _plat_m = (unit.platform or "").lower()
