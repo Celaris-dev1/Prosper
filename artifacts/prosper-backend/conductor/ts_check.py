@@ -208,7 +208,19 @@ def repair_relative_imports(units_dir: Path) -> List[str]:
             if not hits:
                 # The model's layout guess names the unit but not the real folders ('../../arena_world/src/
                 # index.js'): find the unit among the path segments and match the file by name.
-                seg = next((q for q in reversed(own.split("/") + over.split("/")) if q in unit_files and q != unit), "")
+                # a segment can name the unit ('arena_world') or a folder inside it ('effects' in effects_system/src/effects)
+                dir_unit: Dict[str, str] = {}
+                for u2, fl2 in unit_files.items():
+                    for f2 in fl2:
+                        for d2 in posixpath.dirname(f2).split("/")[1:]:
+                            if d2 not in ("src", "tests", "test", "lib", "dist"):
+                                dir_unit[d2] = u2 if dir_unit.get(d2, u2) == u2 else ""
+                seg = ""
+                for q in reversed(own.split("/") + over.split("/")):
+                    cand = q if q in unit_files else dir_unit.get(q, "")
+                    if cand and cand != unit:
+                        seg = cand
+                        break
                 base = posixpath.splitext(posixpath.basename(spec.rstrip("/")))[0]
                 if seg:
                     same = [f for f in unit_files[seg] if posixpath.splitext(posixpath.basename(f))[0] == base]

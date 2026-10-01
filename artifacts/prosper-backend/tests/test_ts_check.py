@@ -125,3 +125,14 @@ def test_l1_import_check_ignores_test_files(tmp_path):
     (u / "tests/bootstrap.test.ts").write_text("import { boot } from '../src/integration/bootstrap.js';\n")
     r = _js_import_integrity_check(SimpleNamespace(id="integration_pass"), u)
     assert r.exit_code == 0, r.stdout_excerpt
+
+
+def test_a_guess_that_names_a_folder_inside_the_unit_is_resolved(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "effects_system", "effects", {"particles.ts": "export class ParticleSystem {}\\n",
+                                                  "glow.ts": "export class GlowPipeline {}\\n"})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": (
+        "import { ParticleSystem } from '../../effects/src/index.js';\\n")})
+    ts_check.repair_relative_imports(tmp_path)
+    assert ts_check.cross_unit_imports(tmp_path) == {}
+    assert "effects_system/src/effects/index.js" in (tmp_path / "integration_pass/src/integration/main.ts").read_text()
