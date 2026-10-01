@@ -368,3 +368,20 @@ def test_untyped_inference_is_relaxed_but_casts_are_kept(tmp_path):
     assert 'var n := get_tree().get_first_node_in_group("player") as Node3D' in body
     assert "var h = $Hud/Label" in body
     assert "var ok := 5" in body and "var v := Vector3(1, 2, 3)" in body
+
+
+def test_resources_are_declared_above_their_first_use():
+    from core import godot_scenes as gs
+    bad = (
+        '[gd_scene load_steps=4 format=3]\n\n'
+        '[node name="Game" type="Node3D"]\n\n'
+        '[node name="Mesh" type="MeshInstance3D" parent="."]\n'
+        'mesh = SubResource("2")\n\n'
+        '[sub_resource type="BoxMesh" id="2"]\n'
+        'material = SubResource("1")\n\n'
+        '[sub_resource type="StandardMaterial3D" id="1"]\n'
+        'albedo_color = Color(1, 0, 0, 1)\n')
+    assert gs.lint_scene(bad)
+    fixed = gs.fix_scene(bad)
+    assert not [p for p in gs.lint_scene(fixed) if "before it is declared" in p]
+    assert fixed.index('id="1"') < fixed.index('id="2"') < fixed.index('[node name="Game"')

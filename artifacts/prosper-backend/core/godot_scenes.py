@@ -242,8 +242,52 @@ def fix_scene(text: str) -> str:
         if re.search(r"\sparent=", line):
             continue
         lines[i] = re.sub(r"(\[node name=\"[^\"]*\"(?:\s+type=\"[^\"]*\")?)", r'\1 parent="."', line, count=1)
-    out = "\n".join(lines)
+    out = _order_resources("\n".join(lines))
     return out + ("\n" if text.endswith("\n") else "")
+
+
+def _order_resources(text: str) -> str:
+    """Declare every [ext_resource] and [sub_resource] above its first use.
+
+    Godot reads a .tscn top to bottom; models write the scene tree first or a sub_resource that points at one
+    declared later (G7 game.tscn, three rounds running). Resources move to the top: ext_resources, then
+    sub_resources ordered so each follows the ones it references. Everything else keeps its order."""
+    blocks: list = []
+    for line in text.splitlines():
+        if line.startswith("[") or not blocks:
+            blocks.append([line])
+        else:
+            blocks[-1].append(line)
+    head = [b for b in blocks if b[0].startswith("[gd_scene")]
+    ext = [b for b in blocks if b[0].startswith("[ext_resource")]
+    sub = [b for b in blocks if b[0].startswith("[sub_resource")]
+    rest = [b for b in blocks if b not in head and b not in ext and b not in sub]
+    if not sub and not ext:
+        return text
+
+    def rid(b):
+        m = re.search(r'\bid="([^"]+)"', b[0])
+        return m.group(1) if m else None
+
+    done: set = set()
+    ordered: list = []
+    pending = list(sub)
+    ids = {rid(b) for b in sub}
+    while pending:
+        progress = False
+        for b in list(pending):
+            deps = set(_SUBRES_USE_RE.findall("\n".join(b))) & ids
+            deps.discard(rid(b))
+            if deps <= done:
+                ordered.append(b)
+                done.add(rid(b))
+                pending.remove(b)
+                progress = True
+        if not progress:           # a cycle: keep the rest as written
+            ordered.extend(pending)
+            break
+    out = head + ext + ordered + rest
+    return "\n".join(line for b in out for line in b)
 
 
 # ── fallback scenes ──────────────────────────────────────────────────────────
