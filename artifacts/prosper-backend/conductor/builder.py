@@ -1402,6 +1402,10 @@ def build_prompt(
                         "Import and start every unit:\n" + "\n".join(_il) + "\n"
                         "Examples of names that do NOT exist unless listed above: PlayerController, EnemyWaves, EffectsSystem, "
                         "UIHud, Hud. Use the exact exported names.\n")
+                    _api = _tsc.api_surface(workspace_root / "projects" / project_id / "units")
+                    if _api:
+                        context += ("\nSIGNATURES (constructor and public methods; call exactly these, with this many arguments; "
+                                    "a method not listed here does not exist):\n" + "\n".join(_api) + "\n")
             except Exception as _il_e:
                 print(f"[conductor] real-import block skipped for integration_pass: {_il_e}")
     if _is_godot_unit:

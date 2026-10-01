@@ -201,3 +201,16 @@ def test_test_files_are_not_part_of_the_import_contract(tmp_path):
         "main.ts": "export const x = 1;\n",
         "bootstrap.test.ts": "import './bootstrap';\nimport { nope } from './missing';\n"})
     assert ts_check.cross_unit_imports(tmp_path) == {}
+
+
+def test_api_surface_lists_constructor_and_public_methods(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "ui_hud", "ui_hud", {"hud.ts": (
+        "export class UiHud {\n  constructor(root: HTMLElement,\n    bus: EventBus) {}\n"
+        "  showMenu(title: string): void {}\n  private _tick() {}\n}\n"
+        "export function makeBus(name: string) { return name; }\n")})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": "export const x = 1;\n"})
+    out = ts_check.api_surface(tmp_path)
+    assert any(l.startswith("UiHud: constructor(root: HTMLElement, bus: EventBus); showMenu(title: string)") for l in out)
+    assert "function makeBus(name: string)" in out
+    assert not any("_tick" in l for l in out)
