@@ -27,6 +27,7 @@ const EPS = 0.05;
   const lines = [];
   page.on('console', (m) => lines.push(m.type() + ': ' + m.text()));
   page.on('pageerror', (e) => lines.push('error: PAGEERROR ' + e.message));
+  page.on('response', (r) => { if (r.status() >= 400) lines.push('error: HTTP ' + r.status() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '')); });
   const analyzer = await browser.newPage();
   const colours = async (buf) => analyzer.evaluate(async (b64) => {
     const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
