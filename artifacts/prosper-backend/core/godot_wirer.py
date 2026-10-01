@@ -1023,10 +1023,10 @@ def _ensure_input_map(units_dir: Path) -> None:
     # An action declared with no events (`move_forward={"deadzone":0.5,"events":[]}`) is dead: the player reads it
     # and nothing ever presses it (G7: W/S bound to nothing). Give it the default binding.
     empty = [m.group(1) for m in re.finditer(r'^([A-Za-z_]\w*)=\{"deadzone":[\d.]+,"events":\[\]\}[ \t]*$', src, re.M)
-             if m.group(1) in used]
+             if m.group(1) in used and "InputEvent" in _input_action_line(m.group(1))]
     for name in empty:
         src = re.sub(r'^' + re.escape(name) + r'=\{"deadzone":[\d.]+,"events":\[\]\}[ \t]*$',
-                     lambda _m, n=name: _input_action_line(n), src, count=1, flags=re.M)
+                     lambda _m, n=name: _input_action_line(n).rstrip("\n"), src, count=1, flags=re.M)
     missing = [a for a in used if a not in have]
     if not missing:
         if empty:
