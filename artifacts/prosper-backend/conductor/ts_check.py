@@ -148,3 +148,56 @@ def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
                     break
             found.setdefault(unit, []).append(f"{inner}: import '{spec}' resolves to no file{hint}")
     return found
+
+
+def unwired_units(units_dir: Path, integration: str = "integration_pass") -> Dict[str, str]:
+    """{unit: summary of its files and exports} for gameplay units the integration unit never imports.
+
+    The integration unit owns the entry point: it must import and start every gameplay unit. When it
+    ships only helpers (an event bus, a state machine) nothing runs and the merger boots whatever
+    library is left (T7 dd83ac34: the scene renderer, silent, `no-boot`)."""
+    import posixpath
+    units_dir = Path(units_dir)
+    files: Dict[str, Path] = {}
+    unit_files: Dict[str, List[str]] = {}
+    for p in units_dir.rglob("*"):
+        if not p.is_file() or p.suffix not in _SRC_EXT:
+            continue
+        rel = p.relative_to(units_dir).as_posix()
+        top = rel.split("/", 1)[0]
+        if top in _SKIP_DIRS or "/" not in rel or rel.startswith("main.js"):
+            continue
+        files[rel] = p
+        unit_files.setdefault(top, []).append(rel)
+    if integration not in unit_files:
+        return {}
+    overlay: Dict[str, str] = {}
+    for rel in files:
+        overlay[rel.split("/", 1)[1]] = rel.split("/", 1)[0]
+    imported = set()
+    for rel in unit_files[integration]:
+        inner = rel.split("/", 1)[1]
+        try:
+            text = files[rel].read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for spec in _IMPORT_RE.findall(text):
+            own = posixpath.normpath(posixpath.join(posixpath.dirname(rel), spec))
+            over = posixpath.normpath(posixpath.join(posixpath.dirname(inner), spec))
+            for c in _candidates(own):
+                if c in files:
+                    imported.add(c.split("/", 1)[0])
+            for c in _candidates(over):
+                if c in overlay:
+                    imported.add(overlay[c])
+    out: Dict[str, str] = {}
+    for unit, fl in unit_files.items():
+        if unit == integration or unit in imported:
+            continue
+        names = []
+        for f in fl[:10]:
+            body = files[f].read_text(encoding="utf-8", errors="replace")
+            ex = [x.strip() for a, b in _EXPORT_RE.findall(body) for x in (a or b).split(",") if x.strip()]
+            names.append(f"{f.split('/', 1)[1]} exports {', '.join(ex)[:90] or 'nothing'}")
+        out[unit] = " | ".join(names)
+    return out

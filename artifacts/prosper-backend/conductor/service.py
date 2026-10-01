@@ -908,6 +908,18 @@ class ConductorService:
                     _imp_fail = _tsc.cross_unit_imports(project_dir)
                     _ids = {u.id for u in plan.units}
                     _imp_fail = {u: m for u, m in _imp_fail.items() if u in _ids}
+                    # The integration unit must also IMPORT every gameplay unit: helpers alone leave
+                    # nothing to start and the merger boots a silent library (T7 no-boot).
+                    if "integration_pass" in _ids and "integration_pass" not in _imp_fail:
+                        _unwired = _tsc.unwired_units(project_dir, "integration_pass")
+                        _unwired = {u: d for u, d in _unwired.items() if u in _ids}
+                        if _unwired:
+                            _imp_fail["integration_pass"] = (
+                                ["UNWIRED_INTEGRATION: integration_pass never imports these units, so nothing runs. Ship "
+                                 "src/integration/main.ts that imports each one by the exact path and names below, builds "
+                                 "the THREE scene/renderer, creates the player, enemies, combat, effects and HUD, and "
+                                 "starts the game loop:"]
+                                + [f"{u}: {d}" for u, d in _unwired.items()])
                     if _imp_fail:
                         _idetail = "\n".join(f"[{u}] {x}" for u, ms in _imp_fail.items() for x in ms[:8])[:2400]
                         print(f"[conductor] ❌ three.js import contract: {dict((u, len(m)) for u, m in _imp_fail.items())}")

@@ -52,3 +52,17 @@ def test_cross_unit_imports_flag_missing_sibling_files_with_real_names(tmp_path)
     msgs = out["integration_pass"]
     assert any("EnemyWaves.js" in m and "wave_manager.ts exports WaveManager, spawn" in m for m in msgs)
     assert not any("wave_manager.js" in m for m in msgs)
+
+
+def test_integration_unit_that_imports_no_gameplay_unit_is_reported(tmp_path):
+    from conductor import ts_check
+    (tmp_path / "player_controller/src/player_controller").mkdir(parents=True)
+    (tmp_path / "player_controller/src/player_controller/physics.ts").write_text("export function stepPhysics() {}\n")
+    (tmp_path / "enemy_waves/src/enemy_waves").mkdir(parents=True)
+    (tmp_path / "enemy_waves/src/enemy_waves/wave_manager.ts").write_text("export class WaveManager {}\n")
+    (tmp_path / "integration_pass/src/integration").mkdir(parents=True)
+    (tmp_path / "integration_pass/src/integration/event_bus.ts").write_text("export const bus = {};\n")
+    (tmp_path / "integration_pass/src/integration/main.ts").write_text(
+        "import { stepPhysics } from '../player_controller/physics.js';\nstepPhysics();\n")
+    out = ts_check.unwired_units(tmp_path)
+    assert set(out) == {"enemy_waves"} and "WaveManager" in out["enemy_waves"]
