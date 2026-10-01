@@ -357,7 +357,24 @@ def _fallback_scene(units_dir: Path, key: str, title: str, dimension: str = "2d"
     scenes.mkdir(parents=True, exist_ok=True)
     if key == "game" or not _UI_SCENE_RE.search(key):
         world = "Node3D" if dimension == "3d" else "Node2D"
-        body = f'[gd_scene format=3]\n\n[node name="{key.title().replace("_", "")}" type="{world}"]\n'
+        # The unit shipped game.gd but forgot scenes/game.tscn (a chunk dropped it): attach the script it wrote to a node of the
+        # script's own base class, instead of an empty world with no game in it (G7 integration_pass).
+        script_res, base = None, world
+        for gd in sorted((units_dir / "scripts").rglob(f"{key}.gd")) if (units_dir / "scripts").is_dir() else []:
+            if "_prosper" in gd.parts or "_fallback" in gd.parts:
+                continue
+            try:
+                em = re.search(r"^extends\s+(\w+)", gd.read_text(encoding="utf-8", errors="replace"), re.M)
+            except Exception:
+                continue
+            if em and em.group(1) in _builtins()["names"] and _is_a(em.group(1), "Node"):
+                script_res, base = "res://" + gd.relative_to(units_dir).as_posix(), em.group(1)
+                break
+        if script_res:
+            body = (f'[gd_scene load_steps=2 format=3]\n\n[ext_resource type="Script" path="{script_res}" id="1"]\n\n'
+                    f'[node name="{key.title().replace("_", "")}" type="{base}"]\nscript = ExtResource("1")\n')
+        else:
+            body = f'[gd_scene format=3]\n\n[node name="{key.title().replace("_", "")}" type="{world}"]\n'
     else:
         gd_dir = units_dir / "scripts" / "_fallback"
         gd_dir.mkdir(parents=True, exist_ok=True)

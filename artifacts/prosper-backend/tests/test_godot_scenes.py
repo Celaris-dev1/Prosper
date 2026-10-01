@@ -466,3 +466,22 @@ def test_a_body_script_nobody_creates_is_reported(tmp_path):
     (d / "enemy.gd").write_text("extends CharacterBody3D\nclass_name Drone\n")
     (d / "game.gd").write_text("extends Node3D\nfunc _ready():\n\tadd_child(Drone.new())\n")
     assert gs.uninstantiated_bodies(tmp_path) == ["res://scripts/core/player.gd (extends CharacterBody3D, class_name ArenaPlayer)"]
+
+
+def test_a_missing_game_scene_gets_the_script_the_unit_wrote(tmp_path):
+    from core import godot_scenes as gs
+    d = tmp_path / "scripts" / "integration_pass"
+    d.mkdir(parents=True)
+    (d / "game.gd").write_text("extends Node3D\nfunc _ready():\n\tpass\n")
+    made = gs.ensure_required_scenes(tmp_path, {"game": "integration_pass"}, dimension="3d")
+    assert made == {"game": "integration_pass"}
+    scene = (tmp_path / "scenes" / "game.tscn").read_text()
+    assert 'path="res://scripts/integration_pass/game.gd"' in scene and 'type="Node3D"' in scene and "script = ExtResource" in scene
+    assert not [p for p in gs.lint_scene(scene, tmp_path) if "script" in p.lower()]
+
+
+def test_a_missing_game_scene_without_a_script_stays_an_empty_world(tmp_path):
+    from core import godot_scenes as gs
+    gs.ensure_required_scenes(tmp_path, {"game": "integration_pass"}, dimension="3d")
+    scene = (tmp_path / "scenes" / "game.tscn").read_text()
+    assert 'type="Node3D"' in scene and "script" not in scene
