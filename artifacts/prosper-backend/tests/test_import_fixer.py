@@ -44,3 +44,19 @@ def test_async_exports_count_and_are_never_rerouted(tmp_path):
     _w(tmp_path, "boss/index.ts", "import { runSelfTest } from './selftest';\n")
     assert fix_unit_imports(tmp_path) == []
     assert (tmp_path / "boss/index.ts").read_text() == "import { runSelfTest } from './selftest';\n"
+
+
+def test_parent_relative_index_import_resolves_exactly_not_by_basename():
+    """Regression: the candidate path was not normalised ('scenes/../addons/index'), so it never matched a tree key and
+    the basename fallback picked an arbitrary file named index.ts: GameScene's '../addons/index' became
+    '../addons/weapon_upgrades/index' (shooter medium template: blank page). Must hold for every hash seed."""
+    from core import game_system_merger as m
+    tree = {
+        "integration_pass/integration_pass/scenes/GameScene.ts": "import { ADDONS } from '../addons/index';\nexport class GameScene {}\n",
+        "integration_pass/integration_pass/addons/index.ts": "import { addon as a } from './boss/index';\nexport const ADDONS: Array<number> = [];\n",
+        "integration_pass/integration_pass/addons/boss/index.ts": "export const addon = {};\n",
+        "integration_pass/integration_pass/addons/relics/index.ts": "export const addon = {};\n",
+        "integration_pass/integration_pass/addons/map/index.ts": "export const addon = {};\n",
+    }
+    out = m._fix_imports(dict(tree), "phaser+js")
+    assert out["integration_pass/integration_pass/scenes/GameScene.ts"].splitlines()[0] == "import { ADDONS } from '../addons/index';"

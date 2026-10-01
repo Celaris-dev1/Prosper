@@ -97,7 +97,7 @@ export class RemoteAvatars {
       let o = this.objs.get(id);
       if (!o) { o = this.make(peer); this.scene.add(o); this.objs.set(id, o); }
       const s = net.sample(peer);
-      if (s) { o.position.set(s.x, s.y, s.z); o.rotation.y = s.ry; o.userData.anim = s.anim; o.visible = true; }
+      if (s) { o.position.set(s.x, s.y, s.z); o.rotation.y = s.ry; o.userData.remoteAnim = s.anim; o.visible = true; }
     }
     for (const [id, o] of this.objs) if (!net.peers.has(id)) { this.scene.remove(o); this.objs.delete(id); }
   }

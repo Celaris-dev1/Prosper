@@ -332,7 +332,10 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
             if imported.startswith("."):
                 # Relative import - check if it resolves
                 base = str(PurePosixPath(path).parent)
-                candidate = str(PurePosixPath(base) / imported)
+                # normalised: 'scenes/../addons/index' never matched a tree key, so every '../' import fell through
+                # to the basename search below, which picks an ARBITRARY file with that stem (set order): GameScene's
+                # '../addons/index' became '../addons/weapon_upgrades/index' and the shooter medium template booted blank
+                candidate = posixpath.normpath(str(PurePosixPath(base) / imported))
                 # A file nested two-plus directories deep inside its OWN unit
                 # (e.g. integration_pass/integration_pass/GameScene.ts) whose
                 # import has only enough `../` to reach the wrong ancestor
@@ -419,7 +422,7 @@ def _fix_imports(file_tree: FileTree, platform: str) -> FileTree:
                         break
                 # Try to find closest match by basename
                 target_name = PurePosixPath(imported).name
-                for p in all_paths:
+                for p in sorted(all_paths):                    # deterministic: set order changed the answer run to run
                     if PurePosixPath(p).stem == target_name:
                         # Rewrite to correct relative path
                         rel = _relative(path, p)
