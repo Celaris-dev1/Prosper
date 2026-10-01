@@ -438,3 +438,18 @@ def test_a_class_that_uses_its_own_name_as_a_type_is_not_promoted(tmp_path):
     (tmp_path / "project.godot").write_text("[application]\nconfig/name=\"x\"\n")
     assert gs.promote_singleton_classes(tmp_path) == {}
     assert "class_name GameEvents" in (d / "game_events.gd").read_text()
+
+
+def test_a_script_gets_the_class_name_its_filename_implies_when_others_use_it_as_a_global(tmp_path):
+    from core import godot_scenes as gs
+    d = tmp_path / "scripts" / "core"
+    d.mkdir(parents=True)
+    (d / "fx.gd").write_text("extends Node\nfunc spawn(p):\n\tpass\n")
+    (d / "player.gd").write_text("extends Node3D\nfunc _ready():\n\tFx.spawn(self)\n")
+    (tmp_path / "project.godot").write_text("[application]\nconfig/name=\"x\"\n")
+    assert gs.lint_autoloads(tmp_path)
+    added = gs.infer_class_names(tmp_path)
+    assert added == ["Fx -> scripts/core/fx.gd"]
+    assert (d / "fx.gd").read_text().startswith("class_name Fx\n")
+    assert not gs.lint_autoloads(tmp_path)
+    assert gs.infer_class_names(tmp_path) == []

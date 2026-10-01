@@ -321,6 +321,7 @@ def assemble_godot(units_dir: Path, platform: str = "", write=True,
     if report["signal_buses"]:
         register_autoloads(units_dir)
     report["signals_added"] = _gs.complete_signal_buses(units_dir)
+    report["class_names_inferred"] = _gs.infer_class_names(units_dir)
     report["autoload_defects"] = _gs.lint_autoloads(units_dir)
     report["godot3_defects"] = _gs.lint_godot3(units_dir)
     _ensure_input_map(units_dir)

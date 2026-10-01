@@ -1134,3 +1134,35 @@ def promote_singleton_classes(units_dir: Path) -> Dict[str, str]:
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(_json.dumps(allp, indent=1), encoding="utf-8")
     return promoted
+
+
+def infer_class_names(units_dir: Path) -> List[str]:
+    """Give a script its `class_name` when other scripts use that name as a global and the filename says whose it is.
+
+    A regeneration drops `class_name Fx` from fx.gd while player.gd still writes `Fx.spawn(...)` (G7 core_gameplay, round
+    after round). fx.gd -> Fx, game_state.gd -> GameState: when exactly one script matches the undefined name by stem and
+    has no class_name yet, declare it. Returns "name -> file" for each one added."""
+    root = Path(units_dir)
+    undefined = lint_autoloads(root)
+    wanted = {n for names in undefined.values() for n in names}
+    if not wanted:
+        return []
+    by_name: Dict[str, List[Path]] = {}
+    for p in _script_files(root):
+        pas = "".join(part[:1].upper() + part[1:] for part in p.stem.split("_"))
+        by_name.setdefault(pas, []).append(p)
+    added: List[str] = []
+    for name in sorted(wanted):
+        cands = by_name.get(name, [])
+        if len(cands) != 1:
+            continue
+        p = cands[0]
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        if re.search(r"^class_name\s", text, re.M):
+            continue
+        p.write_text(f"class_name {name}\n" + text, encoding="utf-8")
+        added.append(f"{name} -> {p.relative_to(root).as_posix()}")
+    return added
