@@ -31,7 +31,9 @@ func _process(delta: float) -> void:
 		"cam": _camera(root),
 		"state": root.get_meta("prosper_state", {}),
 		"ui": _ui_text(root),
-		"net": root.get_meta("prosper_net", null),
+		# get_meta(key, null) logs "does not have any 'meta' values" when the key is absent (a null default
+		# means no default in Godot 4), which the play gate read as a game error on every single-player game.
+		"net": (root.get_meta("prosper_net") if root.has_meta("prosper_net") else null),
 		"uid": multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1,
 		"peers": Array(multiplayer.get_peers()) if multiplayer.has_multiplayer_peer() else [],
 	}

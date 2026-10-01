@@ -289,3 +289,10 @@ def test_unknown_type_points_at_the_project_class_it_resembles(tmp_path):
     msg = " ".join(gs.lint_types_and_consts(tmp_path)["scripts/core/root.gd"])
     assert "this project defines `Events`" in msg and "GameEvents" in msg
     assert "did you mean OmniLight3D" in msg and "OmniLight3D" in msg.split("PointLight3D")[1]
+
+
+def test_probe_never_reads_meta_with_a_null_default():
+    from pathlib import Path
+    import re
+    src = (Path(__file__).parent.parent / "core" / "godot_templates" / "prosper_probe.gd").read_text()
+    assert not re.search(r"get_meta\([^)]*,\s*null\s*\)", src)
