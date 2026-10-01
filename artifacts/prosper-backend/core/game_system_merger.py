@@ -1367,7 +1367,7 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
     # main.start()` — was never a candidate because it lacks the literal
     # renderer tokens). Prefer integration_pass entry files with side
     # effects, then any side-effectful three file, then plain ones.
-    def _three_rank(path: str) -> Tuple[int, int, int]:
+    def _three_rank(path: str) -> Tuple[int, int, int, int]:
         c = file_tree.get(path, "")
         # strip comments cheaply for side-effect sniffing
         body = re.sub(r"//[^\n]*", "", c)
@@ -1383,7 +1383,13 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
         is_index_entry = path.startswith("integration_pass/") and path.endswith(
             ("index.ts", "index.js")
         )
-        return (-int(is_index_entry), -int(is_integration), -int(has_side_effect))
+        # A module that only re-exports (`export { X } from './x'`) executes nothing: bundled as the entry it
+        # ships a library and a blank page (T7 dd83ac34 index.ts, no-boot with an empty console).
+        code_lines = [ln.strip() for ln in re.sub(r"/\*.*?\*/", "", body, flags=re.S).splitlines() if ln.strip()]
+        is_barrel = bool(code_lines) and all(
+            ln.startswith(("export ", "import ", "}", "export{", "export*")) or ln in ("{", "};")
+            for ln in code_lines) and not any(re.search(r"^\s*import\s*['\"]", ln) for ln in code_lines)
+        return (int(is_barrel), -int(is_index_entry), -int(is_integration), -int(has_side_effect))
 
     three_candidates.sort(key=_three_rank)
 

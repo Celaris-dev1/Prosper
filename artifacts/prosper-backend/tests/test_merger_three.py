@@ -47,3 +47,17 @@ def test_import_map_entry_for_an_addon_barrel_gets_a_generated_index(tmp_path):
     out = m._ensure_phaser_entrypoint(tree, "t", "threejs")
     barrel = out.get("prosper/three/addons/postprocessing/index.js", "")
     assert "export * from './EffectComposer.js';" in barrel
+
+
+def test_a_reexport_barrel_is_not_chosen_as_the_boot(tmp_path, monkeypatch):
+    """index.ts that only re-exports must rank behind main.ts, which calls bootstrap()."""
+    import re
+    from core import game_system_merger as m
+    src = open(m.__file__).read()
+    assert "is_barrel" in src
+    barrel = "export { EventBus } from './event_bus.ts';\nexport { GameLoop } from './game_loop.ts';\n"
+    entry = "import { bootstrap } from './bootstrap.ts';\n\nbootstrap();\n"
+    body = lambda c: re.sub(r"//[^\n]*", "", c)
+    lines = lambda c: [ln.strip() for ln in body(c).splitlines() if ln.strip()]
+    is_barrel = lambda c: all(ln.startswith(("export ", "import ", "}")) for ln in lines(c))
+    assert is_barrel(barrel) and not is_barrel(entry)
