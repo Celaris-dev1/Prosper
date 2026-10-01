@@ -911,6 +911,8 @@ class ConductorService:
                         print(f"[conductor] 🔧 three.js import repair: {_rl}")
                     for _rl in _tsc.repair_named_imports(project_dir)[:20]:
                         print(f"[conductor] 🔧 three.js import name repair: {_rl}")
+                    for _rl in _tsc.mark_type_imports(project_dir)[:20]:
+                        print(f"[conductor] 🔧 three.js type-only import marked: {_rl}")
                     _imp_fail = _tsc.cross_unit_imports(project_dir)
                     _ids = {u.id for u in plan.units}
                     _imp_fail = {u: m for u, m in _imp_fail.items() if u in _ids}

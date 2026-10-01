@@ -446,3 +446,61 @@ def repair_named_imports(units_dir: Path) -> List[str]:
         if changed:
             path.write_text(new_text, encoding="utf-8")
     return log
+
+
+_TYPE_DECL_RE = re.compile(r"^\s*export\s+(?:declare\s+)?(interface|type)\s+(\w+)", re.M)
+_VALUE_DECL_RE = re.compile(r"^\s*export\s+(?:declare\s+)?(?:abstract\s+)?(?:default\s+)?(?:async\s+)?(?:class|function\*?|const|let|var|enum)\s+(\w+)", re.M)
+
+
+def mark_type_imports(units_dir: Path) -> List[str]:
+    """Rewrite `import { PhysicsState }` to `import { type PhysicsState }` when the name is only ever an interface or type alias.
+
+    esbuild bundles one file at a time and cannot know an imported name is a type. Retained, the import fails with
+    "No matching export", the merger falls back to a stub page and the game never boots (T7 main.ts importing
+    PhysicsState). A `type` specifier is erased, so the bundle succeeds."""
+    units_dir = Path(units_dir)
+    files, _ = _scan(units_dir)
+    types: set = set()
+    values: set = set()
+    texts: Dict[str, str] = {}
+    for rel in files:
+        try:
+            t = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        texts[rel] = t
+        types.update(n for _, n in _TYPE_DECL_RE.findall(t))
+        values.update(_VALUE_DECL_RE.findall(t))
+    only_types = types - values
+    log: List[str] = []
+    if not only_types:
+        return log
+    for rel, text in texts.items():
+        if not rel.endswith((".ts", ".tsx")):
+            continue
+        changed = False
+
+        def fix(m):
+            nonlocal changed
+            if m.group(1):                      # `import type { ... }` already erased
+                return m.group(0)
+            toks = []
+            hit = []
+            for tok in (t.strip() for t in m.group(2).split(",") if t.strip()):
+                name = tok.split(" as ")[0].strip()
+                if name in only_types and not tok.startswith("type "):
+                    toks.append("type " + tok)
+                    hit.append(name)
+                else:
+                    toks.append(tok)
+            if not hit:
+                return m.group(0)
+            changed = True
+            log.append(f"{rel}: type-only import {', '.join(hit)}")
+            return f"import {{ {', '.join(toks)} }} from {m.group(3)}{m.group(4)}{m.group(3)}"
+
+        new = re.sub(r"""import\s+(type\s+)?\{([^}]*)\}\s*from\s*(['"])([^'"]+)\3""",
+                     lambda m: fix(m) if m.group(4).startswith(".") else m.group(0), text)
+        if changed:
+            (units_dir / rel).write_text(new, encoding="utf-8")
+    return log

@@ -169,3 +169,17 @@ def test_a_made_up_package_import_is_reported_not_silently_stubbed(tmp_path):
     found = ts_check.cross_unit_imports(tmp_path)
     assert list(found) == ["combat_system"]
     assert len(found["combat_system"]) == 1 and "design-subagent" in found["combat_system"][0]
+
+
+def test_interface_imports_become_type_imports_so_the_bundle_does_not_fail(tmp_path):
+    from conductor import ts_check
+    _unit(tmp_path, "player_controller", "player", {
+        "physics.ts": "export interface PhysicsState { x: number }\nexport function stepPhysics(s: PhysicsState) { return s; }\n",
+        "index.ts": "export * from './physics.ts';\n"})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": (
+        "import { PhysicsState, stepPhysics } from '../../../player_controller/src/player/index.js';\n"
+        "const s: PhysicsState = { x: 1 };\nstepPhysics(s);\n")})
+    log = ts_check.mark_type_imports(tmp_path)
+    body = (tmp_path / "integration_pass/src/integration/main.ts").read_text()
+    assert len(log) == 1
+    assert "{ type PhysicsState, stepPhysics }" in body
