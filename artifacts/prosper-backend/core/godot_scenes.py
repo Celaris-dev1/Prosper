@@ -108,7 +108,7 @@ def prompt_block(unit_id: str, required: Dict[str, str]) -> str:
                          "ui_accept), and Quit calls `get_tree().quit()`. Do not start gameplay inside the menu "
                          "scene, and do not leave the button disabled.\n")
     if unit_id == "integration_pass":
-        lines.append("- THE GAME SCENE IS THE WHOLE GAME: the menu switches scenes with `change_scene_to_file(\"res://scenes/game.tscn\")`, "
+        lines.append("- THE GAME SCENE IS THE WHOLE GAME: when the menu starts the game it switches scene to game.tscn, "
                      "which REMOVES everything the pipeline had instantiated. So `game.gd` (the root of game.tscn) must itself create the "
                      "player (the script that extends CharacterBody3D/RigidBody3D, with a CollisionShape3D and a visible mesh), the camera, "
                      "the light, the enemies/wave spawner and the HUD, and add them to the tree in `_ready()`. Nothing else creates them "
