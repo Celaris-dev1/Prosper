@@ -919,6 +919,20 @@ def _has_importmap(file_tree: FileTree) -> bool:
 
 
 def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) -> FileTree:
+    """Entry-point synthesis plus one guarantee: an import map that names the vendored three.js addons
+    always ships them. The core function has several early returns, and the bundled-game one skipped
+    the addon copy, so the map named files that were never written (T7 dd83ac34: every addon import
+    404 and the game never booted)."""
+    out = _ensure_phaser_entrypoint_core(file_tree, title, platform)
+    html = out.get("index.html", "") if isinstance(out, dict) else ""
+    if "./prosper/three/addons/" in html and not any(k.startswith("prosper/three/addons/") for k in out):
+        _root = Path(__file__).parent / "web_templates" / "three" / "addons"
+        for f in _root.rglob("*.js"):
+            out["prosper/three/addons/" + f.relative_to(_root).as_posix()] = f.read_text(encoding="utf-8")
+    return out
+
+
+def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: str) -> FileTree:
     """
     Guarantee a JS/Phaser merged tree is bootable in a plain browser.
 
@@ -1182,13 +1196,6 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
             body += "  <script type=\"module\" src=\"./main.js\"></script>\n"
             body += "</head>\n<body></body>\n</html>\n"
             file_tree["index.html"] = body
-            if need_addons:
-                # This branch returns early, before the addon copy below: the import map then named
-                # three/addons/* files that were never written (T7 dd83ac34: every addon import 404,
-                # the game never booted).
-                _root = Path(__file__).parent / "web_templates" / "three" / "addons"
-                for f in _root.rglob("*.js"):
-                    file_tree["prosper/three/addons/" + f.relative_to(_root).as_posix()] = f.read_text(encoding="utf-8")
             return file_tree
 
     if need_addons:
