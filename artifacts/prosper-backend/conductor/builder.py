@@ -1423,6 +1423,19 @@ def build_prompt(
         ).lower()
         _is_3d_game = bool(re.search(
             r"\b3d\b|node3d|first[- ]person|third[- ]person|voxel|isometric 3d|\bfps\b", _plan_text))
+        # The plan text may never say "3D" (G7: "hover-mech combat arena") while the sibling scripts
+        # already extend CharacterBody3D / Node3D: what the code is decides, not the wording.
+        if not _is_3d_game:
+            try:
+                _units_root = workspace_root / "projects" / project_id / "units"
+                for _g in _units_root.rglob("*.gd"):
+                    if "_stale" in _g.parts or "_prosper" in _g.parts:
+                        continue
+                    if re.search(r"^extends\s+\w*3D\b", _g.read_text(encoding="utf-8", errors="replace"), re.M):
+                        _is_3d_game = True
+                        break
+            except Exception:
+                pass
         if _is_3d_game:
             _dim = (
                 "- The game world is a Node3D subtree; the UI overlay is a "
