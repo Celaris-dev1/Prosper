@@ -385,3 +385,20 @@ def test_resources_are_declared_above_their_first_use():
     fixed = gs.fix_scene(bad)
     assert not [p for p in gs.lint_scene(fixed) if "before it is declared" in p]
     assert fixed.index('id="1"') < fixed.index('id="2"') < fixed.index('[node name="Game"')
+
+
+def test_node_type_is_widened_to_the_class_its_script_extends(tmp_path):
+    from core import godot_scenes as gs
+    (tmp_path / "scripts" / "u").mkdir(parents=True)
+    (tmp_path / "scripts" / "u" / "game.gd").write_text("extends Node3D\n")
+    (tmp_path / "scenes").mkdir()
+    scene = ('[gd_scene load_steps=2 format=3]\n\n'
+             '[ext_resource type="Script" path="res://scripts/u/game.gd" id="1"]\n\n'
+             '[node name="Arena" type="Node"]\n'
+             'script = ExtResource("1")\n')
+    (tmp_path / "scenes" / "game.tscn").write_text(scene)
+    assert gs.lint_scene_types(scene, tmp_path)
+    assert gs.fix_tree(tmp_path) == 1
+    fixed = (tmp_path / "scenes" / "game.tscn").read_text()
+    assert 'type="Node3D"' in fixed
+    assert not gs.lint_scene_types(fixed, tmp_path)

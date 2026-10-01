@@ -400,7 +400,7 @@ def fix_tree(units_dir: Path) -> int:
             src = p.read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
-        out = fix_scene(src)
+        out = fix_scene_types(fix_scene(src), units_dir)
         if out != src:
             p.write_text(out, encoding="utf-8")
             n += 1
@@ -720,6 +720,50 @@ def lint_scene_types(text: str, units_dir: Path, classes: Optional[Dict[str, Pat
                             f"{scripts[sm.group(1)].rsplit('/', 1)[-1]} extends {base}; "
                             f"make the node a {base} or change the script to extend {ntype}")
     return problems
+
+
+def fix_scene_types(text: str, units_dir: Path, classes: Optional[Dict[str, Path]] = None) -> str:
+    """Widen a node to the class its script extends when the node's type is a base class of it.
+
+    `[node name="Arena" type="Node"]` carrying a script that extends Node3D is refused by Godot; the script's
+    class is the one the code was written for, and it inherits the node's type, so the node becomes that class.
+    A script that extends something unrelated to the node's type is left for the lint."""
+    if classes is None:
+        classes = {}
+        for p in _script_files(units_dir):
+            try:
+                for n in _CLASS_NAME_RE.findall(p.read_text(encoding="utf-8", errors="replace")):
+                    classes.setdefault(n, p)
+            except Exception:
+                pass
+    scripts: Dict[str, str] = {}
+    lines = text.splitlines()
+    for line in lines:
+        m = _HEADER_RE.match(line.strip())
+        if m and m.group(1) == "ext_resource":
+            at = _attrs(m.group(2))
+            if at.get("id") and at.get("path", "").endswith(".gd"):
+                scripts[at["id"]] = at["path"]
+    header_i, header_at = None, None
+    changed = False
+    for i, line in enumerate(lines):
+        m = _HEADER_RE.match(line.strip())
+        if m:
+            header_i, header_at = (i, _attrs(m.group(2))) if m.group(1) == "node" else (None, None)
+            continue
+        if header_i is None or not line.startswith("script"):
+            continue
+        sm = re.match(r'script\s*=\s*ExtResource\(\s*"?([^"\)\s]+)"?\s*\)', line)
+        ntype = header_at.get("type")
+        if not sm or not ntype or sm.group(1) not in scripts:
+            continue
+        base = _script_base(units_dir, scripts[sm.group(1)], classes)
+        if base and base != ntype and base in _builtins()["names"] and _is_a(base, ntype):
+            lines[header_i] = lines[header_i].replace(f'type="{ntype}"', f'type="{base}"', 1)
+            changed = True
+    if not changed:
+        return text
+    return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
 
 
 # ── Godot 3 syntax the models keep writing ────────────────────────────────────
