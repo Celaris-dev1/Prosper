@@ -19,6 +19,7 @@ const SYNTH = {
   land:      { f: [110, 60], d: 0.09, type: 'triangle', v: 0.35, n: 0.3 },
   step:      { f: [90, 60], d: 0.05, type: 'triangle', v: 0.12, n: 0.5 },
   boost:     { f: [200, 900], d: 0.35, type: 'sawtooth', v: 0.3, n: 0.3 },
+  swing:     { f: [700, 180], d: 0.14, type: 'sawtooth', v: 0.22, n: 0.7 },
   win:       { seq: [523, 659, 784, 1046], d: 0.14, type: 'triangle', v: 0.4 },
   lose:      { seq: [392, 330, 262, 196], d: 0.2, type: 'sawtooth', v: 0.35 },
 };

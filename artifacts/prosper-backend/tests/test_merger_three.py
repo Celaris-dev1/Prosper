@@ -108,3 +108,19 @@ def test_plain_javascript_three_tree_gets_a_boot_script():
     assert '<script type="module" src="./main.js">' in out["index.html"]
     assert "js-three-boot" in out["main.js"]
     assert '"three": "./prosper/three-probe.js"' in out["index.html"]       # three still resolves through the probe wrapper
+
+
+@pytest.mark.skipif(not shutil.which("esbuild") and not shutil.which("npx"), reason="needs esbuild")
+def test_a_local_variable_named_start_does_not_trigger_a_broken_auto_start():
+    """Regression (three.js dungeon template): `const start = rooms[0]` inside a generator unit made the merger append
+    `window.game = start()` to a game that boots itself, which threw ReferenceError before the first frame."""
+    tree = {
+        "dungeon_system/Gen.js": "export function generate() { const start = [1, 2]; const exit = [3]; return { start, exit }; }\n",
+        "integration_pass/main.js": ("import * as THREE from 'three';\nimport { generate } from '../dungeon_system/Gen.js';\n"
+                                     "async function main() { const s = new THREE.Scene(); window.__booted = generate().start.length + s.children.length; }\n"
+                                     "main();\n"),
+    }
+    out = m._ensure_phaser_entrypoint(dict(tree), "Crypt", "threejs")
+    js = out.get("main.js", "")
+    assert "window.game = start()" not in js
+    assert "typeof start" not in js or "=== 'function'" in js

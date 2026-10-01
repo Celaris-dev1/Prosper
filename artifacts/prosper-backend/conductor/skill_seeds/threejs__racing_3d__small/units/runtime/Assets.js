@@ -81,6 +81,39 @@ export class Assets {
     return holder;
   }
 
+  // Many copies of one model in as few draw calls as possible: one InstancedMesh per mesh of the model.
+  // `transforms` is an array of { x, y, z, ry, s } (y = height of the model's bottom, s = extra uniform scale). Models are
+  // normalised like model(): `height` or `length` sets the size, the pivot is the bottom centre.
+  // Returns a Group; its userData.count is the number of instances. A missing model gives a group of placeholder boxes.
+  batch(name, transforms, { height, length, scale, shadows = true } = {}) {
+    const holder = new THREE.Group(); holder.name = name + '-batch'; holder.userData.count = transforms.length;
+    const g = this.gltf.get(name);
+    if (!g) {
+      const sz = height || length || 1, geo = new THREE.BoxGeometry(sz, sz, sz), mat = new THREE.MeshStandardMaterial({ color: 0xff00ff, wireframe: true });
+      const im = new THREE.InstancedMesh(geo, mat, transforms.length), m = new THREE.Matrix4();
+      transforms.forEach((t, i) => { m.compose(new THREE.Vector3(t.x, (t.y || 0) + sz / 2, t.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.ry || 0), new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m); });
+      holder.add(im); holder.userData.placeholder = true; return holder;
+    }
+    g.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(g.scene), size = box.getSize(new THREE.Vector3());
+    const k = scale || (height ? height / Math.max(1e-6, size.y) : length ? length / Math.max(1e-6, Math.max(size.x, size.y, size.z)) : 1);
+    const centre = box.getCenter(new THREE.Vector3());
+    const base = new THREE.Matrix4().makeTranslation(-centre.x * k, -box.min.y * k, -centre.z * k).multiply(new THREE.Matrix4().makeScale(k, k, k));
+    const q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4(), out = new THREE.Matrix4();
+    g.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const im = new THREE.InstancedMesh(o.geometry, o.material, transforms.length);
+      const local = new THREE.Matrix4().multiplyMatrices(base, o.matrixWorld);          // model-space -> normalised, bottom-centred
+      transforms.forEach((t, i) => {
+        q.setFromAxisAngle(up, t.ry || 0); pos.set(t.x, t.y || 0, t.z); const s = t.s || 1; sc.set(s, s, s);
+        m.compose(pos, q, sc); out.multiplyMatrices(m, local); im.setMatrixAt(i, out);
+      });
+      im.castShadow = shadows; im.receiveShadow = shadows; im.instanceMatrix.needsUpdate = true; im.frustumCulled = false;
+      holder.add(im);
+    });
+    return holder;
+  }
+
   // Animation helper: { mixer, play(name, {loop, fade}) , update(dt) } for a model returned by model().
   animator(holder) {
     const clips = holder.userData.animations || [];

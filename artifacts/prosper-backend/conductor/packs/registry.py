@@ -240,6 +240,35 @@ def migrate(write: bool = True) -> List[str]:
     return lines
 
 
+def knob_config_problems(e: Entry) -> List[str]:
+    """A template's asset_manifest/config.json and its declared knobs must agree: every config key has a knob, every
+    knob default equals the config value, and every config value is legal for its knob."""
+    cfg_path = e.content / "asset_manifest" / "config.json"
+    knobs = (e.manifest.get("knobs") or [])
+    if e.manifest.get("kind") != "template" or not knobs or not cfg_path.is_file():
+        return []
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception as ex:
+        return [f"asset_manifest/config.json unreadable: {ex}"]
+    by_key = {k.get("key") or k["name"]: k for k in knobs}
+    out = []
+    for key, val in cfg.items():
+        if key == "id":
+            continue
+        k = by_key.get(key)
+        if not k:
+            out.append(f"config.json key {key!r} has no declared knob")
+        elif k.get("default") != val:
+            out.append(f"knob {k['name']!r} default {k.get('default')!r} differs from config.json {val!r}")
+        else:
+            out += [f"config.json {key}: {p}" for p in mf.knob_value_problems(k, val)]
+    for key in by_key:
+        if key not in cfg:
+            out.append(f"knob {by_key[key]['name']!r} is not in config.json")
+    return out
+
+
 def validate_all() -> Dict[str, List[str]]:
     """{pack id: problems} for every pack: manifest schema, dependency resolution, licenses, drift."""
     entries = discover()
@@ -253,6 +282,7 @@ def validate_all() -> Dict[str, List[str]]:
             if pid.startswith("?"):
                 continue
             probs += mf.validate(e.manifest)
+            probs += knob_config_problems(e)
             if (e.dir / mf.MANIFEST).is_file() and (e.manifest.get("verified") or {}).get("hash") \
                     and e.manifest["verified"]["hash"] != hash_of(e)["hash"]:
                 probs.append(f"drifted: content changed since it was verified ({e.origin} copy at {e.dir})")

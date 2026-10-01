@@ -1940,6 +1940,9 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                     ) or re.search(
                         r"export\s*\{[^}]*(startGame|initGame|boot)[^}]*\}", code
                     )
+                    # (The declaration regex also matches block-scoped locals such as `const start = rooms[0]` deep in a
+                    # unit, so the appended call is guarded with `typeof` and is a no-op unless the name is really a
+                    # top-level function.)
                     # A real call site: the name at the start of a statement,
                     # NOT part of a declaration (`function startGame(...)`,
                     # `const startGame = ...`) and not the function's own
@@ -1960,7 +1963,7 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                             "\n// prosper: three.js auto-start (unit exported "
                             "the entry but never called it)\n"
                             "window.game = window.game || null;\n"
-                            f"try {{ window.game = {_fname}() || window.game; }} "
+                            f"try {{ if (typeof {_fname} === 'function') window.game = {_fname}() || window.game; }} "
                             "catch (e) { console.error('prosper auto-start failed:', e); }\n"
                         )
                         print(f"[merger] three.js auto-start: appended call to "
