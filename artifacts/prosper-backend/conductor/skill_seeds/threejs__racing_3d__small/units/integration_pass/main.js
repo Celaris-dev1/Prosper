@@ -31,7 +31,10 @@ const COLORS = ['Red', 'Green', 'Orange', 'White'];
 const KIT = 'asset_manifest/assets3d/';
 const models = {};
 for (const n of ['raceCarRed', 'raceCarGreen', 'raceCarOrange', 'raceCarWhite', 'lightPostLarge', 'flagRed', 'grandStandCovered', 'overheadLights']) models[n] = KIT + n + '.glb';
-await game.boot({ models });
+const AU = 'asset_manifest/audio/', sounds = {
+  click: 'click_001', confirm: 'confirmation_001', powerup: 'powerUp3', coin: 'handleCoins', hit: 'impactMetal_heavy_000', win: 'jingles_HIT03', lose: 'jingles_HIT00' };
+for (const k of Object.keys(sounds)) sounds[k] = AU + sounds[k] + '.ogg';
+await game.boot({ models, sounds });
 
 const track = new Track(game.scene, game.assets, { name: K.track, theme: { ground: SKY.ground, hill: SKY.hill } });
 const cars = [];

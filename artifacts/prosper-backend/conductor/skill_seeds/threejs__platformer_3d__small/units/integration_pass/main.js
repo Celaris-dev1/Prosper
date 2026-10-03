@@ -21,7 +21,10 @@ async function main() {
   const names = ['block-grass-large', 'block-snow-large', 'coin-gold', 'coin-silver', 'spring', 'trap-spikes', 'spike-block', 'saw', 'flag', 'tree', 'tree-pine', 'tree-snow', 'tree-pine-snow', 'flowers', 'rocks'];
   const models = {}; for (const n of names) models[n] = KIT + n + '.glb';
   for (const c of ['oobi', 'oodi', 'ooli', 'oopi', 'oozi']) models['character-' + c] = KIT + 'character-' + c + '.glb';
-  await game.boot({ models });
+  const AU = 'asset_manifest/audio/', sounds = {
+    click: 'click_001', confirm: 'confirmation_001', jump: 'phaseJump1', coin: 'handleCoins', powerup: 'powerUp3', hurt: 'impactPunch_medium_000', land: 'impactSoft_heavy_000', step: 'footstep_grass_000', win: 'jingles_HIT03', lose: 'jingles_HIT00' };
+  for (const k of Object.keys(sounds)) sounds[k] = AU + sounds[k] + '.ogg';
+await game.boot({ models, sounds });
 
   const sun = game.addSun({ color: 0xfff3dd, intensity: 2.4, sky: 0xcfe6ff, ground: 0x6b7a55, size: 28, dir: [-0.5, 1, 0.6] });
   const hero = new Hero(game, { model: 'character-' + K.character });
