@@ -30,8 +30,8 @@ Legend: **[done]** committed and gate-verified, **[wip]** in progress, **[next]*
 | 1.5 | Knob schema in manifests, validated against each template's `config.json` | **[done]** for new templates, **[next]** for the 20-ish older packs |
 | 1.6 | Vendored runtime with hash check (three.js runtime copied into each 3D template) | **[done]** |
 | 1.7 | Pack export/import (`export`, source packs via `PROSPER_PACK_SOURCES`) | **[done]** |
-| 1.8 | Pack signing + licence-key check for paid packs | **[done]** (signing, entitlements, release mode); installer wiring **[next]** |
-| 1.9 | Pack store/index file (what is installable, price, version) | **[done]** (signed index); changelog, checkout **[next]** |
+| 1.8 | Pack signing + licence-key check for paid packs | **[done]**: signing, entitlements, release mode, licence gate (default deny), activation service, installer takes its tier from the licence; owner steps in `Docs/OWNER-LICENSING.md` |
+| 1.9 | Pack store/index file (what is installable, price, version) | **[done]**: signed index with a git-based changelog; checkout is the existing Stripe flow, now fail-closed and tested (needs the owner's Stripe account) |
 | 1.10 | Pack upgrade path for a user's existing game (apply new template version, keep their config) | **[gap]** **[later]** |
 | 1.11 | Pipeline fixes found by regression (merger promotion, import fixer, JS three.js boot, guarded auto-start) | **[done]**, ongoing |
 
@@ -206,10 +206,10 @@ Every template exposes a small set of safe knobs (title, difficulty, length, see
 
 - Engine: **[done]** (section 1.3).
 - Paid licence for the product, skill-pack and template sales, later a hosted tier.
-- **[next]** Licence key check in the app, release build with `PROSPER_DEV_MODE` off, pack signing (1.8).
-- **[next]** Store index and checkout for paid packs (1.9).
+- **[done]** Licence key check in the app (gate + verifier + activation service), release build ignoring every bypass variable (`make_release.py --strict`), pack signing (1.8). **Owner**: generate and commit the two public keys, run the activation service, set the Stripe secrets.
+- **[done in code, needs the owner's accounts]** Store index and checkout for paid packs (1.9).
 - **[later]** Hosted tier: accounts, usage metering, managed LLM keys option.
-- **[gap]** Terms for users' generated games (who owns what, third-party asset attribution shipped with every export).
+- **[draft]** Terms for users' generated games: `Docs/TERMS-draft.md` (needs a lawyer). Third-party attribution already ships with every build (`ATTRIBUTIONS.md`), and the licence audit now blocks bad asset licences by default in release builds.
 
 ---
 

@@ -1327,7 +1327,7 @@ class ConductorService:
 
             # ── License audit: every asset the build ships needs a license record, attribution licenses need
             # a named author, and the credits file the game must carry is written next to the build. Advisory by
-            # default (a gap is logged as an event); PROSPER_LICENSE_BLOCK=1 makes a blocked audit fail the build.
+            # in a developer build (a gap is logged as an event); a blocked audit fails the build when PROSPER_LICENSE_BLOCK=1 or in a release build (core.release).
             try:
                 from conductor.packs import licenses as _lic
                 _la = _lic.audit(project_dir, os.environ.get("PROSPER_LICENSE_POLICY", "commercial"))
@@ -1340,7 +1340,8 @@ class ConductorService:
                              "warnings": _la["warnings"][:6], "uncovered": len(_la["uncovered"]), "files": _la["files"]}))
                 if not _la["ok"]:
                     print(f"[conductor] license audit: {len(_la['blocked'])} blocked ({_la['blocked'][0]['reason'][:120]})")
-                    if os.environ.get("PROSPER_LICENSE_BLOCK") == "1":
+                    from core.release import license_block_enabled as _lbe
+                    if _lbe():
                         self._persist_regen_evidence(plan.spec.id, {
                             "gate": "license-audit", "verdict": "LICENSE_BLOCKED", "unit": "asset_manifest",
                             "detail": "; ".join(b["reason"] for b in _la["blocked"][:4])})

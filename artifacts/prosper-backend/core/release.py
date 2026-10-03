@@ -46,3 +46,14 @@ def license_bypass_active() -> bool:
         log.error("a licence bypass variable (PROSPER_DEV_MODE / PROSPER_SKIP_LICENSE / DEBUG) is set but this is a release build: the licence check stays ON")
         return False
     return True
+
+
+def license_block_enabled() -> bool:
+    """Does a blocked asset licence (non-commercial, unnamed author, unknown) fail a build? On in a release build unless PROSPER_LICENSE_BLOCK=0
+    says otherwise; in a developer build only when PROSPER_LICENSE_BLOCK=1 asks for it. A product that is sold must not ship what it may not sell."""
+    v = os.getenv("PROSPER_LICENSE_BLOCK", "")
+    if v == "1":
+        return True
+    if v == "0":
+        return False
+    return is_release()

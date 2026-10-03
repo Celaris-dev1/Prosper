@@ -149,3 +149,9 @@ def test_a_release_build_has_no_licence_bypass_variables(monkeypatch, tmp_path):
     (tmp_path / "RELEASE").write_text("x")
     for var in ("PROSPER_DEV_MODE", "PROSPER_SKIP_LICENSE", "DEBUG"):
         monkeypatch.setenv(var, "true"); assert not release.license_bypass_active(), var; monkeypatch.delenv(var)
+
+
+def test_the_dependencies_the_licence_check_needs_are_in_requirements():
+    """A customer who installs from requirements.txt must be able to verify a licence: the verifier imports `jwt` (PyJWT) and needs cryptography."""
+    names = {line.split("#")[0].strip().split("[")[0].split(">")[0].split("=")[0].split("<")[0].lower() for line in (ROOT / "requirements.txt").read_text().splitlines() if line.strip() and not line.startswith("#")}
+    assert {"pyjwt", "cryptography", "httpx", "fastapi", "uvicorn"} <= names, names
