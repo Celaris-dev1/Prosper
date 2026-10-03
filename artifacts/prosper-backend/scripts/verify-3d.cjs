@@ -35,10 +35,13 @@ const EPS = 0.05;
     const x = c.getContext('2d'); x.drawImage(img, 0, 0, 96, 54);
     const d = x.getImageData(0, 0, 96, 54).data; const seen = new Set();
     for (let i = 0; i < d.length; i += 4) seen.add(((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4));
-    return seen.size;
+    // a coarse look signature: mean luminance on a 16x9 grid (each cell is 6x6 pixels of the 96x54 copy), for the screenshot baseline
+    const sig = [];
+    for (let gy = 0; gy < 9; gy++) for (let gx = 0; gx < 16; gx++) { let sum = 0; for (let yy = 0; yy < 6; yy++) for (let xx = 0; xx < 6; xx++) { const k = ((gy * 6 + yy) * 96 + gx * 6 + xx) * 4; sum += 0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]; } sig.push(Math.round(sum / 36)); }
+    return { n: seen.size, sig };
   }, buf.toString('base64'));
   const shots = [];
-  const snap = async (name) => { const buf = await page.screenshot({ path: `${OUT}/${name}.png` }); shots.push({ name, colors: await colours(buf) }); };
+  const snap = async (name) => { const buf = await page.screenshot({ path: `${OUT}/${name}.png` }); const c = await colours(buf); shots.push({ name, colors: c.n, sig: c.sig }); };
   const state = () => page.evaluate(() => window.__prosper || null).catch(() => null);
 
   const dist = (a, b) => Math.hypot(...a.map((v, i) => v - (b[i] || 0)));

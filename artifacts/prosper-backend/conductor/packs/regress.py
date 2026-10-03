@@ -95,7 +95,17 @@ def _gate(content: Path, m: Dict[str, Any], scratch: Path) -> Dict[str, Any]:
     if engine == "godot":
         return rc.check_godot(units, "3d")
     platform = "threejs" if engine == "threejs" else "phaser+js"
-    return rc.check(units, platform, (m.get("family") or "").split(":")[-1], pid="regress-" + m["id"])
+    v = rc.check(units, platform, (m.get("family") or "").split(":")[-1], pid="regress-" + m["id"])
+    if engine == "threejs" and v.get("verdict") == "playable":
+        from . import baselines
+        if os.getenv("PROSPER_UPDATE_BASELINES") == "1" or not baselines.path(m["id"]).is_file():
+            baselines.record(m["id"], v.get("frames"))                 # the first passing run (or an explicit re-record) sets the baseline
+        else:
+            cmp = baselines.compare(m["id"], v.get("frames"))
+            v["baseline"] = cmp
+            if cmp["status"] == "changed":
+                return {**v, "verdict": "look-changed", "detail": cmp["detail"]}
+    return v
 
 
 def play(pid: str, entries: Optional[Dict[str, List[registry.Entry]]] = None, gate=None) -> Dict[str, Any]:

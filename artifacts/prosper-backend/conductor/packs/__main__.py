@@ -9,6 +9,7 @@
     regress [ID ...] [--static] [--engine E] [--jobs N]
                                     static checks, or the real play gate on each template (records the result)
     history [ID]                    past regression runs
+    baseline [ID ...]               (re)record the screenshot look baseline of 3D templates from a fresh play run
     vendor TEMPLATE_ID              copy the three.js runtime pack into a template as runtime/ (records its hash)
     export ID --to DIR              copy a pack and the packs it requires (dependencies first) into DIR
     smoke [ID ...]                  boot every Node service of the pack, ask each one question, check it survives (PROSPER_PACK_SOURCES)
@@ -45,6 +46,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("regress"); p.add_argument("ids", nargs="*"); p.add_argument("--static", action="store_true")
     p.add_argument("--engine"); p.add_argument("--jobs", type=int, default=1)
     p = sub.add_parser("history"); p.add_argument("id", nargs="?")
+    p = sub.add_parser("baseline"); p.add_argument("ids", nargs="*")
     p = sub.add_parser("vendor"); p.add_argument("id")
     p = sub.add_parser("export"); p.add_argument("id"); p.add_argument("--to", required=True)
     p = sub.add_parser("smoke"); p.add_argument("ids", nargs="*")
@@ -144,6 +146,13 @@ def main(argv=None) -> int:
         for r in regress.history(a.id):
             print(f"{time.strftime('%F %T', time.localtime(r['at']))} {r['id']:36s} v{r['version']:7s} {r['verdict']:14s} {r['seconds']:6.1f}s {r['detail'][:70]}")
         return 0
+    if a.cmd == "baseline":
+        from . import regress
+        os.environ["PROSPER_UPDATE_BASELINES"] = "1"
+        res = regress.play_all(a.ids or None, "threejs", 1)
+        for r in res:
+            print(f"{r['verdict']:14} {r['id']}")
+        return 0 if all(r["verdict"] == "playable" for r in res) else 1
     if a.cmd == "regress":
         from . import regress
         if a.static:

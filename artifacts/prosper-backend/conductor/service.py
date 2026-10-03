@@ -2471,7 +2471,10 @@ class ConductorService:
     # attribution to a unit, integration_pass regen, the repair agent.
     _WEB3D_VERDICTS = {"playable": "playable", "no-state": "no-boot", "blank-render": "blank-render",
                        "game-error": "game-error", "no-start": "frozen", "no-response": "frozen",
-                       "no-world": "not-playable", "no-canvas": "no-boot", "not-run": "not-run"}
+                       "no-world": "not-playable", "no-canvas": "no-boot", "not-run": "not-run",
+                       # a shipped add-on that did not install / failed its self-test is a runtime defect the repair agent can fix;
+                       # a build over the render budget is not playable as shipped
+                       "addon-error": "game-error", "over-budget": "not-playable", "look-changed": "not-playable"}
 
     def _verify_threejs_playable(self, pid: str, units_dir, platform: str) -> Optional[Dict[str, Any]]:
         """A three.js build is judged on the state the game reports, not on pixel change: software rendering
