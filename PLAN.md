@@ -169,7 +169,7 @@ Celaris is the author's own 3D space MMO (services + three.js client). It become
 | Secret scrub, credentials helper, no-secrets check | `services/_shared`, `scripts/` | **[done]** (old values stay in history: rotate) |
 | Pack manifests for core, identity, inventory, combat, market-economy, nations, platform, progression, social, client-api, three-city, three-planet, three-render, three-ships | `packs/*` | **[done]** (lint only) |
 | Relay multiplayer (`pose`, `event`) in the scaffold backend | `scaffolds/celaris` | **[done]** |
-| Boot/smoke test per service pack (start, health, one request) | all service packs | **[next]** |
+| Boot/smoke test per service pack (start, bind, answer HTTP, stay up) | all service packs | **[done]** (database-backed tests **[next]**) |
 | Service templates a game can request: accounts, leaderboard, economy, market, guilds, chat, mail, quests, inventory | `services/*` | **[next]** |
 | 3D asset and module packs: ships, planets, city, render helpers | `three-*` | **[next]** |
 | Full-game template: a small playable slice of Celaris ("space trader") | all | **[next]** |

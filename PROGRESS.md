@@ -6,7 +6,9 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
-**Current step:** generated assets are wired in (#36); next is the Celaris service smoke tests (#33), then more 3D templates/add-ons, knobs for the older templates and the polish pass. The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+**Current step:** Celaris service packs now have boot/smoke tests (#33); next is carving Celaris skills/templates/assets further, more 3D templates and add-ons, knobs for the older templates and the polish pass. The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+
+Celaris smoke tests: `python -m conductor.packs smoke` (docs: `Docs/service-smoke-tests.md`, tests: `tests/test_pack_smoke.py`, 7 green) booted all 40 services of the 9 service packs against a throwaway environment with unreachable databases: every one binds its declared port, answers HTTP and stays up (results recorded on the packs in the Celaris repo, branch `claude/prosper-repo-review-hpn2d2`). Limits: most services answer 404 on `/health` (no health route), so this proves start-up and routing only; behaviour that needs Postgres/Mongo/Redis is untested because those servers are not running here.
 
 Done since the last note:
 - `conductor/asset_gen/` (see `Docs/asset-generation.md`): backend registry with licence policy (only models whose licence passes may run: sdxs-512 OpenRAIL++, tiny-sd OpenRAIL-M, TripoSR MIT; sd-turbo refused with the reason), provenance records in the pack's `licenses.json` (model, repo, revision, prompt, seed, params, file hashes) that the licensing engine covers, `generate_image/sprite/mesh`, a CLI (`python -m conductor.asset_gen list|sprite|mesh|audit|verify`), vendored MIT TripoSR code with CPU substitutions, and an opt-in last tier in the asset router (`PROSPER_ASSET_GEN=1`, tier 4, never raises). `licenses.py` knows OpenRAIL and `LicenseRef-Generated`.
@@ -38,7 +40,7 @@ Static CI (`regress --static`, `tests/test_packs.py`), real play gate (`regress 
 
 ### 4. Carve Celaris into packs (#33) — partly done
 Done: secret scrub, manifests for service/module packs from the Celaris repo, relay multiplayer messages (`pose`, `event`) in the Celaris scaffold backend.
-To do: boot/smoke tests per service pack (currently only node lint), carve more skills, templates and assets (accounts, market, economy, etc.).
+Done: boot/smoke test per service pack (all 40 services boot). To do: carve more skills, templates and assets (accounts, market, economy, etc.); database-backed tests.
 
 ### 5. Missing Phaser templates (#34) — in progress
 Phaser families: management, narrative_ui, turn_based, side_view, top_down_action, top_down_adventure, grid_puzzle, physics_toy, wave_defense, racing.
@@ -72,7 +74,7 @@ Visual checks, HUD, performance, re-run `regress` after every change, fix failin
 
 - `godot.arena_3d.small` fails export (parked with Godot).
 - `phaser.action.small` and `phaser.arcade.small` are weak and need replacing.
-- Celaris service packs have lint only, no boot tests.
+- Celaris service packs: boot/smoke tests done; no database-backed behavioural tests yet.
 - Server and the hourly routine (`trig_01KxfJPbLNnQthfPXcPdYJJW`) are off.
 - User actions: rotate Vyce and Gonka keys and any reused Celaris passwords (old values remain in git history); decide on caveman skill pruning.
 
