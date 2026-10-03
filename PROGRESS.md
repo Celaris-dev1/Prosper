@@ -6,9 +6,9 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
-**Current step:** `phaser.management.small` ("Tiny Tycoon") is finished and gated; next is item 2 of the "missing Phaser templates" list (#34), `phaser.narrative_ui.small`.
+**Current step:** `phaser.narrative_ui.small` ("Lighthouse Night") is finished and gated; next is `phaser.runner.small` (item 3 of the "missing Phaser templates" list, #34).
 
-Tiny Tycoon: economy, sim, scenes, UI, art and sounds, `pack.json` with knobs (`title`, `goal`, `difficulty`, `click_power`, `accent`, `accent2`), `tests/test_phaser_management_logic.py` (6 tests green), `migrate` run, play gate passes (`regress phaser.management.small`: playable, liveness/agency/progress layers true). `validate`: 42 packs, 0 problems. Not done: a human look at the town art (the gate passing is the only visual check so far), and the `difficulty` knob only exists in config/Ui, so it should be wired to the economy's cost growth.
+Lighthouse Night: 21-scene branching detective story with trust/nerve/clues stats, 6 endings, `story_system/Story.ts` (pure), `tests/js/story_sim.mjs` walks every path (all scenes and endings reachable on easy/normal/hard, no dead ends, first/last-choice play does not win), `tests/test_phaser_story_logic.py` (10 green), `pack.json` knobs (`title`, `difficulty`, `text_speed`, `accent`, `accent2`), screenshot-checked in a real browser (found and fixed a choice/textbox overlap), play gate passes. `validate`: 43 packs, 0 problems. Tiny Tycoon art still has no human look; its `difficulty` knob is not wired to the economy.
 
 Python note: the repo needs Python 3.12 or newer (the gate fails to parse on 3.11).
 
@@ -40,7 +40,6 @@ Phaser families: management, narrative_ui, turn_based, side_view, top_down_actio
 - Done: `phaser.rpg_battle.small` (Dungeon Party, turn_based, play gate passes, sim shows normal about 90%, hard about 18% for a mid-level bot).
 - Done: `phaser.management.small` (Tiny Tycoon, play gate passes).
 - To do:
-  - `phaser.narrative_ui.small`: visual novel / quiz with branching choices and stats.
   - `phaser.runner.small`: endless runner (side_view).
   - `phaser.survivors.small`: auto-fire survivors-style arena (top_down_action) with level-up picks.
   - `phaser.breakout.small`: replaces the weak `phaser.arcade.small` (missing assets).

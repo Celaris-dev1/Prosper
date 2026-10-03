@@ -71,7 +71,7 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | wave_defense | `phaser.tower_defense.small/.large` | Bastion tower defense | **[done]** |
 | racing | `phaser.racing.small` | Top-down racer | **[done]** |
 | management | `phaser.management.small` | Tiny Tycoon (idle tycoon) | **[done]** |
-| narrative_ui | `phaser.narrative_ui.small` | Visual novel / quiz with branching and stats | **[next]** |
+| narrative_ui | `phaser.narrative_ui.small` | Lighthouse Night (branching detective story with stats) | **[done]** |
 | side_view | `phaser.runner.small` | Endless runner (jump/slide/coins) | **[next]** |
 | top_down_action | `phaser.survivors.small` | Auto-fire survivors arena, XP level-ups | **[next]** |
 | physics_toy | `phaser.breakout.small` | Breakout/arkanoid (replaces weak `arcade`) | **[next]** |
