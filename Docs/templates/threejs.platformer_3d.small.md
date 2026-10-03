@@ -1,6 +1,6 @@
 # three.js 3D platformer template (small) — Sky Hop
 
-`threejs.platformer_3d.small` · v1.0.7 · threejs · 3d:platformer_3d · small
+`threejs.platformer_3d.small` · v1.0.8 · threejs · 3d:platformer_3d · small
 
 Third-person 3D platformer in three.js on the shared runtime: three data-defined levels (meadow, frost ridge, sky tower) built from Kenney CC0 block-kit pieces, with moving platforms, springs, spikes, saws, spike blocks, coins, checkpoints and a goal flag; a rigged Kenney character with idle/walk/sprint/jump/fall/die animation, coyote time, jump buffering, variable-height jump and moving-platform carry; every jump is proven reachable by a level solvability check; camera orbit, sound effects and generative music; ?online=1 co-op ghosts over the Celaris relay. Knobs: startLevel, lives, difficulty, character, accent colours.
 
@@ -24,6 +24,11 @@ Edit `asset_manifest/config.json` (the agent edits config, not code). Every knob
 | `character` | choice | `oobi` | oobi / oodi / ooli / oopi / oozi | Player character |
 | `accent` | string | `#ffd23f` | text | UI accent colour |
 | `accent2` | string | `#ff6b6b` | text | UI second colour |
+
+## Add-ons
+
+- `threejs.platformer_3d.double_jump` (can be added; compose a medium/large build with `python -m conductor.addons compose`) — Press jump again in mid-air for a second, slightly weaker jump (with a ring of dust under the feet); landing refills it. The extra jump never fires on the ground or in the short grace time after leaving a ledge, so the normal jump feels the same.
+- `threejs.platformer_3d.speedrun_timer` (can be added; compose a medium/large build with `python -m conductor.addons compose`) — A small timer in the corner counts each level and compares it with your best time (kept in the browser); finishing a level shows the time and the difference to your best, with a gold mark for a new record.
 
 ## Credits and licences
 

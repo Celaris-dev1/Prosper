@@ -1,6 +1,6 @@
 # three.js dungeon crawler template (small) — Crypt Delve
 
-`threejs.third_person_3d.small` · v1.0.6 · threejs · 3d:third_person_3d · small
+`threejs.third_person_3d.small` · v1.0.7 · threejs · 3d:third_person_3d · small
 
 Third-person action dungeon crawler in three.js on the shared runtime: seeded procedural floors (rooms, corridors, key room, locked exit gate) built with instanced Kenney CC0 mini-dungeon pieces, a rigged hero with melee swing and dodge roll, orc enemies that patrol, chase over a flow field and attack, a boss on the last floor, chests, keys, potions, coins and traps, minimap and HUD, floating damage numbers; connectivity of every generated floor is proven in tests. Knobs: floors, difficulty, seed, hero, accent colours. ?online=1 co-op ghosts on a shared seed.
 
@@ -26,6 +26,11 @@ Edit `asset_manifest/config.json` (the agent edits config, not code). Every knob
 | `hero` | choice | `character-human` | character-human / character-orc | Player character model |
 | `accent` | string | `#ffb347` | text | UI accent colour |
 | `accent2` | string | `#c0392b` | text | UI second colour |
+
+## Add-ons
+
+- `threejs.dungeon_3d.combo_counter` (can be added; compose a medium/large build with `python -m conductor.addons compose`) — Kills within three seconds of each other build a combo: a counter with a draining timer shows at the top of the screen and every kill past the first adds bonus score that grows with the combo.
+- `threejs.dungeon_3d.floor_modifiers` (can be added; compose a medium/large build with `python -m conductor.addons compose`) — From the second floor on, each floor carries one random rule announced on arrival: haste (enemies move faster), brittle (enemies have less health), vampiric (kills heal you) or bounty (kills pay extra coins and score). The choice is deterministic per floor, so a replay of the same dungeon has the sa
 
 ## Credits and licences
 

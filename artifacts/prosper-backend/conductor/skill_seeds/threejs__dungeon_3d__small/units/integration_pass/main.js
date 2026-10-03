@@ -68,10 +68,11 @@ async function main() {
     for (const o of orcs) game.scene.add(o.object);
     cam.yaw = 0; cam.pitch = 0.9; dungeon.reveal(hero.pos.x, hero.pos.z, 8); hud.show(true);
     game.ui.banner(i === K.floors - 1 ? `FLOOR ${i + 1} · THE WARDEN` : `FLOOR ${i + 1}`, 1800);
+    host.emit('floor', i);
   }
   // add-ons (weather, performance overlay, ...) reach the game only through this host; the common capabilities come from the runtime
   const host = new AddonHost({}), runner = new AddonRunner(host);
-  host.provide(game.addonCaps()); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+  host.provide(game.addonCaps()); host.provide({ hero, enemies: () => orcs, floorIndex: () => fl, floors: K.floors, addScore: (n) => { game.score += n; } }); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
   game.hooks.start.push(() => host.emit('start')); game.hooks.over.push((won) => host.emit(won ? 'won' : 'lost'));
   game.hooks.update.push((dt) => runner.update(dt)); game.hooks.state.push(() => ({ addons: runner.report() }));
 
@@ -107,7 +108,7 @@ async function main() {
         for (const e of swingTargets(hero, orcs)) {
           const dmg = Math.round(HERO.damage * (0.9 + Math.random() * 0.2)), dead = e.hurt(dmg, hero.pos, HERO.knockback);
           floaters.add(String(dmg), e.pos, '#ffd23f'); game.audio.play('hit', { volume: 0.8 }); cam.shake.add(e.boss ? 0.12 : 0.18);
-          if (dead) { kills++; game.score += e.boss ? 1000 : 100; hero.coins += e.boss ? 100 : 5; game.audio.play('boom', { volume: 0.7 }); }
+          if (dead) { kills++; host.emit('kill', e); game.score += e.boss ? 1000 : 100; hero.coins += e.boss ? 100 : 5; game.audio.play('boom', { volume: 0.7 }); }
         }
       }
       else if (kind === 'roll') game.audio.play('boost', { volume: 0.5 });

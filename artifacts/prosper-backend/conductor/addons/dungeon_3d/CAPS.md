@@ -1,6 +1,6 @@
-# dungeon_3d — Capability & Event Vocabulary (three.js dungeon crawler, `threejs.dungeon_3d.small`)
+# dungeon_3d — Capability & Event Vocabulary (three.js dungeon crawler, `threejs.third_person_3d.small`)
 
-Add-ons for this template list `"templates": ["threejs.dungeon_3d.small"]` in `addon.json`. The glue calls
+Add-ons for this template list `"templates": ["threejs.third_person_3d.small"]` in `addon.json`. The glue calls
 `host.provide({ ...game.addonCaps(), ...dungeon })`; the common capabilities (`uiRoot`, `toast`, `play`, `isPlaying`, ...) are in `../common_3d/CAPS.md`.
 
 ## Capabilities (dungeon)

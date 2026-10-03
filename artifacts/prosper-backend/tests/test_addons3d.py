@@ -101,7 +101,7 @@ def test_select_by_scale_and_template():
     ids = lambda scale: sorted(a["id"] for a in addons.select("strategy_3d", scale, "", template=t))
     assert ids("small") == [] and ids("medium") == ["day_night", "random_events", "weather"] and ids("large") == ["day_night", "perf_overlay", "random_events", "trade_ships", "weather"]
     racing = lambda scale: sorted(a["id"] for a in addons.select("racing_3d", scale, "", template="threejs.racing_3d.small"))
-    assert racing("small") == [] and racing("medium") == ["weather"] and racing("large") == ["perf_overlay", "weather"]
+    assert racing("small") == [] and racing("medium") == ["ghost_lap", "weather"] and racing("large") == ["ghost_lap", "item_boxes", "perf_overlay", "weather"]
     assert [a["id"] for a in addons.select("top_down_action", "large", "", template="phaser.shooter.small") if a["id"] in ("weather", "perf_overlay")] == [], "common 3D add-ons must not reach Phaser templates"
     td = lambda scale: sorted(a["id"] for a in addons.select("strategy_3d", scale, "", template="threejs.strategy_3d.small"))
     assert td("small") == [] and td("medium") == ["extra_waves", "weather"] and td("large") == ["airstrike", "extra_waves", "perf_overlay", "weather"]

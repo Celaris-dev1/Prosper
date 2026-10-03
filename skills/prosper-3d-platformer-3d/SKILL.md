@@ -35,6 +35,8 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 - `threejs.common_3d.perf_overlay` — Press F3 to show frames per second, draw calls and triangles, coloured against a budget, and publishes the numbers to the play gate.
 - `threejs.common_3d.weather` — Rain or snow falls around the camera in cycles, with the fog thickening while it falls; players who prefer reduced motion get the fog only.
+- `threejs.platformer_3d.double_jump` — Press jump again in mid-air for a second, slightly weaker jump (with a ring of dust under the feet); landing refills it. The extra jump never fires on the ground or in the short grace time after leaving a ledge, so the normal jump feels the same.
+- `threejs.platformer_3d.speedrun_timer` — A small timer in the corner counts each level and compares it with your best time (kept in the browser); finishing a level shows the time and the difference to your best, with a gold mark for a new record.
 
 ## How the play gate judges it
 

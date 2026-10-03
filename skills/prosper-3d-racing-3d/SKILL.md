@@ -37,6 +37,8 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 - `threejs.common_3d.perf_overlay` — Press F3 to show frames per second, draw calls and triangles, coloured against a budget, and publishes the numbers to the play gate.
 - `threejs.common_3d.weather` — Rain or snow falls around the camera in cycles, with the fog thickening while it falls; players who prefer reduced motion get the fog only.
+- `threejs.racing_3d.ghost_lap` — A translucent ghost car replays your best lap of the race so far, so every lap is a race against yourself; it appears once you have completed a lap.
+- `threejs.racing_3d.item_boxes` — Glowing item boxes sit across the road: drive through one to carry a boost, an oil slick or a shield (press E to use it). Cars at the back of the pack get better items, rivals use theirs too, and boxes come back a few seconds after they are taken.
 
 ## How the play gate judges it
 

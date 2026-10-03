@@ -70,7 +70,7 @@ function placeGrid() {
 }
 // add-ons (weather, performance overlay, ...) reach the game only through this host; the common capabilities come from the runtime
 const host = new AddonHost({}), runner = new AddonRunner(host);
-host.provide(game.addonCaps()); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+host.provide(game.addonCaps()); host.provide({ track, player, cars, racePhase: () => race.phase, rank: (c) => race.position(c) }); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
 game.hooks.start.push(() => host.emit('start')); game.hooks.over.push((won) => host.emit(won ? 'won' : 'lost'));
 game.hooks.update.push((dt) => runner.update(dt)); game.hooks.state.push(() => ({ addons: runner.report() }));
 
@@ -83,6 +83,7 @@ game.onUpdate = (dt) => {
   player.input.throttle = Math.max(0, mv.y); player.input.brake = Math.max(0, -mv.y) || (inp.down('brake') ? 1 : 0);
   player.input.steer = -mv.x; player.input.drift = inp.down('drift'); player.input.boost = inp.down('boost');
   race.update(dt, (kind, a, b) => {
+    if (kind === 'lap') host.emit('lap', a, b);
     if (kind === 'count') { game.ui.banner(String(a), 450); game.audio.play('click', { pitch: 1.2 }); }
     if (kind === 'go') { game.ui.banner('GO!', 700); game.audio.play('powerup'); }
     if (kind === 'lap' && a === player) { game.ui.toast(`LAP ${a.lap}: ${hud.fmt(b)}`); game.audio.play('coin'); }

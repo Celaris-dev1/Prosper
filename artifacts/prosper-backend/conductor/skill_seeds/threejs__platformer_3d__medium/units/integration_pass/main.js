@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game, ChaseCam, Net, RemoteAvatars, defineKnobs, clamp } from '../runtime/index.js';
 import { AddonHost, AddonRunner } from '../addons/host.js';
 import { ADDONS } from '../addons/index.js';
-import { LEVELS } from '../level_system/LevelData.js';
+import { LEVELS, HERO } from '../level_system/LevelData.js';
 import { Level } from '../level_system/Level.js';
 import { Hero } from '../player_controller/Hero.js';
 import { Hud } from '../hud_ui/Hud.js';
@@ -54,16 +54,18 @@ await game.boot({ models, sounds });
     game.scene.background = new THREE.Color(LEVELS[i].sky); game.scene.fog.color.set(LEVELS[i].fog);
     hero.attach(level); cam.yaw = 0; cam.pitch = 0.35; levelTime = 0;
     game.ui.banner(`${i + 1}. ${LEVELS[i].name}`, 1600);
+    host.emit('levelstart', i);
   }
   // add-ons (weather, performance overlay, ...) reach the game only through this host; the common capabilities come from the runtime
   const host = new AddonHost({}), runner = new AddonRunner(host);
-  host.provide(game.addonCaps()); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+  host.provide(game.addonCaps()); host.provide({ hero, jumpSpeed: HERO.jump, levelIndex: () => li }); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
   game.hooks.start.push(() => host.emit('start')); game.hooks.over.push((won) => host.emit(won ? 'won' : 'lost'));
   game.hooks.update.push((dt) => runner.update(dt)); game.hooks.state.push(() => ({ addons: runner.report() }));
 
   game.onStart = () => { hero.lives = K.lives; totalScore = 0; coinsAll = 0; loadLevel(clamp(K.startLevel - 1, 0, LEVELS.length - 1)); game.audio.play('confirm'); };
 
   function finishLevel() {
+    host.emit('levelclear', li, levelTime);
     const bonus = Math.max(0, Math.round((LEVELS[li].par - levelTime) * 10));
     totalScore += hero.coins * 100 + bonus; coinsAll += hero.coins;
     const all = hero.coins === level.totalCoins;

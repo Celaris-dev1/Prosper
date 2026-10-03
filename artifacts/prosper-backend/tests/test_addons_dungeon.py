@@ -45,5 +45,5 @@ def test_combo_chains_expires_and_pays_more_the_longer_it_runs(sim):
 def test_self_tests_and_catalogue(sim):
     assert all(t["ok"] for t in sim["selfTests"]) and all(sim["installed"]), sim["selfTests"]
     assert {a["id"] for a in addons.catalog("dungeon_3d")} == {"floor_modifiers", "combo_counter"}
-    med = {a["id"] for a in addons.select("dungeon_3d", "medium", "", template="threejs.dungeon_3d.small")}
+    med = {a["id"] for a in addons.select("dungeon_3d", "medium", "", template="threejs.third_person_3d.small")}
     assert "combo_counter" in med and "floor_modifiers" not in med
