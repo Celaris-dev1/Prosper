@@ -49,7 +49,7 @@ FAMILIES: dict[str, tuple[str, list[str]]] = {
 _ALIASES = {
     "platformer": "side_view", "runner": "side_view",
     "shooter": "top_down_action", "space_shooter": "top_down_action", "sci_fi_shooter": "top_down_action",
-    "shmup": "top_down_action", "arcade": "top_down_action", "breakout": "top_down_action", "brick_breaker": "top_down_action", "arkanoid": "top_down_action",
+    "shmup": "top_down_action", "arcade": "top_down_action", "breakout": "top_down_action", "brick_breaker": "top_down_action", "arkanoid": "top_down_action", "survivors": "top_down_action", "survivor": "top_down_action", "bullet_heaven": "top_down_action",
     "rpg": "top_down_adventure", "adventure": "top_down_adventure", "roguelike": "top_down_adventure",
     "open_world": "top_down_adventure", "fantasy_mmorpg": "top_down_adventure",
     "puzzle": "grid_puzzle", "match3": "grid_puzzle",

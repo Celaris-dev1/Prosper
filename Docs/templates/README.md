@@ -20,6 +20,7 @@
 | [phaser.runner.small](phaser.runner.small.md) | phaser | side_view | small | gated | 7 |
 | [phaser.shooter.medium](phaser.shooter.medium.md) | phaser | top_down_action | medium | gated | 0 |
 | [phaser.shooter.small](phaser.shooter.small.md) | phaser | top_down_action | small | gated | 3 |
+| [phaser.survivors.small](phaser.survivors.small.md) | phaser | top_down_action | small | gated | 6 |
 | [phaser.tower_defense.large](phaser.tower_defense.large.md) | phaser | wave_defense | large | gated | 0 |
 | [phaser.tower_defense.small](phaser.tower_defense.small.md) | phaser | wave_defense | small | gated | 4 |
 | [threejs.arena_3d.small](threejs.arena_3d.small.md) | threejs | 3d:arena_3d | small | gated | 0 |

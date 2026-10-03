@@ -76,7 +76,7 @@ Phaser families: management, narrative_ui, turn_based, side_view, top_down_actio
 - Done: `phaser.management.small` (Tiny Tycoon, play gate passes).
 - To do:
   - `phaser.runner.small` **[done]**: Dash Runner, a finish-line auto-runner (side_view); pure `Runner.ts` plus a headless sim (perfect bot wins all difficulties with no lives lost, idle/mashing/late play does not).
-  - `phaser.survivors.small`: auto-fire survivors-style arena (top_down_action) with level-up picks.
+  - `phaser.survivors.small` **[done]**: Last Light, an auto-fire survivor arena with XP gems and level-up picks (top_down_action); headless sim: kiting bot wins most runs, standing still loses, hard is harder, level-up pauses the clock.
   - `phaser.breakout.small` **[done]**: Brick Break (top_down_action); `phaser.arcade.small` is retired.
   - Rebuild or retire `phaser.action.small` (weak Pong).
 - Art plan: Kenney tiny-dungeon, tiny-town, top-down-shooter, pixel-platformer, ui-pack, game-icons, particle-pack via `conductor/asset_fetcher/kits3d.py`.

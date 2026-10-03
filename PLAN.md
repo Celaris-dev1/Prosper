@@ -73,7 +73,7 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | management | `phaser.management.small` | Tiny Tycoon (idle tycoon) | **[done]** |
 | narrative_ui | `phaser.narrative_ui.small` | Lighthouse Night (branching detective story with stats) | **[done]** |
 | side_view | `phaser.runner.small` | Auto-runner with a finish line (jump/double jump/slide/coins/shield) | **[done]** |
-| top_down_action | `phaser.survivors.small` | Auto-fire survivors arena, XP level-ups | **[next]** |
+| top_down_action | `phaser.survivors.small` | Auto-fire survivors arena, XP level-ups | **[done]** |
 | top_down_action | `phaser.breakout.small` | Breakout/arkanoid (replaced the failing `arcade`) | **[done]** |
 | top_down_action | `phaser.twinstick.small` | Twin-stick shooter (replaces weak `action`) | **[next]** |
 | grid_puzzle | `phaser.sokoban.small`, `phaser.falling_blocks.small` | Second and third puzzle loops | **[later]** |

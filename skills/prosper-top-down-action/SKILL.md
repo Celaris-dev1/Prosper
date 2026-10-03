@@ -13,6 +13,7 @@ Top-down/free-move real-time combat: space shooter, twin-stick, bullet hell, are
 |---|---|---|---|
 | `phaser.breakout.small` | small | gated | 8 |
 | `phaser.shooter.small` | small | gated | 3 |
+| `phaser.survivors.small` | small | gated | 6 |
 | `phaser.shooter.medium` | medium | gated | 0 |
 
 **Start from `phaser.breakout.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
@@ -23,14 +24,16 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 | knob | type | range | meaning | in |
 |---|---|---|---|---|
-| `accent` | string | text | Accent colour | breakout.small |
-| `accent2` | string | text | Second accent colour | breakout.small |
-| `difficulty` | choice | easy / normal / hard | Ball speed (easy 0.85x, hard 1.2x) and lives (easy +2, hard -1) | breakout.small |
+| `accent` | string | text | Accent colour | breakout.small, survivors.small |
+| `accent2` | string | text | Second accent colour | breakout.small, survivors.small |
+| `difficulty` | choice | easy / normal / hard | Ball speed (easy 0.85x, hard 1.2x) and lives (easy +2, hard -1) | breakout.small, survivors.small |
+| `hp` | int | 20..500 | Starting health | survivors.small |
 | `levels` | int | 1..5 | Levels in the game | breakout.small |
 | `lives` | int | 1..9 | Lives at the start (before the difficulty adjustment) | breakout.small, shooter.small |
+| `minutes` | float | 0.5..10 | Run length in minutes | survivors.small |
 | `paddle_width` | int | 60..220 | Paddle width in pixels | breakout.small |
 | `powerups` | bool | text | Falling power-ups on or off | breakout.small |
-| `title` | string | text | Title on the menu | breakout.small, shooter.small |
+| `title` | string | text | Title on the menu | breakout.small, shooter.small, survivors.small |
 | `waves` | int | 1..5 | Waves to survive | shooter.small |
 
 ## Add-ons
