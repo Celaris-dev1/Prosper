@@ -16,6 +16,15 @@ from typing import Any, Dict, Optional
 from conductor import godot_play as _gp
 
 
+def expected_addons(root: Path) -> list:
+    """Ids of the add-ons a build ships: the imports in its generated addons/index.js."""
+    idx = Path(root) / "addons" / "index.js"
+    if not idx.is_file():
+        return []
+    import re
+    return re.findall(r"from '\./([a-z0-9_]+)/index\.js'", idx.read_text(encoding="utf-8"))
+
+
 def check(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
     """Play the game; a run that reported no state at all gets one more try, because a probe that
     never saw a frame under CPU load (another build's headless engine running) says nothing about
@@ -48,13 +57,15 @@ def _check_once(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
     last = (res.stdout or "").strip().splitlines()[-1:] or ["{}"]
     try:
         probe = json.loads(last[0])
+        probe["expectAddons"] = expected_addons(root)
     except ValueError:
         return {"verdict": "not-run", "detail": "browser probe printed no result: " + (res.stderr or "")[-300:],
                 "shots": str(shots)}
     out = _gp.judge3d(probe)
     out.update({"frames": probe.get("frames"), "console_errors": probe.get("errors"), "shots": str(shots),
                 "probe": {k: probe.get(k) for k in ("scene0", "scene1", "startedBy", "movedBy", "bodies",
-                                                    "response", "fps", "gameState", "live")}})
+                                                    "response", "fps", "gameState", "live", "render", "expectAddons")}})
+    out["addons"] = probe.get("addons")
     return out
 
 

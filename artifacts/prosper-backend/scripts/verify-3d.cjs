@@ -167,6 +167,12 @@ const EPS = 0.05;
     out.fps = [s0.fps, last && last.fps].filter((v) => v != null);
     out.uid = last && last.uid; out.peers = last && last.peers;
   }
+  // add-ons: what the build installed, their live numbers, and their own self-tests (the page exposes window.__prosperAddonTest)
+  out.addons = await page.evaluate(async () => ({
+    report: (window.__prosper && window.__prosper.state && window.__prosper.state.addons) || null,
+    tests: window.__prosperAddonTest ? await window.__prosperAddonTest() : null,
+  })).catch((e) => ({ error: String((e && e.message) || e) }));
+  const fin = await state(); out.render = (fin && fin.render) || null;
   out.frames = shots;
   out.errors = pickErrors(lines);
   out.console = lines.slice(0, 40).concat(lines.length > 40 ? ['... ' + (lines.length - 80 > 0 ? lines.length - 80 : 0) + ' lines skipped ...'] : [], lines.slice(40).slice(-40));  // boot AND the input phase

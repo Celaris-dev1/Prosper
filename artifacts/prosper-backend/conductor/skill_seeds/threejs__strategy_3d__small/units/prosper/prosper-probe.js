@@ -8,7 +8,16 @@ export function installProbe(renderer, opts = {}) {
   let last = null, frames = 0, lastFrames = 0, lastT = performance.now(), fps = 0;
   const orig = renderer.render.bind(renderer);
   // post-processing passes render full-screen quads with an orthographic camera: only the game's own (perspective) render counts
-  renderer.render = (scene, camera) => { if (camera.isPerspectiveCamera) { last = { scene, camera }; frames++; } return orig(scene, camera); };
+  // the cost of the game's own pass (draw calls, triangles) is read around each perspective render, so it works whether or not an add-on turned autoReset off
+  const cost = { calls: 0, triangles: 0, peakCalls: 0, peakTriangles: 0 };
+  renderer.render = (scene, camera) => {
+    if (!camera.isPerspectiveCamera) return orig(scene, camera);
+    last = { scene, camera }; frames++;
+    const i = renderer.info.render, c0 = i.calls, t0 = i.triangles, out = orig(scene, camera);
+    cost.calls = i.calls >= c0 ? i.calls - c0 : i.calls; cost.triangles = i.triangles >= t0 ? i.triangles - t0 : i.triangles;
+    cost.peakCalls = Math.max(cost.peakCalls, cost.calls); cost.peakTriangles = Math.max(cost.peakTriangles, cost.triangles);
+    return out;
+  };
 
   setInterval(() => {
     if (!last) return;
@@ -27,6 +36,7 @@ export function installProbe(renderer, opts = {}) {
       frames, t: r(now / 1000), fps,
       scene: '', scene_name: (opts.sceneName && opts.sceneName()) || scene.name || 'scene',
       bodies,
+      render: { ...cost },
       cam: [r(ce[12]), r(ce[13]), r(ce[14]), r(camera.rotation.x), r(camera.rotation.y), r(camera.rotation.z)],
       state: window.__prosperState || {},
       ui: (document.body.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 240),

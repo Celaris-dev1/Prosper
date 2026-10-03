@@ -200,6 +200,47 @@ def judge(probe: Dict[str, Any]) -> Dict[str, Any]:
             "detail": f"{most} colours on screen, no errors, picture changes (largest frame change {moved})"}
 
 
+# Render budget for the game's own pass (software GL says nothing about fps, but draw calls and triangles are the same everywhere).
+BUDGET_CALLS = int(os.getenv("PROSPER_BUDGET_CALLS", "400"))
+BUDGET_TRIANGLES = int(os.getenv("PROSPER_BUDGET_TRIANGLES", "400000"))
+
+
+def judge_budget(probe: Dict[str, Any]) -> str:
+    """'' when the peak draw calls and triangles of the game's pass are inside the budget (or were not reported)."""
+    r = probe.get("render") or {}
+    out = []
+    if (r.get("peakCalls") or 0) > BUDGET_CALLS:
+        out.append(f"draw calls peaked at {r['peakCalls']} (budget {BUDGET_CALLS}): merge or instance repeated meshes")
+    if (r.get("peakTriangles") or 0) > BUDGET_TRIANGLES:
+        out.append(f"triangles peaked at {r['peakTriangles']} (budget {BUDGET_TRIANGLES}): use lower-poly models or fewer objects")
+    return "; ".join(out)
+
+
+def judge_addons(probe: Dict[str, Any]) -> str:
+    """'' when every add-on the build ships is installed, reports no error and passes its own self-test.
+
+    ``expectAddons`` (set by the caller from the build's addons/index.js) names the add-ons that must be present; an add-on that
+    is listed but missing from the report, or whose capability the glue never provided, is a broken build even if the game plays."""
+    ad = probe.get("addons") or {}
+    problems = []
+    if ad.get("error"):
+        problems.append("could not read add-on state: " + str(ad["error"])[:120])
+    report = ad.get("report") or {}
+    for aid in probe.get("expectAddons") or []:
+        r = report.get(aid)
+        if r is None:
+            problems.append(f"add-on '{aid}' is shipped but never reported (not installed)")
+        elif not r.get("installed"):
+            problems.append(f"add-on '{aid}' did not install: {r.get('error') or 'unknown reason'}")
+    for aid, r in report.items():
+        if r.get("error") and not (aid in (probe.get("expectAddons") or []) and not r.get("installed")):
+            problems.append(f"add-on '{aid}' reported an error: {str(r['error'])[:120]}")
+    for t in ad.get("tests") or []:
+        if not t.get("ok"):
+            problems.append(f"add-on '{t.get('id')}' failed its self-test: {str(t.get('detail') or t.get('error') or '')[:120]}")
+    return "; ".join(problems)
+
+
 def judge3d(probe: Dict[str, Any]) -> Dict[str, Any]:
     """Verdict for the state-based 3D probe. Pure, so it is unit-tested.
 
@@ -220,6 +261,9 @@ def judge3d(probe: Dict[str, Any]) -> Dict[str, Any]:
         return {"verdict": "blank-render",
                 "detail": f"the canvas never held more than {most} colour(s) in {len(frames)} frames "
                           "(nothing visible: check the camera, lights and that the world is under the scene)"}
+    bad = judge_addons(probe)
+    if bad:
+        return {"verdict": "addon-error", "detail": bad}
     if errors:
         return {"verdict": "game-error", "detail": "\n".join(errors[:12])}
     if probe.get("menuStuck"):
@@ -240,6 +284,9 @@ def judge3d(probe: Dict[str, Any]) -> Dict[str, Any]:
         return {"verdict": "no-response",
                 "detail": "W, D, Space, Up and mouse-look moved no body and not the camera "
                           f"({probe.get('bodies')} bodies in the scene); the player is not wired to input"}
+    over = judge_budget(probe)
+    if over:
+        return {"verdict": "over-budget", "detail": over}
     return {"verdict": "playable",
             "detail": f"{most} colours, no errors, started by {probe.get('startedBy')}, "
                       f"'{probe.get('movedBy')}' moved the player ({probe.get('bodies')} bodies)"}
