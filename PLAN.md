@@ -82,7 +82,7 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | turn_based | `phaser.tactics.small` | Grid tactics | **[later]** |
 | racing | `phaser.driver.small` | Endless traffic driver | **[later]** |
 | multiplayer 2D | `phaser.coop_arena.small` | Two-player arena on the Celaris relay | **[gap]** **[later]** |
-| (medium/large) | one medium for each new small, a large for 3-4 best sellers | **[next]**/**[later]** |
+| (medium/large) | one medium for each new small (runner, survivors, breakout, twinstick) needs the add-on host wired into those seeds plus their add-ons (section 4.2): done together in Phase 5. A large for 3-4 best sellers | **[next]** (with 4.2) / **[later]** |
 | cleanup | `phaser.arcade.small` and `phaser.action.small` retired (replaced by breakout and twinstick) | **[done]** |
 
 ### 3.2 three.js templates
