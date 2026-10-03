@@ -6,121 +6,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
 import Phaser8 from "phaser";
 
 // conductor/skill_seeds/phaser__racing__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
-import Phaser from "phaser";
-var PreloaderScene = class extends Phaser.Scene {
-  constructor() {
-    super("preloader");
-  }
-  preload() {
-    const { width, height } = this.scale;
-    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
-    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
-    this.load.on("progress", (p) => {
-      bar.width = 4 + 296 * p;
-    });
-    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
-    this.load.image("player_car", "asset_manifest/assets/downloaded/player_car/car_blue_1.png");
-    this.load.image("ai_car", "asset_manifest/assets/downloaded/ai_car/car_red_1.png");
-    this.load.image("ai_car2", "asset_manifest/assets/downloaded/ai_car2/car_yellow_1.png");
-    this.load.image("ai_car3", "asset_manifest/assets/downloaded/ai_car3/car_black_1.png");
-    this.load.image("background", "asset_manifest/assets/downloaded/background/land_grass11.png");
-    this.load.image("road_straight_v", "asset_manifest/assets/downloaded/road_straight_v/road_asphalt01.png");
-    this.load.image("road_straight_h", "asset_manifest/assets/downloaded/road_straight_h/road_asphalt02.png");
-    this.load.image("road_corner_tl", "asset_manifest/assets/downloaded/road_corner_tl/road_asphalt05.png");
-    this.load.image("road_finish_h", "asset_manifest/assets/downloaded/road_finish_h/road_asphalt43.png");
-    this.load.image("grass_tile", "asset_manifest/assets/downloaded/grass_tile/land_grass11.png");
-    this.load.image("grass_var", "asset_manifest/assets/downloaded/grass_tile/land_grass04.png");
-    this.load.image("checkpoint", "asset_manifest/assets/downloaded/checkpoint/arrow_white.png");
-    this.load.image("barrier", "asset_manifest/assets/downloaded/barrier/barrier_red_race.png");
-    this.load.image("cone", "asset_manifest/assets/downloaded/cone/cone_straight.png");
-    this.load.image("skid_particle", "asset_manifest/assets/downloaded/skid_particle/skidmark_long_1.png");
-    this.load.image("dust_particle", "asset_manifest/assets/downloaded/dust_particle/tires_white.png");
-    this.load.image("finish_flag", "asset_manifest/assets/downloaded/finish_flag/arrow_yellow.png");
-    this.load.image("hud_position", "asset_manifest/assets/downloaded/hud_position/arrow_white.png");
-    this.load.image("hud_lap", "asset_manifest/assets/downloaded/hud_lap/car_blue_small_1.png");
-    this.load.image("hud_timer", "asset_manifest/assets/downloaded/hud_timer/arrow_white.png");
-    this.load.image("hud_minimap", "asset_manifest/assets/downloaded/hud_minimap/arrow_white.png");
-    this.load.image("hud_best_lap", "asset_manifest/assets/downloaded/hud_best_lap/arrow_white.png");
-    this.load.audio("sfx_engine", "asset_manifest/assets/downloaded/sfx_engine/drop_001.ogg");
-    this.load.audio("sfx_crash", "asset_manifest/assets/downloaded/sfx_crash/click_001.ogg");
-    this.load.audio("sfx_horn", "asset_manifest/assets/downloaded/sfx_horn/click_002.ogg");
-    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/select_001.ogg");
-  }
-  create() {
-    this.scene.start("main_menu");
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__racing__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
-import Phaser2 from "phaser";
-var MainMenuScene = class extends Phaser2.Scene {
-  constructor() {
-    super("main_menu");
-  }
-  preload() {
-  }
-  create() {
-    const { width, height } = this.scale;
-    this.cameras.main.setBackgroundColor("#1d3a1d");
-    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0);
-    const player = this.add.image(width * 0.12, height * 0.78, "player_car").setScale(0.6);
-    this.tweens.add({ targets: player, y: "-=10", duration: 900, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-    [["ai_car", "car_red_1", width * 0.88, height * 0.78], ["ai_car2", "car_yellow_1", width * 0.82, height * 0.68], ["ai_car3", "car_black_1", width * 0.88, height * 0.62]].forEach(([tex, key, fx, fy], i) => {
-      const e = this.add.image(fx, fy, tex).setScale(0.5);
-      this.tweens.add({ targets: e, x: "+=24", duration: 1400 + i * 200, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-    });
-    this.add.text(width / 2, height * 0.22, "TURBO CIRCUIT", {
-      fontFamily: "Arial Black, Arial, sans-serif",
-      fontSize: "60px",
-      color: "#7cfc00",
-      stroke: "#1d3a1d",
-      strokeThickness: 10
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.35, "Three tracks. Three laps. First to the finish wins.", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "18px",
-      color: "#ffffff",
-      stroke: "#1d3a1d",
-      strokeThickness: 4
-    }).setOrigin(0.5);
-    const prompt = this.add.text(width / 2, height * 0.48, "PRESS SPACE OR CLICK TO START", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "24px",
-      color: "#ffe47a",
-      stroke: "#1d3a1d",
-      strokeThickness: 5
-    }).setOrigin(0.5);
-    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.add.text(width / 2, height - 12, "Arrows / WASD to drive   -   Hold UP to accelerate   -   LEFT/RIGHT to steer", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "14px",
-      color: "#c9d6e8",
-      stroke: "#1d3a1d",
-      strokeThickness: 3
-    }).setOrigin(0.5, 1);
-    let started = false;
-    const go = () => {
-      if (started) return;
-      started = true;
-      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
-      this.cameras.main.fadeOut(250);
-      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
-    };
-    this.input.keyboard?.once("keydown-SPACE", go);
-    this.input.keyboard?.once("keydown-ENTER", go);
-    this.input.once("pointerdown", go);
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__racing__small/units/integration_pass/integration_pass/scenes/GameScene.ts
-import Phaser6 from "phaser";
+import Phaser4 from "phaser";
 
 // conductor/skill_seeds/phaser__racing__small/units/ai_driver/AiDriver.ts
-import Phaser3 from "phaser";
+import Phaser from "phaser";
 var AiDriver = class {
   constructor(options) {
     __publicField(this, "scene");
@@ -185,8 +74,8 @@ var AiDriver = class {
       this.waypoints.push({ x: start.x + 100, y: start.y });
       this.waypointIndex = 1;
     }
-    scene.events.once(Phaser3.Scenes.Events.SHUTDOWN, this.destroy, this);
-    scene.events.once(Phaser3.Scenes.Events.DESTROY, this.destroy, this);
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, this.destroy, this);
+    scene.events.once(Phaser.Scenes.Events.DESTROY, this.destroy, this);
   }
   setPlayerTarget(target) {
     this.targetCar = target;
@@ -249,7 +138,7 @@ var AiDriver = class {
     } else {
       this.currentSpeed = Math.max(targetSpeed, this.currentSpeed - this.brakeAccel * step);
     }
-    this.currentSpeed = Phaser3.Math.Linear(this.currentSpeed, targetSpeed, 0.04 * step);
+    this.currentSpeed = Phaser.Math.Linear(this.currentSpeed, targetSpeed, 0.04 * step);
     const vx = Math.cos(forwardAngle) * this.currentSpeed;
     const vy = Math.sin(forwardAngle) * this.currentSpeed;
     this.body.velocity.x = vx;
@@ -274,7 +163,7 @@ var AiDriver = class {
 };
 
 // conductor/skill_seeds/phaser__racing__small/units/car_controller/CarController.ts
-import Phaser4 from "phaser";
+import Phaser2 from "phaser";
 var CarController = class {
   constructor(options) {
     __publicField(this, "scene");
@@ -342,8 +231,8 @@ var CarController = class {
       } catch (e) {
       }
     }
-    scene.events.once(Phaser4.Scenes.Events.SHUTDOWN, this.destroy, this);
-    scene.events.once(Phaser4.Scenes.Events.DESTROY, this.destroy, this);
+    scene.events.once(Phaser2.Scenes.Events.SHUTDOWN, this.destroy, this);
+    scene.events.once(Phaser2.Scenes.Events.DESTROY, this.destroy, this);
   }
   update(dt) {
     if (this.destroyed || !this.sprite.active) return;
@@ -351,24 +240,24 @@ var CarController = class {
     const input = this.isPlayer ? this.readInput() : { forward: false, reverse: false, left: false, right: false };
     const onRoad = this.getRoadFactor() >= 0.5;
     const speedMultiplier = onRoad ? 1 : this.offRoadMultiplier;
-    const currentSpeed = new Phaser4.Math.Vector2(this.body.velocity.x, this.body.velocity.y).length();
+    const currentSpeed = new Phaser2.Math.Vector2(this.body.velocity.x, this.body.velocity.y).length();
     const maxVel = this.maxSpeed * speedMultiplier;
     const angle = this.sprite.rotation - Math.PI / 2;
     if (input.forward) {
       const ax = Math.cos(angle) * this.acceleration * (elapsed / 16.67) * speedMultiplier;
       const ay = Math.sin(angle) * this.acceleration * (elapsed / 16.67) * speedMultiplier;
-      this.body.velocity.x = Phaser4.Math.Clamp(this.body.velocity.x + ax, -maxVel, maxVel);
-      this.body.velocity.y = Phaser4.Math.Clamp(this.body.velocity.y + ay, -maxVel, maxVel);
+      this.body.velocity.x = Phaser2.Math.Clamp(this.body.velocity.x + ax, -maxVel, maxVel);
+      this.body.velocity.y = Phaser2.Math.Clamp(this.body.velocity.y + ay, -maxVel, maxVel);
     } else if (input.reverse) {
       const ax = Math.cos(angle) * (-this.acceleration * 0.6) * (elapsed / 16.67);
       const ay = Math.sin(angle) * (-this.acceleration * 0.6) * (elapsed / 16.67);
-      this.body.velocity.x = Phaser4.Math.Linear(this.body.velocity.x, 0, Math.min(1, this.braking * elapsed / 1667));
-      this.body.velocity.y = Phaser4.Math.Linear(this.body.velocity.y, 0, Math.min(1, this.braking * elapsed / 1667));
+      this.body.velocity.x = Phaser2.Math.Linear(this.body.velocity.x, 0, Math.min(1, this.braking * elapsed / 1667));
+      this.body.velocity.y = Phaser2.Math.Linear(this.body.velocity.y, 0, Math.min(1, this.braking * elapsed / 1667));
       this.body.velocity.x += ax;
       this.body.velocity.y += ay;
     } else {
-      this.body.velocity.x = Phaser4.Math.Linear(this.body.velocity.x, 0, Math.min(1, this.braking * elapsed / 1667));
-      this.body.velocity.y = Phaser4.Math.Linear(this.body.velocity.y, 0, Math.min(1, this.braking * elapsed / 1667));
+      this.body.velocity.x = Phaser2.Math.Linear(this.body.velocity.x, 0, Math.min(1, this.braking * elapsed / 1667));
+      this.body.velocity.y = Phaser2.Math.Linear(this.body.velocity.y, 0, Math.min(1, this.braking * elapsed / 1667));
     }
     this.body.setMaxVelocity(maxVel, maxVel);
     const steerInput = input.left ? -1 : input.right ? 1 : 0;
@@ -382,7 +271,7 @@ var CarController = class {
     }
     if (!input.forward && !input.reverse && currentSpeed < 10) {
       if (currentSpeed > 0.01) {
-        this.sprite.rotation = new Phaser4.Math.Vector2(this.body.velocity.x, this.body.velocity.y).angle() + Math.PI / 2;
+        this.sprite.rotation = new Phaser2.Math.Vector2(this.body.velocity.x, this.body.velocity.y).angle() + Math.PI / 2;
       }
     }
     if (this.driftParticles && this.driftEmitters.length) {
@@ -426,7 +315,7 @@ var CarController = class {
     this._roadFactorCallback = cb;
   }
   getSpeed() {
-    return new Phaser4.Math.Vector2(this.body.velocity.x, this.body.velocity.y).length();
+    return new Phaser2.Math.Vector2(this.body.velocity.x, this.body.velocity.y).length();
   }
   destroy() {
     if (this.destroyed) return;
@@ -444,7 +333,7 @@ var CarController = class {
 };
 
 // conductor/skill_seeds/phaser__racing__small/units/track_system/TrackSystem.ts
-import Phaser5 from "phaser";
+import Phaser3 from "phaser";
 var TS = 128;
 var CORNER_TEX = "road_corner_tl";
 var STRAIGHT_H_TEX = "road_straight_h";
@@ -688,8 +577,8 @@ var TrackSystem = class {
     const finishY = sTile ? sTile.y * TS + TS / 2 : 0;
     this.finishLine = scene.add.image(finishX, finishY, FINISH_H_TEX).setDepth(15).setScale(TS / 128);
     this.generateCheckpoints();
-    scene.events.once(Phaser5.Scenes.Events.SHUTDOWN, () => this.destroy(), this);
-    scene.events.once(Phaser5.Scenes.Events.DESTROY, () => this.destroy(), this);
+    scene.events.once(Phaser3.Scenes.Events.SHUTDOWN, () => this.destroy(), this);
+    scene.events.once(Phaser3.Scenes.Events.DESTROY, () => this.destroy(), this);
   }
   renderRoadTiles() {
     for (let y = 0; y < this.mapHeight; y++) {
@@ -1232,8 +1121,127 @@ function finishRace(ctx, result) {
 function rankText(rank) {
   return ["1st", "2nd", "3rd", "4th"][rank - 1] || String(rank) + "th";
 }
+function applyKnobs(c) {
+  const n = (v, lo, hi, d) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  LAPS = Math.round(n(c.laps, 1, 9, LAPS));
+  AI_COUNT = Math.round(n(c.aiCount, 0, 3, AI_COUNT));
+  TRACKS = Math.round(n(c.tracks, 1, 3, TRACKS));
+}
+
+// conductor/skill_seeds/phaser__racing__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+var PreloaderScene = class extends Phaser4.Scene {
+  constructor() {
+    super("preloader");
+  }
+  preload() {
+    this.load.json("config", "asset_manifest/config.json");
+    const { width, height } = this.scale;
+    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
+    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
+    this.load.on("progress", (p) => {
+      bar.width = 4 + 296 * p;
+    });
+    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
+    this.load.image("player_car", "asset_manifest/assets/downloaded/player_car/car_blue_1.png");
+    this.load.image("ai_car", "asset_manifest/assets/downloaded/ai_car/car_red_1.png");
+    this.load.image("ai_car2", "asset_manifest/assets/downloaded/ai_car2/car_yellow_1.png");
+    this.load.image("ai_car3", "asset_manifest/assets/downloaded/ai_car3/car_black_1.png");
+    this.load.image("background", "asset_manifest/assets/downloaded/background/land_grass11.png");
+    this.load.image("road_straight_v", "asset_manifest/assets/downloaded/road_straight_v/road_asphalt01.png");
+    this.load.image("road_straight_h", "asset_manifest/assets/downloaded/road_straight_h/road_asphalt02.png");
+    this.load.image("road_corner_tl", "asset_manifest/assets/downloaded/road_corner_tl/road_asphalt05.png");
+    this.load.image("road_finish_h", "asset_manifest/assets/downloaded/road_finish_h/road_asphalt43.png");
+    this.load.image("grass_tile", "asset_manifest/assets/downloaded/grass_tile/land_grass11.png");
+    this.load.image("grass_var", "asset_manifest/assets/downloaded/grass_tile/land_grass04.png");
+    this.load.image("checkpoint", "asset_manifest/assets/downloaded/checkpoint/arrow_white.png");
+    this.load.image("barrier", "asset_manifest/assets/downloaded/barrier/barrier_red_race.png");
+    this.load.image("cone", "asset_manifest/assets/downloaded/cone/cone_straight.png");
+    this.load.image("skid_particle", "asset_manifest/assets/downloaded/skid_particle/skidmark_long_1.png");
+    this.load.image("dust_particle", "asset_manifest/assets/downloaded/dust_particle/tires_white.png");
+    this.load.image("finish_flag", "asset_manifest/assets/downloaded/finish_flag/arrow_yellow.png");
+    this.load.image("hud_position", "asset_manifest/assets/downloaded/hud_position/arrow_white.png");
+    this.load.image("hud_lap", "asset_manifest/assets/downloaded/hud_lap/car_blue_small_1.png");
+    this.load.image("hud_timer", "asset_manifest/assets/downloaded/hud_timer/arrow_white.png");
+    this.load.image("hud_minimap", "asset_manifest/assets/downloaded/hud_minimap/arrow_white.png");
+    this.load.image("hud_best_lap", "asset_manifest/assets/downloaded/hud_best_lap/arrow_white.png");
+    this.load.audio("sfx_engine", "asset_manifest/assets/downloaded/sfx_engine/drop_001.ogg");
+    this.load.audio("sfx_crash", "asset_manifest/assets/downloaded/sfx_crash/click_001.ogg");
+    this.load.audio("sfx_horn", "asset_manifest/assets/downloaded/sfx_horn/click_002.ogg");
+    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/select_001.ogg");
+  }
+  create() {
+    applyKnobs(this.cache.json.get("config") || {});
+    this.scene.start("main_menu");
+  }
+  update() {
+  }
+};
+
+// conductor/skill_seeds/phaser__racing__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
+import Phaser5 from "phaser";
+var MainMenuScene = class extends Phaser5.Scene {
+  constructor() {
+    super("main_menu");
+  }
+  preload() {
+  }
+  create() {
+    const { width, height } = this.scale;
+    this.cameras.main.setBackgroundColor("#1d3a1d");
+    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0);
+    const player = this.add.image(width * 0.12, height * 0.78, "player_car").setScale(0.6);
+    this.tweens.add({ targets: player, y: "-=10", duration: 900, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    [["ai_car", "car_red_1", width * 0.88, height * 0.78], ["ai_car2", "car_yellow_1", width * 0.82, height * 0.68], ["ai_car3", "car_black_1", width * 0.88, height * 0.62]].forEach(([tex, key, fx, fy], i) => {
+      const e = this.add.image(fx, fy, tex).setScale(0.5);
+      this.tweens.add({ targets: e, x: "+=24", duration: 1400 + i * 200, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    });
+    this.add.text(width / 2, height * 0.22, (this.cache.json.get("config") || {}).title || "TURBO CIRCUIT", {
+      fontFamily: "Arial Black, Arial, sans-serif",
+      fontSize: "60px",
+      color: "#7cfc00",
+      stroke: "#1d3a1d",
+      strokeThickness: 10
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.35, "Three tracks. Three laps. First to the finish wins.", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "18px",
+      color: "#ffffff",
+      stroke: "#1d3a1d",
+      strokeThickness: 4
+    }).setOrigin(0.5);
+    const prompt = this.add.text(width / 2, height * 0.48, "PRESS SPACE OR CLICK TO START", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "24px",
+      color: "#ffe47a",
+      stroke: "#1d3a1d",
+      strokeThickness: 5
+    }).setOrigin(0.5);
+    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
+    this.add.text(width / 2, height - 12, "Arrows / WASD to drive   -   Hold UP to accelerate   -   LEFT/RIGHT to steer", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "14px",
+      color: "#c9d6e8",
+      stroke: "#1d3a1d",
+      strokeThickness: 3
+    }).setOrigin(0.5, 1);
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
+      this.cameras.main.fadeOut(250);
+      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
+    };
+    this.input.keyboard?.once("keydown-SPACE", go);
+    this.input.keyboard?.once("keydown-ENTER", go);
+    this.input.once("pointerdown", go);
+  }
+  update() {
+  }
+};
 
 // conductor/skill_seeds/phaser__racing__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+import Phaser6 from "phaser";
 var OVERLAYS = [];
 var GameScene = class extends Phaser6.Scene {
   constructor() {

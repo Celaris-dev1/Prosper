@@ -19,7 +19,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.tweens.add({ targets: [sling, proj], y: '-=12', duration: 900, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     this.tweens.add({ targets: trajectory, height: 260, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
 
-    this.add.text(width / 2, height * 0.22, 'CRATE TOPPLER', {
+    this.add.text(width / 2, height * 0.22, ((this.cache.json.get('config') || {}).title || 'CRATE TOPPLER'), {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '60px', color: '#7fd8ff', stroke: '#0b0820', strokeThickness: 10,
     }).setOrigin(0.5);
     this.add.text(width / 2, height * 0.34, 'Drag the ball back from the slingshot and release to topple the structures', {

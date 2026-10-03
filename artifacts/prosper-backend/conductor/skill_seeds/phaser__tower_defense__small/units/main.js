@@ -6,154 +6,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
 import Phaser8 from "phaser";
 
 // conductor/skill_seeds/phaser__tower_defense__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
-import Phaser from "phaser";
-var PreloaderScene = class extends Phaser.Scene {
-  constructor() {
-    super("preloader");
-  }
-  preload() {
-    const { width, height } = this.scale;
-    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
-    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
-    this.load.on("progress", (p) => {
-      bar.width = 4 + 296 * p;
-    });
-    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
-    this.load.image("tile_grass", "asset_manifest/assets/downloaded/tile_grass/towerDefense_tile024.png");
-    this.load.image("tile_dirt_path", "asset_manifest/assets/downloaded/tile_dirt_path/towerDefense_tile050.png");
-    this.load.image("tile_build_pad", "asset_manifest/assets/downloaded/tile_build_pad/towerDefense_tile038.png");
-    this.load.image("tile_bush_a", "asset_manifest/assets/downloaded/tile_bush_a/towerDefense_tile130.png");
-    this.load.image("tile_bush_b", "asset_manifest/assets/downloaded/tile_bush_b/towerDefense_tile131.png");
-    this.load.image("tile_rock_a", "asset_manifest/assets/downloaded/tile_rock_a/towerDefense_tile135.png");
-    this.load.image("tile_rock_b", "asset_manifest/assets/downloaded/tile_rock_b/towerDefense_tile136.png");
-    this.load.image("tower_base", "asset_manifest/assets/downloaded/tower_base/towerDefense_tile181.png");
-    this.load.image("turret_gun", "asset_manifest/assets/downloaded/turret_gun/towerDefense_tile203.png");
-    this.load.image("turret_cannon", "asset_manifest/assets/downloaded/turret_cannon/towerDefense_tile205.png");
-    this.load.image("turret_frost", "asset_manifest/assets/downloaded/turret_frost/towerDefense_tile206.png");
-    this.load.image("enemy_green", "asset_manifest/assets/downloaded/enemy_green/towerDefense_tile245.png");
-    this.load.image("enemy_red", "asset_manifest/assets/downloaded/enemy_red/towerDefense_tile246.png");
-    this.load.image("enemy_brown", "asset_manifest/assets/downloaded/enemy_brown/towerDefense_tile247.png");
-    this.load.image("enemy_grey", "asset_manifest/assets/downloaded/enemy_grey/towerDefense_tile248.png");
-    this.load.image("enemy_tank_green", "asset_manifest/assets/downloaded/enemy_tank_green/towerDefense_tile268.png");
-    this.load.image("enemy_tank_sand", "asset_manifest/assets/downloaded/enemy_tank_sand/towerDefense_tile269.png");
-    this.load.image("tank_turret_green", "asset_manifest/assets/downloaded/tank_turret_green/towerDefense_tile249.png");
-    this.load.image("tank_turret_sand", "asset_manifest/assets/downloaded/tank_turret_sand/towerDefense_tile250.png");
-    this.load.image("enemy_boss", "asset_manifest/assets/downloaded/enemy_boss/towerDefense_tile271.png");
-    this.load.image("projectile_bullet", "asset_manifest/assets/downloaded/projectile_bullet/towerDefense_tile272.png");
-    this.load.image("projectile_shell", "asset_manifest/assets/downloaded/projectile_shell/towerDefense_tile274.png");
-    this.load.image("projectile_rocket", "asset_manifest/assets/downloaded/projectile_rocket/towerDefense_tile251.png");
-    this.load.image("explosion_1", "asset_manifest/assets/downloaded/explosion_1/towerDefense_tile019.png");
-    this.load.image("explosion_2", "asset_manifest/assets/downloaded/explosion_2/towerDefense_tile020.png");
-    this.load.image("explosion_3", "asset_manifest/assets/downloaded/explosion_3/towerDefense_tile021.png");
-    this.load.image("fire_1", "asset_manifest/assets/downloaded/fire_1/towerDefense_tile295.png");
-    this.load.image("fire_2", "asset_manifest/assets/downloaded/fire_2/towerDefense_tile296.png");
-    this.load.image("fire_3", "asset_manifest/assets/downloaded/fire_3/towerDefense_tile297.png");
-    this.load.image("fire_4", "asset_manifest/assets/downloaded/fire_4/towerDefense_tile298.png");
-    this.load.audio("sfx_click", "asset_manifest/assets/downloaded/sfx_click/sfx_click_001.ogg");
-    this.load.audio("sfx_confirm", "asset_manifest/assets/downloaded/sfx_confirm/sfx_confirm_001.ogg");
-    this.load.audio("sfx_explode", "asset_manifest/assets/downloaded/sfx_explode/sfx_explode_001.ogg");
-    this.load.audio("sfx_gold", "asset_manifest/assets/downloaded/sfx_gold/sfx_gold_001.ogg");
-    this.load.audio("sfx_upgrade", "asset_manifest/assets/downloaded/sfx_upgrade/sfx_upgrade_001.ogg");
-    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/sfx_select_001.ogg");
-  }
-  create() {
-    this.anims.create({
-      key: "explosion",
-      frames: [
-        { key: "explosion_1" },
-        { key: "explosion_2" },
-        { key: "explosion_3" }
-      ],
-      frameRate: 15,
-      repeat: 0
-    });
-    this.anims.create({
-      key: "fire",
-      frames: [
-        { key: "fire_1" },
-        { key: "fire_2" },
-        { key: "fire_3" },
-        { key: "fire_4" }
-      ],
-      frameRate: 10,
-      repeat: -1
-    });
-    this.scene.start("main_menu");
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__tower_defense__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
-import Phaser2 from "phaser";
-var MainMenuScene = class extends Phaser2.Scene {
-  constructor() {
-    super("main_menu");
-  }
-  preload() {
-  }
-  create() {
-    const { width, height } = this.scale;
-    this.cameras.main.setBackgroundColor("#0b0820");
-    const bg = this.add.tileSprite(0, 0, width, height, "tile_grass").setOrigin(0, 0);
-    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 14e3, repeat: -1 });
-    this.add.text(width / 2, height * 0.28, "BASTION ROAD", {
-      fontFamily: "Arial Black, Arial, sans-serif",
-      fontSize: "60px",
-      color: "#7fd8ff",
-      stroke: "#0b0820",
-      strokeThickness: 10
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.38, "Defense the road against 8 waves of enemies", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "18px",
-      color: "#ffffff",
-      stroke: "#0b0820",
-      strokeThickness: 4
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.44, "Click build pads to place towers \u2022 Click towers to upgrade/sell", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "15px",
-      color: "#c9d6e8",
-      stroke: "#0b0820",
-      strokeThickness: 3
-    }).setOrigin(0.5);
-    const prompt = this.add.text(width / 2, height * 0.52, "PRESS SPACE OR CLICK TO START", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "24px",
-      color: "#ffe47a",
-      stroke: "#0b0820",
-      strokeThickness: 5
-    }).setOrigin(0.5);
-    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.add.text(width / 2, height - 12, "Arrow keys / WASD to pan  -   Click to place towers  -   Space to start wave", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "14px",
-      color: "#c9d6e8",
-      stroke: "#0b0820",
-      strokeThickness: 3
-    }).setOrigin(0.5, 1);
-    let started = false;
-    const go = () => {
-      if (started) return;
-      started = true;
-      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
-      this.cameras.main.fadeOut(250);
-      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
-    };
-    this.input.keyboard?.once("keydown-SPACE", go);
-    this.input.keyboard?.once("keydown-ENTER", go);
-    this.input.once("pointerdown", go);
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__tower_defense__small/units/integration_pass/integration_pass/scenes/GameScene.ts
-import Phaser6 from "phaser";
+import Phaser4 from "phaser";
 
 // conductor/skill_seeds/phaser__tower_defense__small/units/path_system/PathSystem.ts
-import Phaser3 from "phaser";
+import Phaser from "phaser";
 var _PathSystem = class _PathSystem {
   constructor(scene, options = {}) {
     __publicField(this, "scene");
@@ -262,7 +118,7 @@ var _PathSystem = class _PathSystem {
   getPathLength() {
     let len = 0;
     for (let i = 1; i < this.waypoints.length; i++) {
-      len += Phaser3.Math.Distance.Between(
+      len += Phaser.Math.Distance.Between(
         this.waypoints[i - 1].x,
         this.waypoints[i - 1].y,
         this.waypoints[i].x,
@@ -279,7 +135,7 @@ var _PathSystem = class _PathSystem {
     for (let i = 1; i < this.waypoints.length; i++) {
       const segStart = this.waypoints[i - 1];
       const segEnd = this.waypoints[i];
-      const segDist = Phaser3.Math.Distance.Between(segStart.x, segStart.y, segEnd.x, segEnd.y);
+      const segDist = Phaser.Math.Distance.Between(segStart.x, segStart.y, segEnd.x, segEnd.y);
       if (dist <= segDist) {
         const u = segDist > 0 ? dist / segDist : 0;
         return {
@@ -359,7 +215,7 @@ __publicField(_PathSystem, "BUILD_PADS", [
 var PathSystem = _PathSystem;
 
 // conductor/skill_seeds/phaser__tower_defense__small/units/tower_system/TowerSystem.ts
-import Phaser4 from "phaser";
+import Phaser2 from "phaser";
 var TOWER_TYPES = {
   gun: { name: "Gun Tower", range: 220, fireRate: 400, damage: 2, cost: 40, projectileSpeed: 280, splash: false, slow: false, turretKey: "turret_gun", projectileKey: "projectile_bullet" },
   cannon: { name: "Cannon", range: 180, fireRate: 900, damage: 4, cost: 75, projectileSpeed: 180, splash: true, slow: false, turretKey: "turret_cannon", projectileKey: "projectile_shell" },
@@ -456,7 +312,7 @@ var TowerSystem = class {
       for (const enemy of enemies) {
         const e = enemy;
         if (!e.active || !e.body) continue;
-        const dist = Phaser4.Math.Distance.Between(tower.x, tower.y, e.x, e.y);
+        const dist = Phaser2.Math.Distance.Between(tower.x, tower.y, e.x, e.y);
         if (dist < tower.range && dist < bestDist) {
           bestDist = dist;
           target = e;
@@ -523,7 +379,7 @@ var TowerSystem = class {
         const key = o && o.texture?.key;
         if (!key || !/enemy|tank|boss/.test(key)) return false;
         const e = o;
-        return Phaser4.Math.Distance.Between(target.x, target.y, e.x, e.y) < 70;
+        return Phaser2.Math.Distance.Between(target.x, target.y, e.x, e.y) < 70;
       });
       for (const e of nearby) this.damageEnemy(e, tower.damage);
     } else {
@@ -571,7 +427,7 @@ var TowerSystem = class {
 };
 
 // conductor/skill_seeds/phaser__tower_defense__small/units/wave_system/WaveSystem.ts
-import Phaser5 from "phaser";
+import Phaser3 from "phaser";
 var SOLDIER_TEXTURES = ["enemy_green", "enemy_red", "enemy_brown", "enemy_grey"];
 var ENEMY_STATS = {
   soldier: { textures: SOLDIER_TEXTURES, scale: 1.3, baseSpeed: 70 },
@@ -607,7 +463,7 @@ var WaveSystem = class {
     this.scene = scene;
     this.waypoints = waypoints;
     this.enemies = scene.physics.add.group({
-      classType: Phaser5.Physics.Arcade.Image,
+      classType: Phaser3.Physics.Arcade.Image,
       maxSize: 80,
       runChildUpdate: false
     });
@@ -695,7 +551,7 @@ var WaveSystem = class {
     while (prog >= 0 && pathIndex < this.waypoints.length - 1) {
       const wp1 = this.waypoints[pathIndex];
       const wp2 = this.waypoints[pathIndex + 1];
-      const segLen = Phaser5.Math.Distance.Between(wp1.x, wp1.y, wp2.x, wp2.y);
+      const segLen = Phaser3.Math.Distance.Between(wp1.x, wp1.y, wp2.x, wp2.y);
       if (prog < segLen) break;
       prog -= segLen;
       pathIndex += 1;
@@ -704,7 +560,7 @@ var WaveSystem = class {
     if (pathIndex < this.waypoints.length - 1) {
       const wp1 = this.waypoints[pathIndex];
       const wp2 = this.waypoints[pathIndex + 1];
-      const segLen = Phaser5.Math.Distance.Between(wp1.x, wp1.y, wp2.x, wp2.y);
+      const segLen = Phaser3.Math.Distance.Between(wp1.x, wp1.y, wp2.x, wp2.y);
       const u = segLen > 0 ? prog / segLen : 0;
       const nx = wp1.x + (wp2.x - wp1.x) * Math.min(u, 1);
       const ny = wp1.y + (wp2.y - wp1.y) * Math.min(u, 1);
@@ -767,6 +623,7 @@ function createSystems(scene) {
 var SIBLING_SCENES = {};
 
 // conductor/skill_seeds/phaser__tower_defense__small/units/integration_pass/integration_pass/glue.ts
+var MAX_WAVES = 8;
 var STARTING_GOLD = 120;
 var STARTING_LIVES = 10;
 function emit(ctx, event, ...args) {
@@ -1185,8 +1042,160 @@ function tick(ctx, time, delta) {
     }
   }
 }
+function applyKnobs(c) {
+  const n = (v, lo, hi, d) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  MAX_WAVES = Math.round(n(c.waves, 1, 8, MAX_WAVES));
+  STARTING_GOLD = Math.round(n(c.startGold, 50, 1e3, STARTING_GOLD));
+  STARTING_LIVES = Math.round(n(c.lives, 1, 50, STARTING_LIVES));
+}
+
+// conductor/skill_seeds/phaser__tower_defense__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+var PreloaderScene = class extends Phaser4.Scene {
+  constructor() {
+    super("preloader");
+  }
+  preload() {
+    this.load.json("config", "asset_manifest/config.json");
+    const { width, height } = this.scale;
+    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
+    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
+    this.load.on("progress", (p) => {
+      bar.width = 4 + 296 * p;
+    });
+    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
+    this.load.image("tile_grass", "asset_manifest/assets/downloaded/tile_grass/towerDefense_tile024.png");
+    this.load.image("tile_dirt_path", "asset_manifest/assets/downloaded/tile_dirt_path/towerDefense_tile050.png");
+    this.load.image("tile_build_pad", "asset_manifest/assets/downloaded/tile_build_pad/towerDefense_tile038.png");
+    this.load.image("tile_bush_a", "asset_manifest/assets/downloaded/tile_bush_a/towerDefense_tile130.png");
+    this.load.image("tile_bush_b", "asset_manifest/assets/downloaded/tile_bush_b/towerDefense_tile131.png");
+    this.load.image("tile_rock_a", "asset_manifest/assets/downloaded/tile_rock_a/towerDefense_tile135.png");
+    this.load.image("tile_rock_b", "asset_manifest/assets/downloaded/tile_rock_b/towerDefense_tile136.png");
+    this.load.image("tower_base", "asset_manifest/assets/downloaded/tower_base/towerDefense_tile181.png");
+    this.load.image("turret_gun", "asset_manifest/assets/downloaded/turret_gun/towerDefense_tile203.png");
+    this.load.image("turret_cannon", "asset_manifest/assets/downloaded/turret_cannon/towerDefense_tile205.png");
+    this.load.image("turret_frost", "asset_manifest/assets/downloaded/turret_frost/towerDefense_tile206.png");
+    this.load.image("enemy_green", "asset_manifest/assets/downloaded/enemy_green/towerDefense_tile245.png");
+    this.load.image("enemy_red", "asset_manifest/assets/downloaded/enemy_red/towerDefense_tile246.png");
+    this.load.image("enemy_brown", "asset_manifest/assets/downloaded/enemy_brown/towerDefense_tile247.png");
+    this.load.image("enemy_grey", "asset_manifest/assets/downloaded/enemy_grey/towerDefense_tile248.png");
+    this.load.image("enemy_tank_green", "asset_manifest/assets/downloaded/enemy_tank_green/towerDefense_tile268.png");
+    this.load.image("enemy_tank_sand", "asset_manifest/assets/downloaded/enemy_tank_sand/towerDefense_tile269.png");
+    this.load.image("tank_turret_green", "asset_manifest/assets/downloaded/tank_turret_green/towerDefense_tile249.png");
+    this.load.image("tank_turret_sand", "asset_manifest/assets/downloaded/tank_turret_sand/towerDefense_tile250.png");
+    this.load.image("enemy_boss", "asset_manifest/assets/downloaded/enemy_boss/towerDefense_tile271.png");
+    this.load.image("projectile_bullet", "asset_manifest/assets/downloaded/projectile_bullet/towerDefense_tile272.png");
+    this.load.image("projectile_shell", "asset_manifest/assets/downloaded/projectile_shell/towerDefense_tile274.png");
+    this.load.image("projectile_rocket", "asset_manifest/assets/downloaded/projectile_rocket/towerDefense_tile251.png");
+    this.load.image("explosion_1", "asset_manifest/assets/downloaded/explosion_1/towerDefense_tile019.png");
+    this.load.image("explosion_2", "asset_manifest/assets/downloaded/explosion_2/towerDefense_tile020.png");
+    this.load.image("explosion_3", "asset_manifest/assets/downloaded/explosion_3/towerDefense_tile021.png");
+    this.load.image("fire_1", "asset_manifest/assets/downloaded/fire_1/towerDefense_tile295.png");
+    this.load.image("fire_2", "asset_manifest/assets/downloaded/fire_2/towerDefense_tile296.png");
+    this.load.image("fire_3", "asset_manifest/assets/downloaded/fire_3/towerDefense_tile297.png");
+    this.load.image("fire_4", "asset_manifest/assets/downloaded/fire_4/towerDefense_tile298.png");
+    this.load.audio("sfx_click", "asset_manifest/assets/downloaded/sfx_click/sfx_click_001.ogg");
+    this.load.audio("sfx_confirm", "asset_manifest/assets/downloaded/sfx_confirm/sfx_confirm_001.ogg");
+    this.load.audio("sfx_explode", "asset_manifest/assets/downloaded/sfx_explode/sfx_explode_001.ogg");
+    this.load.audio("sfx_gold", "asset_manifest/assets/downloaded/sfx_gold/sfx_gold_001.ogg");
+    this.load.audio("sfx_upgrade", "asset_manifest/assets/downloaded/sfx_upgrade/sfx_upgrade_001.ogg");
+    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/sfx_select_001.ogg");
+  }
+  create() {
+    applyKnobs(this.cache.json.get("config") || {});
+    this.anims.create({
+      key: "explosion",
+      frames: [
+        { key: "explosion_1" },
+        { key: "explosion_2" },
+        { key: "explosion_3" }
+      ],
+      frameRate: 15,
+      repeat: 0
+    });
+    this.anims.create({
+      key: "fire",
+      frames: [
+        { key: "fire_1" },
+        { key: "fire_2" },
+        { key: "fire_3" },
+        { key: "fire_4" }
+      ],
+      frameRate: 10,
+      repeat: -1
+    });
+    this.scene.start("main_menu");
+  }
+  update() {
+  }
+};
+
+// conductor/skill_seeds/phaser__tower_defense__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
+import Phaser5 from "phaser";
+var MainMenuScene = class extends Phaser5.Scene {
+  constructor() {
+    super("main_menu");
+  }
+  preload() {
+  }
+  create() {
+    const { width, height } = this.scale;
+    this.cameras.main.setBackgroundColor("#0b0820");
+    const bg = this.add.tileSprite(0, 0, width, height, "tile_grass").setOrigin(0, 0);
+    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 14e3, repeat: -1 });
+    this.add.text(width / 2, height * 0.28, (this.cache.json.get("config") || {}).title || "BASTION ROAD", {
+      fontFamily: "Arial Black, Arial, sans-serif",
+      fontSize: "60px",
+      color: "#7fd8ff",
+      stroke: "#0b0820",
+      strokeThickness: 10
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.38, "Defense the road against 8 waves of enemies", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "18px",
+      color: "#ffffff",
+      stroke: "#0b0820",
+      strokeThickness: 4
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.44, "Click build pads to place towers \u2022 Click towers to upgrade/sell", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "15px",
+      color: "#c9d6e8",
+      stroke: "#0b0820",
+      strokeThickness: 3
+    }).setOrigin(0.5);
+    const prompt = this.add.text(width / 2, height * 0.52, "PRESS SPACE OR CLICK TO START", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "24px",
+      color: "#ffe47a",
+      stroke: "#0b0820",
+      strokeThickness: 5
+    }).setOrigin(0.5);
+    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
+    this.add.text(width / 2, height - 12, "Arrow keys / WASD to pan  -   Click to place towers  -   Space to start wave", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "14px",
+      color: "#c9d6e8",
+      stroke: "#0b0820",
+      strokeThickness: 3
+    }).setOrigin(0.5, 1);
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
+      this.cameras.main.fadeOut(250);
+      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
+    };
+    this.input.keyboard?.once("keydown-SPACE", go);
+    this.input.keyboard?.once("keydown-ENTER", go);
+    this.input.once("pointerdown", go);
+  }
+  update() {
+  }
+};
 
 // conductor/skill_seeds/phaser__tower_defense__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+import Phaser6 from "phaser";
 var OVERLAYS = [];
 var GameScene = class extends Phaser6.Scene {
   constructor() {

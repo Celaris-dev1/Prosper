@@ -21,7 +21,7 @@ export class MainMenuScene extends Phaser.Scene {
       this.tweens.add({ targets: e, x: '+=24', duration: 1400 + i * 200, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     });
 
-    this.add.text(width / 2, height * 0.22, 'TURBO CIRCUIT', {
+    this.add.text(width / 2, height * 0.22, ((this.cache.json.get('config') || {}).title || 'TURBO CIRCUIT'), {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '60px', color: '#7cfc00', stroke: '#1d3a1d', strokeThickness: 10,
     }).setOrigin(0.5);
     this.add.text(width / 2, height * 0.35, 'Three tracks. Three laps. First to the finish wins.', {

@@ -4,8 +4,8 @@ import type { GameContext } from './scenes/GameScene';
 import type { RoomData } from './systems';
 
 const TILE_SIZE = 60;
-const MAX_HEALTH = 10;
-const HP_PER_POTION = 2;
+let MAX_HEALTH = 10;
+let HP_PER_POTION = 2;
 
 interface Run {
   pc: PlayerController;
@@ -372,4 +372,11 @@ export function teardown(ctx: GameContext): void {
   run.doorSprite?.destroy();
   run.stairsSprite?.destroy();
   runs.delete(ctx);
+}
+
+/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */
+export function applyKnobs(c: Record<string, any>): void {
+  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  MAX_HEALTH = Math.round(n(c.maxHealth, 3, 20, MAX_HEALTH));
+  HP_PER_POTION = Math.round(n(c.potionHeal, 1, 10, HP_PER_POTION));
 }

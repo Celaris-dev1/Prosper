@@ -7,9 +7,9 @@ import type { GameContext } from './scenes/GameScene';
 // real projectiles, and earn gold for kills to place more towers. Survive all waves
 // to win; let too many enemies through to lose.
 
-const MAX_WAVES = 8;
-const STARTING_GOLD = 120;
-const STARTING_LIVES = 10;
+let MAX_WAVES = 8;
+let STARTING_GOLD = 120;
+let STARTING_LIVES = 10;
 
 function emit(ctx: GameContext, event: string, ...args: any[]): void {
   const host = (ctx as any).host;
@@ -427,4 +427,12 @@ export function teardown(ctx: GameContext): void {
     if (upgradeOverlay) { try { upgradeOverlay.destroy(); } catch { } upgradeOverlay = null; }
     runs.delete(ctx);
   }
+}
+
+/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */
+export function applyKnobs(c: Record<string, any>): void {
+  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  MAX_WAVES = Math.round(n(c.waves, 1, 8, MAX_WAVES));
+  STARTING_GOLD = Math.round(n(c.startGold, 50, 1000, STARTING_GOLD));
+  STARTING_LIVES = Math.round(n(c.lives, 1, 50, STARTING_LIVES));
 }

@@ -15,7 +15,7 @@ export class MainMenuScene extends Phaser.Scene {
     const bg = this.add.tileSprite(0, 0, width, height, 'floor_floor').setOrigin(0).setDepth(-1);
     bg.setScale(48 / 16);
 
-    this.add.text(width / 2, height * 0.22, 'DUNGEON DELVE', {
+    this.add.text(width / 2, height * 0.22, ((this.cache.json.get('config') || {}).title || 'DUNGEON DELVE'), {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '60px', color: '#8bc34a', stroke: '#1a120d', strokeThickness: 10,
     }).setOrigin(0.5);
 

@@ -3,8 +3,8 @@ import { LauncherSystem, StructureSystem, HudUiSystem, LevelDef } from './system
 import type { GameContext } from './scenes/GameScene';
 
 const SHOTS_PER_LEVEL = [3, 4, 5, 5, 6];
-const TOTAL_LEVELS = 5;
-const IMPACT_THRESHOLD = 3.5;
+let TOTAL_LEVELS = 5;
+let IMPACT_THRESHOLD = 3.5;
 const GROUND_Y = 510;
 const SLING_X = 180;
 const SLING_Y = 430;
@@ -411,4 +411,11 @@ export function teardown(ctx: GameContext) {
     run.hud?.destroy();
   }
   runs.delete(ctx);
+}
+
+/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */
+export function applyKnobs(c: Record<string, any>): void {
+  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  TOTAL_LEVELS = Math.round(n(c.levels, 1, 5, TOTAL_LEVELS));
+  IMPACT_THRESHOLD = (n(c.impactThreshold, 1, 10, IMPACT_THRESHOLD));
 }

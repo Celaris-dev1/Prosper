@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { CardSystem, BattleSystem, HudUiSystem } from './systems';
 import type { GameContext } from './scenes/GameScene';
 
-const ENEMY_TURN_DELAY = 1200;
+let ENEMY_TURN_DELAY = 1200;
 
 interface Run {
   card: CardSystem;
@@ -291,4 +291,10 @@ export function teardown(ctx: GameContext): void {
   if (!run) return;
   try { run.hud.destroy(); } catch {}
   runs.delete(ctx);
+}
+
+/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */
+export function applyKnobs(c: Record<string, any>): void {
+  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  ENEMY_TURN_DELAY = Math.round(n(c.enemyTurnDelay, 200, 3000, ENEMY_TURN_DELAY));
 }

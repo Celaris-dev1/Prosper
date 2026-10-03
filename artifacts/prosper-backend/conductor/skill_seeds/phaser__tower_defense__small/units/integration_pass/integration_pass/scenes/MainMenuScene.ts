@@ -13,7 +13,7 @@ export class MainMenuScene extends Phaser.Scene {
     const bg = this.add.tileSprite(0, 0, width, height, 'tile_grass').setOrigin(0, 0);
     this.tweens.add({ targets: bg, tilePositionY: -512, duration: 14000, repeat: -1 });
 
-    this.add.text(width / 2, height * 0.28, 'BASTION ROAD', {
+    this.add.text(width / 2, height * 0.28, ((this.cache.json.get('config') || {}).title || 'BASTION ROAD'), {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '60px', color: '#7fd8ff', stroke: '#0b0820', strokeThickness: 10,
     }).setOrigin(0.5);
     this.add.text(width / 2, height * 0.38, 'Defense the road against 8 waves of enemies', {

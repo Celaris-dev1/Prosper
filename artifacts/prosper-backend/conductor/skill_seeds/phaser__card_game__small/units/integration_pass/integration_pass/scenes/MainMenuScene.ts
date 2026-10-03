@@ -12,7 +12,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#0a1a0a');
     this.add.rectangle(0, 0, width, height, 0x2a4a2a).setOrigin(0);
 
-    this.add.text(width / 2, height * 0.24, 'BLADE & DECK', {
+    this.add.text(width / 2, height * 0.24, ((this.cache.json.get('config') || {}).title || 'BLADE & DECK'), {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '60px', color: '#7fd8ff', stroke: '#0b0820', strokeThickness: 10,
     }).setOrigin(0.5);
     this.add.text(width / 2, height * 0.36, 'A card battler where suits are your weapons', {
