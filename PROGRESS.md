@@ -117,3 +117,10 @@ Visual checks, HUD, performance, re-run `regress` after every change, fix failin
 1. `cd artifacts/prosper-backend`, finish the checklist under "Where we are right now".
 2. After any template change: `venv/bin/python -m conductor.skill_seeds.build_seed <seed dir>`, `python -m conductor.packs migrate`, `python -m conductor.packs regress <id>`, `python -m conductor.packs validate`, then the pytest files in `tests/`.
 3. Commit with the attribution trailers and push to `claude/prosper-repo-analysis-hfdtez`.
+
+## Phase 4: launch prep (closed)
+- `validate`: 83 packs, 0 problems. Serial `regress`: 44 playable, 1 parked (`godot.arena_3d.small`, no Godot binary here).
+- Full pytest: 54 failed, 664 passed, 10 skipped. All failures sit in older files (`test_cc*`, `test_memory_flywheel`, `test_regression`, `test_l3_integration`, `test_godot_wirer_scenes`, `test_curated_kits` (stale: a phaser shooter kit was added later)). `test_packs::test_real_packs_have_no_new_problems` fails only in the full run (order-dependent, passes alone).
+- Human-playtest kit: `scripts/playtest_kit.py` (`sheets` writes `Docs/playtest/`, 41 sheets; `aggregate` ranks feedback CSVs).
+- `Docs/LAUNCH-CHECKLIST.md`. Secret scan found real provider keys committed in `litellm_config*.yaml` (owner must revoke and rotate; they are in history).
+- Next: Phase 5 (next tier), then Phase 6 (real LLM end-to-end pipeline runs, fix pipeline bugs).
