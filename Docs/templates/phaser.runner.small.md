@@ -1,6 +1,6 @@
 # Phaser auto-runner template (small) — Dash Runner
 
-`phaser.runner.small` · v1.0.2 · phaser · side_view · small
+`phaser.runner.small` · v1.0.4 · phaser · side_view · small
 
 Side-scrolling auto-runner with a finish line: variable-height jump, a double jump, sliding under bars, blocks, spike rows and pits, coin arcs, shield pickups, a speed that ramps with distance, parallax hills, particles, sounds and a score. Obstacle spacing always leaves time to react, proven by a headless sim in which a well-timed bot clears every course on every difficulty and an idle, button-mashing or late player does not. Knobs: difficulty, lives, course length, shields, title.
 

@@ -1,6 +1,6 @@
 # Phaser tower defense template (small) — Bastion Road
 
-`phaser.tower_defense.small` · v1.1.1 · phaser · wave_defense · small
+`phaser.tower_defense.small` · v1.1.3 · phaser · wave_defense · small
 
 Hand-perfected Kenney-asset top-down tower defense (family wave_defense): a tile-grid map with grass/road/build-pad tiles, waypoint path for enemies, 8 waves of rising difficulty (fast runners, tanks, a boss on wave 8), 3 tower types (fast gun, splash cannon, frost), click-to-place and click-to-upgrade/sell towers, rotating turrets firing real projectiles, gold economy, lives/HUD strip, win and lose conditions, styled menu and game-over screens with restart.
 

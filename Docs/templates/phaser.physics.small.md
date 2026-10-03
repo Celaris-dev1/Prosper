@@ -1,6 +1,6 @@
 # Phaser physics template (small) — Crate Toppler
 
-`phaser.physics.small` · v1.0.2 · phaser · physics_toy · small
+`phaser.physics.small` · v1.0.4 · phaser · physics_toy · small
 
 Hand-perfected Kenney-asset Matter.js slingshot game: drag and release a ball to topple block-and-alien structures across 5 levels, structures take damage and collapse, enemies die on hard impact or falling, stars 1-3 by shots left, ground static body, fixed camera, R to restart, juice (tweens, particles, sounds).
 

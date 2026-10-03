@@ -1,6 +1,6 @@
 # Phaser idle tycoon template (small) — Tiny Tycoon
 
-`phaser.management.small` · v1.0.0 · phaser · management · small
+`phaser.management.small` · v1.0.2 · phaser · management · small
 
 Idle/tycoon economy loop (family management) with Kenney tiny-town pixel art (CC0): earn coins by working the town, buy seven kinds of buildings with rising costs that draw themselves into the town, buy upgrades that multiply a building or your click, catch golden coins, expand the town for a permanent bonus, reach the goal to win; autosave in the browser. The economy is a pure module with a headless sim that proves the pacing. Knobs: goal, difficulty (cost growth), click power, accent colours.
 

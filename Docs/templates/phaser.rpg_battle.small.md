@@ -1,6 +1,6 @@
 # Phaser turn-based RPG battle template (small) — Dungeon Party
 
-`phaser.rpg_battle.small` · v1.0.2 · phaser · turn_based · small
+`phaser.rpg_battle.small` · v1.0.4 · phaser · turn_based · small
 
 Party-of-three turn-based JRPG battles (family turn_based) with Kenney tiny-dungeon pixel art (CC0): knight, mage and cleric with two skills each, guard and shared potions, speed-ordered turns, targeting by click, burn and guard statuses, area attacks, eight encounters from slimes to a demon boss with a telegraphed heavy attack, XP and level-ups, a blessing to pick after every fight, damage numbers, bars, shake and sounds. The battle rules are a pure module with a headless sim in tests. Knobs: difficulty, encounters, potions, accent colour.
 

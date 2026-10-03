@@ -115,7 +115,9 @@ Add-ons attach to a template family and change the game without rewriting it.
 ### 4.1 Existing (Phaser) **[done]**
 `physics_toy`: boss, extra_levels, special_shots, tnt_bonus. `top_down_action`: bombs_shield, boss, extra_waves, weapon_upgrades. `turn_based`: boss, extra_fights, map, relics. `wave_defense`: boss, extra_waves, new_tower, tower_upgrades.
 
-### 4.2 Planned Phaser add-ons **[next]**
+### 4.2 Phaser add-ons **[partly done]**
+- **[done]** Shared `common_phaser` family for the new Phaser seeds (runner, survivors, breakout, twinstick; wired through `addons_glue.ts`): `leaderboard` (local top ten), `achievements`, `daily_challenge` (UTC-day seed the game reads through `runSeed()`), `accessibility` (reduced motion, high contrast, mute). Mediums are the small seed plus these, built by `python -m conductor.addons compose` and gated. **[next]** a Celaris-backed leaderboard option, cosmetic skins, a colour-blind palette.
+- **[next]** Genre add-ons below.
 - For the new templates: management (events, prestige tiers, staff), rpg_battle (new heroes, status effects, shop), narrative_ui (relationship meter, endings), runner (power-ups, bosses), survivors (weapons, passives, boss waves), breakout (power-ups, boss).
 - Cross-family: daily challenge, leaderboard hook (Celaris `leaderboards`), achievements, cosmetic skins, difficulty modes, accessibility pack (colour-blind palette, reduced motion).
 
@@ -196,8 +198,8 @@ Every template exposes a small set of safe knobs (title, difficulty, length, see
 - **[done]** `.github/workflows/packs.yml`: static + tests on every push, full-catalogue `regress` nightly, fails on any non-playable pack except the tracked known ones.
 - **[partly done]** Polish pass: 3D done at four screen sizes with touch emulation (`scripts/polish-3d.cjs`, `tests/test_polish_3d.py`): HUD fits and never overlaps, text at least 11px, per-game touch buttons, menu fits a short landscape phone. **[next]** the Phaser templates, audio levels, low-end frame time. Original item: visual check at three viewport sizes, touch controls, HUD readability, audio levels, loading time, frame time on a low-end machine.
 - **[partly done]** Failing and weak packs: `phaser.action.small` and `phaser.arcade.small` are retired; `godot.arena_3d.small` stays parked (no Godot binary here).
-- **[done]** Screenshot baseline per 3D template (`conductor/packs/baselines`, `python -m conductor.packs baseline`); Phaser templates **[gap]**.
-- **[done]** Accessibility in the 3D runtime: reduced motion and large text (keyboard-only play already worked). **[gap]** Contrast check and the same for Phaser templates.
+- **[done]** Screenshot baseline per 3D template (`conductor/packs/baselines`, `python -m conductor.packs baseline`); Phaser templates **[done]** too (`scripts/phaser-look.cjs`, threshold 8 because 2D frames are calmer; a near-identical pair such as survivors and twinstick is not told apart by a 16x9 grid, a blank or broken picture is).
+- **[done]** Accessibility in the 3D runtime: reduced motion and large text (keyboard-only play already worked). Phaser: the `accessibility` add-on above for the new seeds. **[done]** Phaser polish at four screen sizes with touch emulation (`scripts/polish-2d.cjs`): contrast, text size, cut-off text and touch targets are measured from the live scene. Fixed pipeline-wide: a rotate hint for landscape games on upright phones and a script that widens touch targets below 44 px into free space (`core/web_templates/prosper-rotate.js`, `prosper-touch.js`, injected by the merger). **[gap]** Small HUD text (7 to 10 px on a landscape phone) and tightly stacked choice or row lists (33 to 39 px) are layout work in the templates.
 - **[done]** Performance budget for 3D: the play gate measures peak draw calls and triangles of the game's own pass for every template and fails `over-budget` (400 calls / 400k triangles); the gate also fails `addon-error` when a shipped add-on does not install or fails its self-test. Frame time stays advisory (software rendering).
 
 ---

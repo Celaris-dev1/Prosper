@@ -11,9 +11,9 @@ Side-view gravity: platformer, runner, metroidvania-lite.
 
 | template | scale | verified | knobs |
 |---|---|---|---|
-| `phaser.platformer.small` | small | perfected | 0 |
+| `phaser.platformer.small` | small | gated | 5 |
 | `phaser.runner.small` | small | gated | 7 |
-| `phaser.platformer.medium` | medium | gated | 0 |
+| `phaser.platformer.medium` | medium | gated | 4 |
 | `phaser.runner.medium` | medium | gated | 7 |
 
 **Start from `phaser.platformer.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
@@ -26,11 +26,15 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 |---|---|---|---|---|
 | `accent` | string | text | Accent colour | runner.medium, runner.small |
 | `accent2` | string | text | Second accent colour | runner.medium, runner.small |
+| `coin_points` | int | 1..50 | Points for a coin | platformer.small |
 | `course` | int | 200..5000 | Course length in metres | runner.medium, runner.small |
+| `crystal_points` | int | 10..500 | Points for a crystal | platformer.medium |
 | `difficulty` | choice | easy / normal / hard | Run speed (easy 0.85x, hard 1.2x) and lives (easy +2, hard -1) | runner.medium, runner.small |
-| `lives` | int | 1..9 | Lives at the start | runner.medium, runner.small |
+| `hurt_grace_ms` | int | 500..3000 | Milliseconds of protection after being hurt | platformer.small |
+| `lives` | int | 1..9 | Lives at the start of a run | platformer.medium, platformer.small, runner.medium, runner.small |
 | `shields` | bool | text | Shield pickups appear on the course | runner.medium, runner.small |
-| `title` | string | text | Title on the menu | runner.medium, runner.small |
+| `stomp_points` | int | 10..500 | Points for stomping an enemy | platformer.medium, platformer.small |
+| `title` | string | text | Title on the menu | platformer.medium, platformer.small, runner.medium, runner.small |
 
 ## How the play gate judges it
 

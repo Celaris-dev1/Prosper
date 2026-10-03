@@ -1,6 +1,6 @@
 # Phaser brick-breaking template (medium) — Brick Break
 
-`phaser.breakout.medium` · v1.0.0 · phaser · top_down_action · medium
+`phaser.breakout.medium` · v1.0.2 · phaser · top_down_action · medium
 
 Paddle-and-ball brick clearing with five hand-made levels of one-, two- and three-hit bricks, falling power-ups (wide paddle, multi-ball, slow ball, extra life), a combo multiplier, angle control from where the ball meets the paddle, particles, sounds and a score. The rules are a pure module with sub-stepped collisions (no tunnelling) proven by a headless sim in which a bot clears every level and an idle or sloppy player does not. Knobs: difficulty, lives, paddle width, levels, power-ups, title. Add-ons (medium): A small A11Y button with reduced motion (no camera shake or flash), high contrast and mute; the choices are saved and honour the system reduced-motion setting by default.; Unlocks achievements for first run, score milestones, a win and five runs, with a toast when one pops and the list saved on the device.; A seed that is the same for everyone each UTC day, a banner that says so, and the best score for today; games that read the seed play the same course for everyone.; Keeps the ten best scores on this device and shows the top five (with your rank) after every run.
 

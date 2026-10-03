@@ -1,6 +1,6 @@
 # Phaser dungeon crawler template (small) — Dungeon Delve
 
-`phaser.adventure.small` · v1.0.2 · phaser · top_down_adventure · small
+`phaser.adventure.small` · v1.0.4 · phaser · top_down_adventure · small
 
 Hand-perfected Kenney-asset top-down Zelda-like dungeon crawler: WASD/arrow movement through 3 hand-made tile rooms, sword attack (Space/click) with swing arc, locked door + key mechanic, chest loot (coins/hearts), coin scoring, escalating enemy waves (slime/bat/skeleton) with chase/wander AI, 5-heart HUD, potion healing, stairs between floors, boss on floor 3, win after boss defeat, lose at 0 hearts, camera follow, arcade-physics wall collision.
 

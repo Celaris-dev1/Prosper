@@ -1,6 +1,6 @@
 # Phaser brick-breaking template (small) — Brick Break
 
-`phaser.breakout.small` · v1.0.1 · phaser · top_down_action · small
+`phaser.breakout.small` · v1.0.3 · phaser · top_down_action · small
 
 Paddle-and-ball brick clearing with five hand-made levels of one-, two- and three-hit bricks, falling power-ups (wide paddle, multi-ball, slow ball, extra life), a combo multiplier, angle control from where the ball meets the paddle, particles, sounds and a score. The rules are a pure module with sub-stepped collisions (no tunnelling) proven by a headless sim in which a bot clears every level and an idle or sloppy player does not. Knobs: difficulty, lives, paddle width, levels, power-ups, title.
 

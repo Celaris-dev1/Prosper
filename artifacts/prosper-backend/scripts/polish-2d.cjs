@@ -43,7 +43,7 @@ async function measure(pngB64) {
         if (o.style.strokeThickness >= 2) { const s = css(o.style.stroke); cr = Math.max(cr, ratio(fl, lum(s[0], s[1], s[2]))); }
         texts.push({ text: String(o.text).replace(/\s+/g, ' ').slice(0, 26), shown: +(font * k).toFixed(1), contrast: +cr.toFixed(2), cut: (b.x < -1 || b.y < -1 || b.x + b.width > g.config.width + 1 || b.y + b.height > g.config.height + 1) });
       }
-      if (o.input && o.input.enabled) { const b = o.getBounds(); targets.push({ w: +(b.width * k).toFixed(0), h: +(b.height * k).toFixed(0), what: String(o.text || o.texture && o.texture.key || o.type).slice(0, 20) }); }
+      if (o.input && o.input.enabled) { const b = o.getBounds(), ha = o.input.hitArea; const hw = ha && typeof ha.width === 'number' ? ha.width * Math.abs(o.scaleX) : b.width, hh = ha && typeof ha.height === 'number' ? ha.height * Math.abs(o.scaleY) : b.height; targets.push({ w: +(hw * k).toFixed(0), h: +(hh * k).toFixed(0), what: String(o.text || o.texture && o.texture.key || o.type).slice(0, 20) }); }
     }
   }
   return {
@@ -66,6 +66,7 @@ async function measure(pngB64) {
     const booted = await page.waitForFunction(() => window.game && window.game.scene && window.game.scene.getScenes(true).length > 0, null, { timeout: 60000 }).then(() => true).catch(() => false);
     const loadMs = Date.now() - t0; await sleep(1500);
     const shot = async (name) => { const b = await page.screenshot({ path: `${OUT}/${v.name}_${name}.png` }); return b.toString('base64'); };
+    const before = await page.evaluate(() => window.game.scene.getScenes(true).map((s) => s.sys.settings.key)).catch(() => []);
     const menu = await page.evaluate(measure, await shot('menu')).catch((e) => ({ error: String(e) }));
     const keys = () => page.evaluate(() => window.game.scene.getScenes(true).map((s) => s.sys.settings.key)).catch(() => []);
     const inGame = (ks) => ks.some((k) => /^(game|play|level|world|main_game|gameplay)/i.test(k) && !/over|menu|pause|hud|ui/i.test(k));
@@ -82,7 +83,8 @@ async function measure(pngB64) {
     } else await page.keyboard.press('Enter');
     await sleep(2500);
     if (!inGame(await keys())) { if (v.touch) await page.touchscreen.tap(Math.round(v.w / 2), Math.round(v.h / 2)).catch(() => null); else await page.keyboard.press('Space'); await sleep(2000); }
-    const started = inGame(await keys());
+    const after = await keys();
+    const started = inGame(after) || (before.length > 0 && after.join() !== before.join());
     const play = await page.evaluate(measure, await shot('play')).catch((e) => ({ error: String(e) }));
     out.views.push({ view: v.name, size: `${v.w}x${v.h}`, booted, loadMs, started, menu, play, errors: [...new Set(errors)].slice(0, 5) });
     await ctx.close();

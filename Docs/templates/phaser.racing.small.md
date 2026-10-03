@@ -1,6 +1,6 @@
 # Phaser racing template (small) — Turbo Circuit
 
-`phaser.racing.small` · v1.0.2 · phaser · racing · small
+`phaser.racing.small` · v1.0.4 · phaser · racing · small
 
 Hand-perfected Kenney-asset top-down racer (family racing) in the generated integration layout: arcade car physics (acceleration, braking, speed-scaled steering, drift/grip), 3 tile-grid tracks with camera lerp follow, off-road slowdown on grass/sand, barrier collisions, 3 AI opponents following waypoint lines with randomness and rubber-banding, checkpoint gates in order (no cutting), 3-lap races with countdown 3-2-1-GO, tyre-mark and dust effects, engine/collision sounds, HUD (lap x/3, position 1st-4th, race timer, best lap, minimap), win by finishing 1st-3rd on all 3 tracks for champion vs 4th = lose/retry.
 

@@ -3,21 +3,21 @@ import json
 from pathlib import Path
 
 from conductor.packs import baselines
-from core.game_system_merger import ROTATE_FILE, add_rotate_hint
+from core.game_system_merger import ROTATE_FILE, TOUCH_FILE, add_rotate_hint
 
 SEEDS = Path(__file__).resolve().parents[1] / "conductor" / "skill_seeds"
 PAGE = "<html><head><title>x</title></head><body><script src='./phaser.min.js'></script></body></html>"
 
 
-def test_rotate_hint_is_added_once_to_a_phaser_page():
+def test_rotate_hint_and_touch_script_are_added_once_to_a_phaser_page():
     t = add_rotate_hint({"index.html": PAGE})
-    assert ROTATE_FILE in t and t["index.html"].count(ROTATE_FILE) == 1 and "</head>" in t["index.html"]
+    assert ROTATE_FILE in t and TOUCH_FILE in t and t["index.html"].count(ROTATE_FILE) == 1 and t["index.html"].count(TOUCH_FILE) == 1 and "</head>" in t["index.html"]
     again = add_rotate_hint(dict(t))
-    assert again["index.html"].count(ROTATE_FILE) == 1
+    assert again["index.html"].count(ROTATE_FILE) == 1 and again["index.html"].count(TOUCH_FILE) == 1
 
 
 def test_rotate_hint_leaves_three_js_and_non_games_alone():
-    assert ROTATE_FILE not in add_rotate_hint({"index.html": "<html><head></head><body><script src='./prosper/three-probe.js'>phaser</script></body></html>"})
+    assert TOUCH_FILE not in add_rotate_hint({"index.html": "<html><head></head><body><script src='./prosper/three-probe.js'>phaser</script></body></html>"})
     assert ROTATE_FILE not in add_rotate_hint({"index.html": "<html><head></head><body>hello</body></html>"})
     assert add_rotate_hint({}) == {}
 
@@ -27,7 +27,8 @@ def test_every_phaser_seed_carries_the_hint():
     assert len(seeds) >= 20
     for d in seeds:
         assert ROTATE_FILE in (d / "units" / "index.html").read_text(), d.name
-        assert (d / "units" / ROTATE_FILE).is_file(), d.name
+        assert TOUCH_FILE in (d / "units" / "index.html").read_text(), d.name
+        assert (d / "units" / ROTATE_FILE).is_file() and (d / "units" / TOUCH_FILE).is_file(), d.name
 
 
 def test_phaser_baselines_use_the_tighter_threshold():

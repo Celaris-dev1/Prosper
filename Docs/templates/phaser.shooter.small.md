@@ -1,6 +1,6 @@
 # Phaser space shooter template (small) — Star Lancer
 
-`phaser.shooter.small` · v1.0.1 · phaser · top_down_action · small
+`phaser.shooter.small` · v1.0.3 · phaser · top_down_action · small
 
 Hand-perfected Kenney-asset vertical space shooter (family top_down_action) in the generated integration layout (systems.ts + glue.ts): PlayerController ship held in the lower band with thruster, CombatSystem projectiles (added to their group before velocity is set), EnemyAI formations over 5 waves with a UFO boss, aimed enemy fire, splitting meteors, power-up drops (shield, double shot, star), 3 lives with invulnerability blink, order-safe overlap callbacks, score/wave/best HUD, scrolling starfield, styled menu and win/lose screens.
 

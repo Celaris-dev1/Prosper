@@ -1,6 +1,6 @@
 # Phaser card_game template (small) — Blade & Deck
 
-`phaser.card_game.small` · v1.0.1 · phaser · turn_based · small
+`phaser.card_game.small` · v1.0.3 · phaser · turn_based · small
 
 Hand-perfected Kenney-asset turn-based Slay-the-Spire-style card battler (family turn_based) in the generated integration layout (systems.ts + glue.ts): 5-card hand drawn from a 20-card deck, 3 energy per turn, suit-keyed effects (spades attack, clubs heavy attack, hearts heal, diamonds block) with rank-scaling strength, mouse + 1-5/Enter/E keyboard controls, 4 ascending fights ending in a boss, enemy intent display and turn-based AI, card play/draw/discard tweens, floating damage, screen shake, win (boss defeated) and lose (player HP to 0) conditions with best-score persistence, and a post-battle 1-of-3 reward draft.
 

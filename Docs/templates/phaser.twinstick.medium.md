@@ -1,6 +1,6 @@
 # Phaser twin-stick shooter template (medium) — Neon Siege
 
-`phaser.twinstick.medium` · v1.0.0 · phaser · top_down_action · medium
+`phaser.twinstick.medium` · v1.0.2 · phaser · top_down_action · medium
 
 Twin-stick arena shooter: move with WASD, aim with the mouse, hold to fire and dash through danger with a cooldown. Waves of chasers, shooters that fire bolts and dashers that telegraph a charge close in, the last wave brings a boss that fires rings and calls reinforcements, and enemies drop rapid fire, spread shot, a one-hit shield and health. The rules are a pure module proven by a headless sim: an aiming, kiting, dashing bot wins most runs, standing still or never dodging loses, hard is harder, and drops and the dash behave as described. Knobs: difficulty, number of waves, starting health, title. Add-ons (medium): A small A11Y button with reduced motion (no camera shake or flash), high contrast and mute; the choices are saved and honour the system reduced-motion setting by default.; Unlocks achievements for first run, score milestones, a win and five runs, with a toast when one pops and the list saved on the device.; A seed that is the same for everyone each UTC day, a banner that says so, and the best score for today; games that read the seed play the same course for everyone.; Keeps the ten best scores on this device and shows the top five (with your rank) after every run.
 

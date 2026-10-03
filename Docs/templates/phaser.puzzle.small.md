@@ -1,6 +1,6 @@
 # Phaser match-3 template (small) — Gem Cascade
 
-`phaser.puzzle.small` · v1.0.1 · phaser · grid_puzzle · small
+`phaser.puzzle.small` · v1.0.3 · phaser · grid_puzzle · small
 
 Hand-perfected Kenney-asset 8x8 match-3 (family grid_puzzle): click-drag or click-click to swap adjacent tiles, automatic swap-back on no match, 3+ match clears with tween+particle puffs, gravity fall, column refill with cascade chains and a combo multiplier, levels 1-5 with a target score and a move limit, line of 4 makes a row/column blaster and L/T/5 makes a colour bomb, no starting matches plus shuffle when no legal move exists, 5s idle hint glow, six-colour gem tiles, score and moves-left HUD, win/lose screens and menu, Kenney match-3 + interface-sounds (CC0).
 

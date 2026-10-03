@@ -1,6 +1,6 @@
 # Phaser twin-stick shooter template (small) — Neon Siege
 
-`phaser.twinstick.small` · v1.0.1 · phaser · top_down_action · small
+`phaser.twinstick.small` · v1.0.3 · phaser · top_down_action · small
 
 Twin-stick arena shooter: move with WASD, aim with the mouse, hold to fire and dash through danger with a cooldown. Waves of chasers, shooters that fire bolts and dashers that telegraph a charge close in, the last wave brings a boss that fires rings and calls reinforcements, and enemies drop rapid fire, spread shot, a one-hit shield and health. The rules are a pure module proven by a headless sim: an aiming, kiting, dashing bot wins most runs, standing still or never dodging loses, hard is harder, and drops and the dash behave as described. Knobs: difficulty, number of waves, starting health, title.
 

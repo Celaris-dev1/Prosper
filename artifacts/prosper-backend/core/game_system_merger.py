@@ -957,14 +957,27 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
 
 
 ROTATE_FILE = "prosper-rotate.js"
+TOUCH_FILE = "prosper-touch.js"
 
 
 def add_rotate_hint(file_tree: FileTree) -> FileTree:
-    """Phaser builds only: a landscape canvas on an upright phone is drawn at about 40% (text near 6 px), so ship the small script that asks
-    the player to turn the phone (core/web_templates/prosper-rotate.js). Idempotent; leaves three.js builds (which resize to the screen) alone."""
+    """Phaser builds only. Two small scripts that make a landscape canvas usable on a phone, loaded from index.html (core/web_templates):
+    prosper-rotate.js asks the player to turn an upright phone (the canvas is otherwise drawn at about 40%, text near 6 px), and
+    prosper-touch.js widens touch targets smaller than 44 px into free space. Idempotent; leaves three.js builds (which resize to the screen) alone."""
     html = file_tree.get("index.html") if isinstance(file_tree, dict) else None
-    if not html or ROTATE_FILE in html or "phaser" not in html.lower() or "three-probe" in html or "prosper/three/" in html:
+    if not html or "phaser" not in html.lower() or "three-probe" in html or "prosper/three/" in html:
         return file_tree
+    wt = Path(__file__).parent / "web_templates"
+    for name in (ROTATE_FILE, TOUCH_FILE):
+        if name in html:
+            file_tree.setdefault(name, (wt / name).read_text(encoding="utf-8"))
+            continue
+        tag = f'<script src="./{name}"></script>'
+        html = html.replace("</head>", f"  {tag}\n</head>", 1) if "</head>" in html else html.replace("</body>", f"  {tag}\n</body>", 1) if "</body>" in html else html + tag
+        if tag in html:
+            file_tree[name] = (wt / name).read_text(encoding="utf-8")
+    file_tree["index.html"] = html
+    return file_tree
     tag = f'<script src="./{ROTATE_FILE}"></script>'
     html = html.replace("</head>", f"  {tag}\n</head>", 1) if "</head>" in html else html.replace("</body>", f"  {tag}\n</body>", 1) if "</body>" in html else html + tag
     if tag not in html:

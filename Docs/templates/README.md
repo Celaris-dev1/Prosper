@@ -12,8 +12,8 @@
 | [phaser.management.small](phaser.management.small.md) | phaser | management | small | gated | 6 |
 | [phaser.narrative_ui.small](phaser.narrative_ui.small.md) | phaser | narrative_ui | small | gated | 5 |
 | [phaser.physics.small](phaser.physics.small.md) | phaser | physics_toy | small | gated | 3 |
-| [phaser.platformer.medium](phaser.platformer.medium.md) | phaser | side_view | medium | gated | 0 |
-| [phaser.platformer.small](phaser.platformer.small.md) | phaser | side_view | small | perfected | 0 |
+| [phaser.platformer.medium](phaser.platformer.medium.md) | phaser | side_view | medium | gated | 4 |
+| [phaser.platformer.small](phaser.platformer.small.md) | phaser | side_view | small | gated | 5 |
 | [phaser.puzzle.small](phaser.puzzle.small.md) | phaser | grid_puzzle | small | gated | 3 |
 | [phaser.racing.small](phaser.racing.small.md) | phaser | racing | small | gated | 4 |
 | [phaser.rpg_battle.small](phaser.rpg_battle.small.md) | phaser | turn_based | small | gated | 6 |

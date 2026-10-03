@@ -1,6 +1,6 @@
 # Phaser branching story template (small) — Lighthouse Night
 
-`phaser.narrative_ui.small` · v1.0.1 · phaser · narrative_ui · small
+`phaser.narrative_ui.small` · v1.0.3 · phaser · narrative_ui · small
 
 Choice-driven visual novel / detective story (family narrative_ui) with Kenney tiny-dungeon portraits (CC0): twenty-one scenes, trust, nerve and clues stats that gate choices, six endings from a perfect case to a wrong arrest, typewriter text with skip, numbered-key and click choices, locked choices that show what they need, autosave and score. The story engine is a pure module; a headless sim walks every path and proves every scene and ending is reachable with no dead ends. Knobs: difficulty (stat requirements), text speed, accent colours.
 
