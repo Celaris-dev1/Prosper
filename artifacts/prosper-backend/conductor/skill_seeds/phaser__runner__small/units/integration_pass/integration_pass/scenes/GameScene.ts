@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { startAddons, runSeed, type AddonLink } from '../addons_glue';
 import { W, H, label, cfgOf, sfx, floatText, FONT } from '../../../ui_system/Ui';
 import { Runner, GROUND, PX, PW, PH, SLIDE_H, M, type Obstacle } from '../../../runner_system/Runner';
 
@@ -18,12 +19,14 @@ export class GameScene extends Phaser.Scene {
   private dust!: Phaser.GameObjects.Particles.ParticleEmitter;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private ended = false;
+  private ad!: AddonLink;
   constructor() { super('Game'); }
 
   create() {
     const cfg = cfgOf(this), d = (['easy', 'normal', 'hard'].includes(cfg.difficulty) ? cfg.difficulty : 'normal') as keyof typeof SPEED;
-    this.g = new Runner({ lives: Math.max(1, cfg.lives + (d === 'easy' ? 2 : d === 'hard' ? -1 : 0)), speed: SPEED[d], course: Math.max(200, cfg.course), shields: !!cfg.shields, seed: Date.now() & 0xffff });
+    this.g = new Runner({ lives: Math.max(1, cfg.lives + (d === 'easy' ? 2 : d === 'hard' ? -1 : 0)), speed: SPEED[d], course: Math.max(200, cfg.course), shields: !!cfg.shields, seed: runSeed() });
     this.obj.clear(); this.ended = false;
+    this.ad = startAddons(this, cfg.title, () => this.g.score);
     this.sky = this.add.image(0, 0, 'sky').setOrigin(0).setDisplaySize(W, H);
     this.far = this.add.tileSprite(0, 0, W, H, 'hills_far').setOrigin(0); this.near = this.add.tileSprite(0, 0, W, H, 'hills_near').setOrigin(0);
     this.ground = this.add.graphics().setDepth(3);
@@ -42,6 +45,7 @@ export class GameScene extends Phaser.Scene {
 
   update(_t: number, delta: number) {
     if (this.ended) return;
+    this.ad.update(_t, delta);
     const g = this.g, k = this.keys, dt = Math.min(delta, 50) / 1000;
     const held = k.up.isDown || k.w.isDown || k.space.isDown || this.input.activePointer.isDown && this.input.activePointer.y <= H * 0.72;
     g.jumpHeld(held);
@@ -49,7 +53,7 @@ export class GameScene extends Phaser.Scene {
     g.step(dt);
     for (const e of g.events.splice(0)) this.handle(e);
     this.render();
-    if (g.over || g.won) { this.ended = true; this.time.delayedCall(g.won ? 800 : 1000, () => this.scene.start('GameOver', { won: g.won, score: g.score, meters: Math.min(g.meters, g.course), coins: g.coinCount, course: g.course })); }
+    if (g.over || g.won) { this.ended = true; this.ad.end(g.won, g.score); this.time.delayedCall(g.won ? 800 : 1000, () => this.scene.start('GameOver', { won: g.won, score: g.score, meters: Math.min(g.meters, g.course), coins: g.coinCount, course: g.course })); }
   }
 
   private handle(e: [string, any?]) {

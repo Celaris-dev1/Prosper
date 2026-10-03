@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { startAddons, runSeed, type AddonLink } from '../addons_glue';
 import { W, H, label, cfgOf, sfx, floatText, FONT } from '../../../ui_system/Ui';
 import { Survivors, PR, type Enemy, type Upgrade } from '../../../survivors_system/Survivors';
 
@@ -16,13 +17,15 @@ export class GameScene extends Phaser.Scene {
   private menu: Phaser.GameObjects.GameObject[] = [];
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private ended = false;
+  private ad!: AddonLink;
   private shotSfx = 0;
   constructor() { super('Game'); }
 
   create() {
     const cfg = cfgOf(this), d = (['easy', 'normal', 'hard'].includes(cfg.difficulty) ? cfg.difficulty : 'normal') as keyof typeof SPEED;
-    this.g = new Survivors({ speed: SPEED[d], minutes: Math.max(0.5, cfg.minutes), hp: Math.max(20, cfg.hp), seed: Date.now() & 0xffff });
+    this.g = new Survivors({ speed: SPEED[d], minutes: Math.max(0.5, cfg.minutes), hp: Math.max(20, cfg.hp), seed: runSeed() });
     this.eImg.clear(); this.sImg = []; this.gImg = []; this.menu = []; this.ended = false;
+    this.ad = startAddons(this, cfg.title, () => Math.round(this.g.kills * 10 + this.g.level * 50 + this.g.t * 5));
     this.add.tileSprite(0, 0, W, H, 'floor').setOrigin(0);
     this.hero = this.add.image(this.g.px, this.g.py, 'hero').setDepth(10);
     this.bursts = this.add.particles(0, 0, 'spark', { speed: { min: 40, max: 160 }, lifespan: 350, scale: { start: 1, end: 0 }, emitting: false }).setDepth(8);
@@ -35,6 +38,7 @@ export class GameScene extends Phaser.Scene {
 
   update(_t: number, delta: number) {
     if (this.ended) return;
+    this.ad.update(_t, delta);
     const g = this.g, k = this.keys, dt = Math.min(delta, 50) / 1000;
     if (g.pending) { if (!this.menu.length) this.openMenu(g.pending); [k.one, k.two, k.three].forEach((key, i) => { if (Phaser.Input.Keyboard.JustDown(key)) this.choose(i); }); this.render(); return; }
     let dx = (k.right.isDown || k.d.isDown ? 1 : 0) - (k.left.isDown || k.a.isDown ? 1 : 0), dy = (k.down.isDown || k.s.isDown ? 1 : 0) - (k.up.isDown || k.w.isDown ? 1 : 0);
@@ -42,7 +46,7 @@ export class GameScene extends Phaser.Scene {
     g.move(dx, dy); g.step(dt);
     for (const e of g.events.splice(0)) this.handle(e);
     this.render();
-    if (g.over || g.won) { this.ended = true; const score = Math.round(g.kills * 10 + g.level * 50 + (g.won ? 2000 : g.t * 5)); this.time.delayedCall(g.won ? 800 : 900, () => this.scene.start('GameOver', { won: g.won, score, seconds: g.t, kills: g.kills, level: g.level })); }
+    if (g.over || g.won) { this.ended = true; const score = Math.round(g.kills * 10 + g.level * 50 + (g.won ? 2000 : g.t * 5)); this.ad.end(g.won, score); this.time.delayedCall(g.won ? 800 : 900, () => this.scene.start('GameOver', { won: g.won, score, seconds: g.t, kills: g.kills, level: g.level })); }
   }
 
   private handle(e: [string, any?]) {

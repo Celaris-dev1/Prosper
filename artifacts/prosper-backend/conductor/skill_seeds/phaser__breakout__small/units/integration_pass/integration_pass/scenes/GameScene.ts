@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { startAddons, runSeed, type AddonLink } from '../addons_glue';
 import { W, H, label, cfgOf, hex, sfx, floatText, FONT } from '../../../ui_system/Ui';
 import { Breakout, BRICK_W, BRICK_H, BALL_R, PADDLE_Y, PADDLE_H, type Brick } from '../../../breakout_system/Breakout';
 import { BRICK_COLORS } from './PreloaderScene';
@@ -17,12 +18,14 @@ export class GameScene extends Phaser.Scene {
   private bursts!: Phaser.GameObjects.Particles.ParticleEmitter;
   private level = -1;
   private ended = false;
+  private ad!: AddonLink;
   constructor() { super('Game'); }
 
   create() {
     const cfg = cfgOf(this), d = (['easy', 'normal', 'hard'].includes(cfg.difficulty) ? cfg.difficulty : 'normal') as keyof typeof SPEED;
-    this.g = new Breakout({ lives: Math.max(1, cfg.lives + (d === 'easy' ? 2 : d === 'hard' ? -1 : 0)), paddleWidth: cfg.paddleWidth, levels: cfg.levels, speed: SPEED[d], powerups: !!cfg.powerups, seed: Date.now() & 0xffff });
+    this.g = new Breakout({ lives: Math.max(1, cfg.lives + (d === 'easy' ? 2 : d === 'hard' ? -1 : 0)), paddleWidth: cfg.paddleWidth, levels: cfg.levels, speed: SPEED[d], powerups: !!cfg.powerups, seed: runSeed() });
     this.brickImgs.clear(); this.ballImgs = []; this.capImgs = []; this.level = -1; this.ended = false;
+    this.ad = startAddons(this, cfg.title, () => this.g.score);
     this.add.rectangle(0, 0, W, H, 0x0c1020).setOrigin(0);
     for (let i = 0; i < 60; i++) this.add.rectangle((i * 197) % W, (i * 89) % H, 2, 2, 0xffffff, 0.15);
     this.paddle = this.add.image(W / 2, PADDLE_Y, 'paddle').setDepth(5);
@@ -47,12 +50,13 @@ export class GameScene extends Phaser.Scene {
 
   update(_t: number, delta: number) {
     if (this.ended) return;
+    this.ad.update(_t, delta);
     const dt = Math.min(delta, 50) / 1000, k = this.keys, g = this.g;
     if (k.left.isDown || k.a.isDown) g.movePaddle(g.paddleX - 620 * dt); if (k.right.isDown || k.d.isDown) g.movePaddle(g.paddleX + 620 * dt);
     g.step(dt);
     for (const e of g.events.splice(0)) this.handle(e);
     this.render();
-    if (g.over || g.won) { this.ended = true; this.time.delayedCall(g.won ? 700 : 900, () => this.scene.start('GameOver', { won: g.won, score: g.score, level: g.level + 1 })); }
+    if (g.over || g.won) { this.ended = true; this.ad.end(g.won, g.score); this.time.delayedCall(g.won ? 700 : 900, () => this.scene.start('GameOver', { won: g.won, score: g.score, level: g.level + 1 })); }
   }
 
   private handle(e: ReturnType<Breakout['step']> extends void ? any : any) {

@@ -3,7 +3,7 @@ var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { en
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
 // conductor/skill_seeds/phaser__survivors__small/units/integration_pass/integration_pass/main.ts
-import Phaser6 from "phaser";
+import Phaser7 from "phaser";
 
 // conductor/skill_seeds/phaser__survivors__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
 import Phaser2 from "phaser";
@@ -436,9 +436,164 @@ var MainMenuScene = class extends Phaser3.Scene {
 };
 
 // conductor/skill_seeds/phaser__survivors__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+import Phaser5 from "phaser";
+
+// conductor/skill_seeds/phaser__survivors__small/units/integration_pass/integration_pass/addons/host.ts
 import Phaser4 from "phaser";
+var AddonHost = class {
+  constructor(scene, ctx) {
+    __publicField(this, "scene");
+    __publicField(this, "ctx");
+    __publicField(this, "caps", {});
+    __publicField(this, "bus", new Phaser4.Events.EventEmitter());
+    this.scene = scene;
+    this.ctx = ctx;
+  }
+  get state() {
+    return this.ctx.state;
+  }
+  get width() {
+    return this.ctx.width;
+  }
+  get height() {
+    return this.ctx.height;
+  }
+  /** Glue: register what add-ons may use, e.g. provide({ player, solids }). */
+  provide(caps) {
+    for (const k of Object.keys(caps)) if (caps[k] !== void 0 && caps[k] !== null) this.caps[k] = caps[k];
+  }
+  has(cap) {
+    return this.caps[cap] !== void 0;
+  }
+  get(cap) {
+    return this.caps[cap];
+  }
+  /** Add-ons: `host.cap('player')` — throws a readable error when missing. */
+  cap(cap) {
+    if (this.caps[cap] === void 0) throw new Error(`capability '${cap}' was not provided by the glue`);
+    return this.caps[cap];
+  }
+  on(event, fn) {
+    this.bus.on(event, fn);
+  }
+  off(event, fn) {
+    this.bus.off(event, fn);
+  }
+  once(event, fn) {
+    this.bus.once(event, fn);
+  }
+  emit(event, ...args) {
+    try {
+      this.bus.emit(event, ...args);
+    } catch (e) {
+      console.error("[addons] listener for", event, "failed", e);
+    }
+  }
+  /** Score goes through the glue's own counter when it provides one. */
+  addScore(n) {
+    const f = this.caps.addScore;
+    if (typeof f === "function") f(n);
+    else this.ctx.state.score = (this.ctx.state.score || 0) + n;
+  }
+  destroy() {
+    this.bus.removeAllListeners();
+    this.caps = {};
+  }
+};
+var AddonRunner = class {
+  constructor(host, list) {
+    this.host = host;
+    __publicField(this, "entries");
+    this.entries = list.map(([mod, opts]) => ({ mod, opts, report: { id: mod.id, installed: false, missing: [] } }));
+    const w = window;
+    w.__prosperAddons = {
+      ids: this.entries.map((e) => e.mod.id),
+      reports: () => this.reports(),
+      selfTest: (id) => this.selfTest(id),
+      host
+    };
+  }
+  installAll() {
+    for (const e of this.entries) {
+      e.report.missing = (e.mod.needs || []).filter((c) => !this.host.has(c));
+      if (e.report.missing.length) {
+        console.error(`[addons] ${e.mod.id} not installed: missing ${e.report.missing.join(", ")}`);
+        continue;
+      }
+      try {
+        e.inst = e.mod.install(this.host, e.opts);
+        e.report.installed = true;
+      } catch (err) {
+        e.report.error = String(err && err.stack || err);
+        console.error(`[addons] ${e.mod.id} install failed`, err);
+      }
+    }
+  }
+  update(time, delta) {
+    for (const e of this.entries) {
+      if (!e.report.installed || !e.inst || !e.inst.update) continue;
+      try {
+        e.inst.update(time, delta);
+      } catch (err) {
+        if (!e.report.error) console.error(`[addons] ${e.mod.id} update failed`, err);
+        e.report.error = String(err && err.stack || err);
+      }
+    }
+  }
+  reports() {
+    return this.entries.map((e) => {
+      let info;
+      try {
+        info = e.inst && e.inst.report ? e.inst.report() : void 0;
+      } catch (err) {
+        info = { reportError: String(err) };
+      }
+      return { ...e.report, info };
+    });
+  }
+  async selfTest(id) {
+    const e = this.entries.find((x) => x.mod.id === id);
+    if (!e) return { ok: false, detail: "no such add-on" };
+    if (!e.report.installed) return { ok: false, detail: e.report.missing.length ? `missing ${e.report.missing.join(", ")}` : `install failed: ${e.report.error}` };
+    if (!e.inst || !e.inst.selfTest) return { ok: true, detail: "no self-test" };
+    try {
+      return await e.inst.selfTest();
+    } catch (err) {
+      return { ok: false, detail: "self-test threw: " + String(err && err.message || err) };
+    }
+  }
+  destroy() {
+    for (const e of this.entries) {
+      try {
+        e.inst && e.inst.destroy && e.inst.destroy();
+      } catch (err) {
+      }
+    }
+    this.host.destroy();
+  }
+};
+
+// conductor/skill_seeds/phaser__survivors__small/units/integration_pass/integration_pass/addons/index.ts
+var ADDONS = [];
+
+// conductor/skill_seeds/phaser__survivors__small/units/integration_pass/integration_pass/addons_glue.ts
+var runSeed = () => {
+  const d = window.__prosperDaily;
+  return d && typeof d.seed === "number" ? d.seed : Date.now() & 65535;
+};
+function startAddons(scene, title, getScore) {
+  const host = new AddonHost(scene, { state: { score: 0 }, width: scene.scale.width, height: scene.scale.height });
+  host.provide({ scene, getScore, title });
+  const runner = new AddonRunner(host, ADDONS);
+  runner.installAll();
+  host.emit("start");
+  scene.events.once("shutdown", () => runner.destroy());
+  return { update: (t, d) => runner.update(t, d), end: (won, score) => host.emit(won ? "won" : "lost", score) };
+}
+
+// conductor/skill_seeds/phaser__survivors__small/units/integration_pass/integration_pass/scenes/GameScene.ts
 var SPEED = { easy: 0.8, normal: 1, hard: 1.25 };
-var GameScene = class extends Phaser4.Scene {
+var GameScene = class extends Phaser5.Scene {
   constructor() {
     super("Game");
     __publicField(this, "g");
@@ -452,16 +607,18 @@ var GameScene = class extends Phaser4.Scene {
     __publicField(this, "menu", []);
     __publicField(this, "keys");
     __publicField(this, "ended", false);
+    __publicField(this, "ad");
     __publicField(this, "shotSfx", 0);
   }
   create() {
     const cfg = cfgOf(this), d = ["easy", "normal", "hard"].includes(cfg.difficulty) ? cfg.difficulty : "normal";
-    this.g = new Survivors({ speed: SPEED[d], minutes: Math.max(0.5, cfg.minutes), hp: Math.max(20, cfg.hp), seed: Date.now() & 65535 });
+    this.g = new Survivors({ speed: SPEED[d], minutes: Math.max(0.5, cfg.minutes), hp: Math.max(20, cfg.hp), seed: runSeed() });
     this.eImg.clear();
     this.sImg = [];
     this.gImg = [];
     this.menu = [];
     this.ended = false;
+    this.ad = startAddons(this, cfg.title, () => Math.round(this.g.kills * 10 + this.g.level * 50 + this.g.t * 5));
     this.add.tileSprite(0, 0, W, H, "floor").setOrigin(0);
     this.hero = this.add.image(this.g.px, this.g.py, "hero").setDepth(10);
     this.bursts = this.add.particles(0, 0, "spark", { speed: { min: 40, max: 160 }, lifespan: 350, scale: { start: 1, end: 0 }, emitting: false }).setDepth(8);
@@ -473,11 +630,12 @@ var GameScene = class extends Phaser4.Scene {
   }
   update(_t, delta) {
     if (this.ended) return;
+    this.ad.update(_t, delta);
     const g = this.g, k = this.keys, dt = Math.min(delta, 50) / 1e3;
     if (g.pending) {
       if (!this.menu.length) this.openMenu(g.pending);
       [k.one, k.two, k.three].forEach((key, i) => {
-        if (Phaser4.Input.Keyboard.JustDown(key)) this.choose(i);
+        if (Phaser5.Input.Keyboard.JustDown(key)) this.choose(i);
       });
       this.render();
       return;
@@ -498,6 +656,7 @@ var GameScene = class extends Phaser4.Scene {
     if (g.over || g.won) {
       this.ended = true;
       const score = Math.round(g.kills * 10 + g.level * 50 + (g.won ? 2e3 : g.t * 5));
+      this.ad.end(g.won, score);
       this.time.delayedCall(g.won ? 800 : 900, () => this.scene.start("GameOver", { won: g.won, score, seconds: g.t, kills: g.kills, level: g.level }));
     }
   }
@@ -590,8 +749,8 @@ var GameScene = class extends Phaser4.Scene {
 };
 
 // conductor/skill_seeds/phaser__survivors__small/units/integration_pass/integration_pass/scenes/GameOverScene.ts
-import Phaser5 from "phaser";
-var GameOverScene = class extends Phaser5.Scene {
+import Phaser6 from "phaser";
+var GameOverScene = class extends Phaser6.Scene {
   constructor() {
     super("GameOver");
   }
@@ -616,15 +775,15 @@ var GameOverScene = class extends Phaser5.Scene {
 
 // conductor/skill_seeds/phaser__survivors__small/units/integration_pass/integration_pass/main.ts
 var config = {
-  type: Phaser6.AUTO,
+  type: Phaser7.AUTO,
   parent: "game",
   width: 960,
   height: 540,
   backgroundColor: "#0c1020",
-  scale: { mode: Phaser6.Scale.FIT, autoCenter: Phaser6.Scale.CENTER_BOTH },
+  scale: { mode: Phaser7.Scale.FIT, autoCenter: Phaser7.Scale.CENTER_BOTH },
   scene: [PreloaderScene, MainMenuScene, GameScene, GameOverScene]
 };
-var game = new Phaser6.Game(config);
+var game = new Phaser7.Game(config);
 window.game = game;
 var main_default = game;
 export {

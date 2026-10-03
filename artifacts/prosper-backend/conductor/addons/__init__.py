@@ -31,6 +31,7 @@ RUNTIME = ROOT / "runtime" / "host.ts"
 RUNTIME_3D = ROOT / "runtime3d" / "host.js"
 OUT_DIR = "integration_pass/addons"          # unit-relative, next to systems.ts
 OUT_DIR_3D = "addons"                        # three.js builds keep add-ons at the unit root, next to runtime/
+COMMON_PHASER = "common_phaser"              # add-ons that fit any Phaser seed wired with addons_glue.ts (listed per template in addon.json)
 COMMON_3D = "common_3d"                      # add-ons that fit every three.js template (capabilities from Game.addonCaps())
 RUNTIME_DIRS = ("runtime", "runtime3d", "__pycache__")
 
@@ -170,7 +171,7 @@ def select(family: str, scale: str, description: str = "", template: str = "") -
     scale = (scale or "small").lower()
     text = (description or "").lower()
     chosen = []
-    pool = catalog(family) + (catalog(COMMON_3D) if str(template).startswith("threejs.") else [])
+    pool = catalog(family) + (catalog(COMMON_3D) if str(template).startswith("threejs.") else []) + (catalog(COMMON_PHASER) if str(template).startswith("phaser.") else [])
     for a in pool:
         if a.get("templates") and template and template not in a["templates"]:
             continue

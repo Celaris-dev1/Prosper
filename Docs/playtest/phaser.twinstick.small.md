@@ -1,6 +1,6 @@
 # Playtest sheet: phaser.twinstick.small
 
-Phaser twin-stick shooter template (small) — Neon Siege · v1.0.0 · phaser · top_down_action · small
+Phaser twin-stick shooter template (small) — Neon Siege · v1.0.1 · phaser · top_down_action · small
 
 Twin-stick arena shooter: move with WASD, aim with the mouse, hold to fire and dash through danger with a cooldown. Waves of chasers, shooters that fire bolts and dashers that telegraph a charge close in, the last wave brings a boss that fires rings and calls reinforcements, and enemies drop rapid f
 

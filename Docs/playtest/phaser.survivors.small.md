@@ -1,6 +1,6 @@
 # Playtest sheet: phaser.survivors.small
 
-Phaser survivor-arena template (small) — Last Light · v1.0.0 · phaser · top_down_action · small
+Phaser survivor-arena template (small) — Last Light · v1.0.1 · phaser · top_down_action · small
 
 Top-down auto-fire survivor arena: the hero shoots the nearest enemy on its own while you move, grunts, fast swarmers and tanks stream in from the edges, killed enemies drop XP gems, and every level pauses for a pick of one of three upgrades (damage, fire rate, extra barrels, speed, health, magnet, 
 

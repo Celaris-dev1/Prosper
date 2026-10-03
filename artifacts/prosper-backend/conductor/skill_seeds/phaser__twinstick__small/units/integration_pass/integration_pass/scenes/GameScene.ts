@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { startAddons, runSeed, type AddonLink } from '../addons_glue';
 import { W, H, label, cfgOf, sfx, floatText, FONT } from '../../../ui_system/Ui';
 import { Twinstick, PR, type Enemy } from '../../../twinstick_system/Twinstick';
 
@@ -16,13 +17,15 @@ export class GameScene extends Phaser.Scene {
   private bursts!: Phaser.GameObjects.Particles.ParticleEmitter;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private ended = false;
+  private ad!: AddonLink;
   private shotSfx = 0;
   constructor() { super('Game'); }
 
   create() {
     const cfg = cfgOf(this), d = (['easy', 'normal', 'hard'].includes(cfg.difficulty) ? cfg.difficulty : 'normal') as keyof typeof SPEED;
-    this.g = new Twinstick({ speed: SPEED[d], waves: Math.max(1, cfg.waves), hp: Math.max(20, cfg.hp), seed: Date.now() & 0xffff });
+    this.g = new Twinstick({ speed: SPEED[d], waves: Math.max(1, cfg.waves), hp: Math.max(20, cfg.hp), seed: runSeed() });
     this.eImg.clear(); this.bImg = []; this.dImg = []; this.ended = false;
+    this.ad = startAddons(this, cfg.title, () => Math.round(this.g.kills * 15 + this.g.wave * 100));
     this.add.tileSprite(0, 0, W, H, 'floor').setOrigin(0);
     this.hero = this.add.image(this.g.px, this.g.py, 'hero').setDepth(10);
     this.fx = this.add.image(0, 0, 'shieldfx').setDepth(11).setVisible(false);
@@ -38,13 +41,14 @@ export class GameScene extends Phaser.Scene {
 
   update(_t: number, delta: number) {
     if (this.ended) return;
+    this.ad.update(_t, delta);
     const g = this.g, k = this.keys, dt = Math.min(delta, 50) / 1000, p = this.input.activePointer;
     g.move((k.right.isDown || k.d.isDown ? 1 : 0) - (k.left.isDown || k.a.isDown ? 1 : 0), (k.down.isDown || k.s.isDown ? 1 : 0) - (k.up.isDown || k.w.isDown ? 1 : 0));
     g.aimAt(p.x, p.y); g.fire(p.leftButtonDown() || k.j.isDown);
     g.step(dt);
     for (const e of g.events.splice(0)) this.handle(e);
     this.render();
-    if (g.over || g.won) { this.ended = true; const score = Math.round(g.kills * 15 + g.wave * 100 + (g.won ? 1500 + g.hp * 5 : 0)); this.time.delayedCall(g.won ? 900 : 1000, () => this.scene.start('GameOver', { won: g.won, score, seconds: g.t, kills: g.kills, wave: g.wave })); }
+    if (g.over || g.won) { this.ended = true; const score = Math.round(g.kills * 15 + g.wave * 100 + (g.won ? 1500 + g.hp * 5 : 0)); this.ad.end(g.won, score); this.time.delayedCall(g.won ? 900 : 1000, () => this.scene.start('GameOver', { won: g.won, score, seconds: g.t, kills: g.kills, wave: g.wave })); }
   }
 
   private handle(e: [string, any?]) {
