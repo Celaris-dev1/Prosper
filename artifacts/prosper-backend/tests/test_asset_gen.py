@@ -131,3 +131,26 @@ def test_real_models_make_a_sprite_and_an_upright_mesh(tmp_path):
     mesh = trimesh.load(m["path"], force="mesh")
     assert mesh.extents[1] == max(mesh.extents) and len(mesh.faces) <= 20000        # a tree stands: its tallest axis is y
     assert provenance.audit(tmp_path)["ok"] and licenses.scan(tmp_path)["uncovered"] == []
+
+
+def test_kits3d_pick_records_paths_relative_to_the_picked_folder_even_for_subdir_dot(tmp_path, monkeypatch):
+    """Regression: with subdir '.' the licence record lost the first two characters of every file name, so the files looked unlicensed."""
+    from conductor.asset_fetcher import kits3d
+    kits = tmp_path / "kits"
+    kd = kits / "demo-sounds"
+    (kd / "sounds").mkdir(parents=True)
+    (kd / "sounds" / "click_001.ogg").write_bytes(b"ogg")
+    (kd / "sounds" / "boom.ogg").write_bytes(b"ogg")
+    (kd / "LICENSE.txt").write_text("CC0")
+    (kd / "kit.json").write_text(json.dumps({"slug": "demo-sounds", "kind": "audio", "license": "CC0-1.0", "source": "https://kenney.nl/assets/demo-sounds", "attribution": "Kenney (www.kenney.nl)",
+                                             "tags": [], "files": ["sounds/click_001.ogg", "sounds/boom.ogg"]}))
+    monkeypatch.setenv("PROSPER_ASSET_KITS_DIR", str(kits))
+    monkeypatch.setitem(kits3d.KITS, "demo-sounds", {"kind": "audio", "tags": []})
+    dest = tmp_path / "game" / "assets"
+    for sub in (".", "audio"):
+        r = kits3d.pick("demo-sounds", ["click_001", "boom"], dest, sub)
+        assert r["missing"] == []
+        rec = json.loads((dest / sub / "licenses.json").read_text())["records"][0]
+        assert sorted(rec["paths"]) == ["LICENSE-demo-sounds.txt", "boom.ogg", "click_001.ogg"], (sub, rec["paths"])
+    scan = licenses.scan(dest)
+    assert scan["uncovered"] == [], scan["uncovered"]

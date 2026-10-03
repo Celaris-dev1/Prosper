@@ -5,7 +5,7 @@
 | [godot.arena_3d.small](godot.arena_3d.small.md) | godot | 3d:arena_3d | small | **failing** | 0 |
 | [phaser.action.small](phaser.action.small.md) | phaser | unknown | small | **failing** | 0 |
 | [phaser.adventure.small](phaser.adventure.small.md) | phaser | top_down_adventure | small | gated | 3 |
-| [phaser.arcade.small](phaser.arcade.small.md) | phaser | top_down_action | small | **failing** | 0 |
+| [phaser.breakout.small](phaser.breakout.small.md) | phaser | top_down_action | small | gated | 8 |
 | [phaser.card_game.medium](phaser.card_game.medium.md) | phaser | turn_based | medium | gated | 0 |
 | [phaser.card_game.small](phaser.card_game.small.md) | phaser | turn_based | small | gated | 2 |
 | [phaser.classic.small](phaser.classic.small.md) | phaser | unknown | small | gated | 0 |

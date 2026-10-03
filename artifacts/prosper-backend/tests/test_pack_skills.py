@@ -65,6 +65,14 @@ def test_the_3d_strategy_skill_is_accurate(written):
 
 
 def test_failing_templates_are_never_recommended_as_a_start(written):
-    out, _ = written
-    t = (out / "prosper-top-down-action" / "SKILL.md").read_text()
-    assert "**failing**" in t and "phaser.arcade.small" in t and "**Start from `phaser.arcade.small`**" not in t
+    out, w = written
+    packs = registry.primary(registry.discover())
+    failing = {i for i, m in packs.items() if m.get("kind") == "template" and m.get("failing")}
+    seen_failing_row = False
+    for f in w["family"]:
+        t = f.read_text()
+        start = re.search(r"\*\*Start from `([^`]+)`", t)
+        if start:
+            assert start.group(1) not in failing, (f, start.group(1))
+        seen_failing_row |= "**failing**" in t
+    assert failing and seen_failing_row, "the catalogue still has failing templates; the skills must show them as failing"

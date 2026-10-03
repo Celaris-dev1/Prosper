@@ -177,7 +177,7 @@ def pick(slug: str, names: Iterable[str], dest: Path, subdir: str = "assets3d") 
     out = dest / subdir
     out.mkdir(parents=True, exist_ok=True)
     by_stem = {Path(f).stem: f for f in meta["files"]}
-    copied, missing = [], []
+    copied, missing, in_out = [], [], []          # in_out: the same files relative to the picked folder (what licenses.json lists)
     for n in names:
         rel = by_stem.get(n) or by_stem.get(Path(n).stem)
         if not rel:
@@ -186,17 +186,19 @@ def pick(slug: str, names: Iterable[str], dest: Path, subdir: str = "assets3d") 
         t = out / Path(rel).name
         shutil.copyfile(d / rel, t)
         copied.append(t.relative_to(dest).as_posix())
+        in_out.append(t.name)
     if meta["kind"] == "models" and copied and (d / "models" / "Textures").is_dir():
         (out / "Textures").mkdir(exist_ok=True)
         for tex in (d / "models" / "Textures").iterdir():
             shutil.copyfile(tex, out / "Textures" / tex.name)
         copied.append(f"{subdir}/Textures/*")
+        in_out.append("Textures/*")
     lic_p = out / "licenses.json"
     cur = json.loads(lic_p.read_text(encoding="utf-8")) if lic_p.is_file() else {"records": []}
     # the record names exactly the files picked from this kit (a file added later is not covered by it)
     # paths are relative to licenses.json itself (the picked folder), so the record still matches when the template
     # is nested under a unit directory
-    covered = [c[len(subdir) + 1:] for c in copied] + [f"LICENSE-{slug}.txt"]
+    covered = in_out + [f"LICENSE-{slug}.txt"]       # not sliced from `copied`: a subdir of "." made that cut two characters off every name
     prior = next((r for r in cur["records"] if r.get("pack") == f"Kenney {slug.replace('-', ' ').title()}"), None)
     if prior:
         covered = sorted(set(prior["paths"]) | set(covered))

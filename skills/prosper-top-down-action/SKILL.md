@@ -11,11 +11,11 @@ Top-down/free-move real-time combat: space shooter, twin-stick, bullet hell, are
 
 | template | scale | verified | knobs |
 |---|---|---|---|
-| `phaser.arcade.small` | small | **failing** | 0 |
+| `phaser.breakout.small` | small | gated | 8 |
 | `phaser.shooter.small` | small | gated | 3 |
 | `phaser.shooter.medium` | medium | gated | 0 |
 
-**Start from `phaser.shooter.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
+**Start from `phaser.breakout.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
 
 ## Knobs
 
@@ -23,8 +23,14 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 | knob | type | range | meaning | in |
 |---|---|---|---|---|
-| `lives` | int | 1..9 | Lives at the start | shooter.small |
-| `title` | string | text | Title on the menu | shooter.small |
+| `accent` | string | text | Accent colour | breakout.small |
+| `accent2` | string | text | Second accent colour | breakout.small |
+| `difficulty` | choice | easy / normal / hard | Ball speed (easy 0.85x, hard 1.2x) and lives (easy +2, hard -1) | breakout.small |
+| `levels` | int | 1..5 | Levels in the game | breakout.small |
+| `lives` | int | 1..9 | Lives at the start (before the difficulty adjustment) | breakout.small, shooter.small |
+| `paddle_width` | int | 60..220 | Paddle width in pixels | breakout.small |
+| `powerups` | bool | text | Falling power-ups on or off | breakout.small |
+| `title` | string | text | Title on the menu | breakout.small, shooter.small |
 | `waves` | int | 1..5 | Waves to survive | shooter.small |
 
 ## Add-ons

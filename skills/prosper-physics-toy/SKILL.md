@@ -5,7 +5,7 @@ description: Build and customise aim-and-launch physics games with Prosper's phy
 
 # physics_toy (phaser)
 
-Aim-and-launch physics: slingshot, golf, pinball, breakout.
+Aim-and-launch physics: slingshot, golf, pinball.
 
 ## Templates
 
