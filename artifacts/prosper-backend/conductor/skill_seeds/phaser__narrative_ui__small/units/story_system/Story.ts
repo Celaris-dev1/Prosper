@@ -4,7 +4,7 @@ export const STATS: Stat[] = ['trust', 'nerve', 'clues'];
 export type Fx = Partial<Record<Stat, number>>;
 export interface Choice { text: string; to: string; fx?: Fx; req?: Fx }
 export interface Ending { title: string; verdict: string; bonus: number; tier: 'gold' | 'silver' | 'bronze' | 'bad' }
-export interface Node { id: string; bg: 'dusk' | 'night' | 'cellar' | 'dawn' | 'cliff'; speaker?: string; tile?: number; text: string; fx?: Fx; choices?: Choice[]; ending?: Ending }
+export interface Node { id: string; bg: 'dusk' | 'night' | 'cellar' | 'dawn' | 'cliff'; speaker?: string; tile?: number; portrait?: string; text: string; fx?: Fx; choices?: Choice[]; ending?: Ending }
 
 const N = (n: Node) => n;
 export const NODES: Record<string, Node> = Object.fromEntries([
@@ -18,35 +18,35 @@ export const NODES: Record<string, Node> = Object.fromEntries([
   N({ id: 'wait', bg: 'night', text: 'Somewhere above you something sings, thin and cold. Your lantern gutters.', fx: { nerve: -1 }, choices: [
     { text: 'Climb toward the singing', to: 'ghost', req: { nerve: 3 } },
     { text: 'That is enough. Knock on the door', to: 'door' }] }),
-  N({ id: 'door', bg: 'dusk', speaker: 'Mara', tile: 99, text: '"You are the inspector. I am Mara, the keeper\'s niece. Come in before the fog does." She does not quite look at you.', choices: [
+  N({ id: 'door', bg: 'dusk', speaker: 'Mara', tile: 99, portrait: 'mara', text: '"You are the inspector. I am Mara, the keeper\'s niece. Come in before the fog does." She does not quite look at you.', choices: [
     { text: 'Ask where Hale is', to: 'mara', fx: { trust: 1 } },
     { text: 'Demand to search the house', to: 'search', fx: { trust: -1, nerve: 1 } },
     { text: 'Ask about the singing', to: 'ghost' }] }),
-  N({ id: 'mara', bg: 'night', speaker: 'Mara', tile: 99, text: '"He left at midnight with a trunk and a lantern. He said he would be back for the morning shift. He was not."', choices: [
+  N({ id: 'mara', bg: 'night', speaker: 'Mara', tile: 99, portrait: 'mara', text: '"He left at midnight with a trunk and a lantern. He said he would be back for the morning shift. He was not."', choices: [
     { text: 'Ask about the trunk', to: 'trunk', fx: { clues: 1 } },
     { text: 'Ask about the singing', to: 'ghost' },
     { text: 'Thank her and ask for a bed', to: 'night' }] }),
-  N({ id: 'trunk', bg: 'night', speaker: 'Mara', tile: 99, text: '"It was heavy. It clanked." Her hands shake. "Hale never carried anything he could not lift, and he could not lift that."', choices: [
+  N({ id: 'trunk', bg: 'night', speaker: 'Mara', tile: 99, portrait: 'mara', text: '"It was heavy. It clanked." Her hands shake. "Hale never carried anything he could not lift, and he could not lift that."', choices: [
     { text: 'Press her: she is hiding something', to: 'confront' },
     { text: 'Let it go for now', to: 'night', fx: { trust: 1 } }] }),
-  N({ id: 'confront', bg: 'night', speaker: 'Mara', tile: 99, text: 'She breaks. "They paid him to flash the light at the wrong times. Smugglers. When he wanted out, they took him. I have kept the key to the cellar ever since."', fx: { clues: 1 }, choices: [
+  N({ id: 'confront', bg: 'night', speaker: 'Mara', tile: 99, portrait: 'mara', text: 'She breaks. "They paid him to flash the light at the wrong times. Smugglers. When he wanted out, they took him. I have kept the key to the cellar ever since."', fx: { clues: 1 }, choices: [
     { text: 'Believe her and take the key', to: 'cellar', fx: { trust: 2 } },
     { text: 'Arrest her for aiding smugglers', to: 'end_cold', fx: { trust: -3 } }] }),
   N({ id: 'search', bg: 'night', text: 'A cellar hatch, chained shut. The chain is new.', choices: [
     { text: 'Pick the lock', to: 'cellar', req: { nerve: 3 }, fx: { nerve: -1 } },
     { text: 'Ask Mara for the key', to: 'cellar', req: { trust: 3 } },
     { text: 'Give up for tonight', to: 'night' }] }),
-  N({ id: 'ghost', bg: 'night', speaker: 'The Singer', tile: 121, text: '"I sang to ships for forty years," the pale keeper says. "Hale is not dead. They are keeping him where the sea is loud. Bring the lamp back and I will rest."', fx: { clues: 1, nerve: -1 }, choices: [
+  N({ id: 'ghost', bg: 'night', speaker: 'The Singer', tile: 121, portrait: 'singer', text: '"I sang to ships for forty years," the pale keeper says. "Hale is not dead. They are keeping him where the sea is loud. Bring the lamp back and I will rest."', fx: { clues: 1, nerve: -1 }, choices: [
     { text: 'Promise to bring the lamp back', to: 'night', fx: { trust: 1 } },
     { text: 'Tell it that ghosts are not evidence', to: 'night', fx: { nerve: 1 } }] }),
   N({ id: 'cliff', bg: 'cliff', text: 'A signal fire pit, a boat landing, and a coil of rope still wet. Someone was here an hour ago. The wind at the edge makes you feel very awake.', fx: { clues: 1, nerve: 1 }, choices: [
     { text: 'Hide and watch the landing', to: 'stranger' },
     { text: 'Go back to the lighthouse', to: 'door' }] }),
-  N({ id: 'stranger', bg: 'cliff', speaker: 'The Stranger', tile: 111, text: 'A man in a long coat lights the pit and flashes the sea three times. A boat answers. He does not know you are there.', choices: [
+  N({ id: 'stranger', bg: 'cliff', speaker: 'The Stranger', tile: 111, portrait: 'stranger', text: 'A man in a long coat lights the pit and flashes the sea three times. A boat answers. He does not know you are there.', choices: [
     { text: 'Arrest him on the spot', to: 'end_bold', req: { nerve: 4 } },
     { text: 'Bluff: you are the new buyer', to: 'cellar', req: { clues: 3 }, fx: { nerve: 1 } },
     { text: 'Slip away and tell no one', to: 'night' }] }),
-  N({ id: 'cellar', bg: 'cellar', speaker: 'Hale', tile: 97, text: 'In the cellar, tied to a barrel but alive, is Old Hale. "The ledger," he says. "They keep a ledger. Take it, or take me. You cannot carry both up the stairs."', fx: { clues: 1 }, choices: [
+  N({ id: 'cellar', bg: 'cellar', speaker: 'Hale', tile: 97, portrait: 'hale', text: 'In the cellar, tied to a barrel but alive, is Old Hale. "The ledger," he says. "They keep a ledger. Take it, or take me. You cannot carry both up the stairs."', fx: { clues: 1 }, choices: [
     { text: 'Carry out Hale', to: 'dawn', fx: { trust: 2 } },
     { text: 'Carry out the ledger', to: 'ledger' }] }),
   N({ id: 'ledger', bg: 'cellar', text: 'Names, dates, boat numbers: every run for three years, in a clerk\'s neat hand. One name appears on every page.', fx: { clues: 2 }, choices: [

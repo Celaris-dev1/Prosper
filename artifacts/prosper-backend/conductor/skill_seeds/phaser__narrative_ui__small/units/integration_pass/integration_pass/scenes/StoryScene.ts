@@ -45,7 +45,11 @@ export class StoryScene extends Phaser.Scene {
     if (n.bg !== 'cellar') this.layer.add(this.add.rectangle(W - 190, 240, 40, 150, 0xd9d4c4).setOrigin(0.5, 1));
     if (n.bg !== 'cellar') this.layer.add(this.add.rectangle(W - 190, 90, 52, 22, 0xf2c46d).setAlpha(n.bg === 'dawn' ? 0.3 : 1));
     this.layer.add(this.add.rectangle(W / 2, 240, W, 40, n.bg === 'cellar' ? 0x2a1d14 : 0x1c2433).setOrigin(0.5, 0));
-    if (n.tile) { const p = this.add.image(190, 150, 't' + n.tile).setScale(8); this.layer.add(p); p.setAlpha(0); this.tweens.add({ targets: p, alpha: 1, y: 142, duration: 300 }); this.layer.add(label(this, 190, 218, n.speaker ?? '', 16, cfg.accent)); }
+    if (n.tile) {
+      const key = n.portrait && this.textures.exists('p_' + n.portrait) ? 'p_' + n.portrait : 't' + n.tile;
+      const p = this.add.image(190, key[0] === 'p' ? 212 : 150, key); if (key[0] === 'p') p.setOrigin(0.5, 1).setScale(174 / p.height); else p.setScale(8);
+      this.layer.add(p); p.setAlpha(0); this.tweens.add({ targets: p, alpha: 1, duration: 300 }); this.layer.add(label(this, 190, 226, n.speaker ?? '', 16, cfg.accent).setDepth(5));
+    }
     if (n.ending) { const t = this.add.text(W / 2, 70, n.ending.title, { ...FONT, fontSize: '40px', color: cfg.accent, stroke: '#000', strokeThickness: 6 }).setOrigin(0.5); this.layer.add(t); }
     this.refreshStats();
     this.full = n.text; this.typed = 0; this.body.setText(''); this.clearChoices();

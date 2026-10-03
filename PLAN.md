@@ -141,7 +141,8 @@ All third-party assets must be CC0 or an explicitly allowed licence, with a `lic
 - Audio: music loops per mood (menu, action, calm, night); ambience (wind, crowd); UI sound set for every template.
 - **[gap]** A real music source: Kenney jingles are short. Need CC0 loops (OpenGameArt/FreePD with licence proof) or generated loops.
 - **[gap]** Fonts pack (OFL) and a shared icon set so templates look consistent.
-- **[gap]** Character portraits for the visual novel (Kenney's toon-characters page has no download link; pick another CC0 set).
+- **[done]** Character portraits for the visual novel: generated locally (`conductor/asset_gen`, sdxs-512, OpenRAIL++ output unencumbered, provenance recorded).
+- **[done]** Local asset generation under the licence policy (sprites, portraits, rough 3D props); audio generation is **[gap]**.
 
 ### 5.3 Rules
 Licence record required for every file; unnamed-author CC-BY is blocked; attribution file generated per build; paid asset packs ship under a commercial licence record.

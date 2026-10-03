@@ -71,6 +71,7 @@ var best = {
 
 // conductor/skill_seeds/phaser__narrative_ui__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
 var TILES = [84, 97, 99, 108, 109, 110, 111, 112, 120, 121, 122];
+var PORTRAITS = ["mara", "hale", "singer", "stranger"];
 var SOUNDS = ["click_001", "confirmation_001", "error_004", "handleCoins", "powerUp1", "jingles_NES00", "jingles_NES05"];
 var PreloaderScene = class extends Phaser2.Scene {
   constructor() {
@@ -82,6 +83,7 @@ var PreloaderScene = class extends Phaser2.Scene {
     this.load.json("config", "asset_manifest/config.json");
     const A = "asset_manifest/assets/";
     for (const i of TILES) this.load.image("t" + i, A + "tile_" + String(i).padStart(4, "0") + ".png");
+    for (const n of PORTRAITS) this.load.image("p_" + n, A + "portraits/portrait_" + n + ".png");
     for (const s of SOUNDS) this.load.audio(s, A + s + ".ogg");
     this.load.on("loaderror", () => {
     });
@@ -164,21 +166,21 @@ var NODES = Object.fromEntries([
     { text: "Climb toward the singing", to: "ghost", req: { nerve: 3 } },
     { text: "That is enough. Knock on the door", to: "door" }
   ] }),
-  N({ id: "door", bg: "dusk", speaker: "Mara", tile: 99, text: `"You are the inspector. I am Mara, the keeper's niece. Come in before the fog does." She does not quite look at you.`, choices: [
+  N({ id: "door", bg: "dusk", speaker: "Mara", tile: 99, portrait: "mara", text: `"You are the inspector. I am Mara, the keeper's niece. Come in before the fog does." She does not quite look at you.`, choices: [
     { text: "Ask where Hale is", to: "mara", fx: { trust: 1 } },
     { text: "Demand to search the house", to: "search", fx: { trust: -1, nerve: 1 } },
     { text: "Ask about the singing", to: "ghost" }
   ] }),
-  N({ id: "mara", bg: "night", speaker: "Mara", tile: 99, text: '"He left at midnight with a trunk and a lantern. He said he would be back for the morning shift. He was not."', choices: [
+  N({ id: "mara", bg: "night", speaker: "Mara", tile: 99, portrait: "mara", text: '"He left at midnight with a trunk and a lantern. He said he would be back for the morning shift. He was not."', choices: [
     { text: "Ask about the trunk", to: "trunk", fx: { clues: 1 } },
     { text: "Ask about the singing", to: "ghost" },
     { text: "Thank her and ask for a bed", to: "night" }
   ] }),
-  N({ id: "trunk", bg: "night", speaker: "Mara", tile: 99, text: '"It was heavy. It clanked." Her hands shake. "Hale never carried anything he could not lift, and he could not lift that."', choices: [
+  N({ id: "trunk", bg: "night", speaker: "Mara", tile: 99, portrait: "mara", text: '"It was heavy. It clanked." Her hands shake. "Hale never carried anything he could not lift, and he could not lift that."', choices: [
     { text: "Press her: she is hiding something", to: "confront" },
     { text: "Let it go for now", to: "night", fx: { trust: 1 } }
   ] }),
-  N({ id: "confront", bg: "night", speaker: "Mara", tile: 99, text: 'She breaks. "They paid him to flash the light at the wrong times. Smugglers. When he wanted out, they took him. I have kept the key to the cellar ever since."', fx: { clues: 1 }, choices: [
+  N({ id: "confront", bg: "night", speaker: "Mara", tile: 99, portrait: "mara", text: 'She breaks. "They paid him to flash the light at the wrong times. Smugglers. When he wanted out, they took him. I have kept the key to the cellar ever since."', fx: { clues: 1 }, choices: [
     { text: "Believe her and take the key", to: "cellar", fx: { trust: 2 } },
     { text: "Arrest her for aiding smugglers", to: "end_cold", fx: { trust: -3 } }
   ] }),
@@ -187,7 +189,7 @@ var NODES = Object.fromEntries([
     { text: "Ask Mara for the key", to: "cellar", req: { trust: 3 } },
     { text: "Give up for tonight", to: "night" }
   ] }),
-  N({ id: "ghost", bg: "night", speaker: "The Singer", tile: 121, text: '"I sang to ships for forty years," the pale keeper says. "Hale is not dead. They are keeping him where the sea is loud. Bring the lamp back and I will rest."', fx: { clues: 1, nerve: -1 }, choices: [
+  N({ id: "ghost", bg: "night", speaker: "The Singer", tile: 121, portrait: "singer", text: '"I sang to ships for forty years," the pale keeper says. "Hale is not dead. They are keeping him where the sea is loud. Bring the lamp back and I will rest."', fx: { clues: 1, nerve: -1 }, choices: [
     { text: "Promise to bring the lamp back", to: "night", fx: { trust: 1 } },
     { text: "Tell it that ghosts are not evidence", to: "night", fx: { nerve: 1 } }
   ] }),
@@ -195,12 +197,12 @@ var NODES = Object.fromEntries([
     { text: "Hide and watch the landing", to: "stranger" },
     { text: "Go back to the lighthouse", to: "door" }
   ] }),
-  N({ id: "stranger", bg: "cliff", speaker: "The Stranger", tile: 111, text: "A man in a long coat lights the pit and flashes the sea three times. A boat answers. He does not know you are there.", choices: [
+  N({ id: "stranger", bg: "cliff", speaker: "The Stranger", tile: 111, portrait: "stranger", text: "A man in a long coat lights the pit and flashes the sea three times. A boat answers. He does not know you are there.", choices: [
     { text: "Arrest him on the spot", to: "end_bold", req: { nerve: 4 } },
     { text: "Bluff: you are the new buyer", to: "cellar", req: { clues: 3 }, fx: { nerve: 1 } },
     { text: "Slip away and tell no one", to: "night" }
   ] }),
-  N({ id: "cellar", bg: "cellar", speaker: "Hale", tile: 97, text: 'In the cellar, tied to a barrel but alive, is Old Hale. "The ledger," he says. "They keep a ledger. Take it, or take me. You cannot carry both up the stairs."', fx: { clues: 1 }, choices: [
+  N({ id: "cellar", bg: "cellar", speaker: "Hale", tile: 97, portrait: "hale", text: 'In the cellar, tied to a barrel but alive, is Old Hale. "The ledger," he says. "They keep a ledger. Take it, or take me. You cannot carry both up the stairs."', fx: { clues: 1 }, choices: [
     { text: "Carry out Hale", to: "dawn", fx: { trust: 2 } },
     { text: "Carry out the ledger", to: "ledger" }
   ] }),
@@ -346,11 +348,14 @@ var StoryScene = class extends Phaser4.Scene {
     if (n.bg !== "cellar") this.layer.add(this.add.rectangle(W - 190, 90, 52, 22, 15909997).setAlpha(n.bg === "dawn" ? 0.3 : 1));
     this.layer.add(this.add.rectangle(W / 2, 240, W, 40, n.bg === "cellar" ? 2759956 : 1844275).setOrigin(0.5, 0));
     if (n.tile) {
-      const p = this.add.image(190, 150, "t" + n.tile).setScale(8);
+      const key = n.portrait && this.textures.exists("p_" + n.portrait) ? "p_" + n.portrait : "t" + n.tile;
+      const p = this.add.image(190, key[0] === "p" ? 212 : 150, key);
+      if (key[0] === "p") p.setOrigin(0.5, 1).setScale(174 / p.height);
+      else p.setScale(8);
       this.layer.add(p);
       p.setAlpha(0);
-      this.tweens.add({ targets: p, alpha: 1, y: 142, duration: 300 });
-      this.layer.add(label(this, 190, 218, n.speaker ?? "", 16, cfg.accent));
+      this.tweens.add({ targets: p, alpha: 1, duration: 300 });
+      this.layer.add(label(this, 190, 226, n.speaker ?? "", 16, cfg.accent).setDepth(5));
     }
     if (n.ending) {
       const t = this.add.text(W / 2, 70, n.ending.title, { ...FONT, fontSize: "40px", color: cfg.accent, stroke: "#000", strokeThickness: 6 }).setOrigin(0.5);

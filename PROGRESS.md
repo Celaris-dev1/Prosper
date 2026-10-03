@@ -6,15 +6,14 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
-**Current step:** the 3D add-on mechanism is built and proven; next is the generated-asset path (#36, models wired into the asset pipeline with provenance), then more 3D templates and add-ons. The remaining Phaser templates (runner, survivors, breakout, twin-stick) are paused at the user's request to focus on 3D.
+**Current step:** generated assets are wired in (#36); next is the Celaris service smoke tests (#33), then more 3D templates/add-ons, knobs for the older templates and the polish pass. The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
 
-Done this stretch:
-- `threejs.city_builder.small` ("Hexhaven"): seeded hex island, six buildings, adjacency bonuses, food/housing/starvation, day clock, goal vs day limit; pure `City.js` and `Hex.js`; Kenney hexagon-kit art with licence records; `tests/js/city_sim.mjs` + `tests/test_threejs_city_logic.py` (8 green); knobs; browser-screenshot checked; 3D play gate passes.
-- 3D add-on mechanism: `conductor/addons/runtime3d/host.js` (AddonHost + AddonRunner, same contract as the Phaser host), `conductor/addons/strategy_3d/` (CAPS.md + `day_night`, `random_events`, `trade_ships`), `conductor/addons/compose.py` (`python -m conductor.addons compose <small seed> <scale>`), catalog/select/lint/files understand `index.js`, `addon.json` can limit an add-on to `templates`, registry knows `threejs.addon-host` and the add-on packs.
-- `threejs.city_builder.medium` (day-night + random events) and `.large` (+ trade ships) composed from the small seed; all three pass the real 3D play gate; the add-ons were also checked live in a browser (installed, running, self-tests pass). The gate caught a real bug on the way (an add-on read the city before it existed), fixed in the glue and in the add-ons, with a regression test.
-- `tests/js/addon3d_sim.mjs` + `tests/test_addons3d.py` (11 green). `validate`: 50 packs, 0 problems. 100 tests green across the files I touched.
+Done since the last note:
+- `conductor/asset_gen/` (see `Docs/asset-generation.md`): backend registry with licence policy (only models whose licence passes may run: sdxs-512 OpenRAIL++, tiny-sd OpenRAIL-M, TripoSR MIT; sd-turbo refused with the reason), provenance records in the pack's `licenses.json` (model, repo, revision, prompt, seed, params, file hashes) that the licensing engine covers, `generate_image/sprite/mesh`, a CLI (`python -m conductor.asset_gen list|sprite|mesh|audit|verify`), vendored MIT TripoSR code with CPU substitutions, and an opt-in last tier in the asset router (`PROSPER_ASSET_GEN=1`, tier 4, never raises). `licenses.py` knows OpenRAIL and `LicenseRef-Generated`.
+- Measured on this 4-core CPU VM: image 2-3 s (sdxs), mesh 20-35 s (TripoSR), portraits with transparent background in 2-7 s. Portraits are good and are now used in `phaser.narrative_ui.small` (4 generated PNGs with records; licence scan: 22 files, 0 uncovered; play gate passes). 3D meshes (tree, barrel) are recognisable, coloured and upright but lumpy: fine as background props only.
+- `tests/test_asset_gen.py`: 9 green plus a real-model test (`PROSPER_RUN_MODELS=1`, 10/10 passed in 41 s). 94 tests green across the files I touched; `validate`: 50 packs, 0 problems.
 
-Not done / open: no Prosper LLM build was run (this VM has no Fireworks/Groq provider keys; only the deterministic seed-to-gate path was exercised), generated assets are not yet in any pack, ACE-Step music never finished, Tiny Tycoon art has no human look and its `difficulty` knob is not wired to the economy.
+Not done: no Prosper LLM build was run (this VM has no Fireworks/Groq provider keys, so only the deterministic seed-to-gate path and the router tier were exercised); no generated 3D mesh is in a template yet; audio generation (ACE-Step did not finish; Stability audio models are gated and the Hugging Face account used was locked, so they were not pursued); Tiny Tycoon art has no human look and its `difficulty` knob is not wired to the economy.
 
 Python note: the repo needs Python 3.12 or newer (the gate fails to parse on 3.11).
 
@@ -60,7 +59,7 @@ Shared runtime pack `threejs.runtime` (Game, Assets with instanced `batch`, Audi
 
 ### 7. three.js assets and audio (#36) — partly done
 Done: `kits3d` fetches Kenney CC0 3D and audio kits with licence records; dungeon, tower defense and survival use real samples; `Game.boot({ models, sounds })` loads them.
-To do: sounds for racing and platformer, more 3D kits, music loops.
+To do: sounds for racing and platformer, more 3D kits, music loops. Generated: portraits (done), props via TripoSR (works, rough), audio (not done).
 
 ### 8. Customisation knobs (#37) — partly done
 Done: knobs declared in `pack.json` for every new template and validated against `asset_manifest/config.json` (every config key has a knob, defaults match, values legal).

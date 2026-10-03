@@ -161,6 +161,13 @@ def route_asset(entity_id: str, keywords: List[str], asset_type: str) -> Optiona
                 _current_manifest.results.append(result)
                 return _convert_to_cc4_format(result)
 
+    # Tier 4 (opt-in, PROSPER_ASSET_GEN=1): make it with a local model whose licence passes the policy
+    from conductor.asset_gen import router as _gen
+    generated = _gen.route(entity_id, keywords, asset_type)
+    if generated:
+        _current_manifest.results.append(generated)
+        return _convert_to_cc4_format(generated)
+
     # No result from any tier - fall back to generation
     _current_manifest.generation_fallbacks.append(entity_id)
     return None

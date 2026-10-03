@@ -41,6 +41,11 @@ LICENSES: Dict[str, Dict[str, Any]] = {
     "GPL-3.0-only":   {"name": "GPL 3.0", "commercial": True, "attribution": True, "share_alike": True, "copyleft": True, "derivatives": True},
     "AGPL-3.0-only":  {"name": "AGPL 3.0", "commercial": True, "attribution": True, "share_alike": True, "copyleft": True, "derivatives": True},
     "LGPL-3.0-only":  {"name": "LGPL 3.0", "commercial": True, "attribution": True, "share_alike": True, "copyleft": True, "derivatives": True},
+    # model licenses (for the weights that generate assets): the outputs are not encumbered, but using the model is restricted
+    "CreativeML-OpenRAIL-M": {"name": "CreativeML Open RAIL-M", "commercial": True, "attribution": False, "share_alike": False, "copyleft": False, "derivatives": True, "restricted_use": True},
+    "OpenRAIL++":     {"name": "CreativeML Open RAIL++-M", "commercial": True, "attribution": False, "share_alike": False, "copyleft": False, "derivatives": True, "restricted_use": True},
+    # an asset made by a policy-approved model: provenance (model, revision, prompt, seed, hash) is in the record's evidence
+    "LicenseRef-Generated": {"name": "AI-generated (approved model)", "commercial": True, "attribution": False, "share_alike": False, "copyleft": False, "derivatives": True},
     "LicenseRef-Proprietary": {"name": "Proprietary (own work)", "commercial": True, "attribution": False, "share_alike": False, "copyleft": False, "derivatives": True},
     "LicenseRef-Unknown": {"name": "Unknown", "commercial": False, "attribution": False, "share_alike": False, "copyleft": False, "derivatives": False},
 }
@@ -55,6 +60,9 @@ _ALIASES = {
     "isc": "ISC", "zlib": "Zlib", "ofl": "OFL-1.1", "ofl 1.1": "OFL-1.1", "sil ofl": "OFL-1.1",
     "gpl": "GPL-3.0-only", "gpl-3.0": "GPL-3.0-only", "gpl3": "GPL-3.0-only", "gpl-2.0": "GPL-2.0-only",
     "agpl": "AGPL-3.0-only", "agpl-3.0": "AGPL-3.0-only", "lgpl": "LGPL-3.0-only", "lgpl-3.0": "LGPL-3.0-only",
+    "creativeml-openrail-m": "CreativeML-OpenRAIL-M", "openrail": "CreativeML-OpenRAIL-M", "openrail-m": "CreativeML-OpenRAIL-M", "creativeml open rail-m": "CreativeML-OpenRAIL-M",
+    "openrail++": "OpenRAIL++", "creativeml-openrail++": "OpenRAIL++", "creativeml open rail++-m": "OpenRAIL++",
+    "generated": "LicenseRef-Generated", "ai-generated": "LicenseRef-Generated",
     "proprietary": "LicenseRef-Proprietary", "own": "LicenseRef-Proprietary", "original": "LicenseRef-Proprietary",
     "": "LicenseRef-Unknown", "unknown": "LicenseRef-Unknown", "none": "LicenseRef-Unknown",
 }
@@ -121,6 +129,8 @@ def check(licenses: Iterable[str], policy: str = "commercial") -> Dict[str, Any]
             continue
         if p["share_alike"] and pol["allow_share_alike"]:
             warnings.append(f"{spdx}: share-alike; adapted copies of those assets must stay {spdx}")
+        if p.get("restricted_use"):
+            warnings.append(f"{spdx}: the model's use is restricted (no illegal, harmful or deceptive uses); the generated output is unencumbered")
         if p["attribution"]:
             attribution.append(spdx)
     return {"ok": not blocked, "blocked": blocked, "warnings": warnings,
