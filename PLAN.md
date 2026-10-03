@@ -70,7 +70,7 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | turn_based | `phaser.rpg_battle.small` | Dungeon Party (JRPG battles) | **[done]** |
 | wave_defense | `phaser.tower_defense.small/.large` | Bastion tower defense | **[done]** |
 | racing | `phaser.racing.small` | Top-down racer | **[done]** |
-| management | `phaser.management.small` | Tiny Tycoon (idle tycoon) | **[wip]** |
+| management | `phaser.management.small` | Tiny Tycoon (idle tycoon) | **[done]** |
 | narrative_ui | `phaser.narrative_ui.small` | Visual novel / quiz with branching and stats | **[next]** |
 | side_view | `phaser.runner.small` | Endless runner (jump/slide/coins) | **[next]** |
 | top_down_action | `phaser.survivors.small` | Auto-fire survivors arena, XP level-ups | **[next]** |
@@ -181,7 +181,7 @@ Celaris is the author's own 3D space MMO (services + three.js client). It become
 Every template exposes a small set of safe knobs (title, difficulty, length, seed, colours, character, map). They are declared in `pack.json`, defaults match `config.json`, and the agent edits config rather than code.
 
 - **[done]** Racing, platformer, dungeon, tower defense, survival, RPG battle.
-- **[wip]** Tycoon.
+- **[done]** Tycoon.
 - **[next]** All older Phaser templates and add-ons; a knob panel in the UI that reads manifests; presets ("easy", "party", "hardcore").
 - **[gap]** Knob changes must re-run the gate (cheap check) before a build is accepted.
 

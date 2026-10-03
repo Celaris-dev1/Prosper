@@ -2,18 +2,17 @@
 
 > The full roadmap (engines, every template, add-ons, assets, skills, Celaris, launch) is in [PLAN.md](PLAN.md). This file only tracks the current position.
 
-Last updated: 2026-10-03. Branch: `claude/prosper-repo-analysis-hfdtez`. Work lives under `artifacts/prosper-backend/`.
+Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work lives under `artifacts/prosper-backend/`.
 
 ## Where we are right now
 
-**Current step:** building the Phaser idle-tycoon template `phaser.management.small` ("Tiny Tycoon"), item 1 of the "missing Phaser templates" list (#34).
+**Current step:** `phaser.management.small` ("Tiny Tycoon") is finished and gated; next is item 2 of the "missing Phaser templates" list (#34), `phaser.narrative_ui.small`.
 
-State of that step (uncommitted work-in-progress files are committed together with this note):
+Tiny Tycoon: economy, sim, scenes, UI, art and sounds, `pack.json` with knobs (`title`, `goal`, `difficulty`, `click_power`, `accent`, `accent2`), `tests/test_phaser_management_logic.py` (6 tests green), `migrate` run, play gate passes (`regress phaser.management.small`: playable, liveness/agency/progress layers true). `validate`: 42 packs, 0 problems. Not done: a human look at the town art (the gate passing is the only visual check so far), and the `difficulty` knob only exists in config/Ui, so it should be wired to the economy's cost growth.
 
-- Done: economy module `econ_system/Economy.ts` (pure, tuned: a greedy bot wins the 5M goal in about 24 min), headless sim `tests/js/econ_sim.mjs`, scenes (`Preloader`, `MainMenu`, `Town`, `GameOver`), `ui_system/Ui.ts`, `config.json`, Kenney tiny-town art and CC0 sounds picked with licence records. The seed bundle builds without errors.
-- Not done yet: I started a browser screenshot of the town (script `/tmp/claude-0/shotmg.cjs`) but have not looked at the result. Still to do for this template: check the house art composition visually, write `tests/test_phaser_management_logic.py`, add knobs to `pack.json` (`title`, `goal`, `difficulty`, `clickPower`, `accent`, `accent2`), run `python -m conductor.packs migrate`, run `python -m conductor.packs regress phaser.management.small` (play gate), then commit.
+Python note: the repo needs Python 3.12 or newer (the gate fails to parse on 3.11).
 
-Everything else listed under "Done" below is committed and pushed. `python -m conductor.packs validate` reported 41 packs, 0 problems at the last check, and `regress --static` is green.
+Everything else listed under "Done" below is committed and pushed.
 
 ## The task (from the user)
 
@@ -39,7 +38,7 @@ To do: boot/smoke tests per service pack (currently only node lint), carve more 
 ### 5. Missing Phaser templates (#34) — in progress
 Phaser families: management, narrative_ui, turn_based, side_view, top_down_action, top_down_adventure, grid_puzzle, physics_toy, wave_defense, racing.
 - Done: `phaser.rpg_battle.small` (Dungeon Party, turn_based, play gate passes, sim shows normal about 90%, hard about 18% for a mid-level bot).
-- In progress: `phaser.management.small` (Tiny Tycoon).
+- Done: `phaser.management.small` (Tiny Tycoon, play gate passes).
 - To do:
   - `phaser.narrative_ui.small`: visual novel / quiz with branching choices and stats.
   - `phaser.runner.small`: endless runner (side_view).
