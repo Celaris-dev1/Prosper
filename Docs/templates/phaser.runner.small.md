@@ -1,0 +1,37 @@
+# Phaser auto-runner template (small) — Dash Runner
+
+`phaser.runner.small` · v1.0.1 · phaser · side_view · small
+
+Side-scrolling auto-runner with a finish line: variable-height jump, a double jump, sliding under bars, blocks, spike rows and pits, coin arcs, shield pickups, a speed that ramps with distance, parallax hills, particles, sounds and a score. Obstacle spacing always leaves time to react, proven by a headless sim in which a well-timed bot clears every course on every difficulty and an idle, button-mashing or late player does not. Knobs: difficulty, lives, course length, shields, title.
+
+## Customisation knobs
+
+Edit `asset_manifest/config.json` (the agent edits config, not code). Every knob below has a safe range.
+
+| knob | type | default | range | what it does |
+|---|---|---|---|---|
+| `title` | string | `DASH RUNNER` | text | Title on the menu |
+| `difficulty` | choice | `normal` | easy / normal / hard | Run speed (easy 0.85x, hard 1.2x) and lives (easy +2, hard -1) |
+| `lives` | int | `3` | 1 to 9 | Lives at the start |
+| `course` | int | `1200` | 200 to 5000 | Course length in metres |
+| `shields` | bool | `True` | text | Shield pickups appear on the course |
+| `accent` | string | `#ffb347` | text | Accent colour |
+| `accent2` | string | `#5ad1ff` | text | Second accent colour |
+
+## Credits and licences
+
+Code: `LicenseRef-Proprietary`. Assets: CC0-1.0. Uncovered files: 0.
+
+## CC0 1.0 Universal (CC0-1.0) — no attribution required; listed for transparency
+
+- Kenney Digital Audio — Kenney (www.kenney.nl)
+- Kenney Impact Sounds — Kenney (www.kenney.nl)
+- Kenney Interface Sounds — Kenney (www.kenney.nl)
+- Kenney Music Jingles — Kenney (www.kenney.nl)
+
+## Verification
+
+Level `gated`, gate `play`, at 2026-10-03.
+
+---
+_Generated from `pack.json` by `python -m conductor.packs docs`; do not edit by hand._

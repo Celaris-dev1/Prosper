@@ -17,6 +17,7 @@
 | [phaser.puzzle.small](phaser.puzzle.small.md) | phaser | grid_puzzle | small | gated | 3 |
 | [phaser.racing.small](phaser.racing.small.md) | phaser | racing | small | gated | 4 |
 | [phaser.rpg_battle.small](phaser.rpg_battle.small.md) | phaser | turn_based | small | gated | 6 |
+| [phaser.runner.small](phaser.runner.small.md) | phaser | side_view | small | gated | 7 |
 | [phaser.shooter.medium](phaser.shooter.medium.md) | phaser | top_down_action | medium | gated | 0 |
 | [phaser.shooter.small](phaser.shooter.small.md) | phaser | top_down_action | small | gated | 3 |
 | [phaser.tower_defense.large](phaser.tower_defense.large.md) | phaser | wave_defense | large | gated | 0 |

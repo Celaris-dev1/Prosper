@@ -72,9 +72,9 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | racing | `phaser.racing.small` | Top-down racer | **[done]** |
 | management | `phaser.management.small` | Tiny Tycoon (idle tycoon) | **[done]** |
 | narrative_ui | `phaser.narrative_ui.small` | Lighthouse Night (branching detective story with stats) | **[done]** |
-| side_view | `phaser.runner.small` | Endless runner (jump/slide/coins) | **[next]** |
+| side_view | `phaser.runner.small` | Auto-runner with a finish line (jump/double jump/slide/coins/shield) | **[done]** |
 | top_down_action | `phaser.survivors.small` | Auto-fire survivors arena, XP level-ups | **[next]** |
-| physics_toy | `phaser.breakout.small` | Breakout/arkanoid (replaces weak `arcade`) | **[next]** |
+| top_down_action | `phaser.breakout.small` | Breakout/arkanoid (replaced the failing `arcade`) | **[done]** |
 | top_down_action | `phaser.twinstick.small` | Twin-stick shooter (replaces weak `action`) | **[next]** |
 | grid_puzzle | `phaser.sokoban.small`, `phaser.falling_blocks.small` | Second and third puzzle loops | **[later]** |
 | top_down_adventure | `phaser.roguelite.small` | Procedural room roguelite | **[later]** |
@@ -83,7 +83,7 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | racing | `phaser.driver.small` | Endless traffic driver | **[later]** |
 | multiplayer 2D | `phaser.coop_arena.small` | Two-player arena on the Celaris relay | **[gap]** **[later]** |
 | (medium/large) | one medium for each new small, a large for 3-4 best sellers | **[next]**/**[later]** |
-| cleanup | retire or replace `phaser.action.small` and `phaser.arcade.small` | **[next]** |
+| cleanup | `phaser.arcade.small` retired (replaced by breakout); `phaser.action.small` still to replace by twinstick | **[partly done]** |
 
 ### 3.2 three.js templates
 
@@ -195,7 +195,7 @@ Every template exposes a small set of safe knobs (title, difficulty, length, see
 - **[done]** Play gates: Phaser browser gate with family probes; three.js state-based gate (`web3d_play`); multiplayer gate for the arena.
 - **[done]** `.github/workflows/packs.yml`: static + tests on every push, full-catalogue `regress` nightly, fails on any non-playable pack except the tracked known ones.
 - **[next]** Polish pass on every pack: visual check at three viewport sizes, touch controls, HUD readability, audio levels, loading time, frame time on a low-end machine.
-- **[next]** Fix or retire failing and weak packs (`godot.arena_3d.small`, `phaser.action.small`, `phaser.arcade.small`).
+- **[next]** Fix or retire failing and weak packs (`godot.arena_3d.small`, `phaser.action.small`; `phaser.arcade.small` is retired).
 - **[gap]** Screenshot baseline per template (detect a blank or regressed look).
 - **[done]** Accessibility in the 3D runtime: reduced motion and large text (keyboard-only play already worked). **[gap]** Contrast check and the same for Phaser templates.
 - **[wip]** Performance budget: the 3D `perf_overlay` add-on measures fps, draw calls and triangles against a budget and publishes them; the gate does not enforce it yet **[gap]**.

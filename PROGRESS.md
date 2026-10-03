@@ -75,9 +75,9 @@ Phaser families: management, narrative_ui, turn_based, side_view, top_down_actio
 - Done: `phaser.rpg_battle.small` (Dungeon Party, turn_based, play gate passes, sim shows normal about 90%, hard about 18% for a mid-level bot).
 - Done: `phaser.management.small` (Tiny Tycoon, play gate passes).
 - To do:
-  - `phaser.runner.small`: endless runner (side_view).
+  - `phaser.runner.small` **[done]**: Dash Runner, a finish-line auto-runner (side_view); pure `Runner.ts` plus a headless sim (perfect bot wins all difficulties with no lives lost, idle/mashing/late play does not).
   - `phaser.survivors.small`: auto-fire survivors-style arena (top_down_action) with level-up picks.
-  - `phaser.breakout.small`: replaces the weak `phaser.arcade.small` (missing assets).
+  - `phaser.breakout.small` **[done]**: Brick Break (top_down_action); `phaser.arcade.small` is retired.
   - Rebuild or retire `phaser.action.small` (weak Pong).
 - Art plan: Kenney tiny-dungeon, tiny-town, top-down-shooter, pixel-platformer, ui-pack, game-icons, particle-pack via `conductor/asset_fetcher/kits3d.py`.
 
@@ -101,7 +101,7 @@ Visual checks, HUD, performance, re-run `regress` after every change, fix failin
 ## Known open items
 
 - `godot.arena_3d.small` fails export (parked with Godot).
-- `phaser.action.small` and `phaser.arcade.small` are weak and need replacing.
+- `phaser.action.small` is weak and needs replacing (twinstick); `phaser.arcade.small` has been retired.
 - Celaris service packs: boot/smoke tests done; no database-backed behavioural tests yet.
 - Server and the hourly routine (`trig_01KxfJPbLNnQthfPXcPdYJJW`) are off.
 - User actions: rotate Vyce and Gonka keys and any reused Celaris passwords (old values remain in git history); decide on caveman skill pruning.

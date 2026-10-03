@@ -12,9 +12,24 @@ Side-view gravity: platformer, runner, metroidvania-lite.
 | template | scale | verified | knobs |
 |---|---|---|---|
 | `phaser.platformer.small` | small | perfected | 0 |
+| `phaser.runner.small` | small | gated | 7 |
 | `phaser.platformer.medium` | medium | gated | 0 |
 
 **Start from `phaser.platformer.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
+
+## Knobs
+
+Change these in `asset_manifest/config.json`; each has a safe range and the gate is the check that a change still plays.
+
+| knob | type | range | meaning | in |
+|---|---|---|---|---|
+| `accent` | string | text | Accent colour | runner.small |
+| `accent2` | string | text | Second accent colour | runner.small |
+| `course` | int | 200..5000 | Course length in metres | runner.small |
+| `difficulty` | choice | easy / normal / hard | Run speed (easy 0.85x, hard 1.2x) and lives (easy +2, hard -1) | runner.small |
+| `lives` | int | 1..9 | Lives at the start | runner.small |
+| `shields` | bool | text | Shield pickups appear on the course | runner.small |
+| `title` | string | text | Title on the menu | runner.small |
 
 ## How the play gate judges it
 
