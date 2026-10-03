@@ -1,0 +1,234 @@
+# Prosper: the full plan
+
+Prosper is a self-hosted, multi-engine AI game maker (bring your own LLM keys). A user describes a game; the pipeline picks a template, adds add-ons and assets, builds, and only ships what passes a play gate.
+
+This file is the whole roadmap: engines, template catalogue, add-ons, assets, skills, Celaris carve-out, services, quality, licensing, business and launch. `PROGRESS.md` says where we are inside it right now.
+
+Legend: **[done]** committed and gate-verified, **[wip]** in progress, **[next]** planned for the launch window, **[later]** after launch, **[gap]** needed but not previously written down.
+
+---
+
+## 0. Goals and rules
+
+- Launch scope (before Oct 23): **Phaser (2D)** and **three.js (3D)**. Godot is "coming soon" (parked), Roblox later.
+- Every failure is fixed in the pipeline (merger, gate, template, pack), never by hand-fixing one game.
+- Everything shipped is a **pack** with a manifest, a version, a licence record and a gate result.
+- Release builds turn off the `PROSPER_DEV_MODE` licence bypass.
+- No secrets in git. Old Vyce/Gonka keys and reused Celaris passwords must be rotated by the owner.
+- Not started without the owner's go-ahead: #27 pre-launch benchmark, #28 fine-tune plan.
+
+---
+
+## 1. Platform foundations
+
+| # | Item | Status |
+|---|------|--------|
+| 1.1 | Pack manifest (`pack.json` schema 1), semver auto-bump on content change, content hash, drift detection | **[done]** |
+| 1.2 | Dependency resolver (`requires`, `recommends`, `provides`, `needs`, version ranges, cycles) | **[done]** |
+| 1.3 | Licensing engine (SPDX, policy, per-asset coverage, attribution file, build audit) | **[done]** |
+| 1.4 | Regression: static CI + real play gate + history log | **[done]** |
+| 1.5 | Knob schema in manifests, validated against each template's `config.json` | **[done]** for new templates, **[next]** for the 20-ish older packs |
+| 1.6 | Vendored runtime with hash check (three.js runtime copied into each 3D template) | **[done]** |
+| 1.7 | Pack export/import (`export`, source packs via `PROSPER_PACK_SOURCES`) | **[done]** |
+| 1.8 | Pack signing + licence-key check for paid packs | **[gap]** **[next]** |
+| 1.9 | Pack store/index file (what is installable, price, version, changelog) | **[gap]** **[next]** |
+| 1.10 | Pack upgrade path for a user's existing game (apply new template version, keep their config) | **[gap]** **[later]** |
+| 1.11 | Pipeline fixes found by regression (merger promotion, import fixer, JS three.js boot, guarded auto-start) | **[done]**, ongoing |
+
+---
+
+## 2. Engines
+
+### 2.1 Phaser (2D)
+Families the pipeline understands: `side_view`, `top_down_action`, `top_down_adventure`, `grid_puzzle`, `physics_toy`, `turn_based`, `wave_defense`, `management`, `racing`, `narrative_ui`.
+
+### 2.2 three.js (3D)
+Families: `arena_3d`, `third_person_3d`, `racing_3d`, `platformer_3d`, `survival_coop_3d`, `strategy_3d`. All built on the shared `threejs.runtime` module (Game shell, Assets incl. instancing, Audio with sample overrides, Input, Ui, Camera rigs, Collide, Net, Config).
+
+### 2.3 Godot **[later]**
+`godot.arena_3d.small` exists but fails export; parked. Revisit after launch (fix the export, the gate leniency, then 3 more templates).
+
+### 2.4 Roblox **[later]**
+`roblox.arena_3d.small` seed exists; needs a gate and a publishing story.
+
+---
+
+## 3. Template catalogue
+
+Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in), **large** (full game with meta-progression). Medium/large are built by composing add-ons onto the small template, then re-gating.
+
+### 3.1 Phaser templates
+
+| Family | Template id | Game | Status |
+|--------|-------------|------|--------|
+| grid_puzzle | `phaser.puzzle.small` | Gem Cascade (match-3) | **[done]** |
+| side_view | `phaser.platformer.small/.medium` | Kenney platformer | **[done]** |
+| top_down_action | `phaser.shooter.small/.medium` | Space shooter | **[done]** |
+| top_down_adventure | `phaser.adventure.small` | Zelda-like rooms | **[done]** |
+| physics_toy | `phaser.physics.small` | Slingshot | **[done]** |
+| turn_based | `phaser.card_game.small/.medium` | Card battler | **[done]** |
+| turn_based | `phaser.rpg_battle.small` | Dungeon Party (JRPG battles) | **[done]** |
+| wave_defense | `phaser.tower_defense.small/.large` | Bastion tower defense | **[done]** |
+| racing | `phaser.racing.small` | Top-down racer | **[done]** |
+| management | `phaser.management.small` | Tiny Tycoon (idle tycoon) | **[wip]** |
+| narrative_ui | `phaser.narrative_ui.small` | Visual novel / quiz with branching and stats | **[next]** |
+| side_view | `phaser.runner.small` | Endless runner (jump/slide/coins) | **[next]** |
+| top_down_action | `phaser.survivors.small` | Auto-fire survivors arena, XP level-ups | **[next]** |
+| physics_toy | `phaser.breakout.small` | Breakout/arkanoid (replaces weak `arcade`) | **[next]** |
+| top_down_action | `phaser.twinstick.small` | Twin-stick shooter (replaces weak `action`) | **[next]** |
+| grid_puzzle | `phaser.sokoban.small`, `phaser.falling_blocks.small` | Second and third puzzle loops | **[later]** |
+| top_down_adventure | `phaser.roguelite.small` | Procedural room roguelite | **[later]** |
+| management | `phaser.farm.small` | Farming sim | **[later]** |
+| turn_based | `phaser.tactics.small` | Grid tactics | **[later]** |
+| racing | `phaser.driver.small` | Endless traffic driver | **[later]** |
+| multiplayer 2D | `phaser.coop_arena.small` | Two-player arena on the Celaris relay | **[gap]** **[later]** |
+| (medium/large) | one medium for each new small, a large for 3-4 best sellers | **[next]**/**[later]** |
+| cleanup | retire or replace `phaser.action.small` and `phaser.arcade.small` | **[next]** |
+
+### 3.2 three.js templates
+
+| Family | Template id | Game | Status |
+|--------|-------------|------|--------|
+| racing_3d | `threejs.racing_3d.small` | Neon Circuit (3 tracks, AI, co-op ghosts) | **[done]** |
+| platformer_3d | `threejs.platformer_3d.small` | Sky Hop (3 solvable levels) | **[done]** |
+| third_person_3d | `threejs.third_person_3d.small` | Crypt Delve (procedural dungeon, melee, boss) | **[done]** |
+| strategy_3d | `threejs.strategy_3d.small` | Bastion Rush (3D tower defense, 3 maps) | **[done]** |
+| survival_coop_3d | `threejs.survival_coop_3d.small` | Wilds Watch (gather, build, zombie nights) | **[done]** |
+| arena_3d | `threejs.arena_3d.small` | Ion Arena (works; old style, own net client) | **[done]**, refactor **[next]** |
+| strategy_3d | `threejs.city_builder.small` (hex/city tycoon) | **[next]** |
+| third_person_3d | `threejs.space_trader.small` (Celaris-derived ships, markets, planets) | **[next]** |
+| arena_3d | `threejs.fps_range.small` (first-person shooter) | **[later]** |
+| racing_3d | `threejs.kart.small` (items, drifting) | **[later]** |
+| platformer_3d | `threejs.obby.small` (parkour course, checkpoints) | **[later]** |
+| survival_coop_3d | `threejs.sandbox_build.small` (voxel-style building) | **[later]** |
+| medium/large | medium for every small via 3D add-ons; large for dungeon, survival, space trader | **[next]**/**[later]** |
+| multiplayer | every 3D template: `?online=1` ghosts + mirrored events on the Celaris relay | **[done]** for 5, **[next]** for the rest |
+| gap | server-authoritative rooms for competitive games (arena template has it; extend to kart/FPS) | **[gap]** **[later]** |
+
+---
+
+## 4. Add-on packs
+
+Add-ons attach to a template family and change the game without rewriting it.
+
+### 4.1 Existing (Phaser) **[done]**
+`physics_toy`: boss, extra_levels, special_shots, tnt_bonus. `top_down_action`: bombs_shield, boss, extra_waves, weapon_upgrades. `turn_based`: boss, extra_fights, map, relics. `wave_defense`: boss, extra_waves, new_tower, tower_upgrades.
+
+### 4.2 Planned Phaser add-ons **[next]**
+- For the new templates: management (events, prestige tiers, staff), rpg_battle (new heroes, status effects, shop), narrative_ui (relationship meter, endings), runner (power-ups, bosses), survivors (weapons, passives, boss waves), breakout (power-ups, boss).
+- Cross-family: daily challenge, leaderboard hook (Celaris `leaderboards`), achievements, cosmetic skins, difficulty modes, accessibility pack (colour-blind palette, reduced motion).
+
+### 4.3 Planned three.js add-ons **[next]**
+Boss fight, extra waves/floors, power-ups, weather and day-night, vehicle upgrades, new maps, new tower types, crafting recipes, quest givers, minimap, photo mode, co-op revive, spectator cam.
+
+The 3D add-on mechanism itself (host, manifest `needs`, merge into the template, gate) is **[gap]** and must be built before the first 3D add-on ships.
+
+---
+
+## 5. Asset packs
+
+All third-party assets must be CC0 or an explicitly allowed licence, with a `licenses.json` record per pick (`kits3d pick`).
+
+### 5.1 Done
+- 3D (Kenney): space-kit, racing-kit, car-kit, platformer-kit, mini-characters, mini-dungeon, mini-arena, tower-defense-kit, survival-kit.
+- Audio (Kenney): impact-sounds, rpg-audio, interface-sounds, digital-audio, music-jingles, sci-fi-sounds.
+- 2D (Kenney): tiny-dungeon, tiny-town, match-3, tower-defense top-down, platformer and shooter packs.
+
+### 5.2 Planned **[next]**
+- 3D: nature-kit (terrain and cliffs), castle-kit, hexagon-kit (city builder), city-kit-roads, space-station-kit.
+- 2D: ui-pack, game-icons, particle-pack, pixel-platformer, top-down-shooter (already in `kits3d`, not yet used).
+- Audio: music loops per mood (menu, action, calm, night); ambience (wind, crowd); UI sound set for every template.
+- **[gap]** A real music source: Kenney jingles are short. Need CC0 loops (OpenGameArt/FreePD with licence proof) or generated loops.
+- **[gap]** Fonts pack (OFL) and a shared icon set so templates look consistent.
+- **[gap]** Character portraits for the visual novel (Kenney's toon-characters page has no download link; pick another CC0 set).
+
+### 5.3 Rules
+Licence record required for every file; unnamed-author CC-BY is blocked; attribution file generated per build; paid asset packs ship under a commercial licence record.
+
+---
+
+## 6. Skills
+
+Skills are reusable build knowledge the agents load (how to build a genre, how to wire a gate).
+
+- **[done]** Pipeline skills inside templates (`SKILL.json` per seed).
+- **[next]** One skill per family: "how this loop works, which pack to start from, which knobs matter, how it fails". Generated from the templates so they stay true.
+- **[next]** Skills carved from Celaris: accounts and identity, market and economy, inventory, progression and quests, social (friends, guilds, chat, mail), leaderboards, combat, nations and warfare, procedural galaxy.
+- **[later]** Sold skill packs (see section 10).
+
+---
+
+## 7. Celaris carve-out
+
+Celaris is the author's own 3D space MMO (services + three.js client). It becomes a quarry of packs.
+
+| Pack group | Source | Status |
+|------------|--------|--------|
+| Secret scrub, credentials helper, no-secrets check | `services/_shared`, `scripts/` | **[done]** (old values stay in history: rotate) |
+| Pack manifests for core, identity, inventory, combat, market-economy, nations, platform, progression, social, client-api, three-city, three-planet, three-render, three-ships | `packs/*` | **[done]** (lint only) |
+| Relay multiplayer (`pose`, `event`) in the scaffold backend | `scaffolds/celaris` | **[done]** |
+| Boot/smoke test per service pack (start, health, one request) | all service packs | **[next]** |
+| Service templates a game can request: accounts, leaderboard, economy, market, guilds, chat, mail, quests, inventory | `services/*` | **[next]** |
+| 3D asset and module packs: ships, planets, city, render helpers | `three-*` | **[next]** |
+| Full-game template: a small playable slice of Celaris ("space trader") | all | **[next]** |
+| Mapping of which service needs which DB tables and ports (`service{paths,ports,env,db}`) | manifests | **[done]** in schema, **[next]** to fill and test |
+| Remaining services (galaxy, genesis, metropolis, mining, production, salvage, warfare, mech, npc, ai, security, analytics, events, notifications, onboarding, journal, contacts, contracts, collision, movement, structure, loot, logging, cache, gateway, admin, skill, action) | `services/*` | **[later]** carve as templates need them |
+
+---
+
+## 8. Customisation knobs
+
+Every template exposes a small set of safe knobs (title, difficulty, length, seed, colours, character, map). They are declared in `pack.json`, defaults match `config.json`, and the agent edits config rather than code.
+
+- **[done]** Racing, platformer, dungeon, tower defense, survival, RPG battle.
+- **[wip]** Tycoon.
+- **[next]** All older Phaser templates and add-ons; a knob panel in the UI that reads manifests; presets ("easy", "party", "hardcore").
+- **[gap]** Knob changes must re-run the gate (cheap check) before a build is accepted.
+
+---
+
+## 9. Quality, regression and polish
+
+- **[done]** Per-template headless simulation tests with a bot (idle must lose, sensible play wins, hard is harder).
+- **[done]** Play gates: Phaser browser gate with family probes; three.js state-based gate (`web3d_play`); multiplayer gate for the arena.
+- **[next]** Run `regress` on the whole catalogue in CI nightly; fail the build on any non-playable pack.
+- **[next]** Polish pass on every pack: visual check at three viewport sizes, touch controls, HUD readability, audio levels, loading time, frame time on a low-end machine.
+- **[next]** Fix or retire failing and weak packs (`godot.arena_3d.small`, `phaser.action.small`, `phaser.arcade.small`).
+- **[gap]** Screenshot baseline per template (detect a blank or regressed look).
+- **[gap]** Accessibility check (keyboard only, reduced motion, contrast).
+- **[gap]** Performance budget per engine (draw calls, bundle size) enforced by the gate.
+
+---
+
+## 10. Licensing and money
+
+- Engine: **[done]** (section 1.3).
+- Paid licence for the product, skill-pack and template sales, later a hosted tier.
+- **[next]** Licence key check in the app, release build with `PROSPER_DEV_MODE` off, pack signing (1.8).
+- **[next]** Store index and checkout for paid packs (1.9).
+- **[later]** Hosted tier: accounts, usage metering, managed LLM keys option.
+- **[gap]** Terms for users' generated games (who owns what, third-party asset attribution shipped with every export).
+
+---
+
+## 11. Launch plan (target: before Oct 23)
+
+Scoped beta: Phaser + three.js, Godot "coming soon".
+
+1. **Content freeze list:** all **[done]** packs plus `management`, `narrative_ui`, `runner`, `survivors`, `breakout` (Phaser) and one more 3D template (city builder or space trader).
+2. **Gates:** full-catalogue `regress` green, `validate` clean, all pytest suites green.
+3. **Build:** release build, dev-mode bypass off, licence check on.
+4. **Security:** key rotation done by the owner, no-secrets check in CI.
+5. **Docs:** per-template README (knobs, how to play, credits) generated from manifests; attribution file shipped.
+6. **Beta:** small invited group, collect failures, fix in the pipeline (never by hand).
+7. **Store page + pricing** once the beta is stable.
+
+---
+
+## 12. Open risks
+
+- Software-rendered gate is slow (3 fps); gate judges state, not smoothness.
+- Idle/economy pacing, RPG and TD balance are tuned against bots, not humans; needs playtests.
+- Asset licence proof depends on source pages staying available; cache the licence text with the kit (done) and keep copies.
+- Medium/large composition (add-ons onto smalls) is unproven for 3D.
+- Godot and Roblox stay parked; do not promise dates.

@@ -1,5 +1,7 @@
 # Prosper: pack, template and licensing plan — progress
 
+> The full roadmap (engines, every template, add-ons, assets, skills, Celaris, launch) is in [PLAN.md](PLAN.md). This file only tracks the current position.
+
 Last updated: 2026-10-03. Branch: `claude/prosper-repo-analysis-hfdtez`. Work lives under `artifacts/prosper-backend/`.
 
 ## Where we are right now
