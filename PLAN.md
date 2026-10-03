@@ -194,11 +194,11 @@ Every template exposes a small set of safe knobs (title, difficulty, length, see
 - **[done]** Per-template headless simulation tests with a bot (idle must lose, sensible play wins, hard is harder).
 - **[done]** Play gates: Phaser browser gate with family probes; three.js state-based gate (`web3d_play`); multiplayer gate for the arena.
 - **[done]** `.github/workflows/packs.yml`: static + tests on every push, full-catalogue `regress` nightly, fails on any non-playable pack except the tracked known ones.
-- **[next]** Polish pass on every pack: visual check at three viewport sizes, touch controls, HUD readability, audio levels, loading time, frame time on a low-end machine.
+- **[partly done]** Polish pass: 3D done at four screen sizes with touch emulation (`scripts/polish-3d.cjs`, `tests/test_polish_3d.py`): HUD fits and never overlaps, text at least 11px, per-game touch buttons, menu fits a short landscape phone. **[next]** the Phaser templates, audio levels, low-end frame time. Original item: visual check at three viewport sizes, touch controls, HUD readability, audio levels, loading time, frame time on a low-end machine.
 - **[partly done]** Failing and weak packs: `phaser.action.small` and `phaser.arcade.small` are retired; `godot.arena_3d.small` stays parked (no Godot binary here).
-- **[gap]** Screenshot baseline per template (detect a blank or regressed look).
+- **[done]** Screenshot baseline per 3D template (`conductor/packs/baselines`, `python -m conductor.packs baseline`); Phaser templates **[gap]**.
 - **[done]** Accessibility in the 3D runtime: reduced motion and large text (keyboard-only play already worked). **[gap]** Contrast check and the same for Phaser templates.
-- **[wip]** Performance budget: the 3D `perf_overlay` add-on measures fps, draw calls and triangles against a budget and publishes them; the gate does not enforce it yet **[gap]**.
+- **[done]** Performance budget for 3D: the play gate measures peak draw calls and triangles of the game's own pass for every template and fails `over-budget` (400 calls / 400k triangles); the gate also fails `addon-error` when a shipped add-on does not install or fails its self-test. Frame time stays advisory (software rendering).
 
 ---
 

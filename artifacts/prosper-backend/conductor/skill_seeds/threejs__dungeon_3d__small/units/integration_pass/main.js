@@ -27,6 +27,7 @@ async function main() {
   });
   game.input.bindings.attack = ['Space', 'Mouse0', 'Pad0'];
   game.input.bindings.dodge = ['ShiftLeft', 'ShiftRight', 'Pad1'];
+  game.input.setTouchButtons([{ label: 'ATTACK', action: 'attack' }, { label: 'DODGE', action: 'dodge' }, { label: 'POTION', action: 'potion' }, { label: 'USE', action: 'interact' }]);
   game.input.bindings.potion = ['KeyQ', 'Pad3'];
   const KIT = 'asset_manifest/assets3d/';
   const names = ['character-human', 'character-orc', 'floor', 'floor-detail', 'wall', 'column', 'chest', 'key', 'potion', 'coin', 'gate', 'trap', 'barrel', 'pot', 'rocks', 'stones'];

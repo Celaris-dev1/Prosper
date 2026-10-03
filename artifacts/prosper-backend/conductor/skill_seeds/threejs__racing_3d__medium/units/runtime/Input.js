@@ -18,6 +18,8 @@ export const DEFAULT_BINDINGS = {
 };
 const MOVE = { x: [['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']], y: [['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']] };
 
+const TOUCH_DEFAULT = [{ label: 'FIRE', action: 'fire' }, { label: 'JUMP', action: 'jump' }, { label: 'ALT', action: 'alt' }];
+
 export class Input {
   constructor(target = window, { lookSensitivity = 0.0025, touch = 'auto' } = {}) {
     this.keys = new Set(); this.buttons = new Set(); this._edge = new Set(); this._look = { x: 0, y: 0 };
@@ -81,6 +83,23 @@ export class Input {
   }
 
   // Virtual stick (left half of the screen) + action buttons (right) + look-drag (right half).
+  _applyLift() {
+    const l = this._touchLift; if (!this._touchRoot) return;
+    const px = l ? (innerHeight > innerWidth ? l.portrait : l.landscape) || 0 : 0;
+    this._touchRoot.style.transform = px ? `translateY(-${px}px)` : '';
+  }
+  /** The on-screen action buttons of a touch device, as [{ label, action }] (up to four). A template names the buttons its game really has:
+   *  the default FIRE / JUMP / ALT means nothing in a racer. Before touch is on (a desktop) the list is kept for later. */
+  setTouchButtons(list, { stick = true, lift = null } = {}) {
+    if (!this._touchMk) { this._pendingTouch = list; this._pendingStick = stick; this._pendingLift = lift; return; }
+    this._touchLift = lift;                                  // { portrait, landscape } pixels: keep the pad clear of a template's own bottom bar
+    this._applyLift();
+    this._touchStick.style.display = stick ? '' : 'none';
+    for (const b of this._touchBtns) b.remove();
+    const spots = [[24, 40], [100, 100], [24, 116], [100, 24]];
+    this._touchBtns = list.slice(0, 4).map((b, i) => this._touchMk(b.label, b.action, spots[i][0], spots[i][1]));
+    this._touchRoot.append(...this._touchBtns);
+  }
   _initTouch() {
     this.touch.on = true; this._touchEdge = new Set();
     const root = document.createElement('div');
@@ -98,7 +117,9 @@ export class Input {
       b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
       return b;
     };
-    root.append(stick, mk('FIRE', 'fire', 24, 40), mk('JUMP', 'jump', 100, 100), mk('ALT', 'alt', 24, 116));
+    root.append(stick); this._touchRoot = root; this._touchStick = stick; this._touchMk = mk; this._touchBtns = [];
+    this.setTouchButtons(this._pendingTouch || TOUCH_DEFAULT, { stick: this._pendingStick !== false, lift: this._pendingLift || null });
+    addEventListener('resize', () => this._applyLift());
     document.body.append(root);
     const st = this.touch.stick;
     stick.addEventListener('touchstart', (e) => { e.preventDefault(); const t = e.changedTouches[0]; st.id = t.identifier; const r = stick.getBoundingClientRect(); st.ox = r.left + r.width / 2; st.oy = r.top + r.height / 2; }, { passive: false });

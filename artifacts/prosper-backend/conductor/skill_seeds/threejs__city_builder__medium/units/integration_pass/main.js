@@ -21,6 +21,7 @@ async function main() {
     help: [['WASD / ARROWS', 'pan the camera'], ['1-6', 'pick a building'], ['CLICK', 'build on a hex'], ['X', 'demolish mode'], ['F', 'game speed 1x / 2x / 3x'], ['ESC', 'pause']],
     theme: { accent: K.accent, accent2: K.accent2, bg: '#0b2236' }, bestKey: 'hexhaven', background: 0x6fb5e6, fog: { color: 0x9fd0f0, density: 0.006 }, bloom: 0.1,
   });
+  game.input.setTouchButtons([], { stick: false });   // played with taps on the board and the build bar
   game.input.bindings.demolish = ['KeyX', 'Delete']; game.input.bindings.speed = ['KeyF'];
   ORDER.forEach((id, i) => { game.input.bindings['b' + (i + 1)] = ['Digit' + (i + 1)]; });
   const KIT = 'asset_manifest/assets3d/', AU = 'asset_manifest/audio/';

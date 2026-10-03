@@ -24,6 +24,7 @@ async function main() {
     theme: { accent: K.accent, accent2: K.accent2, bg: '#0a1626' }, bestKey: 'td3d', background: mapDef.sky, fog: { color: mapDef.fog, density: 0.004 }, bloom: 0.12,
   });
   game.input.bindings.upgrade = ['KeyU']; game.input.bindings.sell = ['KeyX', 'Delete']; game.input.bindings.wave = ['Space', 'KeyN'];
+  game.input.setTouchButtons([], { stick: false });   // played with taps on the board and the build bar
   game.input.bindings.t1 = ['Digit1']; game.input.bindings.t2 = ['Digit2']; game.input.bindings.t3 = ['Digit3'];
   const KIT = 'asset_manifest/assets3d/', AU = 'asset_manifest/audio/';
   const names = ['tile', 'tile-dirt', 'tile-crystal', 'tile-tree', 'tile-rock', 'spawn-round', 'selection-b', 'detail-tree', 'detail-crystal', 'detail-rocks', 'enemy-ufo-a', 'enemy-ufo-b', 'enemy-ufo-c', 'enemy-ufo-d',

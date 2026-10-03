@@ -27,6 +27,7 @@ const game = new Game({
   bloom: K.timeOfDay === 'night' ? 0.55 : 0.22,
 });
 game.input.bindings.jump = []; game.input.bindings.brake = ['KeyS', 'ArrowDown']; game.input.bindings.drift = ['Space']; game.input.bindings.boost = ['ShiftLeft', 'ShiftRight'];
+game.input.setTouchButtons([{ label: 'BOOST', action: 'boost' }, { label: 'DRIFT', action: 'drift' }, { label: 'BRAKE', action: 'brake' }]);
 game.addSun({ color: SKY.sun, intensity: SKY.intensity, sky: SKY.hemi[0], ground: SKY.hemi[1], size: 70, dir: [-0.6, 0.8, 0.5] });
 
 const COLORS = ['Red', 'Green', 'Orange', 'White'];

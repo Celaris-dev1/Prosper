@@ -6,6 +6,8 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
+**Phase 1 (quality gates) result:** the 3D gate now checks add-ons and a render budget, every 3D template has a screenshot baseline, and the 3D builds were played at 960x540 and at four screen sizes. Real bugs found by playing and fixed: perf overlay showed 0 draw calls at low fps, add-on overlays collided with the game HUD, phone portrait HUD was cut off, text under 11px, fixed FIRE/JUMP/ALT touch buttons in every game, touch pad covering the survival build bar, short phones cut the menu title. Not fixed: the arena template has no touch controls (Phase 2 refactor).
+
 **Latest (this stretch):** full-catalogue play gate re-run: every template is playable except the parked `godot.arena_3d.small` (three Phaser templates failed only when three browsers ran in parallel and pass serially; use `--jobs 1` or 2 for a trusted run). Genre add-ons for racing, platformer and dungeon are wired into the glue, composed into medium/large, gated, and verified live in a browser (installed, self-tests pass).
 
 **Current step:** every 3D template now has medium and large variants; next is a new 3D template or add-ons with real gameplay for the dungeon/survival/racing/platformer templates, then the remaining polish items (screenshot baselines, touch controls) and the Celaris design-knowledge skills. The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.

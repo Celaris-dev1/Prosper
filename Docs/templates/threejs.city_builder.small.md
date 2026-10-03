@@ -1,6 +1,6 @@
 # three.js hex city builder template (small) — Hexhaven
 
-`threejs.city_builder.small` · v1.0.5 · threejs · 3d:strategy_3d · small
+`threejs.city_builder.small` · v1.0.9 · threejs · 3d:strategy_3d · small
 
 3D hex-grid city builder in three.js on the shared runtime: a seeded island of grass, forest, rock and sea built from instanced Kenney CC0 hexagon-kit tiles, six buildings (house, farm, lumber camp, mine, mill, market) with terrain rules, adjacency bonuses (mills boost farms, markets like houses) and rising costs, food, housing and population with starvation, a day clock with game speed, a population goal against a day limit, demolish with refund, drifting boats, sounds and a score. The economy and island generator are pure modules proven by a headless sim over many seeds and whole cities. Knobs: difficulty, goal, days, seed, day length, accent colours. ?online=1 co-op mirrors every build and demolition between players.
 

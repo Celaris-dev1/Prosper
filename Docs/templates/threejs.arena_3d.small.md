@@ -1,6 +1,6 @@
 # three.js third-person arena template (small) — Ion Arena
 
-`threejs.arena_3d.small` · v1.0.0 · threejs · 3d:arena_3d · small
+`threejs.arena_3d.small` · v1.0.1 · threejs · 3d:arena_3d · small
 
 Third-person arena shooter in three.js: neon arena with pillars, walls, fog and shadows; WASD player relative to a chase camera with auto-aimed bolts; homing drones in five waves; DOM menu, HUD and game-over overlays; window.__prosper state probe (pipeline-owned, installProbe(renderer)) and userData.body marking so the state-based 3D play gate can judge it.
 

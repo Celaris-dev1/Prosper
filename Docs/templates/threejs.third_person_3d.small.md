@@ -1,6 +1,6 @@
 # three.js dungeon crawler template (small) — Crypt Delve
 
-`threejs.third_person_3d.small` · v1.0.7 · threejs · 3d:third_person_3d · small
+`threejs.third_person_3d.small` · v1.0.11 · threejs · 3d:third_person_3d · small
 
 Third-person action dungeon crawler in three.js on the shared runtime: seeded procedural floors (rooms, corridors, key room, locked exit gate) built with instanced Kenney CC0 mini-dungeon pieces, a rigged hero with melee swing and dodge roll, orc enemies that patrol, chase over a flow field and attack, a boss on the last floor, chests, keys, potions, coins and traps, minimap and HUD, floating damage numbers; connectivity of every generated floor is proven in tests. Knobs: floors, difficulty, seed, hero, accent colours. ?online=1 co-op ghosts on a shared seed.
 

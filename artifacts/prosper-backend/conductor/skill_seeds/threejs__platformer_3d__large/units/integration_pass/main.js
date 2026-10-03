@@ -19,6 +19,7 @@ async function main() {
     theme: { accent: K.accent, accent2: K.accent2, bg: '#0a1230' }, bestKey: 'platformer3d', background: LEVELS[0].sky, fog: { color: LEVELS[0].fog, density: 0.012 }, bloom: 0.15,
   });
   game.input.bindings.jump = ['Space', 'Pad0'];
+  game.input.setTouchButtons([{ label: 'JUMP', action: 'jump' }]);
   const KIT = 'asset_manifest/assets3d/';
   const names = ['block-grass-large', 'block-snow-large', 'coin-gold', 'coin-silver', 'spring', 'trap-spikes', 'spike-block', 'saw', 'flag', 'tree', 'tree-pine', 'tree-snow', 'tree-pine-snow', 'flowers', 'rocks'];
   const models = {}; for (const n of names) models[n] = KIT + n + '.glb';

@@ -28,6 +28,7 @@ async function main() {
   });
   game.input.bindings.attack = ['Space', 'Mouse0', 'Pad0']; game.input.bindings.dodge = ['ShiftLeft', 'ShiftRight', 'Pad1'];
   game.input.bindings.build = ['KeyE', 'Pad2']; game.input.bindings.tear = ['KeyX'];
+  game.input.setTouchButtons([{ label: 'ATTACK', action: 'attack' }, { label: 'ROLL', action: 'dodge' }, { label: 'BUILD', action: 'build' }, { label: 'TEAR', action: 'tear' }], { lift: { portrait: 130, landscape: 56 } });   // clear of the build bar
   game.input.bindings.k1 = ['Digit1']; game.input.bindings.k2 = ['Digit2']; game.input.bindings.k3 = ['Digit3']; game.input.bindings.k4 = ['Digit4'];
   const KIT = 'asset_manifest/assets3d/', AU = 'asset_manifest/audio/';
   const names = ['tree', 'tree-tall', 'rock-a', 'rock-b', 'rock-c', 'grass-large', 'tent', 'fence-fortified', 'campfire-pit', 'metal-panel-screws-narrow', 'character-female-a', 'character-male-b', 'character-male-c', 'character-female-c', 'character-male-e'];
