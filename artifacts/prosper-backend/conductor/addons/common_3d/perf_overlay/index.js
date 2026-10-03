@@ -33,7 +33,9 @@ export const addon = {
       update(dt) {
         // post-processing renders several passes a frame and renderer.info resets on every render() call: count a whole frame by
         // resetting by hand (autoReset off) once per update, after reading what the frame drew
-        const info = renderer.info.render; cur = { drawCalls: info.calls, triangles: info.triangles }; renderer.info.reset();
+        // several fixed updates can run between two rendered frames (always, at a low frame rate): only a reading taken after a frame was
+        // drawn counts, otherwise the second update of the pair reads the zeros the first one reset and the panel shows 0 draw calls
+        const info = renderer.info.render; if (info.calls > 0) cur = { drawCalls: info.calls, triangles: info.triangles }; renderer.info.reset();
         frames++; acc += dt;
         if (acc < 0.5) return;
         const wall = (now() - rafAt) / 1000;

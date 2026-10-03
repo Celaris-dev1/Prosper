@@ -129,3 +129,7 @@ def test_compose_makes_a_medium_seed(tmp_path):
         assert (d / "units/integration_pass/main.js").read_text() == (compose_mod.SEEDS / "threejs__city_builder__small/units/integration_pass/main.js").read_text()
     finally:
         shutil.rmtree(compose_mod.SEEDS / "_test_city_medium", ignore_errors=True)
+
+
+def test_perf_overlay_keeps_the_last_drawn_frame_when_updates_outnumber_frames(sim):
+    assert sim["perfLowFps"] == {"drawCalls": 77, "triangles": 12345}, "at a low frame rate most updates see zeroed counters; the panel must not show 0"

@@ -22,7 +22,7 @@ export const addon = {
   install(host, opts) {
     const root = host.cap('uiRoot'), splits = new Splits(opts.store || browserStore(), opts.key || 'prosper.platformer3d.best');
     const el = typeof document !== 'undefined' ? document.createElement('div') : { style: {}, textContent: '', remove() {} };
-    el.style.cssText = 'position:absolute;top:12px;right:16px;font:700 18px monospace;color:#fff;text-shadow:0 2px 4px #000;pointer-events:none;z-index:20;text-align:right';
+    el.style.cssText = 'position:absolute;top:62px;right:16px;font:700 18px monospace;color:#fff;text-shadow:0 2px 4px #000;pointer-events:none;z-index:20;text-align:right';
     if (root && root.appendChild) root.appendChild(el);
     const paint = () => { const b = splits.best[splits.index]; el.textContent = fmt(splits.t) + (b !== undefined ? '  best ' + fmt(b) : ''); };
     host.on('start', () => { splits.start(host.cap('levelIndex')()); });

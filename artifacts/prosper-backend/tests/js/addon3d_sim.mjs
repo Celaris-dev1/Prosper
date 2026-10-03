@@ -88,6 +88,10 @@ out.selfTests = await (async () => { const r = rig(); r.runner.installAll([[dayN
   const root = { append(e) { (root.kids ||= []).push(e); } }; const info = { render: { calls: 120, triangles: 50000 }, autoReset: true, reset() { this.resets = (this.resets || 0) + 1; } };
   const h = new AddonHost({}); h.provide({ renderer: { info }, uiRoot: root }); const r = new AddonRunner(h); r.installAll([[perf, { maxDrawCalls: 100, maxTriangles: 600000, minFps: 30 }]]);
   for (let i = 0; i < 40; i++) r.update(1 / 60); const rep = r.report().perf_overlay;
+    { const info2 = { render: { calls: 0, triangles: 0 }, autoReset: true, reset() { this.render.calls = 0; this.render.triangles = 0; } };   // a real renderer: reset zeroes the counters
+    const h2 = new AddonHost({}); h2.provide({ renderer: { info: info2 }, uiRoot: root }); const r2 = new AddonRunner(h2); r2.installAll([[perf, {}]]);
+    for (let i = 0; i < 60; i++) { if (i % 4 === 0) { info2.render.calls = 77; info2.render.triangles = 12345; } r2.update(1 / 60); }       // one frame drawn per four updates
+    const rp = r2.report().perf_overlay; out.perfLowFps = { drawCalls: rp.drawCalls, triangles: rp.triangles }; }
   out.perf = { installed: rep.installed, autoResetOff: info.autoReset === false, resetEachUpdate: info.resets === 40, drawCalls: rep.drawCalls, triangles: rep.triangles, overBudget: rep.overBudget, fps: rep.fps, text: made[0].textContent.includes('draw calls') && made[0].textContent.includes('OVER'),
     budget: [overBudget({ drawCalls: 10, triangles: 10, fps: 60 }, { maxDrawCalls: 100, maxTriangles: 100, minFps: 30 }).length, overBudget({ drawCalls: 999, triangles: 999, fps: 5 }, { maxDrawCalls: 100, maxTriangles: 100, minFps: 30 }).length] }; }
 console.log(JSON.stringify(out));

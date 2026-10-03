@@ -14,7 +14,7 @@ export const addon = {
   install(host, opts) {
     const c = new Combo(opts.window || 3, opts.bonus || 20), root = host.cap('uiRoot');
     const el = typeof document !== 'undefined' ? document.createElement('div') : { style: {}, textContent: '', remove() {} };
-    el.style.cssText = 'position:absolute;top:56px;left:50%;transform:translateX(-50%);font:900 26px monospace;color:#ffd23f;text-shadow:0 2px 6px #000;pointer-events:none;z-index:20;text-align:center;opacity:0';
+    el.style.cssText = 'position:absolute;top:104px;left:50%;transform:translateX(-50%);font:900 26px monospace;color:#ffd23f;text-shadow:0 2px 6px #000;pointer-events:none;z-index:20;text-align:center;opacity:0';
     if (root && root.appendChild) root.appendChild(el);
     host.on('start', () => c.reset());
     host.on('kill', () => { const b = c.kill(); if (b) host.cap('addScore')(b); });
