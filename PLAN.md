@@ -122,7 +122,7 @@ Add-ons attach to a template family and change the game without rewriting it.
 ### 4.3 Planned three.js add-ons **[next]**
 Boss fight, extra waves/floors, power-ups, weather and day-night, vehicle upgrades, new maps, new tower types, crafting recipes, quest givers, minimap, photo mode, co-op revive, spectator cam.
 
-The 3D add-on mechanism (host, manifest `needs`, compose into the template, gate) is **[done]**: `conductor/addons/runtime3d`, `conductor/addons/strategy_3d` (`day_night`, `random_events`, `trade_ships`), `python -m conductor.addons compose`. More 3D add-ons for the other families are **[next]**.
+The 3D add-on mechanism (host, manifest `needs`, compose into the template, gate) is **[done]**: `conductor/addons/runtime3d`, `conductor/addons/strategy_3d` (`day_night`, `random_events`, `trade_ships`), `python -m conductor.addons compose`. 3D add-ons now exist for the city builder (`day_night`, `random_events`, `trade_ships`) and the tower defense (`extra_waves`, `airstrike`); the dungeon, survival, racing, platformer and arena templates have none yet **[next]**.
 
 ---
 

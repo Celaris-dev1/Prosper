@@ -6,7 +6,9 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
-**Current step:** knobs for the older Phaser templates are done and the whole catalogue has been gated once (#37/#32); next is the 3D polish: sounds for racing and platformer, add-ons for the other 3D templates, then the space-trader template. The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+**Current step:** 3D polish is done for now (sounds, add-ons for the tower defense, city builder add-ons); next is the platform side that blocks launch: pack signing, the store index and the licence-key check with the release build (#30-#31, plan 1.8-1.9, section 10). The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+
+Done in this stretch: real CC0 sound samples for `threejs.racing_3d.small` and `threejs.platformer_3d.small` (licence-covered, both pass the gate); 3D add-ons for Bastion Rush (`extra_waves`: five harder waves with a boss every third; `airstrike`: B key, 40 s cooldown), composed into `threejs.strategy_3d.medium` / `.large`, all three pass the 3D gate, and the large build was checked live in a browser (add-ons installed, HUD shows WAVE 0/15, B killed 6 enemies and started the cooldown, self-tests pass). `tests/test_addons3d.py`: 13 green.
 
 Catalogue gate (every template, real play gate): 24 playable, 4 not. Known failing: `godot.arena_3d.small` (no Godot binary here, parked), `phaser.action.small` (blank render, weak Pong) and `phaser.arcade.small` (missing assets), both slated for replacement by twin-stick and breakout (paused). `phaser.adventure.small` failed the gate for a real reason (the idle player was killed in 5 s by enemies converging at spawn); fixed with a 2 s spawn grace and 900 ms hit invulnerability, and the same pass found that my own `maxHealth` knob never reached the player controller (now wired). It passes again.
 
