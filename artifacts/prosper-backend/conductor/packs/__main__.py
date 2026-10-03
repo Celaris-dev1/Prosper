@@ -16,6 +16,7 @@
     sign [ID ...] --key PRIVATE.pem   sign packs (writes the signature block into pack.json)
     verify [ID ...] [--pub PUBLIC.pem]  verify signatures and that the files still match what was signed
     index --out FILE [--key PRIVATE.pem] [--verified-only]  the store index (signed when a key is given)
+    install DIR [--tier T] [--require-signed] [--pub PUBLIC.pem] [--to PACKS_DIR]   install a pack only if signature, tier, licence and dependencies all check out
     celaris REPO [--write]          carve the Celaris repo into service and module packs (writes REPO/packs/*)
 """
 from __future__ import annotations
@@ -49,6 +50,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("sign"); p.add_argument("ids", nargs="*"); p.add_argument("--key", required=True)
     p = sub.add_parser("verify"); p.add_argument("ids", nargs="*"); p.add_argument("--pub")
     p = sub.add_parser("index"); p.add_argument("--out", required=True); p.add_argument("--key"); p.add_argument("--verified-only", action="store_true")
+    p = sub.add_parser("install"); p.add_argument("dir"); p.add_argument("--tier"); p.add_argument("--require-signed", action="store_true"); p.add_argument("--pub"); p.add_argument("--to")
     p = sub.add_parser("celaris"); p.add_argument("repo"); p.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
 
@@ -73,6 +75,11 @@ def main(argv=None) -> int:
             for sv in r.get("services", []):
                 print(f"   {sv['verdict']:14s} {sv['service']:24s} {sv.get('ports', '')} {sv.get('answered', '')}" + (f"  {sv.get('detail', '')[:160]}" if sv['verdict'] != 'boots' else ""))
         return 1 if any(r["verdict"] not in ("boots", "skipped") for r in rows) else 0
+    if a.cmd == "install":
+        from . import install as _in, signing as _sg
+        r = _in.install(Path(a.dir), user_tier=a.tier, require_signed=a.require_signed, public_key=_sg.load_public(a.pub) if a.pub else None, dest_root=Path(a.to) if a.to else None)
+        print(("installed " + r["id"] + " " + r["version"] + (" (unchanged)" if r.get("unchanged") else "") + " -> " + r["path"]) if r["ok"] else "REFUSED: " + r["reason"])
+        return 0 if r["ok"] else 1
     if a.cmd == "keygen":
         from . import signing as _sg
         out = Path(a.out); out.mkdir(parents=True, exist_ok=True)

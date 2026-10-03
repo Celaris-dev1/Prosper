@@ -35,5 +35,15 @@ python -m conductor.packs index --out index.json --key /secure/place/pack_signin
 ```
 The index lists every installable pack (version, licence summary, verification, hash, size, requirements, store terms, signature) and skips packs that are failing their gate. With a key the whole index is signed, so a client can trust the listing (and its prices) before it downloads anything; `store.verify_index` checks it.
 
+## 5. The installer
+`python -m conductor.packs install DIR [--tier pro] [--require-signed] [--pub PUBLIC.pem] [--to PACKS_DIR]` (`conductor/packs/install.py`) installs a pack folder only if every check passes, and copies nothing otherwise:
+
+1. valid manifest, and the files hash to `content.hash`;
+2. the user's licence tier covers the pack (`entitled`);
+3. a signature is **required** for any paid pack (price above 0 or a tier above free) or with `--require-signed`; a signature that is present must always verify, even on a free pack;
+4. the pack's own licences pass the commercial licence policy;
+5. every required pack is installed at a version in range;
+6. no downgrades; an identical copy is left alone. The copy goes to a staging folder, is re-hashed, then renamed into place.
+
 ## What is not built
-Checkout and payment, a download server, a client-side installer that calls `entitled` and `verify` before it unpacks a pack, and the hosted tier. The pieces above are what those will call.
+Checkout and payment, a download server (the installer takes a folder), reading the user's tier from the product licence token automatically (pass `--tier`; `core/license_verifier.LicenseInfo.tier` is the source), and the hosted tier.
