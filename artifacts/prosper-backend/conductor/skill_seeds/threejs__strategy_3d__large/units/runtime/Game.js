@@ -18,6 +18,7 @@ import { Assets } from './Assets.js';
 import { Audio } from './Audio.js';
 import { Input } from './Input.js';
 import { Ui } from './Ui.js';
+import { a11y } from './util.js';
 
 const QUALITY = [   // index 0 is best; the loop steps down when the frame rate stays low
   { name: 'high', pixelRatio: 2, bloom: true, shadows: true },
@@ -28,7 +29,7 @@ const QUALITY = [   // index 0 is best; the loop steps down when the frame rate 
 export class Game {
   constructor({ title = 'GAME', subtitle = '', help = [], theme = {}, bestKey = 'game', bloom = 0.42, background = 0x02030a, fog = null, assetBase = '', fixedStep = 1 / 60, extraMenu = [] } = {}) {
     this.title = title; this.fixedStep = fixedStep; this.mode = 'loading'; this.t = 0; this.score = 0;
-    this.hooks = { update: [], render: [] };
+    this.hooks = { update: [], render: [], start: [], over: [], state: [] };   // extension points for add-ons: functions run after the template's own handler (state: functions returning extra published state)
     this.onStart = () => {}; this.onUpdate = () => {}; this.onRender = () => {}; this.onOver = () => {};
     this.quality = 0; this._lowFrames = 0; this._acc = 0; this._pausedByBlur = false;
 
@@ -77,8 +78,14 @@ export class Game {
     return this;
   }
 
+  /** The capabilities every add-on can use (see conductor/addons/common_3d/CAPS.md). Templates add their own on top with host.provide. */
+  addonCaps() {
+    return { game: this, scene: this.scene, camera: this.camera, renderer: this.renderer, sun: this.sun, uiRoot: this.ui.root, a11y,
+      isPlaying: () => this.mode === 'playing', toast: (t) => this.ui.toast(t), play: (n, o) => this.audio.play(n, o) };
+  }
+
   // ── state machine ────────────────────────────────────────────────────────
-  start() { if (this.mode === 'playing') return; this.score = 0; this.t = 0; this._acc = 0; this.mode = 'playing'; this.ui.showPlaying(); this.audio.music('action'); this.onStart(); this._publish(); }
+  start() { if (this.mode === 'playing') return; this.score = 0; this.t = 0; this._acc = 0; this.mode = 'playing'; this.ui.showPlaying(); this.audio.music('action'); this.onStart(); for (const f of this.hooks.start) f(); this._publish(); }
   pause() { if (this.mode !== 'playing') return; this.mode = 'paused'; this.ui.showPause(); }
   resume() { if (this.mode !== 'paused') return; this.mode = 'playing'; this.ui.showPlaying(); this.clock.getDelta(); }
   win(line = '', score = this.score) { this._end(true, line, score); }
@@ -86,12 +93,12 @@ export class Game {
   _end(won, line, score) {
     if (this.mode !== 'playing') return;
     this.mode = 'over'; this.audio.stopMusic(); this.audio.play(won ? 'win' : 'lose');
-    this.ui.showOver({ won, line, score }); this.onOver(won); this._publish();
+    this.ui.showOver({ won, line, score }); this.onOver(won); for (const f of this.hooks.over) f(won); this._publish();
   }
 
   // The state published to the play gate and the multiplayer gate. Templates override `state` to add numbers.
   state() { return { mode: this.mode, score: this.score }; }
-  _publish() { window.__prosperState = { quality: QUALITY[this.quality].name, ...this.state() }; }
+  _publish() { window.__prosperState = { quality: QUALITY[this.quality].name, ...this.state(), ...Object.assign({}, ...this.hooks.state.map((f) => f())) }; }
 
   // ── loop ─────────────────────────────────────────────────────────────────
   _loop() {
@@ -102,7 +109,7 @@ export class Game {
       if (this.mode === 'playing') {
         this.t += dt; this._acc += dt;
         let steps = 0;
-        while (this._acc >= this.fixedStep && steps++ < 4) { this.onUpdate(this.fixedStep); this._acc -= this.fixedStep; }
+        while (this._acc >= this.fixedStep && steps++ < 4) { this.onUpdate(this.fixedStep); for (const f of this.hooks.update) f(this.fixedStep); this._acc -= this.fixedStep; }
         if (steps >= 4) this._acc = 0;
         this._publish();
       } else this.onIdle && this.onIdle(dt);          // the menu may animate a camera
@@ -142,7 +149,7 @@ export class Game {
 
   // Convenience: sun + hemisphere light with shadows sized for an area of `size` units.
   addSun({ color = 0xffffff, intensity = 2.2, sky = 0x88aaff, ground = 0x223344, size = 40, dir = [-0.5, 1, 0.4] } = {}) {
-    const sun = new THREE.DirectionalLight(color, intensity);
+    const sun = this.sun = new THREE.DirectionalLight(color, intensity);
     sun.position.set(...dir).multiplyScalar(size); sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     const s = sun.shadow.camera; s.left = -size; s.right = size; s.top = size; s.bottom = -size; s.near = 1; s.far = size * 4;

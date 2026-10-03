@@ -72,6 +72,23 @@ def _family(engine: str, genre: str, desc: str) -> str:
     return gf.family_of(genre, desc)
 
 
+def _template_requires(engine: str, meta: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Phaser templates need the Phaser add-on host. A three.js seed composed with add-ons (SKILL.json ``addon_packs``) needs the runtime,
+    the three.js host and each add-on pack."""
+    if engine == "phaser":
+        return [{"id": HOST_ID, "range": "^1.0.0"}]
+    if engine == "threejs" and meta.get("addon_packs"):
+        return [{"id": RUNTIME_ID, "range": "^1.0.0"}, {"id": HOST_ID_3D, "range": "^1.0.0"}] + [{"id": i, "range": "^1.0.0"} for i in meta["addon_packs"]]
+    return []
+
+
+def _template_knobs(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """A composed seed has the same knobs as the small seed it was composed from (SKILL.json ``knobs_from``)."""
+    src = meta.get("knobs_from")
+    pj = SEEDS / src / "pack.json" if src else None
+    return json.loads(pj.read_text(encoding="utf-8")).get("knobs", []) if pj and pj.is_file() else []
+
+
 def synth_template(meta: Dict[str, Any], slot: str, source: str) -> Dict[str, Any]:
     engine = mf.new_manifest()["engine"]
     plat = _slug(meta.get("platform", "phaser").split("+")[0])
@@ -85,7 +102,7 @@ def synth_template(meta: Dict[str, Any], slot: str, source: str) -> Dict[str, An
         version="1.0.0" if not meta.get("seed_version") else f"1.{int(meta['seed_version']) - 1}.0",
         engine=engine, family=_family(engine, genre, meta.get("description", "")), scale=scale,
         summary=(meta.get("description") or "")[:300],
-        requires=[{"id": HOST_ID, "range": "^1.0.0"}] if engine == "phaser" else [],
+        requires=_template_requires(engine, meta), knobs=_template_knobs(meta),
         verified={"level": level, "gate": "legacy" if level != "none" else "", "at": 0, "pipeline": "", "hash": ""},
         source={"origin": "seed" if seed else "build", "ref": meta.get("project_id") or slot},
         license={"code": OWN_CODE_LICENSE, "assets": []},

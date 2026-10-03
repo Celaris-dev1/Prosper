@@ -2,9 +2,13 @@
 import { addon as a_day_night } from './day_night/index.js';
 import { addon as a_random_events } from './random_events/index.js';
 import { addon as a_trade_ships } from './trade_ships/index.js';
+import { addon as a_perf_overlay } from './perf_overlay/index.js';
+import { addon as a_weather } from './weather/index.js';
 
 export const ADDONS = [
   [a_day_night, {"cycleDays": 6}],
   [a_random_events, {"every": 9, "fires": true}],
   [a_trade_ships, {"every": 10, "base": 20, "perMarket": 12}],
+  [a_perf_overlay, {"maxDrawCalls": 400, "maxTriangles": 600000, "minFps": 30}],
+  [a_weather, {"kind": "auto", "particles": 1400, "clearSeconds": 55, "fallSeconds": 35}],
 ];

@@ -2,6 +2,8 @@
 // creates cars and the race, and runs the frame. Knobs come from asset_manifest/config.json (and ?name=value).
 import * as THREE from 'three';
 import { Game, ChaseCam, Net, RemoteAvatars, defineKnobs, difficulty, clamp } from '../runtime/index.js';
+import { AddonHost, AddonRunner } from '../addons/host.js';
+import { ADDONS } from '../addons/index.js';
 import { Track } from '../track_system/Track.js';
 import { Car } from '../vehicle_controller/Car.js';
 import { AIDriver } from '../opponent_ai/AIDriver.js';
@@ -66,6 +68,12 @@ function placeGrid() {
   cars.forEach((c, i) => { c.reset(track.gridSlot(cars.length - 1 - i)); });
   race.reset();
 }
+// add-ons (weather, performance overlay, ...) reach the game only through this host; the common capabilities come from the runtime
+const host = new AddonHost({}), runner = new AddonRunner(host);
+host.provide(game.addonCaps()); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+game.hooks.start.push(() => host.emit('start')); game.hooks.over.push((won) => host.emit(won ? 'won' : 'lost'));
+game.hooks.update.push((dt) => runner.update(dt)); game.hooks.state.push(() => ({ addons: runner.report() }));
+
 game.onStart = () => {
   placeGrid(); game.audio.play('confirm');
   if (!engine.v) engine.v = game.audio.loop('engine', { base: 70, volume: 0.12 });

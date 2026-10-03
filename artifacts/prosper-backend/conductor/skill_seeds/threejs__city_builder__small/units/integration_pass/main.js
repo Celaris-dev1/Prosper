@@ -107,7 +107,7 @@ async function main() {
   // add-ons (day-night, random events, trade ships, ...) reach the game only through this host; `city` is a live view so a new game swaps it under them
   const cityView = new Proxy({}, { get: (_, k) => { const v = city[k]; return typeof v === 'function' ? v.bind(city) : v; }, set: (_, k, v) => { city[k] = v; return true; } });
   host.provide({ scene: game.scene, sun, city: cityView, assets: game.assets, toWorld: (q, r) => toWorld(q, r, SIZE), refresh: () => refresh(), toast: (t) => game.ui.toast(t), play: (n, o) => game.audio.play(n, o), addScore: (n) => { game.score += n; } });
-  runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+  host.provide(game.addonCaps()); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
 
   hud = new Hud(game, { onPick: pick, onDemolish: toggleDemolish, onSpeed: cycleSpeed });
 

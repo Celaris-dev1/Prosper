@@ -7,6 +7,8 @@ import { addon as ships, payout } from '../../conductor/addons/strategy_3d/trade
 import { addon as extraWaves, build as buildWaves } from '../../conductor/addons/strategy_3d/extra_waves/index.js';
 import { addon as airstrike, strike } from '../../conductor/addons/strategy_3d/airstrike/index.js';
 import { WAVES, WaveSystem } from '../../conductor/skill_seeds/threejs__strategy_3d__small/units/wave_system/Waves.js';
+import { addon as weather, plan as weatherPlan } from '../../conductor/addons/common_3d/weather/index.js';
+import { addon as perf, overBudget } from '../../conductor/addons/common_3d/perf_overlay/index.js';
 import { City } from '../../conductor/skill_seeds/threejs__city_builder__small/units/city_system/City.js';
 
 function rig(extraCaps = {}) {
@@ -65,4 +67,20 @@ out.selfTests = await (async () => { const r = rig(); r.runner.installAll([[dayN
   playing = false; const whilePaused = inst.fire(); playing = true; enemies.push(mk(50)); const third = inst.fire();
   out.airstrike = { first, installed: r.report().airstrike.installed, secondBlockedByCooldown: second === false, ringsSpawned: ringsAfter === 2, ringsCleaned: ringsGone, killedOne: enemies[0].dead && !enemies[1].dead, cooling, ready, notWhilePaused: whilePaused === false, third, shakes, report: r.report().airstrike, toastCooldown: toasts.some((t) => t.startsWith('AIRSTRIKE IN')) };
   out.strikeCounts = strike([{ dead: true, hurt() { throw new Error('x'); } }, mk(10), mk(1000)], 100); }
+// 8. common 3D add-ons: weather and the performance overlay run against fake capabilities
+{ const p1 = weatherPlan(3600, { clearSeconds: 55, fallSeconds: 35, kind: 'auto', seed: 7 }), p2 = weatherPlan(3600, { clearSeconds: 55, fallSeconds: 35, kind: 'auto', seed: 7 });
+  const run = (reduced) => { const scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0x9fd0f0, 0.01); const camera = new THREE.PerspectiveCamera(); camera.position.set(5, 3, 5);
+    const h = new AddonHost({}); h.provide({ scene, camera, a11y: { reducedMotion: reduced } }); const r = new AddonRunner(h); r.installAll([[weather, { kind: 'rain', clearSeconds: 5, fallSeconds: 20, particles: 300 }]]); h.emit('start');
+    let maxFog = 0, sawParticles = false, minY = 1e9, maxY = -1e9; const pts = scene.children.find((c) => c.name === 'weather');
+    for (let i = 0; i < 1500; i++) { r.update(0.05); maxFog = Math.max(maxFog, scene.fog.density); if (pts.visible) { sawParticles = true; const a = pts.geometry.attributes.position.array; for (let k = 1; k < a.length; k += 3) { minY = Math.min(minY, a[k]); maxY = Math.max(maxY, a[k]); } } }
+    return { installed: r.report().weather.installed, falls: r.report().weather.falls, maxFog, sawParticles, inBox: minY >= -1 && maxY <= 19, follows: pts.position.x === 5, report: r.report().weather }; };
+  const normal = run(false), calm = run(true);
+  out.weather = { planDeterministic: JSON.stringify(p1) === JSON.stringify(p2), planOrdered: p1.every((x, i) => x.to > x.from && (i === 0 || x.from > p1[i - 1].to)), spells: p1.length, normal, calm,
+    fogThickens: normal.maxFog > 0.01 * 1.5, calmKeepsFog: calm.maxFog > 0.01 * 1.5, calmNoParticles: calm.sawParticles === false, noFogOk: (() => { const sc = new THREE.Scene(); const h = new AddonHost({}); h.provide({ scene: sc, camera: new THREE.PerspectiveCamera(), a11y: { reducedMotion: false } }); const r = new AddonRunner(h); r.installAll([[weather, {}]]); for (let i = 0; i < 400; i++) r.update(0.1); return r.report().weather.installed; })() }; }
+{ const made = []; globalThis.document = { createElement: () => { const e = { style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, remove() { this.removed = true; }, textContent: '' }; made.push(e); return e; } };
+  const root = { append(e) { (root.kids ||= []).push(e); } }; const info = { render: { calls: 120, triangles: 50000 }, autoReset: true, reset() { this.resets = (this.resets || 0) + 1; } };
+  const h = new AddonHost({}); h.provide({ renderer: { info }, uiRoot: root }); const r = new AddonRunner(h); r.installAll([[perf, { maxDrawCalls: 100, maxTriangles: 600000, minFps: 30 }]]);
+  for (let i = 0; i < 40; i++) r.update(1 / 60); const rep = r.report().perf_overlay;
+  out.perf = { installed: rep.installed, autoResetOff: info.autoReset === false, resetEachUpdate: info.resets === 40, drawCalls: rep.drawCalls, triangles: rep.triangles, overBudget: rep.overBudget, fps: rep.fps, text: made[0].textContent.includes('draw calls') && made[0].textContent.includes('OVER'),
+    budget: [overBudget({ drawCalls: 10, triangles: 10, fps: 60 }, { maxDrawCalls: 100, maxTriangles: 100, minFps: 30 }).length, overBudget({ drawCalls: 999, triangles: 999, fps: 5 }, { maxDrawCalls: 100, maxTriangles: 100, minFps: 30 }).length] }; }
 console.log(JSON.stringify(out));

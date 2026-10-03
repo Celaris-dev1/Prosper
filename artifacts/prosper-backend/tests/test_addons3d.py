@@ -70,6 +70,20 @@ def test_airstrike_hits_everything_obeys_cooldown_and_pause(sim):
     assert sim["strikeCounts"] == {"hit": 2, "killed": 1}, sim["strikeCounts"]
 
 
+def test_weather_cycles_thickens_fog_and_respects_reduced_motion(sim):
+    w = sim["weather"]
+    assert w["planDeterministic"] and w["planOrdered"] and w["spells"] >= 20
+    assert w["normal"]["installed"] and w["normal"]["falls"] >= 2 and w["normal"]["sawParticles"] and w["normal"]["inBox"] and w["normal"]["follows"] and w["fogThickens"]
+    assert w["calmKeepsFog"] and w["calmNoParticles"] and w["calm"]["report"]["reduced"] is True and w["normal"]["report"]["reduced"] is False
+    assert w["noFogOk"], "a scene without fog must not break the add-on"
+
+
+def test_perf_overlay_counts_whole_frames_and_flags_budget(sim):
+    p = sim["perf"]
+    assert p["installed"] and p["autoResetOff"] and p["resetEachUpdate"] and p["drawCalls"] == 120 and p["triangles"] == 50000
+    assert p["overBudget"] and p["text"] and p["budget"] == [0, 3] and p["fps"] > 0
+
+
 def test_add_ons_install_before_the_city_exists(sim):
     assert sim["earlyInstall"] and sim["earlyThenPlays"], sim
 
@@ -81,10 +95,14 @@ def test_lint_is_clean():
 def test_select_by_scale_and_template():
     t = "threejs.city_builder.small"
     ids = lambda scale: sorted(a["id"] for a in addons.select("strategy_3d", scale, "", template=t))
-    assert ids("small") == [] and ids("medium") == ["day_night", "random_events"] and ids("large") == ["day_night", "random_events", "trade_ships"]
+    assert ids("small") == [] and ids("medium") == ["day_night", "random_events", "weather"] and ids("large") == ["day_night", "perf_overlay", "random_events", "trade_ships", "weather"]
+    racing = lambda scale: sorted(a["id"] for a in addons.select("racing_3d", scale, "", template="threejs.racing_3d.small"))
+    assert racing("small") == [] and racing("medium") == ["weather"] and racing("large") == ["perf_overlay", "weather"]
+    assert [a["id"] for a in addons.select("top_down_action", "large", "", template="phaser.shooter.small") if a["id"] in ("weather", "perf_overlay")] == [], "common 3D add-ons must not reach Phaser templates"
     td = lambda scale: sorted(a["id"] for a in addons.select("strategy_3d", scale, "", template="threejs.strategy_3d.small"))
-    assert td("small") == [] and td("medium") == ["extra_waves"] and td("large") == ["airstrike", "extra_waves"]
-    assert addons.select("strategy_3d", "large", "", template="threejs.some_other.small") == []
+    assert td("small") == [] and td("medium") == ["extra_waves", "weather"] and td("large") == ["airstrike", "extra_waves", "perf_overlay", "weather"]
+    other = [a["id"] for a in addons.select("strategy_3d", "large", "", template="threejs.some_other.small")]
+    assert other == ["perf_overlay", "weather"], "template-specific add-ons are not offered to another template; the common ones are"
     assert [a["id"] for a in addons.select("strategy_3d", "small", "make it a harbour with trade ships", template=t)] == ["trade_ships"]
 
 
@@ -101,7 +119,8 @@ def test_compose_makes_a_medium_seed(tmp_path):
     try:
         d = Path(r["path"])
         meta = json.loads((d / "SKILL.json").read_text())
-        assert meta["scale"] == "medium" and meta["addons"] == ["day_night", "random_events"] and "(medium)" in meta["name"]
+        assert meta["scale"] == "medium" and meta["addons"] == ["day_night", "random_events", "weather"] and "(medium)" in meta["name"]
+        assert meta["addon_packs"] == ["threejs.strategy_3d.day_night", "threejs.strategy_3d.random_events", "threejs.common_3d.weather"] and meta["knobs_from"] == "threejs__city_builder__small"
         assert (d / "units/addons/random_events/index.js").is_file() and not (d / "pack.json").exists()
         assert (d / "units/integration_pass/main.js").read_text() == (compose_mod.SEEDS / "threejs__city_builder__small/units/integration_pass/main.js").read_text()
     finally:

@@ -2,6 +2,8 @@
 // the day/night look, scoring and co-op.
 import * as THREE from 'three';
 import { Game, ChaseCam, Net, RemoteAvatars, defineKnobs, clamp, lerp } from '../runtime/index.js';
+import { AddonHost, AddonRunner } from '../addons/host.js';
+import { ADDONS } from '../addons/index.js';
 import { World, makeLayout, clockAt, SIZE, CELL, CAMP } from '../world_system/World.js';
 import { Base, KINDS, SHARPEN, canAfford, pay, refund } from '../build_system/Build.js';
 import { Survivor, SURV } from '../player_controller/Survivor.js';
@@ -93,6 +95,12 @@ async function main() {
     me.reset(); me.place(new THREE.Vector3(CAMP.x + 3, 0, CAMP.z + 4)); me.wood = 4; me.stone = 0; kills = 0; t = 0; over = false; picked = null; rebuildGhost();
     cam.yaw = 0; cam.pitch = 0.6;
   }
+  // add-ons (weather, performance overlay, ...) reach the game only through this host; the common capabilities come from the runtime
+  const host = new AddonHost({}), runner = new AddonRunner(host);
+  host.provide(game.addonCaps()); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+  game.hooks.start.push(() => host.emit('start')); game.hooks.over.push((won) => host.emit(won ? 'won' : 'lost'));
+  game.hooks.update.push((dt) => runner.update(dt)); game.hooks.state.push(() => ({ addons: runner.report() }));
+
   game.onStart = () => { reset(); game.audio.play('confirm'); game.ui.banner('DAY 1', 1500); };
 
   function strike() {

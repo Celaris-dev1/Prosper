@@ -96,7 +96,7 @@ async function main() {
   // add-ons (extra waves, airstrike, ...) reach the game only through this host; `waves` is a live view so a new game swaps it under them
   const wavesView = new Proxy({}, { get: (_, k) => { const v = waves[k]; return typeof v === 'function' ? v.bind(waves) : v; }, set: (_, k, v) => { waves[k] = v; return true; } });
   host.provide({ scene: game.scene, waves: wavesView, waveData: WAVES, isPlaying: () => game.mode === 'playing', shake: (a) => cam.shake.add(a), toast: (t) => game.ui.toast(t), play: (n, o) => game.audio.play(n, o) });
-  runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+  host.provide(game.addonCaps()); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
 
   hud = new Hud(game, { onPick: pickTower, onUpgrade: upgrade, onSell: sell, onWave: () => startWave() });
 

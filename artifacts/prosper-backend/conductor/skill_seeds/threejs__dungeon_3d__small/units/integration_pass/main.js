@@ -1,6 +1,8 @@
 // CRYPT DELVE: wiring. Floors come from the seeded generator, the dungeon, hero, orcs and combat are units.
 import * as THREE from 'three';
 import { Game, ChaseCam, Net, RemoteAvatars, defineKnobs, clamp, rng } from '../runtime/index.js';
+import { AddonHost, AddonRunner } from '../addons/host.js';
+import { ADDONS } from '../addons/index.js';
 import { generate } from '../dungeon_system/Gen.js';
 import { Dungeon, S } from '../dungeon_system/Dungeon.js';
 import { Hero, HERO } from '../player_controller/Hero.js';
@@ -67,6 +69,12 @@ async function main() {
     cam.yaw = 0; cam.pitch = 0.9; dungeon.reveal(hero.pos.x, hero.pos.z, 8); hud.show(true);
     game.ui.banner(i === K.floors - 1 ? `FLOOR ${i + 1} · THE WARDEN` : `FLOOR ${i + 1}`, 1800);
   }
+  // add-ons (weather, performance overlay, ...) reach the game only through this host; the common capabilities come from the runtime
+  const host = new AddonHost({}), runner = new AddonRunner(host);
+  host.provide(game.addonCaps()); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+  game.hooks.start.push(() => host.emit('start')); game.hooks.over.push((won) => host.emit(won ? 'won' : 'lost'));
+  game.hooks.update.push((dt) => runner.update(dt)); game.hooks.state.push(() => ({ addons: runner.report() }));
+
   game.onStart = () => { hero.reset(); kills = 0; time = 0; loadFloor(0); game.audio.play('confirm'); };
 
   function interact() {
