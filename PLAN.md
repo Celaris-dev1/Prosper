@@ -30,8 +30,8 @@ Legend: **[done]** committed and gate-verified, **[wip]** in progress, **[next]*
 | 1.5 | Knob schema in manifests, validated against each template's `config.json` | **[done]** for new templates, **[next]** for the 20-ish older packs |
 | 1.6 | Vendored runtime with hash check (three.js runtime copied into each 3D template) | **[done]** |
 | 1.7 | Pack export/import (`export`, source packs via `PROSPER_PACK_SOURCES`) | **[done]** |
-| 1.8 | Pack signing + licence-key check for paid packs | **[gap]** **[next]** |
-| 1.9 | Pack store/index file (what is installable, price, version, changelog) | **[gap]** **[next]** |
+| 1.8 | Pack signing + licence-key check for paid packs | **[done]** (signing, entitlements, release mode); installer wiring **[next]** |
+| 1.9 | Pack store/index file (what is installable, price, version) | **[done]** (signed index); changelog, checkout **[next]** |
 | 1.10 | Pack upgrade path for a user's existing game (apply new template version, keep their config) | **[gap]** **[later]** |
 | 1.11 | Pipeline fixes found by regression (merger promotion, import fixer, JS three.js boot, guarded auto-start) | **[done]**, ongoing |
 

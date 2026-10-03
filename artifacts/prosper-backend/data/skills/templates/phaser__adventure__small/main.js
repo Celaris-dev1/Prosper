@@ -6,124 +6,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
 import Phaser7 from "phaser";
 
 // conductor/skill_seeds/phaser__adventure__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
-import Phaser from "phaser";
-var PreloaderScene = class extends Phaser.Scene {
-  constructor() {
-    super("preloader");
-  }
-  preload() {
-    const { width, height } = this.scale;
-    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 9159498).setOrigin(0, 0.5);
-    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
-    this.load.on("progress", (p) => {
-      bar.width = 4 + 296 * p;
-    });
-    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
-    this.load.image("floor_floor", "asset_manifest/assets/downloaded/floor_floor/tile_0048.png");
-    this.load.image("floor_floor_02", "asset_manifest/assets/downloaded/floor_floor_02/tile_0049.png");
-    this.load.image("floor_floor_03", "asset_manifest/assets/downloaded/floor_floor_03/tile_0051.png");
-    this.load.image("wall_tile", "asset_manifest/assets/downloaded/wall_tile/tile_0040.png");
-    this.load.image("door_open", "asset_manifest/assets/downloaded/door_open/tile_0045.png");
-    this.load.image("door_closed", "asset_manifest/assets/downloaded/door_locked/tile_0033.png");
-    this.load.image("chest", "asset_manifest/assets/downloaded/chest/tile_0089.png");
-    this.load.image("chest_open", "asset_manifest/assets/downloaded/chest_open/tile_0090.png");
-    this.load.image("stairs", "asset_manifest/assets/downloaded/stairs/tile_0039.png");
-    this.load.image("player_character", "asset_manifest/assets/downloaded/player_character/tile_0097.png");
-    this.load.image("enemy_slime", "asset_manifest/assets/downloaded/enemy_slime/tile_0108.png");
-    this.load.image("enemy_bat", "asset_manifest/assets/downloaded/enemy_bat/tile_0120.png");
-    this.load.image("enemy_spider", "asset_manifest/assets/downloaded/enemy_spider/tile_0122.png");
-    this.load.image("enemy_boss", "asset_manifest/assets/downloaded/enemy_boss/tile_0110.png");
-    this.load.image("sword", "asset_manifest/assets/downloaded/sword/tile_0104.png");
-    this.load.image("key", "asset_manifest/assets/downloaded/key_gold/tile_0102.png");
-    this.load.image("coin", "asset_manifest/assets/downloaded/coin/tile_0101.png");
-    this.load.image("potion_life", "asset_manifest/assets/downloaded/potion_life/tile_0115.png");
-    this.load.image("potion_empty", "asset_manifest/assets/downloaded/potion_empty/tile_0113.png");
-    this.load.image("explosion", "asset_manifest/assets/downloaded/explosion/tile_0062.png");
-    this.load.audio("sfx_sword", "asset_manifest/assets/downloaded/sfx_sword/bong_001.ogg");
-    this.load.audio("sfx_hit", "asset_manifest/assets/downloaded/sfx_hit/glass_001.ogg");
-    this.load.audio("sfx_pickup", "asset_manifest/assets/downloaded/sfx_pickup/drop_001.ogg");
-    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/select_001.ogg");
-    this.load.audio("sfx_door", "asset_manifest/assets/downloaded/sfx_door/open_001.ogg");
-    this.load.audio("sfx_death", "asset_manifest/assets/downloaded/sfx_death/error_001.ogg");
-    this.load.audio("sfx_win", "asset_manifest/assets/downloaded/sfx_win/confirmation_001.ogg");
-  }
-  create() {
-    this.scene.start("main_menu");
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__adventure__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
-import Phaser2 from "phaser";
-var MainMenuScene = class extends Phaser2.Scene {
-  constructor() {
-    super("main_menu");
-  }
-  preload() {
-  }
-  create() {
-    const { width, height } = this.scale;
-    this.cameras.main.setBackgroundColor("#1a120d");
-    const bg = this.add.tileSprite(0, 0, width, height, "floor_floor").setOrigin(0).setDepth(-1);
-    bg.setScale(48 / 16);
-    this.add.text(width / 2, height * 0.22, "DUNGEON DELVE", {
-      fontFamily: "Arial Black, Arial, sans-serif",
-      fontSize: "60px",
-      color: "#8bc34a",
-      stroke: "#1a120d",
-      strokeThickness: 10
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.34, "Delve through 3 dungeon floors", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "18px",
-      color: "#ffffff",
-      stroke: "#1a120d",
-      strokeThickness: 4
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.39, "Defeat the boss to escape", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "18px",
-      color: "#ffffff",
-      stroke: "#1a120d",
-      strokeThickness: 4
-    }).setOrigin(0.5);
-    const prompt = this.add.text(width / 2, height * 0.52, "PRESS SPACE OR CLICK TO START", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "24px",
-      color: "#ffe47a",
-      stroke: "#1a120d",
-      strokeThickness: 5
-    }).setOrigin(0.5);
-    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.add.text(width / 2, height - 12, "WASD / Arrows to move   -   Space to attack   -   Find key + open door", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "14px",
-      color: "#c9d6e8",
-      stroke: "#1a120d",
-      strokeThickness: 3
-    }).setOrigin(0.5, 1);
-    let started = false;
-    const go = () => {
-      if (started) return;
-      started = true;
-      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
-      this.cameras.main.fadeOut(250);
-      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
-    };
-    this.input.keyboard?.once("keydown-SPACE", go);
-    this.input.keyboard?.once("keydown-ENTER", go);
-    this.input.once("pointerdown", go);
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__adventure__small/units/integration_pass/integration_pass/scenes/GameScene.ts
-import Phaser5 from "phaser";
+import Phaser3 from "phaser";
 
 // conductor/skill_seeds/phaser__adventure__small/units/enemy_ai/EnemyAI.ts
-import Phaser3 from "phaser";
+import Phaser from "phaser";
 var ENEMY_STATS = {
   slime: { health: 2, speed: 40, texture: "enemy_slime", scoreValue: 50 },
   bat: { health: 1, speed: 80, texture: "enemy_bat", scoreValue: 30 },
@@ -141,7 +27,7 @@ var EnemyAI = class {
     this.scene = config2.scene;
     this.tileSize = config2.tileSize ?? 48;
     this.group = this.scene.physics.add.group({
-      classType: Phaser3.Physics.Arcade.Sprite,
+      classType: Phaser.Physics.Arcade.Sprite,
       maxSize: 64,
       runChildUpdate: false
     });
@@ -168,8 +54,8 @@ var EnemyAI = class {
       maxHealth: stats.health,
       speed: stats.speed,
       state: "patrol",
-      dirX: Phaser3.Math.Between(-1, 1),
-      dirY: Phaser3.Math.Between(-1, 1),
+      dirX: Phaser.Math.Between(-1, 1),
+      dirY: Phaser.Math.Between(-1, 1),
       moveTimer: 0
     };
     this.states.set(enemy, state);
@@ -183,7 +69,7 @@ var EnemyAI = class {
     const count = 3 + wave * 2;
     for (let i = 0; i < count; i++) {
       const kind = kinds[i % kinds.length];
-      const offset = 120 + Phaser3.Math.Between(-40, 40);
+      const offset = 120 + Phaser.Math.Between(-40, 40);
       const angle = i / count * Math.PI * 2;
       const x = playerX + Math.cos(angle) * offset;
       const y = playerY + Math.sin(angle) * offset;
@@ -229,17 +115,17 @@ var EnemyAI = class {
       state.moveTimer -= dt * 1e3;
       const target = this.target;
       if (target && target.active) {
-        const dist = Phaser3.Math.Distance.Between(enemy.x, enemy.y, target.x, target.y);
+        const dist = Phaser.Math.Distance.Between(enemy.x, enemy.y, target.x, target.y);
         const aggroRange = state.kind === "boss" ? 250 : 160;
         if (dist < aggroRange) {
           state.state = "chase";
-          const angle = Phaser3.Math.Angle.Between(enemy.x, enemy.y, target.x, target.y);
+          const angle = Phaser.Math.Angle.Between(enemy.x, enemy.y, target.x, target.y);
           enemy.setVelocity(Math.cos(angle) * state.speed, Math.sin(angle) * state.speed);
         } else {
           state.state = "patrol";
           if (state.moveTimer <= 0) {
-            state.dirX = Phaser3.Math.Between(-1, 1);
-            state.dirY = Phaser3.Math.Between(-1, 1);
+            state.dirX = Phaser.Math.Between(-1, 1);
+            state.dirY = Phaser.Math.Between(-1, 1);
             state.moveTimer = 800;
           }
           const len = Math.sqrt(state.dirX * state.dirX + state.dirY * state.dirY);
@@ -251,8 +137,8 @@ var EnemyAI = class {
         }
       } else {
         if (state.moveTimer <= 0) {
-          state.dirX = Phaser3.Math.Between(-1, 1);
-          state.dirY = Phaser3.Math.Between(-1, 1);
+          state.dirX = Phaser.Math.Between(-1, 1);
+          state.dirY = Phaser.Math.Between(-1, 1);
           state.moveTimer = 1e3;
         }
         const len = Math.sqrt(state.dirX * state.dirX + state.dirY * state.dirY);
@@ -492,7 +378,7 @@ var LevelSystem = class {
 };
 
 // conductor/skill_seeds/phaser__adventure__small/units/player_controller/PlayerController.ts
-import Phaser4 from "phaser";
+import Phaser2 from "phaser";
 var PlayerController = class {
   constructor(options) {
     __publicField(this, "sprite");
@@ -500,9 +386,11 @@ var PlayerController = class {
     __publicField(this, "keys");
     __publicField(this, "attackGroup");
     __publicField(this, "maxHealth", 10);
-    // 5 hearts = 10 half-hearts
+    // 5 hearts = 10 half-hearts (the glue sets it from the maxHealth knob)
     __publicField(this, "health", 10);
     __publicField(this, "invulnerableUntil", 0);
+    __publicField(this, "hurtInvulnMs", 900);
+    // time after a hit when contact does no damage: long enough that a player who has not reacted yet is not shredded
     __publicField(this, "direction", "down");
     __publicField(this, "score", 0);
     __publicField(this, "coins", 0);
@@ -543,7 +431,7 @@ var PlayerController = class {
     const right = this.cursors.right?.isDown || this.keys.D.isDown;
     const up = this.cursors.up?.isDown || this.keys.W.isDown;
     const down = this.cursors.down?.isDown || this.keys.S.isDown;
-    const dir = new Phaser4.Math.Vector2(
+    const dir = new Phaser2.Math.Vector2(
       Number(right) - Number(left),
       Number(down) - Number(up)
     );
@@ -603,7 +491,7 @@ var PlayerController = class {
   takeDamage(amount = 1) {
     if (this.scene.time.now < this.invulnerableUntil) return false;
     this.health = Math.max(0, this.health - amount);
-    this.invulnerableUntil = this.scene.time.now + 500;
+    this.invulnerableUntil = this.scene.time.now + this.hurtInvulnMs;
     this.sprite.setTint(16742263);
     this.scene.time.delayedCall(500, () => this.sprite.clearTint());
     return this.health <= 0;
@@ -713,6 +601,9 @@ async function setup(ctx) {
     tileSize: TILE_SIZE2
   });
   scene.physics.add.collider(pc.sprite, level.wallGroup);
+  pc.maxHealth = MAX_HEALTH;
+  pc.health = MAX_HEALTH;
+  pc.invulnerableUntil = scene.time.now + 2e3;
   const enemies = new EnemyAI({ scene, tileSize: TILE_SIZE2 });
   enemies.setTarget(pc.sprite);
   scene.physics.add.collider(enemies.group, level.wallGroup);
@@ -970,8 +861,129 @@ function tick(ctx, time, delta) {
   });
   refreshHud(ctx);
 }
+function applyKnobs(c) {
+  const n = (v, lo, hi, d) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  MAX_HEALTH = Math.round(n(c.maxHealth, 3, 20, MAX_HEALTH));
+  HP_PER_POTION = Math.round(n(c.potionHeal, 1, 10, HP_PER_POTION));
+}
+
+// conductor/skill_seeds/phaser__adventure__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+var PreloaderScene = class extends Phaser3.Scene {
+  constructor() {
+    super("preloader");
+  }
+  preload() {
+    this.load.json("config", "asset_manifest/config.json");
+    const { width, height } = this.scale;
+    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 9159498).setOrigin(0, 0.5);
+    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
+    this.load.on("progress", (p) => {
+      bar.width = 4 + 296 * p;
+    });
+    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
+    this.load.image("floor_floor", "asset_manifest/assets/downloaded/floor_floor/tile_0048.png");
+    this.load.image("floor_floor_02", "asset_manifest/assets/downloaded/floor_floor_02/tile_0049.png");
+    this.load.image("floor_floor_03", "asset_manifest/assets/downloaded/floor_floor_03/tile_0051.png");
+    this.load.image("wall_tile", "asset_manifest/assets/downloaded/wall_tile/tile_0040.png");
+    this.load.image("door_open", "asset_manifest/assets/downloaded/door_open/tile_0045.png");
+    this.load.image("door_closed", "asset_manifest/assets/downloaded/door_locked/tile_0033.png");
+    this.load.image("chest", "asset_manifest/assets/downloaded/chest/tile_0089.png");
+    this.load.image("chest_open", "asset_manifest/assets/downloaded/chest_open/tile_0090.png");
+    this.load.image("stairs", "asset_manifest/assets/downloaded/stairs/tile_0039.png");
+    this.load.image("player_character", "asset_manifest/assets/downloaded/player_character/tile_0097.png");
+    this.load.image("enemy_slime", "asset_manifest/assets/downloaded/enemy_slime/tile_0108.png");
+    this.load.image("enemy_bat", "asset_manifest/assets/downloaded/enemy_bat/tile_0120.png");
+    this.load.image("enemy_spider", "asset_manifest/assets/downloaded/enemy_spider/tile_0122.png");
+    this.load.image("enemy_boss", "asset_manifest/assets/downloaded/enemy_boss/tile_0110.png");
+    this.load.image("sword", "asset_manifest/assets/downloaded/sword/tile_0104.png");
+    this.load.image("key", "asset_manifest/assets/downloaded/key_gold/tile_0102.png");
+    this.load.image("coin", "asset_manifest/assets/downloaded/coin/tile_0101.png");
+    this.load.image("potion_life", "asset_manifest/assets/downloaded/potion_life/tile_0115.png");
+    this.load.image("potion_empty", "asset_manifest/assets/downloaded/potion_empty/tile_0113.png");
+    this.load.image("explosion", "asset_manifest/assets/downloaded/explosion/tile_0062.png");
+    this.load.audio("sfx_sword", "asset_manifest/assets/downloaded/sfx_sword/bong_001.ogg");
+    this.load.audio("sfx_hit", "asset_manifest/assets/downloaded/sfx_hit/glass_001.ogg");
+    this.load.audio("sfx_pickup", "asset_manifest/assets/downloaded/sfx_pickup/drop_001.ogg");
+    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/select_001.ogg");
+    this.load.audio("sfx_door", "asset_manifest/assets/downloaded/sfx_door/open_001.ogg");
+    this.load.audio("sfx_death", "asset_manifest/assets/downloaded/sfx_death/error_001.ogg");
+    this.load.audio("sfx_win", "asset_manifest/assets/downloaded/sfx_win/confirmation_001.ogg");
+  }
+  create() {
+    applyKnobs(this.cache.json.get("config") || {});
+    this.scene.start("main_menu");
+  }
+  update() {
+  }
+};
+
+// conductor/skill_seeds/phaser__adventure__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
+import Phaser4 from "phaser";
+var MainMenuScene = class extends Phaser4.Scene {
+  constructor() {
+    super("main_menu");
+  }
+  preload() {
+  }
+  create() {
+    const { width, height } = this.scale;
+    this.cameras.main.setBackgroundColor("#1a120d");
+    const bg = this.add.tileSprite(0, 0, width, height, "floor_floor").setOrigin(0).setDepth(-1);
+    bg.setScale(48 / 16);
+    this.add.text(width / 2, height * 0.22, (this.cache.json.get("config") || {}).title || "DUNGEON DELVE", {
+      fontFamily: "Arial Black, Arial, sans-serif",
+      fontSize: "60px",
+      color: "#8bc34a",
+      stroke: "#1a120d",
+      strokeThickness: 10
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.34, "Delve through 3 dungeon floors", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "18px",
+      color: "#ffffff",
+      stroke: "#1a120d",
+      strokeThickness: 4
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.39, "Defeat the boss to escape", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "18px",
+      color: "#ffffff",
+      stroke: "#1a120d",
+      strokeThickness: 4
+    }).setOrigin(0.5);
+    const prompt = this.add.text(width / 2, height * 0.52, "PRESS SPACE OR CLICK TO START", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "24px",
+      color: "#ffe47a",
+      stroke: "#1a120d",
+      strokeThickness: 5
+    }).setOrigin(0.5);
+    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
+    this.add.text(width / 2, height - 12, "WASD / Arrows to move   -   Space to attack   -   Find key + open door", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "14px",
+      color: "#c9d6e8",
+      stroke: "#1a120d",
+      strokeThickness: 3
+    }).setOrigin(0.5, 1);
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
+      this.cameras.main.fadeOut(250);
+      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
+    };
+    this.input.keyboard?.once("keydown-SPACE", go);
+    this.input.keyboard?.once("keydown-ENTER", go);
+    this.input.once("pointerdown", go);
+  }
+  update() {
+  }
+};
 
 // conductor/skill_seeds/phaser__adventure__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+import Phaser5 from "phaser";
 var OVERLAYS = [];
 var GameScene = class extends Phaser5.Scene {
   constructor() {

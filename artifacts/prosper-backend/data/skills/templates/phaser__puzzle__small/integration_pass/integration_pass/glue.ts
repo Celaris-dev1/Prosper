@@ -11,7 +11,7 @@ const TILE = 56;
 const BOARD_X = 160;
 const BOARD_Y = 70;
 const TILE_SCALE = 1.4;
-const LEVELS = 5;
+let LEVELS = 5;
 const MOVE_LIMITS = [25, 22, 19, 17, 15];
 const TARGET_SCORES = [300, 600, 1000, 1600, 2400];
 
@@ -452,3 +452,10 @@ export function teardown(ctx: GameContext): void {
   runs.delete(ctx);
 }
 
+/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */
+export function applyKnobs(c: Record<string, any>): void {
+  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  LEVELS = Math.round(n(c.levels, 1, 5, LEVELS));
+  const move = c.difficulty === 'easy' ? 4 : c.difficulty === 'hard' ? -3 : 0;   // easy: more moves, hard: fewer
+  for (let i = 0; i < MOVE_LIMITS.length; i++) MOVE_LIMITS[i] = Math.max(5, MOVE_LIMITS[i] + move);
+}

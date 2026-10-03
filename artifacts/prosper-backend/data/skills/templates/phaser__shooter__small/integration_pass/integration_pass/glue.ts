@@ -6,8 +6,8 @@ import type { GameContext } from './scenes/GameScene';
 // of alien fighters come in formation and fire back, meteors drift through,
 // and downed enemies sometimes drop power-ups. Clear the final wave to win.
 
-const LIVES = 3;
-const WAVES = 5;
+let LIVES = 3;
+let WAVES = 5;
 const INVULNERABLE_MS = 1600;
 const SHIP_SCALE = 0.6;
 const ENEMY_SCALE = 0.55;
@@ -358,4 +358,11 @@ export function tick(ctx: GameContext, time: number, delta: number): void {
       nextWave(ctx);
     }
   }
+}
+
+/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */
+export function applyKnobs(c: Record<string, any>): void {
+  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  LIVES = Math.round(n(c.lives, 1, 9, LIVES));
+  WAVES = Math.round(n(c.waves, 1, 5, WAVES));
 }

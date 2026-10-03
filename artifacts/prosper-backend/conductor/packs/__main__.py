@@ -12,13 +12,20 @@
     vendor TEMPLATE_ID              copy the three.js runtime pack into a template as runtime/ (records its hash)
     export ID --to DIR              copy a pack and the packs it requires (dependencies first) into DIR
     smoke [ID ...]                  boot every Node service of the pack, ask each one question, check it survives (PROSPER_PACK_SOURCES)
+    keygen --out DIR                create the Ed25519 pack-signing key pair
+    sign [ID ...] --key PRIVATE.pem   sign packs (writes the signature block into pack.json)
+    verify [ID ...] [--pub PUBLIC.pem]  verify signatures and that the files still match what was signed
+    index --out FILE [--key PRIVATE.pem] [--verified-only]  the store index (signed when a key is given)
     celaris REPO [--write]          carve the Celaris repo into service and module packs (writes REPO/packs/*)
 """
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 import time
+from pathlib import Path
 
 from . import licenses, manifest as mf, registry
 
@@ -38,6 +45,10 @@ def main(argv=None) -> int:
     p = sub.add_parser("vendor"); p.add_argument("id")
     p = sub.add_parser("export"); p.add_argument("id"); p.add_argument("--to", required=True)
     p = sub.add_parser("smoke"); p.add_argument("ids", nargs="*")
+    p = sub.add_parser("keygen"); p.add_argument("--out", required=True)
+    p = sub.add_parser("sign"); p.add_argument("ids", nargs="*"); p.add_argument("--key", required=True)
+    p = sub.add_parser("verify"); p.add_argument("ids", nargs="*"); p.add_argument("--pub")
+    p = sub.add_parser("index"); p.add_argument("--out", required=True); p.add_argument("--key"); p.add_argument("--verified-only", action="store_true")
     p = sub.add_parser("celaris"); p.add_argument("repo"); p.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
 
@@ -62,6 +73,42 @@ def main(argv=None) -> int:
             for sv in r.get("services", []):
                 print(f"   {sv['verdict']:14s} {sv['service']:24s} {sv.get('ports', '')} {sv.get('answered', '')}" + (f"  {sv.get('detail', '')[:160]}" if sv['verdict'] != 'boots' else ""))
         return 1 if any(r["verdict"] not in ("boots", "skipped") for r in rows) else 0
+    if a.cmd == "keygen":
+        from . import signing as _sg
+        out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+        priv, pub = _sg.keygen()
+        (out / "pack_signing_private.pem").write_bytes(priv); os.chmod(out / "pack_signing_private.pem", 0o600)
+        (out / "pack_signing_public.pem").write_bytes(pub)
+        print(f"key {_sg.key_id(pub)}: keep {out}/pack_signing_private.pem secret; ship {out}/pack_signing_public.pem as conductor/packs/pack_signing_public.pem")
+        return 0
+    if a.cmd in ("sign", "verify", "index"):
+        from . import signing as _sg, store as _st
+        entries = registry.discover(); packs = registry.primary(entries)
+        ids = [i for i in sorted(packs) if not a.ids or i in a.ids] if a.cmd != "index" else sorted(packs)
+        if a.cmd == "sign":
+            priv = Path(a.key).read_bytes()
+            for pid in ids:
+                for en in entries[pid]:
+                    if not (en.dir / mf.MANIFEST).is_file():
+                        continue
+                    cur = registry.refresh(en, bump=False)
+                    cur["signature"] = _sg.sign(cur, priv)
+                    mf.write(en.dir, cur)
+                print("signed", pid, packs[pid]["version"])
+            return 0
+        if a.cmd == "verify":
+            pub = _sg.load_public(a.pub) if a.pub is None or Path(a.pub).is_file() else None
+            bad = 0
+            for pid in ids:
+                en = entries[pid][0]
+                r = _sg.verify(mf.read(en.dir) if (en.dir / mf.MANIFEST).is_file() else en.manifest, pub, actual_hash=registry.hash_of(en)["hash"])
+                print(("ok   " if r["ok"] else "FAIL ") + f"{pid:34s} {r['reason']}"); bad += 0 if r["ok"] else 1
+            return 1 if bad else 0
+        priv = Path(a.key).read_bytes() if a.key else None
+        idx = _st.build_index([mf.read(entries[i][0].dir) if (entries[i][0].dir / mf.MANIFEST).is_file() else packs[i] for i in ids], priv, only_verified=a.verified_only)
+        Path(a.out).write_text(json.dumps(idx, indent=2), encoding="utf-8")
+        print(f"{idx['count']} packs in {a.out}" + (" (signed)" if priv else " (unsigned)"))
+        return 0
     if a.cmd == "celaris":
         from . import celaris
         packs = celaris.carve(a.repo, a.write)

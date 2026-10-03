@@ -363,7 +363,7 @@ async def auth_middleware(request: Request, call_next):
         return await call_next(request)
 
     # Public paths
-    if path in ["/", "/health", "/status", "/status/summary", "/user/settings/github", "/favicon.ico", "/favicon.png", "/favicon.svg"] or path.startswith("/assets") or path.startswith("/user/settings") or path.startswith("/game/assets") or path.startswith("/builds") or (os.getenv("PROSPER_DEV_MODE", "").lower() in ("1", "true", "yes") and (path.startswith("/api/chat") or path.startswith("/chat"))):
+    if path in ["/", "/health", "/status", "/status/summary", "/user/settings/github", "/favicon.ico", "/favicon.png", "/favicon.svg"] or path.startswith("/assets") or path.startswith("/user/settings") or path.startswith("/game/assets") or path.startswith("/builds") or (_dev_mode() and (path.startswith("/api/chat") or path.startswith("/chat"))):
         return await call_next(request)
 
     # Auth check — uses PROSPER_SECRET_KEY env var (never hardcoded)
@@ -482,13 +482,16 @@ app.include_router(setup_wizard_router,   prefix="/setup",          tags=["0. Se
 app.include_router(first_build_router,    prefix="/setup/first-build", tags=["0. Setup Wizard"])
 
 
+from core.release import dev_mode as _dev_mode, is_release as _is_release   # a release build ignores PROSPER_DEV_MODE
+
+
 def _is_setup_required() -> bool:
     """
     True when no valid license is present and the first-run wizard should
     be shown. PROSPER_DEV_MODE=true bypasses this entirely (dev/local use,
     runs full Prosper with no license check) — see HF_SECRETS_AND_VARIABLES.md.
     """
-    if os.getenv("PROSPER_DEV_MODE", "").lower() in ("1", "true", "yes"):
+    if _dev_mode():
         return False
     try:
         from core.license_verifier import check_license
@@ -542,13 +545,14 @@ async def health(request: Request):
                              and any_llm_key) else "degraded"
 
     setup_required = _is_setup_required()
-    if os.getenv("PROSPER_DEV_MODE", "").lower() in ("1", "true", "yes"):
+    if _dev_mode():
         print("⚠️  WARNING: PROSPER_DEV_MODE is enabled. License verification is bypassed.")
 
     return {
         "status":         overall,
         "version":        APP_VERSION,
         "setup_required": setup_required,
+        "release":        _is_release(),
         "cpu":            psutil.cpu_percent(),
         "ram":            psutil.virtual_memory().percent,
         "uptime_seconds": round(time.time() - getattr(request.app.state, "start_ts", time.time())),

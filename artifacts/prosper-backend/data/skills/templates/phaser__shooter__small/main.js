@@ -6,127 +6,13 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
 import Phaser9 from "phaser";
 
 // conductor/skill_seeds/phaser__shooter__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
-import Phaser from "phaser";
-var PreloaderScene = class extends Phaser.Scene {
-  constructor() {
-    super("preloader");
-  }
-  preload() {
-    const { width, height } = this.scale;
-    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
-    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
-    this.load.on("progress", (p) => {
-      bar.width = 4 + 296 * p;
-    });
-    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
-    this.load.image("player_ship", "asset_manifest/assets/downloaded/player_ship/playerShip1_blue.png");
-    this.load.image("player_ship_damaged", "asset_manifest/assets/downloaded/player_ship_damaged/playerShip1_damage2.png");
-    this.load.image("player_shield", "asset_manifest/assets/downloaded/player_shield/shield1.png");
-    this.load.image("thruster", "asset_manifest/assets/downloaded/thruster/fire08.png");
-    this.load.image("meteor_big", "asset_manifest/assets/downloaded/meteor_big/meteorBrown_big1.png");
-    this.load.image("meteor_med", "asset_manifest/assets/downloaded/meteor_med/meteorBrown_med1.png");
-    this.load.image("meteor_small", "asset_manifest/assets/downloaded/meteor_small/meteorBrown_small1.png");
-    this.load.image("laser_player", "asset_manifest/assets/downloaded/laser_player/laserBlue01.png");
-    this.load.image("laser_enemy", "asset_manifest/assets/downloaded/laser_enemy/laserRed01.png");
-    this.load.image("laser_hit", "asset_manifest/assets/downloaded/laser_hit/laserBlue08.png");
-    this.load.image("powerup_bolt", "asset_manifest/assets/downloaded/powerup_bolt/powerupBlue_bolt.png");
-    this.load.image("powerup_shield", "asset_manifest/assets/downloaded/powerup_shield/powerupGreen_shield.png");
-    this.load.image("powerup_star", "asset_manifest/assets/downloaded/powerup_star/star_gold.png");
-    this.load.image("explosion", "asset_manifest/assets/downloaded/explosion/fire17.png");
-    this.load.image("enemy_fighter", "asset_manifest/assets/downloaded/enemy_fighter/enemyBlack1.png");
-    this.load.image("enemy_scout", "asset_manifest/assets/downloaded/enemy_scout/enemyRed2.png");
-    this.load.image("enemy_heavy", "asset_manifest/assets/downloaded/enemy_heavy/enemyGreen4.png");
-    this.load.image("enemy_ufo", "asset_manifest/assets/downloaded/enemy_ufo/ufoRed.png");
-    this.load.image("background", "asset_manifest/assets/downloaded/background/darkPurple.png");
-    this.load.image("background_alt", "asset_manifest/assets/downloaded/background_alt/blue.png");
-    this.load.image("star_particle", "asset_manifest/assets/downloaded/star_particle/star1.png");
-    this.load.image("hud_life", "asset_manifest/assets/downloaded/hud_life/playerLife1_blue.png");
-    this.load.audio("sfx_laser", "asset_manifest/assets/downloaded/sfx_laser/sfx_laser1.ogg");
-    this.load.audio("sfx_enemy_laser", "asset_manifest/assets/downloaded/sfx_enemy_laser/sfx_laser2.ogg");
-    this.load.audio("sfx_explode", "asset_manifest/assets/downloaded/sfx_explode/sfx_zap.ogg");
-    this.load.audio("sfx_powerup", "asset_manifest/assets/downloaded/sfx_powerup/sfx_shieldUp.ogg");
-    this.load.audio("sfx_hurt", "asset_manifest/assets/downloaded/sfx_hurt/sfx_shieldDown.ogg");
-    this.load.audio("sfx_lose", "asset_manifest/assets/downloaded/sfx_lose/sfx_lose.ogg");
-    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/sfx_twoTone.ogg");
-  }
-  create() {
-    this.scene.start("main_menu");
-  }
-  update() {
-  }
-};
+import Phaser5 from "phaser";
 
-// conductor/skill_seeds/phaser__shooter__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
-import Phaser2 from "phaser";
-var MainMenuScene = class extends Phaser2.Scene {
-  constructor() {
-    super("main_menu");
-  }
-  preload() {
-  }
-  create() {
-    const { width, height } = this.scale;
-    this.cameras.main.setBackgroundColor("#0b0820");
-    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0);
-    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 14e3, repeat: -1 });
-    const ship = this.add.image(width / 2, height * 0.66, "player_ship").setScale(0.8);
-    const flame = this.add.image(width / 2, ship.y + 34, "thruster").setOrigin(0.5, 0).setScale(0.7);
-    this.tweens.add({ targets: [ship, flame], y: "-=10", duration: 900, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-    this.tweens.add({ targets: flame, alpha: 0.5, duration: 90, yoyo: true, repeat: -1 });
-    [["enemy_fighter", 0.2], ["enemy_scout", 0.8], ["enemy_heavy", 0.12], ["enemy_fighter", 0.88]].forEach(([k, f], i) => {
-      const e = this.add.image(width * f, height * (0.2 + i % 2 * 0.12), k).setScale(0.5);
-      this.tweens.add({ targets: e, x: "+=24", duration: 1400 + i * 200, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-    });
-    this.add.text(width / 2, height * 0.24, "STAR LANCER", {
-      fontFamily: "Arial Black, Arial, sans-serif",
-      fontSize: "60px",
-      color: "#7fd8ff",
-      stroke: "#0b0820",
-      strokeThickness: 10
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.36, "Five waves stand between you and the sector", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "18px",
-      color: "#ffffff",
-      stroke: "#0b0820",
-      strokeThickness: 4
-    }).setOrigin(0.5);
-    const prompt = this.add.text(width / 2, height * 0.46, "PRESS SPACE OR CLICK TO LAUNCH", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "24px",
-      color: "#ffe47a",
-      stroke: "#0b0820",
-      strokeThickness: 5
-    }).setOrigin(0.5);
-    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.add.text(width / 2, height - 12, "Arrows / WASD to fly   -   Space to fire   -   Grab power-ups: shield, double shot, stars", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "14px",
-      color: "#c9d6e8",
-      stroke: "#0b0820",
-      strokeThickness: 3
-    }).setOrigin(0.5, 1);
-    let started = false;
-    const go = () => {
-      if (started) return;
-      started = true;
-      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
-      this.cameras.main.fadeOut(250);
-      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
-    };
-    this.input.keyboard?.once("keydown-SPACE", go);
-    this.input.keyboard?.once("keydown-ENTER", go);
-    this.input.once("pointerdown", go);
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__shooter__small/units/integration_pass/integration_pass/scenes/GameScene.ts
-import Phaser7 from "phaser";
+// conductor/skill_seeds/phaser__shooter__small/units/integration_pass/integration_pass/glue.ts
+import Phaser4 from "phaser";
 
 // conductor/skill_seeds/phaser__shooter__small/units/combat_system/CombatSystem.ts
-import Phaser3 from "phaser";
+import Phaser from "phaser";
 var CombatSystem = class {
   constructor(scene, options = {}) {
     __publicField(this, "scene");
@@ -197,7 +83,7 @@ var CombatSystem = class {
     const projectile = this.spawnProjectile(this.playerProjectiles, x, y, "laser_player", 0, -this.options.projectileSpeed);
     projectile.setData("damage", this.options.playerDamage);
     if (targetX !== void 0 && targetY !== void 0) {
-      const angle = Phaser3.Math.Angle.Between(x, y, targetX, targetY);
+      const angle = Phaser.Math.Angle.Between(x, y, targetX, targetY);
       projectile.setVelocity(Math.cos(angle) * this.options.projectileSpeed, Math.sin(angle) * this.options.projectileSpeed);
     }
     return projectile;
@@ -221,7 +107,7 @@ var CombatSystem = class {
     let velocityX = 0;
     let velocityY = this.options.projectileSpeed * 0.62;
     if (aimAt && Number.isFinite(aimAt.x) && Number.isFinite(aimAt.y)) {
-      const angle = Phaser3.Math.Angle.Between(x, y, aimAt.x, aimAt.y);
+      const angle = Phaser.Math.Angle.Between(x, y, aimAt.x, aimAt.y);
       velocityX = Math.cos(angle) * this.options.projectileSpeed * 0.62;
       velocityY = Math.sin(angle) * this.options.projectileSpeed * 0.62;
     }
@@ -242,10 +128,10 @@ var CombatSystem = class {
     return this.health <= 0;
   }
   restoreShield(amount) {
-    if (Number.isFinite(amount)) this.shield = Phaser3.Math.Clamp(this.shield + Math.max(0, amount), 0, this.options.maxShield);
+    if (Number.isFinite(amount)) this.shield = Phaser.Math.Clamp(this.shield + Math.max(0, amount), 0, this.options.maxShield);
   }
   restoreHealth(amount = 1) {
-    if (Number.isFinite(amount)) this.health = Phaser3.Math.Clamp(this.health + Math.max(0, amount), 0, this.options.maxHealth);
+    if (Number.isFinite(amount)) this.health = Phaser.Math.Clamp(this.health + Math.max(0, amount), 0, this.options.maxHealth);
   }
   spawnProjectile(group, x, y, texture, vx, vy) {
     const projectile = this.scene.physics.add.image(x, y, texture);
@@ -258,7 +144,7 @@ var CombatSystem = class {
     body.setSize(Math.max(4, projectile.width * 0.55), Math.max(8, projectile.height * 0.8), true);
     projectile.setVelocity(vx, vy);
     projectile.setCollideWorldBounds(false);
-    projectile.once(Phaser3.GameObjects.Events.DESTROY, () => void 0);
+    projectile.once(Phaser.GameObjects.Events.DESTROY, () => void 0);
     return projectile;
   }
   hitEnemy(projectile, enemy) {
@@ -295,7 +181,7 @@ var CombatSystem = class {
 };
 
 // conductor/skill_seeds/phaser__shooter__small/units/enemy_ai/EnemyAI.ts
-import Phaser4 from "phaser";
+import Phaser2 from "phaser";
 var ENEMY_STATS = {
   fighter: { health: 2, speed: 52, aggroRadius: 250, fireScale: 1 },
   scout: { health: 1, speed: 92, aggroRadius: 320, fireScale: 0.78 },
@@ -330,7 +216,7 @@ var EnemyAI = class {
       baseFireIntervalMs: Math.max(250, options.baseFireIntervalMs ?? 1500)
     };
     this.pool = scene.physics.add.group({
-      classType: Phaser4.Physics.Arcade.Image,
+      classType: Phaser2.Physics.Arcade.Image,
       maxSize: this.options.maxEnemies,
       runChildUpdate: false
     });
@@ -339,7 +225,7 @@ var EnemyAI = class {
     this.target = target;
   }
   setDifficulty(level) {
-    this.difficulty = Phaser4.Math.Clamp(Number.isFinite(level) ? level : 1, 0.5, 5);
+    this.difficulty = Phaser2.Math.Clamp(Number.isFinite(level) ? level : 1, 0.5, 5);
   }
   spawn(spawn) {
     if (this.disposed || !Number.isFinite(spawn.x) || !Number.isFinite(spawn.y)) return null;
@@ -366,15 +252,15 @@ var EnemyAI = class {
       patrolOriginX: spawn.x,
       patrolOriginY: spawn.y,
       phase: Math.random() * Math.PI * 2,
-      nextShotAt: this.elapsed + Phaser4.Math.Between(400, this.options.baseFireIntervalMs),
+      nextShotAt: this.elapsed + Phaser2.Math.Between(400, this.options.baseFireIntervalMs),
       aggro: false
     });
     return enemy;
   }
   spawnWave(rows, columns, startX, startY, spacingX = 92, spacingY = 78) {
     const spawned = [];
-    const rowCount = Phaser4.Math.Clamp(Math.floor(rows), 1, 8);
-    const columnCount = Phaser4.Math.Clamp(Math.floor(columns), 1, this.options.maxEnemies);
+    const rowCount = Phaser2.Math.Clamp(Math.floor(rows), 1, 8);
+    const columnCount = Phaser2.Math.Clamp(Math.floor(columns), 1, this.options.maxEnemies);
     const kinds = ["fighter", "scout", "fighter", "heavy"];
     for (let row = 0; row < rowCount; row += 1) {
       for (let column = 0; column < columnCount; column += 1) {
@@ -392,7 +278,7 @@ var EnemyAI = class {
   update(time, delta) {
     if (this.disposed) return;
     this.elapsed = Math.max(this.elapsed, Number.isFinite(time) ? time : this.elapsed);
-    const dt = Phaser4.Math.Clamp(Number.isFinite(delta) ? delta / 1e3 : 0, 0, 0.05);
+    const dt = Phaser2.Math.Clamp(Number.isFinite(delta) ? delta / 1e3 : 0, 0, 0.05);
     const targetPoint = this.getTargetPoint();
     for (const [enemy, state] of this.states) {
       if (!enemy.active || !enemy.body) {
@@ -410,20 +296,20 @@ var EnemyAI = class {
       let destinationX = patrolX;
       let destinationY = patrolY;
       if (state.aggro && targetPoint) {
-        destinationX = Phaser4.Math.Clamp(targetPoint.x + Math.sin(state.phase * 1.7) * 86, 28, this.options.width - 28);
+        destinationX = Phaser2.Math.Clamp(targetPoint.x + Math.sin(state.phase * 1.7) * 86, 28, this.options.width - 28);
         destinationY = Math.min(state.patrolOriginY + 42, targetPoint.y - 150);
       }
       const maxSpeed = stats.speed * this.difficulty;
-      const desiredVelocity = new Phaser4.Math.Vector2(destinationX - enemy.x, destinationY - enemy.y);
+      const desiredVelocity = new Phaser2.Math.Vector2(destinationX - enemy.x, destinationY - enemy.y);
       if (desiredVelocity.length() > 1) desiredVelocity.setLength(maxSpeed);
       else desiredVelocity.set(0, 0);
       const body = enemy.body;
-      body.velocity.x = Phaser4.Math.Linear(body.velocity.x, desiredVelocity.x, Math.min(1, dt * 3.5));
-      body.velocity.y = Phaser4.Math.Linear(body.velocity.y, desiredVelocity.y, Math.min(1, dt * 3.5));
+      body.velocity.x = Phaser2.Math.Linear(body.velocity.x, desiredVelocity.x, Math.min(1, dt * 3.5));
+      body.velocity.y = Phaser2.Math.Linear(body.velocity.y, desiredVelocity.y, Math.min(1, dt * 3.5));
       if (state.aggro && targetPoint && this.elapsed >= state.nextShotAt) {
         this.options.onShoot?.(enemy, this.target);
         const interval = this.options.baseFireIntervalMs * stats.fireScale / this.difficulty;
-        state.nextShotAt = this.elapsed + Math.max(280, interval * Phaser4.Math.FloatBetween(0.82, 1.18));
+        state.nextShotAt = this.elapsed + Math.max(280, interval * Phaser2.Math.FloatBetween(0.82, 1.18));
       }
       if (enemy.y > this.options.height + 100 || enemy.x < -120 || enemy.x > this.options.width + 120) {
         this.release(enemy);
@@ -469,7 +355,7 @@ var EnemyAI = class {
 };
 
 // conductor/skill_seeds/phaser__shooter__small/units/player_controller/PlayerController.ts
-import Phaser5 from "phaser";
+import Phaser3 from "phaser";
 var PlayerController = class {
   constructor(options) {
     __publicField(this, "sprite");
@@ -496,7 +382,7 @@ var PlayerController = class {
     this.speed = this.validPositive(options.speed ?? 320, "speed");
     this.fireCooldownMs = this.validPositive(options.fireCooldownMs ?? 180, "fireCooldownMs");
     this.onFire = options.onFire;
-    this.bounds = options.bounds ?? new Phaser5.Geom.Rectangle(
+    this.bounds = options.bounds ?? new Phaser3.Geom.Rectangle(
       0,
       0,
       options.scene.scale.width,
@@ -515,12 +401,12 @@ var PlayerController = class {
     this.cursors = keyboard.createCursorKeys();
     this.keys = keyboard.addKeys("W,A,S,D");
     options.scene.cameras.main.startFollow(this.sprite, false, 0.12, 0.12);
-    options.scene.events.once(Phaser5.Scenes.Events.SHUTDOWN, this.destroy, this);
-    options.scene.events.once(Phaser5.Scenes.Events.DESTROY, this.destroy, this);
+    options.scene.events.once(Phaser3.Scenes.Events.SHUTDOWN, this.destroy, this);
+    options.scene.events.once(Phaser3.Scenes.Events.DESTROY, this.destroy, this);
   }
   update(delta) {
     if (this.destroyed || !this.sprite.active) return;
-    const elapsed = Phaser5.Math.Clamp(Number.isFinite(delta) ? delta : 0, 0, 100);
+    const elapsed = Phaser3.Math.Clamp(Number.isFinite(delta) ? delta : 0, 0, 100);
     this.fireElapsed += elapsed;
     if (this.state === "damaged" && this.scene.time.now >= this.damagedUntil) {
       this.setState("idle");
@@ -534,7 +420,7 @@ var PlayerController = class {
     const right = this.cursors.right?.isDown || this.keys.D.isDown;
     const up = this.cursors.up?.isDown || this.keys.W.isDown;
     const down = this.cursors.down?.isDown || this.keys.S.isDown;
-    const direction = new Phaser5.Math.Vector2(
+    const direction = new Phaser3.Math.Vector2(
       Number(right) - Number(left),
       Number(down) - Number(up)
     );
@@ -544,17 +430,17 @@ var PlayerController = class {
     } else {
       this.sprite.setVelocity(0, 0);
     }
-    this.sprite.x = Phaser5.Math.Clamp(
+    this.sprite.x = Phaser3.Math.Clamp(
       this.sprite.x,
       this.bounds.left + this.sprite.displayWidth / 2,
       this.bounds.right - this.sprite.displayWidth / 2
     );
-    this.sprite.y = Phaser5.Math.Clamp(
+    this.sprite.y = Phaser3.Math.Clamp(
       this.sprite.y,
       this.bounds.top + this.sprite.displayHeight / 2,
       this.bounds.bottom - this.sprite.displayHeight / 2
     );
-    const firing = this.scene.input.keyboard?.addKey(Phaser5.Input.Keyboard.KeyCodes.SPACE).isDown;
+    const firing = this.scene.input.keyboard?.addKey(Phaser3.Input.Keyboard.KeyCodes.SPACE).isDown;
     if (firing && this.fireElapsed >= this.fireCooldownMs) {
       this.fireElapsed = 0;
       this.onFire?.(this.sprite.x, this.sprite.y - this.sprite.displayHeight / 2);
@@ -612,7 +498,6 @@ function createSystems(scene) {
 var SIBLING_SCENES = {};
 
 // conductor/skill_seeds/phaser__shooter__small/units/integration_pass/integration_pass/glue.ts
-import Phaser6 from "phaser";
 var LIVES = 3;
 var WAVES = 5;
 var INVULNERABLE_MS = 1600;
@@ -640,7 +525,7 @@ function sfx(scene, key, volume = 0.35) {
   if (scene.cache.audio.exists(key)) scene.sound.play(key, { volume });
 }
 function boom(scene, x, y, scale = 0.9) {
-  const fx = scene.add.image(x, y, "explosion").setDepth(20).setScale(scale * 0.4).setAngle(Phaser6.Math.Between(0, 359));
+  const fx = scene.add.image(x, y, "explosion").setDepth(20).setScale(scale * 0.4).setAngle(Phaser4.Math.Between(0, 359));
   scene.tweens.add({ targets: fx, scale, alpha: 0, duration: 380, ease: "Quad.out", onComplete: () => fx.destroy() });
 }
 async function setup(ctx) {
@@ -649,10 +534,10 @@ async function setup(ctx) {
   scene.cameras.main.setBackgroundColor("#0b0820");
   const bg = scene.add.tileSprite(0, 0, width, height, "background").setOrigin(0).setDepth(-10);
   const stars = Array.from({ length: 26 }, () => scene.add.image(
-    Phaser6.Math.Between(0, width),
-    Phaser6.Math.Between(0, height),
+    Phaser4.Math.Between(0, width),
+    Phaser4.Math.Between(0, height),
     "star_particle"
-  ).setDepth(-9).setScale(Phaser6.Math.FloatBetween(0.25, 0.7)).setAlpha(Phaser6.Math.FloatBetween(0.3, 0.9)));
+  ).setDepth(-9).setScale(Phaser4.Math.FloatBetween(0.25, 0.7)).setAlpha(Phaser4.Math.FloatBetween(0.3, 0.9)));
   const combat = ctx.sys.combatSystem ?? new CombatSystem(scene);
   Object.assign(combat.options, { playerFireInterval: 170, enemyFireInterval: 240, projectileSpeed: 620 });
   const pc = new PlayerController({
@@ -661,7 +546,7 @@ async function setup(ctx) {
     y: height - 60,
     speed: 360,
     // keep the ship in the lower band so it always has room to dodge
-    bounds: new Phaser6.Geom.Rectangle(16, height * 0.45, width - 32, height * 0.55 - 8),
+    bounds: new Phaser4.Geom.Rectangle(16, height * 0.45, width - 32, height * 0.55 - 8),
     fireCooldownMs: 170,
     onFire: () => {
       const run2 = runs.get(ctx);
@@ -802,16 +687,16 @@ function spawnMeteor(ctx, size, x, y) {
   const run = runs.get(ctx);
   if (!run) return;
   const { width } = ctx;
-  const m = run.meteors.create(x ?? Phaser6.Math.Between(40, width - 40), y ?? -40, "meteor_" + size);
+  const m = run.meteors.create(x ?? Phaser4.Math.Between(40, width - 40), y ?? -40, "meteor_" + size);
   m.setDepth(4).setData("size", size).setData("hp", size === "big" ? 3 : 1);
-  m.setVelocity(Phaser6.Math.Between(-60, 60), Phaser6.Math.Between(90, 150));
-  m.setAngularVelocity(Phaser6.Math.Between(-90, 90));
+  m.setVelocity(Phaser4.Math.Between(-60, 60), Phaser4.Math.Between(90, 150));
+  m.setAngularVelocity(Phaser4.Math.Between(-90, 90));
   m.body.setCircle(m.width * 0.4, m.width * 0.1, m.height / 2 - m.width * 0.4);
 }
 function dropPowerup(ctx, x, y) {
   const run = runs.get(ctx);
   if (!run) return;
-  const key = Phaser6.Utils.Array.GetRandom(["powerup_bolt", "powerup_shield", "powerup_star"]);
+  const key = Phaser4.Utils.Array.GetRandom(["powerup_bolt", "powerup_shield", "powerup_star"]);
   const p = run.drops.create(x, y, key);
   p.setDepth(6).setVelocity(0, 110);
   ctx.scene.tweens.add({ targets: p, angle: 360, duration: 2400, repeat: -1 });
@@ -855,7 +740,7 @@ function tick(ctx, time, delta) {
     s.y += delta * 0.06 * s.scale;
     if (s.y > height + 4) {
       s.y = -4;
-      s.x = Phaser6.Math.Between(0, width);
+      s.x = Phaser4.Math.Between(0, width);
     }
   }
   if (run.over) return;
@@ -928,7 +813,7 @@ function tick(ctx, time, delta) {
   });
   if (time >= run.nextMeteorAt) {
     spawnMeteor(ctx, Math.random() < 0.45 ? "big" : Math.random() < 0.5 ? "med" : "small");
-    run.nextMeteorAt = time + Phaser6.Math.Between(2600, 4200) - run.wave * 200;
+    run.nextMeteorAt = time + Phaser4.Math.Between(2600, 4200) - run.wave * 200;
   }
   for (const g of [run.meteors, run.drops]) {
     for (const o of g.getChildren()) if (o.active && o.y > height + 80) o.destroy();
@@ -945,8 +830,132 @@ function tick(ctx, time, delta) {
     }
   }
 }
+function applyKnobs(c) {
+  const n = (v, lo, hi, d) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  LIVES = Math.round(n(c.lives, 1, 9, LIVES));
+  WAVES = Math.round(n(c.waves, 1, 5, WAVES));
+}
+
+// conductor/skill_seeds/phaser__shooter__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+var PreloaderScene = class extends Phaser5.Scene {
+  constructor() {
+    super("preloader");
+  }
+  preload() {
+    this.load.json("config", "asset_manifest/config.json");
+    const { width, height } = this.scale;
+    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
+    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
+    this.load.on("progress", (p) => {
+      bar.width = 4 + 296 * p;
+    });
+    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
+    this.load.image("player_ship", "asset_manifest/assets/downloaded/player_ship/playerShip1_blue.png");
+    this.load.image("player_ship_damaged", "asset_manifest/assets/downloaded/player_ship_damaged/playerShip1_damage2.png");
+    this.load.image("player_shield", "asset_manifest/assets/downloaded/player_shield/shield1.png");
+    this.load.image("thruster", "asset_manifest/assets/downloaded/thruster/fire08.png");
+    this.load.image("meteor_big", "asset_manifest/assets/downloaded/meteor_big/meteorBrown_big1.png");
+    this.load.image("meteor_med", "asset_manifest/assets/downloaded/meteor_med/meteorBrown_med1.png");
+    this.load.image("meteor_small", "asset_manifest/assets/downloaded/meteor_small/meteorBrown_small1.png");
+    this.load.image("laser_player", "asset_manifest/assets/downloaded/laser_player/laserBlue01.png");
+    this.load.image("laser_enemy", "asset_manifest/assets/downloaded/laser_enemy/laserRed01.png");
+    this.load.image("laser_hit", "asset_manifest/assets/downloaded/laser_hit/laserBlue08.png");
+    this.load.image("powerup_bolt", "asset_manifest/assets/downloaded/powerup_bolt/powerupBlue_bolt.png");
+    this.load.image("powerup_shield", "asset_manifest/assets/downloaded/powerup_shield/powerupGreen_shield.png");
+    this.load.image("powerup_star", "asset_manifest/assets/downloaded/powerup_star/star_gold.png");
+    this.load.image("explosion", "asset_manifest/assets/downloaded/explosion/fire17.png");
+    this.load.image("enemy_fighter", "asset_manifest/assets/downloaded/enemy_fighter/enemyBlack1.png");
+    this.load.image("enemy_scout", "asset_manifest/assets/downloaded/enemy_scout/enemyRed2.png");
+    this.load.image("enemy_heavy", "asset_manifest/assets/downloaded/enemy_heavy/enemyGreen4.png");
+    this.load.image("enemy_ufo", "asset_manifest/assets/downloaded/enemy_ufo/ufoRed.png");
+    this.load.image("background", "asset_manifest/assets/downloaded/background/darkPurple.png");
+    this.load.image("background_alt", "asset_manifest/assets/downloaded/background_alt/blue.png");
+    this.load.image("star_particle", "asset_manifest/assets/downloaded/star_particle/star1.png");
+    this.load.image("hud_life", "asset_manifest/assets/downloaded/hud_life/playerLife1_blue.png");
+    this.load.audio("sfx_laser", "asset_manifest/assets/downloaded/sfx_laser/sfx_laser1.ogg");
+    this.load.audio("sfx_enemy_laser", "asset_manifest/assets/downloaded/sfx_enemy_laser/sfx_laser2.ogg");
+    this.load.audio("sfx_explode", "asset_manifest/assets/downloaded/sfx_explode/sfx_zap.ogg");
+    this.load.audio("sfx_powerup", "asset_manifest/assets/downloaded/sfx_powerup/sfx_shieldUp.ogg");
+    this.load.audio("sfx_hurt", "asset_manifest/assets/downloaded/sfx_hurt/sfx_shieldDown.ogg");
+    this.load.audio("sfx_lose", "asset_manifest/assets/downloaded/sfx_lose/sfx_lose.ogg");
+    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/sfx_twoTone.ogg");
+  }
+  create() {
+    applyKnobs(this.cache.json.get("config") || {});
+    this.scene.start("main_menu");
+  }
+  update() {
+  }
+};
+
+// conductor/skill_seeds/phaser__shooter__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
+import Phaser6 from "phaser";
+var MainMenuScene = class extends Phaser6.Scene {
+  constructor() {
+    super("main_menu");
+  }
+  preload() {
+  }
+  create() {
+    const { width, height } = this.scale;
+    this.cameras.main.setBackgroundColor("#0b0820");
+    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0);
+    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 14e3, repeat: -1 });
+    const ship = this.add.image(width / 2, height * 0.66, "player_ship").setScale(0.8);
+    const flame = this.add.image(width / 2, ship.y + 34, "thruster").setOrigin(0.5, 0).setScale(0.7);
+    this.tweens.add({ targets: [ship, flame], y: "-=10", duration: 900, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    this.tweens.add({ targets: flame, alpha: 0.5, duration: 90, yoyo: true, repeat: -1 });
+    [["enemy_fighter", 0.2], ["enemy_scout", 0.8], ["enemy_heavy", 0.12], ["enemy_fighter", 0.88]].forEach(([k, f], i) => {
+      const e = this.add.image(width * f, height * (0.2 + i % 2 * 0.12), k).setScale(0.5);
+      this.tweens.add({ targets: e, x: "+=24", duration: 1400 + i * 200, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    });
+    this.add.text(width / 2, height * 0.24, (this.cache.json.get("config") || {}).title || "STAR LANCER", {
+      fontFamily: "Arial Black, Arial, sans-serif",
+      fontSize: "60px",
+      color: "#7fd8ff",
+      stroke: "#0b0820",
+      strokeThickness: 10
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.36, "Five waves stand between you and the sector", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "18px",
+      color: "#ffffff",
+      stroke: "#0b0820",
+      strokeThickness: 4
+    }).setOrigin(0.5);
+    const prompt = this.add.text(width / 2, height * 0.46, "PRESS SPACE OR CLICK TO LAUNCH", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "24px",
+      color: "#ffe47a",
+      stroke: "#0b0820",
+      strokeThickness: 5
+    }).setOrigin(0.5);
+    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
+    this.add.text(width / 2, height - 12, "Arrows / WASD to fly   -   Space to fire   -   Grab power-ups: shield, double shot, stars", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "14px",
+      color: "#c9d6e8",
+      stroke: "#0b0820",
+      strokeThickness: 3
+    }).setOrigin(0.5, 1);
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
+      this.cameras.main.fadeOut(250);
+      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
+    };
+    this.input.keyboard?.once("keydown-SPACE", go);
+    this.input.keyboard?.once("keydown-ENTER", go);
+    this.input.once("pointerdown", go);
+  }
+  update() {
+  }
+};
 
 // conductor/skill_seeds/phaser__shooter__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+import Phaser7 from "phaser";
 var OVERLAYS = [];
 var GameScene = class extends Phaser7.Scene {
   constructor() {

@@ -302,6 +302,9 @@ def validate_all() -> Dict[str, List[str]]:
             if (e.dir / mf.MANIFEST).is_file() and (e.manifest.get("verified") or {}).get("hash") \
                     and e.manifest["verified"]["hash"] != hash_of(e)["hash"]:
                 probs.append(f"drifted: content changed since it was verified ({e.origin} copy at {e.dir})")
+            sg = e.manifest.get("signature") if (e.dir / mf.MANIFEST).is_file() else None
+            if sg and sg.get("signed_hash") != hash_of(e)["hash"]:
+                probs.append(f"signature is stale: the content changed after it was signed, re-sign it ({e.origin} copy at {e.dir})")
             if (e.dir / mf.MANIFEST).is_file():
                 ch = hash_of(e)["hash"]
                 if (e.manifest.get("content") or {}).get("hash") not in ("", ch):

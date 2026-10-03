@@ -22,7 +22,7 @@ export class MainMenuScene extends Phaser.Scene {
       this.tweens.add({ targets: e, x: '+=24', duration: 1400 + i * 200, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     });
 
-    this.add.text(width / 2, height * 0.24, 'STAR LANCER', {
+    this.add.text(width / 2, height * 0.24, ((this.cache.json.get('config') || {}).title || 'STAR LANCER'), {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '60px', color: '#7fd8ff', stroke: '#0b0820', strokeThickness: 10,
     }).setOrigin(0.5);
     this.add.text(width / 2, height * 0.36, 'Five waves stand between you and the sector', {

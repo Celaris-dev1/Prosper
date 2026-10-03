@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { applyKnobs } from '../glue';
 
 export class PreloaderScene extends Phaser.Scene {
   constructor() {
@@ -6,6 +7,7 @@ export class PreloaderScene extends Phaser.Scene {
   }
 
   preload() {
+    this.load.json('config', 'asset_manifest/config.json');
     const { width, height } = this.scale;
     const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 0xffd83d).setOrigin(0, 0.5);
     this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 0xffffff);
@@ -27,6 +29,7 @@ export class PreloaderScene extends Phaser.Scene {
   }
 
   create() {
+    applyKnobs(this.cache.json.get('config') || {});
     this.scene.start('main_menu');
   }
 

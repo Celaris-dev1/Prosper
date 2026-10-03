@@ -6,11 +6,11 @@ import type { GameContext } from './scenes/GameScene';
 // 3 AI opponents for position. Arcade physics: weight-transfer steering, speed-
 // scaled grip, off-road slowdown, and rubber-banding AI that catches up.
 
-const TRACKS = 3;
-const LAPS = 3;
+let TRACKS = 3;
+let LAPS = 3;
 const PLAYER_SCALE = 0.5;  // player car at ~60px (sprite is ~128px at scale 0.5)
 const AI_SCALE = 0.5;     // AI car at ~60px too (same scale as player)
-const AI_COUNT = 3;
+let AI_COUNT = 3;
 const COUNTDOWN_DURATION = 2000;
 const ENGINE_VOLUME = 0.25;
 const CRASH_VOLUME = 0.35;
@@ -350,4 +350,12 @@ export function teardown(ctx: GameContext): void {
   if (run.engineSound) { try { run.engineSound.stop(); } catch {} }
   // Do NOT destroy ctx.sys managers — the scene owns them.
   runs.delete(ctx);
+}
+
+/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */
+export function applyKnobs(c: Record<string, any>): void {
+  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  LAPS = Math.round(n(c.laps, 1, 9, LAPS));
+  AI_COUNT = Math.round(n(c.aiCount, 0, 3, AI_COUNT));
+  TRACKS = Math.round(n(c.tracks, 1, 3, TRACKS));
 }

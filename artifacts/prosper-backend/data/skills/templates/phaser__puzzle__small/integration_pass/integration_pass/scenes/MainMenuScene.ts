@@ -21,7 +21,7 @@ export class MainMenuScene extends Phaser.Scene {
       this.tweens.add({ targets: img, y: img.y - 8, duration: 700, delay: i * 110, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     });
 
-    this.add.text(width / 2, height * 0.26, 'GEM CASCADE', {
+    this.add.text(width / 2, height * 0.26, ((this.cache.json.get('config') || {}).title || 'GEM CASCADE'), {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '64px', color: '#ffd83d', stroke: '#0a0a1a', strokeThickness: 10,
     }).setOrigin(0.5);
     this.add.text(width / 2, height * 0.38, 'Swap adjacent gems to clear lines of three', {

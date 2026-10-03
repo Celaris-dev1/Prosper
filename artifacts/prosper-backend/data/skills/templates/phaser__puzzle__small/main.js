@@ -6,116 +6,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
 import Phaser6 from "phaser";
 
 // conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
-import Phaser from "phaser";
-var PreloaderScene = class extends Phaser.Scene {
-  constructor() {
-    super("preloader");
-  }
-  preload() {
-    const { width, height } = this.scale;
-    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 16767037).setOrigin(0, 0.5);
-    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
-    this.load.on("progress", (p) => {
-      bar.width = 4 + 296 * p;
-    });
-    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
-    this.load.image("tile_blue", "asset_manifest/assets/downloaded/tile_blue/element_blue_square.png");
-    this.load.image("tile_green", "asset_manifest/assets/downloaded/tile_green/element_green_square.png");
-    this.load.image("tile_grey", "asset_manifest/assets/downloaded/tile_grey/element_grey_square.png");
-    this.load.image("tile_purple", "asset_manifest/assets/downloaded/tile_purple/element_purple_square.png");
-    this.load.image("tile_red", "asset_manifest/assets/downloaded/tile_red/element_red_square.png");
-    this.load.image("tile_yellow", "asset_manifest/assets/downloaded/tile_yellow/element_yellow_square.png");
-    this.load.image("background", "asset_manifest/assets/downloaded/background/hud_board_bg.png");
-    this.load.image("particle", "asset_manifest/assets/downloaded/particle/particleStar.png");
-    this.load.audio("sfx_match", "asset_manifest/assets/downloaded/sfx_match/pluck_001.ogg");
-    this.load.audio("sfx_drop", "asset_manifest/assets/downloaded/sfx_drop/drop_001.ogg");
-    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/select_003.ogg");
-    this.load.audio("sfx_win", "asset_manifest/assets/downloaded/sfx_win/confirmation_002.ogg");
-    this.load.audio("sfx_lose", "asset_manifest/assets/downloaded/sfx_lose/error_006.ogg");
-  }
-  create() {
-    this.scene.start("main_menu");
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
 import Phaser2 from "phaser";
-var MainMenuScene = class extends Phaser2.Scene {
-  constructor() {
-    super("main_menu");
-  }
-  preload() {
-  }
-  create() {
-    const { width, height } = this.scale;
-    this.cameras.main.setBackgroundColor("#0a0a1a");
-    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0).setDepth(-5);
-    bg.setTintFill(657946, 657946, 986922, 986922);
-    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 4e4, repeat: -1 });
-    const keys = ["tile_blue", "tile_green", "tile_grey", "tile_purple", "tile_red", "tile_yellow"];
-    keys.forEach((key, i) => {
-      const img = this.add.image(width / 2 + (i - (keys.length - 1) / 2) * 64, height * 0.6, key).setScale(1.1);
-      this.tweens.add({ targets: img, y: img.y - 8, duration: 700, delay: i * 110, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-    });
-    this.add.text(width / 2, height * 0.26, "GEM CASCADE", {
-      fontFamily: "Arial Black, Arial, sans-serif",
-      fontSize: "64px",
-      color: "#ffd83d",
-      stroke: "#0a0a1a",
-      strokeThickness: 10
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.38, "Swap adjacent gems to clear lines of three", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "22px",
-      color: "#ffffff",
-      stroke: "#0a0a1a",
-      strokeThickness: 4
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.44, "4 in a row = blaster   L/T shape = colour bomb   5 in a row = line bomb", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "16px",
-      color: "#d4b86a",
-      stroke: "#0a0a1a",
-      strokeThickness: 3
-    }).setOrigin(0.5);
-    const prompt = this.add.text(width / 2, height * 0.76, "CLICK OR PRESS SPACE / ENTER TO START", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "24px",
-      color: "#7fd8ff",
-      stroke: "#0a0a1a",
-      strokeThickness: 5
-    }).setOrigin(0.5);
-    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.add.text(width / 2, height - 16, "Mouse or touch to drag swaps   -   Click gems to swap with neighbour", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "14px",
-      color: "#8a94b8",
-      stroke: "#0a0a1a",
-      strokeThickness: 3
-    }).setOrigin(0.5, 1);
-    let started = false;
-    const go = () => {
-      if (started) return;
-      started = true;
-      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
-      this.cameras.main.fadeOut(250);
-      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
-    };
-    this.input.keyboard?.once("keydown-SPACE", go);
-    this.input.keyboard?.once("keydown-ENTER", go);
-    this.input.once("pointerdown", go);
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/GameScene.ts
-import Phaser4 from "phaser";
 
 // conductor/skill_seeds/phaser__puzzle__small/units/board_system/BoardSystem.ts
-import Phaser3 from "phaser";
+import Phaser from "phaser";
 var BoardSystem = class {
   constructor(options = {}) {
     __publicField(this, "cols");
@@ -132,7 +26,7 @@ var BoardSystem = class {
     this.originY = options.originY ?? 40;
   }
   randomColor() {
-    return Phaser3.Utils.Array.GetRandom(this.colors);
+    return Phaser.Utils.Array.GetRandom(this.colors);
   }
   textureFor(color) {
     return "tile_" + color;
@@ -237,7 +131,7 @@ var BoardSystem = class {
         if (grid[y][x]) colors.push(grid[y][x]);
       }
     }
-    Phaser3.Utils.Array.Shuffle(colors);
+    Phaser.Utils.Array.Shuffle(colors);
     let i = 0;
     for (let y = 0; y < grid.length; y++) {
       for (let x = 0; x < grid[y].length; x++) {
@@ -802,8 +696,122 @@ function tick(ctx, time, delta) {
   }
   ctx.state.score = Math.floor(run.engine.getScore());
 }
+function applyKnobs(c) {
+  const n = (v, lo, hi, d) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  LEVELS = Math.round(n(c.levels, 1, 5, LEVELS));
+  const move = c.difficulty === "easy" ? 4 : c.difficulty === "hard" ? -3 : 0;
+  for (let i = 0; i < MOVE_LIMITS.length; i++) MOVE_LIMITS[i] = Math.max(5, MOVE_LIMITS[i] + move);
+}
+
+// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+var PreloaderScene = class extends Phaser2.Scene {
+  constructor() {
+    super("preloader");
+  }
+  preload() {
+    this.load.json("config", "asset_manifest/config.json");
+    const { width, height } = this.scale;
+    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 16767037).setOrigin(0, 0.5);
+    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
+    this.load.on("progress", (p) => {
+      bar.width = 4 + 296 * p;
+    });
+    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
+    this.load.image("tile_blue", "asset_manifest/assets/downloaded/tile_blue/element_blue_square.png");
+    this.load.image("tile_green", "asset_manifest/assets/downloaded/tile_green/element_green_square.png");
+    this.load.image("tile_grey", "asset_manifest/assets/downloaded/tile_grey/element_grey_square.png");
+    this.load.image("tile_purple", "asset_manifest/assets/downloaded/tile_purple/element_purple_square.png");
+    this.load.image("tile_red", "asset_manifest/assets/downloaded/tile_red/element_red_square.png");
+    this.load.image("tile_yellow", "asset_manifest/assets/downloaded/tile_yellow/element_yellow_square.png");
+    this.load.image("background", "asset_manifest/assets/downloaded/background/hud_board_bg.png");
+    this.load.image("particle", "asset_manifest/assets/downloaded/particle/particleStar.png");
+    this.load.audio("sfx_match", "asset_manifest/assets/downloaded/sfx_match/pluck_001.ogg");
+    this.load.audio("sfx_drop", "asset_manifest/assets/downloaded/sfx_drop/drop_001.ogg");
+    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/select_003.ogg");
+    this.load.audio("sfx_win", "asset_manifest/assets/downloaded/sfx_win/confirmation_002.ogg");
+    this.load.audio("sfx_lose", "asset_manifest/assets/downloaded/sfx_lose/error_006.ogg");
+  }
+  create() {
+    applyKnobs(this.cache.json.get("config") || {});
+    this.scene.start("main_menu");
+  }
+  update() {
+  }
+};
+
+// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
+import Phaser3 from "phaser";
+var MainMenuScene = class extends Phaser3.Scene {
+  constructor() {
+    super("main_menu");
+  }
+  preload() {
+  }
+  create() {
+    const { width, height } = this.scale;
+    this.cameras.main.setBackgroundColor("#0a0a1a");
+    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0).setDepth(-5);
+    bg.setTintFill(657946, 657946, 986922, 986922);
+    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 4e4, repeat: -1 });
+    const keys = ["tile_blue", "tile_green", "tile_grey", "tile_purple", "tile_red", "tile_yellow"];
+    keys.forEach((key, i) => {
+      const img = this.add.image(width / 2 + (i - (keys.length - 1) / 2) * 64, height * 0.6, key).setScale(1.1);
+      this.tweens.add({ targets: img, y: img.y - 8, duration: 700, delay: i * 110, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    });
+    this.add.text(width / 2, height * 0.26, (this.cache.json.get("config") || {}).title || "GEM CASCADE", {
+      fontFamily: "Arial Black, Arial, sans-serif",
+      fontSize: "64px",
+      color: "#ffd83d",
+      stroke: "#0a0a1a",
+      strokeThickness: 10
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.38, "Swap adjacent gems to clear lines of three", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "22px",
+      color: "#ffffff",
+      stroke: "#0a0a1a",
+      strokeThickness: 4
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.44, "4 in a row = blaster   L/T shape = colour bomb   5 in a row = line bomb", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "16px",
+      color: "#d4b86a",
+      stroke: "#0a0a1a",
+      strokeThickness: 3
+    }).setOrigin(0.5);
+    const prompt = this.add.text(width / 2, height * 0.76, "CLICK OR PRESS SPACE / ENTER TO START", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "24px",
+      color: "#7fd8ff",
+      stroke: "#0a0a1a",
+      strokeThickness: 5
+    }).setOrigin(0.5);
+    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
+    this.add.text(width / 2, height - 16, "Mouse or touch to drag swaps   -   Click gems to swap with neighbour", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "14px",
+      color: "#8a94b8",
+      stroke: "#0a0a1a",
+      strokeThickness: 3
+    }).setOrigin(0.5, 1);
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
+      this.cameras.main.fadeOut(250);
+      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
+    };
+    this.input.keyboard?.once("keydown-SPACE", go);
+    this.input.keyboard?.once("keydown-ENTER", go);
+    this.input.once("pointerdown", go);
+  }
+  update() {
+  }
+};
 
 // conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+import Phaser4 from "phaser";
 var OVERLAYS = [];
 var GameScene = class extends Phaser4.Scene {
   constructor() {

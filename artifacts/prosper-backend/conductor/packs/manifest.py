@@ -210,6 +210,15 @@ def validate(m: Dict[str, Any]) -> List[str]:
         errs.append(f"verified.level must be one of {LEVELS}")
     if v.get("level", "none") != "none" and not v.get("gate"):
         errs.append("a verified pack must name the gate it passed (verified.gate)")
+    st = m.get("store")
+    if st is not None:
+        if not isinstance(st, dict) or not isinstance(st.get("price_usd", 0), (int, float)) or isinstance(st.get("price_usd", 0), bool) or st.get("price_usd", 0) < 0:
+            errs.append("store.price_usd must be a number >= 0")
+        if isinstance(st, dict) and st.get("tier", "free") not in ("free", "pro", "studio"):
+            errs.append("store.tier must be free, pro or studio")
+    sg = m.get("signature")
+    if sg is not None and (not isinstance(sg, dict) or sg.get("alg") != "ed25519" or not sg.get("sig") or not sg.get("key_id")):
+        errs.append("signature must be {alg: ed25519, key_id, sig, ...}")
     seen = set()
     for i, k in enumerate(m.get("knobs") or []):
         name = (k or {}).get("name", "")

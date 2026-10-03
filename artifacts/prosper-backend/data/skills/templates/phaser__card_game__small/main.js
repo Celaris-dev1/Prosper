@@ -7,153 +7,6 @@ import Phaser5 from "phaser";
 
 // conductor/skill_seeds/phaser__card_game__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
 import Phaser from "phaser";
-var PreloaderScene = class extends Phaser.Scene {
-  constructor() {
-    super("preloader");
-  }
-  preload() {
-    const { width, height } = this.scale;
-    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
-    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
-    this.load.on("progress", (p) => {
-      bar.width = 4 + 296 * p;
-    });
-    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
-    this.load.image("card_back", "asset_manifest/assets/downloaded/card_back/card_back.png");
-    this.load.image("card_spade_a", "asset_manifest/assets/downloaded/card_spade_a/card_spades_A.png");
-    this.load.image("card_spade_5", "asset_manifest/assets/downloaded/card_spade_5/card_spades_05.png");
-    this.load.image("card_spade_10", "asset_manifest/assets/downloaded/card_spade_10/card_spades_10.png");
-    this.load.image("card_spade_k", "asset_manifest/assets/downloaded/card_spade_k/card_spades_K.png");
-    this.load.image("card_club_a", "asset_manifest/assets/downloaded/card_club_a/card_clubs_A.png");
-    this.load.image("card_club_5", "asset_manifest/assets/downloaded/card_club_5/card_clubs_05.png");
-    this.load.image("card_club_10", "asset_manifest/assets/downloaded/card_club_10/card_clubs_10.png");
-    this.load.image("card_club_k", "asset_manifest/assets/downloaded/card_club_k/card_clubs_K.png");
-    this.load.image("card_heart_a", "asset_manifest/assets/downloaded/card_heart_a/card_hearts_A.png");
-    this.load.image("card_heart_5", "asset_manifest/assets/downloaded/card_heart_5/card_hearts_05.png");
-    this.load.image("card_heart_10", "asset_manifest/assets/downloaded/card_heart_10/card_hearts_10.png");
-    this.load.image("card_heart_k", "asset_manifest/assets/downloaded/card_heart_k/card_hearts_K.png");
-    this.load.image("card_diamond_a", "asset_manifest/assets/downloaded/card_diamond_a/card_diamonds_A.png");
-    this.load.image("card_diamond_5", "asset_manifest/assets/downloaded/card_diamond_5/card_diamonds_05.png");
-    this.load.image("card_diamond_10", "asset_manifest/assets/downloaded/card_diamond_10/card_diamonds_10.png");
-    this.load.image("card_diamond_k", "asset_manifest/assets/downloaded/card_diamond_k/card_diamonds_K.png");
-    this.load.image("card_joker", "asset_manifest/assets/downloaded/card_joker/card_joker_black.png");
-    this.load.image("card_empty", "asset_manifest/assets/downloaded/card_empty/card_empty.png");
-    this.load.image("card_slot", "asset_manifest/assets/downloaded/card_slot/cardBack_blue1.png");
-    this.load.image("enemy_die", "asset_manifest/assets/downloaded/enemy_die/dieRed1.png");
-    this.load.image("enemy_die_boss", "asset_manifest/assets/downloaded/enemy_die_boss/dieRed_border6.png");
-    this.load.image("intent_attack", "asset_manifest/assets/downloaded/intent_attack/dieWhite1.png");
-    this.load.image("intent_block", "asset_manifest/assets/downloaded/intent_block/dieWhite_border1.png");
-    this.load.image("intent_buff", "asset_manifest/assets/downloaded/intent_buff/dieWhite_border3.png");
-    this.load.image("player_health", "asset_manifest/assets/downloaded/player_health/chipRedWhite.png");
-    this.load.image("player_energy", "asset_manifest/assets/downloaded/player_energy/chipBlue.png");
-    this.load.image("reward_card_1", "asset_manifest/assets/downloaded/reward_card_1/cardBack_green1.png");
-    this.load.image("reward_card_2", "asset_manifest/assets/downloaded/reward_card_2/cardBack_red2.png");
-    this.load.image("reward_card_3", "asset_manifest/assets/downloaded/reward_card_3/cardBack_blue2.png");
-    this.load.image("background", "asset_manifest/assets/downloaded/background/cardBack_red1.png");
-    this.load.image("card_empty", "asset_manifest/assets/downloaded/card_empty/card_empty.png");
-    this.load.audio("sfx_attack", "asset_manifest/assets/downloaded/sfx_attack/dieThrow1.ogg");
-    this.load.audio("sfx_block", "asset_manifest/assets/downloaded/sfx_block/chipsCollide1.ogg");
-    this.load.audio("sfx_card_play", "asset_manifest/assets/downloaded/sfx_card_play/cardSlide1.ogg");
-    this.load.audio("sfx_draw", "asset_manifest/assets/downloaded/sfx_draw/cardSlide2.ogg");
-    this.load.audio("sfx_end_turn", "asset_manifest/assets/downloaded/sfx_end_turn/sfx_end_turn.ogg");
-    this.load.audio("sfx_enemy_hit", "asset_manifest/assets/downloaded/sfx_enemy_hit/chipsCollide2.ogg");
-    this.load.audio("sfx_heal", "asset_manifest/assets/downloaded/sfx_heal/cardPlace1.ogg");
-    this.load.audio("sfx_lose", "asset_manifest/assets/downloaded/sfx_lose/error_008.ogg");
-    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/dieShuffle1.ogg");
-    this.load.audio("sfx_win", "asset_manifest/assets/downloaded/sfx_win/confirmation_004.ogg");
-  }
-  create() {
-    this.scene.start("main_menu");
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__card_game__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
-import Phaser2 from "phaser";
-var MainMenuScene = class extends Phaser2.Scene {
-  constructor() {
-    super("main_menu");
-  }
-  preload() {
-  }
-  create() {
-    const { width, height } = this.scale;
-    this.cameras.main.setBackgroundColor("#0a1a0a");
-    this.add.rectangle(0, 0, width, height, 2771498).setOrigin(0);
-    this.add.text(width / 2, height * 0.24, "BLADE & DECK", {
-      fontFamily: "Arial Black, Arial, sans-serif",
-      fontSize: "60px",
-      color: "#7fd8ff",
-      stroke: "#0b0820",
-      strokeThickness: 10
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.36, "A card battler where suits are your weapons", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "18px",
-      color: "#ffffff",
-      stroke: "#0b0820",
-      strokeThickness: 4
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.42, "Spades = Attack  |  Clubs = Heavy  |  Hearts = Heal  |  Diamonds = Block", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "15px",
-      color: "#c9d6e8",
-      stroke: "#0b0820",
-      strokeThickness: 3
-    }).setOrigin(0.5);
-    const prompt = this.add.text(width / 2, height * 0.48, "PRESS SPACE OR CLICK TO START", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "24px",
-      color: "#ffe47a",
-      stroke: "#0b0820",
-      strokeThickness: 5
-    }).setOrigin(0.5);
-    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.add.text(width / 2, height * 0.56, "Click a card or press 1-5 to play. End Turn with mouse or E key.", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "14px",
-      color: "#c9d6e8",
-      stroke: "#0b0820",
-      strokeThickness: 3
-    }).setOrigin(0.5);
-    let best = 0;
-    try {
-      best = Number(localStorage.getItem("blade_deck_best")) || 0;
-    } catch {
-    }
-    this.add.text(width / 2, height - 36, "BEST " + best, {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "14px",
-      color: "#c9d6e8",
-      stroke: "#0b0820",
-      strokeThickness: 3
-    }).setOrigin(0.5, 1);
-    this.add.text(width / 2, height - 12, "Slay the boss die to win!", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "14px",
-      color: "#c9d6e8",
-      stroke: "#0b0820",
-      strokeThickness: 3
-    }).setOrigin(0.5, 1);
-    let started = false;
-    const go = () => {
-      if (started) return;
-      started = true;
-      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
-      this.cameras.main.fadeOut(250);
-      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
-    };
-    this.input.keyboard?.once("keydown-SPACE", go);
-    this.input.keyboard?.once("keydown-ENTER", go);
-    this.input.once("pointerdown", go);
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__card_game__small/units/integration_pass/integration_pass/scenes/GameScene.ts
-import Phaser3 from "phaser";
 
 // conductor/skill_seeds/phaser__card_game__small/units/card_system/CardSystem.ts
 var SUIT_META = {
@@ -1246,8 +1099,161 @@ function battleTurnStart(ctx) {
   refreshHud(ctx);
   sfx(ctx.scene, "sfx_draw", 0.2);
 }
+function applyKnobs(c) {
+  const n = (v, lo, hi, d) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  ENEMY_TURN_DELAY = Math.round(n(c.enemyTurnDelay, 200, 3e3, ENEMY_TURN_DELAY));
+}
+
+// conductor/skill_seeds/phaser__card_game__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+var PreloaderScene = class extends Phaser.Scene {
+  constructor() {
+    super("preloader");
+  }
+  preload() {
+    this.load.json("config", "asset_manifest/config.json");
+    const { width, height } = this.scale;
+    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
+    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
+    this.load.on("progress", (p) => {
+      bar.width = 4 + 296 * p;
+    });
+    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
+    this.load.image("card_back", "asset_manifest/assets/downloaded/card_back/card_back.png");
+    this.load.image("card_spade_a", "asset_manifest/assets/downloaded/card_spade_a/card_spades_A.png");
+    this.load.image("card_spade_5", "asset_manifest/assets/downloaded/card_spade_5/card_spades_05.png");
+    this.load.image("card_spade_10", "asset_manifest/assets/downloaded/card_spade_10/card_spades_10.png");
+    this.load.image("card_spade_k", "asset_manifest/assets/downloaded/card_spade_k/card_spades_K.png");
+    this.load.image("card_club_a", "asset_manifest/assets/downloaded/card_club_a/card_clubs_A.png");
+    this.load.image("card_club_5", "asset_manifest/assets/downloaded/card_club_5/card_clubs_05.png");
+    this.load.image("card_club_10", "asset_manifest/assets/downloaded/card_club_10/card_clubs_10.png");
+    this.load.image("card_club_k", "asset_manifest/assets/downloaded/card_club_k/card_clubs_K.png");
+    this.load.image("card_heart_a", "asset_manifest/assets/downloaded/card_heart_a/card_hearts_A.png");
+    this.load.image("card_heart_5", "asset_manifest/assets/downloaded/card_heart_5/card_hearts_05.png");
+    this.load.image("card_heart_10", "asset_manifest/assets/downloaded/card_heart_10/card_hearts_10.png");
+    this.load.image("card_heart_k", "asset_manifest/assets/downloaded/card_heart_k/card_hearts_K.png");
+    this.load.image("card_diamond_a", "asset_manifest/assets/downloaded/card_diamond_a/card_diamonds_A.png");
+    this.load.image("card_diamond_5", "asset_manifest/assets/downloaded/card_diamond_5/card_diamonds_05.png");
+    this.load.image("card_diamond_10", "asset_manifest/assets/downloaded/card_diamond_10/card_diamonds_10.png");
+    this.load.image("card_diamond_k", "asset_manifest/assets/downloaded/card_diamond_k/card_diamonds_K.png");
+    this.load.image("card_joker", "asset_manifest/assets/downloaded/card_joker/card_joker_black.png");
+    this.load.image("card_empty", "asset_manifest/assets/downloaded/card_empty/card_empty.png");
+    this.load.image("card_slot", "asset_manifest/assets/downloaded/card_slot/cardBack_blue1.png");
+    this.load.image("enemy_die", "asset_manifest/assets/downloaded/enemy_die/dieRed1.png");
+    this.load.image("enemy_die_boss", "asset_manifest/assets/downloaded/enemy_die_boss/dieRed_border6.png");
+    this.load.image("intent_attack", "asset_manifest/assets/downloaded/intent_attack/dieWhite1.png");
+    this.load.image("intent_block", "asset_manifest/assets/downloaded/intent_block/dieWhite_border1.png");
+    this.load.image("intent_buff", "asset_manifest/assets/downloaded/intent_buff/dieWhite_border3.png");
+    this.load.image("player_health", "asset_manifest/assets/downloaded/player_health/chipRedWhite.png");
+    this.load.image("player_energy", "asset_manifest/assets/downloaded/player_energy/chipBlue.png");
+    this.load.image("reward_card_1", "asset_manifest/assets/downloaded/reward_card_1/cardBack_green1.png");
+    this.load.image("reward_card_2", "asset_manifest/assets/downloaded/reward_card_2/cardBack_red2.png");
+    this.load.image("reward_card_3", "asset_manifest/assets/downloaded/reward_card_3/cardBack_blue2.png");
+    this.load.image("background", "asset_manifest/assets/downloaded/background/cardBack_red1.png");
+    this.load.image("card_empty", "asset_manifest/assets/downloaded/card_empty/card_empty.png");
+    this.load.audio("sfx_attack", "asset_manifest/assets/downloaded/sfx_attack/dieThrow1.ogg");
+    this.load.audio("sfx_block", "asset_manifest/assets/downloaded/sfx_block/chipsCollide1.ogg");
+    this.load.audio("sfx_card_play", "asset_manifest/assets/downloaded/sfx_card_play/cardSlide1.ogg");
+    this.load.audio("sfx_draw", "asset_manifest/assets/downloaded/sfx_draw/cardSlide2.ogg");
+    this.load.audio("sfx_end_turn", "asset_manifest/assets/downloaded/sfx_end_turn/sfx_end_turn.ogg");
+    this.load.audio("sfx_enemy_hit", "asset_manifest/assets/downloaded/sfx_enemy_hit/chipsCollide2.ogg");
+    this.load.audio("sfx_heal", "asset_manifest/assets/downloaded/sfx_heal/cardPlace1.ogg");
+    this.load.audio("sfx_lose", "asset_manifest/assets/downloaded/sfx_lose/error_008.ogg");
+    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/dieShuffle1.ogg");
+    this.load.audio("sfx_win", "asset_manifest/assets/downloaded/sfx_win/confirmation_004.ogg");
+  }
+  create() {
+    applyKnobs(this.cache.json.get("config") || {});
+    this.scene.start("main_menu");
+  }
+  update() {
+  }
+};
+
+// conductor/skill_seeds/phaser__card_game__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
+import Phaser2 from "phaser";
+var MainMenuScene = class extends Phaser2.Scene {
+  constructor() {
+    super("main_menu");
+  }
+  preload() {
+  }
+  create() {
+    const { width, height } = this.scale;
+    this.cameras.main.setBackgroundColor("#0a1a0a");
+    this.add.rectangle(0, 0, width, height, 2771498).setOrigin(0);
+    this.add.text(width / 2, height * 0.24, (this.cache.json.get("config") || {}).title || "BLADE & DECK", {
+      fontFamily: "Arial Black, Arial, sans-serif",
+      fontSize: "60px",
+      color: "#7fd8ff",
+      stroke: "#0b0820",
+      strokeThickness: 10
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.36, "A card battler where suits are your weapons", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "18px",
+      color: "#ffffff",
+      stroke: "#0b0820",
+      strokeThickness: 4
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.42, "Spades = Attack  |  Clubs = Heavy  |  Hearts = Heal  |  Diamonds = Block", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "15px",
+      color: "#c9d6e8",
+      stroke: "#0b0820",
+      strokeThickness: 3
+    }).setOrigin(0.5);
+    const prompt = this.add.text(width / 2, height * 0.48, "PRESS SPACE OR CLICK TO START", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "24px",
+      color: "#ffe47a",
+      stroke: "#0b0820",
+      strokeThickness: 5
+    }).setOrigin(0.5);
+    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
+    this.add.text(width / 2, height * 0.56, "Click a card or press 1-5 to play. End Turn with mouse or E key.", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "14px",
+      color: "#c9d6e8",
+      stroke: "#0b0820",
+      strokeThickness: 3
+    }).setOrigin(0.5);
+    let best = 0;
+    try {
+      best = Number(localStorage.getItem("blade_deck_best")) || 0;
+    } catch {
+    }
+    this.add.text(width / 2, height - 36, "BEST " + best, {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "14px",
+      color: "#c9d6e8",
+      stroke: "#0b0820",
+      strokeThickness: 3
+    }).setOrigin(0.5, 1);
+    this.add.text(width / 2, height - 12, "Slay the boss die to win!", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "14px",
+      color: "#c9d6e8",
+      stroke: "#0b0820",
+      strokeThickness: 3
+    }).setOrigin(0.5, 1);
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
+      this.cameras.main.fadeOut(250);
+      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
+    };
+    this.input.keyboard?.once("keydown-SPACE", go);
+    this.input.keyboard?.once("keydown-ENTER", go);
+    this.input.once("pointerdown", go);
+  }
+  update() {
+  }
+};
 
 // conductor/skill_seeds/phaser__card_game__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+import Phaser3 from "phaser";
 var OVERLAYS = [];
 var GameScene = class extends Phaser3.Scene {
   constructor() {
