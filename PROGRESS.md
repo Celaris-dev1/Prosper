@@ -6,7 +6,11 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
-**Current step:** launch documentation and platform pieces are in place (generated per-template docs, signing, store, installer, release mode); next is more 3D add-ons/templates, the Celaris skill carve-out, and the polish pass (screenshot baselines, accessibility, performance budgets). The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+**Current step:** the 3D runtime now has accessibility preferences and the repo has CI; next is more 3D add-ons/templates, the remaining polish items (screenshot baselines, performance budgets, touch controls) and the Celaris design-knowledge skills. The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+
+Accessibility (plan section 9 gap): `a11y` in the shared 3D runtime (`packs/module/threejs-runtime/src/util.js`): reduced motion (silences the camera shake and UI animation) and large text (enlarges HUD and menus). Precedence: `?reduce=1|0` / `?large=1|0`, then the player's stored choice, then the OS `prefers-reduced-motion`; both are checkboxes in the pause menu. Runtime bumped to v1.0.6, re-vendored into all ten 3D templates and rebuilt; all eleven 3D templates pass the real gate again. `tests/test_runtime_a11y.py`: 4 green.
+
+CI: `.github/workflows/packs.yml`. On every push/PR: no tracked `.env`, `migrate` leaves no diff, `validate`, `regress --static`, add-on lint, release guard, the pack/add-on/asset/signing/installer/docs/skills/knobs/runtime tests and every template logic sim, and generated docs/skills are up to date. Nightly (and on demand): the full real play-gate on every template, failing on any non-playable pack except the three known ones. Not run here (no GitHub runner), the YAML parses and every command in it was run locally.
 
 Skills: `python -m conductor.packs skills` writes `skills/prosper-<family>/SKILL.md` (16 families: templates, start-from, knob union, add-ons, how the play gate judges it and how it fails) and `skills/celaris-<pack>/SKILL.md` (9 service packs: ports, env, databases, parsed HTTP routes); `tests/test_pack_skills.py` (5 green). Regenerate after pack changes.
 

@@ -1,6 +1,6 @@
 # three.js arcade racing template (small) — Neon Circuit
 
-`threejs.racing_3d.small` · v1.0.7 · threejs · 3d:racing_3d · small
+`threejs.racing_3d.small` · v1.0.8 · threejs · 3d:racing_3d · small
 
 Third-person arcade racer in three.js on the shared runtime: closed spline track (oval / twisty / figure) with road ribbon, kerbs, scenery and Kenney CC0 race cars; arcade car physics with drift, boost and surface drag; AI drivers with lookahead, corner speed and rubber-banding; lap/position/countdown race logic; HUD with minimap; engine audio and generative music; ?online=1 ghost-car multiplayer over the Celaris relay. Knobs: track, laps, aiCount, difficulty, timeOfDay, accent colours, car colour.
 

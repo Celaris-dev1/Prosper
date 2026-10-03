@@ -1,6 +1,6 @@
 # three.js tower defense template (medium) — Bastion Rush
 
-`threejs.strategy_3d.medium` · v1.0.0 · threejs · 3d:strategy_3d · medium
+`threejs.strategy_3d.medium` · v1.0.1 · threejs · 3d:strategy_3d · medium
 
 3D tower defense in three.js on the shared runtime: three hand-laid maps with a walkable path, instanced Kenney CC0 tower-defense tiles, three tower types (arrow, cannon with splash, frost with slow) each upgradable twice and sellable, UFO enemies of four kinds with a boss, ten waves, gold and lives, pick-and-place with a hover cursor, range ring and a wave timer. Pathing, wave balance and the economy are proven by a headless sim in tests. Knobs: map, difficulty, starting gold, lives, waves, accent colours. ?online=1 co-op mirrors every build, upgrade and sale between players. Add-ons (medium): Adds five more, harder waves after the original ten, with a boss every third wave, so a strong defence has something left to fight.
 

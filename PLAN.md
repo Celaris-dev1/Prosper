@@ -193,11 +193,11 @@ Every template exposes a small set of safe knobs (title, difficulty, length, see
 
 - **[done]** Per-template headless simulation tests with a bot (idle must lose, sensible play wins, hard is harder).
 - **[done]** Play gates: Phaser browser gate with family probes; three.js state-based gate (`web3d_play`); multiplayer gate for the arena.
-- **[next]** Run `regress` on the whole catalogue in CI nightly; fail the build on any non-playable pack.
+- **[done]** `.github/workflows/packs.yml`: static + tests on every push, full-catalogue `regress` nightly, fails on any non-playable pack except the tracked known ones.
 - **[next]** Polish pass on every pack: visual check at three viewport sizes, touch controls, HUD readability, audio levels, loading time, frame time on a low-end machine.
 - **[next]** Fix or retire failing and weak packs (`godot.arena_3d.small`, `phaser.action.small`, `phaser.arcade.small`).
 - **[gap]** Screenshot baseline per template (detect a blank or regressed look).
-- **[gap]** Accessibility check (keyboard only, reduced motion, contrast).
+- **[done]** Accessibility in the 3D runtime: reduced motion and large text (keyboard-only play already worked). **[gap]** Contrast check and the same for Phaser templates.
 - **[gap]** Performance budget per engine (draw calls, bundle size) enforced by the gate.
 
 ---
