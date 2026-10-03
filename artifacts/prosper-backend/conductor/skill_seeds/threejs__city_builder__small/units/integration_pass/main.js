@@ -4,6 +4,8 @@ import { Game, TopDownCam, Net, defineKnobs, clamp } from '../runtime/index.js';
 import { City, BUILDINGS, ORDER, HUB, TERRAIN } from '../city_system/City.js';
 import { toWorld, fromWorld, key } from '../hex_system/Hex.js';
 import { Hud } from '../hud_ui/Hud.js';
+import { AddonHost, AddonRunner } from '../addons/host.js';
+import { ADDONS } from '../addons/index.js';
 
 const SIZE = 2;                                   // world width of one hex (tiles are 1 wide at scale 1)
 const SEA = ['water-rocks', 'water-island'];
@@ -28,13 +30,14 @@ async function main() {
   for (const k of Object.keys(sounds)) sounds[k] = AU + sounds[k] + '.ogg';
   await game.boot({ models, sounds });
 
-  game.addSun({ color: 0xfff3dd, intensity: 2.6, sky: 0xcfe6ff, ground: 0x6a8a58, size: 36, dir: [-0.5, 1, 0.4] });
+  const sun = game.addSun({ color: 0xfff3dd, intensity: 2.6, sky: 0xcfe6ff, ground: 0x6a8a58, size: 36, dir: [-0.5, 1, 0.4] });
   const cam = new TopDownCam(game.camera, { height: 26, tilt: 0.92, stiffness: 7, fov: 40 });
   const world = new THREE.Group(); world.name = 'island'; game.scene.add(world);
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x2f86c8, roughness: 0.35, metalness: 0.1 }));
   sea.rotation.x = -Math.PI / 2; sea.position.y = -0.05; sea.receiveShadow = true; game.scene.add(sea);
 
-  let city = null, hud = null, terrain = null, buildings = new Map(), ships = [];
+  let city = new City({ seed: K.seed, goal: K.goal, days: K.days, difficulty: K.difficulty }), drawn = false, hud = null, terrain = null, buildings = new Map(), ships = [];
+  const host = new AddonHost({}), runner = new AddonRunner(host);
   const S = { picked: 'house', demolish: false, speed: 1, acc: 0, hint: '', over: false };
   const pan = new THREE.Vector3(), ptr = { x: 0, y: 0, inside: false };
   const hexGeo = new THREE.CylinderGeometry(SIZE * 0.5774, SIZE * 0.5774, 0.06, 6);
@@ -93,30 +96,35 @@ async function main() {
   function cellUnderPointer() { const p = cam.groundAt(ptr.x, ptr.y, 0.2); return fromWorld(p.x, p.z, SIZE); }
   function clickBoard() {
     const [q, r] = cellUnderPointer(), c = city.cell(q, r); if (!c) return;
-    if (S.demolish) { if (city.demolish(q, r)) { game.audio.play('demolish', { volume: 0.7 }); send('demolish', `x,${q},${r}`); refresh(); } else game.audio.play('deny'); return; }
+    if (S.demolish) { const was = c.b; if (city.demolish(q, r)) { host.emit('demolished', was, q, r); game.audio.play('demolish', { volume: 0.7 }); send('demolish', `x,${q},${r}`); refresh(); } else game.audio.play('deny'); return; }
     if (!S.picked) return;
     const why = city.why(S.picked, q, r);
     if (why) { game.ui.toast(why.toUpperCase()); game.audio.play('deny'); return; }
-    city.build(S.picked, q, r); game.audio.play('build'); send('build', `${S.picked},${q},${r}`); refresh();
+    city.build(S.picked, q, r); game.audio.play('build'); send('build', `${S.picked},${q},${r}`); host.emit('built', S.picked, q, r); refresh();
   }
   function pickByKey() { ORDER.forEach((id, i) => { if (game.input.pressed('b' + (i + 1))) pick(id); }); }
+
+  // add-ons (day-night, random events, trade ships, ...) reach the game only through this host; `city` is a live view so a new game swaps it under them
+  const cityView = new Proxy({}, { get: (_, k) => { const v = city[k]; return typeof v === 'function' ? v.bind(city) : v; }, set: (_, k, v) => { city[k] = v; return true; } });
+  host.provide({ scene: game.scene, sun, city: cityView, assets: game.assets, toWorld: (q, r) => toWorld(q, r, SIZE), refresh: () => refresh(), toast: (t) => game.ui.toast(t), play: (n, o) => game.audio.play(n, o), addScore: (n) => { game.score += n; } });
+  runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
 
   hud = new Hud(game, { onPick: pick, onDemolish: toggleDemolish, onSpeed: cycleSpeed });
 
   function newCity() {
-    city = new City({ seed: K.seed, goal: K.goal, days: K.days, difficulty: K.difficulty });
+    city = new City({ seed: K.seed, goal: K.goal, days: K.days, difficulty: K.difficulty }); drawn = true;
     Object.assign(S, { picked: 'house', demolish: false, speed: 1, acc: 0, over: false });
     refresh(); spawnShips(); pan.set(0, 0, 1); cam.center.set(0, 0, 1);
     cam.height = clamp(26 * (1.7 / Math.max(0.6, game.camera.aspect)), 26, 48);
   }
-  game.onStart = () => { newCity(); game.audio.play('confirm'); game.ui.banner(`REACH ${K.goal} CITIZENS IN ${K.days} DAYS`, 2200); };
+  game.onStart = () => { newCity(); host.emit('start'); game.audio.play('confirm'); game.ui.banner(`REACH ${K.goal} CITIZENS IN ${K.days} DAYS`, 2200); };
 
   game.onUpdate = (dt) => {
     const inp = game.input;
     pickByKey(); if (inp.pressed('demolish')) toggleDemolish(); if (inp.pressed('speed')) cycleSpeed();
     if (!S.over) {
       S.acc += dt * S.speed;
-      while (S.acc >= K.dayLength && !S.over) { S.acc -= K.dayLength; city.tick(); handle(); }
+      while (S.acc >= K.dayLength && !S.over) { S.acc -= K.dayLength; city.tick(); handle(); host.emit('day', city.day); }
     }
     // hover cursor
     S.hint = '';
@@ -130,7 +138,7 @@ async function main() {
     } else cursor.visible = false;
     const mv = inp.axis('move'), reach = 12;
     pan.x = clamp(pan.x + mv.x * dt * 14, -reach, reach); pan.z = clamp(pan.z - mv.y * dt * 14, -reach, reach);
-    cam.update(dt, pan);
+    cam.update(dt, pan); runner.update(dt);
     for (const s of ships) { s.a += dt * s.sp; s.mesh.position.set(s.cx + Math.cos(s.a) * 0.9, 0.1 + Math.sin(s.a * 3) * 0.03, s.cz + Math.sin(s.a) * 0.9); s.mesh.rotation.y = -s.a; }
     hud.update(city, { picked: S.picked, demolish: S.demolish, speed: S.speed, hint: S.hint });
   };
@@ -138,17 +146,17 @@ async function main() {
     for (const [kind] of city.events.splice(0)) {
       if (kind === 'grow') game.audio.play('grow', { volume: 0.25 });
       else if (kind === 'starve') { game.ui.toast('PEOPLE ARE STARVING'); game.audio.play('deny', { volume: 0.6 }); cam.shake.add(0.2); }
-      else if (kind === 'won') { S.over = true; game.score = city.score(); game.audio.play('win'); game.win(`${city.pop} citizens on day ${city.day}`, city.score()); }
-      else if (kind === 'lost') { S.over = true; game.score = city.score(); game.audio.play('lose'); game.lose(`${city.pop}/${city.goal} citizens when the days ran out`, city.score()); }
+      else if (kind === 'won') { S.over = true; host.emit('won'); game.score = city.score(); game.audio.play('win'); game.win(`${city.pop} citizens on day ${city.day}`, city.score()); }
+      else if (kind === 'lost') { S.over = true; host.emit('lost'); game.score = city.score(); game.audio.play('lose'); game.lose(`${city.pop}/${city.goal} citizens when the days ran out`, city.score()); }
     }
     game.score = city.score();
   }
   game.onRender = (dt) => {
     if (game.mode === 'menu' || game.mode === 'loading') {
-      if (!city) newCity();
+      if (!drawn) newCity();
       const t = performance.now() / 9000; cam.yaw = Math.sin(t) * 0.4; cam.update(dt);
     }
   };
-  game.state = () => ({ mode: game.mode, score: game.score, day: city ? city.day : 0, pop: city ? city.pop : 0, housing: city ? city.housing() : 0, built: city ? city.built : 0, wood: city ? Math.floor(city.res.wood) : 0, food: city ? Math.floor(city.res.food) : 0, coins: city ? Math.floor(city.res.coins) : 0, speed: S.speed });
+  game.state = () => ({ mode: game.mode, score: game.score, day: city ? city.day : 0, pop: city ? city.pop : 0, housing: city ? city.housing() : 0, built: city ? city.built : 0, wood: city ? Math.floor(city.res.wood) : 0, food: city ? Math.floor(city.res.food) : 0, coins: city ? Math.floor(city.res.coins) : 0, speed: S.speed, addons: runner.report() });
 }
 main().catch((e) => { console.error('[hexhaven] failed to start', e); const d = document.createElement('pre'); d.style.cssText = 'color:#f66;padding:16px;font:12px monospace'; d.textContent = 'failed to start: ' + (e && e.stack || e); document.body.append(d); });

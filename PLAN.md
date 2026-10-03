@@ -101,7 +101,8 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | racing_3d | `threejs.kart.small` (items, drifting) | **[later]** |
 | platformer_3d | `threejs.obby.small` (parkour course, checkpoints) | **[later]** |
 | survival_coop_3d | `threejs.sandbox_build.small` (voxel-style building) | **[later]** |
-| medium/large | medium for every small via 3D add-ons; large for dungeon, survival, space trader | **[next]**/**[later]** |
+| medium/large | `threejs.city_builder.medium/.large` | **[done]** |
+| medium/large | medium for the other smalls via 3D add-ons; large for dungeon, survival, space trader | **[next]**/**[later]** |
 | multiplayer | every 3D template: `?online=1` ghosts + mirrored events on the Celaris relay | **[done]** for 5, **[next]** for the rest |
 | gap | server-authoritative rooms for competitive games (arena template has it; extend to kart/FPS) | **[gap]** **[later]** |
 
@@ -121,7 +122,7 @@ Add-ons attach to a template family and change the game without rewriting it.
 ### 4.3 Planned three.js add-ons **[next]**
 Boss fight, extra waves/floors, power-ups, weather and day-night, vehicle upgrades, new maps, new tower types, crafting recipes, quest givers, minimap, photo mode, co-op revive, spectator cam.
 
-The 3D add-on mechanism itself (host, manifest `needs`, merge into the template, gate) is **[gap]** and must be built before the first 3D add-on ships.
+The 3D add-on mechanism (host, manifest `needs`, compose into the template, gate) is **[done]**: `conductor/addons/runtime3d`, `conductor/addons/strategy_3d` (`day_night`, `random_events`, `trade_ships`), `python -m conductor.addons compose`. More 3D add-ons for the other families are **[next]**.
 
 ---
 

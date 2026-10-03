@@ -3,6 +3,10 @@ import sys
 
 from conductor import addons
 
+if sys.argv[1:2] == ["compose"]:
+    from conductor.addons import compose
+    sys.exit(compose.main(sys.argv[2:]))
+
 problems = addons.lint(sys.argv[1:] or None)
 for p in problems:
     print(p)

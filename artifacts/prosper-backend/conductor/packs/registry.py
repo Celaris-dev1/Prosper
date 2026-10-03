@@ -26,6 +26,7 @@ SEEDS = BACKEND / "conductor" / "skill_seeds"
 ADDONS = BACKEND / "conductor" / "addons"
 PACKS = BACKEND / "packs"
 HOST_ID = "phaser.addon-host"
+HOST_ID_3D = "threejs.addon-host"
 OWN_CODE_LICENSE = "LicenseRef-Proprietary"
 
 
@@ -108,19 +109,31 @@ def _numeric_knobs(options: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def synth_addon(family: str, d: Path) -> Dict[str, Any]:
     meta = json.loads((d / "addon.json").read_text(encoding="utf-8"))
-    from conductor.addons import ts_needs_of
-    needs = ts_needs_of(d / "index.ts")
+    from conductor.addons import entry_of, is_3d, ts_needs_of
+    entry = entry_of(d)
+    needs = ts_needs_of(entry) if entry else None
     if needs is None:
         needs = meta.get("needs", [])
+    three = is_3d(d)
+    engine = "threejs" if three else "phaser"
     return mf.new_manifest(
-        id=f"phaser.{_slug(family)}.{_slug(meta.get('id') or d.name)}", name=meta.get("title") or d.name,
-        kind="addon", engine="phaser", family=family, scale="", summary=(meta.get("summary") or "")[:300],
-        requires=[{"id": HOST_ID, "range": "^1.0.0"}], needs=sorted(set(needs)),
+        id=f"{engine}.{_slug(family)}.{_slug(meta.get('id') or d.name)}", name=meta.get("title") or d.name,
+        kind="addon", engine=engine, family=("3d:" + family) if three else family, scale="", summary=(meta.get("summary") or "")[:300],
+        requires=[{"id": HOST_ID_3D if three else HOST_ID, "range": "^1.0.0"}], needs=sorted(set(needs)),
         knobs=_numeric_knobs(meta.get("options") or {}),
         verified={"level": "gated", "gate": "legacy", "at": 0, "pipeline": "", "hash": ""},
         source={"origin": "seed", "ref": f"addons/{family}/{d.name}"},
         license={"code": OWN_CODE_LICENSE, "assets": []},
     )
+
+
+def synth_host_3d() -> Dict[str, Any]:
+    return mf.new_manifest(
+        id=HOST_ID_3D, name="three.js add-on host (AddonHost + AddonRunner)", kind="addon", engine="threejs",
+        summary="Runtime that installs add-ons into a three.js template and brokers capabilities and events (same contract as the Phaser host).",
+        provides=["host.cap", "host.on", "host.provide", "host.emit"],
+        verified={"level": "gated", "gate": "legacy", "at": 0, "pipeline": "", "hash": ""},
+        source={"origin": "seed", "ref": "addons/runtime3d"}, license={"code": OWN_CODE_LICENSE, "assets": []})
 
 
 def synth_host() -> Dict[str, Any]:
@@ -151,12 +164,15 @@ def _scan_roots() -> Iterable[tuple]:
     rt = ADDONS / "runtime"
     if rt.is_dir():
         yield rt, rt, "addon", synth_host
+    rt3 = ADDONS / "runtime3d"
+    if rt3.is_dir():
+        yield rt3, rt3, "addon", synth_host_3d
     if ADDONS.is_dir():
         for fam in sorted(ADDONS.iterdir()):
-            if not fam.is_dir() or fam.name in ("runtime", "__pycache__"):
+            if not fam.is_dir() or fam.name in ("runtime", "runtime3d", "__pycache__"):
                 continue
             for d in sorted(fam.iterdir()):
-                if (d / "addon.json").is_file() and (d / "index.ts").is_file():
+                if (d / "addon.json").is_file() and ((d / "index.ts").is_file() or (d / "index.js").is_file()):
                     yield d, d, "addon", (lambda f=fam.name, p=d: synth_addon(f, p))
     for src in (x for x in os.environ.get("PROSPER_PACK_SOURCES", "").split(os.pathsep) if x):
         pk = Path(src) / "packs"                     # a source repo (Celaris): <repo>/packs/<name>/pack.json

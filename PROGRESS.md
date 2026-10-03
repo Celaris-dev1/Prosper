@@ -6,11 +6,15 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
-**Current step:** `threejs.city_builder.small` ("Hexhaven") is finished and gated; next is the 3D add-on mechanism (#35, "the 3D add-on mechanism itself is a gap"), then 3D add-ons and medium variants. The user redirected the focus to 3D; the remaining Phaser templates (runner, survivors, breakout, twin-stick) are paused.
+**Current step:** the 3D add-on mechanism is built and proven; next is the generated-asset path (#36, models wired into the asset pipeline with provenance), then more 3D templates and add-ons. The remaining Phaser templates (runner, survivors, breakout, twin-stick) are paused at the user's request to focus on 3D.
 
-Hexhaven: seeded hex island (`city_system/City.js`, `hex_system/Hex.js`, both pure), six buildings with terrain rules, adjacency bonuses, rising costs, food/housing/starvation, day clock, population goal vs day limit, instanced Kenney hexagon-kit tiles with licence records (37 files, 0 uncovered), HUD, boats, co-op via `?online=1`. `tests/js/city_sim.mjs` validates 200 seeds and plays whole cities (greedy bot wins, difficulty orders the pace, idle/slow/tight-clock lose), `tests/test_threejs_city_logic.py` (8 green), knobs in `pack.json` (`title`, `difficulty`, `goal`, `days`, `seed`, `day_length`, `accent`, `accent2`), browser-screenshot checked, 3D play gate passes. `validate`: 44 packs, 0 problems.
+Done this stretch:
+- `threejs.city_builder.small` ("Hexhaven"): seeded hex island, six buildings, adjacency bonuses, food/housing/starvation, day clock, goal vs day limit; pure `City.js` and `Hex.js`; Kenney hexagon-kit art with licence records; `tests/js/city_sim.mjs` + `tests/test_threejs_city_logic.py` (8 green); knobs; browser-screenshot checked; 3D play gate passes.
+- 3D add-on mechanism: `conductor/addons/runtime3d/host.js` (AddonHost + AddonRunner, same contract as the Phaser host), `conductor/addons/strategy_3d/` (CAPS.md + `day_night`, `random_events`, `trade_ships`), `conductor/addons/compose.py` (`python -m conductor.addons compose <small seed> <scale>`), catalog/select/lint/files understand `index.js`, `addon.json` can limit an add-on to `templates`, registry knows `threejs.addon-host` and the add-on packs.
+- `threejs.city_builder.medium` (day-night + random events) and `.large` (+ trade ships) composed from the small seed; all three pass the real 3D play gate; the add-ons were also checked live in a browser (installed, running, self-tests pass). The gate caught a real bug on the way (an add-on read the city before it existed), fixed in the glue and in the add-ons, with a regression test.
+- `tests/js/addon3d_sim.mjs` + `tests/test_addons3d.py` (11 green). `validate`: 50 packs, 0 problems. 100 tests green across the files I touched.
 
-Model experiments (not yet wired in): sd-turbo images (~13 s) and TripoSR meshes (~12 s) work on CPU in this VM; ACE-Step music did not finish; Stability models need a licence-accepted HF token. Nothing generated has been added to a pack.
+Not done / open: no Prosper LLM build was run (this VM has no Fireworks/Groq provider keys; only the deterministic seed-to-gate path was exercised), generated assets are not yet in any pack, ACE-Step music never finished, Tiny Tycoon art has no human look and its `difficulty` knob is not wired to the economy.
 
 Python note: the repo needs Python 3.12 or newer (the gate fails to parse on 3.11).
 
@@ -52,7 +56,7 @@ Phaser families: management, narrative_ui, turn_based, side_view, top_down_actio
 Shared runtime pack `threejs.runtime` (Game, Assets with instanced `batch`, Audio with sample overrides, Input, Ui, Camera, Collide, Net, Config).
 - Done and gate-playable: racing (Neon Circuit), platformer (Sky Hop), dungeon (Crypt Delve, `third_person_3d`), tower defense (Bastion Rush, `strategy_3d`), survival (Wilds Watch, `survival_coop_3d`). Each has a headless logic test and co-op via `?online=1`.
 - Existing and working but old style: `threejs.arena_3d.small` (own server-authoritative net client). To do: refactor onto the runtime and Kenney assets, only if it does not break its multiplayer gate.
-- To do: medium and large variants through 3D add-on packs (boss, extra waves, power-ups, day-night, etc.).
+- Done for the city builder: medium and large via 3D add-on packs (`day_night`, `random_events`, `trade_ships`). To do: add-ons for the other 3D templates (boss, extra waves, power-ups, weather) and the other medium/large variants.
 
 ### 7. three.js assets and audio (#36) — partly done
 Done: `kits3d` fetches Kenney CC0 3D and audio kits with licence records; dungeon, tower defense and survival use real samples; `Game.boot({ models, sounds })` loads them.
