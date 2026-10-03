@@ -11,8 +11,11 @@ Third-person action/adventure: exploration, melee, quests, small open world.
 
 | template | scale | verified | knobs |
 |---|---|---|---|
+| `threejs.space_trader.small` | small | gated | 8 |
 | `threejs.third_person_3d.small` | small | gated | 7 |
+| `threejs.space_trader.medium` | medium | gated | 8 |
 | `threejs.third_person_3d.medium` | medium | gated | 7 |
+| `threejs.space_trader.large` | large | gated | 8 |
 | `threejs.third_person_3d.large` | large | gated | 7 |
 
 **Start from `threejs.third_person_3d.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
@@ -23,18 +26,23 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 | knob | type | range | meaning | in |
 |---|---|---|---|---|
-| `accent` | string | text | UI accent colour | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
-| `accent2` | string | text | UI second colour | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
-| `difficulty` | choice | easy / normal / hard | Enemy health, damage and count | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+| `accent` | string | text | UI accent colour | third_person_3d.large, third_person_3d.medium, third_person_3d.small, space_trader.large, space_trader.medium, space_trader.small |
+| `accent2` | string | text | UI second colour | third_person_3d.large, third_person_3d.medium, third_person_3d.small, space_trader.large, space_trader.medium, space_trader.small |
+| `difficulty` | choice | easy / normal / hard | Enemy health, damage and count | third_person_3d.large, third_person_3d.medium, third_person_3d.small, space_trader.large, space_trader.medium, space_trader.small |
 | `floors` | int | 1..8 | Floors to descend; the last one has the Warden boss | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+| `goal` | int | 1000..50000 | Credits needed to win | space_trader.large, space_trader.medium, space_trader.small |
 | `hero` | choice | character-human / character-orc | Player character model | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
-| `seed` | int | 0..999999 | 0 = random dungeon each run; any other number gives the same dungeon (and a shared one in co-op) | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
-| `title` | string | text | Title on the menu | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+| `pirates` | bool | text | Pirates hunt a loaded freighter | space_trader.large, space_trader.medium, space_trader.small |
+| `seed` | int | 0..999999 | 0 = random dungeon each run; any other number gives the same dungeon (and a shared one in co-op) | third_person_3d.large, third_person_3d.medium, third_person_3d.small, space_trader.large, space_trader.medium, space_trader.small |
+| `start_credits` | int | 100..5000 | Credits at the start | space_trader.large, space_trader.medium, space_trader.small |
+| `title` | string | text | Title on the menu | third_person_3d.large, third_person_3d.medium, third_person_3d.small, space_trader.large, space_trader.medium, space_trader.small |
 
 ## Add-ons
 
 - `threejs.common_3d.perf_overlay` — Press F3 to show frames per second, draw calls and triangles, coloured against a budget, and publishes the numbers to the play gate.
 - `threejs.common_3d.weather` — Rain or snow falls around the camera in cycles, with the fog thickening while it falls; players who prefer reduced motion get the fog only.
+- `threejs.space_trader.bounty_hunter` — Every few minutes a named pirate captain, tougher and bigger than a raider, hunts you in open space with a bounty of 400 credits on its head; the warning is announced on screen and the radar shows it. Pirates keep paying their normal bounty.
+- `threejs.space_trader.market_events` — Now and then something happens at a station: a mine strike makes ore scarce, a festival makes luxuries dear, a blockade pinches parts, a glut crashes tech prices. The news is announced on screen and the price shift holds for a couple of minutes, so a trader who reads it can make a killing.
 
 ## How the play gate judges it
 

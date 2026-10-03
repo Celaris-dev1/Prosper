@@ -11,7 +11,7 @@ from conductor import godot_play as gp
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS = ROOT / "conductor" / "skill_seeds"
 # seed -> visible touch controls on a phone: the stick plus the game's own buttons (0 for the tap-on-the-board games)
-CASES = {"threejs__arena_3d__large": 3, "threejs__racing_3d__large": 4, "threejs__survival_3d__large": 5, "threejs__city_builder__large": 0}
+CASES = {"threejs__space_trader__large": 4, "threejs__arena_3d__large": 3, "threejs__racing_3d__large": 4, "threejs__survival_3d__large": 5, "threejs__city_builder__large": 0}
 
 
 @pytest.fixture(scope="module")

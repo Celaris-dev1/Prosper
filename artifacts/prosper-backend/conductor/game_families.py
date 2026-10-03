@@ -113,7 +113,7 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
                   "battle royale", "team fight", "gun", "shoot", "horde", "survival shooter"]),
     "third_person_3d": ("Third-person action/adventure: exploration, melee, quests, small open world",
                         ["third person", "third-person", "action adventure", "hack and slash", "souls", "melee", "sword",
-                         "dungeon", "open world", "explore", "rpg", "quest", "adventure", "stealth"]),
+                         "dungeon", "open world", "explore", "rpg", "quest", "adventure", "stealth", "space trader", "trading game", "freighter"]),
     "racing_3d": ("Vehicle racing on a 3D track: kart, arcade racer, drift, time trial",
                   ["racing", "racer", "race", "kart", "drift", "lap", "time trial", "rally", "car", "driving"]),
     "platformer_3d": ("3D platforming: collect-a-thon, obstacle course, parkour",
@@ -128,11 +128,17 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
 }
 
 
+# genre names the catalogue uses that are not family names (a seed named for its game, not its family)
+_ALIASES_3D = {"space_trader": "third_person_3d", "trader": "third_person_3d", "freighter": "third_person_3d", "city_builder": "strategy_3d", "dungeon_3d": "third_person_3d"}
+
+
 def family_of_3d(genre: Optional[str], description: str = "") -> str:
     """3D family for a request, or 'unknown_3d' when nothing matches."""
     g = _norm(genre)
     if g in FAMILIES_3D:
         return g
+    if g in _ALIASES_3D:
+        return _ALIASES_3D[g]
     text = f" {(genre or '').lower()} {(description or '').lower()} "
     best, best_score = "unknown_3d", 0
     for fam, (_, signals) in FAMILIES_3D.items():

@@ -35,6 +35,9 @@
 | [threejs.racing_3d.large](threejs.racing_3d.large.md) | threejs | 3d:racing_3d | large | gated | 9 |
 | [threejs.racing_3d.medium](threejs.racing_3d.medium.md) | threejs | 3d:racing_3d | medium | gated | 9 |
 | [threejs.racing_3d.small](threejs.racing_3d.small.md) | threejs | 3d:racing_3d | small | gated | 9 |
+| [threejs.space_trader.large](threejs.space_trader.large.md) | threejs | 3d:third_person_3d | large | gated | 8 |
+| [threejs.space_trader.medium](threejs.space_trader.medium.md) | threejs | 3d:third_person_3d | medium | gated | 8 |
+| [threejs.space_trader.small](threejs.space_trader.small.md) | threejs | 3d:third_person_3d | small | gated | 8 |
 | [threejs.strategy_3d.large](threejs.strategy_3d.large.md) | threejs | 3d:strategy_3d | large | gated | 8 |
 | [threejs.strategy_3d.medium](threejs.strategy_3d.medium.md) | threejs | 3d:strategy_3d | medium | gated | 8 |
 | [threejs.strategy_3d.small](threejs.strategy_3d.small.md) | threejs | 3d:strategy_3d | small | gated | 8 |

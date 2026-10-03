@@ -96,14 +96,14 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | survival_coop_3d | `threejs.survival_coop_3d.small` | Wilds Watch (gather, build, zombie nights) | **[done]** |
 | arena_3d | `threejs.arena_3d.small/.medium/.large` | Ion Arena on the shared runtime (touch controls, sounds, knobs, add-ons `power_ups`, `overdrive`; online mode kept and re-verified by the two-client gate) | **[done]** |
 | strategy_3d | `threejs.city_builder.small` (Hexhaven, hex city builder) | **[done]** |
-| third_person_3d | `threejs.space_trader.small` (Celaris-derived ships, markets, planets) | **[next]** |
+| third_person_3d | `threejs.space_trader.small/.medium/.large` Starlane: fly a freighter between four stations, trade five goods on a drifting market, fuel/hull/hold, pirates; add-ons `market_events`, `bounty_hunter` (Kenney CC0 ships, stations, asteroids; economy proven by a headless trading bot; played end to end in a browser) | **[done]** |
 | arena_3d | `threejs.fps_range.small` (first-person shooter) | **[later]** |
 | racing_3d | `threejs.kart.small` (items, drifting) | **[later]** |
 | platformer_3d | `threejs.obby.small` (parkour course, checkpoints) | **[later]** |
 | survival_coop_3d | `threejs.sandbox_build.small` (voxel-style building) | **[later]** |
 | medium/large | `threejs.city_builder.medium/.large` | **[done]** |
 | medium/large | `threejs.{platformer_3d,racing_3d,third_person_3d,survival_coop_3d}.medium/.large` (weather; large adds the performance overlay) | **[done]**; genre add-ons: racing (`ghost_lap`, `item_boxes`), platformer (`double_jump`, `speedrun_timer`), dungeon/third-person (`combo_counter`, `floor_modifiers`) **[done]**; survival_coop (`supply_drops`, `blood_moon`) **[done]**; arena **[next]** |
-| multiplayer | every 3D template: `?online=1` ghosts + mirrored events on the Celaris relay | **[done]** for 5, **[next]** for the rest |
+| multiplayer | `?online=1` ghosts + mirrored events on the Celaris relay for racing, platformer, dungeon and survival; server-authoritative rooms for the arena (two-client gate passes). Not planned for the tower-defense, city-builder and space-trader templates (single-player strategy/economy games; a shared-board mode would be a new design) | **[done]** where it fits |
 | gap | server-authoritative rooms for competitive games (arena template has it; extend to kart/FPS) | **[gap]** **[later]** |
 
 ---
