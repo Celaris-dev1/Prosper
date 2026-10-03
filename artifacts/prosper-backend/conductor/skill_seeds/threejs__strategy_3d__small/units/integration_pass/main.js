@@ -6,6 +6,8 @@ import { Board } from '../path_system/Board.js';
 import { TowerSystem, TOWERS, upgradeCost, MAX_LEVEL } from '../tower_system/Towers.js';
 import { WaveSystem, WAVES } from '../wave_system/Waves.js';
 import { Hud } from '../hud_ui/Hud.js';
+import { AddonHost, AddonRunner } from '../addons/host.js';
+import { ADDONS } from '../addons/index.js';
 
 const DIFF = { easy: { hp: 0.75, gold: 1.3, lives: 1.25 }, normal: { hp: 1, gold: 1, lives: 1 }, hard: { hp: 1.25, gold: 0.85, lives: 0.7 } };
 
@@ -34,6 +36,7 @@ async function main() {
   game.addSun({ color: 0xfff3dd, intensity: 2.4, sky: 0xcfe6ff, ground: 0x5a7a4a, size: 34, dir: [-0.4, 1, 0.5] });
   const cam = new TopDownCam(game.camera, { height: 27, tilt: 0.98, stiffness: 8, fov: 40 });
   let board = null, towers = null, waves = null, hud = null;
+  const host = new AddonHost({}), runner = new AddonRunner(host);
   const pan = new THREE.Vector3();
   const S = { gold: 0, lives: 0, score: 0, picked: null, selected: null, waveWait: 0, over: false };
   const ptr = { x: 0, y: 0, inside: false };
@@ -76,7 +79,7 @@ async function main() {
   function sell() { const t = S.selected; if (!t) return; S.gold += t.sellValue; send('sell', `${t.type},${t.gx},${t.gy}`); select(null); towers.sell(t); game.audio.play('sell'); }
   function startWave(remote = false) {
     if (!waves || waves.running || S.over) return;
-    if (waves.startNext()) { if (!remote) { S.gold += Math.floor(Math.max(0, S.waveWait) * 0.5); send('wave', 'x,0,0'); } S.waveWait = 0; game.audio.play('wavestart', { volume: 0.5 }); game.ui.banner(`WAVE ${waves.index + 1}`, 1400); }
+    if (waves.startNext()) { if (!remote) { S.gold += Math.floor(Math.max(0, S.waveWait) * 0.5); send('wave', 'x,0,0'); } S.waveWait = 0; host.emit('wave', waves.index); game.audio.play('wavestart', { volume: 0.5 }); game.ui.banner(`WAVE ${waves.index + 1}`, 1400); }
   }
   function cellUnderPointer() {
     const p = cam.groundAt(ptr.x, ptr.y, 0.4); return board.cellAt(p.x, p.z);
@@ -90,6 +93,11 @@ async function main() {
     else select(null);
   }
 
+  // add-ons (extra waves, airstrike, ...) reach the game only through this host; `waves` is a live view so a new game swaps it under them
+  const wavesView = new Proxy({}, { get: (_, k) => { const v = waves[k]; return typeof v === 'function' ? v.bind(waves) : v; }, set: (_, k, v) => { waves[k] = v; return true; } });
+  host.provide({ scene: game.scene, waves: wavesView, waveData: WAVES, isPlaying: () => game.mode === 'playing', shake: (a) => cam.shake.add(a), toast: (t) => game.ui.toast(t), play: (n, o) => game.audio.play(n, o) });
+  runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+
   hud = new Hud(game, { onPick: pickTower, onUpgrade: upgrade, onSell: sell, onWave: () => startWave() });
 
   function loadMap() {
@@ -99,18 +107,18 @@ async function main() {
     cam.height = clamp(33 * (1.7 / Math.max(0.6, game.camera.aspect)), 33, 58);
     Object.assign(S, { gold: Math.round(K.startGold * D.gold), lives: Math.round(K.lives * D.lives), score: 0, picked: 'arrow', selected: null, waveWait: 0, over: false });
   }
-  game.onStart = () => { loadMap(); game.audio.play('confirm'); game.ui.banner(mapDef.name, 1600); };
+  game.onStart = () => { loadMap(); host.emit('start'); game.audio.play('confirm'); game.ui.banner(mapDef.name, 1600); };
 
   game.onUpdate = (dt) => {
     const inp = game.input;
     if (inp.pressed('t1')) pickTower('arrow'); if (inp.pressed('t2')) pickTower('cannon'); if (inp.pressed('t3')) pickTower('frost');
     if (inp.pressed('wave')) startWave(); if (inp.pressed('upgrade')) upgrade(); if (inp.pressed('sell')) sell();
     if (!waves.running) S.waveWait += dt;
-    waves.update(dt, game.camera); towers.update(dt, waves.enemies);
+    waves.update(dt, game.camera); towers.update(dt, waves.enemies); runner.update(dt);
     for (const [kind, e] of waves.events.splice(0)) {
-      if (kind === 'kill') { S.gold += e.def.reward; S.score += e.def.reward * 10; game.score = S.score; game.audio.play('pop', { volume: 0.5 }); }
-      else if (kind === 'leak') { S.lives -= e.def.leak; game.audio.play('leak', { volume: 0.7 }); cam.shake.add(0.35); if (S.lives <= 0 && !S.over) { S.over = true; game.lose(`fell on wave ${waves.index + 1}`, S.score); } }
-      else if (kind === 'cleared') { S.score += 100 * (waves.index + 1); game.score = S.score; if (waves.index + 1 >= waves.total && !S.over) { S.over = true; game.win(`${S.lives} lives left`, S.score + S.lives * 50); } else game.ui.toast(`WAVE ${waves.index + 1} CLEARED`); }
+      if (kind === 'kill') { host.emit('kill', e); S.gold += e.def.reward; S.score += e.def.reward * 10; game.score = S.score; game.audio.play('pop', { volume: 0.5 }); }
+      else if (kind === 'leak') { host.emit('leak', e); S.lives -= e.def.leak; game.audio.play('leak', { volume: 0.7 }); cam.shake.add(0.35); if (S.lives <= 0 && !S.over) { S.over = true; host.emit('lost'); game.lose(`fell on wave ${waves.index + 1}`, S.score); } }
+      else if (kind === 'cleared') { host.emit('cleared', waves.index); S.score += 100 * (waves.index + 1); game.score = S.score; if (waves.index + 1 >= waves.total && !S.over) { S.over = true; host.emit('won'); game.win(`${S.lives} lives left`, S.score + S.lives * 50); } else game.ui.toast(`WAVE ${waves.index + 1} CLEARED`); }
     }
     for (const [kind] of towers.events.splice(0)) {
       if (kind === 'shot') { /* the shot sound is per tower type below */ }
@@ -135,6 +143,6 @@ async function main() {
       const t = performance.now() / 9000; cam.yaw = Math.sin(t) * 0.35; cam.update(dt);
     }
   };
-  game.state = () => ({ mode: game.mode, score: game.score, wave: waves ? waves.index + 1 : 0, gold: S.gold, lives: S.lives, towers: towers ? towers.towers.length : 0, enemies: waves ? waves.enemies.length : 0, running: waves ? waves.running : false });
+  game.state = () => ({ mode: game.mode, score: game.score, wave: waves ? waves.index + 1 : 0, gold: S.gold, lives: S.lives, towers: towers ? towers.towers.length : 0, enemies: waves ? waves.enemies.length : 0, running: waves ? waves.running : false, addons: runner.report() });
 }
 main().catch((e) => { console.error('[towerdefense] failed to start', e); const d = document.createElement('pre'); d.style.cssText = 'color:#f66;padding:16px;font:12px monospace'; d.textContent = 'failed to start: ' + (e && e.stack || e); document.body.append(d); });

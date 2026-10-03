@@ -27,3 +27,29 @@ capabilities with `host.cap('name')` and listen to events with `host.on('event',
 | `built` | `(id, q, r)` | the player built something |
 | `demolished` | `(id, q, r)` | the player demolished something |
 | `won` / `lost` | none | the game ended |
+
+---
+
+# strategy_3d — tower defense template (`threejs.strategy_3d.small`, Bastion Rush)
+
+The tower-defense glue provides a different set of capabilities; add-ons for it list `"templates": ["threejs.strategy_3d.small"]` in `addon.json`.
+
+## Capabilities (glue.provide)
+
+| name | type | meaning |
+|---|---|---|
+| `waves` | `WaveSystem` (live view) | `waves.total` (waves in the game), `waves.index`, `waves.running`, `waves.enemies` (each `{ hp, dead, pos, hurt(dmg) }`), `waves.startNext()`. |
+| `waveData` | `Array` | The shared wave table: each wave is `[[kind, count, secondsBetween], ...]` with kinds `scout`, `grunt`, `heavy`, `boss`. Pushing a wave adds one. |
+| `isPlaying` | `() => boolean` | True while the game is in the `playing` state (not menu, paused or over). |
+| `shake` | `(amount) => void` | Camera shake. |
+
+(`scene`, `toast` and `play` are as in the city-builder section above.)
+
+## Events (glue.emit)
+
+| event | args | when |
+|---|---|---|
+| `start` | none | a new game began (the wave system exists now) |
+| `wave` | `(index)` | a wave started |
+| `cleared` | `(index)` | a wave was cleared |
+| `kill` / `leak` | `(enemy)` | an enemy died / reached the crystal |

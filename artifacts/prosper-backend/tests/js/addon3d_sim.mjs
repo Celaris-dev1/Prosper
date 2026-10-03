@@ -4,6 +4,9 @@ import { AddonHost, AddonRunner } from '../../conductor/addons/runtime3d/host.js
 import { addon as dayNight, sample } from '../../conductor/addons/strategy_3d/day_night/index.js';
 import { addon as events, EVENTS } from '../../conductor/addons/strategy_3d/random_events/index.js';
 import { addon as ships, payout } from '../../conductor/addons/strategy_3d/trade_ships/index.js';
+import { addon as extraWaves, build as buildWaves } from '../../conductor/addons/strategy_3d/extra_waves/index.js';
+import { addon as airstrike, strike } from '../../conductor/addons/strategy_3d/airstrike/index.js';
+import { WAVES, WaveSystem } from '../../conductor/skill_seeds/threejs__strategy_3d__small/units/wave_system/Waves.js';
 import { City } from '../../conductor/skill_seeds/threejs__city_builder__small/units/city_system/City.js';
 
 function rig(extraCaps = {}) {
@@ -43,4 +46,23 @@ const out = {};
 // 6. self tests and the combined state for the play gate
 { const r = rig(); r.runner.installAll([[dayNight, {}], [events, {}], [ships, {}]]); r.host.emit('start'); out.selfTests = null; out.reportKeys = Object.keys(r.runner.report()).sort(); out.allInstalled = Object.values(r.runner.report()).every((x) => x.installed); }
 out.selfTests = await (async () => { const r = rig(); r.runner.installAll([[dayNight, {}], [events, {}], [ships, {}]]); return await r.runner.selfTestAll(); })();
+// 7. tower defense add-ons against the real wave table and wave system
+{ const table = WAVES, n0 = table.length;   // the real shared table, restored at the end of this block
+  const fake = { total: 10 }; const h = new AddonHost({}); const toasts = []; h.provide({ waves: fake, waveData: table, toast: (t) => toasts.push(t) });
+  const r = new AddonRunner(h); r.installAll([[extraWaves, { count: 5, growth: 0.22 }]]); h.emit('start');
+  const extra = table.slice(n0); const sumN = (w) => w.reduce((n, g) => n + g[1], 0);
+  out.extraWaves = { added: table.length - n0, total: fake.total, harder: sumN(extra[4]) > sumN(table[n0 - 1]), bossEveryThird: extra.map((w, i) => w.some((g) => g[0] === 'boss') === ((i + 1) % 3 === 0)).every(Boolean), toast: toasts[0], validKinds: extra.every((w) => w.every(([k, c, g]) => ['scout', 'grunt', 'heavy', 'boss'].includes(k) && c >= 1 && g > 0)) };
+  const board = { walker: { length: 50, at: (d, o) => (o || new THREE.Vector3()).set(d, 1.5, 0) }, };
+  const wsys = new WaveSystem({ scene: new THREE.Scene(), assets: { model: () => new THREE.Group() } }, board, { waves: 10 }); wsys.total = fake.total; let waves = 0; while (wsys.startNext()) { waves++; wsys.running = false; }
+  out.extraWaves.systemPlaysAll = waves === 15 && wsys.index === 14;
+  h.emit('start'); out.extraWaves.noDoubleAdd = fake.total === 15 && table.length === n0 + 5; table.length = n0; }
+{ const keys = {}; globalThis.addEventListener = (t, f) => { keys[t] = f; }; globalThis.removeEventListener = () => {};
+  const sc = new THREE.Scene(); let playing = true, shakes = 0; const toasts = []; const mk = (hp) => ({ hp, dead: false, pos: new THREE.Vector3(3, 1.5, 4), hurt(d) { this.hp -= d; if (this.hp <= 0) this.dead = true; return this.dead; } });
+  const enemies = [mk(100), mk(500)]; const h = new AddonHost({}); h.provide({ scene: sc, waves: { enemies }, isPlaying: () => playing, shake: () => { shakes++; }, toast: (t) => toasts.push(t), play() {} });
+  const r = new AddonRunner(h); r.installAll([[airstrike, { cooldown: 10, damage: 240 }]]); h.emit('start'); const inst = r.items[0].inst;
+  const first = (keys.keydown({ code: 'KeyB' }), r.report().airstrike.uses === 1), second = inst.fire(); const ringsAfter = sc.children.length; for (let i = 0; i < 12; i++) r.update(0.1);
+  const ringsGone = sc.children.length === 0; const cooling = r.report().airstrike.cooldownLeft > 8; r.update(10); const ready = r.report().airstrike.ready;
+  playing = false; const whilePaused = inst.fire(); playing = true; enemies.push(mk(50)); const third = inst.fire();
+  out.airstrike = { first, installed: r.report().airstrike.installed, secondBlockedByCooldown: second === false, ringsSpawned: ringsAfter === 2, ringsCleaned: ringsGone, killedOne: enemies[0].dead && !enemies[1].dead, cooling, ready, notWhilePaused: whilePaused === false, third, shakes, report: r.report().airstrike, toastCooldown: toasts.some((t) => t.startsWith('AIRSTRIKE IN')) };
+  out.strikeCounts = strike([{ dead: true, hurt() { throw new Error('x'); } }, mk(10), mk(1000)], 100); }
 console.log(JSON.stringify(out));

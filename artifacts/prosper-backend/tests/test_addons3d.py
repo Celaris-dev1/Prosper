@@ -57,6 +57,19 @@ def test_self_tests_pass_and_everything_installs(sim):
     assert sim["reportKeys"] == ["day_night", "random_events", "trade_ships"]
 
 
+def test_extra_waves_extend_the_real_wave_table_once(sim):
+    e = sim["extraWaves"]
+    assert e["added"] == 5 and e["total"] == 15 and e["harder"] and e["bossEveryThird"] and e["validKinds"], e
+    assert e["systemPlaysAll"] and e["noDoubleAdd"] and e["toast"] == "15 WAVES TO SURVIVE", e
+
+
+def test_airstrike_hits_everything_obeys_cooldown_and_pause(sim):
+    a = sim["airstrike"]
+    assert a["installed"] and a["first"] and a["secondBlockedByCooldown"] and a["toastCooldown"] and a["notWhilePaused"], a
+    assert a["ringsSpawned"] and a["ringsCleaned"] and a["killedOne"] and a["cooling"] and a["ready"] and a["third"], a
+    assert sim["strikeCounts"] == {"hit": 2, "killed": 1}, sim["strikeCounts"]
+
+
 def test_add_ons_install_before_the_city_exists(sim):
     assert sim["earlyInstall"] and sim["earlyThenPlays"], sim
 
@@ -69,6 +82,8 @@ def test_select_by_scale_and_template():
     t = "threejs.city_builder.small"
     ids = lambda scale: sorted(a["id"] for a in addons.select("strategy_3d", scale, "", template=t))
     assert ids("small") == [] and ids("medium") == ["day_night", "random_events"] and ids("large") == ["day_night", "random_events", "trade_ships"]
+    td = lambda scale: sorted(a["id"] for a in addons.select("strategy_3d", scale, "", template="threejs.strategy_3d.small"))
+    assert td("small") == [] and td("medium") == ["extra_waves"] and td("large") == ["airstrike", "extra_waves"]
     assert addons.select("strategy_3d", "large", "", template="threejs.some_other.small") == []
     assert [a["id"] for a in addons.select("strategy_3d", "small", "make it a harbour with trade ships", template=t)] == ["trade_ships"]
 
