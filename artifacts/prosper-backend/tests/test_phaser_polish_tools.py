@@ -55,3 +55,14 @@ def test_platformer_knobs_match_their_config_and_stay_in_the_safe_range():
                 assert k["min"] <= k["default"] <= k["max"] and cfg[k["key"]] == k["default"]
     # a faster runner breaks the levels' reach check (seen at 320 and up), so run speed is not a knob
     assert "runSpeed" not in json.loads((SEEDS / "phaser__platformer__small/units/asset_manifest/config.json").read_text())
+
+
+def test_no_template_page_references_a_script_that_is_missing():
+    """A page that names ./prosper-touch.js while the file was not copied loads with a 404 (seed units and installed copies alike)."""
+    import re
+    roots = [p for p in (SEEDS.glob("phaser__*/units")) if (p / "index.html").is_file()]
+    roots += [p for p in (SEEDS.parent.parent / "data" / "skills" / "templates").glob("phaser__*") if (p / "index.html").is_file()]
+    assert roots
+    for r in roots:
+        for src in re.findall(r'<script[^>]*\bsrc="\./([^"]+)"', (r / "index.html").read_text()):
+            assert (r / src).is_file(), f"{r}: index.html names ./{src} which is not there"
