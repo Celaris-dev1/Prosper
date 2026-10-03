@@ -18,6 +18,7 @@
     index --out FILE [--key PRIVATE.pem] [--verified-only]  the store index (signed when a key is given)
     install DIR [--tier T] [--require-signed] [--pub PUBLIC.pem] [--to PACKS_DIR]   install a pack only if signature, tier, licence and dependencies all check out
     docs [ID ...] [--out DIR]       generate a README per template from its manifest (knobs, controls, add-ons, credits, verification)
+    skills [--out DIR]              agent skills: one per game family and one per Node service pack, generated from the catalogue
     celaris REPO [--write]          carve the Celaris repo into service and module packs (writes REPO/packs/*)
 """
 from __future__ import annotations
@@ -53,6 +54,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("index"); p.add_argument("--out", required=True); p.add_argument("--key"); p.add_argument("--verified-only", action="store_true")
     p = sub.add_parser("install"); p.add_argument("dir"); p.add_argument("--tier"); p.add_argument("--require-signed", action="store_true"); p.add_argument("--pub"); p.add_argument("--to")
     p = sub.add_parser("docs"); p.add_argument("ids", nargs="*"); p.add_argument("--out")
+    p = sub.add_parser("skills"); p.add_argument("--out")
     p = sub.add_parser("celaris"); p.add_argument("repo"); p.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
 
@@ -86,6 +88,11 @@ def main(argv=None) -> int:
         from . import docs as _dc
         files = _dc.write_all(a.ids or None, Path(a.out) if a.out else None)
         print(f"{len(files)} template docs written to {files[0].parent if files else '-'}")
+        return 0
+    if a.cmd == "skills":
+        from . import skills as _sk
+        w = _sk.write_all(Path(a.out) if a.out else None)
+        print(f"{len(w['family'])} family skills and {len(w['service'])} service skills written")
         return 0
     if a.cmd == "keygen":
         from . import signing as _sg

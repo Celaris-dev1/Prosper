@@ -154,8 +154,8 @@ Licence record required for every file; unnamed-author CC-BY is blocked; attribu
 Skills are reusable build knowledge the agents load (how to build a genre, how to wire a gate).
 
 - **[done]** Pipeline skills inside templates (`SKILL.json` per seed).
-- **[next]** One skill per family: "how this loop works, which pack to start from, which knobs matter, how it fails". Generated from the templates so they stay true.
-- **[next]** Skills carved from Celaris: accounts and identity, market and economy, inventory, progression and quests, social (friends, guilds, chat, mail), leaderboards, combat, nations and warfare, procedural galaxy.
+- **[done]** One skill per family: how the loop works, which pack to start from, which knobs matter, how the play gate judges it and how it fails. Generated from the catalogue (`python -m conductor.packs skills`, output in `skills/`).
+- **[done]** One skill per Celaris service pack (identity, inventory, market-economy, nations, platform, progression, social, combat, world), with ports, environment, databases and the HTTP routes parsed from the source. Skills for the remaining carve (galaxy-specific design knowledge, warfare rules) are **[next]**.
 - **[later]** Sold skill packs (see section 10).
 
 ---

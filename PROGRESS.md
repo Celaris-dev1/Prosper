@@ -8,6 +8,8 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 **Current step:** launch documentation and platform pieces are in place (generated per-template docs, signing, store, installer, release mode); next is more 3D add-ons/templates, the Celaris skill carve-out, and the polish pass (screenshot baselines, accessibility, performance budgets). The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
 
+Skills: `python -m conductor.packs skills` writes `skills/prosper-<family>/SKILL.md` (16 families: templates, start-from, knob union, add-ons, how the play gate judges it and how it fails) and `skills/celaris-<pack>/SKILL.md` (9 service packs: ports, env, databases, parsed HTTP routes); `tests/test_pack_skills.py` (5 green). Regenerate after pack changes.
+
 Docs: `python -m conductor.packs docs` writes a README per template and an index to `Docs/templates/` from the manifests (how to play from the game's own help, knob table with ranges, add-ons included or addable, credits, licences, verification), `tests/test_pack_docs.py` (4 green). Regenerate after any pack change.
 
 Installer: `python -m conductor.packs install DIR` (`conductor/packs/install.py`, `tests/test_pack_install.py`, 11 green) checks manifest and hash, the user's tier, the signature (required for paid packs, and any present signature must verify), the licence policy and dependencies before an atomic copy; no downgrades.
