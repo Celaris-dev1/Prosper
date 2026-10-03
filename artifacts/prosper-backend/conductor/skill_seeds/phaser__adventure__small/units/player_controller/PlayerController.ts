@@ -14,9 +14,10 @@ export class PlayerController {
   readonly cursors: Phaser.Types.Input.Keyboard.CursorKeys;
   readonly keys: Record<'W' | 'A' | 'S' | 'D' | 'SPACE', Phaser.Input.Keyboard.Key>;
   readonly attackGroup: Phaser.Physics.Arcade.Group;
-  readonly maxHealth: number = 10; // 5 hearts = 10 half-hearts
+  maxHealth: number = 10; // 5 hearts = 10 half-hearts (the glue sets it from the maxHealth knob)
   health: number = 10;
   invulnerableUntil: number = 0;
+  hurtInvulnMs: number = 900; // time after a hit when contact does no damage: long enough that a player who has not reacted yet is not shredded
   direction: 'up' | 'down' | 'left' | 'right' = 'down';
   score: number = 0;
   coins: number = 0;
@@ -131,7 +132,7 @@ export class PlayerController {
   takeDamage(amount: number = 1): boolean {
     if (this.scene.time.now < this.invulnerableUntil) return false;
     this.health = Math.max(0, this.health - amount);
-    this.invulnerableUntil = this.scene.time.now + 500;
+    this.invulnerableUntil = this.scene.time.now + this.hurtInvulnMs;
     this.sprite.setTint(0xff7777);
     this.scene.time.delayedCall(500, () => this.sprite.clearTint());
     return this.health <= 0;

@@ -386,9 +386,11 @@ var PlayerController = class {
     __publicField(this, "keys");
     __publicField(this, "attackGroup");
     __publicField(this, "maxHealth", 10);
-    // 5 hearts = 10 half-hearts
+    // 5 hearts = 10 half-hearts (the glue sets it from the maxHealth knob)
     __publicField(this, "health", 10);
     __publicField(this, "invulnerableUntil", 0);
+    __publicField(this, "hurtInvulnMs", 900);
+    // time after a hit when contact does no damage: long enough that a player who has not reacted yet is not shredded
     __publicField(this, "direction", "down");
     __publicField(this, "score", 0);
     __publicField(this, "coins", 0);
@@ -489,7 +491,7 @@ var PlayerController = class {
   takeDamage(amount = 1) {
     if (this.scene.time.now < this.invulnerableUntil) return false;
     this.health = Math.max(0, this.health - amount);
-    this.invulnerableUntil = this.scene.time.now + 500;
+    this.invulnerableUntil = this.scene.time.now + this.hurtInvulnMs;
     this.sprite.setTint(16742263);
     this.scene.time.delayedCall(500, () => this.sprite.clearTint());
     return this.health <= 0;
@@ -599,6 +601,9 @@ async function setup(ctx) {
     tileSize: TILE_SIZE2
   });
   scene.physics.add.collider(pc.sprite, level.wallGroup);
+  pc.maxHealth = MAX_HEALTH;
+  pc.health = MAX_HEALTH;
+  pc.invulnerableUntil = scene.time.now + 2e3;
   const enemies = new EnemyAI({ scene, tileSize: TILE_SIZE2 });
   enemies.setTarget(pc.sprite);
   scene.physics.add.collider(enemies.group, level.wallGroup);

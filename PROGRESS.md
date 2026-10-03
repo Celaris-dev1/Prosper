@@ -6,7 +6,11 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
-**Current step:** Celaris service packs now have boot/smoke tests (#33); next is carving Celaris skills/templates/assets further, more 3D templates and add-ons, knobs for the older templates and the polish pass. The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+**Current step:** knobs for the older Phaser templates are done and the whole catalogue has been gated once (#37/#32); next is the 3D polish: sounds for racing and platformer, add-ons for the other 3D templates, then the space-trader template. The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+
+Catalogue gate (every template, real play gate): 24 playable, 4 not. Known failing: `godot.arena_3d.small` (no Godot binary here, parked), `phaser.action.small` (blank render, weak Pong) and `phaser.arcade.small` (missing assets), both slated for replacement by twin-stick and breakout (paused). `phaser.adventure.small` failed the gate for a real reason (the idle player was killed in 5 s by enemies converging at spawn); fixed with a 2 s spawn grace and 900 ms hit invulnerability, and the same pass found that my own `maxHealth` knob never reached the player controller (now wired). It passes again.
+
+Knobs: `conductor/skill_seeds/add_knobs.py` (tested by `tests/test_add_knobs.py`, 9 green) gave shooter, racing, adventure, physics, card game, tower defense and puzzle a `config.json`, preloader/glue/menu wiring and pack knobs; all seven pass the gate with knobs. Not yet: platformer small/medium, `threejs.arena_3d.small`, and add-ons.
 
 Celaris smoke tests: `python -m conductor.packs smoke` (docs: `Docs/service-smoke-tests.md`, tests: `tests/test_pack_smoke.py`, 7 green) booted all 40 services of the 9 service packs against a throwaway environment with unreachable databases: every one binds its declared port, answers HTTP and stays up (results recorded on the packs in the Celaris repo, branch `claude/prosper-repo-review-hpn2d2`). Limits: most services answer 404 on `/health` (no health route), so this proves start-up and routing only; behaviour that needs Postgres/Mongo/Redis is untested because those servers are not running here.
 

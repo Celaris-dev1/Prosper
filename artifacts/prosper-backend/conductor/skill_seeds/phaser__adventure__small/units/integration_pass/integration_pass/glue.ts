@@ -89,6 +89,8 @@ export async function setup(ctx: GameContext): Promise<void> {
     speed: 160, tileSize: TILE_SIZE,
   });
   scene.physics.add.collider(pc.sprite, level.wallGroup);
+  pc.maxHealth = MAX_HEALTH; pc.health = MAX_HEALTH;
+  pc.invulnerableUntil = scene.time.now + 2000;   // spawn grace: enemies cannot hurt the player in the first two seconds
 
   const enemies = new EnemyAI({ scene, tileSize: TILE_SIZE });
   enemies.setTarget(pc.sprite);
