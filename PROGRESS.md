@@ -6,7 +6,13 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
-**Current step:** the launch platform pieces are built (pack signing, store index, entitlements, release mode); next is wiring them into an installer path, then more 3D add-ons/templates and the polish pass. The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+**Current step:** launch documentation and platform pieces are in place (generated per-template docs, signing, store, installer, release mode); next is more 3D add-ons/templates, the Celaris skill carve-out, and the polish pass (screenshot baselines, accessibility, performance budgets). The remaining Phaser templates (runner, survivors, breakout, twin-stick) stay paused at the user's request to focus on 3D.
+
+Docs: `python -m conductor.packs docs` writes a README per template and an index to `Docs/templates/` from the manifests (how to play from the game's own help, knob table with ranges, add-ons included or addable, credits, licences, verification), `tests/test_pack_docs.py` (4 green). Regenerate after any pack change.
+
+Installer: `python -m conductor.packs install DIR` (`conductor/packs/install.py`, `tests/test_pack_install.py`, 11 green) checks manifest and hash, the user's tier, the signature (required for paid packs, and any present signature must verify), the licence policy and dependencies before an atomic copy; no downgrades.
+
+Test-suite health (full suite, base branch vs this branch): base 54 failed / 425 passed, this branch 55 failed / 515 passed; all failures are in the older `test_cc*` files and identical except `tests/test_cc1.py::test_t18_schema_validation`, which is flaky by design (it draws random genres and fails when it draws `rts`). One pre-existing test writes assets/verification files into `data/skills/templates/phaser__shooter__medium` when the suite runs; clean it with `git clean` before committing.
 
 Platform (plan 1.8-1.9, section 10), see `Docs/licensing-and-store.md`:
 - Pack signing (`conductor/packs/signing.py`): Ed25519 over id, version, kind, engine, content hash, licence, requirements and store terms; fails closed (unsigned, no key, wrong key, changed files/version/licence/price); CLI `keygen | sign | verify`; `validate` reports a stale signature. No private key in the repo; the public key ships as `conductor/packs/pack_signing_public.pem` (not yet created: the owner generates the pair).
