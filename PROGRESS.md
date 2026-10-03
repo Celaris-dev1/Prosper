@@ -6,9 +6,11 @@ Last updated: 2026-10-03. Branch: `claude/prosper-repo-review-hpn2d2`. Work live
 
 ## Where we are right now
 
-**Current step:** `phaser.narrative_ui.small` ("Lighthouse Night") is finished and gated; next is `phaser.runner.small` (item 3 of the "missing Phaser templates" list, #34).
+**Current step:** `threejs.city_builder.small` ("Hexhaven") is finished and gated; next is the 3D add-on mechanism (#35, "the 3D add-on mechanism itself is a gap"), then 3D add-ons and medium variants. The user redirected the focus to 3D; the remaining Phaser templates (runner, survivors, breakout, twin-stick) are paused.
 
-Lighthouse Night: 21-scene branching detective story with trust/nerve/clues stats, 6 endings, `story_system/Story.ts` (pure), `tests/js/story_sim.mjs` walks every path (all scenes and endings reachable on easy/normal/hard, no dead ends, first/last-choice play does not win), `tests/test_phaser_story_logic.py` (10 green), `pack.json` knobs (`title`, `difficulty`, `text_speed`, `accent`, `accent2`), screenshot-checked in a real browser (found and fixed a choice/textbox overlap), play gate passes. `validate`: 43 packs, 0 problems. Tiny Tycoon art still has no human look; its `difficulty` knob is not wired to the economy.
+Hexhaven: seeded hex island (`city_system/City.js`, `hex_system/Hex.js`, both pure), six buildings with terrain rules, adjacency bonuses, rising costs, food/housing/starvation, day clock, population goal vs day limit, instanced Kenney hexagon-kit tiles with licence records (37 files, 0 uncovered), HUD, boats, co-op via `?online=1`. `tests/js/city_sim.mjs` validates 200 seeds and plays whole cities (greedy bot wins, difficulty orders the pace, idle/slow/tight-clock lose), `tests/test_threejs_city_logic.py` (8 green), knobs in `pack.json` (`title`, `difficulty`, `goal`, `days`, `seed`, `day_length`, `accent`, `accent2`), browser-screenshot checked, 3D play gate passes. `validate`: 44 packs, 0 problems.
+
+Model experiments (not yet wired in): sd-turbo images (~13 s) and TripoSR meshes (~12 s) work on CPU in this VM; ACE-Step music did not finish; Stability models need a licence-accepted HF token. Nothing generated has been added to a pack.
 
 Python note: the repo needs Python 3.12 or newer (the gate fails to parse on 3.11).
 

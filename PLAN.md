@@ -95,7 +95,7 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | strategy_3d | `threejs.strategy_3d.small` | Bastion Rush (3D tower defense, 3 maps) | **[done]** |
 | survival_coop_3d | `threejs.survival_coop_3d.small` | Wilds Watch (gather, build, zombie nights) | **[done]** |
 | arena_3d | `threejs.arena_3d.small` | Ion Arena (works; old style, own net client) | **[done]**, refactor **[next]** |
-| strategy_3d | `threejs.city_builder.small` (hex/city tycoon) | **[next]** |
+| strategy_3d | `threejs.city_builder.small` (Hexhaven, hex city builder) | **[done]** |
 | third_person_3d | `threejs.space_trader.small` (Celaris-derived ships, markets, planets) | **[next]** |
 | arena_3d | `threejs.fps_range.small` (first-person shooter) | **[later]** |
 | racing_3d | `threejs.kart.small` (items, drifting) | **[later]** |
