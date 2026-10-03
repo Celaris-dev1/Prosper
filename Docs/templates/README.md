@@ -3,7 +3,6 @@
 | template | engine | family | scale | verified | knobs |
 |---|---|---|---|---|---|
 | [godot.arena_3d.small](godot.arena_3d.small.md) | godot | 3d:arena_3d | small | **failing** | 0 |
-| [phaser.action.small](phaser.action.small.md) | phaser | unknown | small | **failing** | 0 |
 | [phaser.adventure.small](phaser.adventure.small.md) | phaser | top_down_adventure | small | gated | 3 |
 | [phaser.breakout.small](phaser.breakout.small.md) | phaser | top_down_action | small | gated | 8 |
 | [phaser.card_game.medium](phaser.card_game.medium.md) | phaser | turn_based | medium | gated | 0 |
@@ -23,6 +22,7 @@
 | [phaser.survivors.small](phaser.survivors.small.md) | phaser | top_down_action | small | gated | 6 |
 | [phaser.tower_defense.large](phaser.tower_defense.large.md) | phaser | wave_defense | large | gated | 0 |
 | [phaser.tower_defense.small](phaser.tower_defense.small.md) | phaser | wave_defense | small | gated | 4 |
+| [phaser.twinstick.small](phaser.twinstick.small.md) | phaser | top_down_action | small | gated | 6 |
 | [threejs.arena_3d.small](threejs.arena_3d.small.md) | threejs | 3d:arena_3d | small | gated | 0 |
 | [threejs.city_builder.large](threejs.city_builder.large.md) | threejs | 3d:strategy_3d | large | gated | 8 |
 | [threejs.city_builder.medium](threejs.city_builder.medium.md) | threejs | 3d:strategy_3d | medium | gated | 8 |

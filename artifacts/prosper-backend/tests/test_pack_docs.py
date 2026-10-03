@@ -38,7 +38,7 @@ def test_a_small_template_lists_the_add_ons_that_can_extend_it(entries):
 
 
 def test_packs_without_knobs_say_so_and_failing_ones_are_marked(entries):
-    t = render(entries, "phaser.action.small")
+    t = render(entries, "godot.arena_3d.small")
     assert "declares no knobs yet" in t and "currently failing" in t
 
 

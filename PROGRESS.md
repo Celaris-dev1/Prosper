@@ -32,7 +32,7 @@ Platform (plan 1.8-1.9, section 10), see `Docs/licensing-and-store.md`:
 
 Done in this stretch: real CC0 sound samples for `threejs.racing_3d.small` and `threejs.platformer_3d.small` (licence-covered, both pass the gate); 3D add-ons for Bastion Rush (`extra_waves`: five harder waves with a boss every third; `airstrike`: B key, 40 s cooldown), composed into `threejs.strategy_3d.medium` / `.large`, all three pass the 3D gate, and the large build was checked live in a browser (add-ons installed, HUD shows WAVE 0/15, B killed 6 enemies and started the cooldown, self-tests pass). `tests/test_addons3d.py`: 13 green.
 
-Catalogue gate (every template, real play gate): 24 playable, 4 not. Known failing: `godot.arena_3d.small` (no Godot binary here, parked), `phaser.action.small` (blank render, weak Pong) and `phaser.arcade.small` (missing assets), both slated for replacement by twin-stick and breakout (paused). `phaser.adventure.small` failed the gate for a real reason (the idle player was killed in 5 s by enemies converging at spawn); fixed with a 2 s spawn grace and 900 ms hit invulnerability, and the same pass found that my own `maxHealth` knob never reached the player controller (now wired). It passes again.
+Catalogue gate (every template, real play gate): 24 playable, 4 not. Known failing: `godot.arena_3d.small` (no Godot binary here, parked), `phaser.action.small` (blank render, weak Pong) and `phaser.arcade.small` (missing assets), both now retired and replaced by `phaser.twinstick.small` and `phaser.breakout.small`; the four new Phaser templates (runner, survivors, breakout, twinstick) all pass the real gate, so the remaining non-playable template is `godot.arena_3d.small`. `phaser.adventure.small` failed the gate for a real reason (the idle player was killed in 5 s by enemies converging at spawn); fixed with a 2 s spawn grace and 900 ms hit invulnerability, and the same pass found that my own `maxHealth` knob never reached the player controller (now wired). It passes again.
 
 Knobs: `conductor/skill_seeds/add_knobs.py` (tested by `tests/test_add_knobs.py`, 9 green) gave shooter, racing, adventure, physics, card game, tower defense and puzzle a `config.json`, preloader/glue/menu wiring and pack knobs; all seven pass the gate with knobs. Not yet: platformer small/medium, `threejs.arena_3d.small`, and add-ons.
 
@@ -78,7 +78,7 @@ Phaser families: management, narrative_ui, turn_based, side_view, top_down_actio
   - `phaser.runner.small` **[done]**: Dash Runner, a finish-line auto-runner (side_view); pure `Runner.ts` plus a headless sim (perfect bot wins all difficulties with no lives lost, idle/mashing/late play does not).
   - `phaser.survivors.small` **[done]**: Last Light, an auto-fire survivor arena with XP gems and level-up picks (top_down_action); headless sim: kiting bot wins most runs, standing still loses, hard is harder, level-up pauses the clock.
   - `phaser.breakout.small` **[done]**: Brick Break (top_down_action); `phaser.arcade.small` is retired.
-  - Rebuild or retire `phaser.action.small` (weak Pong).
+  - `phaser.action.small` retired; `phaser.twinstick.small` **[done]**: Neon Siege, a twin-stick wave shooter with dash, shooters, dashers, a boss and drops; headless sim with an aiming/kiting/dashing bot.
 - Art plan: Kenney tiny-dungeon, tiny-town, top-down-shooter, pixel-platformer, ui-pack, game-icons, particle-pack via `conductor/asset_fetcher/kits3d.py`.
 
 ### 6. three.js templates with multiplayer (#35)
@@ -101,7 +101,7 @@ Visual checks, HUD, performance, re-run `regress` after every change, fix failin
 ## Known open items
 
 - `godot.arena_3d.small` fails export (parked with Godot).
-- `phaser.action.small` is weak and needs replacing (twinstick); `phaser.arcade.small` has been retired.
+- `phaser.action.small` and `phaser.arcade.small` have been retired (replaced by twinstick and breakout).
 - Celaris service packs: boot/smoke tests done; no database-backed behavioural tests yet.
 - Server and the hourly routine (`trig_01KxfJPbLNnQthfPXcPdYJJW`) are off.
 - User actions: rotate Vyce and Gonka keys and any reused Celaris passwords (old values remain in git history); decide on caveman skill pruning.
