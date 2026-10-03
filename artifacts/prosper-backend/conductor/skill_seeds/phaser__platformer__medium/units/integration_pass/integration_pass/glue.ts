@@ -20,8 +20,9 @@ type LevelId = 'surface' | 'cave' | 'fortress';
 const ORDER: LevelId[] = ['surface', 'cave', 'fortress'];
 const TILE = 64;
 const CARRY_KEY = 'cc_carry';
-const STOMP_POINTS = 100;
-const CRYSTAL_POINTS = 50;
+let START_LIVES = 5;
+let STOMP_POINTS = 100;
+let CRYSTAL_POINTS = 50;
 
 const THEMES: Record<LevelId, { sky: number; tint: number; bgTint: number; title: string }> = {
   surface: { sky: 0x8fd3ff, tint: 0xffffff, bgTint: 0xd6efff, title: 'LEVEL 1 - GRASSY SURFACE' },
@@ -221,8 +222,8 @@ export async function setup(ctx: GameContext): Promise<void> {
   }
 
   const progress = new ProgressState({
-    level: levelId, maxLives: 5,
-    lives: carry ? carry.lives : 5, score: carry ? carry.score : 0, crystals: carry ? carry.crystals : 0,
+    level: levelId, maxLives: START_LIVES,
+    lives: carry ? carry.lives : START_LIVES, score: carry ? carry.score : 0, crystals: carry ? carry.crystals : 0,
   });
   ctx.state.score = progress.score;
 
@@ -238,7 +239,7 @@ export async function setup(ctx: GameContext): Promise<void> {
       ctx.gameOver({ won: false, score: progress.score, message: 'Game Over' });
     },
   });
-  const hud = new HudOverlay(scene as any, progress, { width: ctx.width, maxLives: 5, depth: 150 });
+  const hud = new HudOverlay(scene as any, progress, { width: ctx.width, maxLives: START_LIVES, depth: 150 });
   const combat = new CombatSystem(scene as any, player as any, {
     onStomp: () => { if (run) { addPoints(run, STOMP_POINTS); sfx(scene, 'sfx_bump'); run.hud.refresh(); } },
     onPlayerHurt: () => { if (run) hurt(scene, run); },
@@ -346,4 +347,12 @@ export function tick(ctx: GameContext, time: number, delta: number): void {
   r.bg.tilePositionX = (scene.cameras.main.scrollX * 0.3) / r.bg.tileScaleX;
   ctx.state.score = r.progress.score;
   r.hud.refresh();
+}
+
+/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */
+export function applyKnobs(c: Record<string, any>): void {
+  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  START_LIVES = Math.round(n(c.lives, 1, 9, START_LIVES));
+  STOMP_POINTS = Math.round(n(c.stompPoints, 10, 500, STOMP_POINTS));
+  CRYSTAL_POINTS = Math.round(n(c.crystalPoints, 10, 500, CRYSTAL_POINTS));
 }

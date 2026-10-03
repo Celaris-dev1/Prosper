@@ -23,6 +23,10 @@ SPECS: Dict[str, Dict[str, Any]] = {
     "phaser__physics__small": {"title": "CRATE TOPPLER", "numeric": [N("TOTAL_LEVELS", "levels", 1, 5, "Levels in the game"), N("IMPACT_THRESHOLD", "impactThreshold", 1, 10, "How hard a hit must be to break a crate (lower = fragile)", typ="float")]},
     "phaser__card_game__small": {"title": "BLADE & DECK", "numeric": [N("ENEMY_TURN_DELAY", "enemyTurnDelay", 200, 3000, "Milliseconds the enemy waits before acting")]},
     "phaser__tower_defense__small": {"title": "BASTION ROAD", "numeric": [N("MAX_WAVES", "waves", 1, 8, "Waves to survive"), N("STARTING_GOLD", "startGold", 50, 1000, "Gold at the start"), N("STARTING_LIVES", "lives", 1, 50, "Lives at the start")]},
+    "phaser__platformer__medium": {"title": "CRYSTAL CAVERNS", "numeric": [N("START_LIVES", "lives", 1, 9, "Lives at the start of a run"), N("STOMP_POINTS", "stompPoints", 10, 500, "Points for stomping an enemy"), N("CRYSTAL_POINTS", "crystalPoints", 10, 500, "Points for a crystal")]},
+    "phaser__platformer__small": {"title": "COIN RUNNER", "layout": "core_config", "numeric": [
+        N("PLAYER.START_LIVES", "lives", 1, 9, "Lives at the start"), N("PLAYER.INVULNERABLE_MS", "hurtGraceMs", 500, 3000, "Milliseconds of protection after being hurt"),
+        N("SCORE.COIN", "coinPoints", 1, 50, "Points for a coin"), N("SCORE.STOMP", "stompPoints", 10, 200, "Points for stomping an enemy")]},
     "phaser__puzzle__small": {"title": "GEM CASCADE", "numeric": [N("LEVELS", "levels", 1, 5, "Levels in the game")], "difficulty": True},
 }
 ACCENT_DEFAULT = None   # these seeds hard-code their colours; only gameplay numbers and the title are knobs
@@ -32,9 +36,47 @@ def _snake(k: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", k).lower()
 
 
+def apply_core(seed: str, spec: Dict[str, Any]) -> Dict[str, Any]:
+    """The platformer small seed keeps its tuning in core_config/config.ts (PLAYER, SCORE) instead of glue.ts constants."""
+    d = SEEDS / seed
+    u = d / "units"
+    cfg, pre, menu = u / "core_config/systems/core/config.ts", u / "asset_system/systems/assets/preloader_scene.ts", u / "integration_pass/scenes/main_menu_scene.ts"
+    c = cfg.read_text(encoding="utf-8")
+    defaults: Dict[str, Any] = {"title": spec["title"]}
+    for k in spec["numeric"]:
+        obj, leaf = k["const"].split(".")
+        m = re.search(rf"export const {obj} = \{{.*?^\s+{leaf}: ([0-9.]+),", c, flags=re.S | re.M)
+        if not m:
+            raise ValueError(f"{seed}: {k['const']} not found in config.ts")
+        k["default"] = int(m.group(1))
+        defaults[k["key"]] = k["default"]
+        c = re.sub(rf"(export const {obj} = \{{.*?\n\}}) as const;", r"\1;", c, count=1, flags=re.S)      # the object must be writable
+    body = ["  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);"]
+    body += [f"  {k['const']} = Math.round(n(c.{k['key']}, {k['min']}, {k['max']}, {k['const']}));" for k in spec["numeric"]]
+    fn = "\n/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */\nexport function applyKnobs(c: Record<string, any>): void {\n" + "\n".join(body) + "\n}\n"
+    c = re.sub(r"\n/\*\* Knobs from asset_manifest.*?\n}\n", "", c, flags=re.S)
+    cfg.write_text(c.rstrip("\n") + "\n" + fn, encoding="utf-8")
+    t = pre.read_text(encoding="utf-8")
+    if "applyKnobs" not in t:
+        t = t.replace("import { GAME_WIDTH, GAME_HEIGHT, SCENE_KEYS }", "import { GAME_WIDTH, GAME_HEIGHT, SCENE_KEYS, applyKnobs }", 1)
+        t = re.sub(r"(  preload\(\): void \{\n)", r"\1    this.load.json('config', 'asset_manifest/config.json');\n", t, count=1)
+        t = re.sub(r"(  create\(\): void \{\n)", r"\1    applyKnobs(this.cache.json.get('config') || {});\n", t, count=1)
+        assert "applyKnobs(this.cache" in t and "load.json('config'" in t and "applyKnobs }" in t, f"{seed}: preloader shape changed"
+        pre.write_text(t, encoding="utf-8")
+    m = menu.read_text(encoding="utf-8")
+    lit = f"'{spec['title']}'"
+    if "cache.json.get('config')" not in m:
+        assert lit in m, f"{seed}: menu title literal not found"
+        menu.write_text(m.replace(lit, f"((this.cache.json.get('config') || {{}}).title || {lit})", 1), encoding="utf-8")
+    return defaults
+
+
 def apply(seed: str, spec: Dict[str, Any]) -> Dict[str, Any]:
     d = SEEDS / seed
     ip = d / "units" / "integration_pass" / "integration_pass"
+    if spec.get("layout") == "core_config":
+        defaults = apply_core(seed, spec)
+        return _finish(d, spec, defaults)
     glue, pre, menu = ip / "glue.ts", ip / "scenes" / "PreloaderScene.ts", ip / "scenes" / "MainMenuScene.ts"
     g = glue.read_text(encoding="utf-8")
     defaults: Dict[str, Any] = {"title": spec["title"]}
@@ -73,6 +115,11 @@ def apply(seed: str, spec: Dict[str, Any]) -> Dict[str, Any]:
         m = m.replace(lit, f"((this.cache.json.get('config') || {{}}).title || {lit})", 1)
         menu.write_text(m, encoding="utf-8")
 
+    return _finish(d, spec, defaults)
+
+
+def _finish(d: Path, spec: Dict[str, Any], defaults: Dict[str, Any]) -> Dict[str, Any]:
+    seed = d.name
     am = d / "units" / "asset_manifest"
     am.mkdir(parents=True, exist_ok=True)
     (am / "config.json").write_text(json.dumps(defaults, indent=2) + "\n", encoding="utf-8")

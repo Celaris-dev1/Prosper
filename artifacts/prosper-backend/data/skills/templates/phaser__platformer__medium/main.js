@@ -6,128 +6,10 @@ var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "sy
 import Phaser11 from "phaser";
 
 // conductor/skill_seeds/phaser__platformer__medium/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
-import Phaser from "phaser";
-var PreloaderScene = class extends Phaser.Scene {
-  constructor() {
-    super("preloader");
-  }
-  preload() {
-    const { width, height } = this.scale;
-    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
-    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
-    this.load.on("progress", (p) => {
-      bar.width = 4 + 296 * p;
-    });
-    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
-    this.load.image("player_idle", "asset_manifest/assets/downloaded/player_idle/character_beige_idle.png");
-    this.load.image("player_walk_a", "asset_manifest/assets/downloaded/player_walk_a/character_beige_walk_a.png");
-    this.load.image("player_walk_b", "asset_manifest/assets/downloaded/player_walk_b/character_beige_walk_b.png");
-    this.load.image("player_jump", "asset_manifest/assets/downloaded/player_jump/character_beige_jump.png");
-    this.load.image("player_hit", "asset_manifest/assets/downloaded/player_hit/character_beige_hit.png");
-    this.load.image("enemy_walk_a", "asset_manifest/assets/downloaded/enemy_walk_a/slime_normal_walk_a.png");
-    this.load.image("enemy_walk_b", "asset_manifest/assets/downloaded/enemy_walk_b/slime_normal_walk_b.png");
-    this.load.image("enemy_flat", "asset_manifest/assets/downloaded/enemy_flat/slime_normal_flat.png");
-    this.load.image("background", "asset_manifest/assets/downloaded/background/background_color_hills.png");
-    this.load.image("background_sky", "asset_manifest/assets/downloaded/background_sky/background_solid_sky.png");
-    this.load.image("coin", "asset_manifest/assets/downloaded/coin/coin_gold.png");
-    this.load.image("coin_side", "asset_manifest/assets/downloaded/coin_side/coin_gold_side.png");
-    this.load.image("spikes", "asset_manifest/assets/downloaded/spikes/spikes.png");
-    this.load.image("ground_top", "asset_manifest/assets/downloaded/ground_top/terrain_grass_block_top.png");
-    this.load.image("ground_fill", "asset_manifest/assets/downloaded/ground_fill/terrain_grass_block_center.png");
-    this.load.image("platform_left", "asset_manifest/assets/downloaded/platform_left/terrain_grass_horizontal_left.png");
-    this.load.image("platform_mid", "asset_manifest/assets/downloaded/platform_mid/terrain_grass_horizontal_middle.png");
-    this.load.image("platform_right", "asset_manifest/assets/downloaded/platform_right/terrain_grass_horizontal_right.png");
-    this.load.image("hud_heart", "asset_manifest/assets/downloaded/hud_heart/hud_heart.png");
-    this.load.image("hud_heart_empty", "asset_manifest/assets/downloaded/hud_heart_empty/hud_heart_empty.png");
-    this.load.audio("sfx_jump", "asset_manifest/assets/downloaded/sfx_jump/sfx_jump.ogg");
-    this.load.audio("sfx_coin", "asset_manifest/assets/downloaded/sfx_coin/sfx_coin.ogg");
-    this.load.audio("sfx_hurt", "asset_manifest/assets/downloaded/sfx_hurt/sfx_hurt.ogg");
-    this.load.audio("sfx_bump", "asset_manifest/assets/downloaded/sfx_bump/sfx_bump.ogg");
-    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/sfx_select.ogg");
-    this.load.image("flag_a", "asset_manifest/assets/downloaded/flag_a/flag_green_a.png");
-    this.load.image("flag_b", "asset_manifest/assets/downloaded/flag_b/flag_green_b.png");
-  }
-  create() {
-    this.scene.start("main_menu");
-  }
-  update() {
-  }
-};
+import Phaser6 from "phaser";
 
-// conductor/skill_seeds/phaser__platformer__medium/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
-import Phaser2 from "phaser";
-var MainMenuScene = class extends Phaser2.Scene {
-  constructor() {
-    super("main_menu");
-  }
-  preload() {
-  }
-  create() {
-    const { width, height } = this.scale;
-    this.cameras.main.setBackgroundColor("#8fd3ff");
-    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0).setTint(14086143);
-    const s = height / this.textures.get("background").getSourceImage().height;
-    bg.setTileScale(s, s);
-    this.tweens.add({ targets: bg, tilePositionX: 256, duration: 12e3, repeat: -1 });
-    for (let x = 0; x < width + 64; x += 64) {
-      this.add.image(x + 32, height - 32, "ground_top");
-    }
-    const hero = this.add.image(width * 0.22, height - 64 - 34, "player_idle").setScale(0.55);
-    this.tweens.add({ targets: hero, y: hero.y - 18, duration: 520, yoyo: true, repeat: -1, ease: "Sine.out" });
-    const enemy = this.add.image(width * 0.78, height - 64 - 22, "enemy_walk_a").setScale(0.8).setFlipX(true);
-    this.time.addEvent({ delay: 220, loop: true, callback: () => enemy.setTexture(enemy.texture.key === "enemy_walk_a" ? "enemy_walk_b" : "enemy_walk_a") });
-    [0.36, 0.5, 0.64].forEach((f, i) => {
-      const c = this.add.image(width * f, height * 0.56, "coin").setScale(0.7);
-      this.tweens.add({ targets: c, y: c.y - 10, duration: 700, delay: i * 150, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-    });
-    this.add.text(width / 2, height * 0.24, "CRYSTAL CAVERNS", {
-      fontFamily: "Arial Black, Arial, sans-serif",
-      fontSize: "56px",
-      color: "#ffe47a",
-      stroke: "#3b2a6b",
-      strokeThickness: 10
-    }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.36, "Surface  -  Cave  -  Lava Fortress", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "20px",
-      color: "#ffffff",
-      stroke: "#3b2a6b",
-      strokeThickness: 4
-    }).setOrigin(0.5);
-    const prompt = this.add.text(width / 2, height * 0.46, "PRESS SPACE OR CLICK TO PLAY", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "24px",
-      color: "#ffffff",
-      stroke: "#1d2b53",
-      strokeThickness: 5
-    }).setOrigin(0.5);
-    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
-    this.add.text(width / 2, height - 14, "Arrows / WASD to move   -   Up / W / Space to jump (twice for a double jump)   -   Stomp enemies", {
-      fontFamily: "Arial, sans-serif",
-      fontSize: "14px",
-      color: "#ffffff",
-      stroke: "#1d2b53",
-      strokeThickness: 3
-    }).setOrigin(0.5, 1);
-    let started = false;
-    const go = () => {
-      if (started) return;
-      started = true;
-      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
-      this.registry.remove("cc_carry");
-      this.cameras.main.fadeOut(250);
-      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
-    };
-    this.input.keyboard?.once("keydown-SPACE", go);
-    this.input.keyboard?.once("keydown-ENTER", go);
-    this.input.once("pointerdown", go);
-  }
-  update() {
-  }
-};
-
-// conductor/skill_seeds/phaser__platformer__medium/units/integration_pass/integration_pass/scenes/GameScene.ts
-import Phaser8 from "phaser";
+// conductor/skill_seeds/phaser__platformer__medium/units/integration_pass/integration_pass/glue.ts
+import Phaser5 from "phaser";
 
 // conductor/skill_seeds/phaser__platformer__medium/units/collectibles_hud/systems/collectibles/PickupFactory.ts
 var DEFAULT_TEXTURE = {
@@ -1069,7 +951,7 @@ var LevelManager = class {
 };
 
 // conductor/skill_seeds/phaser__platformer__medium/units/player_controller/systems/player/PlayerController.ts
-import Phaser3 from "phaser";
+import Phaser from "phaser";
 
 // conductor/skill_seeds/phaser__platformer__medium/units/player_controller/systems/player/PlayerState.ts
 var PlayerState = class {
@@ -1369,7 +1251,7 @@ var PlayerController = class {
     const up = cursor.up;
     const jumpDown = Boolean(up?.isDown || keys.W?.isDown || keys.SPACE?.isDown || this.touch.jump);
     const explicitPressed = Boolean(
-      up && Phaser3.Input?.Keyboard?.JustDown && Phaser3.Input.Keyboard.JustDown(up) || keys.W && Phaser3.Input?.Keyboard?.JustDown && Phaser3.Input.Keyboard.JustDown(keys.W) || keys.SPACE && Phaser3.Input?.Keyboard?.JustDown && Phaser3.Input.Keyboard.JustDown(keys.SPACE) || this.touch.jumpEdge
+      up && Phaser.Input?.Keyboard?.JustDown && Phaser.Input.Keyboard.JustDown(up) || keys.W && Phaser.Input?.Keyboard?.JustDown && Phaser.Input.Keyboard.JustDown(keys.W) || keys.SPACE && Phaser.Input?.Keyboard?.JustDown && Phaser.Input.Keyboard.JustDown(keys.SPACE) || this.touch.jumpEdge
     );
     this.touch.jumpEdge = false;
     const jumpPressed = this.state.consumeJumpEdge(jumpDown, explicitPressed);
@@ -1404,7 +1286,7 @@ var PlayerController = class {
     if (!Number.isFinite(body.velocity.y)) body.setVelocityY(0);
     if (!Number.isFinite(body.acceleration.x)) body.setAccelerationX(0);
     if (!Number.isFinite(body.acceleration.y)) body.setAccelerationY(0);
-    body.setVelocityX(Phaser3.Math.Clamp(body.velocity.x, -maxSpeed, maxSpeed));
+    body.setVelocityX(Phaser.Math.Clamp(body.velocity.x, -maxSpeed, maxSpeed));
   }
   textureExists(key) {
     try {
@@ -1416,7 +1298,7 @@ var PlayerController = class {
 };
 
 // conductor/skill_seeds/phaser__platformer__medium/units/screen_flow/systems/flow/EndScreens.ts
-import Phaser4 from "phaser";
+import Phaser2 from "phaser";
 
 // conductor/skill_seeds/phaser__platformer__medium/units/screen_flow/systems/flow/ScreenFlow.ts
 var SCENE_KEYS = Object.freeze({
@@ -1493,7 +1375,7 @@ var ScreenFlow = class {
 };
 
 // conductor/skill_seeds/phaser__platformer__medium/units/screen_flow/systems/flow/EndScreens.ts
-var GameOverScene = class extends Phaser4.Scene {
+var GameOverScene = class extends Phaser2.Scene {
   constructor() {
     super(SCENE_KEYS.GAME_OVER);
     __publicField(this, "flow");
@@ -1534,7 +1416,7 @@ var GameOverScene = class extends Phaser4.Scene {
     this.input.keyboard?.once("keydown-ENTER", this.restart, this);
     this.input.keyboard?.once("keydown-M", this.returnToMenu, this);
     this.input.once("pointerdown", this.restart, this);
-    this.events.once(Phaser4.Scenes.Events.SHUTDOWN, () => this.flow.reset());
+    this.events.once(Phaser2.Scenes.Events.SHUTDOWN, () => this.flow.reset());
   }
   update(time, _delta) {
     if (this.acceptingInput && this.prompt) this.prompt.setAlpha(0.72 + Math.sin(time / 350) * 0.28);
@@ -1552,8 +1434,8 @@ var GameOverScene = class extends Phaser4.Scene {
 };
 
 // conductor/skill_seeds/phaser__platformer__medium/units/screen_flow/systems/flow/LevelCompleteScene.ts
-import Phaser5 from "phaser";
-var LevelCompleteScene = class extends Phaser5.Scene {
+import Phaser3 from "phaser";
+var LevelCompleteScene = class extends Phaser3.Scene {
   constructor() {
     super(SCENE_KEYS.VICTORY);
     __publicField(this, "flow");
@@ -1589,7 +1471,7 @@ var LevelCompleteScene = class extends Phaser5.Scene {
     this.input.keyboard?.once("keydown-ENTER", this.continueGame, this);
     this.input.keyboard?.once("keydown-SPACE", this.continueGame, this);
     this.input.once("pointerdown", this.continueGame, this);
-    this.events.once(Phaser5.Scenes.Events.SHUTDOWN, () => this.flow.reset());
+    this.events.once(Phaser3.Scenes.Events.SHUTDOWN, () => this.flow.reset());
   }
   update(time, _delta) {
     if (!this.advancing && this.status) this.status.setAlpha(0.75 + Math.sin(time / 350) * 0.25);
@@ -1605,8 +1487,8 @@ var LevelCompleteScene = class extends Phaser5.Scene {
 };
 
 // conductor/skill_seeds/phaser__platformer__medium/units/screen_flow/systems/flow/MenuScene.ts
-import Phaser6 from "phaser";
-var MenuScene = class extends Phaser6.Scene {
+import Phaser4 from "phaser";
+var MenuScene = class extends Phaser4.Scene {
   constructor() {
     super(SCENE_KEYS.MENU);
     __publicField(this, "flow");
@@ -1646,7 +1528,7 @@ var MenuScene = class extends Phaser6.Scene {
     this.input.keyboard?.on("keydown-SPACE", this.startGame, this);
     this.input.keyboard?.on("keydown-ENTER", this.startGame, this);
     this.input.once("pointerdown", this.startGame, this);
-    this.events.once(Phaser6.Scenes.Events.SHUTDOWN, this.onShutdown, this);
+    this.events.once(Phaser4.Scenes.Events.SHUTDOWN, this.onShutdown, this);
   }
   update(_time, _delta) {
     if (!this.selected && this.prompt) {
@@ -1697,10 +1579,10 @@ function createSystems(scene) {
 var SIBLING_SCENES = {};
 
 // conductor/skill_seeds/phaser__platformer__medium/units/integration_pass/integration_pass/glue.ts
-import Phaser7 from "phaser";
 var ORDER = ["surface", "cave", "fortress"];
 var TILE = 64;
 var CARRY_KEY = "cc_carry";
+var START_LIVES = 5;
 var STOMP_POINTS = 100;
 var CRYSTAL_POINTS = 50;
 var THEMES = {
@@ -1870,8 +1752,8 @@ async function setup(ctx) {
   }
   const progress = new ProgressState({
     level: levelId,
-    maxLives: 5,
-    lives: carry ? carry.lives : 5,
+    maxLives: START_LIVES,
+    lives: carry ? carry.lives : START_LIVES,
     score: carry ? carry.score : 0,
     crystals: carry ? carry.crystals : 0
   });
@@ -1887,7 +1769,7 @@ async function setup(ctx) {
       ctx.gameOver({ won: false, score: progress.score, message: "Game Over" });
     }
   });
-  const hud = new HudOverlay(scene, progress, { width: ctx.width, maxLives: 5, depth: 150 });
+  const hud = new HudOverlay(scene, progress, { width: ctx.width, maxLives: START_LIVES, depth: 150 });
   const combat = new CombatSystem(scene, player, {
     onStomp: () => {
       if (run) {
@@ -1904,7 +1786,7 @@ async function setup(ctx) {
     const b = t.body;
     b.checkCollision.down = b.checkCollision.left = b.checkCollision.right = false;
   }
-  const movingTiles = scene.children.list.filter((o) => o.body instanceof Phaser7.Physics.Arcade.Body && o.texture && /^platform_/.test(o.texture.key));
+  const movingTiles = scene.children.list.filter((o) => o.body instanceof Phaser5.Physics.Arcade.Body && o.texture && /^platform_/.test(o.texture.key));
   for (const t of movingTiles) {
     const b = t.body;
     b.setImmovable(true).setAllowGravity(false);
@@ -1952,7 +1834,7 @@ async function setup(ctx) {
   scene.cameras.main.fadeIn(350);
   banner(scene, theme.title);
   hud.refresh();
-  scene.events.once(Phaser7.Scenes.Events.SHUTDOWN, () => {
+  scene.events.once(Phaser5.Scenes.Events.SHUTDOWN, () => {
     if (run === r) run = null;
     hud.destroy();
     controller.destroy();
@@ -1997,8 +1879,137 @@ function tick(ctx, time, delta) {
   ctx.state.score = r.progress.score;
   r.hud.refresh();
 }
+function applyKnobs(c) {
+  const n = (v, lo, hi, d) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  START_LIVES = Math.round(n(c.lives, 1, 9, START_LIVES));
+  STOMP_POINTS = Math.round(n(c.stompPoints, 10, 500, STOMP_POINTS));
+  CRYSTAL_POINTS = Math.round(n(c.crystalPoints, 10, 500, CRYSTAL_POINTS));
+}
+
+// conductor/skill_seeds/phaser__platformer__medium/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+var PreloaderScene = class extends Phaser6.Scene {
+  constructor() {
+    super("preloader");
+  }
+  preload() {
+    this.load.json("config", "asset_manifest/config.json");
+    const { width, height } = this.scale;
+    const bar = this.add.rectangle(width / 2 - 150, height / 2, 4, 16, 8190976).setOrigin(0, 0.5);
+    this.add.rectangle(width / 2, height / 2, 304, 20).setStrokeStyle(2, 16777215);
+    this.load.on("progress", (p) => {
+      bar.width = 4 + 296 * p;
+    });
+    this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
+    this.load.image("player_idle", "asset_manifest/assets/downloaded/player_idle/character_beige_idle.png");
+    this.load.image("player_walk_a", "asset_manifest/assets/downloaded/player_walk_a/character_beige_walk_a.png");
+    this.load.image("player_walk_b", "asset_manifest/assets/downloaded/player_walk_b/character_beige_walk_b.png");
+    this.load.image("player_jump", "asset_manifest/assets/downloaded/player_jump/character_beige_jump.png");
+    this.load.image("player_hit", "asset_manifest/assets/downloaded/player_hit/character_beige_hit.png");
+    this.load.image("enemy_walk_a", "asset_manifest/assets/downloaded/enemy_walk_a/slime_normal_walk_a.png");
+    this.load.image("enemy_walk_b", "asset_manifest/assets/downloaded/enemy_walk_b/slime_normal_walk_b.png");
+    this.load.image("enemy_flat", "asset_manifest/assets/downloaded/enemy_flat/slime_normal_flat.png");
+    this.load.image("background", "asset_manifest/assets/downloaded/background/background_color_hills.png");
+    this.load.image("background_sky", "asset_manifest/assets/downloaded/background_sky/background_solid_sky.png");
+    this.load.image("coin", "asset_manifest/assets/downloaded/coin/coin_gold.png");
+    this.load.image("coin_side", "asset_manifest/assets/downloaded/coin_side/coin_gold_side.png");
+    this.load.image("spikes", "asset_manifest/assets/downloaded/spikes/spikes.png");
+    this.load.image("ground_top", "asset_manifest/assets/downloaded/ground_top/terrain_grass_block_top.png");
+    this.load.image("ground_fill", "asset_manifest/assets/downloaded/ground_fill/terrain_grass_block_center.png");
+    this.load.image("platform_left", "asset_manifest/assets/downloaded/platform_left/terrain_grass_horizontal_left.png");
+    this.load.image("platform_mid", "asset_manifest/assets/downloaded/platform_mid/terrain_grass_horizontal_middle.png");
+    this.load.image("platform_right", "asset_manifest/assets/downloaded/platform_right/terrain_grass_horizontal_right.png");
+    this.load.image("hud_heart", "asset_manifest/assets/downloaded/hud_heart/hud_heart.png");
+    this.load.image("hud_heart_empty", "asset_manifest/assets/downloaded/hud_heart_empty/hud_heart_empty.png");
+    this.load.audio("sfx_jump", "asset_manifest/assets/downloaded/sfx_jump/sfx_jump.ogg");
+    this.load.audio("sfx_coin", "asset_manifest/assets/downloaded/sfx_coin/sfx_coin.ogg");
+    this.load.audio("sfx_hurt", "asset_manifest/assets/downloaded/sfx_hurt/sfx_hurt.ogg");
+    this.load.audio("sfx_bump", "asset_manifest/assets/downloaded/sfx_bump/sfx_bump.ogg");
+    this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/sfx_select.ogg");
+    this.load.image("flag_a", "asset_manifest/assets/downloaded/flag_a/flag_green_a.png");
+    this.load.image("flag_b", "asset_manifest/assets/downloaded/flag_b/flag_green_b.png");
+  }
+  create() {
+    applyKnobs(this.cache.json.get("config") || {});
+    this.scene.start("main_menu");
+  }
+  update() {
+  }
+};
+
+// conductor/skill_seeds/phaser__platformer__medium/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
+import Phaser7 from "phaser";
+var MainMenuScene = class extends Phaser7.Scene {
+  constructor() {
+    super("main_menu");
+  }
+  preload() {
+  }
+  create() {
+    const { width, height } = this.scale;
+    this.cameras.main.setBackgroundColor("#8fd3ff");
+    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0).setTint(14086143);
+    const s = height / this.textures.get("background").getSourceImage().height;
+    bg.setTileScale(s, s);
+    this.tweens.add({ targets: bg, tilePositionX: 256, duration: 12e3, repeat: -1 });
+    for (let x = 0; x < width + 64; x += 64) {
+      this.add.image(x + 32, height - 32, "ground_top");
+    }
+    const hero = this.add.image(width * 0.22, height - 64 - 34, "player_idle").setScale(0.55);
+    this.tweens.add({ targets: hero, y: hero.y - 18, duration: 520, yoyo: true, repeat: -1, ease: "Sine.out" });
+    const enemy = this.add.image(width * 0.78, height - 64 - 22, "enemy_walk_a").setScale(0.8).setFlipX(true);
+    this.time.addEvent({ delay: 220, loop: true, callback: () => enemy.setTexture(enemy.texture.key === "enemy_walk_a" ? "enemy_walk_b" : "enemy_walk_a") });
+    [0.36, 0.5, 0.64].forEach((f, i) => {
+      const c = this.add.image(width * f, height * 0.56, "coin").setScale(0.7);
+      this.tweens.add({ targets: c, y: c.y - 10, duration: 700, delay: i * 150, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    });
+    this.add.text(width / 2, height * 0.24, (this.cache.json.get("config") || {}).title || "CRYSTAL CAVERNS", {
+      fontFamily: "Arial Black, Arial, sans-serif",
+      fontSize: "56px",
+      color: "#ffe47a",
+      stroke: "#3b2a6b",
+      strokeThickness: 10
+    }).setOrigin(0.5);
+    this.add.text(width / 2, height * 0.36, "Surface  -  Cave  -  Lava Fortress", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "20px",
+      color: "#ffffff",
+      stroke: "#3b2a6b",
+      strokeThickness: 4
+    }).setOrigin(0.5);
+    const prompt = this.add.text(width / 2, height * 0.46, "PRESS SPACE OR CLICK TO PLAY", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "24px",
+      color: "#ffffff",
+      stroke: "#1d2b53",
+      strokeThickness: 5
+    }).setOrigin(0.5);
+    this.tweens.add({ targets: prompt, alpha: 0.35, duration: 600, yoyo: true, repeat: -1 });
+    this.add.text(width / 2, height - 14, "Arrows / WASD to move   -   Up / W / Space to jump (twice for a double jump)   -   Stomp enemies", {
+      fontFamily: "Arial, sans-serif",
+      fontSize: "14px",
+      color: "#ffffff",
+      stroke: "#1d2b53",
+      strokeThickness: 3
+    }).setOrigin(0.5, 1);
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      if (this.cache.audio.exists("sfx_select")) this.sound.play("sfx_select", { volume: 0.5 });
+      this.registry.remove("cc_carry");
+      this.cameras.main.fadeOut(250);
+      this.cameras.main.once("camerafadeoutcomplete", () => this.scene.start("game"));
+    };
+    this.input.keyboard?.once("keydown-SPACE", go);
+    this.input.keyboard?.once("keydown-ENTER", go);
+    this.input.once("pointerdown", go);
+  }
+  update() {
+  }
+};
 
 // conductor/skill_seeds/phaser__platformer__medium/units/integration_pass/integration_pass/scenes/GameScene.ts
+import Phaser8 from "phaser";
 var OVERLAYS = [];
 var GameScene = class extends Phaser8.Scene {
   constructor() {

@@ -27,7 +27,7 @@ export class MainMenuScene extends Phaser.Scene {
       this.tweens.add({ targets: c, y: c.y - 10, duration: 700, delay: i * 150, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     });
 
-    this.add.text(width / 2, height * 0.24, 'CRYSTAL CAVERNS', {
+    this.add.text(width / 2, height * 0.24, ((this.cache.json.get('config') || {}).title || 'CRYSTAL CAVERNS'), {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '56px', color: '#ffe47a',
       stroke: '#3b2a6b', strokeThickness: 10,
     }).setOrigin(0.5);

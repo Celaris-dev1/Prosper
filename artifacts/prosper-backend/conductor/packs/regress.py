@@ -96,12 +96,13 @@ def _gate(content: Path, m: Dict[str, Any], scratch: Path) -> Dict[str, Any]:
         return rc.check_godot(units, "3d")
     platform = "threejs" if engine == "threejs" else "phaser+js"
     v = rc.check(units, platform, (m.get("family") or "").split(":")[-1], pid="regress-" + m["id"])
-    if engine == "threejs" and v.get("verdict") == "playable":
+    if engine in ("threejs", "phaser") and v.get("verdict") == "playable":
         from . import baselines
+        frames = v.get("frames") if engine == "threejs" else baselines.capture_phaser(units)
         if os.getenv("PROSPER_UPDATE_BASELINES") == "1" or not baselines.path(m["id"]).is_file():
-            baselines.record(m["id"], v.get("frames"))                 # the first passing run (or an explicit re-record) sets the baseline
+            baselines.record(m["id"], frames)                          # the first passing run (or an explicit re-record) sets the baseline
         else:
-            cmp = baselines.compare(m["id"], v.get("frames"))
+            cmp = baselines.compare(m["id"], frames)
             v["baseline"] = cmp
             if cmp["status"] == "changed":
                 return {**v, "verdict": "look-changed", "detail": cmp["detail"]}

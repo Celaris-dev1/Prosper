@@ -62,6 +62,13 @@ var DEPTH = {
   PLAYER: 10,
   HUD: 100
 };
+function applyKnobs(c) {
+  const n = (v, lo, hi, d) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  PLAYER.START_LIVES = Math.round(n(c.lives, 1, 9, PLAYER.START_LIVES));
+  PLAYER.INVULNERABLE_MS = Math.round(n(c.hurtGraceMs, 500, 3e3, PLAYER.INVULNERABLE_MS));
+  SCORE.COIN = Math.round(n(c.coinPoints, 1, 50, SCORE.COIN));
+  SCORE.STOMP = Math.round(n(c.stompPoints, 10, 200, SCORE.STOMP));
+}
 
 // conductor/skill_seeds/phaser__platformer__small/units/asset_system/systems/assets/preloader_scene.ts
 import Phaser from "phaser";
@@ -185,6 +192,7 @@ var PreloaderScene = class extends Phaser.Scene {
     super(SCENE_KEYS.PRELOADER);
   }
   preload() {
+    this.load.json("config", "asset_manifest/config.json");
     const barW = 420;
     const x = (GAME_WIDTH - barW) / 2;
     const y = GAME_HEIGHT / 2;
@@ -206,6 +214,7 @@ var PreloaderScene = class extends Phaser.Scene {
     for (const a of AUDIO_ASSETS) this.load.audio(a.key, a.path);
   }
   create() {
+    applyKnobs(this.cache.json.get("config") || {});
     keyOutWhite(this, "background", "background_hills");
     registerAnimations(this);
     applyMute(this);
@@ -278,7 +287,7 @@ var MainMenuScene = class extends Phaser2.Scene {
     this.starting = false;
     this.bg = addBackdrop(this).hills;
     for (let x = 32; x < GAME_WIDTH; x += 64) this.add.image(x, GAME_HEIGHT - 32, "ground_top");
-    this.add.text(GAME_WIDTH / 2, 130, "COIN RUNNER", TITLE).setOrigin(0.5);
+    this.add.text(GAME_WIDTH / 2, 130, (this.cache.json.get("config") || {}).title || "COIN RUNNER", TITLE).setOrigin(0.5);
     const hero = this.add.sprite(GAME_WIDTH / 2 - 90, GAME_HEIGHT - 110, "player_idle").setScale(0.6);
     hero.play("player-walk");
     this.tweens.add({

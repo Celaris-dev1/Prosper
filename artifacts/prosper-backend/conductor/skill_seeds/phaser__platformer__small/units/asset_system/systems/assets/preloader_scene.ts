@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_WIDTH, GAME_HEIGHT, SCENE_KEYS } from '../../../core_config/systems/core/config';
+import { GAME_WIDTH, GAME_HEIGHT, SCENE_KEYS, applyKnobs } from '../../../core_config/systems/core/config';
 import { IMAGE_ASSETS, AUDIO_ASSETS } from './asset_keys';
 import { registerAnimations } from './animations';
 import { applyMute } from './audio';
@@ -13,6 +13,7 @@ export class PreloaderScene extends Phaser.Scene {
   }
 
   preload(): void {
+    this.load.json('config', 'asset_manifest/config.json');
     const barW = 420;
     const x = (GAME_WIDTH - barW) / 2;
     const y = GAME_HEIGHT / 2;
@@ -34,6 +35,7 @@ export class PreloaderScene extends Phaser.Scene {
   }
 
   create(): void {
+    applyKnobs(this.cache.json.get('config') || {});
     keyOutWhite(this, 'background', 'background_hills');
     registerAnimations(this);
     applyMute(this);

@@ -1,4 +1,4 @@
-"""Screenshot baselines for 3D templates: a coarse look signature per template, so a blank, black or wildly different picture is caught.
+"""Screenshot baselines for 3D and Phaser templates: a coarse look signature per template, so a blank, black or wildly different picture is caught.
 
 The play gate's probe returns, for each screenshot it takes, the mean luminance on a 16x9 grid. The first passing run of a template records
 its signatures under ``conductor/packs/baselines/<pack id>.json``; later runs compare against them. A mean cell difference above
@@ -15,6 +15,11 @@ from typing import Any, Dict, List, Optional
 
 DIR = Path(__file__).with_name("baselines")
 THRESHOLD = float(os.getenv("PROSPER_BASELINE_THRESHOLD", "20"))
+THRESHOLD_PHASER = float(os.getenv("PROSPER_BASELINE_THRESHOLD_PHASER", "8"))   # 2D frames are calmer: run-to-run noise is under 1, so a lower bar still never cries wolf
+
+
+def threshold_for(pid: str) -> float:
+    return THRESHOLD_PHASER if pid.startswith("phaser.") else THRESHOLD
 COMPARED = ("s_enter", "g1_after_input", "s_space", "s_click_mid", "s_click_low", "s_tab_enter")   # whichever the start used, then the frame after input
 
 
@@ -40,7 +45,7 @@ def record(pid: str, frames: Optional[List[Dict[str, Any]]]) -> bool:
     if "g1_after_input" not in sig:
         return False
     DIR.mkdir(exist_ok=True)
-    path(pid).write_text(json.dumps({"id": pid, "at": int(time.time()), "threshold": THRESHOLD, "frames": sig}, indent=0) + "\n", encoding="utf-8")
+    path(pid).write_text(json.dumps({"id": pid, "at": int(time.time()), "threshold": threshold_for(pid), "frames": sig}, indent=0) + "\n", encoding="utf-8")
     return True
 
 
@@ -56,8 +61,34 @@ def compare(pid: str, frames: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
     key = dists.get("g1_after_input")
     if key is None:
         return {"status": "none", "distances": dists, "detail": "no comparable frame"}
-    if key > THRESHOLD:
+    thr = threshold_for(pid)
+    if key > thr:
         return {"status": "changed", "distances": dists,
-                "detail": f"the picture after input differs from the recorded baseline (distance {key} > {THRESHOLD}). If this is a deliberate "
+                "detail": f"the picture after input differs from the recorded baseline (distance {key} > {thr}). If this is a deliberate "
                           f"art change, re-record it with: python -m conductor.packs baseline {pid}"}
     return {"status": "ok", "distances": dists, "detail": f"look within baseline (distance {key})"}
+
+
+def capture_phaser(units: Path, timeout: int = 120) -> List[Dict[str, Any]]:
+    """Frames (same shape as the three.js gate's) from scripts/phaser-look.cjs run against a served copy of a Phaser build.
+    Returns [] when the page could not be driven; the caller then simply has nothing to compare."""
+    import socket
+    import subprocess
+    import sys
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    backend = Path(__file__).resolve().parents[2]
+    srv = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], cwd=str(units), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(0.8)
+        root = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()
+        r = subprocess.run(["node", str(backend / "scripts" / "phaser-look.cjs"), f"http://127.0.0.1:{port}"], capture_output=True, text=True,
+                           env=dict(os.environ, NODE_PATH=root), timeout=timeout)
+        out = json.loads((r.stdout.strip().splitlines() or ["{}"])[-1])
+        return out.get("frames") or []
+    except Exception:
+        return []
+    finally:
+        srv.kill()

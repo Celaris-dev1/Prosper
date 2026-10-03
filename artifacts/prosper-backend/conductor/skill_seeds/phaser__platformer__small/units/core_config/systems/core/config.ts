@@ -37,29 +37,29 @@ export const PLAYER = {
   HURT_KNOCKBACK_Y: -380,
   INVULNERABLE_MS: 1500,
   START_LIVES: 3,
-} as const;
+};
 
 export const ENEMY = {
   SCALE: 0.8,
   SPEED: 80,
-} as const;
+};
 
 export const SCORE = {
   COIN: 10,
   STOMP: 50,
   LIFE_BONUS: 250,
   GOAL_BONUS: 500,
-} as const;
+};
 
 // Registry keys used to pass results between scenes.
 export const REGISTRY = {
   LAST_RESULT: 'lastResult',
-} as const;
+};
 
 export const STORAGE = {
   BEST_SCORE: 'coin-runner.best',
   MUTED: 'coin-runner.muted',
-} as const;
+};
 
 export const DEPTH = {
   BACKGROUND: -10,
@@ -68,7 +68,7 @@ export const DEPTH = {
   ENEMIES: 8,
   PLAYER: 10,
   HUD: 100,
-} as const;
+};
 
 export interface RunResult {
   won: boolean;
@@ -77,4 +77,13 @@ export interface RunResult {
   totalCoins: number;
   stomps: number;
   timeMs: number;
+}
+
+/** Knobs from asset_manifest/config.json (called by the preloader before the first scene; see skill_seeds/add_knobs.py). */
+export function applyKnobs(c: Record<string, any>): void {
+  const n = (v: any, lo: number, hi: number, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  PLAYER.START_LIVES = Math.round(n(c.lives, 1, 9, PLAYER.START_LIVES));
+  PLAYER.INVULNERABLE_MS = Math.round(n(c.hurtGraceMs, 500, 3000, PLAYER.INVULNERABLE_MS));
+  SCORE.COIN = Math.round(n(c.coinPoints, 1, 50, SCORE.COIN));
+  SCORE.STOMP = Math.round(n(c.stompPoints, 10, 200, SCORE.STOMP));
 }

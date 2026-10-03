@@ -25,7 +25,7 @@ export class MainMenuScene extends Phaser.Scene {
     this.bg = addBackdrop(this).hills;
     for (let x = 32; x < GAME_WIDTH; x += 64) this.add.image(x, GAME_HEIGHT - 32, 'ground_top');
 
-    this.add.text(GAME_WIDTH / 2, 130, 'COIN RUNNER', TITLE).setOrigin(0.5);
+    this.add.text(GAME_WIDTH / 2, 130, ((this.cache.json.get('config') || {}).title || 'COIN RUNNER'), TITLE).setOrigin(0.5);
     const hero = this.add.sprite(GAME_WIDTH / 2 - 90, GAME_HEIGHT - 110, 'player_idle').setScale(0.6);
     hero.play('player-walk');
     this.tweens.add({ targets: hero, x: GAME_WIDTH / 2 + 90, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.inOut',
