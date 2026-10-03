@@ -1,12 +1,13 @@
 // Camera rigs. Each has update(dt, target...) and writes to the THREE camera. A shake is shared via `Shake`.
 import * as THREE from 'three';
-import { damp, dampAngle, clamp } from './util.js';
+import { damp, dampAngle, clamp, a11y } from './util.js';
 
 export class Shake {
   constructor() { this.trauma = 0; }
-  add(v) { this.trauma = Math.min(1, this.trauma + v); }
+  add(v) { if (a11y.reducedMotion) return; this.trauma = Math.min(1, this.trauma + v); }
   update(dt) { this.trauma = Math.max(0, this.trauma - dt * 1.6); }
   offset(out = new THREE.Vector3()) {
+    if (a11y.reducedMotion) return out.set(0, 0, 0);
     const s = this.trauma * this.trauma * 0.6, t = performance.now() * 0.05;
     return out.set(Math.sin(t * 1.3) * s, Math.sin(t * 1.9) * s, Math.sin(t * 1.1) * s);
   }

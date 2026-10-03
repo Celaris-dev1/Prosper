@@ -1,0 +1,24 @@
+// Accessibility preferences of the shared 3D runtime: precedence (URL, stored choice, OS setting), persistence, listeners, and that reduced motion really silences the camera shake.
+const mem = new Map(), classes = new Set();
+globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+globalThis.location = { search: '' };
+let osReduce = false; globalThis.matchMedia = (q) => ({ matches: q.includes('prefers-reduced-motion') && osReduce });
+globalThis.document = { documentElement: { classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } } };
+const { a11y } = await import('../../packs/module/threejs-runtime/src/util.js');
+const { Shake } = await import('../../packs/module/threejs-runtime/src/Camera.js');
+const out = {}, snap = () => ({ reduced: a11y.reducedMotion, large: a11y.largeText });
+a11y.refresh(); out.default = snap();
+osReduce = true; a11y.refresh(); out.os = snap();
+const s1 = new Shake(); s1.add(0.8); out.shakeSilenced = { trauma: s1.trauma, offset: s1.offset().toArray() };
+mem.set('prosper.a11y', JSON.stringify({ reducedMotion: false })); a11y.refresh(); out.storedBeatsOs = snap();
+location.search = '?reduce=1'; a11y.refresh(); out.urlOn = snap();
+mem.set('prosper.a11y', JSON.stringify({ reducedMotion: true })); osReduce = true; location.search = '?reduce=0'; a11y.refresh(); out.urlOffBeatsAll = snap();
+location.search = ''; mem.clear(); osReduce = false; a11y.refresh();
+let heard = 0; const off = a11y.on(() => { heard++; });
+a11y.set('reducedMotion', true); a11y.set('largeText', true);
+out.set = { ...snap(), stored: JSON.parse(mem.get('prosper.a11y')), classes: [...classes].sort(), heard };
+off(); a11y.set('largeText', false); out.listenerRemoved = heard === 2 && !classes.has('pr-large-text');
+a11y.set('reducedMotion', false);
+const s2 = new Shake(); s2.add(0.8); const o = s2.offset(); out.shakeWorks = { trauma: s2.trauma, moves: Math.hypot(...o.toArray()) > 0 };
+a11y.set('reducedMotion', true); const s3 = new Shake(); s3.trauma = 0.9; out.existingTraumaSilenced = s3.offset().toArray().every((v) => v === 0);
+console.log(JSON.stringify(out));

@@ -27,6 +27,28 @@ export const store = {
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } },
 };
 
+// Accessibility preferences shared by every 3D game. Precedence: ?reduce=1 / ?large=1 in the URL, then the player's stored choice, then the
+// browser/OS setting (prefers-reduced-motion). Reduced motion turns off camera shake and UI animation; large text enlarges the HUD and menus.
+export const a11y = (() => {
+  const KEY = 'prosper.a11y', listeners = new Set();
+  const q = () => { try { return new URLSearchParams(location.search); } catch { return new URLSearchParams(); } };
+  const os = () => { try { return !!(matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; } };
+  const state = { reducedMotion: false, largeText: false };
+  const apply = () => {
+    const saved = store.get(KEY, {}) || {}, p = q();
+    state.reducedMotion = p.get('reduce') === '1' ? true : p.get('reduce') === '0' ? false : (typeof saved.reducedMotion === 'boolean' ? saved.reducedMotion : os());
+    state.largeText = p.get('large') === '1' ? true : p.get('large') === '0' ? false : !!saved.largeText;
+    try { if (typeof document !== 'undefined') { document.documentElement.classList.toggle('pr-reduce-motion', state.reducedMotion); document.documentElement.classList.toggle('pr-large-text', state.largeText); } } catch { /* no DOM */ }
+    for (const fn of listeners) fn(state);
+  };
+  apply();
+  return Object.assign(state, {
+    /** set('reducedMotion', true): remembered across sessions (the URL parameter still wins for that page). */
+    set(key, value) { store.set(KEY, { ...(store.get(KEY, {}) || {}), [key]: !!value }); apply(); },
+    refresh: apply, on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+  });
+})();
+
 export function el(tag, props = {}, children = []) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {

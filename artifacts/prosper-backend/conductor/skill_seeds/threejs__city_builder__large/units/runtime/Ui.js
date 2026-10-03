@@ -1,6 +1,6 @@
 // DOM UI kit: start menu, HUD slots, pause + settings, game-over/win, toasts. Real DOM (screen readers, the play
 // gate and tests can read it), themed through CSS variables from the config, responsive down to phones.
-import { el, store } from './util.js';
+import { el, store, a11y } from './util.js';
 
 const CSS = `
 :root{--accent:#35e0ff;--accent2:#ff2e9a;--bg:#02030a;--ink:#e8f1ff;--panel:rgba(8,12,34,.78);--font:'Segoe UI',system-ui,-apple-system,sans-serif}
@@ -26,6 +26,8 @@ const CSS = `
 .pr-btn.alt{background:var(--accent2);box-shadow:0 0 24px color-mix(in srgb,var(--accent2) 70%,transparent)}
 .pr-btn.ghost{background:transparent;color:var(--ink);border:1px solid color-mix(in srgb,var(--ink) 40%,transparent);box-shadow:none}
 .pr-best{opacity:.7;letter-spacing:.14em;margin-top:6px;font-size:.9em}
+.pr-reduce-motion .pr-title{animation:none}.pr-reduce-motion .pr-ui *,.pr-reduce-motion .pr-toast{transition:none!important;animation:none!important}
+.pr-large-text .pr-hud,.pr-large-text .pr-panel{zoom:1.25}
 .pr-settings{display:grid;grid-template-columns:auto 160px;gap:8px 14px;align-items:center;margin:10px 0}
 .pr-settings input[type=range]{accent-color:var(--accent)}
 .pr-toast{position:absolute;left:50%;top:18%;transform:translateX(-50%);padding:10px 20px;border-radius:12px;background:var(--panel);border:1px solid var(--accent);font-weight:700;letter-spacing:.1em;opacity:0;transition:opacity .25s}
@@ -76,7 +78,8 @@ export class Ui {
   _settings() {
     const a = this.audio, s = a ? a.settings : { master: 0.8, music: 0.5, sfx: 1 };
     const row = (label, key) => [el('label', { text: label }), el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s[key], 'aria-label': label, onInput: (e) => a && a.set(key, Number(e.target.value)) })];
-    return el('div', { class: 'pr-settings' }, [...row('Master', 'master'), ...row('Music', 'music'), ...row('Effects', 'sfx')]);
+    const toggle = (label, key) => [el('label', { text: label }), el('input', { type: 'checkbox', checked: !!a11y[key], 'aria-label': label, onChange: (e) => a11y.set(key, e.target.checked) })];
+    return el('div', { class: 'pr-settings' }, [...row('Master', 'master'), ...row('Music', 'music'), ...row('Effects', 'sfx'), ...toggle('Reduce motion', 'reducedMotion'), ...toggle('Large text', 'largeText')]);
   }
 
   setLoading(f, text) { this.loading.querySelector('i').style.width = Math.round(f * 100) + '%'; if (text) this.loading.querySelector('#pr-load-text').textContent = text; }

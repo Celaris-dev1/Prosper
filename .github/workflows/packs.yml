@@ -1,0 +1,97 @@
+# Pack CI: fast static checks and the pack/add-on/asset/signing test suites on every push and pull request,
+# and the full real play-gate regression of every template every night (and on demand).
+name: packs
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["artifacts/prosper-backend/**", "Docs/**", ".github/workflows/packs.yml"]
+  pull_request:
+    paths: ["artifacts/prosper-backend/**"]
+  schedule:
+    - cron: "17 3 * * *"          # nightly full regression
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: artifacts/prosper-backend
+
+env:
+  PROSPER_THREE_CACHE: ${{ github.workspace }}/.three-cache
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: artifacts/prosper-backend/requirements.txt }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Install
+        run: |
+          pip install -r requirements.txt pytest responses cryptography pillow scikit-image trimesh
+          npm install --no-audit --no-fund --prefix "$PROSPER_THREE_CACHE" three@0.170.0
+      - name: No secrets in the tree
+        working-directory: .
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.(production|local|[0-9]+))'; then echo "a .env file is tracked"; exit 1; fi
+      - name: Pack manifests, dependencies, licences, drift, signatures
+        run: |
+          python -m conductor.packs migrate
+          git diff --exit-code -- conductor data/skills data/packs || { echo "run 'python -m conductor.packs migrate' and commit"; exit 1; }
+          python -m conductor.packs validate
+          python -m conductor.packs regress --static
+          python -m conductor.addons
+      - name: Release guard
+        run: python scripts/make_release.py --check
+      - name: Tests (packs, add-ons, assets, signing, installer, docs, skills, knobs, runtime, template logic sims)
+        run: |
+          python -m pytest -q -p no:cacheprovider \
+            tests/test_packs.py tests/test_pack_signing.py tests/test_pack_install.py tests/test_pack_docs.py tests/test_pack_skills.py \
+            tests/test_pack_smoke.py tests/test_addons.py tests/test_addons3d.py tests/test_asset_gen.py tests/test_add_knobs.py tests/test_release_mode.py \
+            tests/test_runtime_a11y.py tests/test_celaris_packs.py \
+            tests/test_phaser_rpg_logic.py tests/test_phaser_management_logic.py tests/test_phaser_story_logic.py \
+            tests/test_threejs_td_logic.py tests/test_threejs_city_logic.py tests/test_threejs_racing_logic.py tests/test_threejs_platformer_logic.py \
+            tests/test_threejs_dungeon_logic.py tests/test_threejs_survival_logic.py
+      - name: Generated docs and skills are up to date
+        run: |
+          python -m conductor.packs docs
+          python -m conductor.packs skills
+          git diff --exit-code -- ../../Docs/templates ../../skills || { echo "docs/skills are stale: run 'python -m conductor.packs docs' and 'skills' and commit"; exit 1; }
+
+  play-gate:
+    # the real thing: every template is built and played in headless Chromium; any non-playable pack fails the run
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: artifacts/prosper-backend/requirements.txt }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          npm install --no-audit --no-fund --prefix "$PROSPER_THREE_CACHE" three@0.170.0
+          npx --yes playwright install --with-deps chromium
+      - name: Regress every template
+        run: python -m conductor.packs regress | tee regress.log
+      - name: Fail on any pack that is not playable
+        run: |
+          python - <<'PY'
+          import json, sys
+          rows = [json.loads(l) for l in open("data/packs/regression.jsonl") if l.strip()]
+          last = {}
+          for r in rows: last[r["id"]] = r
+          # known, tracked failures stay visible without failing the run (see PROGRESS.md): parked engines and the two weak Phaser templates
+          known = {"godot.arena_3d.small", "phaser.action.small", "phaser.arcade.small"}
+          bad = {k: v["verdict"] for k, v in last.items() if v["verdict"] not in ("playable", "skipped") and k not in known}
+          print("non-playable:", bad or "none")
+          sys.exit(1 if bad else 0)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: regression, path: "artifacts/prosper-backend/regress.log\nartifacts/prosper-backend/data/packs/regression.jsonl" }
