@@ -14,6 +14,7 @@ Side-view gravity: platformer, runner, metroidvania-lite.
 | `phaser.platformer.small` | small | perfected | 0 |
 | `phaser.runner.small` | small | gated | 7 |
 | `phaser.platformer.medium` | medium | gated | 0 |
+| `phaser.runner.medium` | medium | gated | 7 |
 
 **Start from `phaser.platformer.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
 
@@ -23,13 +24,13 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 | knob | type | range | meaning | in |
 |---|---|---|---|---|
-| `accent` | string | text | Accent colour | runner.small |
-| `accent2` | string | text | Second accent colour | runner.small |
-| `course` | int | 200..5000 | Course length in metres | runner.small |
-| `difficulty` | choice | easy / normal / hard | Run speed (easy 0.85x, hard 1.2x) and lives (easy +2, hard -1) | runner.small |
-| `lives` | int | 1..9 | Lives at the start | runner.small |
-| `shields` | bool | text | Shield pickups appear on the course | runner.small |
-| `title` | string | text | Title on the menu | runner.small |
+| `accent` | string | text | Accent colour | runner.medium, runner.small |
+| `accent2` | string | text | Second accent colour | runner.medium, runner.small |
+| `course` | int | 200..5000 | Course length in metres | runner.medium, runner.small |
+| `difficulty` | choice | easy / normal / hard | Run speed (easy 0.85x, hard 1.2x) and lives (easy +2, hard -1) | runner.medium, runner.small |
+| `lives` | int | 1..9 | Lives at the start | runner.medium, runner.small |
+| `shields` | bool | text | Shield pickups appear on the course | runner.medium, runner.small |
+| `title` | string | text | Title on the menu | runner.medium, runner.small |
 
 ## How the play gate judges it
 

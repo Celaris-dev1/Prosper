@@ -97,3 +97,26 @@ def test_pick_copies_files_and_the_licensing_engine_accepts_them(monkeypatch, tm
     assert not a["ok"] and a["uncovered"] == ["assets3d/extra.glb"]
     kits3d.pick("space-kit", ["craft_b"], dest)                              # a second pick extends the record
     assert licenses.audit(dest)["uncovered"] == ["assets3d/extra.glb"]
+
+
+def _png(w, h) -> bytes:
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h) + b"\x08\x06\x00\x00\x00"
+
+
+UI_KIT = {
+    "License.txt": "UI Pack\nLicense: (Creative Commons Zero, CC0)\n",
+    "PNG/Blue/button_a.png": _png(190, 49),
+    "PNG/Blue/icon_b.png": _png(32, 32),
+    "Preview.png": _png(10, 10),
+}
+
+
+def test_a_2d_texture_kit_is_catalogued_with_sizes_and_can_be_picked(monkeypatch, tmp_path):
+    monkeypatch.setattr(kits3d, "_download", lambda s: _zip(UI_KIT))
+    rows = kits3d.catalog("ui-pack")
+    assert {r["name"]: r["size"] for r in rows} == {"button_a": [190, 49], "icon_b": [32, 32]}      # the preview render is not an asset
+    assert [r["name"] for r in kits3d.catalog("ui-pack", "icon")] == ["icon_b"]
+    dest = tmp_path / "tpl"
+    r = kits3d.pick("ui-pack", ["button_a"], dest, subdir="assets")
+    assert r["missing"] == [] and (dest / "assets" / "button_a.png").is_file()
+    assert licenses.audit(dest)["ok"]
