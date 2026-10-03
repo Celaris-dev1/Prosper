@@ -27,7 +27,7 @@ function buildDrone(hot) {
 
 // Hovering gyroscope drones that home in on the player. Wave n spawns n + 2 of them on the arena edge.
 export class EnemyAI {
-  constructor(scene, world, fx) { this.scene = scene; this.world = world; this.fx = fx; this.list = []; this.wave = 0; this.t = 0; }
+  constructor(scene, world, fx) { this.scene = scene; this.world = world; this.fx = fx; this.list = []; this.wave = 0; this.t = 0; this.speedMul = 1; this.hpAdd = 0; this.events = []; }
 
   clear() { for (const e of this.list) this.scene.remove(e.group); this.list.length = 0; this.wave = 0; }
 
@@ -40,7 +40,7 @@ export class EnemyAI {
       d.group.position.set(Math.cos(a) * 26, 1.7, Math.sin(a) * 26);
       this.scene.add(d.group);
       this.fx.ring(d.group.position, 0xff2e9a, 3.2);        // spawn warning
-      Object.assign(d, { hp: 2 + Math.floor(this.wave / 3), speed: 3.2 + this.wave * 0.25 + Math.random() * 0.8, flash: 0 });
+      Object.assign(d, { hp: 2 + Math.floor(this.wave / 3) + this.hpAdd, speed: (3.2 + this.wave * 0.25 + Math.random() * 0.8) * this.speedMul, flash: 0 });
       this.list.push(d);
     }
   }
@@ -73,7 +73,7 @@ export class EnemyAI {
           scene.remove(b.mesh); bolts.splice(bi, 1); e.hp--; e.flash = 0.1;
           if (e.hp <= 0) {
             this.fx.burst(e.group.position, 0xff5a3c, 60, 10); this.fx.flash(e.group.position, 0xffa060, 6); this.fx.shake(0.35);
-            scene.remove(e.group); this.list.splice(ei, 1); killed++;
+            scene.remove(e.group); this.list.splice(ei, 1); killed++; this.events.push(['kill', e.group.position.clone()]);
           }
           break;
         }

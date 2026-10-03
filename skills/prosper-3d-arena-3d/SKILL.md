@@ -12,9 +12,31 @@ description: Build and customise 3d arena combat games with Prosper's 3d:arena_3
 | template | scale | verified | knobs |
 |---|---|---|---|
 | `godot.arena_3d.small` | small | **failing** | 0 |
-| `threejs.arena_3d.small` | small | gated | 0 |
+| `threejs.arena_3d.small` | small | gated | 6 |
+| `threejs.arena_3d.medium` | medium | gated | 6 |
+| `threejs.arena_3d.large` | large | gated | 6 |
 
 **Start from `threejs.arena_3d.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
+
+## Knobs
+
+Change these in `asset_manifest/config.json`; each has a safe range and the gate is the check that a change still plays.
+
+| knob | type | range | meaning | in |
+|---|---|---|---|---|
+| `accent` | string | text | UI accent colour | arena_3d.large, arena_3d.medium, arena_3d.small |
+| `accent2` | string | text | UI second colour | arena_3d.large, arena_3d.medium, arena_3d.small |
+| `difficulty` | choice | easy / normal / hard | Drone speed (easy 0.8x, hard 1.25x) and extra drone health on hard | arena_3d.large, arena_3d.medium, arena_3d.small |
+| `health` | int | 20..500 | Starting health | arena_3d.large, arena_3d.medium, arena_3d.small |
+| `title` | string | text | Title on the menu | arena_3d.large, arena_3d.medium, arena_3d.small |
+| `waves` | int | 1..12 | Waves to clear | arena_3d.large, arena_3d.medium, arena_3d.small |
+
+## Add-ons
+
+- `threejs.arena_3d.overdrive` — Chain six kills within eight seconds to trigger overdrive: for six seconds the mech fires twice as fast with an extra barrel, announced on screen. It stacks with power-ups and re-arms after it ends.
+- `threejs.arena_3d.power_ups` — Destroyed drones sometimes drop a glowing pickup (more often in later waves): rapid fire, triple shot, a one-hit shield or a repair. Walk over it to take it; timed ones count down, a pickup left on the floor fades after twelve seconds.
+- `threejs.common_3d.perf_overlay` — Press F3 to show frames per second, draw calls and triangles, coloured against a budget, and publishes the numbers to the play gate.
+- `threejs.common_3d.weather` — Rain or snow falls around the camera in cycles, with the fog thickening while it falls; players who prefer reduced motion get the fog only.
 
 ## How the play gate judges it
 

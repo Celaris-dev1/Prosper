@@ -1,18 +1,43 @@
 # three.js third-person arena template (small) — Ion Arena
 
-`threejs.arena_3d.small` · v1.0.1 · threejs · 3d:arena_3d · small
+`threejs.arena_3d.small` · v1.0.3 · threejs · 3d:arena_3d · small
 
-Third-person arena shooter in three.js: neon arena with pillars, walls, fog and shadows; WASD player relative to a chase camera with auto-aimed bolts; homing drones in five waves; DOM menu, HUD and game-over overlays; window.__prosper state probe (pipeline-owned, installProbe(renderer)) and userData.body marking so the state-based 3D play gate can judge it.
+Third-person arena shooter in three.js on the shared runtime: neon arena with pillars, walls, fog, bloom and shadows; WASD relative to a chase camera, auto-aimed bolts, jump; homing drones in waves; phone touch controls (stick, FIRE, JUMP), gamepad, sound effects, pause/settings and accessibility from the runtime; add-on host; ?online=1 puts players in a server-authoritative room on the Celaris backend. Knobs: title, waves, difficulty, health, accent colours.
+
+## How to play
+
+- **WASD / ARROWS**: move
+- **E**: jump
+- **SPACE / click**: fire (auto-aimed)
+- **Q R or right-drag**: turn the camera
+- **ESC**: pause
 
 ## Customisation knobs
 
-This pack declares no knobs yet.
+Edit `asset_manifest/config.json` (the agent edits config, not code). Every knob below has a safe range.
+
+| knob | type | default | range | what it does |
+|---|---|---|---|---|
+| `title` | string | `ION ARENA` | text | Title on the menu |
+| `waves` | int | `5` | 1 to 12 | Waves to clear |
+| `difficulty` | choice | `normal` | easy / normal / hard | Drone speed (easy 0.8x, hard 1.25x) and extra drone health on hard |
+| `health` | int | `100` | 20 to 500 | Starting health |
+| `accent` | string | `#35e0ff` | text | UI accent colour |
+| `accent2` | string | `#ff2e9a` | text | UI second colour |
+
+## Add-ons
+
+- `threejs.arena_3d.overdrive` (can be added; compose a medium/large build with `python -m conductor.addons compose`) — Chain six kills within eight seconds to trigger overdrive: for six seconds the mech fires twice as fast with an extra barrel, announced on screen. It stacks with power-ups and re-arms after it ends.
+- `threejs.arena_3d.power_ups` (can be added; compose a medium/large build with `python -m conductor.addons compose`) — Destroyed drones sometimes drop a glowing pickup (more often in later waves): rapid fire, triple shot, a one-hit shield or a repair. Walk over it to take it; timed ones count down, a pickup left on the floor fades after twelve seconds.
 
 ## Credits and licences
 
-Code: `LicenseRef-Proprietary`. Assets: none. Uncovered files: 0.
+Code: `LicenseRef-Proprietary`. Assets: CC0-1.0. Uncovered files: 0.
 
-No third-party assets.
+## CC0 1.0 Universal (CC0-1.0) — no attribution required; listed for transparency
+
+- Kenney Interface Sounds — Kenney (www.kenney.nl)
+- Kenney Sci Fi Sounds — Kenney (www.kenney.nl)
 
 ## Verification
 

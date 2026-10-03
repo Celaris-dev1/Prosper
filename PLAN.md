@@ -94,7 +94,7 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | third_person_3d | `threejs.third_person_3d.small` | Crypt Delve (procedural dungeon, melee, boss) | **[done]** |
 | strategy_3d | `threejs.strategy_3d.small` | Bastion Rush (3D tower defense, 3 maps) | **[done]** |
 | survival_coop_3d | `threejs.survival_coop_3d.small` | Wilds Watch (gather, build, zombie nights) | **[done]** |
-| arena_3d | `threejs.arena_3d.small` | Ion Arena (works; old style, own net client) | **[done]**, refactor **[next]** |
+| arena_3d | `threejs.arena_3d.small/.medium/.large` | Ion Arena on the shared runtime (touch controls, sounds, knobs, add-ons `power_ups`, `overdrive`; online mode kept and re-verified by the two-client gate) | **[done]** |
 | strategy_3d | `threejs.city_builder.small` (Hexhaven, hex city builder) | **[done]** |
 | third_person_3d | `threejs.space_trader.small` (Celaris-derived ships, markets, planets) | **[next]** |
 | arena_3d | `threejs.fps_range.small` (first-person shooter) | **[later]** |

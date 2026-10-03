@@ -23,7 +23,9 @@
 | [phaser.tower_defense.large](phaser.tower_defense.large.md) | phaser | wave_defense | large | gated | 0 |
 | [phaser.tower_defense.small](phaser.tower_defense.small.md) | phaser | wave_defense | small | gated | 4 |
 | [phaser.twinstick.small](phaser.twinstick.small.md) | phaser | top_down_action | small | gated | 6 |
-| [threejs.arena_3d.small](threejs.arena_3d.small.md) | threejs | 3d:arena_3d | small | gated | 0 |
+| [threejs.arena_3d.large](threejs.arena_3d.large.md) | threejs | 3d:arena_3d | large | gated | 6 |
+| [threejs.arena_3d.medium](threejs.arena_3d.medium.md) | threejs | 3d:arena_3d | medium | gated | 6 |
+| [threejs.arena_3d.small](threejs.arena_3d.small.md) | threejs | 3d:arena_3d | small | gated | 6 |
 | [threejs.city_builder.large](threejs.city_builder.large.md) | threejs | 3d:strategy_3d | large | gated | 8 |
 | [threejs.city_builder.medium](threejs.city_builder.medium.md) | threejs | 3d:strategy_3d | medium | gated | 8 |
 | [threejs.city_builder.small](threejs.city_builder.small.md) | threejs | 3d:strategy_3d | small | gated | 8 |
