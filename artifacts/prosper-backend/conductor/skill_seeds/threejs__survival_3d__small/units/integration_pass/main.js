@@ -97,7 +97,7 @@ async function main() {
   }
   // add-ons (weather, performance overlay, ...) reach the game only through this host; the common capabilities come from the runtime
   const host = new AddonHost({}), runner = new AddonRunner(host);
-  host.provide(game.addonCaps()); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
+  host.provide(game.addonCaps()); host.provide({ me, nights: () => nights, camp: CAMP, addScore: (n) => { game.score += n; } }); runner.installAll(ADDONS); window.__prosperAddonTest = () => runner.selfTestAll();
   game.hooks.start.push(() => host.emit('start')); game.hooks.over.push((won) => host.emit(won ? 'won' : 'lost'));
   game.hooks.update.push((dt) => runner.update(dt)); game.hooks.state.push(() => ({ addons: runner.report() }));
 
@@ -131,8 +131,8 @@ async function main() {
     me.update(dt, wish, blocked, { attack: inp.pressed('attack'), dodge: inp.pressed('dodge') });
     const c = clockAt(t, DAY_LEN, NIGHT_LEN); nights.update(dt, c); applyLight(c);
     for (const [kind, n] of nights.events.splice(0)) {
-      if (kind === 'dusk') { game.audio.play('dusk'); game.ui.banner(`NIGHT ${n + 1}`, 1800); }
-      else if (kind === 'dawn') { if (n + 1 >= K.nights && !over) { over = true; game.win(`${kills} zombies · ${K.nights} nights`, game.score + (n + 1) * 100 + me.hp); } else if (!over) { game.ui.banner(`DAY ${n + 2}`, 1600); game.score += 100; } }
+      if (kind === 'dusk') { host.emit('dusk', n); game.audio.play('dusk'); game.ui.banner(`NIGHT ${n + 1}`, 1800); }
+      else if (kind === 'dawn') { host.emit('dawn', n); if (n + 1 >= K.nights && !over) { over = true; game.win(`${kills} zombies · ${K.nights} nights`, game.score + (n + 1) * 100 + me.hp); } else if (!over) { game.ui.banner(`DAY ${n + 2}`, 1600); game.score += 100; } }
     }
     for (const z of nights.zombies) { z.update(dt, me, base, nights.zombies); if (z.struck) { const [s, dmg] = z.struck; z.struck = null; if (base.damage(s, dmg)) game.audio.play('crash', { volume: 0.6 }); else game.audio.play('hit', { volume: 0.3 }); } }
     nights.zombies = nights.zombies.filter((z) => { if (z.gone) { game.scene.remove(z.object); return false; } return true; });

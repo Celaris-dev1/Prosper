@@ -16,7 +16,7 @@ from conductor import addons
 SEEDS = Path(__file__).resolve().parents[1] / "skill_seeds"
 
 
-FAMILY_OF_GENRE = {"city_builder": "strategy_3d", "third_person_3d": "dungeon_3d"}      # a seed's add-on family is its genre unless named here
+FAMILY_OF_GENRE = {"city_builder": "strategy_3d", "third_person_3d": "dungeon_3d", "survival_coop_3d": "survival_3d"}      # a seed's add-on family is its genre unless named here
 
 
 def compose(small: str, scale: str, family: str = "", dest: str = "") -> Dict[str, Any]:

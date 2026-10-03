@@ -102,7 +102,7 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | platformer_3d | `threejs.obby.small` (parkour course, checkpoints) | **[later]** |
 | survival_coop_3d | `threejs.sandbox_build.small` (voxel-style building) | **[later]** |
 | medium/large | `threejs.city_builder.medium/.large` | **[done]** |
-| medium/large | `threejs.{platformer_3d,racing_3d,third_person_3d,survival_coop_3d}.medium/.large` (weather; large adds the performance overlay) | **[done]**; genre add-ons: racing (`ghost_lap`, `item_boxes`), platformer (`double_jump`, `speedrun_timer`), dungeon/third-person (`combo_counter`, `floor_modifiers`) **[done]**; survival_coop and arena **[next]** |
+| medium/large | `threejs.{platformer_3d,racing_3d,third_person_3d,survival_coop_3d}.medium/.large` (weather; large adds the performance overlay) | **[done]**; genre add-ons: racing (`ghost_lap`, `item_boxes`), platformer (`double_jump`, `speedrun_timer`), dungeon/third-person (`combo_counter`, `floor_modifiers`) **[done]**; survival_coop (`supply_drops`, `blood_moon`) **[done]**; arena **[next]** |
 | multiplayer | every 3D template: `?online=1` ghosts + mirrored events on the Celaris relay | **[done]** for 5, **[next]** for the rest |
 | gap | server-authoritative rooms for competitive games (arena template has it; extend to kart/FPS) | **[gap]** **[later]** |
 

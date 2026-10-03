@@ -1,6 +1,6 @@
 # three.js survival template (small) — Wilds Watch
 
-`threejs.survival_coop_3d.small` · v1.0.4 · threejs · 3d:survival_coop_3d · small
+`threejs.survival_coop_3d.small` · v1.0.5 · threejs · 3d:survival_coop_3d · small
 
 Third-person survival in three.js on the shared runtime: gather wood and stone by chopping and mining, build a base on a grid (walls, campfires, spike traps), sharpen your axe, and hold a camp against zombies that rush it every night for as many nights as you choose. Day and night cycle with dusk and dawn lighting, a seeded world of Kenney CC0 survival-kit trees, rocks and props, a rigged survivor with swing and roll, zombies that path to the nearest target and chew through walls. Whole nights are simulated headless in tests. Knobs: nights, difficulty, day length, world seed, accent colours. ?online=1 shows other survivors and mirrors builds and harvests.
 
@@ -28,6 +28,11 @@ Edit `asset_manifest/config.json` (the agent edits config, not code). Every knob
 | `seed` | int | `0` | 0 to 999999 | 0 = random world; any other number gives the same world (and a shared one in co-op) |
 | `accent` | string | `#ffb347` | text | UI accent colour |
 | `accent2` | string | `#8bd36b` | text | UI second colour |
+
+## Add-ons
+
+- `threejs.survival_3d.blood_moon` (can be added; compose a medium/large build with `python -m conductor.addons compose`) — Every third night is a blood moon: the horde is half as big again and every zombie is faster, announced at dusk. Surviving it pays a score bonus at dawn.
+- `threejs.survival_3d.supply_drops` (can be added; compose a medium/large build with `python -m conductor.addons compose`) — Every dawn a supply crate lands somewhere around the camp, marked by a tall beam of light; walk onto it for wood and stone, more each day. A crate nobody picked up is gone by dusk.
 
 ## Credits and licences
 
