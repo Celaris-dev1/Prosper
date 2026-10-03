@@ -11,6 +11,7 @@
     history [ID]                    past regression runs
     vendor TEMPLATE_ID              copy the three.js runtime pack into a template as runtime/ (records its hash)
     export ID --to DIR              copy a pack and the packs it requires (dependencies first) into DIR
+    smoke [ID ...]                  boot every Node service of the pack, ask each one question, check it survives (PROSPER_PACK_SOURCES)
     celaris REPO [--write]          carve the Celaris repo into service and module packs (writes REPO/packs/*)
 """
 from __future__ import annotations
@@ -36,6 +37,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("history"); p.add_argument("id", nargs="?")
     p = sub.add_parser("vendor"); p.add_argument("id")
     p = sub.add_parser("export"); p.add_argument("id"); p.add_argument("--to", required=True)
+    p = sub.add_parser("smoke"); p.add_argument("ids", nargs="*")
     p = sub.add_parser("celaris"); p.add_argument("repo"); p.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
 
@@ -52,6 +54,14 @@ def main(argv=None) -> int:
         res = _r.export(a.id, a.to)
         print(" -> ".join(res["order"]), f"\n{res['files']} files in {res['out']}")
         return 0
+    if a.cmd == "smoke":
+        from . import smoke as _sm
+        rows = _sm.smoke_all(a.ids or None)
+        for r in rows:
+            print(f"{r['verdict']:14s} {r['id']:30s} {r.get('seconds', 0):6.1f}s  {r.get('detail', '')[:200]}")
+            for sv in r.get("services", []):
+                print(f"   {sv['verdict']:14s} {sv['service']:24s} {sv.get('ports', '')} {sv.get('answered', '')}" + (f"  {sv.get('detail', '')[:160]}" if sv['verdict'] != 'boots' else ""))
+        return 1 if any(r["verdict"] not in ("boots", "skipped") for r in rows) else 0
     if a.cmd == "celaris":
         from . import celaris
         packs = celaris.carve(a.repo, a.write)
