@@ -12,6 +12,8 @@ Co-op survival and crafting: gather, build, defend, persist a shared world.
 | template | scale | verified | knobs |
 |---|---|---|---|
 | `threejs.survival_coop_3d.small` | small | gated | 7 |
+| `threejs.survival_coop_3d.medium` | medium | gated | 7 |
+| `threejs.survival_coop_3d.large` | large | gated | 7 |
 
 **Start from `threejs.survival_coop_3d.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
 
@@ -21,13 +23,18 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 | knob | type | range | meaning | in |
 |---|---|---|---|---|
-| `accent` | string | text | UI accent colour | survival_coop_3d.small |
-| `accent2` | string | text | UI second colour | survival_coop_3d.small |
-| `day_length` | int | 40..300 | Seconds of daylight (nights are 60s) | survival_coop_3d.small |
-| `difficulty` | choice | easy / normal / hard | Zombie health and horde size | survival_coop_3d.small |
-| `nights` | int | 1..12 | Nights to survive | survival_coop_3d.small |
-| `seed` | int | 0..999999 | 0 = random world; any other number gives the same world (and a shared one in co-op) | survival_coop_3d.small |
-| `title` | string | text | Title on the menu | survival_coop_3d.small |
+| `accent` | string | text | UI accent colour | survival_coop_3d.large, survival_coop_3d.medium, survival_coop_3d.small |
+| `accent2` | string | text | UI second colour | survival_coop_3d.large, survival_coop_3d.medium, survival_coop_3d.small |
+| `day_length` | int | 40..300 | Seconds of daylight (nights are 60s) | survival_coop_3d.large, survival_coop_3d.medium, survival_coop_3d.small |
+| `difficulty` | choice | easy / normal / hard | Zombie health and horde size | survival_coop_3d.large, survival_coop_3d.medium, survival_coop_3d.small |
+| `nights` | int | 1..12 | Nights to survive | survival_coop_3d.large, survival_coop_3d.medium, survival_coop_3d.small |
+| `seed` | int | 0..999999 | 0 = random world; any other number gives the same world (and a shared one in co-op) | survival_coop_3d.large, survival_coop_3d.medium, survival_coop_3d.small |
+| `title` | string | text | Title on the menu | survival_coop_3d.large, survival_coop_3d.medium, survival_coop_3d.small |
+
+## Add-ons
+
+- `threejs.common_3d.perf_overlay` — Press F3 to show frames per second, draw calls and triangles, coloured against a budget, and publishes the numbers to the play gate.
+- `threejs.common_3d.weather` — Rain or snow falls around the camera in cycles, with the fog thickening while it falls; players who prefer reduced motion get the fog only.
 
 ## How the play gate judges it
 

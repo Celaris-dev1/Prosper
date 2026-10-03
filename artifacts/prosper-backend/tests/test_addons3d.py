@@ -84,6 +84,10 @@ def test_perf_overlay_counts_whole_frames_and_flags_budget(sim):
     assert p["overBudget"] and p["text"] and p["budget"] == [0, 3] and p["fps"] > 0
 
 
+def test_perf_overlay_fps_counts_rendered_frames_not_update_steps(sim):
+    assert 25 <= sim["perfFps"]["fps"] <= 35, sim["perfFps"]          # 15 animation frames in 0.5 s, while 30 fixed steps ran
+
+
 def test_add_ons_install_before_the_city_exists(sim):
     assert sim["earlyInstall"] and sim["earlyThenPlays"], sim
 

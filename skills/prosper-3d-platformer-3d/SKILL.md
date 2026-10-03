@@ -12,6 +12,8 @@ description: Build and customise 3d platforming games with Prosper's 3d:platform
 | template | scale | verified | knobs |
 |---|---|---|---|
 | `threejs.platformer_3d.small` | small | gated | 7 |
+| `threejs.platformer_3d.medium` | medium | gated | 7 |
+| `threejs.platformer_3d.large` | large | gated | 7 |
 
 **Start from `threejs.platformer_3d.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
 
@@ -21,13 +23,18 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 | knob | type | range | meaning | in |
 |---|---|---|---|---|
-| `accent` | string | text | UI accent colour | platformer_3d.small |
-| `accent2` | string | text | UI second colour | platformer_3d.small |
-| `character` | choice | oobi / oodi / ooli / oopi / oozi | Player character | platformer_3d.small |
-| `difficulty` | choice | easy / normal / hard | Hazard density | platformer_3d.small |
-| `lives` | int | 1..9 | Lives per run | platformer_3d.small |
-| `start_level` | int | 1..3 | First level | platformer_3d.small |
-| `title` | string | text | Title on the menu | platformer_3d.small |
+| `accent` | string | text | UI accent colour | platformer_3d.large, platformer_3d.medium, platformer_3d.small |
+| `accent2` | string | text | UI second colour | platformer_3d.large, platformer_3d.medium, platformer_3d.small |
+| `character` | choice | oobi / oodi / ooli / oopi / oozi | Player character | platformer_3d.large, platformer_3d.medium, platformer_3d.small |
+| `difficulty` | choice | easy / normal / hard | Hazard density | platformer_3d.large, platformer_3d.medium, platformer_3d.small |
+| `lives` | int | 1..9 | Lives per run | platformer_3d.large, platformer_3d.medium, platformer_3d.small |
+| `start_level` | int | 1..3 | First level | platformer_3d.large, platformer_3d.medium, platformer_3d.small |
+| `title` | string | text | Title on the menu | platformer_3d.large, platformer_3d.medium, platformer_3d.small |
+
+## Add-ons
+
+- `threejs.common_3d.perf_overlay` — Press F3 to show frames per second, draw calls and triangles, coloured against a budget, and publishes the numbers to the play gate.
+- `threejs.common_3d.weather` — Rain or snow falls around the camera in cycles, with the fog thickening while it falls; players who prefer reduced motion get the fog only.
 
 ## How the play gate judges it
 

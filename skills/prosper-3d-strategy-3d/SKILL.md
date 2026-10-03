@@ -41,6 +41,8 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 ## Add-ons
 
+- `threejs.common_3d.perf_overlay` — Press F3 to show frames per second, draw calls and triangles, coloured against a budget, and publishes the numbers to the play gate.
+- `threejs.common_3d.weather` — Rain or snow falls around the camera in cycles, with the fog thickening while it falls; players who prefer reduced motion get the fog only.
 - `threejs.strategy_3d.airstrike` — Press B to call an airstrike that hits every enemy on the board for heavy damage, with a long cooldown, a ring of fire on each target and a toast when it is ready again.
 - `threejs.strategy_3d.day_night` — The sun moves with the days: warm dawn, bright noon, orange dusk, dim blue night, with the sky tint following.
 - `threejs.strategy_3d.extra_waves` — Adds five more, harder waves after the original ten, with a boss every third wave, so a strong defence has something left to fight.

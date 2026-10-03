@@ -102,7 +102,7 @@ Scales: **small** (single-screen loop), **medium** (small + 2-3 add-ons baked in
 | platformer_3d | `threejs.obby.small` (parkour course, checkpoints) | **[later]** |
 | survival_coop_3d | `threejs.sandbox_build.small` (voxel-style building) | **[later]** |
 | medium/large | `threejs.city_builder.medium/.large` | **[done]** |
-| medium/large | medium for the other smalls via 3D add-ons; large for dungeon, survival, space trader | **[next]**/**[later]** |
+| medium/large | `threejs.{platformer_3d,racing_3d,third_person_3d,survival_coop_3d}.medium/.large` (weather; large adds the performance overlay) | **[done]** (genre-specific add-ons for these four **[next]**) |
 | multiplayer | every 3D template: `?online=1` ghosts + mirrored events on the Celaris relay | **[done]** for 5, **[next]** for the rest |
 | gap | server-authoritative rooms for competitive games (arena template has it; extend to kart/FPS) | **[gap]** **[later]** |
 
@@ -198,7 +198,7 @@ Every template exposes a small set of safe knobs (title, difficulty, length, see
 - **[next]** Fix or retire failing and weak packs (`godot.arena_3d.small`, `phaser.action.small`, `phaser.arcade.small`).
 - **[gap]** Screenshot baseline per template (detect a blank or regressed look).
 - **[done]** Accessibility in the 3D runtime: reduced motion and large text (keyboard-only play already worked). **[gap]** Contrast check and the same for Phaser templates.
-- **[gap]** Performance budget per engine (draw calls, bundle size) enforced by the gate.
+- **[wip]** Performance budget: the 3D `perf_overlay` add-on measures fps, draw calls and triangles against a budget and publishes them; the gate does not enforce it yet **[gap]**.
 
 ---
 

@@ -1,6 +1,6 @@
 # three.js survival template (small) — Wilds Watch
 
-`threejs.survival_coop_3d.small` · v1.0.2 · threejs · 3d:survival_coop_3d · small
+`threejs.survival_coop_3d.small` · v1.0.4 · threejs · 3d:survival_coop_3d · small
 
 Third-person survival in three.js on the shared runtime: gather wood and stone by chopping and mining, build a base on a grid (walls, campfires, spike traps), sharpen your axe, and hold a camp against zombies that rush it every night for as many nights as you choose. Day and night cycle with dusk and dawn lighting, a seeded world of Kenney CC0 survival-kit trees, rocks and props, a rigged survivor with swing and roll, zombies that path to the nearest target and chew through walls. Whole nights are simulated headless in tests. Knobs: nights, difficulty, day length, world seed, accent colours. ?online=1 shows other survivors and mirrors builds and harvests.
 

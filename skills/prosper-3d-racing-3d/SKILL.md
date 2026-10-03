@@ -12,6 +12,8 @@ Vehicle racing on a 3D track: kart, arcade racer, drift, time trial.
 | template | scale | verified | knobs |
 |---|---|---|---|
 | `threejs.racing_3d.small` | small | gated | 9 |
+| `threejs.racing_3d.medium` | medium | gated | 9 |
+| `threejs.racing_3d.large` | large | gated | 9 |
 
 **Start from `threejs.racing_3d.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
 
@@ -21,15 +23,20 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 | knob | type | range | meaning | in |
 |---|---|---|---|---|
-| `accent` | string | text | UI accent colour | racing_3d.small |
-| `accent2` | string | text | UI second colour | racing_3d.small |
-| `ai_count` | int | 0..7 | Opponent cars | racing_3d.small |
-| `car_color` | choice | Red / Green / Orange / White | Player car | racing_3d.small |
-| `difficulty` | choice | easy / normal / hard | Opponent speed and mistakes | racing_3d.small |
-| `laps` | int | 1..10 | Laps per race | racing_3d.small |
-| `time_of_day` | choice | day / sunset / night | Sky, sun and fog | racing_3d.small |
-| `title` | string | text | Title on the menu | racing_3d.small |
-| `track` | choice | oval / twisty / figure | Track layout | racing_3d.small |
+| `accent` | string | text | UI accent colour | racing_3d.large, racing_3d.medium, racing_3d.small |
+| `accent2` | string | text | UI second colour | racing_3d.large, racing_3d.medium, racing_3d.small |
+| `ai_count` | int | 0..7 | Opponent cars | racing_3d.large, racing_3d.medium, racing_3d.small |
+| `car_color` | choice | Red / Green / Orange / White | Player car | racing_3d.large, racing_3d.medium, racing_3d.small |
+| `difficulty` | choice | easy / normal / hard | Opponent speed and mistakes | racing_3d.large, racing_3d.medium, racing_3d.small |
+| `laps` | int | 1..10 | Laps per race | racing_3d.large, racing_3d.medium, racing_3d.small |
+| `time_of_day` | choice | day / sunset / night | Sky, sun and fog | racing_3d.large, racing_3d.medium, racing_3d.small |
+| `title` | string | text | Title on the menu | racing_3d.large, racing_3d.medium, racing_3d.small |
+| `track` | choice | oval / twisty / figure | Track layout | racing_3d.large, racing_3d.medium, racing_3d.small |
+
+## Add-ons
+
+- `threejs.common_3d.perf_overlay` — Press F3 to show frames per second, draw calls and triangles, coloured against a budget, and publishes the numbers to the play gate.
+- `threejs.common_3d.weather` — Rain or snow falls around the camera in cycles, with the fog thickening while it falls; players who prefer reduced motion get the fog only.
 
 ## How the play gate judges it
 

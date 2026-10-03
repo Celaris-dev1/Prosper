@@ -12,6 +12,8 @@ Third-person action/adventure: exploration, melee, quests, small open world.
 | template | scale | verified | knobs |
 |---|---|---|---|
 | `threejs.third_person_3d.small` | small | gated | 7 |
+| `threejs.third_person_3d.medium` | medium | gated | 7 |
+| `threejs.third_person_3d.large` | large | gated | 7 |
 
 **Start from `threejs.third_person_3d.small`**: it passes the real play gate. Bigger sizes are the same template with add-ons composed in, never a rewrite.
 
@@ -21,13 +23,18 @@ Change these in `asset_manifest/config.json`; each has a safe range and the gate
 
 | knob | type | range | meaning | in |
 |---|---|---|---|---|
-| `accent` | string | text | UI accent colour | third_person_3d.small |
-| `accent2` | string | text | UI second colour | third_person_3d.small |
-| `difficulty` | choice | easy / normal / hard | Enemy health, damage and count | third_person_3d.small |
-| `floors` | int | 1..8 | Floors to descend; the last one has the Warden boss | third_person_3d.small |
-| `hero` | choice | character-human / character-orc | Player character model | third_person_3d.small |
-| `seed` | int | 0..999999 | 0 = random dungeon each run; any other number gives the same dungeon (and a shared one in co-op) | third_person_3d.small |
-| `title` | string | text | Title on the menu | third_person_3d.small |
+| `accent` | string | text | UI accent colour | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+| `accent2` | string | text | UI second colour | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+| `difficulty` | choice | easy / normal / hard | Enemy health, damage and count | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+| `floors` | int | 1..8 | Floors to descend; the last one has the Warden boss | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+| `hero` | choice | character-human / character-orc | Player character model | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+| `seed` | int | 0..999999 | 0 = random dungeon each run; any other number gives the same dungeon (and a shared one in co-op) | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+| `title` | string | text | Title on the menu | third_person_3d.large, third_person_3d.medium, third_person_3d.small |
+
+## Add-ons
+
+- `threejs.common_3d.perf_overlay` — Press F3 to show frames per second, draw calls and triangles, coloured against a budget, and publishes the numbers to the play gate.
+- `threejs.common_3d.weather` — Rain or snow falls around the camera in cycles, with the fog thickening while it falls; players who prefer reduced motion get the fog only.
 
 ## How the play gate judges it
 

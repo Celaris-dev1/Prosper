@@ -77,6 +77,13 @@ out.selfTests = await (async () => { const r = rig(); r.runner.installAll([[dayN
   const normal = run(false), calm = run(true);
   out.weather = { planDeterministic: JSON.stringify(p1) === JSON.stringify(p2), planOrdered: p1.every((x, i) => x.to > x.from && (i === 0 || x.from > p1[i - 1].to)), spells: p1.length, normal, calm,
     fogThickens: normal.maxFog > 0.01 * 1.5, calmKeepsFog: calm.maxFog > 0.01 * 1.5, calmNoParticles: calm.sawParticles === false, noFogOk: (() => { const sc = new THREE.Scene(); const h = new AddonHost({}); h.provide({ scene: sc, camera: new THREE.PerspectiveCamera(), a11y: { reducedMotion: false } }); const r = new AddonRunner(h); r.installAll([[weather, {}]]); for (let i = 0; i < 400; i++) r.update(0.1); return r.report().weather.installed; })() }; }
+{ // fps counts animation frames, not update steps: 15 animation frames in half a (fake) second is 30 fps even though 30 fixed steps ran
+  const cbs = []; globalThis.requestAnimationFrame = (f) => { cbs.push(f); return cbs.length; }; let clock = 0;
+  globalThis.document = { createElement: () => ({ style: {}, setAttribute() {}, remove() {}, textContent: '' }) };
+  const info = { render: { calls: 5, triangles: 5 }, autoReset: true, reset() {} }; const h = new AddonHost({}); h.provide({ renderer: { info }, uiRoot: { append() {} } });
+  const r = new AddonRunner(h); r.installAll([[perf, { now: () => clock }]]);
+  for (let i = 0; i < 32; i++) { clock += 1000 / 60; if (i % 2 === 0) { const f = cbs.splice(0); f.forEach((c) => c()); } r.update(1 / 60); }
+  const f1 = r.report().perf_overlay.fps; delete globalThis.requestAnimationFrame; out.perfFps = { fps: f1 }; }
 { const made = []; globalThis.document = { createElement: () => { const e = { style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, remove() { this.removed = true; }, textContent: '' }; made.push(e); return e; } };
   const root = { append(e) { (root.kids ||= []).push(e); } }; const info = { render: { calls: 120, triangles: 50000 }, autoReset: true, reset() { this.resets = (this.resets || 0) + 1; } };
   const h = new AddonHost({}); h.provide({ renderer: { info }, uiRoot: root }); const r = new AddonRunner(h); r.installAll([[perf, { maxDrawCalls: 100, maxTriangles: 600000, minFps: 30 }]]);

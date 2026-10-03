@@ -20,6 +20,11 @@ export const addon = {
     box.style.cssText = 'position:absolute;left:8px;bottom:8px;padding:6px 10px;font:12px monospace;background:rgba(0,0,0,.7);color:#9f9;border-radius:6px;display:none;z-index:9;pointer-events:none;white-space:pre';
     box.setAttribute('aria-hidden', 'true'); root.append(box);
     renderer.info.autoReset = false;
+    // frames per second must count rendered frames (animation frames), not the game's fixed update steps, which run at 60 a second of game time whatever the screen does
+    const now = opts.now || (() => performance.now());
+    const hasRaf = typeof requestAnimationFrame === 'function'; let raf = 0, rafAt = now(), alive = true;
+    const tick = () => { raf++; if (alive) requestAnimationFrame(tick); };
+    if (hasRaf) requestAnimationFrame(tick);
     let shown = false, frames = 0, acc = 0, cur = { drawCalls: 0, triangles: 0 }, last = { fps: 0, drawCalls: 0, triangles: 0 }, broken = [];
     const onKey = (e) => { if (e.code === 'F3') { e.preventDefault(); shown = !shown; box.style.display = shown ? 'block' : 'none'; } };
     const win = typeof window !== 'undefined' ? window : globalThis;
@@ -31,12 +36,13 @@ export const addon = {
         const info = renderer.info.render; cur = { drawCalls: info.calls, triangles: info.triangles }; renderer.info.reset();
         frames++; acc += dt;
         if (acc < 0.5) return;
-        last = { fps: Math.round(frames / acc), ...cur };
-        frames = 0; acc = 0; broken = overBudget(last, budget);
+        const wall = (now() - rafAt) / 1000;
+        last = { fps: hasRaf && wall > 0 ? Math.round(raf / wall) : Math.round(frames / acc), ...cur };
+        raf = 0; rafAt = now(); frames = 0; acc = 0; broken = overBudget(last, budget);
         box.style.color = broken.length ? '#f88' : '#9f9';
         box.textContent = `${last.fps} fps\n${last.drawCalls} draw calls\n${last.triangles} triangles` + (broken.length ? '\nOVER: ' + broken.join(', ') : '');
       },
-      destroy() { renderer.info.autoReset = true; if (win.removeEventListener) win.removeEventListener('keydown', onKey); box.remove(); },
+      destroy() { alive = false; renderer.info.autoReset = true; if (win.removeEventListener) win.removeEventListener('keydown', onKey); box.remove(); },
       report: () => ({ ...last, overBudget: broken.length > 0 }),
       selfTest: async () => { const ok = overBudget({ drawCalls: 10, triangles: 10, fps: 60 }, budget).length === 0 && overBudget({ drawCalls: 9999, triangles: 10, fps: 60 }, budget).length === 1; return { ok, detail: 'budget check' }; },
     };
