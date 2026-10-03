@@ -128,7 +128,9 @@ def main(argv=None) -> int:
                 print(("ok   " if r["ok"] else "FAIL ") + f"{pid:34s} {r['reason']}"); bad += 0 if r["ok"] else 1
             return 1 if bad else 0
         priv = Path(a.key).read_bytes() if a.key else None
-        idx = _st.build_index([mf.read(entries[i][0].dir) if (entries[i][0].dir / mf.MANIFEST).is_file() else packs[i] for i in ids], priv, only_verified=a.verified_only)
+        from . import changelog as _cl
+        logs = {i: _cl.for_pack(entries[i][0].dir) for i in ids}
+        idx = _st.build_index([mf.read(entries[i][0].dir) if (entries[i][0].dir / mf.MANIFEST).is_file() else packs[i] for i in ids], priv, only_verified=a.verified_only, changelogs=logs)
         Path(a.out).write_text(json.dumps(idx, indent=2), encoding="utf-8")
         print(f"{idx['count']} packs in {a.out}" + (" (signed)" if priv else " (unsigned)"))
         return 0

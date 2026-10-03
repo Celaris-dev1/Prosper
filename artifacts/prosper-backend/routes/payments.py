@@ -41,7 +41,7 @@ from pydantic import BaseModel
 
 from core.pin_generator import (
     list_pins, record_pin, revoke_pin, tier_price_id, TIER_SEATS,
-    find_pin_by_subscription_id, flag_pin_payment_failed,
+    find_pin_by_subscription_id, find_pin_by_session_id, flag_pin_payment_failed,
     unflag_pin_payment_failed, update_pin_tier,
 )
 from core.emailer import send_pin_email, send_subscription_event_email
@@ -164,25 +164,39 @@ async def stripe_webhook(request: Request):
     sig     = request.headers.get("stripe-signature", "")
     secret  = os.getenv("STRIPE_WEBHOOK_SECRET", "")
 
-    stripe = _stripe()
-
+    # Fail closed. Without a signing secret anyone could post a fake "purchase completed" and be issued a paid PIN, so an unconfigured
+    # webhook refuses everything. Only a developer build (core.release) may skip the check, for local testing.
+    import json
+    from core.release import license_bypass_active
+    from core.stripe_signature import SignatureError, verify as _verify_sig
     if secret:
         try:
-            event = stripe.Webhook.construct_event(payload, sig, secret)
-        except stripe.error.SignatureVerificationError:
-            raise HTTPException(400, "Invalid webhook signature")
+            _verify_sig(payload, sig, secret)
+        except SignatureError as e:
+            raise HTTPException(400, f"Invalid webhook signature: {e}")
+    elif license_bypass_active():
+        print("⚠️  STRIPE_WEBHOOK_SECRET is not set: accepting an UNSIGNED webhook (developer build only)")
     else:
-        import json
+        raise HTTPException(503, "Webhook signing secret is not configured (STRIPE_WEBHOOK_SECRET); refusing unsigned events.")
+    try:
         event = json.loads(payload)
+    except ValueError:
+        raise HTTPException(400, "Webhook body is not JSON")
 
     etype = event["type"]
 
     # ── New purchase ────────────────────────────────────────────────────────
     if etype == "checkout.session.completed":
         session         = event["data"]["object"]
-        tier            = session.get("metadata", {}).get("tier", "solo")
+        tier            = (session.get("metadata") or {}).get("tier", "solo")
         email           = (session.get("customer_details") or {}).get("email", "")
         subscription_id = session.get("subscription", "")
+        if tier not in TIERS:
+            raise HTTPException(400, f"Unknown tier {tier!r} in the checkout session")
+        if session.get("payment_status", "paid") not in ("paid", "no_payment_required"):
+            return {"received": True, "ignored": "not paid yet"}           # an asynchronous payment that has not cleared: Stripe sends another event when it does
+        if find_pin_by_session_id(session.get("id", "")):
+            return {"received": True, "duplicate": True}                    # Stripe retried this event: the customer already has a PIN
 
         pin = record_pin(
             tier=tier,
@@ -281,6 +295,8 @@ async def stripe_webhook(request: Request):
                         price_id = items[0].get("price", {}).get("id", "")
                         new_tier = _tier_from_price_id(price_id)
 
+                if new_tier not in TIERS:
+                    new_tier = ""                                           # an unknown plan name never changes a customer's tier
                 if new_tier and new_tier != record.get("tier"):
                     old_tier = record.get("tier", "unknown")
                     update_pin_tier(record["pin"], new_tier)

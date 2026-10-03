@@ -50,12 +50,17 @@ def index_entry(m: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def build_index(packs: Iterable[Dict[str, Any]], private_pem: Optional[bytes] = None, only_verified: bool = False) -> Dict[str, Any]:
+def build_index(packs: Iterable[Dict[str, Any]], private_pem: Optional[bytes] = None, only_verified: bool = False,
+                changelogs: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
+    """``changelogs`` maps a pack id to its version history (conductor.packs.changelog.for_pack); it is part of the signed listing."""
     entries: List[Dict[str, Any]] = []
     for m in sorted(packs, key=lambda x: x["id"]):
         if m.get("failing") or (only_verified and (m.get("verified") or {}).get("level", "none") == "none"):
             continue
-        entries.append(index_entry(m))
+        e = index_entry(m)
+        if changelogs and changelogs.get(m["id"]):
+            e["changelog"] = changelogs[m["id"]]
+        entries.append(e)
     index: Dict[str, Any] = {"schema": 1, "generated_at": int(time.time()), "count": len(entries), "packs": entries}
     if private_pem:
         from cryptography.hazmat.primitives import serialization

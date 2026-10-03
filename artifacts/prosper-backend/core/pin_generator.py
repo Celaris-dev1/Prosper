@@ -93,6 +93,7 @@ class PinRecord:
     revoked: bool = False                # NEW 3.08 — soft-revoke (keeps audit trail)
     payment_failed: bool = False         # NEW 3.08 — flagged by invoice.payment_failed
     payment_failed_at: Optional[float] = None
+    machines: Optional[list] = None      # every machine this PIN is active on (a Team plan has several seats)
 
 
 def generate_pin() -> str:
@@ -139,6 +140,16 @@ def record_pin(
 def lookup_pin(pin: str) -> Optional[dict]:
     """Return the PIN record or None if not found."""
     return _load_db().get(pin)
+
+
+def find_pin_by_session_id(session_id: str) -> Optional[dict]:
+    """The PIN issued for a Stripe checkout session (Stripe retries webhooks: a repeat must not issue a second PIN)."""
+    if not session_id:
+        return None
+    for record in _load_db().values():
+        if record.get("stripe_session_id") == session_id:
+            return record
+    return None
 
 
 def find_pin_by_subscription_id(subscription_id: str) -> Optional[dict]:
@@ -219,3 +230,43 @@ def update_pin_tier(pin: str, new_tier: str) -> bool:
 def list_pins() -> list[dict]:
     """Return all PIN records (admin use only)."""
     return list(_load_db().values())
+
+
+def machines_of(rec: dict) -> list:
+    """The machines a PIN is active on. A record from before seats were tracked has only the single legacy machine_id; an explicit (even
+    empty) list always wins, otherwise freeing the last seat would fall back to the legacy field and never free it."""
+    if rec.get("machines") is not None:
+        return list(rec["machines"])
+    return [rec["machine_id"]] if rec.get("machine_id") else []
+
+
+def add_machine(pin: str, machine_id: str) -> str:
+    """Activate the PIN on a machine. 'ok' (new or already active there), 'full' (all seats are in use) or 'unknown'. Seats come from the plan."""
+    db = _load_db()
+    rec = db.get(pin)
+    if rec is None:
+        return "unknown"
+    machines = machines_of(rec)
+    if machine_id in machines:
+        return "ok"
+    if len(machines) >= int(rec.get("seats") or 1):
+        return "full"
+    machines.append(machine_id)
+    rec["machines"] = machines
+    rec["used"] = True
+    rec["used_at"] = rec.get("used_at") or time.time()
+    rec["machine_id"] = rec.get("machine_id") or machine_id
+    _save_db(db)
+    return "ok"
+
+
+def remove_machine(pin: str, machine_id: str) -> bool:
+    """Free a seat (the user deactivated on that machine)."""
+    db = _load_db()
+    rec = db.get(pin)
+    if rec is None:
+        return False
+    machines = [m for m in machines_of(rec) if m != machine_id]
+    rec["machines"] = machines
+    _save_db(db)
+    return True

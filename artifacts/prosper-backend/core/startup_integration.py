@@ -27,20 +27,19 @@ def startup_sequence():
     except Exception as e:
         logger.warning(f"Setup wizard check failed: {e}")
     
-    # Step 2: Validate license
-    skip_license = os.getenv("PROSPER_SKIP_LICENSE") or os.getenv("DEBUG")
-    if not skip_license:
-        logger.info("🔐 Step 2: Validating license...")
-        try:
-            from core.license_validator import require_valid_license
-            if not require_valid_license():
-                return False
-        except Exception as e:
-            logger.error(f"License validation failed: {e}")
-            return False
+    # Step 2: licence state. The server must still start without a licence (the setup wizard and activation are served from it), so this
+    # step reports and never exits: enforcement is the licence gate (core/license_gate.py), which denies every API call without a valid licence.
+    from core.release import license_bypass_active, is_release
+    if license_bypass_active():
+        logger.info("⏭️  Step 2: licence check skipped (developer build)")
     else:
-        logger.info("⏭️  Step 2: License validation skipped (dev mode)")
-    
+        try:
+            from core.license_verifier import check_license
+            info = check_license()
+            logger.info(f"🔐 Step 2: licensed ({info.tier})")
+        except Exception as e:
+            logger.warning(f"🔐 Step 2: no valid licence ({e}); the app will serve only the setup wizard until it is activated" + (" [release build]" if is_release() else ""))
+
     # Step 3: Initialize stabilization features
     logger.info("⚙️  Step 3: Initializing stabilization features...")
     try:

@@ -58,6 +58,13 @@ def sign(m: Dict[str, Any], private_pem: bytes) -> Dict[str, Any]:
 
 def load_public(explicit: Optional[object] = None) -> Optional[bytes]:
     """The public key to verify with: explicit PEM bytes / path, the environment, or the embedded file; None when there is none."""
+    try:
+        from core.release import is_release
+        release = is_release()
+    except Exception:                      # the packs tool also runs outside the app (CI, a vendor's machine)
+        release = False
+    if release:                            # a release build trusts only the key shipped with it: an env var or flag must not choose who may sign paid packs
+        return EMBEDDED_PUBLIC.read_bytes() if EMBEDDED_PUBLIC.is_file() else None
     cand = explicit if explicit is not None else os.getenv("PROSPER_PACK_PUBLIC_KEY")
     if cand:
         if isinstance(cand, bytes):

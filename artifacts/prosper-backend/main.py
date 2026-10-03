@@ -177,9 +177,16 @@ from core.rate_limiter import RateLimitMiddleware, RateLimiter
 
 
 async def _license_periodic_recheck():
-    """Stub: re-verify license every 72 h (non-blocking)."""
-    while True:
-        await asyncio.sleep(72 * 3600)
+    """Re-verify the licence with the activation server every PROSPER_RECHECK_HOURS (default 72): a revoked licence stops working after the
+    grace period, and an unreachable server never locks anyone out before PROSPER_LICENSE_GRACE_DAYS (default 7)."""
+    from core.license_verifier import periodic_recheck
+    from core.license_gate import invalidate
+    async def _inv():
+        while True:
+            await asyncio.sleep(300)
+            invalidate()                 # so a revocation or a locked licence takes effect within minutes, not at the next cache expiry only
+    asyncio.create_task(_inv())
+    await periodic_recheck()
 
 
 @asynccontextmanager
@@ -309,6 +316,11 @@ app.add_middleware(
 # Error handling middleware
 app.add_middleware(ErrorHandlingMiddleware)
 app.add_middleware(RequestLoggingMiddleware)
+
+# Licence gate (outermost, so it runs first): in a release build no API or websocket is reachable without a valid licence; default deny.
+# A developer build skips it (PROSPER_DEV_MODE / PROSPER_SKIP_LICENSE / DEBUG); a release build ignores those.
+from core.license_gate import LicenseGate
+app.add_middleware(LicenseGate, ui_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "dist"))
 
 # ── Rate limiting ─────────────────────────────────────────────────────
 _RATE_LIMIT_PER_MIN = int(os.getenv("PROSPER_RATE_LIMIT_PER_MIN", "120"))

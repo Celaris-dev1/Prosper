@@ -32,8 +32,34 @@ _ACTIVATION_SERVER_URL  = os.getenv(
     "PROSPER_ACTIVATION_SERVER_URL", "https://activation.prolu.dev"
 )
 
-# Embedded RSA public key — replace with output of generate_keys.py
-_EMBEDDED_PUBLIC_KEY: Optional[str] = os.getenv("PROSPER_LICENSE_PUBLIC_KEY") or None
+# The public key that licence tokens must be signed with. A release build trusts ONLY the key shipped in core/license_public_key.pem (written by
+# `python scripts/license_tool.py keygen`; the private half stays with the owner, never in the repo). A developer build may also take
+# PROSPER_LICENSE_PUBLIC_KEY from the environment, which a release build ignores: otherwise a customer could sign their own licences.
+KEY_FILE = Path(__file__).with_name("license_public_key.pem")
+TIERS = ("free", "pro", "studio")                     # the same tiers the pack store uses (conductor/packs/store.py)
+# product plans (what checkout sells: core/pin_generator.TIER_SEATS) and old names -> the store tier that decides which packs may be installed
+PLAN_TIERS = {"solo": "pro", "team": "pro", "studio": "studio", "agency": "studio", "enterprise": "studio",
+              "starter": "free", "basic": "free", "personal": "pro"}
+
+
+def _release() -> bool:
+    from core.release import is_release
+    return is_release()
+
+
+def trusted_public_key() -> Optional[str]:
+    if KEY_FILE.is_file():
+        return KEY_FILE.read_text(encoding="utf-8").strip() or None
+    if _release():
+        return None                                    # a release build has no other source for the key
+    return os.getenv("PROSPER_LICENSE_PUBLIC_KEY") or None
+
+
+def normalise_tier(t: object) -> str:
+    """A licence tier as the store knows it. An unrecognised tier is 'free', never a paid one."""
+    t = str(t or "free").lower()
+    t = PLAN_TIERS.get(t, t)
+    return t if t in TIERS else "free"
 
 # ── Paths (all inside the hidden install directory) ───────────────────────────
 def _lic_dir() -> Path:
@@ -107,11 +133,12 @@ def _delete_license() -> None:
 def _verify_jwt(token: str, public_key_pem: str) -> dict:
     try:
         import jwt as pyjwt
+        # RS256 only: allowing HS256 here with a public key is the classic algorithm-confusion hole (sign with the public key as the secret)
         claims = pyjwt.decode(
             token,
             public_key_pem,
-            algorithms=["RS256", "HS256"],
-            options={"verify_exp": True},
+            algorithms=["RS256"],
+            options={"verify_exp": True, "require": ["exp"]},
         )
         return claims
     except ImportError:
@@ -186,17 +213,20 @@ def check_license(*, license_path: Optional[Path] = None) -> LicenseInfo:
         )
 
     # ── Offline signature verification ──────────────────────────────────
-    hs256_secret = os.getenv("PROSPER_LICENSE_HS256_SECRET", "")
+    # The shared-secret (HS256) path is for developer machines only: in a release build an environment variable must not be able to
+    # mint a valid licence.
+    hs256_secret = "" if _release() else os.getenv("PROSPER_LICENSE_HS256_SECRET", "")
     claims: dict
+    pub = trusted_public_key()
 
     if hs256_secret:
         claims = _verify_jwt_hs256(token, hs256_secret)
-    elif _EMBEDDED_PUBLIC_KEY:
-        claims = _verify_jwt(token, _EMBEDDED_PUBLIC_KEY)
+    elif pub:
+        claims = _verify_jwt(token, pub)
     else:
         raise LicenseError(
-            "No public key configured. Set PROSPER_LICENSE_PUBLIC_KEY "
-            "or PROSPER_LICENSE_HS256_SECRET."
+            "No licence public key is installed (core/license_public_key.pem). "
+            "A developer build can set PROSPER_LICENSE_PUBLIC_KEY instead."
         )
 
     # ── Machine binding ──────────────────────────────────────────────────
@@ -227,11 +257,19 @@ def check_license(*, license_path: Optional[Path] = None) -> LicenseInfo:
 
     return LicenseInfo(
         customer=claims.get("customer", ""),
-        tier=claims.get("tier", "starter"),
+        tier=normalise_tier(claims.get("tier")),
         seats=int(claims.get("seats", 1)),
         machine_id=claims.get("machine_id", ""),
         expires=str(claims.get("exp", "")),
     )
+
+
+def current_tier() -> str:
+    """The licence tier of this installation: 'free' when there is no valid licence. What the pack installer uses to decide what may be installed."""
+    try:
+        return check_license().tier
+    except Exception:
+        return "free"
 
 
 # ── Periodic re-check (called by background task in main.py) ──────────────────
@@ -268,10 +306,9 @@ async def periodic_recheck() -> None:
             if elapsed_days > grace:
                 print(
                     f"❌ Prosper: license server unreachable for >{grace} days "
-                    f"(last error: {e}). Shutting down."
+                    f"(last error: {e}). The licence is locked until the server is reachable and the licence is re-activated."
                 )
-                import sys
-                sys.exit(1)
+                _delete_license()                  # the gate (core/license_gate.py) then refuses every API call until the user re-activates
             else:
                 remaining = grace - elapsed_days
                 print(

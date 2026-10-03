@@ -91,7 +91,9 @@ async def activate(body: ActivateRequest, request: Request):
     server = (body.activation_server_url or ACTIVATION_SERVER_URL).rstrip("/")
 
     # Build machine_id from request host + time if not provided
-    machine_id = body.machine_id or f"{request.client.host if request.client else 'unknown'}-{int(time.time())}"
+    # The machine id the licence is bound to must be the one the verifier computes on this machine, or a bound licence could never validate.
+    from core.license_verifier import _current_machine_id
+    machine_id = body.machine_id or _current_machine_id()
 
     try:
         async with httpx.AsyncClient(timeout=15) as client:
@@ -107,6 +109,8 @@ async def activate(body: ActivateRequest, request: Request):
         raise HTTPException(503, f"Cannot reach activation server at {server}. Check PROSPER_ACTIVATION_SERVER_URL.")
     except httpx.TimeoutException:
         raise HTTPException(504, "Activation server timed out.")
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Activation server could not be used: {type(e).__name__}")
 
     if resp.status_code == 404:
         raise HTTPException(404, "PIN not found. Check your PIN and try again.")
@@ -127,21 +131,40 @@ async def activate(body: ActivateRequest, request: Request):
 
     # Save to disk
     save_license(token)
+    # Never keep a token that does not verify here (bad signature, expired, bound to another machine): say so now, not at the next request.
+    try:
+        info = check_license()
+    except LicenseError as e:
+        from core.license_verifier import _delete_license
+        _delete_license()
+        raise HTTPException(400, f"The activation server returned a licence this installation cannot use: {e}")
+    try:
+        from core.license_gate import invalidate
+        invalidate()                       # the gate re-checks on the next request
+    except Exception:
+        pass
 
     return {
         "activated": True,
-        "tier":      tier,
+        "tier":      info.tier,                 # what the verified licence says, not what the server's JSON says
         "customer":  customer,
         "expires":   expires,
         "license_path": str(LICENSE_PATH),
-        "message":   f"Prosper {tier} activated successfully.",
+        "message":   f"Prosper {info.tier} activated successfully.",
     }
 
 
 @router.delete("/deactivate")
 async def deactivate():
     """Remove the local license token (does not revoke the PIN on the server)."""
+    from core.license_verifier import _delete_license, _token_path
+    had = _token_path().exists() or LICENSE_PATH.exists()
+    _delete_license()                          # the real token lives in the hidden install directory; the old license.json path is only a legacy copy
     if LICENSE_PATH.exists():
         LICENSE_PATH.unlink()
-        return {"deactivated": True, "message": "License removed from this machine."}
-    return {"deactivated": False, "message": "No license found on this machine."}
+    try:
+        from core.license_gate import invalidate
+        invalidate()
+    except Exception:
+        pass
+    return {"deactivated": True, "message": "License removed from this machine."} if had else {"deactivated": False, "message": "No license found on this machine."}

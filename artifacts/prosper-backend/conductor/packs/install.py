@@ -23,6 +23,25 @@ def _slug(pid: str) -> str:
     return pid.replace(".", "__")
 
 
+def resolve_tier(asked: Optional[str]) -> str:
+    """The licence tier the installer uses. Normally the tier of this installation's real licence. A caller (a test, a vendor machine) may
+    ask for a different tier, but a release build never grants a higher one than the licence: a flag cannot buy a paid pack."""
+    try:
+        from core.license_verifier import current_tier
+        actual = current_tier()
+    except Exception:
+        actual = "free"
+    if asked is None:
+        return actual
+    try:
+        from core.release import is_release
+        if is_release() and store.TIERS.index(str(asked).lower()) > store.TIERS.index(actual):
+            return actual
+    except (ValueError, ImportError):
+        return actual
+    return asked
+
+
 def _refuse(reason: str, **extra: Any) -> Dict[str, Any]:
     return {"ok": False, "reason": reason, **extra}
 
@@ -39,7 +58,7 @@ def install(src: Path, *, user_tier: Optional[str] = None, require_signed: bool 
     actual = mf.content_hash(src)["hash"]
     if actual != (m.get("content") or {}).get("hash"):
         return _refuse("the files differ from the manifest's content hash (modified or incomplete)")
-    ent = store.entitled(m, user_tier)
+    ent = store.entitled(m, resolve_tier(user_tier))
     if not ent["ok"]:
         return _refuse(ent["reason"], stage="entitlement")
     terms = store.terms(m)

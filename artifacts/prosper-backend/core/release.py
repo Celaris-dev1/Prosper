@@ -31,3 +31,18 @@ def dev_mode() -> bool:
         log.error("PROSPER_DEV_MODE is set but this is a release build: the licence check stays ON")
         return False
     return True
+
+
+def license_bypass_active() -> bool:
+    """Is the licence check switched off for this process? Never in a release build.
+
+    A developer build may skip it with PROSPER_DEV_MODE, PROSPER_SKIP_LICENSE or DEBUG. A release build ignores all three (logged), so a
+    stray DEBUG=1 in a customer's environment cannot unlock the product.
+    """
+    asked = dev_mode_requested() or os.getenv("PROSPER_SKIP_LICENSE", "").lower() in _TRUE or os.getenv("DEBUG", "").lower() in _TRUE
+    if not asked:
+        return False
+    if is_release():
+        log.error("a licence bypass variable (PROSPER_DEV_MODE / PROSPER_SKIP_LICENSE / DEBUG) is set but this is a release build: the licence check stays ON")
+        return False
+    return True
