@@ -15,7 +15,7 @@ Legend: **[done]** committed and gate-verified, **[wip]** in progress, **[next]*
 - Everything shipped is a **pack** with a manifest, a version, a licence record and a gate result.
 - Release builds turn off the `PROSPER_DEV_MODE` licence bypass.
 - No secrets in git. Old Vyce/Gonka keys and reused Celaris passwords must be rotated by the owner.
-- Not started without the owner's go-ahead: #27 pre-launch benchmark, #28 fine-tune plan.
+- Phase 6 and the pre-launch benchmark (#27) are done: `Docs/BENCHMARK-prelaunch.md`. #28 fine-tune plan is not started; the Prosper-2B export (`scripts/export_training_set.py`, `Docs/PROSPER-2B-DATASET.md`) is the data side of it.
 
 ---
 
@@ -224,7 +224,7 @@ Scoped beta: Phaser + three.js, Godot "coming soon".
 3. **Build:** release build, dev-mode bypass off, licence check on.
 4. **Security:** key rotation done by the owner, no-secrets check in CI.
 5. **Docs:** per-template README (knobs, how to play, credits) generated from manifests; attribution file shipped.
-6. **Beta:** small invited group, collect failures, fix in the pipeline (never by hand).
+6. **Beta:** small invited group, collect failures, fix in the pipeline (never by hand). Scope decided 2026-10-04: Phaser 2D is the product (about 85% reliable in the benchmark); three.js 3D ships labelled experimental (about 55%; Arena 3D still fails). Testers bring their own keys: one paid key beats free keys (free tiers made builds take hours).
 7. **Store page + pricing** once the beta is stable.
 
 ---
@@ -249,6 +249,9 @@ Scoped beta: Phaser + three.js, Godot "coming soon".
 - **3D decomposition.** Genres like `platformer_3d` fall to the generic fallback, which adds `core_gameplay` and `ui_system` on top of the LLM-planned
   units, so the integration unit has two players and two HUDs to reconcile. Recognise the 3D genres in the decomposer.
 - **Custom providers.** Add a settings form for `/api/providers/custom` and let Jules (the OpenCode repair agent) use a user's own provider.
+- **Integration unit model.** Codestral writes a stub for `integration_pass` that ignores the entry file; hcn Kimi-k3 does it properly but is flaky. Pick a default strong model for integration (a paid key) and make `PROSPER_STRONG_PROVIDER` a documented setting.
+- **Re-merge published 3D games** after the HUD page-colour fix; confirm the integration prompt now stops duplicate HUDs and visible game-over buttons.
+- **Arena 3D** still fails the import contract (28 of 29 units approved); trace the integration unit's failures.
 - **Verify** the favicon fix against the 3D play gate (Platformer 3D and Arena 3D failed on `/favicon.ico`) once the server has loaded it.
 - **Sandboxed gates and agents (InstaVM, optional).** InstaVM runs untrusted code in hardware-isolated microVMs (sub-200 ms start, persistent volumes,
   snapshots, default-deny egress, secret injection; free tier $50 of credit). Offer it as an opt-in backend (`PROSPER_SANDBOX=instavm`, local stays the

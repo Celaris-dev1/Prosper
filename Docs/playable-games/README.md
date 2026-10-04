@@ -78,13 +78,15 @@ Games the pipeline wrote from a plain description, with no seed, during the pre-
 
 | Project id | Game | Genre type | Engine | Result |
 |---|---|---|---|---|
-| `4e810095` | Prosper Runner | runner | Phaser | playable, published for play-testing |
-| `89b7ff5b` | Bench Match3 (Gem Match) | puzzle (match-3) | Phaser | playable after one repair-agent round |
-| `fbfd1352` | Bench Survivors | survivors | Phaser | failed the play gate once; repair in progress |
-| `57687628` | Bench Tower Defense | tower defense | Phaser | failed the play gate once; repair in progress |
-| `f8cd4168` | Bench Breakout Plus | breakout | Phaser | still building |
-| `3eac79a2` | Bench Platformer 3D | platformer 3D | three.js | regenerating after a gate failure |
-| `227fdaa9` | Pipeline Test Racer | racing 3D | three.js | regenerating after a gate failure |
-| `b7b32866` | Bench Arena 3D | arena 3D | three.js | still building |
+| `4e810095` | Pipeline Test Runner 2 | runner | Phaser | playable, 0 repair rounds, published |
+| `89b7ff5b` | Bench Match3 (Gem Match) | puzzle (match-3) | Phaser | playable, 2 repair rounds, published |
+| `fbfd1352` | Bench Survivors | survivors | Phaser | playable, 1 repair round, published |
+| `57687628` | Bench Tower Defense | tower defense | Phaser | playable, 1 repair round, published |
+| `f8cd4168` | Bench Breakout Plus | breakout | Phaser | playable, 1 repair round, published |
+| `a66f77c0` | Bench Space Trader | space trader 3D | three.js | playable, 3 repair rounds, published |
+| `9d530858` | Bench Space Trader v2 | space trader 3D | three.js | playable, 2 repair rounds, published |
+| `3eac79a2` | Bench Platformer 3D | platformer 3D | three.js | playable, 9 repair rounds, published (duplicate HUD, fix pushed) |
+| `227fdaa9` | Pipeline Test Racer | racing 3D | three.js | playable, 2 repair rounds, published |
+| `b7b32866` | Bench Arena 3D | arena 3D | three.js | not playable: integration unit fails the import contract |
 
-This table is a snapshot; the benchmark report (`Docs/BENCHMARK-prelaunch.md`, not yet written) will hold the final results.
+Final results, reliability numbers, provider findings and the pipeline bugs found are in `Docs/BENCHMARK-prelaunch.md`.

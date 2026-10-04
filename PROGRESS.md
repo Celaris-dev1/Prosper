@@ -59,7 +59,7 @@ Everything else listed under "Done" below is committed and pushed.
 
 > From the existing phaser templates, if there are some genres or games that we don't have a template for, build it. Then make the three.js templates, same layout from phaser, plus multiplayer and stuff, use Celaris if you need to. Assets addons etc. Start carving out Celaris as skills templates addons assets. Do a proper pack manifest as versions. Polishing packs. Regression tests. Proper three.js assets and audio (download if you need to). Customisation knobs. Licensing engine. Update todos.
 
-Constraints that still apply: launch engines are Phaser (2D) and three.js (3D), Godot is parked ("coming soon"), Roblox later. Target launch before Oct 23. Release builds must turn off the `PROSPER_DEV_MODE` licence bypass. Every failure is fixed in the pipeline, never by hand-fixing a game. Do not start #27 (pre-launch benchmark) or #28 (fine-tune plan) without the user. No `.env` or secrets in git. No PRs unless asked.
+Constraints that still apply: launch engines are Phaser (2D) and three.js (3D), Godot is parked ("coming soon"), Roblox later. Target launch before Oct 23. Release builds must turn off the `PROSPER_DEV_MODE` licence bypass. Every failure is fixed in the pipeline, never by hand-fixing a game. #27 (pre-launch benchmark) is done; do not start #28 (fine-tune plan) without the user. No `.env` or secrets in git. No PRs unless asked.
 
 ## Plan and status
 
@@ -132,3 +132,10 @@ Visual checks, HUD, performance, re-run `regress` after every change, fix failin
 - **5e Celaris service templates / 3D asset packs / design skills: deferred.** The scaffold already has accounts, wallet, market, leaderboards, guilds, chat, rooms; packaging them as requestable service templates and a Celaris-backed leaderboard option were not built.
 - Own mistakes caught on the way: a cleanup loop deleted new files inside tracked installed copies (fixed, with a test that no page names a missing script); one `phaser.puzzle.small` game-error under load (passes alone, slowest gate at about 92 s).
 - Phase 6 is blocked on LLM access: this session has no provider key. The pipeline reads `FIREWORKS_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` or `ANTHROPIC_API_KEY` from the environment.
+
+## Phase 6 and pre-launch benchmark (closed, 2026-10-04)
+- Ten real builds through the pipeline: 5 Phaser (all playable, 4 needed Jules) and 5 three.js (4 playable after 2 to 9 repair rounds, Arena 3D not playable). Details: `Docs/BENCHMARK-prelaunch.md`; table in `Docs/playable-games/README.md`.
+- Reliability: Phaser 2D about 85%, three.js 3D about 55% (experimental), blended about 80%. Beta scope: Phaser 2D launch, 3D as an experimental extra.
+- Ten pipeline bugs fixed along the way (merger double boot, demo-main re-export, DOM id stubs, no unit-demo fallback, syntax errors reported, favicon, Kenney kit tier, mesh backdrop, HUD page colour and prompt, custom providers).
+- Prosper-2B dataset exporter: `scripts/export_training_set.py` (first export 167 records, about 0.6 M tokens; provider terms to check before training).
+- Open for the owner: rotate pasted keys (Paystack live, Gmail app password, InstaVM, hcn, seekai, siliconflow, xkiro, Mistral, the NVIDIA and bynara keys in the tracked `litellm_config*.yaml`, the licence private key), the committed `.env` and `.env3` on `main`, the `.env` inside Prosper-v5.5-Normal.zip; remove `litellm_config*.yaml` from git; launch-video content never supplied; delete the private setup artifact only if the owner says so.
