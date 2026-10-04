@@ -162,3 +162,9 @@ def test_dom_stubs_cover_ids_the_bundle_looks_up():
     from core.game_system_merger import _dom_stubs
     out = _dom_stubs('const a=byId("app");document.getElementById("hud");byId("hud")', '<div id="hud"></div>')
     assert 'id="app"' in out and out.count('id="hud"') == 0
+
+
+def test_dom_stubs_canvas_from_constants_object():
+    from core.game_system_merger import _dom_stubs
+    out = _dom_stubs('var DOM_IDS = { canvas: "game-canvas", overlay: "x" }; getElementById(DOM_IDS.canvas)')
+    assert '<canvas id="game-canvas">' in out and 'id="x"' not in out

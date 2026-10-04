@@ -940,10 +940,16 @@ def _dom_stubs(code: str, html: str = "") -> str:
     `missing element #app`; the page is always synthesized here, so the merger supplies what the code names. Hidden
     (`display:none` only on the HUD-style overlays is the game's job): plain empty blocks, #app a full-window mount."""
     out = []
-    for i in dict.fromkeys(_DOM_LOOKUP.findall(code or "")):
+    # an id held in a constants object (`DOM_IDS = { canvas: "game-canvas" }`, read as getElementById(DOM_IDS.canvas))
+    # is invisible to the literal lookup above; its canvas entry is the one the renderer cannot create for itself
+    held = re.findall(r"""\b\w*[Cc]anvas\w*\s*:\s*["']([A-Za-z][\w-]{0,40})["']""", code or "")
+    for i in dict.fromkeys(_DOM_LOOKUP.findall(code or "") + held):
         if f'id="{i}"' in html or f"id='{i}'" in html:
             continue
-        out.append(f'  <div id="{i}"' + (' style="position:fixed;inset:0"' if i == "app" else "") + "></div>\n")
+        if "canvas" in i.lower():
+            out.append(f'  <canvas id="{i}"></canvas>\n')
+        else:
+            out.append(f'  <div id="{i}"' + (' style="position:fixed;inset:0"' if i == "app" else "") + "></div>\n")
     return "".join(out)
 
 
