@@ -175,3 +175,27 @@ test('paystack: dollar prices convert at the live rate, which is cached, sanity-
   assert.strictEqual(bad.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }).amount_minor, 4900 * 1400);
   const fixed = paystackEnv({ PAYSTACK_NGN_PER_USD: '1500', rateFeed: () => { throw new Error('must not be called'); } }); assert.strictEqual(fixed.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }).amount_minor, 4900 * 1500);
 });
+
+// ── bootstrap installer ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+test('bootstrap downloads the pinned files and writes them, with the manifest, through the Apps Script API', () => {
+  const fs = require('fs'), vm = require('vm'), path = require('path');
+  const calls = [];
+  const ctx = {
+    JSON, Logger: { log: (m) => calls.push(['log', m]) },
+    ScriptApp: { getScriptId: () => 'SCRIPT123', getOAuthToken: () => 'tok' },
+    UrlFetchApp: { fetch: (url, o) => { calls.push([url, o]); return { getResponseCode: () => 200, getContentText: () => 'content of ' + url.split('/').pop() }; } },
+  };
+  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'bootstrap', 'Bootstrap.gs'), 'utf8'), ctx);
+  ctx.install();
+  const put = calls.find((c) => c[0].includes('script.googleapis.com'));
+  assert.strictEqual(put[0], 'https://script.googleapis.com/v1/projects/SCRIPT123/content'); assert.strictEqual(put[1].method, 'put'); assert.strictEqual(put[1].headers.Authorization, 'Bearer tok');
+  const files = JSON.parse(put[1].payload).files;
+  assert.deepStrictEqual(files.map((f) => f.name), ['1_Core', '2_Orders', '3_Bank', '4_Fulfil', '5_Paystack', '6_Web', '7_Page', 'appsscript']);
+  assert.strictEqual(files[7].type, 'JSON'); assert.ok(files.slice(0, 7).every((f) => f.type === 'SERVER_JS'));
+  const fetched = calls.map((c) => c[0]).filter((u) => u.includes('raw.githubusercontent.com'));
+  assert.strictEqual(fetched.length, 8); assert.ok(fetched.every((u) => /\/[0-9a-f]{40}\/prosper-licensing\//.test(u)), 'every download is pinned to a full commit hash');
+  assert.ok(calls.some((c) => c[0] === 'log' && /^DONE/.test(c[1])));
+  // the file names the bootstrap installs are exactly the files in this folder
+  const local = fs.readdirSync(path.join(__dirname, '..')).filter((f) => f.endsWith('.gs')).map((f) => f.slice(0, -3)).sort();
+  assert.deepStrictEqual(files.slice(0, 7).map((f) => f.name).sort(), local);
+});

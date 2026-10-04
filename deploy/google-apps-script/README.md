@@ -21,7 +21,7 @@ cat private.pem       # private half: paste it into step 4 and nowhere else. Nev
 ```
 Back the private key up somewhere private (a password manager). If you lose it you must re-issue every licence; if it leaks anyone can mint licences.
 
-**2. Create the project.** Go to script.google.com > New project. Name it "Prosper licensing". The code is split into seven small files (`1_Core.gs` ... `7_Page.gs`) so a phone editor can take each paste: rename the default `Code.gs` to `1_Core` and paste that file, then add the others with Files "+" > Script (same names, in any order).
+**2. Install the code (one small paste).** In script.google.com create a new project, switch on the Google Apps Script API at script.google.com/home/usersettings, paste `bootstrap/appsscript.json` into the manifest and `bootstrap/Bootstrap.gs` into Code.gs, and Run `install`: it downloads the seven licensing files and the real manifest from a pinned commit of the public Pages repo (`Celaris-dev1.github.io`, folder `prosper-licensing`). After you change the code, copy it to that folder, commit, and update the commit hash in `Bootstrap.gs`.
 In Project Settings tick "Show appsscript.json manifest file in editor" and replace its contents with this folder's `appsscript.json`.
 
 **3. Run setup.** In the editor choose the function `setup` and press Run. Accept the permissions (Gmail read, send mail, Sheets). This creates a spreadsheet

@@ -22,6 +22,22 @@ def test_every_script_file_is_small_enough_to_paste_on_a_phone():
     assert not (GAS / "Code.gs").exists()
 
 
+def test_manifest_declares_a_scope_for_every_google_service_the_code_uses():
+    import json
+    scopes = json.loads((GAS / "appsscript.json").read_text())["oauthScopes"]
+    code = "".join(f.read_text() for f in GAS.glob("*.gs"))
+    need = {"UrlFetchApp": "script.external_request", "GmailApp": "gmail.readonly", "MailApp": "script.send_mail", "SpreadsheetApp": "spreadsheets", "ScriptApp.newTrigger": "script.scriptapp"}
+    for api, scope in need.items():
+        if api in code:
+            assert any(x.endswith("/" + scope) for x in scopes), f"{api} is used but {scope} is not in appsscript.json (the editor refuses the call)"
+
+
+def test_bootstrap_is_pinned_to_a_full_commit_and_stays_tiny():
+    import re
+    b = (GAS / "bootstrap" / "Bootstrap.gs").read_text()
+    assert re.search(r"/[0-9a-f]{40}/prosper-licensing/", b) and len(b) < 3000
+
+
 def test_code_gs_unit_tests_pass():
     r = subprocess.run([node, "--test", "test/code.test.cjs"], cwd=GAS, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-1000:]
