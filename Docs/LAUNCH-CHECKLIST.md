@@ -38,6 +38,8 @@ Tick each item. "Owner" items need the owner's accounts or keys; nothing here ca
 - [ ] 10 to 20 invited users, with a way to report bugs.
 - [ ] Watch activation, install and crash reports for a week before opening up.
 - [ ] Decide the go/no-go against sections 1 to 4.
+- [ ] Jules (the post-merge repair agent, `conductor/repair_agent.py`) runs on the `opencode` command (`npm i -g opencode-ai`; free model `opencode/big-pickle`, no key). Without it every play-gate failure falls back to regenerating whole units, which is slower and costs more LLM calls. Install it wherever builds run (this was missing in the dev sandbox until the benchmark) or have the installer check for it. Jules stays ON, including in benchmarks.
+- [ ] Provider capacity: one hcn kimi-k3 key serves about one request at a time and NVIDIA glm-5.3 about four to five (see Docs/BENCHMARK-prelaunch.md once written). Add keys or queue builds before inviting more than a handful of users at once.
 
 ## 6. Not done yet (be honest in marketing)
 
