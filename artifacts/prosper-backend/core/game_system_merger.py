@@ -1902,6 +1902,12 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                               f"({len(_head)} error(s)); last error: {_err}")
                         for _u in _head:
                             print(f"[merger]    error: {_u}")
+                    # A three.js game whose integration entry cannot bundle must fail as itself. Falling through to the next
+                    # candidate boots a unit's throwaway demo, which passes the play gate as a game it is not (Racer 227fdaa9:
+                    # a 10 KB enemy_ai demo scene crystallized as a build success) and hides the errors that need fixing.
+                    if _is_three_tree and cand.split("/", 1)[0] == "integration_pass":
+                        print(f"[merger] ❌ {cand} did not bundle; not falling back to a unit demo")
+                        break
                     continue
                 code = out.read_text(encoding="utf-8")
                 if not code.strip():

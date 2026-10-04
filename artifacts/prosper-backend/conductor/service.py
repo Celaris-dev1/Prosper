@@ -747,6 +747,19 @@ class ConductorService:
         """
         pid = plan.spec.id
         try:
+            # A merged tree whose integration unit imports none of the gameplay units boots a unit's demo scene, which can
+            # pass the play gate (Racer 227fdaa9: a 10 KB enemy_ai demo, no track or car). That is not a success to learn from.
+            try:
+                from conductor import ts_check as _tsc
+                _units = Path(self.workspace) / "projects" / pid / "units"
+                _ids = {u.id for u in plan.units}
+                if "integration_pass" in _ids and (plan.spec.platform or "").lower().startswith("three"):
+                    _un = {u: d for u, d in _tsc.unwired_units(_units, "integration_pass").items() if u in _ids}
+                    if _un:
+                        print(f"[conductor] build-success NOT crystallized for {pid}: integration_pass imports none of {sorted(_un)[:6]}")
+                        return
+            except Exception as _uw_e:
+                print(f"[conductor] unwired check before crystallizing skipped: {_uw_e}")
             import time as _time
             platform = (plan.spec.platform or "phaser+js").split("+")[0].strip().lower()
             genre = (plan.spec.genre or "unknown").strip().lower()

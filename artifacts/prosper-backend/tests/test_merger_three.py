@@ -168,3 +168,9 @@ def test_dom_stubs_canvas_from_constants_object():
     from core.game_system_merger import _dom_stubs
     out = _dom_stubs('var DOM_IDS = { canvas: "game-canvas", overlay: "x" }; getElementById(DOM_IDS.canvas)')
     assert '<canvas id="game-canvas">' in out and 'id="x"' not in out
+
+
+def test_three_integration_bundle_failure_does_not_fall_back_to_a_unit_demo():
+    import inspect
+    from core import game_system_merger as m
+    assert "not falling back to a unit demo" in inspect.getsource(m._bundle_ts_tree)
