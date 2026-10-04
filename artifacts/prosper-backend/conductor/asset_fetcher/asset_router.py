@@ -41,6 +41,9 @@ def _convert_to_cc4_format(cc5_result: AssetResult) -> Dict[str, Any]:
 _current_manifest = None
 
 
+_GENRE_HINT = ""          # the build's genre, set by fetch_all_spec_assets before its workers start (they are threads)
+
+
 def route_asset(entity_id: str, keywords: List[str], asset_type: str) -> Optional[AssetResult]:
     """
     Main router function called by game_asset_pipeline.py.
@@ -118,6 +121,19 @@ def route_asset(entity_id: str, keywords: List[str], asset_type: str) -> Optiona
     is_audio = asset_type.lower() in ("sfx", "music", "sound", "audio")
 
     if is_model:
+        # Tier 1c: the Kenney 3D kit for the genre (ships, cars, platforms, rocks). Poly Haven below only holds scanned real-world
+        # props: it turned a space trader's "player ship" into a cassette player and its "star system" into a boombox.
+        try:
+            from .kit3d_fetcher import fetch_kit3d_model
+            from .kenney_fetcher import DOWNLOAD_DIR as _KDL
+            for kw_cand in (keywords or []):
+                cand = [kw_cand] if isinstance(kw_cand, str) else list(kw_cand)
+                kit_hit = fetch_kit3d_model(entity_id, cand, _GENRE_HINT, Path(_KDL))
+                if kit_hit:
+                    _current_manifest.results.append(kit_hit)
+                    return _convert_to_cc4_format(kit_hit)
+        except Exception as e:
+            print(f"[asset_router] 3D kit lookup skipped for {entity_id}: {e}")
         # Tier 1d: Poly Haven (CC0 real-world props) when Kenney has no match.
         for kw_cand in (keywords or []):
             cand = [kw_cand] if isinstance(kw_cand, str) else list(kw_cand)
@@ -505,6 +521,8 @@ def fetch_all_spec_assets(spec: Dict[str, Any]) -> Dict[str, Any]:
             print(f"[asset_router] {entry['entity_id']}: route failed: {e}")
             return None
 
+    global _GENRE_HINT
+    _GENRE_HINT = str(genre or "")
     get_current_manifest()  # create the shared manifest before worker threads
     from concurrent.futures import ThreadPoolExecutor
     workers = max(1, min(len(manifest_entries), int(os.getenv("PROSPER_ASSET_FETCH_WORKERS", "4"))))

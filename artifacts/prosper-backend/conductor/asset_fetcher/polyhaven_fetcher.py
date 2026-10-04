@@ -37,9 +37,14 @@ def _tokens(words: List[str]) -> set:
     return {w for k in words for w in re.sub(r"[_\-]+", " ", str(k).lower()).split() if len(w) > 2}
 
 
+# Words that name a role, not an object: "player" matched a cassette *player*, "system" a sound system.
+_GENERIC = {"player", "enemy", "hint", "model", "object", "item", "thing", "star", "system", "world", "level", "main", "game", "hero"}
+
+
 def search(keywords: List[str], limit: int = 5) -> List[str]:
-    """Asset ids ranked by keyword overlap with name, tags and categories."""
-    want = _tokens(keywords)
+    """Asset ids ranked by keyword overlap with name, tags and categories. A candidate must carry a specific wanted word in its NAME
+    (a tag alone is not enough), so a model is never chosen only because of a role word like "player"."""
+    want = _tokens(keywords) - _GENERIC
     if not want:
         return []
     scored = []
@@ -47,7 +52,7 @@ def search(keywords: List[str], limit: int = 5) -> List[str]:
         bag = _tokens([info.get("name", ""), aid] + list(info.get("tags", [])) + list(info.get("categories", [])))
         name_bag = _tokens([info.get("name", ""), aid])
         score = 3 * len(want & name_bag) + len(want & bag)
-        if score:
+        if score and want & name_bag:
             scored.append((score, aid))
     scored.sort(key=lambda t: (-t[0], t[1]))
     return [a for _, a in scored[:limit]]
