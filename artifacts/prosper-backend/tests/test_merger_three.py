@@ -143,3 +143,10 @@ def test_a_boot_that_is_exported_but_never_called_still_gets_started():
     assert m._threejs_autostart_name(code) == "boot"
     assert m._threejs_autostart_name('import * as THREE from "three";\nclass A { boot(d) { return d; } }\nexport { A as boot2 };\n') is None
     assert m._threejs_autostart_name("function boot() {}\n") is None            # not a three.js bundle
+
+
+def test_generated_index_html_declares_a_favicon_so_the_gate_sees_no_404():
+    """Platformer 3D and Arena 3D failed the play gate on `Failed to load resource ... 404`: the browser's /favicon.ico request."""
+    tree = {"game/index.ts": "import * as THREE from 'three';\nexport function startGame() { return new THREE.Scene(); }\nstartGame();\n"}
+    out = m._ensure_phaser_entrypoint(dict(tree), "Arena", "threejs")
+    assert 'rel="icon"' in out["index.html"]

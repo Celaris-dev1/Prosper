@@ -43,7 +43,10 @@ def cut_out(img, tolerance: float = 38.0):
     # background = pixels like the border colour, or a light grey floor shadow, that connect to the picture's edge.
     # Flood-filling from the edge (not keying every similar pixel) keeps pale faces and highlights inside the object solid.
     chroma = a.max(axis=2) - a.min(axis=2)
-    like_bg = (dist <= tolerance) | ((a.mean(axis=2) > 150) & (chroma < 22))
+    # the "pale, low-chroma pixel is floor or shadow" rule only holds for a pale backdrop; on a saturated one it would key away every white or
+    # grey part of the object itself (a white robot lost its body and kept its blue trim)
+    pale_backdrop = key.mean() > 150 and (key.max() - key.min()) < 22
+    like_bg = (dist <= tolerance) | (((a.mean(axis=2) > 150) & (chroma < 22)) if pale_backdrop else False)
     from scipy.ndimage import binary_fill_holes
     from skimage.morphology import disk, opening
     lab_bg = label(like_bg, connectivity=1)

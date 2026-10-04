@@ -1152,6 +1152,7 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
         body = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n"
         body += f"  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
         body += "  <title>" + (title or "Game") + "</title>\n"
+        body += "  <link rel=\"icon\" href=\"data:,\">\n"          # no /favicon.ico request: its 404 is a console error the play gate counts against the game
         body += "  <style>body{margin:0;background:#111;overflow:hidden}canvas{display:block}</style>\n"
         body += "</head>\n<body>\n"
         body += f"  {phaser_script}\n"
@@ -1252,6 +1253,7 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
                     "  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" "
                     "content=\"width=device-width, initial-scale=1.0\">\n"
                     f"  <title>{title or 'Game'}</title>\n"
+                    "  <link rel=\"icon\" href=\"data:,\">\n"
                     "  <style>body{margin:0;background:#0f0f1a;overflow:hidden}"
                     "canvas{display:block}</style>\n</head>\n<body>\n"
                     f"  {phaser_script}\n"
@@ -1287,6 +1289,7 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
             body = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n"
             body += "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
             body += "  <title>" + (title or "Game") + "</title>\n"
+            body += "  <link rel=\"icon\" href=\"data:,\">\n"          # no /favicon.ico request: its 404 is a console error the play gate counts against the game
             body += "  <style>body{margin:0;background:#111;overflow:hidden}canvas{display:block}</style>\n"
             body += f"  {phaser_script}\n"
             body += "  <script>window.API_BASE_URL = window.API_BASE_URL || '';</script>\n"

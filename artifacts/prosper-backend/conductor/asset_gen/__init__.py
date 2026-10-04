@@ -17,6 +17,9 @@ from typing import Any, Dict, Optional
 from conductor.asset_gen import provenance, registry
 
 PLAIN = "pure white seamless background, no floor, no shadow, centered, single object, soft even lighting, game asset"
+# For meshes the picture is cut out and rebuilt by TripoSR, so the object must stand out from the backdrop: a pale object (white robot, white
+# crate) on a white backdrop was keyed away and the model came out as torn slabs. A flat saturated backdrop no object is likely to share keeps it whole.
+MESH_BACKDROP = "solid flat magenta background, no floor, no shadow, centered, single object, soft even lighting, 3d render, game asset"
 
 
 class Refused(RuntimeError):
@@ -66,7 +69,8 @@ def generate_mesh(prompt: str, manifest_dir: Path, name: str, *, image_backend: 
     if from_image:
         image_path, img_res = Path(from_image), None
     else:
-        img_res = generate_image(prompt, manifest_dir, name + "_source", backend=image_backend, subdir="generated_sources", seed=seed, policy=policy)
+        img_res = generate_image(f"{MESH_BACKDROP}, {prompt}", manifest_dir, name + "_source", backend=image_backend, subdir="generated_sources", seed=seed,
+                                 policy=policy, plain=False)
         image_path = Path(img_res["path"])
     mod = importlib.import_module(f"conductor.asset_gen.backends.{mbk['module']}")
     out = Path(manifest_dir) / subdir / f"{name}.glb"
