@@ -931,6 +931,22 @@ def _has_importmap(file_tree: FileTree) -> bool:
     return False
 
 
+_DOM_LOOKUP = re.compile(r"""\b(?:getElementById|\w*[Bb]yId|getEl\w*|requireEl\w*|mustEl\w*)\(\s*["']([A-Za-z][\w-]{0,40})["']\s*\)""")
+
+
+def _dom_stubs(code: str, html: str = "") -> str:
+    """Empty elements for every id the bundled game looks up by id that the generated page does not contain. A merged
+    game whose integration code reads `#app`, `#hud` or `#menu` from an HTML page it never wrote used to die at boot with
+    `missing element #app`; the page is always synthesized here, so the merger supplies what the code names. Hidden
+    (`display:none` only on the HUD-style overlays is the game's job): plain empty blocks, #app a full-window mount."""
+    out = []
+    for i in dict.fromkeys(_DOM_LOOKUP.findall(code or "")):
+        if f'id="{i}"' in html or f"id='{i}'" in html:
+            continue
+        out.append(f'  <div id="{i}"' + (' style="position:fixed;inset:0"' if i == "app" else "") + "></div>\n")
+    return "".join(out)
+
+
 def _threejs_autostart_name(code: str) -> "str | None":
     """Name of the exported entry (startGame/initGame/boot) the merger must call itself, or None when the bundle is not a three.js game,
     exposes no entry, or already calls it. The unit's own call may be a statement (`boot();`) or inside an expression
@@ -1155,6 +1171,7 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
         body += "  <link rel=\"icon\" href=\"data:,\">\n"          # no /favicon.ico request: its 404 is a console error the play gate counts against the game
         body += "  <style>body{margin:0;background:#111;overflow:hidden}canvas{display:block}</style>\n"
         body += "</head>\n<body>\n"
+        body += _dom_stubs(file_tree.get("main.js", ""), body)
         body += f"  {phaser_script}\n"
         body += "  <script>window.API_BASE_URL = window.API_BASE_URL || '';</script>\n"
         body += f"  {importmap}\n"
@@ -1295,7 +1312,7 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
             body += "  <script>window.API_BASE_URL = window.API_BASE_URL || '';</script>\n"
             body += f"  {importmap}\n"
             body += "  <script type=\"module\" src=\"./main.js\"></script>\n"
-            body += "</head>\n<body></body>\n</html>\n"
+            body += "</head>\n<body>\n" + _dom_stubs(file_tree.get("main.js", ""), body) + "</body>\n</html>\n"
             file_tree["index.html"] = body
             return file_tree
 
@@ -1692,6 +1709,19 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 print(f"[merger] sibling-export stubs: {_dir} += "
                       f"{', '.join(_names)} (integration imports missing names)")
     alias_map = pending_aliases  # real scale: bare kebab-id -> ./<snake>.index.ts
+
+    # ── DEMO-MAIN RE-EXPORT STRIP ────────────────────────────────────────────
+    # A unit's own main.ts is its standalone demo (`document.getElementById('startBtn').addEventListener(...)` at
+    # import time). When the unit's barrel re-exports it (`export * from './main.js'`), bundling the barrel runs the
+    # demo inside the real game and crashes it (Racer: enemy_ai null addEventListener). Drop that one line.
+    _demo_re = re.compile(r"^\s*export\s+\*\s+from\s+['\"]\./main(?:\.js|\.ts)?['\"];?[ \t]*$", re.M)
+    for _p, _c in list(file_tree.items()):
+        if not _p.endswith(("/index.ts", "/index.js")) or not _demo_re.search(_c):
+            continue
+        _main_c = file_tree.get(_p.rsplit("/", 1)[0] + "/main.ts") or file_tree.get(_p.rsplit("/", 1)[0] + "/main.js") or ""
+        if re.search(r"^\s*document\.(?:getElementById|querySelector|body)|^\s*(?:const|let)\s+\w+\s*=\s*document\.", _main_c, re.M):
+            file_tree[_p] = _demo_re.sub("", _c)
+            print(f"[merger] demo-main re-export dropped from {_p}")
 
     # ── RELATIVE SIBLING-IMPORT REWRITE ──────────────────────────────────────
     # Integration units import siblings by RELATIVE module paths

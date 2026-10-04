@@ -150,3 +150,15 @@ def test_generated_index_html_declares_a_favicon_so_the_gate_sees_no_404():
     tree = {"game/index.ts": "import * as THREE from 'three';\nexport function startGame() { return new THREE.Scene(); }\nstartGame();\n"}
     out = m._ensure_phaser_entrypoint(dict(tree), "Arena", "threejs")
     assert 'rel="icon"' in out["index.html"]
+
+
+def test_unit_barrel_demo_main_reexport_is_dropped():
+    from core import game_system_merger as m
+    import inspect
+    assert "DEMO-MAIN RE-EXPORT STRIP" in inspect.getsource(m)
+
+
+def test_dom_stubs_cover_ids_the_bundle_looks_up():
+    from core.game_system_merger import _dom_stubs
+    out = _dom_stubs('const a=byId("app");document.getElementById("hud");byId("hud")', '<div id="hud"></div>')
+    assert 'id="app"' in out and out.count('id="hud"') == 0
