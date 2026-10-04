@@ -315,3 +315,17 @@ def test_surface_lists_a_class_behind_an_exported_instance_and_a_trailing_export
     got = ts_check.surface_for_errors(tmp_path, err)
     assert len(got) == 1 and "setState" in got[0]
     assert ts_check.surface_for_errors(tmp_path, ["no type named here"]) == []
+
+
+def test_a_syntax_error_in_the_integration_unit_is_reported(tmp_path, monkeypatch):
+    """Platformer 3D: `{ Hud as any }` in an object literal made esbuild refuse the file, the merger fell back to a library bundle, and the gate
+    said no-boot with nothing in the console. Parse errors must reach the patcher like any other compiler error."""
+    import subprocess
+    import types
+    from conductor import ts_check
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": "const x = { a, Hud as any, b };\n"})
+    out = "integration_pass/main.ts(1,19): error TS1005: ',' expected.\n"
+    monkeypatch.setattr(ts_check.shutil, "which", lambda n: "/usr/bin/tsc")
+    monkeypatch.setattr(ts_check.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=out))
+    issues = ts_check.check(tmp_path)
+    assert [(i["unit"], i["code"], i["line"]) for i in issues] == [("integration_pass", "TS1005", 1)]

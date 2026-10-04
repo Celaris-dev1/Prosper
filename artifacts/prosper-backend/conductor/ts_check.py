@@ -19,7 +19,11 @@ from typing import Any, Dict, List
 
 # TS2339/TS2551 missing member, TS2554/TS2555 argument count, TS2349 not callable,
 # TS1361/TS1362 type-only import used as a value, TS2304 unknown name.
-_KEEP = {"TS2339", "TS2551", "TS2554", "TS2555", "TS2349", "TS1361", "TS1362", "TS2304"}
+# Parse errors break the bundle itself: esbuild refuses the file, and the merger then falls back to a library-only bundle that never boots
+# (Platformer 3D: `{ Hud as any, Menus }` inside an object literal, "no-boot" with nothing in the console).
+_SYNTAX = {"TS1002", "TS1003", "TS1005", "TS1006", "TS1009", "TS1011", "TS1068", "TS1109", "TS1110", "TS1128", "TS1131", "TS1135",
+           "TS1136", "TS1137", "TS1138", "TS1144", "TS1160", "TS1161", "TS1434"}
+_KEEP = {"TS2339", "TS2551", "TS2554", "TS2555", "TS2349", "TS1361", "TS1362", "TS2304"} | _SYNTAX
 _ERR_RE = re.compile(r"^(?P<file>.+?)\((?P<line>\d+),(?P<col>\d+)\): error (?P<code>TS\d+): (?P<msg>.*)$")
 _MEMBER_CODES = {"TS2339", "TS2551"}
 
