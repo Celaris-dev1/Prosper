@@ -124,3 +124,22 @@ def test_a_local_variable_named_start_does_not_trigger_a_broken_auto_start():
     js = out.get("main.js", "")
     assert "window.game = start()" not in js
     assert "typeof start" not in js or "=== 'function'" in js
+
+
+def test_a_boot_called_inside_an_expression_is_not_started_a_second_time():
+    """Regression (Space Trader a66f77c0): `const result = await boot({ container, seed })` was not seen as a call, so the merger appended
+    `boot()` with no arguments, which threw `Cannot read properties of undefined (reading 'container')` on top of the running game."""
+    code = ('import * as THREE from "three";\n'
+            'async function boot(deps) { const c = deps.container; return { ok: !!c }; }\n'
+            'async function main() { const container = document.body; const result = await boot({ container, seed: 1 }); }\n'
+            'main();\n')
+    assert m._threejs_autostart_name(code) is None
+    for call in ("boot();", "await boot();", "window.game = boot();", "void boot(x);", "Promise.resolve().then(() => boot());", "const g = boot({});"):
+        assert m._threejs_autostart_name(f'import * as THREE from "three";\nfunction boot(d) {{}}\n{call}\n') is None, call
+
+
+def test_a_boot_that_is_exported_but_never_called_still_gets_started():
+    code = 'import * as THREE from "three";\nexport function boot() { return new THREE.Scene(); }\n'
+    assert m._threejs_autostart_name(code) == "boot"
+    assert m._threejs_autostart_name('import * as THREE from "three";\nclass A { boot(d) { return d; } }\nexport { A as boot2 };\n') is None
+    assert m._threejs_autostart_name("function boot() {}\n") is None            # not a three.js bundle

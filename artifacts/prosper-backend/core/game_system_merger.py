@@ -931,6 +931,39 @@ def _has_importmap(file_tree: FileTree) -> bool:
     return False
 
 
+def _threejs_autostart_name(code: str) -> "str | None":
+    """Name of the exported entry (startGame/initGame/boot) the merger must call itself, or None when the bundle is not a three.js game,
+    exposes no entry, or already calls it. The unit's own call may be a statement (`boot();`) or inside an expression
+    (`const result = await boot({ container })`, Space Trader a66f77c0): a second argument-less `boot()` threw
+    `reading 'container'` on top of the running game."""
+    _has_three = (
+        "from \"three\"" in code or "from 'three'" in code
+        or "new THREE" in code or "THREE2" in code
+    )
+    _exposes_start = re.search(
+        r"\b(?:function|const|let|var)\s+(startGame|start|initGame|boot)\s*[=(]",
+        code,
+    ) or re.search(
+        r"export\s*\{[^}]*(startGame|initGame|boot)[^}]*\}", code
+    )
+    _stripped = re.sub(
+        r"\b(?:function|const|let|var|class)\s+"
+        r"(?:startGame|initGame|boot)\s*[=(]",
+        "", code,
+    )
+    _calls_start = re.search(
+        r"(?:^|[;{}\n])\s*(?:await\s+)?(?:window\.)?"
+        r"(?:startGame|initGame|boot)\s*\(",
+        _stripped, re.M,
+    ) or re.search(
+        r"(?:=|>|\(|,|:|\?|&&|\|\||\breturn|\bvoid|\bawait)\s*(?:window\.)?(?:startGame|initGame|boot)\s*\(",
+        _stripped,
+    )
+    if _has_three and _exposes_start and not _calls_start:
+        return _exposes_start.group(1)
+    return None
+
+
 def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) -> FileTree:
     """Entry-point synthesis plus one guarantee: an import map that names the vendored three.js addons
     always ships them. The core function has several early returns, and the bundled-game one skipped
@@ -1961,35 +1994,8 @@ def _bundle_ts_tree(file_tree: FileTree, boot: str) -> Tuple[Optional[str], Opti
                 # probe). A missing #game-root container falls back to
                 # document.body inside the unit's own code.
                 try:
-                    _has_three = (
-                        "from \"three\"" in code or "from 'three'" in code
-                        or "new THREE" in code or "THREE2" in code
-                    )
-                    _exposes_start = re.search(
-                        r"\b(?:function|const|let|var)\s+(startGame|start|initGame|boot)\s*[=(]",
-                        code,
-                    ) or re.search(
-                        r"export\s*\{[^}]*(startGame|initGame|boot)[^}]*\}", code
-                    )
-                    # (The declaration regex also matches block-scoped locals such as `const start = rooms[0]` deep in a
-                    # unit, so the appended call is guarded with `typeof` and is a no-op unless the name is really a
-                    # top-level function.)
-                    # A real call site: the name at the start of a statement,
-                    # NOT part of a declaration (`function startGame(...)`,
-                    # `const startGame = ...`) and not the function's own
-                    # header. Strip declarations, then search for statements.
-                    _stripped = re.sub(
-                        r"\b(?:function|const|let|var|class)\s+"
-                        r"(?:startGame|initGame|boot)\s*[=(]",
-                        "", code,
-                    )
-                    _calls_start = re.search(
-                        r"(?:^|[;{}\n])\s*(?:await\s+)?(?:window\.)?"
-                        r"(?:startGame|initGame|boot)\s*\(",
-                        _stripped, re.M,
-                    )
-                    if _has_three and _exposes_start and not _calls_start:
-                        _fname = _exposes_start.group(1)
+                    _fname = _threejs_autostart_name(code)
+                    if _fname:
                         code += (
                             "\n// prosper: three.js auto-start (unit exported "
                             "the entry but never called it)\n"

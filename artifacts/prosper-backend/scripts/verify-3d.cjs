@@ -178,6 +178,17 @@ const EPS = 0.05;
   const fin = await state(); out.render = (fin && fin.render) || null;
   out.frames = shots;
   out.errors = pickErrors(lines);
+  // A boot-failure overlay is what the player sees when a second boot call throws on top of a game that already runs (Space Trader a66f77c0:
+  // `boot()` appended with no arguments -> "Cannot read properties of undefined (reading 'container')"). Nothing reaches the console as an
+  // uncaught error, so the probe saw a healthy game while the screen said BOOT FAILURE.
+  try {
+    const overlay = await page.evaluate(() => {
+      const el = document.querySelector('.boot-error, #boot-error, [data-boot-error]');
+      const txt = el ? el.innerText : ((document.body && document.body.innerText) || '');
+      return (el || /BOOT FAILURE|FATAL ERROR/i.test(txt)) ? txt.replace(/\s+/g, ' ').slice(0, 240) : '';
+    });
+    if (overlay) out.errors.push('boot-failure overlay on screen: ' + overlay);
+  } catch (_) {}
   out.console = lines.slice(0, 40).concat(lines.length > 40 ? ['... ' + (lines.length - 80 > 0 ? lines.length - 80 : 0) + ' lines skipped ...'] : [], lines.slice(40).slice(-40));  // boot AND the input phase
   console.log(JSON.stringify(out));
   await browser.close();

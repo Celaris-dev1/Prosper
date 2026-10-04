@@ -1160,6 +1160,16 @@ function parseVision(text) {
     }
     await idle.close();
   } catch (e) { console.log(`   idle: probe skipped (${e.message})`); }
+  // A boot-error overlay ("BOOT FAILURE ...") is what a user sees when a second boot call throws on top of a game that is already running
+  // (Space Trader a66f77c0): nothing reaches the console as an uncaught error, so the verdict said playable while the screen said failure.
+  try {
+    const overlay = await page.evaluate(() => {
+      const el = document.querySelector('.boot-error, #boot-error, [data-boot-error]');
+      const txt = el ? el.innerText : ((document.body && document.body.innerText) || '');
+      return (el || /BOOT FAILURE|FATAL ERROR/i.test(txt)) ? txt.replace(/\s+/g, ' ').slice(0, 240) : '';
+    });
+    if (overlay) consoleErrors.push(`[game] a boot-failure overlay is on screen: ${overlay}`);
+  } catch (_) {}
   const fatalErrors = consoleErrors.filter(e => /^PAGEERROR/.test(e) || /^\[(game|systems)\]/.test(e));
   if (fatalErrors.length) {
     console.error(`VERDICT: NOT-PLAYABLE — GAME-ERROR (${fatalErrors.length}): ${fatalErrors[0].slice(0, 300)}`);
