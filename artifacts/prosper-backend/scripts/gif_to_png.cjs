@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 (async () => {
   const files = process.argv.slice(2);
   if (!files.length) return;
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ ...require('./_chromium.cjs').exe(), headless: true });
   const page = await browser.newPage();
   let done = 0;
   for (const f of files) {

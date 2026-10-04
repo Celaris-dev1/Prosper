@@ -22,7 +22,7 @@ async function grid(page) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ ...require('./_chromium.cjs').exe(), headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await (await browser.newContext({ viewport: { width: 960, height: 600 } })).newPage();
   await page.goto(BASE + '/index.html');
   await page.waitForFunction(() => window.game && window.game.scene && window.game.scene.getScenes(true).length, null, { timeout: 60000 }).catch(() => null);

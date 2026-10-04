@@ -12,7 +12,7 @@ const W = +(process.env.G3D_W || 480), H = +(process.env.G3D_H || 270);
 const BENIGN = /leaked at exit|Pages in use exist at exit|PagedAllocator|Build configuration|favicon|GPU stall|ReadPixels|WebGL: INVALID_OPERATION.*texImage/i;
 
 (async () => {
-  const browser = await chromium.launch({ headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ ...require('./_chromium.cjs').exe(), headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const lines = [];
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, ignoreHTTPSErrors: true });
   const open = async (guest) => {

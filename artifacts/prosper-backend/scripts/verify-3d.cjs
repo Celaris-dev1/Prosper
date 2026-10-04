@@ -16,7 +16,7 @@ const BENIGN = /leaked at exit|Pages in use exist at exit|PagedAllocator|Build c
 const EPS = 0.05;
 
 (async () => {
-  const browser = await chromium.launch({
+  const browser = await chromium.launch({ ...require('./_chromium.cjs').exe(),
     headless: true,
     args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
   });

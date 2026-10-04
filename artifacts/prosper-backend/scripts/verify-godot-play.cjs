@@ -14,7 +14,7 @@ const OUT = process.argv[3];
 const BENIGN = /leaked at exit|Pages in use exist at exit|PagedAllocator|Build configuration|favicon|GPU stall|ReadPixels|WebGL: INVALID_OPERATION.*texImage/i;
 
 (async () => {
-  const browser = await chromium.launch({
+  const browser = await chromium.launch({ ...require('./_chromium.cjs').exe(),
     headless: true,
     args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
   });

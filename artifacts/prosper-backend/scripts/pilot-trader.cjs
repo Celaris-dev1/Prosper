@@ -7,7 +7,7 @@ const FIELDS = [[260, -90, 70], [120, 330, 60], [-230, 200, 80], [330, 190, 55],
 const POS = { ferrous: [0, 0], verdant: [520, -180], foundry: [240, 560], nova: [-480, 420] };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
-  const browser = await chromium.launch({ headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ ...require('./_chromium.cjs').exe(), headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await (await browser.newContext({ viewport: { width: 800, height: 450 } })).newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && !/favicon|GPU stall|ReadPixels/.test(m.text())) errors.push(m.text().slice(0, 160)); });
   const S = () => page.evaluate(() => (window.__prosper && window.__prosper.state) || {}).catch(() => ({}));

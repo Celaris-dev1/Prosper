@@ -1749,7 +1749,7 @@ class ConductorService:
                     # gate evidence repairs a working copy until the real gate
                     # passes. Only a gated pass is copied back; every round is
                     # logged to repairs.jsonl so repeat fixes become pipeline fixes.
-                    if browser_native and verdict != "playable":
+                    if browser_native and verdict != "playable" and verdict not in ("not-run", "no-run"):   # a gate that could not run is a host problem: no repair agent either
                         play_v, verdict = await self._try_repair(plan, units_dir, platform, play_v, verdict)
                         _play_transcript = play_v.get("transcript") or play_v.get("detail") or ""
                     # missing-assets (rc 7) was produced but never gated.
@@ -1777,6 +1777,14 @@ class ConductorService:
                             # so the SAME re-arm-and-retry loop that already
                             # exists for missing-entry-point failures also
                             # covers "the merged game boots but throws."
+                            if verdict in ("not-run", "no-run"):
+                                # The gate could not run (no browser, no GPU path...). That says nothing about any unit, so do NOT hunt for a
+                                # culprit and regenerate code: that burned three rounds of LLM calls on a host problem (227fdaa9).
+                                print(f"[conductor] ❌ {plan.spec.id}: the play gate could not run ({detail[:160]}). This is a host problem, not the build: "
+                                      "fix the browser (PLAYWRIGHT_CHROMIUM_PATH) and rebuild or re-run the gate. Not regenerating any unit.")
+                                self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="build.failed",
+                                    payload={"stage": "post_merge_play_gate", "verdict": verdict, "detail": detail, "error": "play gate could not run (host problem)"}))
+                                return False
                             _errs = play_v.get("console_errors_detail") or play_v.get("console_errors")
                             _known = {u.id for u in plan.units}
                             _attributed = play_v.get("attributed_unit") if play_v.get("attributed_unit") in _known else None
