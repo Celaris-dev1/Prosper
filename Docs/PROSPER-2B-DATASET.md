@@ -1,0 +1,40 @@
+# Prosper-2B training data
+
+`artifacts/prosper-backend/scripts/export_training_set.py` turns every build the pipeline has run into fine-tuning data.
+
+```
+python scripts/export_training_set.py --workspace /workspace --out /workspace/training [--json] [--only-quality good] [--no-units]
+```
+
+Re-run it whenever builds finish; it rebuilds the whole set from the conductor DB and the project folders, so it is safe to repeat.
+
+## What it reads
+- conductor DB: projects (spec), units (unit spec, state, patch rounds, vision score), events (play-gate verdicts, build failures)
+- `projects/<id>/units/<unit>/`: the files each approved unit shipped (text files under 60 KB; vendored and pipeline-owned files skipped)
+- `projects/<id>/repairs.jsonl`: every Jules round: failure before, files changed, unified diff, verdict after, model, minutes
+- `projects/<id>/regen-evidence.json` and `data/jules_fixes.jsonl`
+
+## What it writes (`--out`)
+| File | Content |
+|---|---|
+| `prosper-2b.jsonl` | one chat-format record per line: `messages` (system, user, assistant) and `meta` |
+| `prosper-2b.train.jsonl` / `.val.jsonl` | split by project (95/5), so no build leaks across the split |
+| `prosper-2b.json` | same records as one JSON array (`--json`) |
+| `manifest.json` | counts by type, quality, outcome, platform; token estimate; redaction count |
+
+## Record types (`meta.type`)
+- `unit_build`: game spec + unit spec -> the files the unit shipped
+- `gate_failure`: gate verdict + error text -> first error, what fixed it (or that the regen loop rebuilt the unit)
+- `repair`: failure before -> Jules' diff. `meta.outcome` is `fixed` or `not_fixed`; failed repairs are kept as negatives
+- `build_outcome`: spec -> final result, gates failed on the way, regens, Jules rounds, whether the bundle holds the real game
+
+## Quality labels (`meta.quality`)
+`good`: passed the play gate and the bundle holds the genre units. `suspect`: passed, but the bundle looks like one unit's demo (the Racer false positive). `failed`: failed a gate. `incomplete`: never reached the play gate. Filter with `--only-quality good` for a clean positive set; keep `failed` for contrastive or preference training.
+
+## Secrets
+Every value in the backend `.env`/`.env3` and `/tmp/prosper_secret`, plus token-shaped strings (nvapi-, sk-, mstrl_, ghp_, AKIA, AIza, xox*, Bearer, PEM private keys), become `<REDACTED>`. The count is in the manifest. Read a sample before sharing the file.
+
+## Read this before training
+1. **Size.** The first export (2026-10-04) holds 167 records, about 0.6 M tokens, from 11 builds. That is seed data for a style or format pass. A 2B model needs hundreds of finished builds to learn the pipeline's repair behaviour. Keep running builds and re-export.
+2. **Provider terms.** The assistant side of these records is output from third-party models (NVIDIA-hosted GLM, hcn Kimi, Mistral, DeepSeek and the Jules agent's model). Several providers forbid using their output to train a competing model. Check each one's terms before training; `meta.model` is set on repair records, and unit builds can be filtered by the usage log at `llm_usage.jsonl`.
+3. **Game code.** Generated games use CC0 asset kits (Kenney) and Poly Haven CC0 models; credits are in each project's `ATTRIBUTIONS.md`.
