@@ -2,7 +2,7 @@
 
 Two kinds of server answer to PROSPER_ACTIVATION_SERVER_URL:
   * the Python service (core/activation_server.py): POST {server}/activate, real HTTP status codes;
-  * the Google Apps Script web app (deploy/google-apps-script/Code.gs): one URL, the action goes in the query string
+  * the Google Apps Script web app (deploy/google-apps-script/*.gs): one URL, the action goes in the query string
     ({server}?action=activate), the answer always arrives with HTTP 200 and the real status in the body as "http_status",
     and the first reply is a 302 redirect that must be followed.
 The callers (routes/activation.py, core/license_verifier.py) just see something with .status_code / .json() / .text / .raise_for_status().

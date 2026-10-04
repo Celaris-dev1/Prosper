@@ -1,4 +1,4 @@
-// A small fake of the Google services Code.gs uses, so its logic can be tested without Google. Time is controllable (clock.now).
+// A small fake of the Google services the .gs files use, so its logic can be tested without Google. Time is controllable (clock.now).
 const vm = require('vm'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 
 function makeEnv(props = {}) {
@@ -53,7 +53,8 @@ function makeEnv(props = {}) {
     },
   };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8'), ctx, { filename: 'Code.gs' });
+  // every .gs file shares one global scope in Apps Script, so load them all, in name order, into one context
+  fs.readdirSync(path.join(__dirname, '..')).filter((f) => f.endsWith('.gs')).sort().forEach((f) => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx, { filename: f }));
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   properties.LICENSE_PRIVATE_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' });
   properties.SHEET_ID = 'sheet1';

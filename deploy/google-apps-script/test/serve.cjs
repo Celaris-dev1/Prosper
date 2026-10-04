@@ -1,4 +1,4 @@
-// Serves Code.gs's doGet/doPost the way the Apps Script web app does (POST /exec -> 302 -> GET /echo/<id>, always HTTP 200), for the Python client tests.
+// Serves the .gs files' doGet/doPost the way the Apps Script web app does (POST /exec -> 302 -> GET /echo/<id>, always HTTP 200), for the Python client tests.
 const http = require('http'), { makeEnv } = require('./gas_mock.cjs');
 const g = makeEnv(); g.props.BANK_REQUIRE_DKIM = '0';
 const echoes = {}; let n = 0;

@@ -1,4 +1,4 @@
-"""The Google Apps Script licensing backend (deploy/google-apps-script/Code.gs): its own Node tests, and a real Prosper install activating against it
+"""The Google Apps Script licensing backend (deploy/google-apps-script/*.gs): its own Node tests, and a real Prosper install activating against it
 through the same 302-redirect, status-in-the-body protocol the Web App uses."""
 import shutil
 import subprocess
@@ -14,6 +14,12 @@ GAS = Path(__file__).resolve().parents[3] / "deploy" / "google-apps-script"
 node = shutil.which("node")
 pytestmark = pytest.mark.skipif(not node, reason="node not installed")
 ADMIN = {"secret": "adminsecret"}
+
+
+def test_every_script_file_is_small_enough_to_paste_on_a_phone():
+    sizes = {f.name: f.stat().st_size for f in GAS.glob("*.gs")}
+    assert sizes and max(sizes.values()) <= 10_000, sizes          # a phone editor froze on one 44 KB file; keep every file small
+    assert not (GAS / "Code.gs").exists()
 
 
 def test_code_gs_unit_tests_pass():
