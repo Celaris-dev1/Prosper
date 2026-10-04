@@ -236,3 +236,17 @@ Scoped beta: Phaser + three.js, Godot "coming soon".
 - Asset licence proof depends on source pages staying available; cache the licence text with the kit (done) and keep copies.
 - Medium/large composition (add-ons onto smalls) is unproven for 3D.
 - Godot and Roblox stay parked; do not promise dates.
+
+---
+
+## 13. v0.1.1 (deferred on purpose; not part of the beta launch)
+
+- **Generated 3D props.** The generators (TripoSR, SDXS, Tiny-SD under `conductor/asset_gen/`) work end to end again, and a mesh is now a whole,
+  recognisable object (robot, crate, canister, race car), but still lumpy. To do: trim the floor slab each mesh keeps from its source picture,
+  pick the backdrop by testing what the image model obeys (SDXS ignored "magenta", follows "white"), compare SDXS and Tiny-SD on the same eight
+  prompts, then turn `PROSPER_ASSET_GEN` on by default for props no kit has. Hero assets (ships, cars, platforms) stay on the Kenney 3D kits.
+- **Breakout Plus art.** `curated_kits` maps the `breakout` genre to the space-shooter kit; give it a kit that fits (Puzzle Pack paddles, balls, bricks).
+- **3D decomposition.** Genres like `platformer_3d` fall to the generic fallback, which adds `core_gameplay` and `ui_system` on top of the LLM-planned
+  units, so the integration unit has two players and two HUDs to reconcile. Recognise the 3D genres in the decomposer.
+- **Custom providers.** Add a settings form for `/api/providers/custom` and let Jules (the OpenCode repair agent) use a user's own provider.
+- **Verify** the favicon fix against the 3D play gate (Platformer 3D and Arena 3D failed on `/favicon.ico`) once the server has loaded it.
