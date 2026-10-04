@@ -96,15 +96,8 @@ async def activate(body: ActivateRequest, request: Request):
     machine_id = body.machine_id or _current_machine_id()
 
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.post(
-                f"{server}/activate",
-                json={
-                    "pin":           pin,
-                    "machine_id":    machine_id,
-                    "customer_name": body.customer_name,
-                },
-            )
+        from core import activation_client
+        resp = await activation_client.post(server, "activate", {"pin": pin, "machine_id": machine_id, "customer_name": body.customer_name})
     except httpx.ConnectError:
         raise HTTPException(503, f"Cannot reach activation server at {server}. Check PROSPER_ACTIVATION_SERVER_URL.")
     except httpx.TimeoutException:

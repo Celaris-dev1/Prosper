@@ -55,6 +55,8 @@ alert matches the order's amount  ──► PIN issued, emailed to the customer,
 * **Setup (owner only):** set `BANK_ACCOUNT_HOLDER`, `BANK_ACCOUNT_NUMBER`, `BANK_ROUTING`, `BANK_NAME` (shown to customers; never commit them), `IMAP_USER` + `IMAP_PASSWORD` (a Gmail **app password**, with IMAP enabled), `PROSPER_OWNER_EMAIL`, `PROSPER_SECRET_KEY`, and an email provider (`RESEND_API_KEY`, SendGrid or SMTP) so the PIN reaches the customer. The poller starts by itself when the IMAP variables are set. Use a mailbox that only receives bank mail if you can: the app password gives read access to the whole inbox.
 * **Grey's alert wording is not verified.** Parsing looks for a dollar amount on a line with a "received / credited / deposit / incoming / payment from" word, skipping balance and fee lines. Before launch, send yourself a test deposit and check it matches; adjust `BANK_CREDIT_WORDS` if Grey words it differently.
 
+**No server and no card?** Run the same thing on Google Apps Script instead: `deploy/google-apps-script/` (`Code.gs` + README). It reads the bank alerts from your Gmail without an app password, emails PINs and sale notices from your Gmail, activates licences and serves the buy page, free, from a phone. Prosper installs reach it through `PROSPER_ACTIVATION_SERVER_URL` (the client in `core/activation_client.py` speaks both protocols). Both versions are tested; the Apps Script one has not yet run on real Google.
+
 ## Known limits (be honest with yourself about these)
 
 * Everything runs on the customer's machine, so a determined person can edit the code. The gate stops casual use, forged tokens, shared PINs beyond the seat count and env tricks; it is not DRM.

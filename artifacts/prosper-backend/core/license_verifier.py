@@ -189,12 +189,10 @@ async def _online_verify(token: str) -> dict:
     Returns {"valid": bool, "revoked": bool, "reason": str}.
     Raises on network error (caller applies grace period).
     """
-    import httpx
-    url = f"{_ACTIVATION_SERVER_URL.rstrip('/')}/verify"
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.post(url, json={"token": token})
-        resp.raise_for_status()
-        return resp.json()
+    from core import activation_client
+    resp = await activation_client.post(_ACTIVATION_SERVER_URL, "verify", {"token": token})
+    resp.raise_for_status()
+    return resp.json()
 
 
 # ── Core check ────────────────────────────────────────────────────────────────
