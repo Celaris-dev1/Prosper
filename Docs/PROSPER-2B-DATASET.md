@@ -14,6 +14,15 @@ Re-run it whenever builds finish; it rebuilds the whole set from the conductor D
 - `projects/<id>/repairs.jsonl`: every Jules round: failure before, files changed, unified diff, verdict after, model, minutes
 - `projects/<id>/regen-evidence.json` and `data/jules_fixes.jsonl`
 
+## Sources (`meta.source`, pick with `--sources`)
+| Source | Records | Written by |
+|---|---|---|
+| `pipeline_build` | unit builds, gate failures with reasons, Jules repairs, build outcomes | third-party models through the pipeline, plus Jules |
+| `seed_pack` | `seed_part`: a template description and one part -> that part's files (data/skills/templates, 136 packs) | written in this repo |
+| `git_history` | `git_fix`: description of a pipeline problem -> the code diff that fixed it (fix commits, small diffs) | written in this repo |
+
+Latest export (2026-10-04): 483 records, about 1.4 M tokens: 167 pipeline_build, 238 seed_pack, 78 git_history. Quality: 408 good, 69 failed, 6 incomplete.
+
 ## What it writes (`--out`)
 | File | Content |
 |---|---|
@@ -26,6 +35,8 @@ Re-run it whenever builds finish; it rebuilds the whole set from the conductor D
 - `unit_build`: game spec + unit spec -> the files the unit shipped
 - `gate_failure`: gate verdict + error text -> first error, what fixed it (or that the regen loop rebuilt the unit)
 - `repair`: failure before -> Jules' diff. `meta.outcome` is `fixed` or `not_fixed`; failed repairs are kept as negatives
+- `seed_part`: template description + one part -> that part's files
+- `git_fix`: pipeline problem description -> the code diff
 - `build_outcome`: spec -> final result, gates failed on the way, regens, Jules rounds, whether the bundle holds the real game
 
 ## Quality labels (`meta.quality`)
@@ -35,6 +46,7 @@ Re-run it whenever builds finish; it rebuilds the whole set from the conductor D
 Every value in the backend `.env`/`.env3` and `/tmp/prosper_secret`, plus token-shaped strings (nvapi-, sk-, mstrl_, ghp_, AKIA, AIza, xox*, Bearer, PEM private keys), become `<REDACTED>`. The count is in the manifest. Read a sample before sharing the file.
 
 ## Read this before training
-1. **Size.** The first export (2026-10-04) holds 167 records, about 0.6 M tokens, from 11 builds. That is seed data for a style or format pass. A 2B model needs hundreds of finished builds to learn the pipeline's repair behaviour. Keep running builds and re-export.
-2. **Provider terms.** The assistant side of these records is output from third-party models (NVIDIA-hosted GLM, hcn Kimi, Mistral, DeepSeek and the Jules agent's model). Several providers forbid using their output to train a competing model. Check each one's terms before training; `meta.model` is set on repair records, and unit builds can be filtered by the usage log at `llm_usage.jsonl`.
+1. **Size.** 483 records, about 1.4 M tokens, from 11 builds plus the repo's own seeds and fix commits. That is seed data for a style or format pass. A 2B model needs hundreds of finished builds to learn the pipeline's repair behaviour. Keep running builds and re-export.
+2. **Provider terms.** The `seed_pack` and `git_history` records were written with Claude's help, and Anthropic's terms restrict training competing models on Claude output too; check them before using those sources.
+   For `pipeline_build`: The assistant side of these records is output from third-party models (NVIDIA-hosted GLM, hcn Kimi, Mistral, DeepSeek and the Jules agent's model). Several providers forbid using their output to train a competing model. Check each one's terms before training; `meta.model` is set on repair records, and unit builds can be filtered by the usage log at `llm_usage.jsonl`.
 3. **Game code.** Generated games use CC0 asset kits (Kenney) and Poly Haven CC0 models; credits are in each project's `ATTRIBUTIONS.md`.

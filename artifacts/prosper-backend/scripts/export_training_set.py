@@ -13,10 +13,15 @@ Reads what the pipeline already keeps: the conductor DB (projects, units, events
     prosper-2b.json          the same records as one JSON array (only with --json)
     manifest.json            counts per record type, per outcome, token estimate, redactions
 
+Sources (`meta.source`): `pipeline_build` (what real builds produced; third-party model output), `seed_pack` (the hand-built template
+packs in data/skills/templates) and `git_history` (this repo's fix commits). Use --sources to pick.
+
 Record types (`meta.type`):
     unit_build      project spec + unit spec  ->  the files the unit shipped (approved units only)
     gate_failure    gate verdict + error text + unit blame  ->  what the failure was (diagnosis)
     repair          failure before  ->  the diff that fixed it (or failed to), outcome per Jules round
+    seed_part       template description + one part  ->  that part's files   (seed_pack)
+    git_fix         description of a pipeline problem  ->  the code diff that fixed it   (git_history)
     build_outcome   spec  ->  final result, the gates it failed on the way, regens, repairs, whether it is real
 
 Quality labels, so training can filter: `meta.quality` is `good` (passed the play gate with a real
@@ -156,6 +161,7 @@ def short(s: str, n: int) -> str:
 
 
 def rec(system: str, user: str, assistant: str, **meta) -> dict:
+    meta.setdefault("source", "pipeline_build")
     return {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user},
                          {"role": "assistant", "content": assistant}], "meta": meta}
 
@@ -334,6 +340,66 @@ def jules_fix_records(path: Path) -> Iterator[dict]:
                       outcome=str(d.get("outcome") or d.get("verdict_after") or "unknown"), quality="suspect")
 
 
+
+SYSTEM_SEED = ("You are Prosper's template author. Given a game template's description and one of its parts, write that "
+               "part's source files. Output each file as a block with its path.")
+SYSTEM_CHANGE = ("You are a Prosper maintainer. Given a description of a pipeline problem or change, write the code diff.")
+
+
+def seed_pack_records(backend: Path) -> Iterator[dict]:
+    """Hand-built template packs shipped in the repo (data/skills/templates): pack summary + part -> that part's files."""
+    root = backend / "data" / "skills" / "templates"
+    if not root.is_dir():
+        return
+    for pack in sorted(root.iterdir()):
+        pj = pack / "pack.json"
+        if not pj.is_file():
+            continue
+        try:
+            meta = json.loads(pj.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        head = (f"Template: {meta.get('name', pack.name)}\nEngine: {meta.get('engine', '')}\nFamily: {meta.get('family', '')}\n"
+                f"Scale: {meta.get('scale', '')}\nSummary: {short(meta.get('summary', ''), 1200)}")
+        for part in sorted(pack.iterdir()):
+            if not part.is_dir() or part.name in SKIP_DIRS or part.name in {"addons", "runtime"}:
+                continue
+            files = unit_files(part)
+            if not files:
+                continue
+            yield rec(SYSTEM_SEED, f"{head}\n\nPart: {part.name}", render_files(files), type="seed_part", source="seed_pack",
+                      pack=meta.get("id", pack.name), engine=meta.get("engine"), platform=meta.get("engine"), family=meta.get("family"),
+                      part=part.name, outcome="shipped", quality="good", files=len(files))
+
+
+def git_fix_records(repo: Path, limit: int = 400) -> Iterator[dict]:
+    """Commits that fixed something: message -> the code diff (python, ts, js only, small enough to learn from)."""
+    import subprocess
+    try:
+        log = subprocess.run(["git", "-C", str(repo), "log", f"-{limit * 3}", "--format=%H%x1f%s%x1f%b%x1e"], capture_output=True,
+                             text=True, timeout=60).stdout
+    except Exception:
+        return
+    n = 0
+    for entry in log.split("\x1e"):
+        parts = entry.strip().split("\x1f")
+        if len(parts) < 2 or not re.search(r"(?i)\b(fix|bug|crash|fail|broken|repair)", parts[1]):
+            continue
+        sha, subject, body = parts[0], parts[1], (parts[2] if len(parts) > 2 else "")
+        try:
+            diff = subprocess.run(["git", "-C", str(repo), "show", "--format=", "-U3", sha, "--", "*.py", "*.ts", "*.js", "*.cjs"],
+                                  capture_output=True, text=True, timeout=60).stdout
+        except Exception:
+            continue
+        if not diff.strip() or len(diff) > 24_000:
+            continue
+        body = re.sub(r"(?m)^(Co-Authored-By|Claude-Session):.*$", "", body).strip()
+        yield rec(SYSTEM_CHANGE, f"{subject}\n\n{short(body, 2500)}".strip(), diff, type="git_fix", source="git_history", commit=sha[:10],
+                  outcome="merged", quality="good", platform="prosper")
+        n += 1
+        if n >= limit:
+            return
+
 # ── driver ───────────────────────────────────────────────────────────────────────────────────────
 def load_projects(ws: Path) -> List[Project]:
     db = ws / "conductor" / "state.db"
@@ -361,6 +427,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--json", action="store_true", help="also write one JSON array (can be very large)")
     ap.add_argument("--only-quality", choices=["good", "suspect", "failed"], nargs="+", help="keep only these quality labels")
     ap.add_argument("--no-units", action="store_true", help="skip unit_build records (the biggest ones)")
+    ap.add_argument("--sources", nargs="+", default=["pipeline_build", "seed_pack", "git_history"],
+                    choices=["pipeline_build", "seed_pack", "git_history"],
+                    help="where records come from; pipeline_build is third-party model output, seed_pack and git_history were written in this repo")
     args = ap.parse_args(argv)
 
     ws, backend = Path(args.workspace), Path(args.backend)
@@ -369,13 +438,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     scrub = Scrubber(env_secrets(backend))
 
     records: List[dict] = []
-    for p in load_projects(ws):
-        if not args.no_units:
-            records.extend(unit_build_records(p))
-        records.extend(gate_failure_records(p))
-        records.extend(repair_records(p))
-        records.append(outcome_record(p))
-    records.extend(jules_fix_records(backend / "data" / "jules_fixes.jsonl"))
+    if "pipeline_build" in args.sources:
+        for p in load_projects(ws):
+            if not args.no_units:
+                records.extend(unit_build_records(p))
+            records.extend(gate_failure_records(p))
+            records.extend(repair_records(p))
+            records.append(outcome_record(p))
+        records.extend(jules_fix_records(backend / "data" / "jules_fixes.jsonl"))
+    if "seed_pack" in args.sources:
+        records.extend(seed_pack_records(backend))
+    if "git_history" in args.sources:
+        records.extend(git_fix_records(backend.parent.parent))
 
     seen, kept = set(), []
     for r in records:
@@ -402,6 +476,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     chars = sum(len(m["content"]) for r in kept for m in r["messages"])
     manifest = {
         "records": len(kept),
+        "by_source": Counter(r["meta"].get("source", "?") for r in kept),
         "by_type": Counter(r["meta"]["type"] for r in kept),
         "by_quality": Counter(r["meta"].get("quality", "?") for r in kept),
         "by_outcome": Counter(r["meta"].get("outcome", "?") for r in kept),

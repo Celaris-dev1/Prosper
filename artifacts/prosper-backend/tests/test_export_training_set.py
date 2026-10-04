@@ -57,3 +57,14 @@ def test_end_to_end_on_a_tiny_workspace(tmp_path):
     assert len(json.loads((out / "prosper-2b.json").read_text())) == len(recs)
     repair = next(r for r in recs if r["meta"]["type"] == "repair")
     assert repair["meta"]["outcome"] == "fixed"
+
+
+def test_seed_pack_and_git_sources(tmp_path):
+    backend = tmp_path / "backend"
+    pack = backend / "data" / "skills" / "templates" / "demo__pack"
+    (pack / "game_system").mkdir(parents=True)
+    (pack / "pack.json").write_text(json.dumps({"id": "demo.pack", "name": "Demo", "engine": "phaser", "summary": "s"}))
+    (pack / "game_system" / "Game.ts").write_text("export const x = 1;\n")
+    recs = list(ex.seed_pack_records(backend))
+    assert len(recs) == 1 and recs[0]["meta"]["source"] == "seed_pack" and "Game.ts" in recs[0]["messages"][2]["content"]
+    assert list(ex.git_fix_records(tmp_path / "not-a-repo")) == []
