@@ -581,11 +581,11 @@ def strip_void_type_refs(units_dir: Path) -> List[str]:
     return log
 
 
-_CLASS_RE = re.compile(r"^export\s+(?:abstract\s+)?class\s+(\w+)[^{]*\{", re.M)
+_CLASS_RE = re.compile(r"^(?:export\s+)?(?:abstract\s+)?class\s+(\w+)[^{]*\{", re.M)
 _METHOD_RE = re.compile(
     r"^ {2}(?:public\s+|static\s+|async\s+|override\s+)*(constructor|[A-Za-z]\w*)\s*\(([^)]*)\)\s*(?::\s*([^{;=]+))?\s*[{;]", re.M)
-_IFACE_RE = re.compile(r"^export\s+interface\s+(\w+)[^{]*\{([^}]*)\}", re.M)
-_FUNC_RE = re.compile(r"^export\s+(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*([^{;=]+))?", re.M)
+_IFACE_RE = re.compile(r"^(?:export\s+)?interface\s+(\w+)[^{]*\{([^}]*)\}", re.M)
+_FUNC_RE = re.compile(r"^(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*\(([^)]*)\)\s*(?::\s*([^{;=]+))?", re.M)
 
 
 _GETTER_RE = re.compile(r"^ {2}(?:public\s+)?get\s+([A-Za-z]\w*)\s*\(\s*\)\s*(?::\s*([^{;]+))?", re.M)
@@ -621,14 +621,19 @@ def api_surface(units_dir: Path, limit_chars: int = 12000) -> List[str]:
                 t = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
             except Exception:
                 continue
+            # A unit often declares `class X {}` and exports it with a trailing `export { X }`: those count, local helpers do not.
+            fexp = _exports(units_dir, rel, files)
+            # `export const registry = new StateRegistry()`: the class is the type of what the unit exports, so its members matter.
+            inst = {c: v for v, c in re.findall(r"^export\s+const\s+(\w+)\s*(?::[^=\n]+)?=\s*new\s+(\w+)\s*\(", t, re.M)}
+            fexp = fexp | set(inst)
             for m in _IFACE_RE.finditer(t):
-                if public and m.group(1) not in public:
+                if m.group(1) not in fexp or (public and m.group(1) not in public):
                     continue
                 fields = re.sub(r"\s+", " ", re.sub(r"//[^\n]*|/\*.*?\*/", "", m.group(2), flags=re.S)).strip().rstrip(";")
                 if fields:
                     lines.append(f"interface {m.group(1)} {{ {fields[:240]} }}")
             for m in _CLASS_RE.finditer(t):
-                if public and m.group(1) not in public:
+                if m.group(1) not in fexp or (public and m.group(1) not in public):
                     continue
                 body = t[m.end():m.end() + 6000]
                 parts = [f"{fm.group(1)}: {re.sub(r'\\s+', ' ', fm.group(2)).strip()}" for fm in _FIELD_RE.finditer(body)][:8]
@@ -644,13 +649,13 @@ def api_surface(units_dir: Path, limit_chars: int = 12000) -> List[str]:
                 getters = [f"{gm.group(1)}" + (f": {re.sub(r'\\s+', ' ', gm.group(2)).strip()}" if gm.group(2) else "")
                            for gm in _GETTER_RE.finditer(body)][:8]
                 if sigs or parts or getters:
-                    lines.append(f"{m.group(1)}: " + ("fields " + ", ".join(parts) + "; " if parts else "")
+                    lines.append(f"{m.group(1)}" + (f" (the type of the exported `{inst[m.group(1)]}`)" if m.group(1) in inst else "") + ": " + ("fields " + ", ".join(parts) + "; " if parts else "")
                                  + ("getters (read as properties, no parentheses) " + ", ".join(getters) + "; " if getters else "")
                                  + "; ".join(sigs))
             emits.update(_EMIT_RE.findall(t))
             listens.update(_ON_RE.findall(t))
             for m in _FUNC_RE.finditer(t):
-                if public and m.group(1) not in public:
+                if m.group(1) not in fexp or (public and m.group(1) not in public):
                     continue
                 ret = re.sub(r'\s+', ' ', m.group(3) or '').strip()
                 lines.append(f"function {m.group(1)}({re.sub(r'\s+', ' ', m.group(2)).strip()})" + (f": {ret}" if ret else ""))
@@ -667,6 +672,26 @@ def api_surface(units_dir: Path, limit_chars: int = 12000) -> List[str]:
             out.append(f"[{unit}] {l}")
             used += len(l)
     return out
+
+
+def surface_for_errors(units_dir: Path, problems: List[str], limit: int = 14) -> List[str]:
+    """The api_surface lines of the types a compiler error names (`Property 'x' does not exist on type 'Menus'`, `new Screens(`).
+
+    A patch call sees only the failing file, so it guessed members again (`registry.platforms`, `menus.hide()`); the real
+    members of exactly the types it got wrong are the fact it needs."""
+    names = []
+    for line in problems:
+        names += re.findall(r"on type '(\w+)'", line) + re.findall(r"\bnew\s+([A-Z]\w+)\s*\(", line)
+        names += re.findall(r"Type '(\w+)'", line)
+    names = list(dict.fromkeys(names))
+    if not names:
+        return []
+    out = []
+    for l in api_surface(units_dir, limit_chars=60000):
+        body = l.split("] ", 1)[-1]
+        if any(body.startswith((f"{n}:", f"{n} (")) or body.startswith(f"interface {n} ") or body.startswith(f"function {n}(") for n in names):
+            out.append(l)
+    return out[:limit]
 
 
 def missing_sibling_modules(units_dir: Path, limit: int = 4) -> List[Dict[str, Any]]:

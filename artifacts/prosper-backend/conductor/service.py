@@ -1007,10 +1007,10 @@ class ConductorService:
                         return _imp_fail
                     _imp_fail = await _imp_failures()
                     # Patch the blamed files instead of regenerating whole units: a patch is one short call per file, a regeneration
-                    # rebuilds every file of the unit and often moves the hole elsewhere. Two patch rounds per project, then regenerate.
+                    # rebuilds every file of the unit and often moves the hole elsewhere. Up to PROSPER_PATCH_ROUNDS (6) patch rounds per project, then regenerate.
                     _pr = getattr(self, "_patch_rounds", {})
                     self._patch_rounds = _pr
-                    if _imp_fail and _pr.get(plan.spec.id, 0) < 2:
+                    if _imp_fail and _pr.get(plan.spec.id, 0) < int(os.environ.get("PROSPER_PATCH_ROUNDS", "6")):
                         _pr[plan.spec.id] = _pr.get(plan.spec.id, 0) + 1
                         from conductor import patcher as _patcher
                         from core.llm import llm_call as _llm_call2, CURRENT_UNIT as _CUR
@@ -1024,6 +1024,9 @@ class ConductorService:
                             _lines = list(_pms)
                             if _pu == "integration_pass":
                                 _facts = "Ready-made import lines (exact paths and names):\n" + "\n".join(_tsc.import_lines(project_dir)[:30])
+                                _real = _tsc.surface_for_errors(project_dir, _pms)
+                                if _real:
+                                    _facts += "\n\nREAL members of the types the compiler complained about (use ONLY these, never invent others):\n" + "\n".join(_real)
                                 _main = next((f.relative_to(project_dir / _pu).as_posix() for f in sorted((project_dir / _pu).rglob("main.ts"))), None)
                                 if _main:
                                     _lines = [x if re.match(r"\s*[\w./@-]+\.(?:ts|js):", x) else f"{_main}: {x}" for x in _lines]

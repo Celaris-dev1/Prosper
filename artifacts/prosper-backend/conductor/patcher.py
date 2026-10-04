@@ -77,7 +77,7 @@ async def patch_files(project_dir: Path, unit: str, problems: List[str], llm: LL
             f"File `{rel}` of unit `{unit}` fails a build check. Fix ONLY the problems listed, keep everything else exactly as it is, "
             "and return the complete corrected file in one code block. Do not remove features, shorten the file or add placeholders.\n\n"
             "PROBLEMS:\n" + "\n".join(f"- {x[:600]}" for x in lines[:12])
-            + (f"\n\nFACTS YOU MAY RELY ON:\n{context[:3000]}" if context else "")
+            + (f"\n\nFACTS YOU MAY RELY ON:\n{context[:7000]}" if context else "")
             + f"\n\nCURRENT FILE:\n```\n{old}\n```")
         try:
             reply = await llm(prompt, system=_SYS, mode="code")

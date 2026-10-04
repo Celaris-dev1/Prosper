@@ -296,3 +296,22 @@ def test_void_references_to_type_names_are_removed(tmp_path):
     assert "void Timer;" in left and "void LIMIT;" in left                                                    # real values stay
     assert out and "LapTimingEvent" in out[0] and "export function boot" in left
     assert t.strip_void_type_refs(tmp_path) == []                                                             # idempotent
+
+
+def test_surface_lists_a_class_behind_an_exported_instance_and_a_trailing_export_list(tmp_path):
+    """core_engine exported `registry = new StateRegistry()`; the class was invisible, so the integration unit invented `registry.platforms`."""
+    from conductor import ts_check
+    _unit(tmp_path, "core_engine", "engine", {"state.ts": (
+        "class StateRegistry {\n  readonly scene: Scene;\n  setState(next: string): void {}\n}\n"
+        "export const registry = new StateRegistry();\n"
+        "class Menus {\n  show(): void {}\n}\nexport { Menus };\n"
+        "class Hidden {\n  secret(): void {}\n}\n")})
+    _unit(tmp_path, "integration_pass", "integration", {"main.ts": "export const x = 1;\n"})
+    out = "\n".join(ts_check.api_surface(tmp_path))
+    assert "StateRegistry (the type of the exported `registry`)" in out and "setState(next: string): void" in out
+    assert "Menus:" in out and "show(): void" in out
+    assert "Hidden" not in out
+    err = ["main.ts:9 TS2339 Property 'platforms' does not exist on type 'StateRegistry'.   | registry.platforms"]
+    got = ts_check.surface_for_errors(tmp_path, err)
+    assert len(got) == 1 and "setState" in got[0]
+    assert ts_check.surface_for_errors(tmp_path, ["no type named here"]) == []
