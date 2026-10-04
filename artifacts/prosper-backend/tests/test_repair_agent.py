@@ -136,3 +136,17 @@ def test_check_script_uses_the_running_interpreter(tmp_path):
     ra._write_check(tmp_path, "phaser", "grid_puzzle")
     body = (tmp_path / "check").read_text()
     assert sys.executable in body and "/venv/bin/python" not in body
+
+
+def test_a_spent_xkiro_quota_sends_jules_to_the_keyless_model(monkeypatch):
+    import types
+    from conductor import repair_agent as ra
+    monkeypatch.delenv("PROSPER_REPAIR_MODEL", raising=False)
+    monkeypatch.setenv("XKIRO_API_KEY", "k")
+    monkeypatch.setattr(ra, "_QUOTA_PROBE", {"at": 0.0, "ok": True})
+    import httpx
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: types.SimpleNamespace(status_code=429))
+    assert ra._model(["XKIRO_API_KEY"]) == "opencode/big-pickle"
+    monkeypatch.setattr(ra, "_QUOTA_PROBE", {"at": 0.0, "ok": True})
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: types.SimpleNamespace(status_code=200))
+    assert ra._model(["XKIRO_API_KEY"]) == "xkiro/qwen/qwen3.8-max:free"

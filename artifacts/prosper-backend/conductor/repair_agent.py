@@ -79,11 +79,33 @@ def _keys() -> List[str]:
     return [n.strip() for n in names.split(",") if n.strip() and os.environ.get(n.strip())]
 
 
+_QUOTA_PROBE: Dict[str, Any] = {"at": 0.0, "ok": True}
+
+
+def _xkiro_has_quota(key: str) -> bool:
+    """One-token request to the xkiro model: a spent free quota answers 429. A spent quota made every Jules session hang for the
+    whole 4-minute stall window, over and over (Survivors, Breakout Plus, Tower Defense on 2026-10-04). Cached for 5 minutes."""
+    if time.time() - _QUOTA_PROBE["at"] < 300:
+        return bool(_QUOTA_PROBE["ok"])
+    ok = True
+    try:
+        import httpx
+        r = httpx.post(_PROVIDERS["xkiro"] + "/chat/completions", headers={"Authorization": "Bearer " + key}, timeout=20,
+                       json={"model": "qwen/qwen3.8-max:free", "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]})
+        ok = r.status_code not in (401, 402, 403, 429)
+    except Exception:
+        ok = True                 # an unreachable probe is not proof of a spent quota; the stall switch below still protects the run
+    _QUOTA_PROBE.update(at=time.time(), ok=ok)
+    return ok
+
+
 def _model(keys: List[str]) -> str:
     m = os.environ.get("PROSPER_REPAIR_MODEL")
     if m:
         return m
-    return "xkiro/qwen/qwen3.8-max:free" if keys else "opencode/big-pickle"
+    if keys and _xkiro_has_quota(os.environ.get(keys[0], "")):
+        return "xkiro/qwen/qwen3.8-max:free"
+    return "opencode/big-pickle"
 
 
 def _opencode_config(model: str) -> Dict[str, Any]:
@@ -634,6 +656,11 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
                and time.time() - t0 < round_s and time.time() < deadline):
             hangs += 1
             log(f"[jules] {pid}: model request hung ({why}); retrying session ({hangs})")
+            # Two hung requests in a row mean this model is not answering: move to the next one now instead of waiting out eight.
+            if hangs >= 2 and fallbacks:
+                model = fallbacks.pop(0)
+                (oc / "opencode.json").write_text(json.dumps(_opencode_config(model), indent=1))
+                log(f"[jules] {pid}: {hangs} hung requests; switching model to {model}")
             more, why = _run_agent(
                 ["opencode", "run", "-m", model, "--continue",
                  "Your last request timed out. Continue exactly where you left off."],
