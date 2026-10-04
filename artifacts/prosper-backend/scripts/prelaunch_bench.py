@@ -36,10 +36,10 @@ def pct(xs, p):
 
 
 # ── providers ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-async def one_call(fn, key, base_url, model):
+async def one_call(fn, key, base_url, model, max_tokens=6000):
     t0 = time.time()
     try:
-        content, tokens = await fn(key=key, base_url=base_url, model=model, messages=[{"role": "user", "content": PROMPT}], temperature=0.3, max_tokens=1500,
+        content, tokens = await fn(key=key, base_url=base_url, model=model, messages=[{"role": "user", "content": PROMPT}], temperature=0.3, max_tokens=max_tokens,
                                    json_mode=False, timeout=120)
         dt = time.time() - t0
         return {"ok": True, "seconds": dt, "chars": len(content), "tokens": tokens, "tps": (len(content) / 4) / dt if dt else 0}
@@ -47,7 +47,7 @@ async def one_call(fn, key, base_url, model):
         return {"ok": False, "seconds": time.time() - t0, "error": f"{type(e).__name__}: {str(e)[:100]}"}
 
 
-async def bench_providers(levels):
+async def bench_providers(levels, only="", max_tokens=6000):
     from dotenv import load_dotenv
     load_dotenv(ROOT / ".env")
     from core import cost_router, llm
@@ -55,11 +55,11 @@ async def bench_providers(levels):
     print(f"providers in order: {[(a[0], a[2]) for a in attempts]}\n")
     out = []
     for provider, base_url, model, keys in attempts:
-        if not keys:
+        if not keys or (only and provider != only):
             continue
         for n in levels:
             t0 = time.time()
-            res = await asyncio.gather(*[one_call(llm._try_call, keys[i % len(keys)], base_url, model) for i in range(n)])
+            res = await asyncio.gather(*[one_call(llm._try_call, keys[i % len(keys)], base_url, model, max_tokens) for i in range(n)])
             wall = time.time() - t0
             ok = [r for r in res if r["ok"]]
             errs = {}
@@ -73,7 +73,7 @@ async def bench_providers(levels):
             print(json.dumps(row), flush=True)
             if len(ok) == 0 and n >= 4:                       # a provider that fails everything at this level will not do better higher up
                 break
-    Path("/workspace/bench_providers.json").write_text(json.dumps(out, indent=1))
+    Path(f"/workspace/bench_providers{'_' + only if only else ''}.json").write_text(json.dumps(out, indent=1))
 
 
 # ── builds ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -151,12 +151,12 @@ def report(users, builds_per_user, peak_share):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("providers"); p.add_argument("--levels", default="1,4,8,16")
+    p = sub.add_parser("providers"); p.add_argument("--levels", default="1,4,8,16"); p.add_argument("--only", default=""); p.add_argument("--max-tokens", type=int, default=6000)
     b = sub.add_parser("builds"); b.add_argument("--specs", default=str(ROOT / "scripts" / "bench_specs.json")); b.add_argument("--wait", type=int, default=3600)
     r = sub.add_parser("report"); r.add_argument("--users", type=int, default=100); r.add_argument("--builds-per-user", type=float, default=2); r.add_argument("--peak", type=float, default=0.15)
     a = ap.parse_args()
     if a.cmd == "providers":
-        asyncio.run(bench_providers([int(x) for x in a.levels.split(",")]))
+        asyncio.run(bench_providers([int(x) for x in a.levels.split(",")], a.only, a.max_tokens))
     elif a.cmd == "builds":
         run_builds(a.specs, a.wait)
     else:
