@@ -43,7 +43,11 @@ from typing import Any, Callable, Dict, List, Optional
 
 BACKEND = Path(__file__).resolve().parent.parent
 CHECK = BACKEND / "scripts" / "repair_check.py"
-PY = BACKEND / "venv" / "bin" / "python"
+# The interpreter running this server: a hard-coded <backend>/venv does not exist on every install, and the agent's ./check then died
+# with exit 127 (Match3 89b7ff5b), so it verified against a mock instead of the real gate. PROSPER_REPAIR_PYTHON overrides.
+import shlex
+import sys
+PY = shlex.quote(os.environ.get("PROSPER_REPAIR_PYTHON") or sys.executable)
 
 # Written by the pipeline, never by the agent (restored if touched).
 _GENERATED = re.compile(r"(^|/)(systems\.ts|main\.ts|scenes/[^/]+\.ts|addons/.*)$")

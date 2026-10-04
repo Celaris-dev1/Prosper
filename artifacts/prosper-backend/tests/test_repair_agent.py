@@ -128,3 +128,11 @@ def test_repaired_glue_must_meet_the_glue_contract(tmp_path):
 
 def test_emit_never_raises_without_a_service():
     R._emit(None, "p", "repair.round", {"round": 1})
+
+
+def test_check_script_uses_the_running_interpreter(tmp_path):
+    import sys
+    from conductor import repair_agent as ra
+    ra._write_check(tmp_path, "phaser", "grid_puzzle")
+    body = (tmp_path / "check").read_text()
+    assert sys.executable in body and "/venv/bin/python" not in body
