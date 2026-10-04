@@ -2,7 +2,7 @@ from core import cost_router
 
 
 def _order(monkeypatch, **keys):
-    for k in ("SILICONFLOW_API_KEY", "HCN_API_KEY", "NVIDIA_API_KEY"):
+    for k in ("XKIRO_API_KEY", "SILICONFLOW_API_KEY", "HCN_API_KEY", "NVIDIA_API_KEY"):
         monkeypatch.delenv(k, raising=False)
     for k, v in keys.items():
         monkeypatch.setenv(k, v)
@@ -16,3 +16,13 @@ def test_siliconflow_is_first_when_keyed(monkeypatch):
 
 def test_siliconflow_absent_without_key(monkeypatch):
     assert "siliconflow" not in _order(monkeypatch, HCN_API_KEY="k", NVIDIA_API_KEY="k")
+
+
+def test_xkiro_is_first_and_takes_several_keys(monkeypatch):
+    got = cost_router.build_attempt_list.__globals__  # noqa: F841  (module sanity)
+    monkeypatch.setenv("XKIRO_API_KEY", "a,b")
+    monkeypatch.setenv("HCN_API_KEY", "k")
+    monkeypatch.setenv("NVIDIA_API_KEY", "k")
+    monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
+    att = cost_router.build_attempt_list("code", 0.0, 2000)
+    assert att[0][0] == "xkiro" and att[0][2] == "mistralai/mistral-large-2512" and att[0][3] == ["a", "b"]

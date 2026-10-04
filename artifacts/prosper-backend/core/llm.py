@@ -336,7 +336,7 @@ def _log_usage(**fields) -> None:
 # Measured: hcn serves about one request at a time, NVIDIA four to five before it answers 429. Past that, extra calls fail after seconds,
 # sit out retry delays and burn unit retries. Each provider gets a slot count (PROSPER_SLOTS_<PROVIDER>, default below, 0 = unlimited);
 # a call prefers providers with a free slot and only waits on a busy one when every provider is busy.
-_DEFAULT_SLOTS = {"hcn": 1, "nvidia": 4, "siliconflow": 4}   # siliconflow: provisional until measured with a funded key
+_DEFAULT_SLOTS = {"hcn": 1, "nvidia": 4, "siliconflow": 4, "xkiro": 12}   # siliconflow: provisional until measured with a funded key
 _SLOTS: "dict[str, asyncio.Semaphore]" = {}
 
 

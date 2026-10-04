@@ -42,6 +42,10 @@ _EXTRA_PROVIDERS: List[Tuple[str, str, str]] = [
     # hcn (kimi-k3): tool calls answer in ~5-8 s and it is the only hcn model that
     # replies reliably (DeepSeek and GLM there timed out at 90 s on 2026-09-30).
     # First, so it is the main provider whenever HCN_API_KEY is set.
+    # xkiro (free tier): mistral-large-2512 answered 24 different coding prompts at once in 5-7 s each at ~160 tok/s with no errors
+    # (measured 2026-10-04), against ~1 concurrent for hcn and 4-5 for NVIDIA. Main whenever XKIRO_API_KEY is set; several keys may be
+    # given comma-separated. Other free models there: stealth/big-pickle (long, complete files, uneven speed), qwen/qwen3.8-max:free.
+    ("xkiro",  "https://api.xkiro.com/v1", "mistralai/mistral-large-2512"),
     # SiliconFlow (international endpoint; the .cn one rejects international keys): DeepSeek V4.1 Flash is the main when
     # SILICONFLOW_API_KEY is set. Kimi-K3, GLM-5.3 and DeepSeek V4 Pro there need account credit; V4.1 Flash is the one chosen (2026-10-04).
     ("siliconflow", "https://api.siliconflow.com/v1", "deepseek-ai/DeepSeek-V4.1-Flash"),
@@ -51,7 +55,6 @@ _EXTRA_PROVIDERS: List[Tuple[str, str, str]] = [
     # (NVIDIA: 85-260 s per step). Second choice.
     #     ("gwarden", "https://gwarden.su/v1",    "glm-5.3"),
     ("seekai", "https://seekai.cc/v1",     "deepseek-ai/DeepSeek-V4-Flash-0731"),
-    ("xkiro",  "https://api.xkiro.com/v1", "qwen/qwen3-coder-plus:free"),
     ("kios",   "https://kiosapi.com/v1",   "agnes-3.0-flash"),
     # Gonka network through an OpenAI-compatible Supabase proxy (verified 2026-10-01: DeepSeek-V4-Flash
     # followed the file-block format and stopped cleanly in ~2 s; GLM-5.3-Flash rate-limited, MiniMax emits
@@ -542,7 +545,7 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
     if _nv:
         attempts = [a for a in attempts if a[0] != "nvidia"]
         _pos = 0
-        while _pos < len(attempts) and attempts[_pos][0] in ("codecraft", "vyce", "siliconflow", "hcn", "gwarden"):
+        while _pos < len(attempts) and attempts[_pos][0] in ("codecraft", "vyce", "xkiro", "siliconflow", "hcn", "gwarden"):
             _pos += 1
         attempts[_pos:_pos] = _nv
     # PROSPER_FIRST_PROVIDER=gonka moves that provider to the head of the chain. Measured 2026-10-01 on one
