@@ -224,6 +224,14 @@ def _extract_file_blocks(text: str) -> list[dict]:
             while end >= 0 and lines[end].strip() == "```":
                 end -= 1
             _strip_body = "\n".join(lines[1:end + 1]).strip()
+        else:
+            # No opening fence, but a closing one is still there (a model that opened its fence in the prose before the header, or never
+            # opened one). A bare ``` line at the end of a file is always a fence artifact; left in, esbuild reads it as an unterminated
+            # template string and every later unit that bundles this file fails (df18d320: core_boot/MenuScene.ts, BootScene.ts).
+            _lines = _strip_body.splitlines()
+            while _lines and _lines[-1].strip() == "```":
+                _lines.pop()
+            _strip_body = "\n".join(_lines).strip()
 
         if path and _strip_body:
             blocks.append({"path": path, "body": _strip_body})
