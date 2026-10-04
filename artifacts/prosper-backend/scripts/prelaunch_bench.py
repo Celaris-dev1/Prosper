@@ -93,7 +93,7 @@ def run_builds(specs_file, wait_s, pick=""):
         r = api("POST", "/api/conductor/start", s, timeout=600)
         ids[r["project_id"]] = {"title": s["title"], "platform": s["platform"], "genre": s["genre"], "submitted": time.time()}
         print("submitted", r["project_id"], s["title"], flush=True)
-    Path("/workspace/bench_builds.json").write_text(json.dumps(ids, indent=1))
+    Path(f"/workspace/bench_builds{'_' + pick.replace(',', '') if pick else ''}.json").write_text(json.dumps(ids, indent=1))
     done = {}
     while time.time() - t0 < wait_s and len(done) < len(ids):
         time.sleep(30)
