@@ -136,3 +136,41 @@ async def quick_fix(units_dir: Path, console_errors: List[str], llm, patch_files
 def restore(units_dir: Path, patched: List[Dict[str, Any]]) -> None:
     for p in patched:
         (Path(units_dir) / p["unit"] / p["file"]).write_text(p["before"], encoding="utf-8")
+
+
+def _errors_of(play_v: Dict[str, Any]) -> List[str]:
+    return list(play_v.get("console_errors_detail") or play_v.get("console_errors") or [])
+
+
+def _signature(play_v: Dict[str, Any]) -> tuple:
+    return tuple(sorted(_message(e) for e in _errors_of(play_v) if isinstance(e, str)))[:4]
+
+
+async def iterate(units_dir: Path, play_v: Dict[str, Any], regate, llm, patch_files, max_rounds: int = 4,
+                  log=lambda *_: None) -> Dict[str, Any]:
+    """Fix, re-gate, and fix the next error while the gate keeps showing a different one (one crash often hides the next).
+
+    `regate()` merges and re-runs the real gate and returns its verdict dict. Stops when the game is playable, when nothing could be
+    patched, or when the same errors come back. A run that does not end playable restores every file it touched.
+    Returns {"verdict", "play", "files", "rounds", "errors"}."""
+    first: Dict[tuple, str] = {}
+    cur, seen, rounds, errors = play_v, {_signature(play_v)}, 0, []
+    for _ in range(max_rounds):
+        done = await quick_fix(units_dir, _errors_of(cur), llm, patch_files)
+        if not done:
+            break
+        rounds += 1
+        for d in done:
+            first.setdefault((d["unit"], d["file"]), d["before"])
+            errors.append(d["error"])
+        cur = regate() or {}
+        log(rounds, [d["unit"] + "/" + d["file"] for d in done], cur.get("verdict"))
+        if cur.get("verdict") == "playable":
+            return {"verdict": "playable", "play": cur, "files": [f"{u}/{f}" for u, f in first], "rounds": rounds, "errors": errors}
+        sig = _signature(cur)
+        if sig in seen:
+            break
+        seen.add(sig)
+    if first:
+        restore(units_dir, [{"unit": u, "file": f, "before": b} for (u, f), b in first.items()])
+    return {"verdict": cur.get("verdict"), "play": cur, "files": [], "rounds": rounds, "errors": errors}

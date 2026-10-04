@@ -2034,27 +2034,27 @@ class ConductorService:
                     from core.llm import llm_call as _llm_qf, CURRENT_UNIT as _CUR_QF
                     _tk = _CUR_QF.set("quickfix")
                     try:
-                        _errs = play_v.get("console_errors_detail") or play_v.get("console_errors") or []
-                        _done = await _qf.quick_fix(units_dir, list(_errs), _llm_qf, _patcher.patch_files)
+                        def _regate():
+                            for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+                                (units_dir / _stale).unlink(missing_ok=True)
+                            self._ensure_browser_entrypoint(pid, units_dir, platform)
+                            _scn = units_dir / "scenes.json"
+                            return self._verify_browser_playable(pid, units_dir, platform, str(_scn) if _scn.is_file() else None,
+                                                                 family=self._family(plan)) or {}
+                        _res = await _qf.iterate(units_dir, play_v, _regate, _llm_qf, _patcher.patch_files,
+                                                 max_rounds=int(os.environ.get("PROSPER_QUICKFIX_ROUNDS", "4")),
+                                                 log=lambda r, fs, v: print(f"[conductor] ⚡ quick fix round {r} for {pid}: {', '.join(fs)} -> {v}"))
                     finally:
                         _CUR_QF.reset(_tk)
-                    if _done:
-                        print(f"[conductor] ⚡ quick fix for {pid}: patched {', '.join(d['unit'] + '/' + d['file'] for d in _done)}")
-                        for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
-                            (units_dir / _stale).unlink(missing_ok=True)
-                        self._ensure_browser_entrypoint(pid, units_dir, platform)
-                        _scn = units_dir / "scenes.json"
-                        _again = self._verify_browser_playable(pid, units_dir, platform, str(_scn) if _scn.is_file() else None,
-                                                               family=self._family(plan)) or {}
+                    if _res["rounds"]:
                         self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.quickfix", payload={
-                            "files": [d["unit"] + "/" + d["file"] for d in _done], "errors": [d["error"] for d in _done],
-                            "verdict": _again.get("verdict")}))
-                        if _again.get("verdict") == "playable":
-                            print(f"[conductor] ⚡ quick fix held: {pid} {verdict} -> playable, no repair agent needed")
-                            return {**_again, "repaired": True, "repair_rounds": 0,
-                                    "repair_files": [d["unit"] + "/" + d["file"] for d in _done], "repair_failure": _done[0]["error"]}, "playable"
-                        print(f"[conductor] ⚡ quick fix did not clear the gate ({_again.get('verdict')}); restoring and calling the repair agent")
-                        _qf.restore(units_dir, _done)
+                            "rounds": _res["rounds"], "files": _res["files"], "errors": _res["errors"], "verdict": _res["verdict"]}))
+                    if _res["verdict"] == "playable":
+                        print(f"[conductor] ⚡ quick fix held: {pid} {verdict} -> playable after {_res['rounds']} round(s), no repair agent needed")
+                        return {**_res["play"], "repaired": True, "repair_rounds": 0, "repair_files": _res["files"],
+                                "repair_failure": (_res["errors"] or [""])[0]}, "playable"
+                    if _res["rounds"]:
+                        print(f"[conductor] ⚡ quick fix did not clear the gate after {_res['rounds']} round(s) ({_res['verdict']}); files restored, calling the repair agent")
                         for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
                             (units_dir / _stale).unlink(missing_ok=True)
                         self._ensure_browser_entrypoint(pid, units_dir, platform)

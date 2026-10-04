@@ -62,3 +62,34 @@ def test_quick_fix_patches_the_file_and_can_restore_it(tmp_path):
 def test_errors_that_are_not_the_games_are_ignored(tmp_path):
     proj, w = _project(tmp_path)
     assert quickfix.locate(proj, ["Failed to load resource: 404", "console.error something"]) == []
+
+
+def test_iterate_fixes_the_next_error_until_playable(tmp_path):
+    proj, w = _project(tmp_path)
+    old = w.read_text()
+    stage = {"n": 0}
+
+    async def llm(prompt, system=None, mode=None):
+        stage["n"] += 1
+        return "```ts\n// fix " + str(stage["n"]) + "\n" + old + "```"
+
+    verdicts = [{"verdict": "game-error", "console_errors": ["PAGEERROR ReferenceError: OTHER_THING is not defined\n    at x (http://h/main.js:6:1)"]},
+                {"verdict": "playable"}]
+
+    def regate():
+        return verdicts.pop(0)
+
+    res = asyncio.run(quickfix.iterate(proj, {"verdict": "game-error", "console_errors": [ERR]}, regate, llm, patcher.patch_files))
+    assert res["verdict"] == "playable" and res["rounds"] == 2 and res["files"] == ["waves/src/WaveDirector.ts"]
+
+
+def test_iterate_restores_files_when_the_same_error_comes_back(tmp_path):
+    proj, w = _project(tmp_path)
+    old = w.read_text()
+
+    async def llm(prompt, system=None, mode=None):
+        return "```ts\n// try\n" + old + "```"
+
+    res = asyncio.run(quickfix.iterate(proj, {"verdict": "game-error", "console_errors": [ERR]},
+                                       lambda: {"verdict": "game-error", "console_errors": [ERR]}, llm, patcher.patch_files))
+    assert res["verdict"] == "game-error" and res["files"] == [] and w.read_text() == old
