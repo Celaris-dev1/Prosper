@@ -2011,6 +2011,44 @@ class ConductorService:
                 _seen.add((pid, _owner))
                 print(f"[conductor] regen-first: sending {pid} to its owner '{_owner}' before the repair agent")
                 return play_v, verdict
+        # Quick fix before the agent: the stack trace usually names the one file at fault, and a one-file patch takes seconds where the
+        # agent takes 17-25 minutes (Match3, Survivors). If the real gate still fails, the file goes back as it was and the agent starts.
+        if os.environ.get("PROSPER_QUICKFIX", "1") != "0":
+            _qf_seen = getattr(self, "_quickfix_tries", set())
+            self._quickfix_tries = _qf_seen
+            if pid not in _qf_seen:
+                _qf_seen.add(pid)
+                try:
+                    from conductor import quickfix as _qf, patcher as _patcher
+                    from core.llm import llm_call as _llm_qf, CURRENT_UNIT as _CUR_QF
+                    _tk = _CUR_QF.set("quickfix")
+                    try:
+                        _errs = play_v.get("console_errors_detail") or play_v.get("console_errors") or []
+                        _done = await _qf.quick_fix(units_dir, list(_errs), _llm_qf, _patcher.patch_files)
+                    finally:
+                        _CUR_QF.reset(_tk)
+                    if _done:
+                        print(f"[conductor] ⚡ quick fix for {pid}: patched {', '.join(d['unit'] + '/' + d['file'] for d in _done)}")
+                        for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+                            (units_dir / _stale).unlink(missing_ok=True)
+                        self._ensure_browser_entrypoint(pid, units_dir, platform)
+                        _scn = units_dir / "scenes.json"
+                        _again = self._verify_browser_playable(pid, units_dir, platform, str(_scn) if _scn.is_file() else None,
+                                                               family=self._family(plan)) or {}
+                        self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.quickfix", payload={
+                            "files": [d["unit"] + "/" + d["file"] for d in _done], "errors": [d["error"] for d in _done],
+                            "verdict": _again.get("verdict")}))
+                        if _again.get("verdict") == "playable":
+                            print(f"[conductor] ⚡ quick fix held: {pid} {verdict} -> playable, no repair agent needed")
+                            return {**_again, "repaired": True, "repair_rounds": 0,
+                                    "repair_files": [d["unit"] + "/" + d["file"] for d in _done], "repair_failure": _done[0]["error"]}, "playable"
+                        print(f"[conductor] ⚡ quick fix did not clear the gate ({_again.get('verdict')}); restoring and calling the repair agent")
+                        _qf.restore(units_dir, _done)
+                        for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+                            (units_dir / _stale).unlink(missing_ok=True)
+                        self._ensure_browser_entrypoint(pid, units_dir, platform)
+                except Exception as _qf_e:
+                    print(f"[conductor] quick fix skipped for {pid}: {_qf_e}")
         try:
             import importlib
             from conductor import repair_agent as _ra
