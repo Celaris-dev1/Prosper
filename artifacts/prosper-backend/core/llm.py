@@ -317,6 +317,7 @@ async def _try_call(
 import contextvars as _cv
 import json as _json
 CURRENT_BUILD: "_cv.ContextVar[str]" = _cv.ContextVar("prosper_current_build", default="")
+CURRENT_UNIT: "_cv.ContextVar[str]" = _cv.ContextVar("prosper_current_unit", default="")   # unit (or "patch:<unit>") a call serves
 
 
 def _log_usage(**fields) -> None:
@@ -324,11 +325,45 @@ def _log_usage(**fields) -> None:
     if not path:
         return
     try:
-        rec = {"ts": round(time.time(), 3), "build": CURRENT_BUILD.get(), **fields}
+        rec = {"ts": round(time.time(), 3), "build": CURRENT_BUILD.get(), "unit": CURRENT_UNIT.get(), **fields}
         with open(path, "a", encoding="utf-8") as f:
             f.write(_json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception:
         pass                                  # accounting must never break a call
+
+
+# ── Per-provider concurrency ──────────────────────────────────────────────────────────────────────────────────────────────────────
+# Measured: hcn serves about one request at a time, NVIDIA four to five before it answers 429. Past that, extra calls fail after seconds,
+# sit out retry delays and burn unit retries. Each provider gets a slot count (PROSPER_SLOTS_<PROVIDER>, default below, 0 = unlimited);
+# a call prefers providers with a free slot and only waits on a busy one when every provider is busy.
+_DEFAULT_SLOTS = {"hcn": 1, "nvidia": 4}
+_SLOTS: "dict[str, asyncio.Semaphore]" = {}
+
+
+def _slot_limit(provider: str) -> int:
+    raw = os.getenv(f"PROSPER_SLOTS_{provider.upper()}")
+    try:
+        return int(raw) if raw is not None else _DEFAULT_SLOTS.get(provider, 0)
+    except ValueError:
+        return _DEFAULT_SLOTS.get(provider, 0)
+
+
+def _slot(provider: str) -> "Optional[asyncio.Semaphore]":
+    n = _slot_limit(provider)
+    if n <= 0:
+        return None
+    sem = _SLOTS.get(provider)
+    if sem is None:
+        sem = _SLOTS[provider] = asyncio.Semaphore(n)
+    return sem
+
+
+def _free_first(attempt_list: list) -> list:
+    """Stable reorder: providers with a free slot first, busy ones after (they stay as fallbacks)."""
+    def busy(a) -> bool:
+        s = _slot(a[0])
+        return bool(s and s.locked())
+    return sorted(attempt_list, key=busy)
 
 
 async def llm_call(
@@ -377,7 +412,7 @@ async def llm_call(
         _prompt_tokens = max(1, _est // 4)
     except Exception:
         _prompt_tokens = 0
-    attempt_list = cost_router.build_attempt_list(mode, pressure, _prompt_tokens)
+    attempt_list = _free_first(cost_router.build_attempt_list(mode, pressure, _prompt_tokens))
 
     # ── Cache check ──────────────────────────────────────────
     if attempt_list:
@@ -429,6 +464,9 @@ async def llm_call(
             cb_key  = f"{provider}:{model}"
             circuit = get_circuit_breaker(cb_key)
             print(f"[LLM] provider={provider} model={model}")
+            _sem = _slot(provider)
+            if _sem is not None:
+                await _sem.acquire()           # waits only when every provider is busy (see _free_first)
             _t_attempt = time.time()
             try:
                 content, tokens_used = await asyncio.wait_for(
@@ -530,6 +568,9 @@ async def llm_call(
                     circuit.rearm(e)
                 last_error = e
                 continue
+            finally:
+                if _sem is not None:
+                    _sem.release()
 
     if span_id:
         try:

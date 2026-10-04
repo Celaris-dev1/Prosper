@@ -947,35 +947,67 @@ class ConductorService:
                                     print(f"[conductor] ✍️  wrote missing module {_mm['target']} ({len(_code)} chars) for {_mm['unit']}")
                     except Exception as _mm_e:
                         print(f"[conductor] missing-module completion skipped: {_mm_e}")
-                    _imp_fail = _tsc.cross_unit_imports(project_dir)
-                    _ids = {u.id for u in plan.units}
-                    _imp_fail = {u: m for u, m in _imp_fail.items() if u in _ids}
-                    # The integration unit must also IMPORT every gameplay unit: helpers alone leave
-                    # nothing to start and the merger boots a silent library (T7 no-boot).
-                    if "integration_pass" in _ids and "integration_pass" not in _imp_fail:
-                        _unwired = _tsc.unwired_units(project_dir, "integration_pass")
-                        _unwired = {u: d for u, d in _unwired.items() if u in _ids}
-                        if _unwired:
-                            _imp_fail["integration_pass"] = (
-                                ["UNWIRED_INTEGRATION: integration_pass never imports these units, so nothing runs. Ship "
-                                 "src/integration/main.ts that imports each one by the exact path and names below, builds "
-                                 "the THREE scene/renderer, creates the player, enemies, combat, effects and HUD, and "
-                                 "starts the game loop:"]
-                                + [f"{u}: {d}" for u, d in _unwired.items()])
-                    # Compiler errors in the integration unit itself (hud.hide() that does not exist, a call with the
-                    # wrong argument count) are knowable before any browser run: regenerate it with the exact lines now
-                    # (T7 reached the play gate four times with `hud.showMenu`/`hud.hide` is not a function).
-                    if "integration_pass" in _ids and "integration_pass" not in _imp_fail:
-                        _tg = getattr(self, "_ts_gate_rounds", {})
-                        self._ts_gate_rounds = _tg
-                        if _tg.get(plan.spec.id, 0) < 3:
-                            _own = [i for i in _tsc.check(project_dir) if i.get("unit") == "integration_pass"]
-                            if _own:
-                                _tg[plan.spec.id] = _tg.get(plan.spec.id, 0) + 1
+                    async def _imp_failures():
+                        _imp_fail = _tsc.cross_unit_imports(project_dir)
+                        _ids = {u.id for u in plan.units}
+                        _imp_fail = {u: m for u, m in _imp_fail.items() if u in _ids}
+                        # The integration unit must also IMPORT every gameplay unit: helpers alone leave
+                        # nothing to start and the merger boots a silent library (T7 no-boot).
+                        if "integration_pass" in _ids and "integration_pass" not in _imp_fail:
+                            _unwired = _tsc.unwired_units(project_dir, "integration_pass")
+                            _unwired = {u: d for u, d in _unwired.items() if u in _ids}
+                            if _unwired:
                                 _imp_fail["integration_pass"] = (
-                                    ["TYPE_CONTRACT: integration_pass calls members or functions that do not exist or passes the wrong "
-                                     "number of arguments. Fix each line below using ONLY the signatures listed in the prompt:"]
-                                    + _tsc.summarize(_own, limit=12, per_unit=12).splitlines())
+                                    ["UNWIRED_INTEGRATION: integration_pass never imports these units, so nothing runs. Ship "
+                                     "src/integration/main.ts that imports each one by the exact path and names below, builds "
+                                     "the THREE scene/renderer, creates the player, enemies, combat, effects and HUD, and "
+                                     "starts the game loop:"]
+                                    + [f"{u}: {d}" for u, d in _unwired.items()])
+                        # Compiler errors in the integration unit itself (hud.hide() that does not exist, a call with the
+                        # wrong argument count) are knowable before any browser run: regenerate it with the exact lines now
+                        # (T7 reached the play gate four times with `hud.showMenu`/`hud.hide` is not a function).
+                        if "integration_pass" in _ids and "integration_pass" not in _imp_fail:
+                            _tg = getattr(self, "_ts_gate_rounds", {})
+                            self._ts_gate_rounds = _tg
+                            if _tg.get(plan.spec.id, 0) < 3:
+                                _own = [i for i in _tsc.check(project_dir) if i.get("unit") == "integration_pass"]
+                                if _own:
+                                    _tg[plan.spec.id] = _tg.get(plan.spec.id, 0) + 1
+                                    _imp_fail["integration_pass"] = (
+                                        ["TYPE_CONTRACT: integration_pass calls members or functions that do not exist or passes the wrong "
+                                         "number of arguments. Fix each line below using ONLY the signatures listed in the prompt:"]
+                                        + _tsc.summarize(_own, limit=12, per_unit=12).splitlines())
+                        return _imp_fail
+                    _imp_fail = await _imp_failures()
+                    # Patch the blamed files instead of regenerating whole units: a patch is one short call per file, a regeneration
+                    # rebuilds every file of the unit and often moves the hole elsewhere. Two patch rounds per project, then regenerate.
+                    _pr = getattr(self, "_patch_rounds", {})
+                    self._patch_rounds = _pr
+                    if _imp_fail and _pr.get(plan.spec.id, 0) < 2:
+                        _pr[plan.spec.id] = _pr.get(plan.spec.id, 0) + 1
+                        from conductor import patcher as _patcher
+                        from core.llm import llm_call as _llm_call2, CURRENT_UNIT as _CUR
+                        _any = False
+                        for _pu, _pms in list(_imp_fail.items())[:4]:
+                            _facts = ""
+                            _lines = list(_pms)
+                            if _pu == "integration_pass":
+                                _facts = "Ready-made import lines (exact paths and names):\n" + "\n".join(_tsc.import_lines(project_dir)[:30])
+                                _main = next((f.relative_to(project_dir / _pu).as_posix() for f in sorted((project_dir / _pu).rglob("main.ts"))), None)
+                                if _main:
+                                    _lines = [x if re.match(r"\s*[\w./@-]+\.(?:ts|js):", x) else f"{_main}: {x}" for x in _lines]
+                            _tk = _CUR.set(f"patch:{_pu}")
+                            try:
+                                _w = await _patcher.patch_files(project_dir, _pu, _lines, _llm_call2, context=_facts)
+                            finally:
+                                _CUR.reset(_tk)
+                            _any = _any or bool(_w)
+                        if _any:
+                            for _rl in _tsc.repair_relative_imports(project_dir)[:20] + _tsc.repair_named_imports(project_dir)[:20] + _tsc.mark_type_imports(project_dir)[:20]:
+                                print(f"[conductor] 🔧 after patch: {_rl}")
+                            _before = {u: len(m) for u, m in _imp_fail.items()}
+                            _imp_fail = await _imp_failures()
+                            print(f"[conductor] 🩹 patch round {_pr[plan.spec.id]}: problems {_before} → {dict((u, len(m)) for u, m in _imp_fail.items())}")
                     if _imp_fail:
                         _idetail = "\n".join(f"[{u}] {x}" for u, ms in _imp_fail.items() for x in ms[:8])[:2400]
                         print(f"[conductor] ❌ three.js import contract: {dict((u, len(m)) for u, m in _imp_fail.items())}")

@@ -2825,9 +2825,12 @@ class UnitBuilder:
         if unit.id in _strong and os.environ.get("PROSPER_FIRST_PROVIDER"):
             from core import cost_router as _cr
             _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(os.environ.get("PROSPER_STRONG_PROVIDER", "vyce"))
+        from core.llm import CURRENT_UNIT as _CU
+        _ut = _CU.set(unit.id)                     # the usage log says which unit each model call served
         try:
             return await self._build_impl(plan, unit, registry, workspace_root)
         finally:
+            _CU.reset(_ut)
             if _tok is not None:
                 from core import cost_router as _cr
                 _cr.FIRST_PROVIDER_OVERRIDE.reset(_tok)
@@ -3282,6 +3285,20 @@ class UnitBuilder:
                         )
                     # Completeness gate: catch truncation BEFORE writing.
                     trunc_violations = _completeness_gate(files_chunk)
+                    # A cut-off reply usually loses only the end of its LAST file. Ask for the rest from the final lines instead of
+                    # throwing away every file and regenerating (a truncated track_world cost three full retries).
+                    if trunc_violations and files_chunk and all(
+                            v.startswith((files_chunk[-1].get("path") or "\0") + ":") for v in trunc_violations):
+                        try:
+                            from conductor.patcher import continue_truncated as _cont
+                            _last = files_chunk[-1]
+                            _done = await _cont(_last.get("body") or "", _last.get("path") or "", llm_call)
+                            if _done:
+                                _last["body"] = _done
+                                print(f"[conductor] Unit {unit.id}{chunk_label}: completed cut-off {_last.get('path')} by continuation")
+                                trunc_violations = _completeness_gate(files_chunk)
+                        except Exception as _ct_e:
+                            print(f"[conductor] truncation continuation skipped: {_ct_e}")
                     if trunc_violations:
                         raise RuntimeError(
                             f"Unit {unit.id}{chunk_label}: generation truncated "
