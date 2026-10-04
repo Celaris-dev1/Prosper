@@ -39,6 +39,7 @@ def test_signature_is_stable_and_skips_404s():
 
 def test_config_references_key_by_env_only(monkeypatch):
     monkeypatch.setenv("XKIRO_API_KEY", "sk-xt-secret-value")
+    monkeypatch.setattr(R, "_xkiro_has_quota", lambda key: True)            # no network in tests
     keys = R._keys()
     assert keys and "sk-xt" not in ",".join(keys)
     cfg = json.dumps(R._opencode_config(R._model(keys)))
