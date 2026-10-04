@@ -103,9 +103,10 @@ test('amount parsing', () => {
 
 // ── Paystack ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 function paystackEnv(extra = {}) {
-  const g = makeEnv({ PAYSTACK_SECRET_KEY: 'sk_test_x', PAYSTACK_NGN_PER_USD: '1500', ...extra });
+  const g = makeEnv({ PAYSTACK_SECRET_KEY: 'sk_test_x', PAYSTACK_NGN_PER_USD: '1500', ...extra }); delete g.props.rateFeed;
   const calls = []; const paid = {};                                   // reference -> what Paystack would report
   g.env.fetch = (url, opts) => {
+    if (url.includes('open.er-api.com')) return extra.rateFeed ? extra.rateFeed(url) : { code: 200, body: { result: 'success', rates: { NGN: 1500 } } };
     calls.push({ url, opts });
     if (url.endsWith('/transaction/initialize')) { const p = JSON.parse(opts.payload); return { code: 200, body: { status: true, data: { authorization_url: 'https://checkout.paystack.com/' + p.reference, reference: p.reference } } }; }
     const m = url.match(/verify\/(.+)$/); const ref = m && decodeURIComponent(m[1]);
@@ -153,7 +154,7 @@ test('paystack: the return page and the minute trigger both confirm a payment th
 
 test('paystack: not set up, bad currency and renewals', () => {
   const g = makeEnv(); assert.strictEqual(g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }).http_status, 503);
-  const n = paystackEnv({ PAYSTACK_NGN_PER_USD: '' }); assert.strictEqual(n.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }).http_status, 503);
+  const n = paystackEnv({ PAYSTACK_NGN_PER_USD: '', rateFeed: () => ({ code: 500, body: {} }) }); assert.strictEqual(n.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }).http_status, 503);
   const u = paystackEnv({ PAYSTACK_CURRENCY: 'USD' }); const r = u.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }); assert.strictEqual(r.amount_minor, 4900);
   const { g: g2, paid } = paystackEnv(); const o = g2.call('paystack_order', { tier: 'solo', email: 'a@b.co' });
   paid[o.id] = { status: 'success', reference: o.id, currency: 'NGN', amount: o.amount_minor, id: 1 }; g2.call('bank_status', { id: o.id });
@@ -162,4 +163,15 @@ test('paystack: not set up, bad currency and renewals', () => {
   paid[rn.id] = { status: 'success', reference: rn.id, currency: 'NGN', amount: rn.amount_minor, id: 2 }; g2.call('bank_status', { id: rn.id });
   assert.strictEqual(g2.ctx.rows_('pins').length, 1); assert.ok(Math.abs(g2.ctx.rows_('pins')[0].paid_until - (first + 30 * 86400)) < 5);
   assert.strictEqual(g2.call('bank_info', {}, 'GET').card, true);
+});
+
+test('paystack: dollar prices convert at the live rate, which is cached, sanity-checked and falls back', () => {
+  let hits = 0;
+  const live = paystackEnv({ PAYSTACK_NGN_PER_USD: '', rateFeed: () => (hits++, { code: 200, body: { rates: { NGN: 1612.5 } } }) });
+  const r = live.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }); assert.strictEqual(r.amount_minor, Math.round(4900 * 1612.5)); assert.strictEqual(r.amount_usd, '49.00');
+  live.g.call('paystack_order', { tier: 'team', email: 'b@b.co' }); assert.strictEqual(hits, 1, 'the rate is cached');
+  assert.strictEqual(live.g.call('bank_info', {}, 'GET').ngn_per_usd, 1612.5);
+  const bad = paystackEnv({ PAYSTACK_NGN_PER_USD: '', PAYSTACK_NGN_FALLBACK: '1400', rateFeed: () => ({ code: 200, body: { rates: { NGN: 1 } } }) });          // a broken feed must not price at 1 naira
+  assert.strictEqual(bad.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }).amount_minor, 4900 * 1400);
+  const fixed = paystackEnv({ PAYSTACK_NGN_PER_USD: '1500', rateFeed: () => { throw new Error('must not be called'); } }); assert.strictEqual(fixed.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }).amount_minor, 4900 * 1500);
 });

@@ -21,7 +21,8 @@
  *   BANK_ORDER_HOURS      how long an order stays open (default 48)
  *   PAYSTACK_SECRET_KEY   sk_test_... / sk_live_...: turns on "Pay by card" (Paystack)
  *   PAYSTACK_CURRENCY     NGN (default) or USD (only if Paystack enabled USD for your business)
- *   PAYSTACK_NGN_PER_USD  the naira price of one dollar, required when the currency is NGN (you update it when the rate moves)
+ *   PAYSTACK_NGN_PER_USD  empty or "auto" (default): the live dollar-to-naira rate is fetched (cached for a few hours); a number fixes the rate instead
+ *   PAYSTACK_NGN_FALLBACK naira per dollar to use only when the live rate cannot be fetched
  *   PAYSTACK_MARKUP_PCT   optional percent added to cover Paystack's fee and rate drift (default 0)
  *   SHEET_ID              the spreadsheet that holds the data (setup() creates it)
  */
@@ -182,8 +183,8 @@ function createOrder_(tier, email, term, renewPin, method) {
       // a card payment is matched by its Paystack reference, so the price is exact (no identifying cents)
       cur = prop_('PAYSTACK_CURRENCY', 'NGN').toUpperCase();
       if (cur === 'NGN') {
-        var rate = Number(prop_('PAYSTACK_NGN_PER_USD'));
-        if (!(rate > 0)) throw httpErr_(503, 'Card payment is not set up yet (PAYSTACK_NGN_PER_USD).');
+        var rate = ngnPerUsd_();
+        if (!(rate > 0)) throw httpErr_(503, 'Card payment is not available right now: the dollar rate could not be read. Try again shortly.');
         minor = Math.round(base * rate * (1 + Number(prop_('PAYSTACK_MARKUP_PCT', '0')) / 100));
       } else if (cur === 'USD') minor = base;
       else throw httpErr_(503, 'PAYSTACK_CURRENCY must be NGN or USD.');
@@ -418,6 +419,22 @@ function paystackFetch_(path, payload) {
   try { body = JSON.parse(r.getContentText()); } catch (e) { body = {}; }
   return { code: r.getResponseCode(), body: body };
 }
+/** Naira per dollar. A number in PAYSTACK_NGN_PER_USD fixes it; otherwise the live rate (open.er-api.com, free, no key) cached for 3 hours, else PAYSTACK_NGN_FALLBACK. */
+function ngnPerUsd_() {
+  var fixed = Number(prop_('PAYSTACK_NGN_PER_USD'));
+  if (fixed > 0) return fixed;
+  var cache = CacheService.getScriptCache(), hit = Number(cache.get('ngn_rate'));
+  if (hit > 0) return hit;
+  try {
+    var r = UrlFetchApp.fetch('https://open.er-api.com/v6/latest/USD', { muteHttpExceptions: true });
+    var rate = Number((JSON.parse(r.getContentText()).rates || {}).NGN);
+    if (r.getResponseCode() === 200 && rate > 100 && rate < 100000) {   // a sanity band: a broken feed must never price a plan at 1 naira
+      cache.put('ngn_rate', String(rate), 10800);
+      return rate;
+    }
+  } catch (e) { Logger.log('rate fetch failed: ' + e); }
+  return Number(prop_('PAYSTACK_NGN_FALLBACK')) || 0;
+}
 function startPaystack_(o) {
   var res = paystackFetch_('/transaction/initialize', { email: o.email, amount: o.expected_minor, currency: o.currency, reference: o.id,
     callback_url: ScriptApp.getService().getUrl(), metadata: { order_id: o.id, tier: o.tier, term: o.term } });
@@ -487,7 +504,7 @@ function route_(action, b) {
       var acct = account_(), plans = {};
       Object.keys(PRICES_USD).forEach(function (t) { plans[t] = { month_usd: PRICES_USD[t], year_usd: PRICES_USD[t] * TERMS.year[1] }; });
       return { configured: !!(acct.account_number && acct.ach_routing), account: acct, plans: plans, card: !!prop_('PAYSTACK_SECRET_KEY'), card_currency: prop_('PAYSTACK_CURRENCY', 'NGN').toUpperCase(),
-               ngn_per_usd: Number(prop_('PAYSTACK_NGN_PER_USD', '0')) || null };
+               ngn_per_usd: prop_('PAYSTACK_SECRET_KEY') && prop_('PAYSTACK_CURRENCY', 'NGN').toUpperCase() === 'NGN' ? (ngnPerUsd_() || null) : null };
     }
     case 'bank_order': {
       if (!account_().account_number) throw httpErr_(503, 'Bank transfer is not set up yet.');
@@ -597,7 +614,7 @@ function buyPage_() {
   'var $=function(i){return document.getElementById(i)},run=google.script.run;' +
   'function fail(m){$("err").textContent=m;$("err").hidden=false;$("go").disabled=false}' +
   'run.withSuccessHandler(function(i){var s=$("tier");Object.keys(i.plans).forEach(function(t){var o=document.createElement("option");o.value=t;' +
-  'o.textContent=t.charAt(0).toUpperCase()+t.slice(1)+" - $"+i.plans[t].month_usd+"/month";s.appendChild(o)});if(i.card){$("mwrap").hidden=false;if(i.card_currency==="NGN"&&i.ngn_per_usd){$("rate").hidden=false;$("rate").textContent="Card payments are charged in naira at N"+i.ngn_per_usd+" per $1."}}if(!i.configured&&!i.card)fail("Payments are not set up yet.");if(!i.configured&&i.card){$("method").value="card";$("method").querySelector("option[value=bank]").remove()}}).withFailureHandler(function(e){fail(e.message)}).apiInfo();' +
+  'o.textContent=t.charAt(0).toUpperCase()+t.slice(1)+" - $"+i.plans[t].month_usd+"/month";s.appendChild(o)});if(i.card){$("mwrap").hidden=false;if(i.card_currency==="NGN"&&i.ngn_per_usd){$("rate").hidden=false;$("rate").textContent="Prices are in dollars. Your card is charged the naira equivalent at the current rate (about N"+Math.round(i.ngn_per_usd)+" per $1); your bank converts it to your currency."}}if(!i.configured&&!i.card)fail("Payments are not set up yet.");if(!i.configured&&i.card){$("method").value="card";$("method").querySelector("option[value=bank]").remove()}}).withFailureHandler(function(e){fail(e.message)}).apiInfo();' +
   '$("f").onsubmit=function(ev){ev.preventDefault();$("go").disabled=true;$("err").hidden=true;' +
   'var card=!$("mwrap").hidden&&$("method").value==="card";if(card){run.withSuccessHandler(function(o){window.top.location.href=o.authorization_url}).withFailureHandler(function(e){fail(e.message)}).apiPaystack($("tier").value,$("email").value,$("term").value,$("renew").value);return}' +
   'run.withSuccessHandler(show).withFailureHandler(function(e){fail(e.message)}).apiOrder($("tier").value,$("email").value,$("term").value,$("renew").value)};' +
