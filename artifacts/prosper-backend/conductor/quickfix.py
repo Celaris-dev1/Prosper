@@ -143,7 +143,8 @@ def _errors_of(play_v: Dict[str, Any]) -> List[str]:
 
 
 def _signature(play_v: Dict[str, Any]) -> tuple:
-    return tuple(sorted(_message(e) for e in _errors_of(play_v) if isinstance(e, str)))[:4]
+    mine = [e for e in _errors_of(play_v) if isinstance(e, str) and ("PAGEERROR" in e or re.match(r"\s*\[(game|systems)\]", e))]
+    return tuple(sorted({_message(e) for e in mine}))[:4]
 
 
 async def iterate(units_dir: Path, play_v: Dict[str, Any], regate, llm, patch_files, max_rounds: int = 4,
@@ -171,6 +172,12 @@ async def iterate(units_dir: Path, play_v: Dict[str, Any], regate, llm, patch_fi
         if sig in seen:
             break
         seen.add(sig)
+    # Progress is kept: when every error the gate first showed is gone and a different one remains, the patches did their job (the
+    # Survivors constant fix exposed an instant-victory bug). The next stage starts from the better copy with the new evidence.
+    original = set(_signature(play_v))
+    if first and original and not (original & set(_signature(cur))) and cur.get("verdict") not in ("not-run", "no-run", "merge-failed", "no-boot"):
+        return {"verdict": cur.get("verdict"), "play": cur, "files": [f"{u}/{f}" for u, f in first], "rounds": rounds, "errors": errors,
+                "improved": True}
     if first:
         restore(units_dir, [{"unit": u, "file": f, "before": b} for (u, f), b in first.items()])
     return {"verdict": cur.get("verdict"), "play": cur, "files": [], "rounds": rounds, "errors": errors}

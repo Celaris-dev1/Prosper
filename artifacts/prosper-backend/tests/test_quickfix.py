@@ -93,3 +93,17 @@ def test_iterate_restores_files_when_the_same_error_comes_back(tmp_path):
     res = asyncio.run(quickfix.iterate(proj, {"verdict": "game-error", "console_errors": [ERR]},
                                        lambda: {"verdict": "game-error", "console_errors": [ERR]}, llm, patcher.patch_files))
     assert res["verdict"] == "game-error" and res["files"] == [] and w.read_text() == old
+
+
+def test_iterate_keeps_a_patch_that_cleared_the_first_error(tmp_path):
+    proj, w = _project(tmp_path)
+    old = w.read_text()
+
+    async def llm(prompt, system=None, mode=None):
+        return "```ts\n// fixed\n" + old + "```"
+
+    after = {"verdict": "game-error", "console_errors": ["Failed to load resource: 404", "[game] the run ended by itself within 4s (scenes game -> victory)"]}
+    res = asyncio.run(quickfix.iterate(proj, {"verdict": "game-error", "console_errors": ["Failed to load resource: 404", ERR]},
+                                       lambda: after, llm, patcher.patch_files))
+    assert res.get("improved") and res["files"] == ["waves/src/WaveDirector.ts"]
+    assert "// fixed" in w.read_text()                              # not restored: the first error is gone

@@ -2053,7 +2053,11 @@ class ConductorService:
                         print(f"[conductor] ⚡ quick fix held: {pid} {verdict} -> playable after {_res['rounds']} round(s), no repair agent needed")
                         return {**_res["play"], "repaired": True, "repair_rounds": 0, "repair_files": _res["files"],
                                 "repair_failure": (_res["errors"] or [""])[0]}, "playable"
-                    if _res["rounds"]:
+                    if _res.get("improved"):
+                        print(f"[conductor] ⚡ quick fix cleared the first error for {pid} ({', '.join(_res['files'])}) but the gate now says {_res['verdict']}; "
+                              f"keeping the patch, the repair agent takes the new failure")
+                        play_v, verdict = _res["play"], _res["verdict"]
+                    elif _res["rounds"]:
                         print(f"[conductor] ⚡ quick fix did not clear the gate after {_res['rounds']} round(s) ({_res['verdict']}); files restored, calling the repair agent")
                         for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
                             (units_dir / _stale).unlink(missing_ok=True)
