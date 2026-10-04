@@ -230,11 +230,12 @@ _NVIDIA_MODELS: Dict[str, str] = {
     "default":        os.getenv("NVIDIA_MODEL", "z-ai/glm-5.3"),
 }
 
+_MISTRAL_MODEL = os.getenv("MISTRAL_MODEL", "mistral-medium-3.5")      # codestral-latest answered a coding prompt at ~107 tok/s on a free key (2026-10-04)
 _MISTRAL_MODELS: Dict[str, str] = {
-    "deepseek-v4":    "mistral-medium-3.5",
-    "gpt-5-nano":     "mistral-medium-3.5",
-    "gpt-5.4-nano":   "mistral-medium-3.5",
-    "default":        "mistral-medium-3.5",
+    "deepseek-v4":    _MISTRAL_MODEL,
+    "gpt-5-nano":     _MISTRAL_MODEL,
+    "gpt-5.4-nano":   _MISTRAL_MODEL,
+    "default":        _MISTRAL_MODEL,
 }
 
 # kiraai.vn — a free third-party OpenAI-compatible proxy offering three free
