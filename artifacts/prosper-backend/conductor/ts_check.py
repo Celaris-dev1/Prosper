@@ -531,6 +531,56 @@ def mark_type_imports(units_dir: Path) -> List[str]:
     return log
 
 
+_VOID_REF_RE = re.compile(r"^[ \t]*void\s+([A-Za-z_$][\w$]*)\s*;[ \t]*\r?\n?", re.M)
+_TYPE_IMPORT_TOKEN_RE = re.compile(r"""import\s+(type\s+)?\{([^}]*)\}\s*from""")
+
+
+def strip_void_type_refs(units_dir: Path) -> List[str]:
+    """Delete `void SomeType;` statements where SomeType is only a type.
+
+    Models silence an "unused import" by writing `void LapTimingEvent;`. An interface or type alias is erased from the bundle, so the
+    statement throws `ReferenceError: LapTimingEvent is not defined` the moment the page loads, and the play gate fails a build whose only
+    fault is that line (racing 227fdaa9). A name counts as a type when a unit exports it only as an interface or type alias, or when this
+    file imports it with the `type` keyword."""
+    units_dir = Path(units_dir)
+    files, _ = _scan(units_dir)
+    types: set = set()
+    values: set = set()
+    texts: Dict[str, str] = {}
+    for rel in files:
+        try:
+            t = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        texts[rel] = t
+        types.update(n for _, n in _TYPE_DECL_RE.findall(t))
+        values.update(_VALUE_DECL_RE.findall(t))
+    only_types = types - values
+    log: List[str] = []
+    for rel, text in texts.items():
+        if not rel.endswith((".ts", ".tsx")) or "void " not in text:
+            continue
+        local: set = set()
+        for is_type, blob in _TYPE_IMPORT_TOKEN_RE.findall(text):
+            for tok in (x.strip() for x in blob.split(",") if x.strip()):
+                if is_type or tok.startswith("type "):
+                    local.add(re.sub(r"^type\s+", "", tok).split(" as ")[-1].strip())
+        gone: List[str] = []
+
+        def drop(m):
+            name = m.group(1)
+            if name in local or name in only_types:
+                gone.append(name)
+                return ""
+            return m.group(0)
+
+        new = _VOID_REF_RE.sub(drop, text)
+        if gone:
+            (units_dir / rel).write_text(new, encoding="utf-8")
+            log.append(f"{rel}: removed `void {'`, `void '.join(gone)}` (type names do not exist at runtime)")
+    return log
+
+
 _CLASS_RE = re.compile(r"^export\s+(?:abstract\s+)?class\s+(\w+)[^{]*\{", re.M)
 _METHOD_RE = re.compile(
     r"^ {2}(?:public\s+|static\s+|async\s+|override\s+)*(constructor|[A-Za-z]\w*)\s*\(([^)]*)\)\s*(?::\s*([^{;=]+))?\s*[{;]", re.M)

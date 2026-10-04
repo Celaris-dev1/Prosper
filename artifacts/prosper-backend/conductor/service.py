@@ -915,6 +915,8 @@ class ConductorService:
                         print(f"[conductor] 🔧 three.js import name repair: {_rl}")
                     for _rl in _tsc.mark_type_imports(project_dir)[:20]:
                         print(f"[conductor] 🔧 three.js type-only import marked: {_rl}")
+                    for _rl in _tsc.strip_void_type_refs(project_dir)[:20]:
+                        print(f"[conductor] 🔧 three.js type reference stripped: {_rl}")
                     # A unit that imports a sibling file of its own folder it never wrote: write just that module from what the
                     # importers expect of it, instead of regenerating the whole unit (which moves the hole elsewhere).
                     try:

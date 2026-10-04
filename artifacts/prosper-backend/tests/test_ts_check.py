@@ -278,3 +278,21 @@ def test_window_global_properties_are_not_reported(tmp_path, monkeypatch):
     monkeypatch.setattr(ts_check.shutil, "which", lambda n: "/usr/bin/tsc")
     monkeypatch.setattr(ts_check.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=out))
     assert [i["line"] for i in ts_check.check(tmp_path)] == [2]
+
+
+def test_void_references_to_type_names_are_removed(tmp_path):
+    """`void LapTimingEvent;` silences an unused import but throws ReferenceError at load when the name is a type (racing 227fdaa9)."""
+    from conductor import ts_check as t
+    (tmp_path / "lap" / "systems").mkdir(parents=True)
+    (tmp_path / "lap" / "systems" / "index.ts").write_text("export type LapTimingEvent = { kind: string };\nexport interface TrackConfig { n: number }\nexport class Timer {}\nexport const LIMIT = 3;\n")
+    (tmp_path / "integ" / "src").mkdir(parents=True)
+    main = tmp_path / "integ" / "src" / "main.ts"
+    main.write_text("import { type LapTimingEvent, Timer, LIMIT } from '../../lap/systems/index';\nimport type { Local } from './x';\n"
+                    "export function boot() { return new Timer(); }\n"
+                    "void LapTimingEvent;\nvoid TrackConfig;\nvoid Timer;\nvoid LIMIT;\nvoid Local;\n")
+    out = t.strip_void_type_refs(tmp_path)
+    left = main.read_text()
+    assert "void LapTimingEvent" not in left and "void TrackConfig" not in left and "void Local" not in left     # types: removed
+    assert "void Timer;" in left and "void LIMIT;" in left                                                    # real values stay
+    assert out and "LapTimingEvent" in out[0] and "export function boot" in left
+    assert t.strip_void_type_refs(tmp_path) == []                                                             # idempotent
