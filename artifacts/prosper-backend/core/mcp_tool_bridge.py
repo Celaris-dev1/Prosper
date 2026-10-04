@@ -56,6 +56,9 @@ async def _raw_llm_with_tools(
     tok   = max_tokens  if max_tokens  is not None else route["max"]
 
     attempt_list = cost_router.build_attempt_list(mode, 0.0)  # prompt_tokens default 0 → offer low-context too
+    # This bridge speaks OpenAI tool calls only: a custom provider set to the Anthropic protocol is left out here.
+    from core import custom_providers
+    attempt_list = [a for a in attempt_list if custom_providers.protocol_of(a[0]) != "anthropic"]
 
     for provider, base_url, model, keys in attempt_list:
         for key in keys:

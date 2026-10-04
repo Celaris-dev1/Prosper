@@ -555,6 +555,14 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
         _head = [a for a in attempts if a[0] == _first]
         if _head:
             attempts = _head + [a for a in attempts if a[0] != _first]
+    # The user's own providers (core/custom_providers.py) come first: they were added on purpose, the built-ins stay behind as fallbacks.
+    try:
+        from core import custom_providers as _cp
+        _mine = _cp.attempts()
+        if _mine:
+            attempts = _mine + [a for a in attempts if a[0] not in {m[0] for m in _mine}]
+    except Exception as _cp_e:
+        print(f"[LLM] custom providers skipped: {_cp_e}")
     return attempts
 
 def _invalidate_cache():

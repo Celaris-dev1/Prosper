@@ -311,6 +311,89 @@ async def _try_call(
     return content, int(tokens)
 
 
+async def _try_call_anthropic(
+    key: str,
+    base_url: str,
+    model: str,
+    messages: list,
+    temperature: float,
+    max_tokens: int,
+    json_mode: bool,
+    timeout: int,
+    reasoning_effort: Optional[str] = None,
+) -> tuple:
+    """Anthropic Messages API (`POST {base}/v1/messages`, x-api-key), streamed. Returns (content, tokens) like `_try_call`."""
+    system = "\n\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "system")
+    turns = [{"role": m["role"], "content": m.get("content", "")} for m in messages if m.get("role") in ("user", "assistant")]
+    if not turns or turns[0]["role"] != "user":
+        turns.insert(0, {"role": "user", "content": "Continue."})
+    payload: dict = {"model": model, "max_tokens": int(max_tokens), "messages": turns, "stream": True}
+    if system:
+        payload["system"] = system
+    if temperature is not None:
+        payload["temperature"] = min(max(float(temperature), 0.0), 1.0)
+    base = base_url.rstrip("/")
+    url = base + ("/messages" if base.endswith("/v1") else "/v1/messages")
+    headers = {"Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01"}
+    parts: List[str] = []
+    usage: dict = {}
+    stop = None
+    saw_stop = False
+    first_budget = max(timeout, _FIRST_TOKEN_TIMEOUT)
+    async with httpx.AsyncClient(timeout=httpx.Timeout(first_budget, connect=30.0)) as client:
+        async with client.stream("POST", url, headers=headers, json=payload) as resp:
+            if resp.status_code >= 400:
+                body = (await resp.aread()).decode(errors="replace")
+                print(f"[LLM] {base_url} error {resp.status_code}: {body[:300]}")
+                resp.raise_for_status()
+            lines = resp.aiter_lines()
+            while True:
+                try:
+                    line = await asyncio.wait_for(lines.__anext__(), timeout=timeout if parts else first_budget)
+                except StopAsyncIteration:
+                    break
+                except (httpx.RemoteProtocolError, httpx.ReadError) as _drop:
+                    _sofar = "".join(parts)
+                    if len(_sofar) >= _PARTIAL_MIN_CHARS:
+                        raise PartialReply(_sofar, str(_drop)[:120]) from None
+                    raise
+                except asyncio.TimeoutError:
+                    raise httpx.ReadTimeout(f"stream silent for {timeout if parts else first_budget}s") from None
+                line = line.strip()
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    ev = json.loads(line[5:].strip())
+                except ValueError:
+                    continue
+                kind = ev.get("type")
+                if kind == "error":
+                    raise RuntimeError(f"provider stream unavailable: {str(ev.get('error'))[:200]}")
+                if kind == "message_start":
+                    usage.update((ev.get("message") or {}).get("usage") or {})
+                elif kind == "content_block_delta":
+                    piece = (ev.get("delta") or {}).get("text")
+                    if piece:
+                        parts.append(piece)
+                elif kind == "message_delta":
+                    stop = (ev.get("delta") or {}).get("stop_reason") or stop
+                    usage.update(ev.get("usage") or {})
+                elif kind == "message_stop":
+                    saw_stop = True
+                    break
+    content = "".join(parts)
+    if not saw_stop and stop is None:
+        if len(content) >= _PARTIAL_MIN_CHARS:
+            raise PartialReply(content, "stream ended without message_stop")
+        raise RuntimeError(f"provider stream unavailable: ended early after {len(content)} chars (no message_stop)")
+    if not content.strip():
+        raise LLMTransientError(f"provider returned empty content (stop_reason={stop})")
+    if stop == "max_tokens":
+        print(f"[LLM] {model} hit max_tokens ({max_tokens}) — reply truncated")
+    tokens = int(usage.get("output_tokens", 0) or 0) + int(usage.get("input_tokens", 0) or 0)
+    return content, tokens or len(content) // 4
+
+
 # ── Usage log ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # One JSON line per provider attempt (success or failure), tagged with the build that caused it. Off unless PROSPER_LLM_USAGE_LOG names a file.
 # It answers the questions a beta needs: tokens and seconds per build, which provider failed and how, and what a user costs.
@@ -340,8 +423,27 @@ _DEFAULT_SLOTS = {"hcn": 1, "nvidia": 4, "siliconflow": 4, "xkiro": 12}   # sili
 _SLOTS: "dict[str, asyncio.Semaphore]" = {}
 
 
+def _caller_for(provider: str):
+    """The HTTP caller for a provider: the Anthropic Messages API for a custom provider set to protocol `anthropic`, else OpenAI-style."""
+    try:
+        from core import custom_providers
+        if custom_providers.protocol_of(provider) == "anthropic":
+            return _try_call_anthropic
+    except Exception:
+        pass
+    return _try_call
+
+
 def _slot_limit(provider: str) -> int:
     raw = os.getenv(f"PROSPER_SLOTS_{provider.upper()}")
+    if raw is None:
+        try:
+            from core import custom_providers
+            _n = custom_providers.slots_of(provider)
+            if _n is not None:
+                return _n
+        except Exception:
+            pass
     try:
         return int(raw) if raw is not None else _DEFAULT_SLOTS.get(provider, 0)
     except ValueError:
@@ -471,7 +573,7 @@ async def llm_call(
             try:
                 content, tokens_used = await asyncio.wait_for(
                     retry_with_backoff(
-                        _try_call,
+                        _caller_for(provider),
                         key=key,
                         base_url=base_url,
                         model=model,
