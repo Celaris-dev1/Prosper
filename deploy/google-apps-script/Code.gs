@@ -19,6 +19,10 @@
  *   BANK_CREDIT_WORDS     words marking an incoming-money alert (default received,credited,deposit,incoming,payment from)
  *   BANK_REQUIRE_DKIM     "0" only while testing (default on)
  *   BANK_ORDER_HOURS      how long an order stays open (default 48)
+ *   PAYSTACK_SECRET_KEY   sk_test_... / sk_live_...: turns on "Pay by card" (Paystack)
+ *   PAYSTACK_CURRENCY     NGN (default) or USD (only if Paystack enabled USD for your business)
+ *   PAYSTACK_NGN_PER_USD  the naira price of one dollar, required when the currency is NGN (you update it when the rate moves)
+ *   PAYSTACK_MARKUP_PCT   optional percent added to cover Paystack's fee and rate drift (default 0)
  *   SHEET_ID              the spreadsheet that holds the data (setup() creates it)
  */
 
@@ -33,13 +37,13 @@ var REMIND_DAYS = 5;
 
 // Sheet layout. Every cell is stored as text (so an id like 12e45 is never turned into a number); TYPES says how to read a column back.
 var SCHEMA = {
-  orders: ['id', 'tier', 'term', 'email', 'amount_cents', 'renew_pin', 'status', 'created_at', 'expires_at', 'pin', 'paid_at', 'paid_via'],
+  orders: ['id', 'tier', 'term', 'email', 'amount_cents', 'renew_pin', 'status', 'created_at', 'expires_at', 'pin', 'paid_at', 'paid_via', 'method', 'currency', 'expected_minor'],
   pins: ['pin', 'tier', 'seats', 'email', 'order_id', 'amount_cents', 'created_at', 'paid_until', 'revoked', 'machines', 'reminded_for'],
   seen: ['message_id', 'at'],
   unmatched: ['message_id', 'subject', 'amounts', 'at']
 };
 var TYPES = {
-  amount_cents: 'n', seats: 'n', created_at: 'n', expires_at: 'n', paid_at: 'n', paid_until: 'n', reminded_for: 'n', at: 'n',
+  amount_cents: 'n', expected_minor: 'n', seats: 'n', created_at: 'n', expires_at: 'n', paid_at: 'n', paid_until: 'n', reminded_for: 'n', at: 'n',
   revoked: 'b', machines: 'j', amounts: 'j'
 };
 
@@ -158,7 +162,8 @@ function expireOrders_(t) {
     if (o.status === 'pending' && o.expires_at < t) { o.status = 'expired'; save_('orders', o); }
   });
 }
-function createOrder_(tier, email, term, renewPin) {
+function createOrder_(tier, email, term, renewPin, method) {
+  method = method === 'paystack' ? 'paystack' : 'bank';
   tier = String(tier || '').toLowerCase(); term = String(term || 'month').toLowerCase();
   if (!PRICES_USD[tier]) throw httpErr_(400, 'Unknown plan "' + tier + '". Valid: ' + Object.keys(PRICES_USD).join(', '));
   if (!TERMS[term]) throw httpErr_(400, 'Unknown term "' + term + '". Valid: month, year');
@@ -170,19 +175,35 @@ function createOrder_(tier, email, term, renewPin) {
     var t = nowSec_();
     expireOrders_(t);
     var taken = {};
-    rows_('orders').forEach(function (o) { if (o.status === 'pending') taken[o.amount_cents] = true; });
+    rows_('orders').forEach(function (o) { if (o.status === 'pending' && o.method !== 'paystack') taken[o.amount_cents] = true; });
     var base = PRICES_USD[tier] * TERMS[term][1] * 100, free = [];
-    for (var c = 1; c < 100; c++) if (!taken[base + c]) free.push(base + c);
+    var cur = 'USD', minor;
+    if (method === 'paystack') {
+      // a card payment is matched by its Paystack reference, so the price is exact (no identifying cents)
+      cur = prop_('PAYSTACK_CURRENCY', 'NGN').toUpperCase();
+      if (cur === 'NGN') {
+        var rate = Number(prop_('PAYSTACK_NGN_PER_USD'));
+        if (!(rate > 0)) throw httpErr_(503, 'Card payment is not set up yet (PAYSTACK_NGN_PER_USD).');
+        minor = Math.round(base * rate * (1 + Number(prop_('PAYSTACK_MARKUP_PCT', '0')) / 100));
+      } else if (cur === 'USD') minor = base;
+      else throw httpErr_(503, 'PAYSTACK_CURRENCY must be NGN or USD.');
+      free = [base];
+    } else {
+      for (var c = 1; c < 100; c++) if (!taken[base + c]) free.push(base + c);
+      minor = null;
+    }
     if (!free.length) throw httpErr_(400, 'Too many open orders for this plan right now. Try again in a few hours.');
-    var o = { id: 'o' + Utilities.getUuid().replace(/-/g, '').slice(0, 15), tier: tier, term: term, email: email, amount_cents: free[Math.floor(Math.random() * free.length)],
-              renew_pin: renewPin, status: 'pending', created_at: t, expires_at: t + Number(prop_('BANK_ORDER_HOURS', '48')) * 3600, pin: '', paid_at: 0, paid_via: '' };
+    var amount = free[Math.floor(Math.random() * free.length)];
+    var o = { id: 'o' + Utilities.getUuid().replace(/-/g, '').slice(0, 15), tier: tier, term: term, email: email, amount_cents: amount,
+              renew_pin: renewPin, status: 'pending', created_at: t, expires_at: t + Number(prop_('BANK_ORDER_HOURS', '48')) * 3600, pin: '', paid_at: 0, paid_via: '',
+              method: method, currency: cur, expected_minor: minor === null ? amount : minor };
     append_('orders', o);
     return o;
   });
 }
 function orderById_(id) { return rows_('orders').filter(function (o) { return o.id === id; })[0] || null; }
 function publicOrder_(o) {
-  return { id: o.id, status: o.status, tier: o.tier, term: o.term, amount_usd: (o.amount_cents / 100).toFixed(2), expires_at: o.expires_at };
+  return { id: o.id, status: o.status, tier: o.tier, term: o.term, amount_usd: (o.amount_cents / 100).toFixed(2), expires_at: o.expires_at, method: o.method || 'bank' };
 }
 function account_() {
   return { account_holder: prop_('BANK_ACCOUNT_HOLDER'), account_number: prop_('BANK_ACCOUNT_NUMBER'), account_type: prop_('BANK_ACCOUNT_TYPE', 'Checking'),
@@ -296,7 +317,7 @@ function processAlert_(a) {
     if (!a.credit || !a.amounts.length) return { status: 'ignored', reason: 'not an incoming-money alert' };
     expireOrders_(t);
     var pending = {};
-    rows_('orders').forEach(function (o) { if (o.status === 'pending') pending[o.amount_cents] = o; });
+    rows_('orders').forEach(function (o) { if (o.status === 'pending' && o.method !== 'paystack') pending[o.amount_cents] = o; });
     var hits = a.amounts.filter(function (x) { return pending[x]; });
     if (hits.length === 1) { var o = fulfil_(pending[hits[0]], 'email:' + a.message_id); return { status: 'paid', order: o.id, pin: o.pin }; }
     append_('unmatched', { message_id: a.message_id, subject: a.subject, amounts: a.amounts, at: t });
@@ -320,6 +341,7 @@ function pollInbox() {
       });
     });
   });
+  try { checkPaystackPending_(); } catch (e) { Logger.log('paystack check failed: ' + e); }
   try { sendRenewalReminders_(); } catch (e) { Logger.log('reminders failed: ' + e); }
   return out;
 }
@@ -386,6 +408,59 @@ function deactivate_(b) {
   });
 }
 
+// ── Paystack (card payments; the payment is confirmed with Paystack's API, never trusted from the browser) ────────────────────────────────
+function paystackFetch_(path, payload) {
+  var key = prop_('PAYSTACK_SECRET_KEY');
+  if (!key) throw httpErr_(503, 'Card payment is not set up yet.');
+  var opts = { method: payload ? 'post' : 'get', headers: { Authorization: 'Bearer ' + key }, muteHttpExceptions: true };
+  if (payload) { opts.contentType = 'application/json'; opts.payload = JSON.stringify(payload); }
+  var r = UrlFetchApp.fetch('https://api.paystack.co' + path, opts), body;
+  try { body = JSON.parse(r.getContentText()); } catch (e) { body = {}; }
+  return { code: r.getResponseCode(), body: body };
+}
+function startPaystack_(o) {
+  var res = paystackFetch_('/transaction/initialize', { email: o.email, amount: o.expected_minor, currency: o.currency, reference: o.id,
+    callback_url: ScriptApp.getService().getUrl(), metadata: { order_id: o.id, tier: o.tier, term: o.term } });
+  if (!res.body.status || !res.body.data) throw httpErr_(502, 'Paystack: ' + (res.body.message || 'could not start the payment'));
+  return res.body.data.authorization_url;
+}
+/** Ask Paystack whether this reference was paid, and pay the order only if amount, currency and reference all match. */
+function verifyPaystack_(ref) {
+  var o = orderById_(String(ref || ''));
+  if (!o || o.method !== 'paystack') return { status: 'unknown' };
+  if (o.status === 'paid') return { status: 'paid', order: o };
+  if (o.status !== 'pending') return { status: o.status, order: o };
+  var res = paystackFetch_('/transaction/verify/' + encodeURIComponent(o.id));
+  var d = res.body && res.body.data;
+  if (!res.body.status || !d || d.status !== 'success') return { status: 'pending', order: o };
+  if (d.reference !== o.id || String(d.currency).toUpperCase() !== o.currency || Number(d.amount) < o.expected_minor) {
+    Logger.log('paystack payment does not match order ' + o.id + ': ' + JSON.stringify({ ref: d.reference, cur: d.currency, amount: d.amount }));
+    notifyOwner_('Prosper: a Paystack payment does not match its order', 'Order ' + o.id + ' expected ' + o.expected_minor + ' ' + o.currency + ' but Paystack reports ' + d.amount + ' ' + d.currency + '. Check it in the Paystack dashboard; approve by hand if it is fine.');
+    return { status: 'mismatch', order: o };
+  }
+  return locked_(function () {
+    var fresh = orderById_(o.id);
+    if (fresh.status === 'paid') return { status: 'paid', order: fresh };
+    return { status: 'paid', order: fulfil_(fresh, 'paystack:' + (d.id || o.id)) };
+  });
+}
+function checkPaystackPending_() {
+  if (!prop_('PAYSTACK_SECRET_KEY')) return 0;
+  var t = nowSec_(), n = 0;
+  rows_('orders').filter(function (o) { return o.method === 'paystack' && o.status === 'pending' && o.expires_at > t; }).slice(-20).forEach(function (o) {
+    try { if (verifyPaystack_(o.id).status === 'paid') n++; } catch (e) { Logger.log('paystack check failed: ' + e); }
+  });
+  return n;
+}
+function paystackReturnPage_(ref) {
+  var r; try { r = verifyPaystack_(ref); } catch (e) { r = { status: 'error' }; }
+  var msg = { paid: 'Payment received. Your PIN is on its way to your email (check spam too).', pending: 'Waiting for Paystack to confirm your payment. This page refreshes by itself.',
+              mismatch: 'We could not match this payment to your order. Contact support with your reference.', unknown: 'Order not found.', error: 'Could not check the payment. Refresh in a moment.', expired: 'This order expired.' }[r.status] || 'Order status: ' + r.status;
+  return '<!doctype html><html><head><meta charset="utf-8"><title>Prosper payment</title>' + (r.status === 'pending' ? '<meta http-equiv="refresh" content="8">' : '') +
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:17px/1.5 system-ui,sans-serif;background:#0f1115;color:#ebe9e4;padding:24px 16px}main{max-width:480px;margin:10vh auto}h1{font-size:1.4rem}</style></head><body><main><h1>' +
+    (r.status === 'paid' ? 'Thank you' : 'Prosper payment') + '</h1><p>' + esc_(msg) + '</p><p style="color:#9aa0aa;font-size:.9rem">Reference: ' + esc_(ref) + '</p></main></body></html>';
+}
+
 // ── admin ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 function needAdmin_(b) {
   var secret = prop_('ADMIN_SECRET');
@@ -411,17 +486,23 @@ function route_(action, b) {
     case 'bank_info': {
       var acct = account_(), plans = {};
       Object.keys(PRICES_USD).forEach(function (t) { plans[t] = { month_usd: PRICES_USD[t], year_usd: PRICES_USD[t] * TERMS.year[1] }; });
-      return { configured: !!(acct.account_number && acct.ach_routing), account: acct, plans: plans };
+      return { configured: !!(acct.account_number && acct.ach_routing), account: acct, plans: plans, card: !!prop_('PAYSTACK_SECRET_KEY'), card_currency: prop_('PAYSTACK_CURRENCY', 'NGN').toUpperCase(),
+               ngn_per_usd: Number(prop_('PAYSTACK_NGN_PER_USD', '0')) || null };
     }
     case 'bank_order': {
       if (!account_().account_number) throw httpErr_(503, 'Bank transfer is not set up yet.');
       var o = createOrder_(b.tier, b.email, b.term, b.renew_pin);
       return Object.assign(publicOrder_(o), { pay_to: account_(), note: 'Send exactly $' + (o.amount_cents / 100).toFixed(2) + ' USD. Do not round the amount.' });
     }
+    case 'paystack_order': {
+      var po = createOrder_(b.tier, b.email, b.term, b.renew_pin, 'paystack');
+      return Object.assign(publicOrder_(po), { currency: po.currency, amount_minor: po.expected_minor, authorization_url: startPaystack_(po) });
+    }
     case 'bank_status': {
       var s = orderById_(String(b.id || ''));
       if (!s) throw httpErr_(404, 'Order not found');
-      if (s.status === 'pending') pollSoon_();     // the customer is waiting: look at the inbox now instead of at the next trigger
+      if (s.status === 'pending' && s.method === 'paystack') verifyPaystack_(s.id);
+      else if (s.status === 'pending') pollSoon_();     // the customer is waiting: look at the inbox now instead of at the next trigger
       return publicOrder_(orderById_(s.id));
     }
     case 'admin_orders': needAdmin_(b); return { orders: rows_('orders'), unmatched: rows_('unmatched') };
@@ -457,6 +538,7 @@ function handle_(e, method) {
 function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.action) return handle_(e, 'GET');
+  if (p.reference || p.trxref) return HtmlService.createHtmlOutput(paystackReturnPage_(p.reference || p.trxref)).setTitle('Prosper payment').addMetaTag('viewport', 'width=device-width, initial-scale=1');
   return HtmlService.createHtmlOutput(buyPage_()).setTitle('Buy Prosper').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 function doPost(e) { return handle_(e, 'POST'); }
@@ -464,6 +546,7 @@ function doPost(e) { return handle_(e, 'POST'); }
 // google.script.run entry points for the buy page (they return plain objects)
 function apiInfo() { return route_('bank_info', {}); }
 function apiOrder(tier, email, term, renewPin) { return route_('bank_order', { tier: tier, email: email, term: term, renew_pin: renewPin }); }
+function apiPaystack(tier, email, term, renewPin) { return route_('paystack_order', { tier: tier, email: email, term: term, renew_pin: renewPin }); }
 function apiStatus(id) { return route_('bank_status', { id: id }); }
 
 // ── one-time setup (run from the editor) ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -504,7 +587,9 @@ function buyPage_() {
   '<header><h1>Buy Prosper</h1><p>Pay by bank transfer (USD). Your activation PIN is emailed as soon as the money arrives.</p></header>' +
   '<form id="f" class="card"><label>Plan<select id="tier"></select></label><label>Term<select id="term"><option value="month">1 month</option><option value="year">1 year (2 months free)</option></select></label>' +
   '<label>Email for your PIN<input id="email" type="email" autocomplete="email" required></label>' +
-  '<label>Renewing? Existing PIN (optional)<input id="renew" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX"></label><button id="go" type="submit">Get payment details</button>' +
+  '<label id="mwrap" hidden>How do you want to pay?<select id="method"><option value="card">Card (Paystack)</option><option value="bank">Bank transfer (USD)</option></select></label>' +
+  '<label>Renewing? Existing PIN (optional)<input id="renew" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX"></label><button id="go" type="submit">Continue</button>' +
+  '<p id="rate" hidden></p>' +
   '<p id="err" class="wait" hidden></p></form>' +
   '<section id="pay" class="card" hidden><p>Send exactly</p><div class="amt" id="amt"></div><p>The cents identify your payment. Do not round.</p><div id="acct"></div>' +
   '<div class="st wait" id="st">Waiting for your payment. This page updates by itself.</div></section>' +
@@ -512,8 +597,9 @@ function buyPage_() {
   'var $=function(i){return document.getElementById(i)},run=google.script.run;' +
   'function fail(m){$("err").textContent=m;$("err").hidden=false;$("go").disabled=false}' +
   'run.withSuccessHandler(function(i){var s=$("tier");Object.keys(i.plans).forEach(function(t){var o=document.createElement("option");o.value=t;' +
-  'o.textContent=t.charAt(0).toUpperCase()+t.slice(1)+" - $"+i.plans[t].month_usd+"/month";s.appendChild(o)});if(!i.configured)fail("Bank transfer is not set up yet.")}).withFailureHandler(function(e){fail(e.message)}).apiInfo();' +
+  'o.textContent=t.charAt(0).toUpperCase()+t.slice(1)+" - $"+i.plans[t].month_usd+"/month";s.appendChild(o)});if(i.card){$("mwrap").hidden=false;if(i.card_currency==="NGN"&&i.ngn_per_usd){$("rate").hidden=false;$("rate").textContent="Card payments are charged in naira at N"+i.ngn_per_usd+" per $1."}}if(!i.configured&&!i.card)fail("Payments are not set up yet.");if(!i.configured&&i.card){$("method").value="card";$("method").querySelector("option[value=bank]").remove()}}).withFailureHandler(function(e){fail(e.message)}).apiInfo();' +
   '$("f").onsubmit=function(ev){ev.preventDefault();$("go").disabled=true;$("err").hidden=true;' +
+  'var card=!$("mwrap").hidden&&$("method").value==="card";if(card){run.withSuccessHandler(function(o){window.top.location.href=o.authorization_url}).withFailureHandler(function(e){fail(e.message)}).apiPaystack($("tier").value,$("email").value,$("term").value,$("renew").value);return}' +
   'run.withSuccessHandler(show).withFailureHandler(function(e){fail(e.message)}).apiOrder($("tier").value,$("email").value,$("term").value,$("renew").value)};' +
   'function show(o){$("f").hidden=true;$("pay").hidden=false;$("amt").textContent="$"+o.amount_usd+" USD";var a=o.pay_to,rows=[["Account holder",a.account_holder],["Account number",a.account_number],' +
   '["Account type",a.account_type],["ACH routing",a.ach_routing],["Bank",a.bank_name]];$("acct").innerHTML=rows.map(function(r){return \'<div class="row"><span>\'+r[0]+\'</span><b>\'+' +

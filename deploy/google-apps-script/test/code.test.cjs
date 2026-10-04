@@ -100,3 +100,66 @@ test('amount parsing', () => {
   assert.deepStrictEqual(Array.from(g.ctx.amountsIn_('Amount: 49.05 USD')), [4905]);
   assert.deepStrictEqual(Array.from(g.ctx.amountsIn_('USD 49.5\nBalance: $900.00\nFee $2.00')), [4950]);
 });
+
+// ── Paystack ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+function paystackEnv(extra = {}) {
+  const g = makeEnv({ PAYSTACK_SECRET_KEY: 'sk_test_x', PAYSTACK_NGN_PER_USD: '1500', ...extra });
+  const calls = []; const paid = {};                                   // reference -> what Paystack would report
+  g.env.fetch = (url, opts) => {
+    calls.push({ url, opts });
+    if (url.endsWith('/transaction/initialize')) { const p = JSON.parse(opts.payload); return { code: 200, body: { status: true, data: { authorization_url: 'https://checkout.paystack.com/' + p.reference, reference: p.reference } } }; }
+    const m = url.match(/verify\/(.+)$/); const ref = m && decodeURIComponent(m[1]);
+    return { code: 200, body: paid[ref] ? { status: true, data: paid[ref] } : { status: true, data: { status: 'abandoned', reference: ref } } };
+  };
+  return { g, calls, paid };
+}
+
+test('paystack: order is priced in naira, initialised with the right payload, and not tied to bank-transfer cents', () => {
+  const { g, calls } = paystackEnv({ PAYSTACK_MARKUP_PCT: '2' });
+  const r = g.call('paystack_order', { tier: 'solo', email: 'ada@example.com' });
+  assert.strictEqual(r.http_status, 200); assert.strictEqual(r.currency, 'NGN'); assert.strictEqual(r.amount_minor, Math.round(4900 * 1500 * 1.02));
+  const init = calls[0]; const p = JSON.parse(init.opts.payload);
+  assert.ok(init.opts.headers.Authorization.startsWith('Bearer sk_test_')); assert.strictEqual(p.reference, r.id); assert.strictEqual(p.amount, r.amount_minor); assert.strictEqual(p.currency, 'NGN');
+  assert.strictEqual(p.callback_url, 'https://script.google.com/macros/s/X/exec'); assert.strictEqual(r.authorization_url, 'https://checkout.paystack.com/' + r.id);
+  const b = g.call('bank_order', { tier: 'solo', email: 'b@b.co' }); assert.ok(b.amount_usd !== '49.00');       // the card order does not use up a bank-transfer amount
+});
+
+test('paystack: a verified payment issues the PIN once; wrong amount, currency, status or reference never does', () => {
+  const { g, paid } = paystackEnv(); const r = g.call('paystack_order', { tier: 'team', email: 'ada@example.com' });
+  assert.strictEqual(g.call('bank_status', { id: r.id }).status, 'pending');                                       // abandoned at Paystack
+  paid[r.id] = { status: 'success', reference: r.id, currency: 'NGN', amount: r.amount_minor - 1, id: 9 };
+  assert.strictEqual(g.call('bank_status', { id: r.id }).status, 'pending'); assert.ok(g.sent.some((m) => /does not match/.test(m.subject)));
+  paid[r.id] = { status: 'success', reference: r.id, currency: 'USD', amount: r.amount_minor, id: 9 };
+  assert.strictEqual(g.call('bank_status', { id: r.id }).status, 'pending');
+  paid[r.id] = { status: 'success', reference: 'other', currency: 'NGN', amount: r.amount_minor, id: 9 };
+  assert.strictEqual(g.call('bank_status', { id: r.id }).status, 'pending');
+  paid[r.id] = { status: 'failed', reference: r.id, currency: 'NGN', amount: r.amount_minor, id: 9 };
+  assert.strictEqual(g.call('bank_status', { id: r.id }).status, 'pending'); assert.strictEqual(g.ctx.rows_('pins').length, 0);
+  paid[r.id] = { status: 'success', reference: r.id, currency: 'NGN', amount: r.amount_minor, id: 9 };
+  assert.strictEqual(g.call('bank_status', { id: r.id }).status, 'paid'); assert.strictEqual(g.call('bank_status', { id: r.id }).status, 'paid');
+  const pins = g.ctx.rows_('pins'); assert.strictEqual(pins.length, 1); assert.strictEqual(pins[0].tier, 'team'); assert.strictEqual(pins[0].seats, 5);
+  assert.ok(g.sent.some((m) => m.to === 'ada@example.com' && m.text.includes(pins[0].pin))); assert.ok(g.sent.some((m) => m.to === 'owner@example.com' && /sale/.test(m.subject)));
+});
+
+test('paystack: the return page and the minute trigger both confirm a payment the customer walked away from', () => {
+  const { g, paid } = paystackEnv(); const a = g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }); const b = g.call('paystack_order', { tier: 'solo', email: 'c@d.co' });
+  paid[a.id] = { status: 'success', reference: a.id, currency: 'NGN', amount: a.amount_minor, id: 1 };
+  assert.ok(g.ctx.doGet({ parameter: { reference: a.id } }).html.includes('Thank you'));                              // customer came back
+  paid[b.id] = { status: 'success', reference: b.id, currency: 'NGN', amount: b.amount_minor, id: 2 };
+  g.threads.length = 0; g.ctx.pollInbox();                                                                           // customer closed the tab: the trigger finds it
+  assert.strictEqual(g.ctx.rows_('pins').length, 2);
+  assert.ok(g.ctx.doGet({ parameter: { reference: 'nope' } }).html.includes('Order not found'));
+});
+
+test('paystack: not set up, bad currency and renewals', () => {
+  const g = makeEnv(); assert.strictEqual(g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }).http_status, 503);
+  const n = paystackEnv({ PAYSTACK_NGN_PER_USD: '' }); assert.strictEqual(n.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }).http_status, 503);
+  const u = paystackEnv({ PAYSTACK_CURRENCY: 'USD' }); const r = u.g.call('paystack_order', { tier: 'solo', email: 'a@b.co' }); assert.strictEqual(r.amount_minor, 4900);
+  const { g: g2, paid } = paystackEnv(); const o = g2.call('paystack_order', { tier: 'solo', email: 'a@b.co' });
+  paid[o.id] = { status: 'success', reference: o.id, currency: 'NGN', amount: o.amount_minor, id: 1 }; g2.call('bank_status', { id: o.id });
+  const pin = g2.ctx.rows_('pins')[0].pin, first = g2.ctx.rows_('pins')[0].paid_until;
+  const rn = g2.call('paystack_order', { tier: 'solo', email: 'a@b.co', renew_pin: pin });
+  paid[rn.id] = { status: 'success', reference: rn.id, currency: 'NGN', amount: rn.amount_minor, id: 2 }; g2.call('bank_status', { id: rn.id });
+  assert.strictEqual(g2.ctx.rows_('pins').length, 1); assert.ok(Math.abs(g2.ctx.rows_('pins')[0].paid_until - (first + 30 * 86400)) < 5);
+  assert.strictEqual(g2.call('bank_info', {}, 'GET').card, true);
+});

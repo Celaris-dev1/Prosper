@@ -2,6 +2,7 @@
 const vm = require('vm'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 
 function makeEnv(props = {}) {
+  const env = { fetch: () => ({ code: 500, body: {} }), fetched: [] };
   const sheets = {}, sent = [], logs = [], cache = {};
   const clock = { now: Date.now() };
   const properties = { ...props };
@@ -40,6 +41,7 @@ function makeEnv(props = {}) {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) },
     HtmlService: { createHtmlOutput: (h) => ({ html: h, setTitle() { return this; }, addMetaTag() { return this; } }) },
     GmailApp: { search: () => threads },
+    UrlFetchApp: { fetch: (url, opts) => { const r = env.fetch(url, opts); return { getResponseCode: () => r.code, getContentText: () => JSON.stringify(r.body) }; } },
     Utilities: {
       Charset: { UTF_8: 'utf8' }, DigestAlgorithm: { SHA_256: 'sha256' },
       getUuid: () => crypto.randomUUID(),
@@ -67,6 +69,7 @@ function makeEnv(props = {}) {
     const raw = `From: ${from}\r\nTo: owner@example.com\r\nSubject: ${subject}\r\nMessage-ID: ${mid}\r\n${auth}Content-Type: text/plain\r\n\r\nYou have received $${amount} from Ada Lovelace.\r\n${extra}\r\n`;
     return { getRawContent: () => raw, getPlainBody: () => raw.split(/\r?\n\r?\n/)[1], getId: () => 'id-' + mid };
   };
-  return { ctx, props: properties, sent, logs, threads, clock, call, alert, publicKey: publicKey.export({ type: 'spki', format: 'pem' }), sheets, post: (m) => (threads.length = 0, threads.push({ getMessages: () => m })) };
+  env.fetch = env.fetch || null;
+  return { env, ctx, props: properties, sent, logs, threads, clock, call, alert, publicKey: publicKey.export({ type: 'spki', format: 'pem' }), sheets, post: (m) => (threads.length = 0, threads.push({ getMessages: () => m })) };
 }
 module.exports = { makeEnv };

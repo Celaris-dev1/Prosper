@@ -36,6 +36,8 @@ Then run `installTrigger` once: it checks your inbox every minute.
 | `BANK_ACCOUNT_HOLDER`, `BANK_ACCOUNT_NUMBER`, `BANK_ROUTING`, `BANK_ACCOUNT_TYPE`, `BANK_NAME` | your Grey (Lead) USD account details |
 | `OWNER_EMAIL` | optional; sale emails go here (default: the Google account running the script) |
 
+**Card payments (Paystack):** also add `PAYSTACK_SECRET_KEY`, `PAYSTACK_CURRENCY` (`NGN`, or `USD` only if Paystack enabled USD for your business), `PAYSTACK_NGN_PER_USD` (naira per dollar, required for NGN) and optionally `PAYSTACK_MARKUP_PCT`. The script starts the payment with Paystack, and confirms it by asking Paystack's API (amount, currency and reference must all match) when the customer returns and again every minute; it needs no webhook. Start with a `sk_test_` key and switch to `sk_live_` when ready. The BANK_ properties are only needed for bank transfer.
+
 Optional: `BANK_ALERT_SENDERS` (default `grey.co`), `BANK_CREDIT_WORDS`, `BANK_ORDER_HOURS` (default 48). Leave `BANK_REQUIRE_DKIM` unset.
 
 **5. Deploy.** Deploy > New deployment > type "Web app" > Execute as "Me" > Who has access "Anyone" > Deploy. Copy the Web App URL (ends in `/exec`).
