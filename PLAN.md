@@ -250,3 +250,13 @@ Scoped beta: Phaser + three.js, Godot "coming soon".
   units, so the integration unit has two players and two HUDs to reconcile. Recognise the 3D genres in the decomposer.
 - **Custom providers.** Add a settings form for `/api/providers/custom` and let Jules (the OpenCode repair agent) use a user's own provider.
 - **Verify** the favicon fix against the 3D play gate (Platformer 3D and Arena 3D failed on `/favicon.ico`) once the server has loaded it.
+- **Sandboxed gates and agents (InstaVM, optional).** InstaVM runs untrusted code in hardware-isolated microVMs (sub-200 ms start, persistent volumes,
+  snapshots, default-deny egress, secret injection; free tier $50 of credit). Offer it as an opt-in backend (`PROSPER_SANDBOX=instavm`, local stays the
+  default) for, in order: the play gate (headless Chromium starved on a loaded 4-core box and made 3D gates flaky), Jules and other generated-code
+  execution (isolation plus keys kept out of prompts), asset generation (TripoSR/SDXS weights live in the VM image, not on each tester's machine),
+  build state that survives a server restart (volumes and snapshots), and public URLs for beta testers. Measure the cost per build before promising
+  anything, and rotate the InstaVM key that was pasted in chat first.
+- **Godot.** `godot.arena_3d.small` fails export and no Godot binary is installed here: fix the export, tighten the gate leniency, add three more
+  templates, then take Godot off "coming soon". The gate (`conductor/godot_play.py`) and the Godot wirer already exist.
+- **Roblox.** `roblox.arena_3d.small` is a seed only: it needs a play gate (`conductor/roblox_verify.py` is the start) and a publishing story before it
+  can be offered. No dates are promised for either engine.
