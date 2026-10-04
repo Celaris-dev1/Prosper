@@ -150,11 +150,27 @@ class ConductorService:
         # Decompose awaited: the plan is small and the LLM call is one shot.
         # This eliminates the /start response race (system_count was always 0
         # because store.get_plan() ran before the background decompose saved).
-        plan = await self._decompose(spec)
-        self.store.save_plan(plan)
-        self._retire_stale_units(plan)
+        # Resume: an interrupted build (server restart, crash) is submitted again with the same title, hence the same id. Re-decomposing
+        # produced a different plan (23 units became 29) and retired the finished units' folders. When the stored plan has approved units
+        # and others unfinished, keep the plan and the approved units and rebuild only the rest. PROSPER_AUTO_RESUME=0 turns this off.
+        plan, _approved = None, set()
+        if os.getenv("PROSPER_AUTO_RESUME", "1") != "0":
+            try:
+                _old = self.store.get_plan(spec.id)
+                _st = self.store.all_unit_states(spec.id) if _old and _old.units else {}
+                _ok = {u.id for u in (_old.units if _old else []) if _st.get(u.id) == UnitState.APPROVED}
+                if _old and _old.units and _ok and len(_ok) < len(_old.units):
+                    plan, _approved = _old, _ok
+                    print(f"[conductor] {spec.id}: resuming interrupted build, keeping {len(_ok)}/{len(_old.units)} approved unit(s)")
+            except Exception as _res_e:
+                print(f"[conductor] resume check skipped: {_res_e}")
+        if plan is None:
+            plan = await self._decompose(spec)
+            self.store.save_plan(plan)
+            self._retire_stale_units(plan)
         for unit in plan.units:
-            self.store.set_unit_state(spec.id, unit.id, UnitState.PENDING)
+            if unit.id not in _approved:
+                self.store.set_unit_state(spec.id, unit.id, UnitState.PENDING)
         self.store.append_event(BuildEvent(
             project_id=spec.id,
             unit_id=None,
