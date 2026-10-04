@@ -83,8 +83,10 @@ def api(method, path, body=None, timeout=60):
     return json.load(urllib.request.urlopen(req, timeout=timeout))
 
 
-def run_builds(specs_file, wait_s):
+def run_builds(specs_file, wait_s, pick=""):
     specs = json.loads(Path(specs_file).read_text())
+    if pick:
+        specs = [specs[int(i)] for i in pick.split(",")]
     ids = {}
     t0 = time.time()
     for s in specs:
@@ -152,12 +154,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("providers"); p.add_argument("--levels", default="1,4,8,16"); p.add_argument("--only", default=""); p.add_argument("--max-tokens", type=int, default=8192)   # the pipeline's "code" mode cap
-    b = sub.add_parser("builds"); b.add_argument("--specs", default=str(ROOT / "scripts" / "bench_specs.json")); b.add_argument("--wait", type=int, default=3600)
+    b = sub.add_parser("builds"); b.add_argument("--specs", default=str(ROOT / "scripts" / "bench_specs.json")); b.add_argument("--wait", type=int, default=3600); b.add_argument("--pick", default="", help="comma list of spec indexes, e.g. 0,1,4,6")
     r = sub.add_parser("report"); r.add_argument("--users", type=int, default=100); r.add_argument("--builds-per-user", type=float, default=2); r.add_argument("--peak", type=float, default=0.15)
     a = ap.parse_args()
     if a.cmd == "providers":
         asyncio.run(bench_providers([int(x) for x in a.levels.split(",")], a.only, a.max_tokens))
     elif a.cmd == "builds":
-        run_builds(a.specs, a.wait)
+        run_builds(a.specs, a.wait, a.pick)
     else:
         report(a.users, a.builds_per_user, a.peak)
