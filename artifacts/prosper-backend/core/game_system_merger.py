@@ -1175,7 +1175,7 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
         body += f"  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
         body += "  <title>" + (title or "Game") + "</title>\n"
         body += "  <link rel=\"icon\" href=\"data:,\">\n"          # no /favicon.ico request: its 404 is a console error the play gate counts against the game
-        body += "  <style>body{margin:0;background:#111;overflow:hidden}canvas{display:block}</style>\n"
+        body += "  <style>body{margin:0;background:#111;overflow:hidden;color:#e8ecf5;font:14px/1.4 system-ui,-apple-system,sans-serif}canvas{display:block}</style>\n"
         body += "</head>\n<body>\n"
         body += _dom_stubs(file_tree.get("main.js", ""), body)
         body += f"  {phaser_script}\n"
@@ -1277,7 +1277,7 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
                     "content=\"width=device-width, initial-scale=1.0\">\n"
                     f"  <title>{title or 'Game'}</title>\n"
                     "  <link rel=\"icon\" href=\"data:,\">\n"
-                    "  <style>body{margin:0;background:#0f0f1a;overflow:hidden}"
+                    "  <style>body{margin:0;background:#0f0f1a;overflow:hidden;color:#e8ecf5;font:14px/1.4 system-ui,-apple-system,sans-serif}"
                     "canvas{display:block}</style>\n</head>\n<body>\n"
                     f"  {phaser_script}\n"
                     "  <script>window.API_BASE_URL = window.API_BASE_URL || '';"
@@ -1313,7 +1313,7 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
             body += "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
             body += "  <title>" + (title or "Game") + "</title>\n"
             body += "  <link rel=\"icon\" href=\"data:,\">\n"          # no /favicon.ico request: its 404 is a console error the play gate counts against the game
-            body += "  <style>body{margin:0;background:#111;overflow:hidden}canvas{display:block}</style>\n"
+            body += "  <style>body{margin:0;background:#111;overflow:hidden;color:#e8ecf5;font:14px/1.4 system-ui,-apple-system,sans-serif}canvas{display:block}</style>\n"
             body += f"  {phaser_script}\n"
             body += "  <script>window.API_BASE_URL = window.API_BASE_URL || '';</script>\n"
             body += f"  {importmap}\n"

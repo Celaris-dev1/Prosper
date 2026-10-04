@@ -174,3 +174,11 @@ def test_three_integration_bundle_failure_does_not_fall_back_to_a_unit_demo():
     import inspect
     from core import game_system_merger as m
     assert "not falling back to a unit demo" in inspect.getsource(m._bundle_ts_tree)
+
+
+def test_generated_page_sets_a_readable_text_colour():
+    # unstyled HUD text was black on #111 (Space Trader v2: credits and fuel invisible)
+    import inspect
+    from core import game_system_merger as m
+    src = inspect.getsource(m)
+    assert src.count("color:#e8ecf5") >= 3 and "overflow:hidden}" not in src.replace("overflow:hidden;color", "")

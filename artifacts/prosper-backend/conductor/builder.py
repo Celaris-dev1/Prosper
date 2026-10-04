@@ -1394,6 +1394,10 @@ def build_prompt(
             "- Publish your own numbers with `window.__prosperState = { score, wave, health }`.\n"
             "- Make it look good: emissive materials with bloom, a gradient sky, fog, coloured lights, "
             "particle bursts on hits, camera shake. Flat default-grey meshes are a defect.\n"
+            "- DOM overlays (HUD, menu, game over) style themselves inline: position, colour, font, background. The page "
+            "has no stylesheet of yours. Show ONE HUD and ONE game-over screen: when two units draw the same thing, "
+            "create one and leave the other out. A screen that is not showing is `display: none`; never leave a "
+            "PLAY AGAIN button or an empty readout on screen during play.\n"
             "- Files under `prosper/` are pipeline-owned: never write or edit them.\n"
         )
         # The unit that wires every sibling gets the real imports, resolved from its own entry file. This used to
