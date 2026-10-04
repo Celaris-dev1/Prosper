@@ -48,6 +48,13 @@ def _jti(pin: str) -> str:
     return hashlib.sha256(pin.encode()).hexdigest()[:20]
 
 
+def _term_over(rec: dict, t: float) -> bool:
+    """A bank-transfer licence carries paid_until; a Stripe one does not (Stripe cancels it through the webhook)."""
+    from core.bank_transfer import GRACE_DAYS
+    until = rec.get("paid_until")
+    return bool(until) and t > float(until) + GRACE_DAYS * 86400
+
+
 def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
     import jwt
     from cryptography.hazmat.primitives import serialization
@@ -78,6 +85,8 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
             raise HTTPException(403, "This PIN was revoked. Contact support.")
         if rec.get("payment_failed"):
             raise HTTPException(403, "The last payment for this licence failed. Update your payment method, then try again.")
+        if _term_over(rec, now()):
+            raise HTTPException(403, "This licence's paid term has ended. Renew it (Settings → Activate License → Renew), then try again.")
         if pins.add_machine(pin, machine) == "full":
             raise HTTPException(403, f"All {rec.get('seats', 1)} seat(s) of this licence are in use. Deactivate one machine first.")
         t = int(now())
@@ -99,6 +108,8 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
                     return {"valid": False, "revoked": True, "reason": "revoked"}
                 if rec.get("payment_failed"):
                     return {"valid": False, "revoked": False, "reason": "payment failed"}
+                if _term_over(rec, now()):
+                    return {"valid": False, "revoked": False, "reason": "paid term ended"}
                 if claims.get("machine_id") and claims["machine_id"] not in pins.machines_of(rec):
                     return {"valid": False, "revoked": False, "reason": "this machine was deactivated"}
                 return {"valid": True, "revoked": False, "reason": ""}

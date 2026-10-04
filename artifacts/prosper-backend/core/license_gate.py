@@ -22,7 +22,7 @@ log = logging.getLogger("prosper.license")
 
 ALLOW_EXACT = ("/", "/health", "/version", "/status", "/status/summary", "/favicon.ico", "/favicon.png", "/favicon.svg", "/activate")
 ALLOW_PREFIX = ("/setup", "/activation",           # the wizard and the activate / status / deactivate routes
-                "/payments/webhook", "/payments/checkout", "/payments/success", "/payments/cancel")   # the purchase flow (it runs on the owner's server, which has no customer licence)
+                "/payments/webhook", "/payments/checkout", "/payments/bank/info", "/payments/bank/order", "/payments/success", "/payments/cancel")   # the purchase flow (it runs on the owner's server, which has no customer licence)
 _CACHE: Dict[str, object] = {"at": 0.0, "ok": False, "tier": "free"}
 
 

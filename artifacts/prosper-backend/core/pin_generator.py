@@ -227,6 +227,21 @@ def update_pin_tier(pin: str, new_tier: str) -> bool:
     return True
 
 
+def set_paid_until(pin: str, until: float, tier: str = "") -> bool:
+    """Bank-transfer licences are paid for a term, not billed by a subscription: the activation service stops honouring them after this time
+    (plus a short grace). A renewal moves it forward. A paid renewal also clears an old payment-failed flag."""
+    db = _load_db()
+    if pin not in db:
+        return False
+    db[pin]["paid_until"] = until
+    db[pin]["payment_failed"] = False
+    if tier and tier in TIER_SEATS:
+        db[pin]["tier"] = tier
+        db[pin]["seats"] = TIER_SEATS[tier]
+    _save_db(db)
+    return True
+
+
 def list_pins() -> list[dict]:
     """Return all PIN records (admin use only)."""
     return list(_load_db().values())

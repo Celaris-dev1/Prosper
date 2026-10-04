@@ -99,6 +99,7 @@ from routes.chat        import router as chat_router
 from routes.activation  import router as activation_router
 from routes.credentials import router as credentials_router  # 3.06
 from routes.payments   import router as payments_router      # 3.07
+from routes.bank_payments import router as bank_payments_router  # 3.10
 from routes.payments_admin import router as payments_admin_router  # 3.09
 
 # ── V29 new routes ──────────────────────────────────────────────────
@@ -252,6 +253,16 @@ async def lifespan(app: FastAPI):
         deadlock_detector.start(on_deadlock=_on_deadlock)
     except Exception as e:
         print(f"[V29] Deadlock detector start failed: {e}")
+
+    # ── 3.10: read the bank-alert mailbox (only on the owner's server, where IMAP_USER / IMAP_PASSWORD are set) ──
+    try:
+        from core import bank_transfer as _bank
+        if _bank.mailbox_configured():
+            import asyncio as _aio
+            app.state.bank_poller = _aio.create_task(_bank.poll_forever(int(os.getenv("BANK_POLL_SECONDS", "60"))))
+            print("\U0001f3e6 Bank-transfer poller started")
+    except Exception as _e:
+        print(f"\u26a0\ufe0f  Bank poller: {_e}")
 
     # ── V29: Emit startup event ────────────────────────────
     try:
@@ -444,6 +455,7 @@ app.include_router(chat_router,    prefix="/chat",    tags=["Chat"])
 app.include_router(activation_router, prefix="/activation", tags=["3.03. Licensing"])
 app.include_router(credentials_router,                       tags=["3.06. Credentials"])  # /settings/credentials
 app.include_router(payments_router,                           tags=["3.07. Payments"])     # /payments/...
+app.include_router(bank_payments_router)                                                    # /payments/bank/... (3.10)
 
 # ── V29 new routers ──────────────────────────────────────────────────
 app.include_router(dashboard_router,      prefix="/dashboard", tags=["V29. Dashboard"])

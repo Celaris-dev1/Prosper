@@ -36,6 +36,25 @@ Plans (what checkout sells) map to store tiers: solo, team = **pro**; studio, ag
 6. **Build a release.** On a clean checkout with none of the owner secrets in the environment: `python scripts/make_release.py --strict` (needs both public keys, no private key anywhere in the repo), then ship that tree.
 7. **Rotate the old secrets** (Vyce/Gonka keys, reused Celaris passwords): they remain in git history.
 
+## Selling without Stripe: bank transfer (Grey / any USD account)
+
+Built for an owner who cannot open a card processor. Code: `core/bank_transfer.py`, `routes/bank_payments.py`. Runs on **your** server beside the activation service.
+
+```
+customer: POST /payments/bank/order {tier, email, term}  ──► exact amount, e.g. $49.37 (plan price + 1–99 cents, unique per open order)
+customer sends that amount to your account (ACH / FedNow / wire)
+bank emails you "money received"  ──► server reads your inbox over IMAP (every 60 s)
+alert matches the order's amount  ──► PIN issued, emailed to the customer, and a "Prosper sale" email comes to you
+```
+
+* The cents are the reference: nobody types a memo, and no two open orders share an amount. Orders expire after 48 h (`BANK_ORDER_HOURS`).
+* **Forgery check:** the alert must come from `BANK_ALERT_SENDERS` (default `grey.co`) and carry `dkim=pass` for that domain in Authentication-Results (Gmail records it). A typed-up "You received $49.37" email passes neither. Leave `BANK_REQUIRE_DKIM=1`.
+* **No guessing.** A deposit that matches no open order (fees took cents off, order expired, no order) is stored under "unmatched" and you are emailed. Approve a real one by hand: `POST /payments/bank/orders/<id>/confirm` with header `X-Prosper-Secret`. `GET /payments/bank/orders` lists open orders and unmatched deposits.
+* **Terms, not subscriptions.** A bank licence is paid for 30 days (month) or 365 days (year = ten months' price). The activation service stops honouring it 3 days after the term ends; the customer renews with `renew_pin` on a new order, which extends the same PIN. Nobody is billed automatically; a reminder email before expiry is not built yet.
+* **International wires:** the sender's bank or an intermediary may take a fee, so the amount arrives short and lands in "unmatched". Tell customers to pay the fee themselves ("OUR" charges) or use ACH/FedNow, and keep an eye on the unmatched list.
+* **Setup (owner only):** set `BANK_ACCOUNT_HOLDER`, `BANK_ACCOUNT_NUMBER`, `BANK_ROUTING`, `BANK_NAME` (shown to customers; never commit them), `IMAP_USER` + `IMAP_PASSWORD` (a Gmail **app password**, with IMAP enabled), `PROSPER_OWNER_EMAIL`, `PROSPER_SECRET_KEY`, and an email provider (`RESEND_API_KEY`, SendGrid or SMTP) so the PIN reaches the customer. The poller starts by itself when the IMAP variables are set. Use a mailbox that only receives bank mail if you can: the app password gives read access to the whole inbox.
+* **Grey's alert wording is not verified.** Parsing looks for a dollar amount on a line with a "received / credited / deposit / incoming / payment from" word, skipping balance and fee lines. Before launch, send yourself a test deposit and check it matches; adjust `BANK_CREDIT_WORDS` if Grey words it differently.
+
 ## Known limits (be honest with yourself about these)
 
 * Everything runs on the customer's machine, so a determined person can edit the code. The gate stops casual use, forged tokens, shared PINs beyond the seat count and env tricks; it is not DRM.
