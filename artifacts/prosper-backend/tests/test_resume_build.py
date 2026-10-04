@@ -13,6 +13,16 @@ class FakeStore:
     def get_plan(self, pid):
         return self.plan
 
+    last_play = None                                           # verdict of the newest browser.play event, if any
+
+    def _conn(self):
+        import contextlib, sqlite3, json as _j
+        c = sqlite3.connect(":memory:")
+        c.execute("CREATE TABLE events (id INTEGER PRIMARY KEY, project_id TEXT, kind TEXT, payload TEXT)")
+        if self.last_play:
+            c.execute("INSERT INTO events (project_id, kind, payload) VALUES ('p1','browser.play',?)", (_j.dumps({"verdict": self.last_play}),))
+        return contextlib.closing(c) if False else c
+
     def all_unit_states(self, pid):
         return dict(self.states)
 
@@ -63,8 +73,17 @@ def test_no_resume_when_nothing_was_approved_or_when_complete(monkeypatch):
     _run(svc)
     assert svc.decomposed == 1
     svc = _service(plan, {"a": UnitState.APPROVED, "b": UnitState.APPROVED})
+    svc.store.last_play = "playable"
     _run(svc)
     assert svc.decomposed == 1                                  # a finished build resubmitted is a fresh build
+
+
+def test_all_units_approved_but_gate_failed_resumes():
+    plan = NS(spec=NS(id="p1"), units=[NS(id="a"), NS(id="b")])
+    svc = _service(plan, {"a": UnitState.APPROVED, "b": UnitState.APPROVED})
+    svc.store.last_play = "game-error"
+    _run(svc)
+    assert svc.decomposed == 0 and svc.store.states["a"] == UnitState.APPROVED
 
 
 def test_resume_can_be_turned_off(monkeypatch):

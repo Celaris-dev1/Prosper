@@ -159,7 +159,18 @@ class ConductorService:
                 _old = self.store.get_plan(spec.id)
                 _st = self.store.all_unit_states(spec.id) if _old and _old.units else {}
                 _ok = {u.id for u in (_old.units if _old else []) if _st.get(u.id) == UnitState.APPROVED}
-                if _old and _old.units and _ok and len(_ok) < len(_old.units):
+                _passed = False
+                if _old and _old.units and _ok and len(_ok) == len(_old.units):
+                    # every unit approved: the build is finished only if its last play-gate verdict was playable; a failed or
+                    # interrupted gate resumes (the gate re-runs on the kept units, with the quick fix and Jules available)
+                    try:
+                        with self.store._conn() as _c:
+                            _row = _c.execute("SELECT payload FROM events WHERE project_id=? AND kind='browser.play' "
+                                              "ORDER BY id DESC LIMIT 1", (spec.id,)).fetchone()
+                        _passed = bool(_row) and json.loads(_row[0]).get("verdict") == "playable"
+                    except Exception:
+                        _passed = True
+                if _old and _old.units and _ok and (len(_ok) < len(_old.units) or not _passed):
                     plan, _approved = _old, _ok
                     print(f"[conductor] {spec.id}: resuming interrupted build, keeping {len(_ok)}/{len(_old.units)} approved unit(s)")
             except Exception as _res_e:
