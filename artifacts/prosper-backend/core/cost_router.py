@@ -42,6 +42,9 @@ _EXTRA_PROVIDERS: List[Tuple[str, str, str]] = [
     # hcn (kimi-k3): tool calls answer in ~5-8 s and it is the only hcn model that
     # replies reliably (DeepSeek and GLM there timed out at 90 s on 2026-09-30).
     # First, so it is the main provider whenever HCN_API_KEY is set.
+    # SiliconFlow (international endpoint; the .cn one rejects international keys): DeepSeek V4.1 Flash is the main when
+    # SILICONFLOW_API_KEY is set. Kimi-K3, GLM-5.3 and DeepSeek V4 Pro there need account credit; V4.1 Flash is the one chosen (2026-10-04).
+    ("siliconflow", "https://api.siliconflow.com/v1", "deepseek-ai/DeepSeek-V4.1-Flash"),
     ("hcn",     "https://api.hcnsec.cn/v1", "kimi-k3"),
     # GLM 5.3 through gwarden: ~2-4 s per small request, ~35 s per agent step
     # gwarden is out of the chain while the account is suspended (every call was a 403); re-enable on appeal.
@@ -539,7 +542,7 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
     if _nv:
         attempts = [a for a in attempts if a[0] != "nvidia"]
         _pos = 0
-        while _pos < len(attempts) and attempts[_pos][0] in ("codecraft", "vyce", "hcn", "gwarden"):
+        while _pos < len(attempts) and attempts[_pos][0] in ("codecraft", "vyce", "siliconflow", "hcn", "gwarden"):
             _pos += 1
         attempts[_pos:_pos] = _nv
     # PROSPER_FIRST_PROVIDER=gonka moves that provider to the head of the chain. Measured 2026-10-01 on one
