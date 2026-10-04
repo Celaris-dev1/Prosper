@@ -311,6 +311,26 @@ async def _try_call(
     return content, int(tokens)
 
 
+# ── Usage log ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# One JSON line per provider attempt (success or failure), tagged with the build that caused it. Off unless PROSPER_LLM_USAGE_LOG names a file.
+# It answers the questions a beta needs: tokens and seconds per build, which provider failed and how, and what a user costs.
+import contextvars as _cv
+import json as _json
+CURRENT_BUILD: "_cv.ContextVar[str]" = _cv.ContextVar("prosper_current_build", default="")
+
+
+def _log_usage(**fields) -> None:
+    path = os.getenv("PROSPER_LLM_USAGE_LOG", "")
+    if not path:
+        return
+    try:
+        rec = {"ts": round(time.time(), 3), "build": CURRENT_BUILD.get(), **fields}
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(_json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:
+        pass                                  # accounting must never break a call
+
+
 async def llm_call(
     prompt: Union[str, List[Union[str, Dict]]],
     system: Optional[str] = None,
@@ -409,6 +429,7 @@ async def llm_call(
             cb_key  = f"{provider}:{model}"
             circuit = get_circuit_breaker(cb_key)
             print(f"[LLM] provider={provider} model={model}")
+            _t_attempt = time.time()
             try:
                 content, tokens_used = await asyncio.wait_for(
                     retry_with_backoff(
@@ -431,6 +452,8 @@ async def llm_call(
                 )
                 if circuit:
                     circuit.record_success()
+                _log_usage(provider=provider, model=model, mode=mode, ok=True, seconds=round(time.time() - _t_attempt, 2), tokens=tokens_used,
+                           out_chars=len(content or ""), prompt_chars=sum(len(str(m.get("content", ""))) for m in messages))
 
                 # ── Cache result ─────────────────────────
                 response_cache.set(model, messages, mode, content)
@@ -466,9 +489,11 @@ async def llm_call(
                 # Not cached: a later call with the same prompt must hit the
                 # provider again rather than replay a cut-off answer.
                 print(f"[LLM] {provider}:{model} returned a {pr}")
+                _log_usage(provider=provider, model=model, mode=mode, ok=False, partial=True, seconds=round(time.time() - _t_attempt, 2), out_chars=len(pr.content or ""))
                 return pr.content
             except Exception as e:
                 print(f"[LLM] {provider}:{model} failed: {e}")
+                _log_usage(provider=provider, model=model, mode=mode, ok=False, seconds=round(time.time() - _t_attempt, 2), error=f"{type(e).__name__}: {str(e)[:160]}")
                 # A 413 (payload too large) proves this provider can NEVER serve
                 # this request size. Record it so the rest of this call skips it
                 # (see _payload_413_skip) instead of retrying a dead end — which

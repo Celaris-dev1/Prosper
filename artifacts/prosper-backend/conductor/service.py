@@ -293,6 +293,8 @@ class ConductorService:
 
     async def _run_build(self, plan: ProjectPlan, options: Dict[str, Any]):
         """Run the build queue."""
+        from core.llm import CURRENT_BUILD
+        CURRENT_BUILD.set(plan.spec.id)      # every LLM call this build makes (and the tasks it spawns) is tagged with it in the usage log
         registry = ContractRegistry(self.workspace / "projects" / plan.spec.id / "contracts")
         builder = UnitBuilder(client=self.client)
         gate = Gate(interactive=False)
