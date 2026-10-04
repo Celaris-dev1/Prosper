@@ -52,6 +52,10 @@ def _trustworthy(old: str, new: str, rel: str) -> Optional[str]:
     bad = _completeness_gate([{"path": rel, "body": new}])
     if bad:
         return bad[0]
+    import difflib
+    if difflib.SequenceMatcher(None, old, new, autojunk=False).quick_ratio() > 0.999 and abs(len(new) - len(old)) < 20 \
+            and len([1 for x, y in zip(old.splitlines(), new.splitlines()) if x != y]) < 2:
+        return "reply changed almost nothing, so the problem is not fixed by a local edit"
     if re.search(r"\b(TODO|FIXME|placeholder)\b", new) and not re.search(r"\b(TODO|FIXME|placeholder)\b", old):
         return "reply added placeholders"
     return None

@@ -109,3 +109,14 @@ def test_usage_log_carries_the_unit(tmp_path, monkeypatch):
     finally:
         llm.CURRENT_UNIT.reset(tok)
     assert json.loads(log.read_text())["unit"] == "patch:integration_pass"
+
+
+def test_patch_refuses_a_reply_that_changes_almost_nothing(tmp_path):
+    proj, f = _project(tmp_path)
+    old = f.read_text()
+
+    async def fake(prompt, system=None, mode=None):
+        return "```ts\n" + old.rstrip("\n") + " \n```"          # one stray space, the problem is untouched
+
+    assert run(patcher.patch_files(proj, "integration_pass", ["src/integration/main.ts:3 TS2339 nope"], fake)) == []
+    assert f.read_text() == old

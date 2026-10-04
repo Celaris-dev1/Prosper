@@ -989,6 +989,10 @@ class ConductorService:
                         from core.llm import llm_call as _llm_call2, CURRENT_UNIT as _CUR
                         _any = False
                         for _pu, _pms in list(_imp_fail.items())[:4]:
+                            # Nothing runs because the unit never imports the others: that is a missing structure, not a bad line,
+                            # and a local patch returned the file unchanged (3eac79a2). Leave it to regeneration.
+                            if any(str(x).startswith("UNWIRED_INTEGRATION") for x in _pms):
+                                continue
                             _facts = ""
                             _lines = list(_pms)
                             if _pu == "integration_pass":
