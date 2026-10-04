@@ -35,7 +35,8 @@ def test_polyhaven_search_ranks_name_matches(monkeypatch):
         "barrel_01": {"name": "Barrel 01", "tags": ["wood"], "categories": ["containers"]},
         "chair_01": {"name": "Chair", "tags": ["barrel"], "categories": ["furniture"]},
         "rock_01": {"name": "Rock", "tags": [], "categories": ["nature"]}})
-    assert polyhaven_fetcher.search(["barrel"]) == ["barrel_01", "chair_01"]
+    # a tag alone is not enough any more: the chair tagged "barrel" is not a barrel (a cassette *player* was the "player ship")
+    assert polyhaven_fetcher.search(["barrel"]) == ["barrel_01"]
 
 
 def test_credits_name_the_real_source(tmp_path):
