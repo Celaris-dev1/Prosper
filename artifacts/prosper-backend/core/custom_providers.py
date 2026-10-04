@@ -127,7 +127,8 @@ def _entries() -> List[dict]:
         if validate(str(name), str(e.get("base_url") or ""), str(e.get("api_key") or ""), str(e.get("model") or ""), protocol):
             continue                                   # a hand-edited bad entry is skipped, not fatal
         out.append({"name": str(name), "base_url": _clean_base(str(e["base_url"]), protocol), "api_key": str(e["api_key"]),
-                    "model": str(e["model"]), "protocol": protocol, "slots": int(e.get("slots", 4) or 0)})
+                    "model": str(e["model"]), "protocol": protocol, "slots": int(e.get("slots", 4) or 0),
+                    "max_prompt_tokens": int(e.get("max_prompt_tokens") or 0)})
     return out
 
 
@@ -137,9 +138,11 @@ def listing() -> List[dict]:
              "api_key": "…" + e["api_key"][-4:]} for e in _entries()]
 
 
-def attempts() -> List[Tuple[str, str, str, List[str]]]:
-    """[(name, base_url, model, [keys])] in the shape cost_router.build_attempt_list returns. Several keys may be comma-separated."""
-    return [(e["name"], e["base_url"], e["model"], [k.strip() for k in e["api_key"].split(",") if k.strip()]) for e in _entries()]
+def attempts(prompt_tokens: int = 0) -> List[Tuple[str, str, str, List[str]]]:
+    """[(name, base_url, model, [keys])] in the shape cost_router.build_attempt_list returns. Several keys may be comma-separated.
+    An entry with `max_prompt_tokens` (a per-minute token cap such as Groq's 8k) is left out of requests bigger than that."""
+    return [(e["name"], e["base_url"], e["model"], [k.strip() for k in e["api_key"].split(",") if k.strip()]) for e in _entries()
+            if not (prompt_tokens and e["max_prompt_tokens"] and prompt_tokens > e["max_prompt_tokens"])]
 
 
 def protocol_of(name: str) -> str:

@@ -167,10 +167,11 @@ _GROQ_MODELS: Dict[str, str] = {
     # this key can access; the old llama-3.1-8b-instant had a 6k tokens/min cap
     # that rejected legitimate 15k+ token build requests (413 Payload Too Large
     # on the contracts unit).
-    "deepseek-v4":    "openai/gpt-oss-120b",
-    "gpt-5-nano":     "openai/gpt-oss-120b",
-    "gpt-5.4-nano":   "openai/gpt-oss-120b",
-    "default":        "openai/gpt-oss-120b",
+    # Groq serves Qwen3.8 27B to this account (verified 2026-10-04); the owner asked for it wherever Groq is used. GROQ_MODEL overrides.
+    "deepseek-v4":    os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
+    "gpt-5-nano":     os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
+    "gpt-5.4-nano":   os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
+    "default":        os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
 }
 
 _OPENROUTER_MODELS: Dict[str, str] = {
@@ -559,7 +560,7 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
     # The user's own providers (core/custom_providers.py) come first: they were added on purpose, the built-ins stay behind as fallbacks.
     try:
         from core import custom_providers as _cp
-        _mine = _cp.attempts()
+        _mine = _cp.attempts(prompt_tokens)
         if _mine:
             attempts = _mine + [a for a in attempts if a[0] not in {m[0] for m in _mine}]
     except Exception as _cp_e:

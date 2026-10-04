@@ -129,3 +129,15 @@ def test_main_chain_keeps_an_anthropic_provider_but_the_tool_bridge_can_tell_it_
     chain = cost_router.build_attempt_list("code", 0.0)
     assert chain[0][0] == "anth"
     assert [a[0] for a in chain if cp.protocol_of(a[0]) != "anthropic"] == [a[0] for a in chain[1:]]
+
+
+def test_max_prompt_tokens_leaves_a_capped_provider_out_of_big_requests(store):
+    from core import custom_providers as cp
+    cp.add("small-cap", "https://host.example/v1", "k", "m")
+    cp.add("roomy", "https://host.example/v1", "k", "m")
+    data = json.loads(store.read_text())
+    data["small-cap"]["max_prompt_tokens"] = 7000
+    store.write_text(json.dumps(data))
+    assert [a[0] for a in cp.attempts(2000)] == ["small-cap", "roomy"]
+    assert [a[0] for a in cp.attempts(9000)] == ["roomy"]
+    assert [a[0] for a in cp.attempts()] == ["small-cap", "roomy"]

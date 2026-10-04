@@ -62,7 +62,8 @@ _DEFAULT_KEY_VARS = ("XKIRO_API_KEY,XKIRO_API_KEY_2,XKIRO_API_KEY_3,XKIRO_API_KE
 
 _PROVIDERS = {"xkiro": "https://api.xkiro.com/v1", "vyce": "https://vyceai.com/v1",
               "nvidia": "https://integrate.api.nvidia.com/v1", "gwarden": "https://gwarden.su/v1",
-              "hcn": "https://api.hcnsec.cn/v1"}
+              "hcn": "https://api.hcnsec.cn/v1", "tokenmix": "https://api.tokenmix.ai/v1",
+              "mistral": "https://api.mistral.ai/v1", "groq": "https://api.groq.com/openai/v1"}
 
 
 _PIPELINE_DIRS = ("prosper-backend/conductor", "prosper-backend/scripts", "prosper-backend/routes",
@@ -519,6 +520,8 @@ _HINTS = ("",
           "YOUR ANGLE: compare glue.ts against the glue contract and the add-on capabilities line by line "
           "and fix every mismatch you find in one pass before running ./check again.")
 _ALLOC = threading.Lock()
+import itertools
+_KEY_TURN = itertools.count()
 _WIN = threading.Lock()
 
 
@@ -616,7 +619,8 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
     env = {k: v for k, v in os.environ.items() if not k.startswith(("VYCE", "XKIRO"))}
     env.update({"OPENCODE_CONFIG": str(oc / "opencode.json"), "XDG_DATA_HOME": str(oc / "data"),
                 "PWD": str(rdir)})
-    ki = racer % len(keys) if keys else 0
+    # Sessions start from successive keys, not always key 0: ten builds repairing at once all landed on the first two keys.
+    ki = (next(_KEY_TURN) + racer) % len(keys) if keys else 0
     if keys:
         env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
 
