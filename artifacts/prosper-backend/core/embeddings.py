@@ -44,24 +44,54 @@ _embed_model  = None
 _rerank_model = None
 
 
+EMBED_BACKEND = "unloaded"     # "sentence-transformers" | "fastembed" | "dummy" (zero vectors: memory is keyword-only)
+
+
+class _FastEmbedModel:
+    """sentence-transformers' encode() on top of fastembed (ONNX, no torch). Same MiniLM model, same 384 dimensions."""
+
+    def __init__(self, name: str):
+        from fastembed import TextEmbedding
+        self._m = TextEmbedding(name if "/" in name else f"sentence-transformers/{name}")
+
+    def encode(self, sentences, normalize_embeddings=False, batch_size=64, show_progress_bar=False):
+        single = isinstance(sentences, str)
+        vecs = np.asarray(list(self._m.embed([sentences] if single else list(sentences), batch_size=batch_size)), dtype="float32")
+        if normalize_embeddings:
+            vecs = vecs / np.maximum(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-12)
+        return vecs[0] if single else vecs          # a lone string gives one vector, as sentence-transformers does
+
+
+def embedding_backend() -> str:
+    """Which embedder is live (loads it if needed). 'dummy' means vector search is meaningless: install fastembed or sentence-transformers."""
+    get_embed_model()
+    return EMBED_BACKEND
+
+
 def get_embed_model():
-    global _embed_model
+    global _embed_model, EMBED_BACKEND
     if _embed_model is None:
         try:
             from sentence_transformers import SentenceTransformer
             _embed_model = SentenceTransformer(EMBED_MODEL)
+            EMBED_BACKEND = "sentence-transformers"
             print(f"✅ Loaded real embedding model: {EMBED_MODEL}")
         except Exception as e:
-            print(f"⚠️ Failed to load SentenceTransformer ({e}), using DummyModel")
-            # Dummy model that returns zero vectors
-            class DummyModel:
-                def encode(self, sentences, normalize_embeddings=False, batch_size=64, show_progress_bar=False):
-                    import numpy as np
-                    if isinstance(sentences, str):
-                        return np.zeros((1, EMBED_DIM), dtype="float32")
-                    else:
+            try:
+                _embed_model = _FastEmbedModel(EMBED_MODEL)
+                EMBED_BACKEND = "fastembed"
+                print(f"✅ Loaded embedding model via fastembed: {EMBED_MODEL} (sentence-transformers unavailable: {e})")
+            except Exception as e2:
+                print(f"⚠️⚠️ NO EMBEDDING MODEL ({e}; fastembed: {e2}). Using zero vectors: memory search falls back to keywords only. "
+                      f"Install fastembed (pip install fastembed) or sentence-transformers.")
+                EMBED_BACKEND = "dummy"
+
+                class DummyModel:
+                    def encode(self, sentences, normalize_embeddings=False, batch_size=64, show_progress_bar=False):
+                        if isinstance(sentences, str):
+                            return np.zeros((1, EMBED_DIM), dtype="float32")
                         return np.zeros((len(sentences), EMBED_DIM), dtype="float32")
-            _embed_model = DummyModel()
+                _embed_model = DummyModel()
     return _embed_model
 
 

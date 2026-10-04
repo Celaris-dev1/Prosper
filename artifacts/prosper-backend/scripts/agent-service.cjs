@@ -23,7 +23,8 @@ const { Queue, Worker } = require(path.resolve(__dirname, '..', 'node_modules', 
 const Redis = require(path.resolve(__dirname, '..', 'node_modules', 'ioredis'));
 
 const PORT = parseInt(process.env.AGENT_PORT || '3001', 10);
-const SECRET = process.env.X_PROSPER_SECRET || process.env.PROSPER_SECRET || 'prospernwo';
+// the backend sends PROSPER_SECRET_KEY (routes/search.py); the older names still work
+const SECRET = process.env.PROSPER_SECRET_KEY || process.env.X_PROSPER_SECRET || process.env.PROSPER_SECRET || 'prospernwo';
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379/0';
 const QUEUE_NAME = 'prosper-crawl';
 const WORKER_CONCURRENCY = parseInt(process.env.WORKER_CONCURRENCY || '4', 10);
@@ -163,6 +164,8 @@ function contextOptions() {
     },
     locale: 'en-US',
     extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' },
+    // behind an inspecting proxy (corporate network, sandbox) the browser needs to trust its CA: AGENT_IGNORE_HTTPS_ERRORS=1
+    ...(process.env.AGENT_IGNORE_HTTPS_ERRORS === '1' ? { ignoreHTTPSErrors: true } : {}),
   };
 }
 
@@ -284,7 +287,7 @@ class BrowserPool {
   }
   async acquire() {
     if (this.browsers.length < this.size) {
-      const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'] });
+      const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), ...(process.env.AGENT_PROXY ? { proxy: { server: process.env.AGENT_PROXY } } : {}), args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'] });
       this.browsers.push(browser);
       return browser;
     }
@@ -507,7 +510,42 @@ class CrawlQueue {
 // ═══════════════════════════════════════════════════════════════════
 
 // Minimal DuckDuckGo HTML scrape for query→seed URLs when seeds are empty
+// Search APIs, tried in this order when configured: SearXNG (SEARXNG_URL, self-hosted, no key), Brave (BRAVE_API_KEY), Tavily (TAVILY_API_KEY).
+// They return result URLs directly, so they work from datacenter IPs where scraping DuckDuckGo's HTML is bot-challenged.
+async function searchViaApi(query, limit, timeoutMs) {
+  const signal = () => AbortSignal.timeout(Math.min(timeoutMs || 20000, 30000));
+  const attempts = [];
+  if (process.env.SEARXNG_URL) attempts.push(['searxng', async () => {
+    const r = await fetch(`${process.env.SEARXNG_URL.replace(/\/$/, '')}/search?q=${encodeURIComponent(query)}&format=json`, { signal: signal() });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return ((await r.json()).results || []).map((x) => x.url);
+  }]);
+  if (process.env.BRAVE_API_KEY) attempts.push(['brave', async () => {
+    const r = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${limit}`,
+      { headers: { Accept: 'application/json', 'X-Subscription-Token': process.env.BRAVE_API_KEY }, signal: signal() });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return (((await r.json()).web || {}).results || []).map((x) => x.url);
+  }]);
+  if (process.env.TAVILY_API_KEY) attempts.push(['tavily', async () => {
+    const r = await fetch('https://api.tavily.com/search', { method: 'POST', signal: signal(),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.TAVILY_API_KEY },
+      body: JSON.stringify({ query, max_results: limit }) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return ((await r.json()).results || []).map((x) => x.url);
+  }]);
+  for (const [name, run] of attempts) {
+    try {
+      const seen = new Set(), urls = [];
+      for (const u of await run()) { if (/^https?:/.test(u || '') && !seen.has(u)) { seen.add(u); urls.push(u); if (urls.length >= limit) break; } }
+      if (urls.length) { log(`seed search via ${name}: ${urls.length} urls`); return urls; }
+    } catch (e) { log(`seed search via ${name} failed: ${e.message}`); }
+  }
+  return [];
+}
+
 async function searchSeeds(pool, query, limit, timeoutMs) {
+  const viaApi = await searchViaApi(query, limit, timeoutMs);
+  if (viaApi.length) return viaApi;
   try {
     const content = await scrapePage(pool, `https://duckduckgo.com/html/?q=${encodeURIComponent(query)}`, timeoutMs);
     const urls = [];
@@ -548,12 +586,19 @@ const server = http.createServer(async (req, res) => {
     return json(200, { status: 'healthy', service: 'prosper-agent', engine: 'discover-port', queue: QUEUE_NAME });
   }
 
-  if (req.method === 'POST' && req.url === '/crawl') {
+  // /scrape is the one-shot search the backend's non-recursive /search calls: find pages for the query and read them, no link following.
+  // It is the crawl path at depth 0 over the top results.
+  const isScrape = req.method === 'POST' && req.url === '/scrape';
+  if (req.method === 'POST' && (req.url === '/crawl' || isScrape)) {
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', async () => {
       try {
         const p = JSON.parse(body || '{}');
+        if (isScrape) {
+          const n = Math.max(1, Math.min(parseInt(p.max_sources || 5, 10) || 5, 10));
+          p.max_depth = 0; p.max_pages = n; p.seed_search_limit = n; p.same_origin = true;
+        }
         const runId = 'run_' + Math.random().toString(36).slice(2, 10);
         const cfg = {
           maxDepth: p.max_depth ?? DEFAULTS.maxDepth,

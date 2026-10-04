@@ -36,7 +36,7 @@ except ImportError:
     _HAS_FAISS = False
     import numpy as np
 
-from core.embeddings import EMBED_DIM, aembed_batch
+from core.embeddings import EMBED_DIM, aembed_batch, embedding_backend as _embedding_backend
 from core.chunker import chunk_text, tokenize
 from memory.hybrid import BM25Index
 
@@ -464,6 +464,33 @@ class LocalVectorStore:
             and m["faiss_id"] not in self._tombstones
         ]
 
+    # ── Crystal listing (the Memory page and /memory/crystals read these) ──────────
+    async def list_all_crystals(self) -> list[dict]:
+        """One row per live crystal (newest first): id, title, namespace, tags, created_at. The chunks carry no source URLs or quality score."""
+        rows: dict[str, dict] = {}
+        for m in self.metadata:
+            if m["faiss_id"] in self._tombstones:
+                continue
+            cid = m["crystal_id"]
+            if cid in rows:
+                continue
+            acc = self._crystal_access.get(cid, {})
+            rows[cid] = {
+                "id": cid, "title": m.get("title") or "Untitled",
+                "namespace": self._crystal_ns.get(cid, m.get("namespace") or ""),
+                "tags": list(m.get("tags") or []), "telegram_file_id": m.get("telegram_file_id"),
+                "created_at": m.get("created_at") or acc.get("created_at"),
+                "source_urls": [], "quality_score": 0, "extra_meta": {},
+            }
+        return sorted(rows.values(), key=lambda r: r.get("created_at") or "", reverse=True)
+
+    async def get_crystal(self, crystal_id: str) -> Optional[dict]:
+        """A crystal's full text (its chunks in order), or None when it does not exist."""
+        chunks = sorted(self.get_chunks_for_crystal(crystal_id), key=lambda m: m.get("chunk_index", 0))
+        if not chunks:
+            return None
+        return {"id": crystal_id, "title": chunks[0].get("title"), "text": "\n".join(c.get("text", "") for c in chunks), "chunks": len(chunks)}
+
     # ── Namespace stats ────────────────────────────────────────────────────────
     def get_namespace_stats(self) -> dict[str, int]:
         counts: dict[str, int] = {}
@@ -492,6 +519,7 @@ class LocalVectorStore:
             "dormant_crystals": len(self.get_dormant_crystals(DORMANT_DAYS_DEFAULT)),
             "bm25_corpus_size": self.bm25.size,
             "dimension":        self.dimension,
+            "embedding_backend": _embedding_backend(),     # 'dummy' = zero vectors, keyword-only memory
             "memory_dir":       MEMORY_DIR,
             "pending_writes":   self._dirty,
             "dedup_threshold":  DEDUP_THRESHOLD,
