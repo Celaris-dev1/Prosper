@@ -268,3 +268,11 @@ def test_statement_calls_to_missing_system_methods_become_optional():
     assert "playButtonClick();" in out
     assert "const x = ctx.sys.soundHandlers.playIncorrectAnswer();" in out
     assert phi.glue_defect(out, cat) is None or "does not have" in phi.glue_defect(out, cat)
+
+
+def test_guard_covers_local_aliases_of_a_system():
+    from conductor import phaser_integration as phi
+    cat = [{"name": "InputManager", "kind": "auto", "methods": ["getCursors()"], "private_members": []}]
+    glue = "const im = ctx.sys.inputManager;\nim.setDragHandler(fn);\nim.getCursors();\n"
+    out, n = phi.guard_unknown_calls(glue, cat)
+    assert n == 1 and "im.setDragHandler?.(fn);" in out and "im.getCursors();" in out

@@ -1109,7 +1109,11 @@ def guard_unknown_calls(glue_src: str, cat: list[dict]) -> tuple[str, int]:
     for sysn, c in by_sys.items():
         have = {m.split("(")[0].replace("get ", "").strip() for m in c.get("methods", [])}
         have |= set(c.get("private_members", [])) | {"constructor", "toString"}
-        pat = re.compile(r"(^[ \t]*(?:await\s+)?ctx\.sys\." + re.escape(sysn) + r"\.)(\w+)(\s*\()", re.M)
+        # The system itself, or a local alias of it (`const im = ctx.sys.inputManager`).
+        names = [r"ctx\.sys\." + re.escape(sysn)] + [
+            re.escape(a) for a in re.findall(
+                r"(?:const|let|var)\s+(\w+)\s*=\s*ctx\.sys\." + re.escape(sysn) + r"\s*;", glue_src)]
+        pat = re.compile(r"(^[ \t]*(?:await\s+)?(?:" + "|".join(names) + r")\.)(\w+)(\s*\()", re.M)
 
         def sub(m: "re.Match") -> str:
             nonlocal guarded
