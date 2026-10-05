@@ -2826,7 +2826,7 @@ class UnitBuilder:
         # PROSPER_STRONG_UNITS names those units; PROSPER_STRONG_PROVIDER is the provider they use first.
         _strong = [u.strip() for u in os.environ.get("PROSPER_STRONG_UNITS", "integration_pass").split(",") if u.strip()]
         _tok = None
-        if unit.id in _strong and os.environ.get("PROSPER_FIRST_PROVIDER"):
+        if unit.id in _strong and (os.environ.get("PROSPER_FIRST_PROVIDER") or os.environ.get("PROSPER_STRONG_PROVIDER")):
             from core import cost_router as _cr
             _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(os.environ.get("PROSPER_STRONG_PROVIDER", "vyce"))
         from core.llm import CURRENT_UNIT as _CU
