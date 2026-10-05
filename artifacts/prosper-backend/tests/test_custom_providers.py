@@ -141,3 +141,16 @@ def test_max_prompt_tokens_leaves_a_capped_provider_out_of_big_requests(store):
     assert [a[0] for a in cp.attempts(2000)] == ["small-cap", "roomy"]
     assert [a[0] for a in cp.attempts(9000)] == ["roomy"]
     assert [a[0] for a in cp.attempts()] == ["small-cap", "roomy"]
+
+
+def test_unit_override_still_goes_ahead_of_custom_providers(store, monkeypatch):
+    from core import cost_router, custom_providers as cp
+    monkeypatch.setenv("HCN_API_KEY", "hk")
+    cp.add("mine", "https://host.example/v1", "k1", "big-model")
+    tok = cost_router.FIRST_PROVIDER_OVERRIDE.set("hcn")
+    try:
+        names = [a[0] for a in cost_router.build_attempt_list("code", 0.0, 100)]
+    finally:
+        cost_router.FIRST_PROVIDER_OVERRIDE.reset(tok)
+    assert names[0] == "hcn" and "mine" in names[1:]
+    assert cost_router.build_attempt_list("code", 0.0, 100)[0][0] == "mine"

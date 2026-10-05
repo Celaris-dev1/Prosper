@@ -436,6 +436,9 @@ def _write_check(rdir: Path, platform: str, family: str, mode: str = "2d") -> No
 
 
 _QUOTA = "free-model token quota"
+# A spent daily/monthly allowance answers at once with an error line, so the agent neither hangs nor makes progress: switch key or model.
+# TokenMix keys ("Daily request limit exceeded: 500 requests per day for unpaid users") stalled a whole swarm of repairs on 2026-10-05.
+_QUOTA_RE = re.compile(r"free-model token quota|Daily request limit exceeded|requests per day|insufficient (?:quota|balance|credit)|quota (?:exceeded|exhausted)", re.I)
 
 
 def _newest_mtime(*roots: Path) -> float:
@@ -474,7 +477,7 @@ def _run_agent(args: List[str], rdir: Path, env: Dict[str, str], timeout: float,
             seen, last = sig, max(now, logs) if logs > last else now
         if stop is not None and stop.is_set():
             why = "cancelled"
-        elif _QUOTA in txt:
+        elif _QUOTA_RE.search(txt):
             why = "provider quota reached"
         elif now - last > stall_s:
             why = f"no progress for {stall_s // 60} min"
@@ -675,7 +678,7 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
         if why:
             log(f"[jules] {pid}: round {rnd} agent stopped ({why})")
         (rdir / f"round{rnd}.log").write_text(agent_out[-200000:], encoding="utf-8", errors="replace")
-        if (_QUOTA in agent_out or "no progress" in why) and len(keys) > 1:
+        if (_QUOTA_RE.search(agent_out) or "no progress" in why) and len(keys) > 1:
             ki = (ki + 1) % len(keys)
             env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
             log(f"[jules] {pid}: {why or 'provider quota'}; switching to key {ki + 1}/{len(keys)}")
