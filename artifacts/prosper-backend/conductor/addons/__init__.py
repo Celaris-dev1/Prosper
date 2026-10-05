@@ -90,7 +90,8 @@ def provide_defect(glue_src: str, chosen: List[Dict[str, Any]]) -> str:
     """Fail-fast (seconds, at integration) instead of at the play gate (an hour
     later): every capability an installed add-on needs must be named in the
     glue's `ctx.host.provide({ ... })`."""
-    needs = sorted({c for a in chosen for c in a.get("needs", [])})
+    # scene/width/height/state are pre-provided by AddonHost itself (runtime/host.ts).
+    needs = sorted({c for a in chosen for c in a.get("needs", [])} - {"scene", "width", "height", "state"})
     if not needs:
         return ""
     named, dynamic = set(), False

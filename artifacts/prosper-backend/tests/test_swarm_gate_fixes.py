@@ -121,3 +121,24 @@ def test_glue_calling_real_methods_or_guarded_ones_passes_and_inherited_classes_
     inh = ("export async function setup(ctx){ const level = new Level(ctx.scene); level.setDepth(3); }\n"
            "export function tick(){}\n")
     assert phi.glue_defect(inh, [_cat_entry(base="Phaser.GameObjects.Container")]) is None
+
+
+def test_manager_extending_scene_is_told_to_stop_being_a_scene(tmp_path):
+    u = tmp_path / "units" / "deck_management"
+    u.mkdir(parents=True)
+    (u / "deck.ts").write_text(
+        "import { Scene } from 'phaser';\nexport class DeckManagementScene extends Scene {\n"
+        "  constructor() {\n    super({ key: 'DeckManagementScene' });\n  }\n}\n")
+    plan = {"boot": "preloader", "scenes": [{"key": "preloader", "transitions_to": ["game"]},
+                                            {"key": "game", "transitions_to": []}]}
+    r = verify_l1._scene_flow_check(N(id="deck_management", platform="phaser"), u, plan)
+    assert r.exit_code == 1
+    assert "do not extend Phaser.Scene" in r.stdout_excerpt
+
+
+def test_scene_width_height_state_need_not_be_provided_by_the_glue():
+    from conductor import addons
+    chosen = [{"id": "bombs_shield", "needs": ["scene", "width", "height", "state"]}]
+    assert addons.provide_defect("export function setup(ctx){}", chosen) == ""
+    chosen = [{"id": "boss", "needs": ["scene", "addLevels"]}]
+    assert "addLevels" in addons.provide_defect("export function setup(ctx){ ctx.host.provide({}); }", chosen)

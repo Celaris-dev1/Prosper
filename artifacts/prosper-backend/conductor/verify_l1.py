@@ -1592,6 +1592,13 @@ def _scene_flow_check(unit, unit_dir: Path, frontend_plan: Optional[dict] = None
                         if defs:
                             where = (f" (value of {tok}, defined in {', '.join(defs)} — change it there"
                                      + ("; keep ONE definition and import it everywhere" if len(defs) > 1 else "") + ")")
+                    # A manager/system written as `extends Scene` (f7fe8fa1 creature_log, ca9b4131
+                    # deck_management) cannot be fixed by re-keying it onto a declared scene; it must
+                    # stop being a scene. Saying so ends the rounds that renamed the key and failed again.
+                    if not where:
+                        where = (" - only the screens in the plan are Scenes. If this unit is a system or "
+                                 "manager, do not extend Phaser.Scene: write a plain class that takes the "
+                                 "owning scene in its constructor (constructor(scene: Phaser.Scene))")
                     failures.append(
                         f"{path.name}:{lineno} registers under unknown scene key '{target}'{where}"
                     )

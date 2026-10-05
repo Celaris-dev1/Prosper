@@ -43,6 +43,12 @@ export class AddonHost {
   constructor(scene: Phaser.Scene, ctx: any) {
     this.scene = scene;
     this.ctx = ctx;
+    // The pipeline owns these four, so the glue never has to name them (9 swarm builds were rejected
+    // for a glue that omitted scene/width/height/state although GameScene already holds all of them).
+    this.caps.scene = scene;
+    this.caps.width = ctx.width;
+    this.caps.height = ctx.height;
+    this.caps.state = ctx.state;
   }
 
   get state(): Record<string, any> { return this.ctx.state; }
