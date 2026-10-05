@@ -78,6 +78,7 @@ class BuildQueue:
     _lock:          threading.Lock = field(default_factory=threading.Lock, repr=False)
     # Per-unit retry counter for transient FAILED recovery (BUG-019).
     _retries:       Dict[str, int] = field(default_factory=dict, repr=False)
+    _weather:       Dict[str, int] = field(default_factory=dict, repr=False)
 
     def next_ready(self) -> Optional[Unit]:
         """Return the next unit whose all deps are APPROVED, or None."""
@@ -264,6 +265,24 @@ class BuildQueue:
                 _regen_markers = ("regen_dead_stub", "regen_empty_build", "regen_fabricated_backend", "regen_placeholder_art", "regen_placeholder_art")
                 _notes_low = (result.notes or "").lower()
                 _is_dead_stub = any(m in _notes_low for m in _regen_markers)
+                if not _is_dead_stub:
+                    # Provider weather waits on a schedule and costs no regen budget; a spent cap or bad key is never retried.
+                    from conductor import outage as _out
+                    _kind = _out.classify(result.notes or "")
+                    if _kind == "never":
+                        print(f"[conductor] {result.unit_id}: provider refused (usage cap / auth); retrying cannot help -- halting")
+                        return False
+                    if _kind == "weather":
+                        _w = self._weather.get(result.unit_id, 0) + 1
+                        if not _out.exhausted(_w):
+                            self._weather[result.unit_id] = _w
+                            self.store.set_unit_state(self.plan.spec.id, result.unit_id, UnitState.PENDING)
+                            _secs = _out.wait_for(_w)
+                            print(f"[conductor] provider outage on {result.unit_id}; waiting {_secs}s "
+                                  f"(weather {_w}/{len(_out.BACKOFF_SECONDS)}, regen budget untouched)")
+                            import time as _time
+                            _time.sleep(_secs)
+                            return True
                 _cap = DEAD_STUB_REGEN_CAP if _is_dead_stub else RETRY_TRANSIENT_CAP
                 _label = "regen dead-stub" if _is_dead_stub else "transient fail"
                 _budget = f"{_cap} regen rounds" if _is_dead_stub else f"{_cap} retries"
