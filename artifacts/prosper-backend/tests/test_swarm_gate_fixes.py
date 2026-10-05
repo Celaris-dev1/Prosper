@@ -95,3 +95,29 @@ def test_generated_preloader_and_systems_are_not_placeholder_art(tmp_path):
     unit = N(id="integration_pass", platform="phaser")
     written = ["integration_pass/scenes/PreloaderScene.ts", "integration_pass/glue.ts"]
     assert builder._placeholder_art_defect(unit, ip, written, root) is None
+
+
+def _cat_entry(**kw):
+    base = {"name": "Level", "kind": "manual", "base": "", "ctor": "new Level(scene: Phaser.Scene)",
+            "opts_required": [], "own_sprite_keys": [], "methods": ["load(n: number): void", "get size"],
+            "private_members": ["scene"]}
+    base.update(kw)
+    return base
+
+
+def test_glue_calling_a_method_the_class_lacks_is_rejected_with_the_real_list():
+    from conductor import phaser_integration as phi
+    glue = ("export async function setup(ctx){ const level = new Level(ctx.scene); level.getCurrentRoom(); }\n"
+            "export function tick(){}\n")
+    d = phi.glue_defect(glue, [_cat_entry()])
+    assert d and "level.getCurrentRoom()" in d and "load" in d
+
+
+def test_glue_calling_real_methods_or_guarded_ones_passes_and_inherited_classes_are_skipped():
+    from conductor import phaser_integration as phi
+    ok = ("export async function setup(ctx){ const level = new Level(ctx.scene); level.load(1); level.destroy?.(); }\n"
+          "export function tick(){}\n")
+    assert phi.glue_defect(ok, [_cat_entry()]) is None
+    inh = ("export async function setup(ctx){ const level = new Level(ctx.scene); level.setDepth(3); }\n"
+           "export function tick(){}\n")
+    assert phi.glue_defect(inh, [_cat_entry(base="Phaser.GameObjects.Container")]) is None

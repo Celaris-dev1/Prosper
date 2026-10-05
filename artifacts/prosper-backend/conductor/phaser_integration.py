@@ -1160,6 +1160,23 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
             n = len(_split_params(args)) if args else 0
             if n < sigs[nm][0]:
                 arity.append(f"{r_expr}.{nm}(...) passes {n} argument(s); {c['name']}.{sigs[nm][1]} needs {sigs[nm][0]}")
+    # Calls to methods the class does not have (2c0250a2: level.getCurrentRoom() is not a function
+    # threw in glue.setup and three repair rounds never found a class that has it). A class with a
+    # base class inherits methods the scan cannot see, so those are skipped.
+    unknown = []
+    for r_expr, c in recv.items():
+        if c.get("base"):
+            continue
+        have = {m.split("(")[0].replace("get ", "").strip() for m in c.get("methods", [])}
+        have |= set(c.get("private_members", [])) | {"constructor", "toString"}
+        for mm in re.finditer(re.escape(r_expr) + r"\??\.\s*(\w+)\s*\(", glue_src):
+            nm = mm.group(1)
+            if nm not in have:
+                unknown.append(f"{r_expr}.{nm}() (public: "
+                               + ", ".join(sorted(m.split("(")[0] for m in c.get("methods", []) if not m.startswith("get ")))[:140]
+                               + ")")
+    if unknown:
+        problems.append("it calls method(s) that the class does not have: " + "; ".join(sorted(set(unknown))[:4]))
     if arity:
         problems.append("it calls sibling methods with too few arguments: " + "; ".join(sorted(set(arity))[:4]))
     if used:
