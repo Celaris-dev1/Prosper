@@ -52,6 +52,10 @@ def judge(pid: str, stall_s: float, since: float = 0.0) -> dict:
     info = {"jules_rounds": jules, "failed_plays": regens, "events": len(ev), "last": last}
     if plays and plays[-1] == "playable":
         return {**info, "state": "passed"}
+    if ev[-1][0] == "build.failed" and time.time() - last > 300:
+        # the build ended: units were never approved after the regen rounds, and nothing (no Jules round) followed
+        why = (json.loads(ev[-1][1]).get("error") or "build failed")[:120]
+        return {**info, "state": "failed", "why": why}
     if gave_up >= 2 or (gave_up and time.time() - last > stall_s):
         return {**info, "state": "failed", "why": "jules gave up"}
     if time.time() - last > stall_s:
