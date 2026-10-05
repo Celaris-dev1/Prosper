@@ -18,3 +18,29 @@ def test_schedule(monkeypatch):
     assert not outage.exhausted(5) and outage.exhausted(6)
     monkeypatch.setenv("PROSPER_OUTAGE_SCALE", "0")
     assert outage.wait_for(1) == 0
+
+
+def _queue():
+    from types import SimpleNamespace
+    from conductor.queue import BuildQueue
+    q = BuildQueue.__new__(BuildQueue)
+    q._retries, q._weather = {}, {}
+    q.plan = SimpleNamespace(spec=SimpleNamespace(id="p"))
+    q.store = SimpleNamespace(set_unit_state=lambda *a: None)
+    return q
+
+
+def _fail(notes):
+    from conductor.models import UnitBuildResult, UnitState
+    return UnitBuildResult(unit_id="u", state=UnitState.FAILED, notes=notes)
+
+
+def test_queue_weather_keeps_regen_budget(monkeypatch):
+    monkeypatch.setenv("PROSPER_OUTAGE_SCALE", "0")
+    q = _queue()
+    assert q._should_continue(_fail("HTTP 503 unavailable")) is True
+    assert q._weather["u"] == 1 and q._retries == {}
+
+
+def test_queue_usage_cap_halts():
+    assert _queue()._should_continue(_fail("429 insufficient_quota")) is False
