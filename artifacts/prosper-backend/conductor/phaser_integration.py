@@ -193,7 +193,13 @@ def _imports_boot_file(f: Path, src: str) -> bool:
 
 
 def catalog(units_root: Path) -> list[dict]:
-    """Every exported class of the gameplay units, classified."""
+    """Every exported class of the gameplay units, classified.
+
+    index.ts is read like any other file: the decomposer lays a system out as
+    systems/<id>/index.ts, and that is where its main class (PlayerController,
+    GhostSystem) lives. Skipping it left them out of systems.ts, the glue
+    imported them anyway, and the bundle failed on a missing export. A barrel
+    that only re-exports declares no class, so it adds nothing."""
     out: list[dict] = []
     # Data-looking classes are skipped unless a cataloged signature needs one
     # (45777d31: CollectibleSystem(scene, progress: ProgressState) — the glue
@@ -201,7 +207,7 @@ def catalog(units_root: Path) -> list[dict]:
     found = []
     for d in _unit_dirs(units_root):
         for f in sorted(d.rglob("*.ts")):
-            if "_failed" in f.parts or ".test." in f.name or f.name in ("main.ts", "index.ts"):
+            if "_failed" in f.parts or ".test." in f.name or f.name == "main.ts":
                 continue
             try:
                 src = f.read_text(encoding="utf-8", errors="replace")
@@ -321,7 +327,7 @@ def helpers(units_root: Path, cat: Optional[list] = None) -> list[dict]:
     out: list[dict] = []
     for d in _unit_dirs(units_root):
         for f in sorted(d.rglob("*.ts")):
-            if "_failed" in f.parts or ".test." in f.name or f.name in ("main.ts", "index.ts"):
+            if "_failed" in f.parts or ".test." in f.name or f.name == "main.ts":
                 continue
             try:
                 src = f.read_text(encoding="utf-8", errors="replace")
