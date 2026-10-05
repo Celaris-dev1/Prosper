@@ -268,6 +268,17 @@ class BuildQueue:
                 _label = "regen dead-stub" if _is_dead_stub else "transient fail"
                 _budget = f"{_cap} regen rounds" if _is_dead_stub else f"{_cap} retries"
                 attempts = self._retries.get(result.unit_id, 0) + 1
+                if _is_dead_stub:
+                    # The same failure again and again: ask a stronger model next time instead of
+                    # the same one (conductor/escalation.py).
+                    try:
+                        from conductor import escalation as _esc
+                        _n, _lvl = _esc.TRACKER.record(self.plan.spec.id, result.unit_id, result.notes or "")
+                        if _lvl:
+                            print(f"[conductor] {result.unit_id}: same failure {_n}x in a row -> "
+                                  f"next attempt on {_esc.TRACKER.provider_for(self.plan.spec.id, result.unit_id)}")
+                    except Exception as _ee:
+                        print(f"[conductor] escalation bookkeeping skipped: {_ee}")
                 if attempts <= _cap:
                     self._retries[result.unit_id] = attempts
                     # Re-arm the unit for a fresh build attempt.

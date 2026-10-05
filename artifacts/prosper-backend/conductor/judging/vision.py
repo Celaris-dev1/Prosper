@@ -38,6 +38,8 @@ def _providers(names: Optional[Sequence[str]] = None) -> list:
 
 
 def _post(url: str, payload: dict, headers: dict) -> Optional[dict]:
+    # Python's default user-agent is refused by some gateways (HTTP 403, "error code: 1010").
+    headers = {"User-Agent": "prosper-conductor/5.5", **headers}
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:

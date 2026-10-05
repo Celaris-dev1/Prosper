@@ -2874,7 +2874,17 @@ class UnitBuilder:
         # PROSPER_STRONG_UNITS names those units; PROSPER_STRONG_PROVIDER is the provider they use first.
         _strong = [u.strip() for u in os.environ.get("PROSPER_STRONG_UNITS", "integration_pass").split(",") if u.strip()]
         _tok = None
-        if unit.id in _strong and (os.environ.get("PROSPER_FIRST_PROVIDER") or os.environ.get("PROSPER_STRONG_PROVIDER")):
+        # A unit that keeps failing the same way is retried on the next provider of the escalation ladder
+        # (conductor/escalation.py) rather than by the model that just failed.
+        try:
+            from conductor import escalation as _esc
+            _escalated = _esc.TRACKER.provider_for(plan.spec.id, unit.id)
+        except Exception:
+            _escalated = None
+        if _escalated:
+            from core import cost_router as _cr
+            _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(_escalated)
+        elif unit.id in _strong and (os.environ.get("PROSPER_FIRST_PROVIDER") or os.environ.get("PROSPER_STRONG_PROVIDER")):
             from core import cost_router as _cr
             _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(os.environ.get("PROSPER_STRONG_PROVIDER", "vyce"))
         from core.llm import CURRENT_UNIT as _CU
