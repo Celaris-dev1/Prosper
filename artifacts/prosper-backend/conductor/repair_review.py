@@ -7,6 +7,7 @@ it looks only at what the repair added or removed.
 """
 from __future__ import annotations
 
+import os
 import re
 from typing import Dict, List
 
@@ -28,6 +29,8 @@ def _lines(diff: str, sign: str) -> List[str]:
 
 def review(diff: str) -> Dict[str, object]:
     """{'gaming': bool, 'reasons': [...]} for one unified diff (all changed files together)."""
+    if os.getenv("PROSPER_REPAIR_REVIEW", "1") == "0":
+        return {"gaming": False, "reasons": []}
     added, removed = _lines(diff, "+"), _lines(diff, "-")
     reasons: List[str] = []
     blob = "\n".join(added)

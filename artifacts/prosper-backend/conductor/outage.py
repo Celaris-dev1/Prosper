@@ -21,6 +21,8 @@ _WEATHER = re.compile(r"\b5\d\d\b|\b429\b|rate limit|too many requests|timed? ?o
 def classify(notes: str) -> Optional[str]:
     """'never' (retrying cannot help), 'weather' (wait it out) or None (not a provider problem)."""
     text = notes or ""
+    if os.getenv("PROSPER_OUTAGE", "1") == "0":
+        return None
     if _NEVER.search(text):
         return "never"
     if _WEATHER.search(text):

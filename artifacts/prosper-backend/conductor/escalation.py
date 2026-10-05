@@ -57,7 +57,7 @@ class Tracker:
         n = n + 1 if sig and sig == prev else 1
         self._last[key] = (sig, n)
         lad = ladder()
-        if n >= ESCALATE_AFTER and lad:
+        if os.getenv("PROSPER_ESCALATION", "1") != "0" and n >= ESCALATE_AFTER and lad:
             self._level[key] = min(n - ESCALATE_AFTER + 1, len(lad))
         elif n == 1:
             self._level[key] = self._level.get(key, 0)     # a different failure keeps the level reached

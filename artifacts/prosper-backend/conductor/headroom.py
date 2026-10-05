@@ -5,6 +5,7 @@ half-written game was judged as a partial. The clock alone ("is any time left?")
 """
 from __future__ import annotations
 
+import os
 import statistics
 from typing import Optional, Sequence
 
@@ -20,7 +21,7 @@ def estimate(durations: Sequence[float]) -> Optional[float]:
 def too_late(left_s: float, durations: Sequence[float]) -> Optional[str]:
     """None when a round may start; otherwise the reason it should not."""
     est = estimate(durations)
-    if est is None or left_s >= est * HEADROOM:
+    if os.getenv("PROSPER_HEADROOM", "1") == "0" or est is None or left_s >= est * HEADROOM:
         return None
     return (f"stopped early to finish cleanly: a round takes about {max(1, round(est / 60))} min "
             f"and {max(0, round(left_s / 60))} min are left")
