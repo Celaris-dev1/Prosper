@@ -1016,21 +1016,36 @@ _TICK_NAMES = re.compile(r"^(?:update|tick|step|frame|loop)\w*$", re.I)
 def adapt_glue_exports(glue_src: str) -> str:
     """The prompt fixes the glue's entry points (setup/tick) but the model
     sometimes ships an equivalent pair under its own names (f9b5c58c: initRun /
-    updateRun in a default export, rejected twice as UNWIRED). When exactly one
-    exported init-like and one update-like function take ctx first, add the
-    two wrapper exports instead of throwing away a whole regeneration."""
-    has_setup = re.search(r"export\s+(?:async\s+)?function\s+setup\b", glue_src)
-    has_tick = re.search(r"export\s+function\s+tick\b", glue_src)
+    updateRun in a default export, rejected twice as UNWIRED; 39c1e015: a
+    private init() re-exported in `export { init, cleanup, ... }` with no tick,
+    rejected until the budget ran out). When exactly one init-like and at most
+    one update-like function take ctx first, add the wrapper exports instead of
+    throwing away a whole regeneration. A glue with a setup but no per-frame
+    code gets an empty tick: the generated GameScene already drives every
+    scene-level system each frame."""
+    has_setup = re.search(r"export\s+(?:async\s+)?function\s+setup\b|export\s*\{[^}]*\bsetup\b", glue_src)
+    has_tick = re.search(r"export\s+function\s+tick\b|export\s*\{[^}]*\btick\b", glue_src)
     if has_setup and has_tick:
         return glue_src
-    fns = re.findall(r"export\s+(?:async\s+)?function\s+(\w+)\s*\(\s*(\w+)\s*(?::[^,)]*)?", glue_src)
-    inits = [n for n, a in fns if _INIT_NAMES.match(n) and n != "setup"]
-    ticks = [n for n, a in fns if _TICK_NAMES.match(n) and n != "tick"]
+    fns = re.findall(r"(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*\(\s*(\w+)\s*(?::[^,)]*)?", glue_src)
+    fns += re.findall(r"(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s*)?\(\s*(\w+)\s*(?::[^,)=]*)?", glue_src)
+    names = list(dict.fromkeys(n for n, a in fns))
+
+    def pick(rx, exact):
+        c = [n for n in names if rx.match(n) and n not in ("setup", "tick")]
+        if len(c) > 1:
+            c = [n for n in c if n in exact] or c[:0]
+        return c[0] if len(c) == 1 else None
+
+    init = pick(_INIT_NAMES, ("init", "initialize", "start", "create", "setupGame", "initGame"))
+    tick = pick(_TICK_NAMES, ("update", "tick", "step", "frame", "loop", "updateGame"))
     add = ""
-    if not has_setup and len(inits) == 1:
-        add += f"\nexport async function setup(ctx: GameContext): Promise<void> {{ await {inits[0]}(ctx); }}\n"
-    if not has_tick and len(ticks) == 1:
-        add += f"\nexport function tick(ctx: GameContext, time: number, delta: number): void {{ {ticks[0]}(ctx, time, delta); }}\n"
+    if not has_setup and init:
+        add += f"\nexport async function setup(ctx: GameContext): Promise<void> {{ await {init}(ctx); }}\n"
+    if not has_tick and tick:
+        add += f"\nexport function tick(ctx: GameContext, time: number, delta: number): void {{ {tick}(ctx, time, delta); }}\n"
+    elif not has_tick and (has_setup or init):
+        add += "\nexport function tick(_ctx: GameContext, _time: number, _delta: number): void {}\n"
     return glue_src + add if add else glue_src
 
 

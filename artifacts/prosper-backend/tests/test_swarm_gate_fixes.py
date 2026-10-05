@@ -59,3 +59,39 @@ def test_entity_stand_ins_are_still_placeholder_art(tmp_path):
     (d / "enemies.ts").write_text("export class E{ make(s){ s.add.rectangle(1,1,2,2,0); s.add.circle(1,1,3,0); } }")
     u = N(id="enemy_system", platform="phaser+js")
     assert "PLACEHOLDER_ART" in builder._placeholder_art_defect(u, d, ["enemies.ts"], root)
+
+
+def test_private_init_reexported_in_a_list_gets_setup_and_empty_tick():
+    from conductor import phaser_integration as phi
+    src = ("function init(ctx: GameContext): void {}\nfunction cleanup(ctx: GameContext): void {}\n"
+           "export {\n  init,\n  cleanup,\n};\n")
+    out = phi.adapt_glue_exports(src)
+    assert "export async function setup(ctx: GameContext): Promise<void> { await init(ctx); }" in out
+    assert "export function tick(" in out
+    assert phi.glue_defect(out, []) is None
+
+
+def test_glue_with_working_setup_and_tick_is_left_alone():
+    from conductor import phaser_integration as phi
+    src = "export async function setup(ctx){}\nexport function tick(ctx,t,d){}\n"
+    assert phi.adapt_glue_exports(src) == src
+
+
+def test_two_ambiguous_init_functions_are_not_guessed():
+    from conductor import phaser_integration as phi
+    src = "function initA(ctx: C){}\nfunction startB(ctx: C){}\n"
+    assert "setup" not in phi.adapt_glue_exports(src)
+
+
+def test_generated_preloader_and_systems_are_not_placeholder_art(tmp_path):
+    root = tmp_path / "units"
+    _manifest(root)
+    ip = root / "integration_pass"
+    (ip / "integration_pass" / "scenes").mkdir(parents=True)
+    (ip / "integration_pass" / "systems.ts").write_text("export {};\n")
+    (ip / "integration_pass" / "scenes" / "PreloaderScene.ts").write_text(
+        "const a = this.add.rectangle(1,1,1,1);\nconst b = this.add.rectangle(2,2,2,2);\n")
+    (ip / "integration_pass" / "glue.ts").write_text("export function setup(){}\n")
+    unit = N(id="integration_pass", platform="phaser")
+    written = ["integration_pass/scenes/PreloaderScene.ts", "integration_pass/glue.ts"]
+    assert builder._placeholder_art_defect(unit, ip, written, root) is None

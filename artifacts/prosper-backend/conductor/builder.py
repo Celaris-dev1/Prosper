@@ -2159,6 +2159,14 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
         # judging them made every f9b5c58c integration pass "regenerate" forever.
         if "/addons/" in f"/{r}":
             continue
+        # Same for the rest of the generated integration layout: the preloader's loading bar is two
+        # rectangles by design (39c1e015, 6d54c416 regenerated glue.ts until the budget ran out over it).
+        # Only glue.ts is the model's; loader/boot scenes are chrome in any unit.
+        if unit.id == "integration_pass" and (unit_dir / "integration_pass" / "systems.ts").is_file() \
+                and not r.endswith("glue.ts"):
+            continue
+        if re.search(r"(?:^|/)(?:preload|boot|loading|splash)\w*\.(?:ts|js)$", r, re.I):
+            continue
         try:
             code = (unit_dir / r).read_text(encoding="utf-8", errors="replace")
         except Exception:
