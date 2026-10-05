@@ -1051,6 +1051,18 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
             if m.group(1) not in _unit_names:
                 failures.append(f"{file_rel}: unresolved import '{m.group(1)}/{m.group(2)}' "
                                 f"(there is no unit named '{m.group(1)}'; import only from this unit or an existing sibling unit)")
+        # Only phaser is external in the game bundle and nothing installs other packages, so
+        # `import { z } from 'zod'` in a sibling unit failed the integration bundle at integration_pass
+        # (383a1b95 score_and_progress). Catch it in the unit that wrote it.
+        _plat = (getattr(unit, "platform", "") or "").lower()
+        if "phaser" in _plat and "three" not in _plat and not re.search(r"(?:^|/)tests?/|\.(?:test|spec)\.", file_rel):
+            for m in re.finditer(r"""(?:from\s+|import\s*\(\s*|import\s+)["']([^"'./][^"']*)["']""", content):
+                _pkg = m.group(1)
+                _root = _pkg.split("/")[0] if not _pkg.startswith("@") else "/".join(_pkg.split("/")[:2])
+                if _root in ("phaser",) or _pkg.startswith("node:") or _root in _unit_names:
+                    continue
+                failures.append(f"{file_rel}: package '{_pkg}' is not available (only 'phaser' is installed "
+                                f"in the game build): write that logic in plain TypeScript instead")
         for m in import_re.finditer(content):
             clause, spec = m.group(1), m.group(2)
             if _bookend_own_only and posixpath.normpath(

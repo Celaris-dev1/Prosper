@@ -142,3 +142,15 @@ def test_scene_width_height_state_need_not_be_provided_by_the_glue():
     assert addons.provide_defect("export function setup(ctx){}", chosen) == ""
     chosen = [{"id": "boss", "needs": ["scene", "addLevels"]}]
     assert "addLevels" in addons.provide_defect("export function setup(ctx){ ctx.host.provide({}); }", chosen)
+
+
+def test_uninstalled_npm_package_fails_l1_but_phaser_node_and_tests_pass(tmp_path):
+    root = _units(tmp_path)
+    f = root / "life_system"
+    (f / "schema.ts").write_text("import { z } from 'zod';\nexport const s = z.object({});\n")
+    r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
+    assert r.exit_code == 1 and "package 'zod' is not available" in r.stdout_excerpt
+    (f / "schema.ts").write_text("import Phaser from 'phaser';\nimport assert from 'node:assert';\nexport const s = 1;\n")
+    (f / "a.test.ts").write_text("import { test } from 'vitest';\n")
+    r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
+    assert "is not available" not in (r.stdout_excerpt or "")
