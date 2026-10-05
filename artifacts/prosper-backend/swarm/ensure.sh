@@ -1,13 +1,18 @@
 #!/bin/bash
 # Idempotent. First call: bash swarm/ensure.sh <worker-name> <specs-file>   Later calls: bash swarm/ensure.sh
 # Brings the server and the runner back after the container was reset, and re-queues builds that were in flight.
+# The body is a function so bash parses all of it before sync.sh can merge a new copy of this file.
+main() {
 BACKEND="$(cd "$(dirname "$0")/.." && pwd)"
 D=/workspace/swarm; mkdir -p $D
 if [ -n "$1" ]; then printf '%s\n%s\n' "$1" "$(cd "$(dirname "$2")" && pwd)/$(basename "$2")" > $D/worker.conf; fi
 [ -f $D/worker.conf ] || { echo "first run: bash swarm/ensure.sh <worker-name> <specs-file>"; exit 1; }
 NAME=$(sed -n 1p $D/worker.conf); SPECS=$(sed -n 2p $D/worker.conf)
+bash "$BACKEND/swarm/sync.sh"      # follow the orchestrator branch and its control file (swarm/control/<name>.json)
 alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
-if ! python3 -c 'import socket;socket.create_connection(("127.0.0.1",8000),3)' 2>/dev/null; then
+NEED=0; [ -f $D/restart.needed ] && NEED=1      # sync.sh merged pipeline code: restart the server on it
+if [ $NEED = 1 ] || ! python3 -c 'import socket;socket.create_connection(("127.0.0.1",8000),3)' 2>/dev/null; then
+  rm -f $D/restart.needed
   bash "$BACKEND/swarm/restart_server.sh"
   python3 - <<P
 import json
@@ -23,3 +28,5 @@ if ! alive $D/runner.pid; then
   sleep 2
 fi
 echo "worker=$NAME specs=$SPECS"; cat $D/progress.json 2>/dev/null; echo
+}
+main "$@"; exit $?

@@ -2826,7 +2826,7 @@ class UnitBuilder:
         # PROSPER_STRONG_UNITS names those units; PROSPER_STRONG_PROVIDER is the provider they use first.
         _strong = [u.strip() for u in os.environ.get("PROSPER_STRONG_UNITS", "integration_pass").split(",") if u.strip()]
         _tok = None
-        if unit.id in _strong and os.environ.get("PROSPER_FIRST_PROVIDER"):
+        if unit.id in _strong and (os.environ.get("PROSPER_FIRST_PROVIDER") or os.environ.get("PROSPER_STRONG_PROVIDER")):
             from core import cost_router as _cr
             _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(os.environ.get("PROSPER_STRONG_PROVIDER", "vyce"))
         from core.llm import CURRENT_UNIT as _CU
@@ -4127,7 +4127,10 @@ class UnitBuilder:
                     # 2. scene.start('bare-kebab') target: must match a declared scene key.
                     for _m in re.finditer(r"scene\.start\s*\(\s*['\"]([^'\"]+)['\"]", _body):
                         _target = _m.group(1)
-                        _declared = re.findall(r"\.add\s*\(\s*['\"]([^'\"]+)['\"]\s*,\s*", _scope)
+                        # Only scene registrations count: `this.sound.add('sfx_engine', ...)`
+                        # or `this.add.image(...)` are not scene keys, and treating them
+                        # as such failed every racer that registers a sound.
+                        _declared = re.findall(r"\bscene\.add\s*\(\s*['\"]([^'\"]+)['\"]\s*,\s*", _scope)
                         if _target and _declared and _target not in _declared:
                             _liveness_defects.append(
                                 f"{_rel}: scene.start('{_target}') but no matching scene "
