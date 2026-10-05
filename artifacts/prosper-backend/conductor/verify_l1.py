@@ -1012,6 +1012,8 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
                     return True
         return False
 
+    _unit_names = {d.name for d in _sibling_unit_dirs(unit_dir)} | {unit_dir.name}
+
     for file_path in unit_dir.rglob("*"):
         if not file_path.is_file() or file_path.suffix not in (".js", ".mjs", ".ts", ".tsx"):
             continue
@@ -1040,6 +1042,15 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
         # nothing downstream will ever see.
         if re.search(r"new\s+Phaser\w*\.Game\s*\(", content) and not _bookend_own_only:
             continue  # a gameplay unit's throwaway boot demo; integration's is the real game
+        # A bare specifier that names a unit which does not exist ('core_config/src/utils/logger' in
+        # a life_system file: the model invented the sibling). The relative-import scan below never
+        # sees it, esbuild only fails at the integration bundle, and integration_pass is blamed for a
+        # file it cannot fix (39abd9eb Desert Breakout). npm packages are not snake_case with a slash
+        # path, so a name shaped like a unit id that matches no unit is a broken import in this unit.
+        for m in re.finditer(r"""(?:from\s+|import\s*\(\s*|import\s+)["']([a-z][a-z0-9]*(?:_[a-z0-9]+)+)/([^"']+)["']""", content):
+            if m.group(1) not in _unit_names:
+                failures.append(f"{file_rel}: unresolved import '{m.group(1)}/{m.group(2)}' "
+                                f"(there is no unit named '{m.group(1)}'; import only from this unit or an existing sibling unit)")
         for m in import_re.finditer(content):
             clause, spec = m.group(1), m.group(2)
             if _bookend_own_only and posixpath.normpath(
@@ -1049,7 +1060,10 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
                 if _bookend_own_only and _sibling_has(posixpath.normpath(
                         posixpath.join(posixpath.dirname(file_rel), spec))):
                     continue  # a sibling's file; the project-level import repair points it at the real path
-                failures.append(f"{file_rel}: unresolved import '{spec}'")
+                _want = posixpath.normpath(posixpath.join(posixpath.dirname(file_rel), spec))
+                _hint = ("" if _bookend_own_only else
+                         f" (this unit never wrote it: emit {_want}.ts as its own FILE block, or remove the import)")
+                failures.append(f"{file_rel}: unresolved import '{spec}'{_hint}")
                 continue
             # The path resolving is necessary but not sufficient: independently
             # generated files WITHIN THE SAME UNIT routinely disagree on exact

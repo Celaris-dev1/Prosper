@@ -2168,6 +2168,12 @@ def _placeholder_art_defect(unit: "Unit", unit_dir: Path, written: list,
                 r"['\"`](?:Score|Gems?|Lives|Coins?|Health)\s*:", code):
             hud_text.append(r)
         n = len(_SHAPE_CALL_RE.findall(code))
+        # Buttons and panels are drawn as rectangles in every menu: a UI/menu file that also draws
+        # text or takes pointer input is UI chrome, not a stand-in for a game entity (4dc7b562
+        # Cyber Breakout: ui_system menus.ts regenerated until its budget ran out).
+        if n and re.search(r"(?:^|/)(?:ui|menus?|hud|screens?|overlays?|dialogs?)(?:/|\.|_)", r, re.I) and re.search(
+                r"\.add\.(?:text|bitmapText)\s*\(|setInteractive\s*\(|setScrollFactor\s*\(\s*0", code):
+            n = 0
         # A key counts only as a texture argument: 'spikes' as a Tiled layer
         # name (objectGroups.get('spikes')) exempted EntityFactory.ts.
         if n >= 2 and not any(re.search(
