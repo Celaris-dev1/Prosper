@@ -67,3 +67,15 @@ Then `scripts/prelaunch_bench.py report` reads the usage logs for the provider t
 Tell the main session. It then removes the keys given to workers from its own `~/.prosper/providers.json`, so no key is used by two machines.
 
 Rotate every key used here when the run is over: they sat in chat and in environment settings.
+
+## Updating a running worker
+
+When the main session pushes a pipeline fix, a worker takes it like this (builds in flight are lost and resubmitted, so do it once, early):
+
+```
+git fetch origin claude/prosper-repo-review-hpn2d2 && git merge --no-edit origin/claude/prosper-repo-review-hpn2d2
+bash swarm/restart_server.sh
+bash swarm/ensure.sh        # run alone, after the restart
+```
+
+Fix 790bbf71 (2026-10-05): a unit-level provider override such as the integration unit's hcn model now goes ahead of the user's own providers. Before it, `integration_pass` ran on the first custom provider (Mistral), not on hcn. Builds submitted before this fix are reported as a separate cohort.
