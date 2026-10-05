@@ -29,3 +29,12 @@ def test_integration_pass_and_other_engines_are_left_alone():
     assert GameDecomposer._demote_non_scene_files([ip], "phaser+js", PLAN)[0].output_files == ["src/scenes/anything.js"]
     g = _unit("combat", ["scenes/combat.tscn"])
     assert GameDecomposer._demote_non_scene_files([g], "godot+gdscript", PLAN)[0].output_files == ["scenes/combat.tscn"]
+
+
+def test_ammo_is_not_an_mmo():
+    from conductor.decomposer import GameDecomposer
+    d = GameDecomposer.__new__(GameDecomposer)
+    desc = ("A small desert zombie shooter game: a survivor shoots hordes of zombies "
+            "from a top-down view, ammo and reload, health pickups, wave counter.")
+    assert d._classify_scale(desc, "shooter", False, 0)["name"] != "mmo"
+    assert d._classify_scale("an MMO with thousands of players", "rpg", True, 2000)["name"] == "mmo"

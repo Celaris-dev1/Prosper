@@ -408,12 +408,15 @@ class GameDecomposer:
         has_open_world = any(w in desc_lower for w in ["open world", "open-world", "sandbox", "procedural", "biome", "chunk"])
         has_persistence = any(w in desc_lower for w in ["save", "persist", "account", "login", "profile", "progress"])
         has_multiple_services = any(w in desc_lower for w in ["microservice", "service", "server", "backend", "database"])
-        is_mmo = any(w in desc_lower for w in ["mmo", "massively", "persistent world", "thousands", "10,000", "millions"])
+        # Whole words only: "mmo" is inside "ammo", which every shooter spec
+        # mentions, and rated small zombie shooters as MMOs (21 units, guild and
+        # trade systems, integration_pass never approved).
+        is_mmo = bool(re.search(r"\b(?:mmo|mmorpg|massively|persistent world|thousands|10,000|millions)\b", desc_lower))
         system_count_hint = sum(1 for w in [
             "combat", "inventory", "economy", "quest", "crafting", "building",
             "trading", "faction", "guild", "world", "auth", "chat", "matchmaking",
             "leaderboard", "achievement", "progression", "physics", "ai", "npc"
-        ] if w in desc_lower)
+        ] if re.search(r"\b" + re.escape(w) + (r"\b" if w == "ai" else ""), desc_lower))
 
         # An explicit size in the request wins over keyword counting (45777d31:
         # "a medium-sized platformer with three levels" counted 0 system words
