@@ -14,6 +14,11 @@ import random
 from pathlib import Path
 
 SIZES = [("small", 0.55), ("medium", 0.35), ("large", 0.10)]
+TWISTS = ["", "", "a combo multiplier that resets when the player is hit or idle", "a day and night cycle that changes the rules", "limited lives that can be regained by collecting hearts",
+          "random events that change the level every thirty seconds", "unlockable skins chosen on the start menu", "a daily-seed mode with the same layout for everyone",
+          "three achievements shown as toasts", "a short tutorial overlay on first play", "a hard mode unlocked by winning once", "a power-up that slows time",
+          "a shop between rounds where earned coins buy upgrades", "mouse, keyboard and touch controls all working", "a two-player hot-seat mode", "a boss encounter at the end",
+          "obstacles that move in patterns", "a limited-time bonus round", "a streak counter shown on the HUD", "weather effects that affect gameplay"]
 END = "a score or progress display, a start menu and a game-over screen with restart"
 
 # family -> (genre labels, weight, [(game, mechanic sentence)], [themes])
@@ -96,7 +101,7 @@ FAMILIES = {
 }
 
 
-def build(count: int, seed: int) -> list[dict]:
+def build(count: int, seed: int, start: int = 1, avoid: frozenset = frozenset()) -> list[dict]:
     rnd = random.Random(seed)
     total_w = sum(v[1] for v in FAMILIES.values())
     quota = {f: max(1, round(count * v[1] / total_w)) for f, v in FAMILIES.items()}
@@ -105,19 +110,22 @@ def build(count: int, seed: int) -> list[dict]:
     jobs = [f for f, n in quota.items() for _ in range(n)]
     rnd.shuffle(jobs)
     seen, out = set(), []
-    for i, fam in enumerate(jobs, 1):
+    for i, fam in enumerate(jobs, start):
         genres, _, games, themes = FAMILIES[fam]
-        for _try in range(50):
+        for _try in range(200):
             game, mech = rnd.choice(games)
             theme = rnd.choice(themes)
-            if (game, theme) not in seen:
+            twist = rnd.choice(TWISTS)
+            if (game, theme, twist) not in seen:
                 break
-        seen.add((game, theme))
+        seen.add((game, theme, twist))
         size = rnd.choices([s for s, _ in SIZES], [w for _, w in SIZES])[0]
         genre = rnd.choice(genres)
         extra = {"small": "", "medium": " Include sound effects, a pause key and three difficulty levels.",
                  "large": " Include sound effects, a pause key, three difficulty levels, a settings screen, progression across levels and a persistent best-score record."}[size]
-        desc = f"A {size} {theme} {game} game: {mech.format(t=theme)}; {END}.{extra}"
+        desc = f"A {size} {theme} {game} game: {mech.format(t=theme)}" + (f", with {twist}" if twist else "") + f"; {END}.{extra}"
+        if desc in avoid:
+            continue
         out.append({"title": f"Swarm {i:03d} {theme.title()} {game.title()}", "description": desc, "platform": "phaser", "genre": genre, "_family": fam, "_size": size})
     return out
 
@@ -126,9 +134,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--count", type=int, default=200)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--avoid", nargs="*", default=[], help="spec files whose descriptions must not repeat")
+    ap.add_argument("--start", type=int, default=1, help="first title number, so a second batch continues the numbering")
     ap.add_argument("--out", default="/workspace/swarm/specs.json")
     a = ap.parse_args()
-    specs = build(a.count, a.seed)
+    specs = build(a.count, a.seed, a.start, frozenset(s['description'] for p in a.avoid for s in json.loads(Path(p).read_text())))
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(specs, indent=1))
     from collections import Counter
