@@ -563,6 +563,11 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
         _mine = _cp.attempts(prompt_tokens)
         if _mine:
             attempts = _mine + [a for a in attempts if a[0] not in {m[0] for m in _mine}]
+            # A unit-level override (the builder's strong units, PROSPER_STRONG_PROVIDER) names a provider on purpose for that one
+            # call, so it still goes first even when the user's own providers come ahead of the built-ins.
+            _ov = (FIRST_PROVIDER_OVERRIDE.get() or "").strip().lower()
+            if _ov and any(a[0] == _ov for a in attempts):
+                attempts = [a for a in attempts if a[0] == _ov] + [a for a in attempts if a[0] != _ov]
     except Exception as _cp_e:
         print(f"[LLM] custom providers skipped: {_cp_e}")
     return attempts
