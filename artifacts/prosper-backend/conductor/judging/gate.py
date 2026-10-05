@@ -55,6 +55,12 @@ def judge_build(units_dir: Path, brief: str = "", out_dir: Optional[Path] = None
     rec = rv.to_dict()
     rec.update(frames_dir=str(out), frames=[f["name"] for f in ev.frames], tree=tree_hash(units_dir),
                console_errors=len(ev.console_errors), page_errors=len(ev.page_errors))
+    ref = Path(units_dir).parent / "reference.png"
+    if ref.is_file():
+        # A reference still the owner supplied: how close do the frames get, as a number (0 identical, 1 unlike).
+        from . import style
+        rec["style_distance"] = style.best_of([Path(out) / f["name"] for f in ev.frames
+                                               if (Path(out) / f["name"]).is_file()], ref)
     return rec
 
 

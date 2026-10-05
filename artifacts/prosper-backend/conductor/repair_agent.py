@@ -640,11 +640,18 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
     _emit(svc, pid, "repair.begin", {"repair": f"r{n}", "model": model, "failure": before_sig,
                                      "max_rounds": max_rounds})
 
+    round_times: List[float] = []
     for rnd in range(1, max_rounds + 1):
         if stop.is_set():
             return None
         if time.time() > deadline:
             log(f"[jules] {pid}: time budget spent after {rnd - 1} round(s)")
+            break
+        # Do not begin a round the remaining budget cannot finish: a cut-off round leaves a half-written game.
+        from conductor import headroom as _hr
+        _late = _hr.too_late(deadline - time.time(), round_times)
+        if _late:
+            log(f"[jules] {pid}: {_late}")
             break
         if rnd == 1:
             msg = "Read REPAIR_BRIEF.md in this folder and do the job it describes."
@@ -722,6 +729,7 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
             (oc / "opencode.json").write_text(json.dumps(_opencode_config(model), indent=1))
             stuck = 0
             log(f"[jules] {pid}: no progress on two rounds; switching model to {model}")
+        round_times.append(time.time() - t0)
         entry = {"round": rnd, "repair": f"r{n}", "model": model, "minutes": round((time.time() - t0) / 60, 1),
                  "failure_before": before_sig, "verdict_after": v.get("verdict"),
                  "failure_after": _signature(v) if v.get("verdict") != "playable" else "",
