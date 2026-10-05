@@ -252,3 +252,19 @@ def test_glue_imports_of_missing_files_repoint_to_systems(tmp_path):
     assert "import type { Missile } from './systems';" in out
     assert "import { AMMO_CONSTANTS } from './systems';" in out
     assert "./scenes/GameScene" in out and "./components/nope" in out
+
+
+def test_statement_calls_to_missing_system_methods_become_optional():
+    from conductor import phaser_integration as phi
+    cat = [{"name": "SoundHandlers", "kind": "auto", "methods": ["playButtonClick()", "stopSound()"],
+            "private_members": []}]
+    glue = ("export function setup(ctx) {\n"
+            "  ctx.sys.soundHandlers.playButtonClick();\n"
+            "  ctx.sys.soundHandlers.playCorrectAnswer();\n"
+            "  const x = ctx.sys.soundHandlers.playIncorrectAnswer();\n}\n")
+    out, n = phi.guard_unknown_calls(glue, cat)
+    assert n == 1
+    assert "playCorrectAnswer?.();" in out
+    assert "playButtonClick();" in out
+    assert "const x = ctx.sys.soundHandlers.playIncorrectAnswer();" in out
+    assert phi.glue_defect(out, cat) is None or "does not have" in phi.glue_defect(out, cat)

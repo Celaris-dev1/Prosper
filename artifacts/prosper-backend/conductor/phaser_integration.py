@@ -1097,6 +1097,31 @@ def repair_glue_imports(glue_src: str, systems_src: str, glue_dir: Path) -> tupl
     return out, fixed
 
 
+def guard_unknown_calls(glue_src: str, cat: list[dict]) -> tuple[str, int]:
+    """Make statement-level calls to methods a generated system does not have optional (`a.b()` ->
+    `a.b?.()`). Returns (new source, calls guarded).
+
+    Observed (cccc46db Cooking Visual Novel): the glue called ctx.sys.soundHandlers.playCorrectAnswer()
+    and playIncorrectAnswer(), which do not exist, on every regen. A fire-and-forget call to a missing
+    method is a missing effect, not a crash worth three regens; one whose value is used stays a defect."""
+    by_sys = {_camel(c["name"]): c for c in cat if c["kind"] == "auto" and not c.get("base")}
+    guarded = 0
+    for sysn, c in by_sys.items():
+        have = {m.split("(")[0].replace("get ", "").strip() for m in c.get("methods", [])}
+        have |= set(c.get("private_members", [])) | {"constructor", "toString"}
+        pat = re.compile(r"(^[ \t]*(?:await\s+)?ctx\.sys\." + re.escape(sysn) + r"\.)(\w+)(\s*\()", re.M)
+
+        def sub(m: "re.Match") -> str:
+            nonlocal guarded
+            if m.group(2) in have:
+                return m.group(0)
+            guarded += 1
+            return f"{m.group(1)}{m.group(2)}?.("
+
+        glue_src = pat.sub(sub, glue_src)
+    return glue_src, guarded
+
+
 def glue_defect(glue_src: str, cat: list[dict], systems_src: str = "") -> Optional[str]:
     """UNWIRED check for the generated layout: the glue must build the
     classes only it can build, and must not bypass ./systems."""

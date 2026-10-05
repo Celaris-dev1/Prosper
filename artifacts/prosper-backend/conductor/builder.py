@@ -2546,7 +2546,13 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
             (unit_dir / _phi.GLUE_REL).write_text(_repaired, encoding="utf-8")
             print(f"[conductor] 🛠 integration_pass: repointed {_n_imp} glue.ts import(s) to './systems'")
             _glue_src = _repaired
-        _gd = _phi.glue_defect(_glue_src, _phi.catalog(units_root), _systems_src)
+        _cat = _phi.catalog(units_root)
+        _guarded, _n_g = _phi.guard_unknown_calls(_glue_src, _cat)
+        if _n_g:
+            (unit_dir / _phi.GLUE_REL).write_text(_guarded, encoding="utf-8")
+            print(f"[conductor] 🛠 integration_pass: made {_n_g} call(s) to missing system methods optional")
+            _glue_src = _guarded
+        _gd = _phi.glue_defect(_glue_src, _cat, _systems_src)
         if _gd or plan is None:
             return _gd
         # Every capability the installed add-ons require must be provided; checked
