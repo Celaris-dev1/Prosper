@@ -2549,7 +2549,25 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
             from conductor import addons as _addons
             _addons = _fresh(_addons)
             _fam, _chosen = _addons.for_plan(plan)
-            return _addons.provide_defect(_glue_src, _chosen) or None
+            _pd = _addons.provide_defect(_glue_src, _chosen) or None
+            if _pd:
+                # Add-ons are optional extras. Twice-rejected glue (ec54909a Candy Plinko never called
+                # provide for three add-ons) is no reason to fail the build: drop the unmet add-ons and
+                # ship the game without them.
+                _ctr = units_root / ".prosper_provide_misses"
+                try:
+                    _n = int(_ctr.read_text()) + 1 if _ctr.is_file() else 1
+                except Exception:
+                    _n = 1
+                _ctr.write_text(str(_n))
+                if _n >= 3:
+                    _bad = _addons.unmet_addons(_glue_src, _chosen)
+                    if _bad:
+                        _addons.drop_addons(unit_dir / "integration_pass" / "addons", _chosen, _bad)
+                        print(f"[conductor] 🛠 integration_pass: dropped add-ons the glue never wired: "
+                              f"{', '.join(a['id'] for a in _bad)}")
+                        return None
+            return _pd
         except Exception as _pd_e:
             print(f"[conductor] add-on provide check skipped: {_pd_e}")
             return None

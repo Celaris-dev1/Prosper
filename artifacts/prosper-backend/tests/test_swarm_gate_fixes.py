@@ -213,3 +213,22 @@ def test_template_literal_require_fails_l1(tmp_path):
     (f / "loader.ts").write_text("export const l = (k: string) => new (require(`./scenes/${k}Scene`).default)();\n")
     r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
     assert r.exit_code == 1 and "cannot be bundled" in r.stdout_excerpt
+
+
+def test_unmet_addons_are_named_and_dropped_from_a_generated_build(tmp_path):
+    from conductor import addons
+    chosen = [{"id": "boss", "needs": ["scene", "addLevels"], "opts": {}},
+              {"id": "hud_pack", "needs": ["scene", "width"], "opts": {}}]
+    glue = "export function setup(ctx){ ctx.host.provide({ other: 1 }); }\nexport function tick(){}\n"
+    bad = addons.unmet_addons(glue, chosen)
+    assert [a["id"] for a in bad] == ["boss"]
+    d = tmp_path / "addons"
+    (d / "boss").mkdir(parents=True)
+    (d / "boss" / "index.ts").write_text("x")
+    (d / "hud_pack").mkdir()
+    addons.drop_addons(d, chosen, bad)
+    assert not (d / "boss").exists() and (d / "hud_pack").exists()
+    idx = (d / "index.ts").read_text()
+    assert "hud_pack" in idx and "boss" not in idx
+    ok = "export function setup(ctx){ ctx.host.provide({ addLevels: 1 }); }\nexport function tick(){}\n"
+    assert addons.unmet_addons(ok, chosen) == []

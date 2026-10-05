@@ -1105,9 +1105,17 @@ def glue_defect(glue_src: str, cat: list[dict], systems_src: str = "") -> Option
         if invented:
             # 6 of the last swarm integration_pass failures imported classes no sibling unit wrote
             # (PlayerController, EnergyManager, CITY_CONSTANTS...); the model repeated it every round.
-            problems.append("it imports " + ", ".join(invented) + " from './systems', which exports none of them. "
-                            "Import only these: " + ", ".join(sorted(have)) + ". If the game needs something that "
-                            "is not listed, write that logic inline in glue.ts instead of importing it")
+            def _near(n: str) -> str:
+                # Same kind of name only: a class suggests classes, a CONSTANT suggests constants.
+                kind = (lambda x: x.isupper() or "_" in x)
+                pool = [h for h in have if kind(h) == kind(n) and not h.startswith(("create", "is"))]
+                words = [w.lower() for w in re.findall(r"[A-Z][a-z0-9]+|[A-Z]+(?![a-z])", n) if len(w) > 2]
+                words = [w for w in words if w not in ("system", "manager", "handler", "controller", "display", "utils", "ui")]
+                cand = [h for h in sorted(pool) if any(w in h.lower() for w in words)][:3]
+                return f"{n} (nearest real: {', '.join(cand)})" if cand else n
+            problems.append("it imports " + ", ".join(_near(n) for n in invented) + " from './systems', which exports "
+                            "none of them. Import only these: " + ", ".join(sorted(have)) + ". If the game needs "
+                            "something that is not listed, write that logic inline in glue.ts instead of importing it")
     shapes = len(re.findall(r"\.add\.(?:rectangle|circle|ellipse|triangle|polygon|star)\s*\(|"
                             r"generateTexture\s*\(", glue_src))
     if shapes >= 2:

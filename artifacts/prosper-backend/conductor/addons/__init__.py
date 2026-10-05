@@ -129,6 +129,32 @@ def provide_defect(glue_src: str, chosen: List[Dict[str, Any]]) -> str:
     return ""
 
 
+_PIPELINE_CAPS = {"scene", "width", "height", "state"}
+
+
+def unmet_addons(glue_src: str, chosen: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Add-ons the glue's ctx.host.provide({...}) does not satisfy. Empty when the keys are built
+    dynamically (cannot judge). An add-on is optional polish, so the pipeline may drop these after
+    the glue has had its chances instead of failing the whole build over them."""
+    miss = provide_defect(glue_src, chosen)
+    if not miss:
+        return []
+    if "never calls" in miss:
+        absent = {c for a in chosen for c in a.get("needs", [])}
+    else:
+        absent = set(re.findall(r"[A-Za-z_$][\w$]*", miss.split("must also provide", 1)[1].split("(each", 1)[0]))
+    return [a for a in chosen if (set(a.get("needs", [])) & absent) - _PIPELINE_CAPS]
+
+
+def drop_addons(addons_dir: Path, chosen: List[Dict[str, Any]], dropped: List[Dict[str, Any]]) -> None:
+    """Remove dropped add-ons from a generated Phaser build: their sources and their line in addons/index.ts."""
+    import shutil
+    ids = {a["id"] for a in dropped}
+    for i in ids:
+        shutil.rmtree(addons_dir / i, ignore_errors=True)
+    (addons_dir / "index.ts").write_text(index_ts([a for a in chosen if a["id"] not in ids]), encoding="utf-8")
+
+
 def lint(families: Optional[List[str]] = None) -> List[str]:
     """Static contract check of every add-on package; run in CI / before a launch.
     Problems: a capability read with host.cap() but missing from `needs` (throws
