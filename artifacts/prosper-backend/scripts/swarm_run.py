@@ -39,8 +39,9 @@ def events(pid: str) -> list:
         con.close()
 
 
-def judge(pid: str, stall_s: float) -> dict:
-    ev = events(pid)
+def judge(pid: str, stall_s: float, since: float = 0.0) -> dict:
+    # a resubmitted spec keeps its project id, so events from an earlier attempt must not count
+    ev = [e for e in events(pid) if time.mktime(time.strptime(e[2], "%Y-%m-%d %H:%M:%S")) - time.timezone >= since]
     if not ev:
         return {"state": "running", "last": 0}
     plays = [json.loads(p).get("verdict") for k, p, _ in ev if k == "browser.play"]
@@ -85,7 +86,7 @@ def main() -> None:
         running = [i for i, v in st.items() if not v.get("outcome")]
         for i in running:
             v = st[i]
-            j = judge(v["pid"], a.stall * 60)
+            j = judge(v["pid"], a.stall * 60, v["submitted"] - 10)
             v.update({k: j[k] for k in ("jules_rounds", "failed_plays", "events") if k in j})
             if time.time() - v["submitted"] > a.max_hours * 3600 and j["state"] == "running":
                 j = {**j, "state": "timeout"}
