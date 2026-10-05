@@ -11,7 +11,7 @@ model review the pictures.
 | Module | Job |
 | --- | --- |
 | `frames.py` | Serves a built tree, drives it with `scripts/capture-frames.cjs` (click through the title, press start keys, play a short burst, move the pointer) and returns up to four frames plus console and page errors and scene state. Never raises. |
-| `vision.py` | One vision call over the OpenAI-protocol providers in `~/.prosper/providers.json` (default order `nara-1`, `modelrouter-1`, `google-1`; override with `PROSPER_JUDGE_PROVIDERS`). Returns `None` when nothing answered. |
+| `vision.py` | One vision call over the OpenAI-protocol providers in `~/.prosper/providers.json` (default `nara-1` and `modelrouter-1`, two model families that vote; override with `PROSPER_JUDGE_PROVIDERS`). Returns `None` when nothing answered. |
 | `critic.py` | Reviews one build: `works` true/false, every distinct defect worst first with the frame that shows it, up to three polish nits, and eight principles (readable, state, affordance, feedback, depth, composition, palette, finish) scored 0-3 only to name the biggest gap. |
 | `blind.py` | Compares two builds of the same spec. A/B is shuffled on every call. Facets: works, visuals, feel, play. No scores. Broken loses; a clear feel regression keeps the incumbent; otherwise visuals decide. |
 | `vision_check.py` | One yes/no over one picture with confidence. A failing check flips to pass only at 0.7 or more; two answers under 0.5 retire the question; no answer is never a pass. |

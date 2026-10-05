@@ -1,6 +1,5 @@
 """Judging layer: pure logic and the play-gate hook, with the vision call stubbed."""
 import json
-import random
 
 from conductor.judging import blind, critic, frames, gate, vision, vision_check
 from conductor.judging.frames import Evidence
@@ -18,16 +17,33 @@ def test_combine_broken_loses_then_feel_regression_then_visuals():
     assert blind.combine({"works": "tie", "feel": "second", "visuals": "tie", "play": "tie"}) == "tie"
 
 
-def test_compare_maps_shuffled_positions_back_to_first_and_second(monkeypatch):
-    # The judge says "A wins everything". Whichever build was shown as A must win.
+def _says(first_wins):
+    """A judge that prefers the real first/second build whichever letter it is shown as."""
+    state = {"n": 0}
+
+    def ask(system, prompt, images=()):
+        # call 0 shows first as A; call 1 shows first as B
+        first_is_a = state["n"] == 0
+        state["n"] += 1
+        pick = "A" if first_wins == first_is_a else "B"
+        return json.dumps({"facets": {"works": pick, "visuals": pick, "feel": pick, "play": pick},
+                           "defects": ["d1"], "reason": "r"})
+    return ask
+
+
+def test_compare_judges_both_orders_and_maps_positions_back(monkeypatch):
+    monkeypatch.setattr(vision, "ask", _says(first_wins=False))
+    v = blind.compare(_ev(), _ev(), "brief")
+    assert v.measured and v.winner == "second" and not v.position_inconsistent
+    monkeypatch.setattr(vision, "ask", _says(first_wins=True))
+    assert blind.compare(_ev(), _ev()).winner == "first"
+
+
+def test_a_judge_that_always_says_A_is_position_inconsistent_not_a_win(monkeypatch):
     monkeypatch.setattr(vision, "ask", lambda *a, **k: json.dumps(
-        {"facets": {"works": "A", "visuals": "A", "feel": "A", "play": "A"}, "defects": ["d1"], "reason": "r"}))
-    seen = set()
-    for seed in range(20):
-        v = blind.compare(_ev(), _ev(), "brief", rng=random.Random(seed))
-        assert v.measured and v.winner in ("first", "second")
-        seen.add(v.winner)
-    assert seen == {"first", "second"}  # positions really are shuffled
+        {"facets": {"works": "A", "visuals": "A", "feel": "A", "play": "A"}, "defects": [], "reason": ""}))
+    v = blind.compare(_ev(), _ev())
+    assert v.measured and v.winner is None and v.position_inconsistent
 
 
 def test_compare_unusable_or_missing_answer_is_unmeasured_not_a_win(monkeypatch):
@@ -35,7 +51,17 @@ def test_compare_unusable_or_missing_answer_is_unmeasured_not_a_win(monkeypatch)
     assert blind.compare(_ev(), _ev()).measured is False
     monkeypatch.setattr(vision, "ask", lambda *a, **k: '{"facets":{"works":"A"}}')
     assert blind.compare(_ev(), _ev()).measured is False
-    assert blind.compare(Evidence(), _ev()).measured is False
+    assert blind.compare(Evidence(error="capture timed out"), _ev()).measured is False
+
+
+def test_a_side_with_no_build_forfeits_without_a_model_call(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("no call expected")
+    monkeypatch.setattr(vision, "ask", boom)
+    v = blind.compare(Evidence(error="no index.html"), _ev())
+    assert v.forfeit and v.winner == "second" and set(v.facets.values()) == {"second"}
+    assert blind.compare(_ev(), Evidence(error="no index.html")).winner == "first"
+    assert blind.compare(Evidence(error="no index.html"), Evidence(error="no index.html")).measured is False
 
 
 def test_parse_json_handles_fences_and_prose():
@@ -65,6 +91,7 @@ def test_critic_unmeasured_without_frames_or_answer(monkeypatch):
 
 
 def test_critic_parses_a_review(monkeypatch):
+    monkeypatch.setattr(vision, "families", lambda: ["nara-1"])
     monkeypatch.setattr(vision, "ask", lambda *a, **k: json.dumps({
         "works": False, "defects": ["red 'glue.ts missing' text in every frame"], "polish": ["a", "b", "c", "d"],
         "principles": {"readable": {"score": 1, "reason": "x"}, "bogus": {"score": 3}},
@@ -116,3 +143,71 @@ def test_gate_off_and_non_playable_do_nothing(monkeypatch, tmp_path):
     assert gate.after_play({"verdict": "playable"}, tmp_path) is None
     monkeypatch.setenv("PROSPER_JUDGE_MODE", "gate")
     assert gate.after_play({"verdict": "no-boot"}, tmp_path) is None
+
+
+def _vote_ask(by_provider):
+    def ask(system, prompt, images=(), providers=None):
+        v = by_provider.get(providers[0]) if providers else None
+        if v is None:
+            return None
+        return json.dumps({"works": v, "defects": [f"defect from {providers[0]}"], "summary": "s"})
+    return ask
+
+
+def test_critic_votes_across_families_and_a_split_never_blocks(monkeypatch):
+    monkeypatch.setattr(vision, "families", lambda: ["nara-1", "modelrouter-1"])
+    monkeypatch.setattr(vision, "ask", _vote_ask({"nara-1": False, "modelrouter-1": False}))
+    r = critic.review(_ev())
+    assert r.works is False and r.blocking() and r.votes == {"nara-1": False, "modelrouter-1": False}
+    assert len(r.defects) == 2 and r.prompt_sha == critic.PROMPT_SHA
+    monkeypatch.setattr(vision, "ask", _vote_ask({"nara-1": False, "modelrouter-1": True}))
+    r = critic.review(_ev())
+    assert r.measured and r.works is None and not r.blocking() and "disagree" in r.reason
+    monkeypatch.setattr(vision, "ask", _vote_ask({"nara-1": None, "modelrouter-1": False}))
+    r = critic.review(_ev())
+    assert r.works is False and r.votes["nara-1"] is None      # one family answered: accepted, marked
+    monkeypatch.setattr(vision, "ask", _vote_ask({}))
+    assert critic.review(_ev()).measured is False
+
+
+def test_family_scripts_are_shared_per_kind_and_unknown_falls_back_to_generic():
+    assert frames.script_for("racing")[0]["keys"] == ["w", "ArrowUp"]
+    assert frames.script_for("grid_puzzle")[0]["type"] == "click"
+    assert frames.script_for("Side_View") is frames.script_for("side_view")
+    assert frames.script_for("") is None and frames.script_for("mystery") is None
+
+
+def test_build_skill_score_drops_for_a_broken_review_and_ignores_unmeasured(tmp_path):
+    from conductor import build_skills
+    (tmp_path / "main.js").write_text("this.load.image('a','a.png');")
+    base = build_skills.score_build(tmp_path, {"verdict": "playable"})
+    broken = build_skills.score_build(tmp_path, {"verdict": "playable", "judge": {
+        "measured": True, "works": False, "defects": ["a", "b"]}})
+    assert broken <= base - 5.0
+    ok = build_skills.score_build(tmp_path, {"verdict": "playable", "judge": {
+        "measured": True, "works": True, "defects": ["a", "b"]}})
+    assert ok == round(base - 0.5, 2)
+    assert build_skills.score_build(tmp_path, {"verdict": "playable", "judge": {"measured": False}}) == base
+
+
+def test_lessons_need_repeats_count_each_build_once_and_respect_the_switch(tmp_path, monkeypatch):
+    from conductor.judging import lessons
+
+    def row(pid, fam, defects, measured=True):
+        return {"pid": pid, "family": fam, "review": {"measured": measured, "defects": defects}}
+    ledger = tmp_path / "r.jsonl"
+    rows = [row("a", "racing", ["red 'glue.ts missing' text in every frame"]),
+            row("a", "racing", ["red 'glue.ts missing' text in every frame"]),      # same build again: counts once
+            row("b", "racing", ["Score text is missing; no HUD at all", "player cut off at the bottom"]),
+            row("c", "racing", ["Uncaught exception text on screen", "no score shown"]),
+            row("d", "racing", ["whatever"], measured=False),
+            row("e", "grid_puzzle", ["no score shown"])]
+    ledger.write_text("\n".join(json.dumps(r) for r in rows))
+    out = lessons.derive(lessons.load_rows(ledger), "racing")
+    assert any("2 of 3 reviewed racing builds" in l and "HUD" in l for l in out)      # no_state_display: b and c
+    assert any("error or placeholder" in l for l in out)                              # error_text: a and c
+    assert not any("cut off" in l for l in out)                                       # only one build: below REPEAT_MIN
+    assert lessons.derive(lessons.load_rows(ledger), "grid_puzzle") == []
+    assert "LAST TIME" in lessons.block("racing", ledger)
+    monkeypatch.setenv("PROSPER_JUDGE_LESSONS", "0")
+    assert lessons.block("racing", ledger) == ""

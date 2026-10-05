@@ -20,6 +20,35 @@ _SERVER = ("import http.server,socketserver,sys,os;os.chdir(sys.argv[1]);"
            "socketserver.ThreadingTCPServer(('127.0.0.1',int(sys.argv[2])),h).serve_forever()")
 
 
+def _hold(keys, ms):
+    return {"type": "hold", "keys": keys, "ms": ms}
+
+
+_SIDE = [_hold(["d", "ArrowRight"], 1200), {"type": "tap", "keys": ["Space"]}, _hold(["a", "ArrowLeft"], 600),
+         _hold(["w", "ArrowUp"], 300)]
+_TOPDOWN = [_hold(["w", "ArrowUp"], 1000), _hold(["d", "ArrowRight"], 800), _hold(["s", "ArrowDown"], 800),
+            _hold(["a", "ArrowLeft"], 600), {"type": "tap", "keys": ["Space"]}]
+_RACING = [_hold(["w", "ArrowUp"], 1600), _hold(["a", "ArrowLeft"], 600), _hold(["w", "ArrowUp"], 800)]
+_POINTER = [{"type": "click", "x": 0.5, "y": 0.5}, {"type": "wait", "ms": 300}, {"type": "click", "x": 0.35, "y": 0.5},
+            {"type": "click", "x": 0.65, "y": 0.5}, {"type": "wait", "ms": 300},
+            {"type": "drag", "fromX": 0.4, "fromY": 0.6, "x": 0.6, "y": 0.4}, {"type": "click", "x": 0.5, "y": 0.7}]
+_DEFENSE = [{"type": "click", "x": 0.3, "y": 0.5}, {"type": "click", "x": 0.5, "y": 0.4}, {"type": "wait", "ms": 400},
+            {"type": "click", "x": 0.7, "y": 0.6}, {"type": "tap", "keys": ["Space"]}]
+
+# The same inputs for every build of a kind, so two builds are compared on equal footing
+# (the idea behind Genex's per-kind play scripts). Keyed by the swarm's `_family`.
+FAMILY_SCRIPTS = {
+    "side_view": _SIDE, "top_down_action": _TOPDOWN, "top_down_adventure": _TOPDOWN, "racing": _RACING,
+    "grid_puzzle": _POINTER, "turn_based": _POINTER, "management": _POINTER, "narrative_ui": _POINTER,
+    "physics_toy": _POINTER, "wave_defense": _DEFENSE,
+}
+
+
+def script_for(family: str) -> Optional[list]:
+    """The play script for a game family, or None for the generic burst of common controls."""
+    return FAMILY_SCRIPTS.get((family or "").strip().lower())
+
+
 @dataclass
 class Evidence:
     """What one look at a build produced. `frames` empty means nothing could be measured."""
@@ -54,7 +83,7 @@ def _free_port() -> int:
     return port
 
 
-def capture(units_dir: Path, out_dir: Path, boot_ms: int = 3000, timeout: int = 150) -> Evidence:
+def capture(units_dir: Path, out_dir: Path, boot_ms: int = 3000, timeout: int = 150, family: str = "") -> Evidence:
     """Serve `units_dir`, drive the game like a player and photograph it. Never raises."""
     ev = Evidence()
     units_dir = Path(units_dir).resolve()
@@ -73,6 +102,9 @@ def capture(units_dir: Path, out_dir: Path, boot_ms: int = 3000, timeout: int = 
                 time.sleep(0.2)
         env = os.environ.copy()
         env.update(BASE=f"http://127.0.0.1:{port}", OUT=str(out_dir), BOOT_MS=str(boot_ms))
+        sc = script_for(family)
+        if sc:
+            env["CAPTURE_SCRIPT"] = json.dumps(sc)
         try:
             root = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True, timeout=10).stdout.strip()
             if root:

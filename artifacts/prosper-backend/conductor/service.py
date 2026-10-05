@@ -760,6 +760,12 @@ class ConductorService:
                         return
             except Exception as _uw_e:
                 print(f"[conductor] unwired check before crystallizing skipped: {_uw_e}")
+            # A reviewer who played the build and found it broken (an error string on screen, nothing drawn, the
+            # player off screen) has told us this is not a success to learn from, whatever the boot gate said.
+            _jr = (play_v or {}).get("judge") or {}
+            if _jr.get("measured") and _jr.get("works") is False:
+                print(f"[conductor] build-success NOT crystallized for {pid}: the quality review says it does not work")
+                return
             import time as _time
             platform = (plan.spec.platform or "phaser+js").split("+")[0].strip().lower()
             genre = (plan.spec.genre or "unknown").strip().lower()
@@ -2830,7 +2836,7 @@ class ConductorService:
                 from conductor.judging import gate as _jg
                 _plan = self.store.get_plan(pid)
                 _brief = f"{_plan.spec.title}. {_plan.spec.description}" if _plan else ""
-                _rec = _jg.after_play(verdict, units_dir, _brief)
+                _rec = _jg.after_play(verdict, units_dir, _brief, family or "", pid)
                 if _rec:
                     self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="quality.review", payload=_rec))
                     print(f"[conductor] quality review for {pid} ({_rec.get('mode')}): "

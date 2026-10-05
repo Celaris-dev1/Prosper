@@ -16,18 +16,19 @@ from typing import Optional, Sequence
 
 PROVIDERS_FILE = Path(os.environ.get("PROSPER_PROVIDERS_FILE", str(Path.home() / ".prosper" / "providers.json")))
 # Vision-capable providers, tried in order; override with PROSPER_JUDGE_PROVIDERS=name1,name2.
-DEFAULT_PROVIDERS = ("nara-1", "modelrouter-1", "google-1")
+DEFAULT_PROVIDERS = ("nara-1", "modelrouter-1")
 TIMEOUT_S = 120
 
 
-def _providers() -> list:
+def _providers(names: Optional[Sequence[str]] = None) -> list:
     """Provider entries (name, base_url, api_key, model) for the judges, from the same file the pipeline uses.
     Keys stay in memory; nothing here logs or returns them."""
     try:
         cfg = json.loads(PROVIDERS_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    names = [n.strip() for n in os.environ.get("PROSPER_JUDGE_PROVIDERS", ",".join(DEFAULT_PROVIDERS)).split(",") if n.strip()]
+    names = list(names) if names else [
+        n.strip() for n in os.environ.get("PROSPER_JUDGE_PROVIDERS", ",".join(DEFAULT_PROVIDERS)).split(",") if n.strip()]
     out = []
     for n in names:
         p = cfg.get(n)
@@ -63,9 +64,16 @@ def _chat(p: dict, system: str, prompt: str, images: Sequence[str]) -> Optional[
         return None
 
 
-def ask(system: str, prompt: str, images: Sequence[str] = ()) -> Optional[str]:
-    """One vision call. Returns the model text, or None when no provider answered."""
-    for p in _providers():
+def families() -> list:
+    """Judge provider names in preference order. Each is a different model family, so a vote across
+    them is a vote across families (a family never grades its own kind alone)."""
+    return [p["name"] for p in _providers()]
+
+
+def ask(system: str, prompt: str, images: Sequence[str] = (), providers: Optional[Sequence[str]] = None) -> Optional[str]:
+    """One vision call. Returns the model text, or None when no provider answered.
+    `providers` limits the call to those names, in order."""
+    for p in _providers(providers):
         text = _chat(p, system, prompt, images)
         if text:
             return text

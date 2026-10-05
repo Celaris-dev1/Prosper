@@ -59,16 +59,37 @@ const MOVES = [['ArrowRight', 500], ['ArrowLeft', 300], ['ArrowUp', 250], ['Spac
     await shot('02_after_start');
     const s1 = await snap(); if (s1) result.states.push(s1);
 
-    // Play: a short scripted burst of the common controls, with the pointer moving across the field.
+    // Play: the family's own script (CAPTURE_SCRIPT, JSON actions in fractions of the canvas) so two builds of
+    // one kind are driven by the same inputs; a generic burst of common controls when none is given.
+    const script = (() => { try { const v = JSON.parse(process.env.CAPTURE_SCRIPT || 'null'); return Array.isArray(v) ? v : null; } catch (_) { return null; } })();
+    const at = (fx, fy) => box ? [box.x + box.w * fx, box.y + box.h * fy] : [480 * fx * 2, 320 * fy * 2];
+    const run = async (a) => {
+      try {
+        if (a.type === 'hold') {
+          for (const k of a.keys || []) await page.keyboard.down(k);
+          await page.waitForTimeout(a.ms || 400);
+          for (const k of a.keys || []) await page.keyboard.up(k);
+        } else if (a.type === 'tap') {
+          for (const k of a.keys || []) { await page.keyboard.press(k); }
+        } else if (a.type === 'click') {
+          const [x, y] = at(a.x ?? 0.5, a.y ?? 0.5); await page.mouse.click(x, y);
+        } else if (a.type === 'move') {
+          const [x, y] = at(a.x ?? 0.5, a.y ?? 0.5); await page.mouse.move(x, y, { steps: 6 });
+        } else if (a.type === 'drag') {
+          const [fx, fy] = at(a.fromX ?? 0.4, a.fromY ?? 0.5); const [x, y] = at(a.x ?? 0.6, a.y ?? 0.5);
+          await page.mouse.move(fx, fy); await page.mouse.down(); await page.mouse.move(x, y, { steps: 10 }); await page.mouse.up();
+        } else if (a.type === 'wait') {
+          await page.waitForTimeout(Math.min(a.ms || 100, 2000));
+        }
+      } catch (_) { /* a control that cannot be driven is simply skipped */ }
+    };
     for (let round = 0; round < 3; round++) {
-      for (const [k, ms] of MOVES) {
-        await page.keyboard.down(k).catch(() => {});
-        await page.waitForTimeout(ms);
-        await page.keyboard.up(k).catch(() => {});
-      }
-      if (box) {
-        await page.mouse.move(box.x + box.w * (0.2 + 0.3 * round), box.y + box.h * 0.6, { steps: 6 }).catch(() => {});
-        await page.mouse.click(box.x + box.w * (0.3 + 0.2 * round), box.y + box.h * 0.5).catch(() => {});
+      if (script) {
+        for (const a of script.slice(0, 24)) await run(a);
+      } else {
+        for (const [k, ms] of MOVES) { await run({ type: 'hold', keys: [k], ms }); }
+        await run({ type: 'move', x: 0.2 + 0.3 * round, y: 0.6 });
+        await run({ type: 'click', x: 0.3 + 0.2 * round, y: 0.5 });
       }
       await page.waitForTimeout(700);
       if (round === 0) await shot('03_play_early');

@@ -150,6 +150,14 @@ def score_build(units_dir: Path, play_verdict: Optional[dict]) -> float:
     score += min(1.0, 0.25 * len(scenes))
     if v.get("fallback_boot") or v.get("is_fallback"):
         score -= 3.0
+    # What a reviewer saw when it played the build (conductor/judging): a build that boots but is
+    # broken on screen must never outrank a working one as the canonical template of its slot, and
+    # each defect it listed costs a little. An unmeasured review changes nothing.
+    j = v.get("judge") or {}
+    if j.get("measured"):
+        if j.get("works") is False:
+            score -= 5.0
+        score -= min(1.5, 0.25 * len(j.get("defects") or []))
     return round(max(0.0, min(10.0, score)), 2)
 
 

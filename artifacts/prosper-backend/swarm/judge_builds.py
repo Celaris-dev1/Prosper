@@ -49,9 +49,9 @@ def main() -> int:
         units = PROJECTS / e["pid"] / "units"
         if not (units / "index.html").is_file():
             continue
-        rec = gate.judge_build(units, e.get("title", ""))
+        rec = gate.judge_build(units, e.get("title", ""), family=e.get("family") or "")
         row = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "idx": int(idx), "pid": e["pid"],
-               "title": e.get("title"), "family": e.get("family"), "size": e.get("size"),
+               "title": e.get("title"), "family": e.get("family"), "size": e.get("size"), "source": "swarm",
                "pre_fix": e.get("pre_fix"), "gate_outcome": e.get("outcome"), "review": rec}
         with LEDGER.open("a") as f:
             f.write(json.dumps(row) + "\n")

@@ -11,6 +11,7 @@ Modes (PROSPER_JUDGE_MODE):
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 from pathlib import Path
@@ -26,11 +27,11 @@ def mode() -> str:
     return m if m in MODES else "advisory"
 
 
-def judge_build(units_dir: Path, brief: str = "", out_dir: Optional[Path] = None) -> dict:
+def judge_build(units_dir: Path, brief: str = "", out_dir: Optional[Path] = None, family: str = "") -> dict:
     """Capture frames and review them. Returns the record stored with the verdict (never raises)."""
     out = Path(out_dir) if out_dir else Path(units_dir).parent / "judge_frames" / time.strftime("%Y%m%dT%H%M%S")
     try:
-        ev = frames.capture(units_dir, out)
+        ev = frames.capture(units_dir, out, family=family)
         rv = critic.review(ev, brief)
     except Exception as e:
         return {"measured": False, "reason": f"{type(e).__name__}: {e}"[:200], "frames_dir": str(out)}
@@ -49,14 +50,29 @@ def failure_detail(rec: dict) -> str:
     return "\n".join(lines)[:1800]
 
 
-def after_play(verdict: dict, units_dir: Path, brief: str = "") -> Optional[dict]:
+def _append_ledger(row: dict) -> None:
+    """One append-only row per review (metrics and defect text only); never raises."""
+    try:
+        from .lessons import ledger_path
+        p = ledger_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+    except Exception:
+        pass
+
+
+def after_play(verdict: dict, units_dir: Path, brief: str = "", family: str = "", pid: str = "") -> Optional[dict]:
     """Review a build whose play verdict is `playable`; attach the record; in gate mode fail a broken one."""
     m = mode()
     if m == "off" or verdict.get("verdict") != "playable":
         return None
-    rec = judge_build(units_dir, brief)
+    rec = judge_build(units_dir, brief, family=family)
     rec["mode"] = m
     verdict["judge"] = rec
+    if pid:
+        _append_ledger({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "pid": pid, "family": family,
+                        "title": brief.split(".")[0][:80], "source": "gate", "review": rec})
     if m == "gate" and rec.get("measured") and rec.get("works") is False:
         verdict["verdict"] = "game-error"
         verdict["judge_failed"] = True

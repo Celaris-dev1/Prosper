@@ -2931,6 +2931,13 @@ class UnitBuilder:
             _learned = (_learned or "") + build_skill_context(unit, plan)
         except Exception as _bse:
             print(f"[conductor] template skill injection skipped for {unit.id}: {_bse}")
+        # What reviewers found in earlier builds of this kind of game (conductor/judging/lessons.py).
+        try:
+            from conductor.judging import lessons as _lessons
+            from conductor.game_families import family_of as _fam_of
+            _learned = (_learned or "") + _lessons.block(_fam_of(plan.spec.genre, plan.spec.description or ""))
+        except Exception as _le:
+            print(f"[conductor] review lessons skipped for {unit.id}: {_le}")
         context = build_prompt(
             unit, registry, plan.units,
             workspace_root=workspace_root, project_id=plan.spec.id,
