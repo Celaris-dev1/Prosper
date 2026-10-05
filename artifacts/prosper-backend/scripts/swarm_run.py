@@ -79,6 +79,9 @@ def main() -> None:
     ap.add_argument("--state", default="/workspace/swarm/state.json")
     ap.add_argument("--stall", type=float, default=100, help="minutes without any event before a build counts as dead")
     ap.add_argument("--max-hours", type=float, default=6)
+    ap.add_argument("--holdout", default="/workspace/swarm/holdout.json",
+                    help="spec indices reserved for the final benchmark run; skipped unless --only-holdout")
+    ap.add_argument("--only-holdout", action="store_true")
     a = ap.parse_args()
     specs = json.loads(Path(a.specs).read_text())[: a.limit]
     sp = Path(a.state)
@@ -91,6 +94,11 @@ def main() -> None:
         if time.time() - last_up > 120:                  # the runner was not running: container reboot or a restart
             gaps.append([last_up, time.time()])
             gapf.write_text(json.dumps(gaps))
+
+    hold = set(json.loads(Path(a.holdout).read_text())) if a.holdout and Path(a.holdout).is_file() else set()
+
+    def allowed(n: int) -> bool:
+        return (n in hold) if a.only_holdout else (n not in hold)
 
     def save():
         sp.write_text(json.dumps(st, indent=1))
@@ -115,7 +123,7 @@ def main() -> None:
         running = [i for i, v in st.items() if not v.get("outcome")]
         # /start answers only after the planning calls, so submit the missing builds side by side, not one after another
         draining = sp.with_name("drain").exists()      # touch <state dir>/drain to let builds in flight finish without starting new ones (e.g. before a server restart)
-        want = [] if draining else [n for n in range(len(specs)) if str(n) not in st][: max(0, a.parallel - len(running) - len(pending))]
+        want = [] if draining else [n for n in range(len(specs)) if str(n) not in st and allowed(n)][: max(0, a.parallel - len(running) - len(pending))]
         for n in want:
             pending[n] = pool.submit(api_start, specs[n])
         for n, fut in list(pending.items()):
@@ -134,7 +142,7 @@ def main() -> None:
             save()
         save()
         alive.write_text(str(time.time()))
-        if len(st) >= len(specs) and not running and not pending:
+        if not any(str(n) not in st and allowed(n) for n in range(len(specs))) and not running and not pending:
             print("ALL DONE", json.loads(prog.read_text()), flush=True)
             return
         time.sleep(30)
