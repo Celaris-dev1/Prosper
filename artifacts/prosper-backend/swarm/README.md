@@ -35,7 +35,7 @@ Give each worker a **different** slice of each list. Workers that share a key sh
 You are a Prosper swarm worker "A" (or "B"). Work in artifacts/prosper-backend. Read swarm/README.md first.
 1. Run: bash swarm/worker_setup.sh   (installs deps and builds the provider list from the key env vars; prints counts, never keys)
 2. Run: bash swarm/ensure.sh A swarm/specs/batch2-a.json   (use B and batch2-b.json for worker B). This starts the server and the runner; builds run 10 at a time.
-3. Keep this session busy: wait in a background loop (about 25 minutes at a time) so the container does not idle and reset. Every 30 minutes, run `bash swarm/ensure.sh` alone (no arguments; it restarts the server and runner if the container was reset), then report in two lines: passed, failed, in flight from /workspace/swarm/progress.json.
+3. Keep this session busy: wait in a background loop (about 25 minutes at a time) so the container does not idle and reset. Every 30 minutes, run `bash swarm/ensure.sh` alone (it also pulls the main session's fixes and control file) (no arguments; it restarts the server and runner if the container was reset), then report in two lines: passed, failed, in flight from /workspace/swarm/progress.json.
 4. Arm a recurring wake with the send_later tool every 30 minutes whose message repeats step 3. It survives container resets; background processes do not.
 5. Every hour, and when the runner prints ALL DONE, run: bash swarm/worker_export.sh   (packs the results and pushes them to your branch).
 Rules: never print or commit keys; never use pkill -f or pgrep -f (they kill your own shell); do not change the pipeline code. Pipeline fixes happen on the main session, after the baseline is measured.
@@ -67,6 +67,16 @@ Then `scripts/prelaunch_bench.py report` reads the usage logs for the provider t
 Tell the main session. It then removes the keys given to workers from its own `~/.prosper/providers.json`, so no key is used by two machines.
 
 Rotate every key used here when the run is over: they sat in chat and in environment settings.
+
+## Orchestration over git
+
+Workers cannot be messaged, so the main session steers them through this branch (`claude/prosper-repo-review-hpn2d2`) and reads their state from theirs.
+
+- **Down (main to worker):** `swarm/control/<name>.json`, one file per worker. Fields: `drain` (true: stop starting new builds, let the running ones finish), `export_seq` (raise the number to make the worker pack and push its results now), `note` (a line the worker prints). Pipeline fixes travel the same way: they are commits on this branch.
+- **Up (worker to main):** `swarm/results/<name>/` on the worker's own branch: `state.json`, `progress.json`, `run.log`, `llm_usage.jsonl.gz`, `training/`, and `sync.json` (which commit it runs, whether the last sync merged, restarted or hit a conflict).
+- **How a worker follows:** `ensure.sh` runs `sync.sh` first. It fetches this branch, merges it (a conflict is aborted and reported, never forced), flags a server restart if `conductor/`, `core/`, `scripts/` or `main.py` changed, applies the control file, and runs an export when `export_seq` changed. The worker's ordinary 30-minute `ensure.sh` tick is all it takes.
+- **One manual step per worker, once:** a worker created before this existed has no `sync.sh`. It must run the merge from "Updating a running worker" a single time. From then on it is automatic.
+- The merge restarts the worker's server, so builds in flight are lost and resubmitted. A merge that touches no pipeline code restarts nothing.
 
 ## Updating a running worker
 
