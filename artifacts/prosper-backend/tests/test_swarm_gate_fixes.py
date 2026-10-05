@@ -232,3 +232,23 @@ def test_unmet_addons_are_named_and_dropped_from_a_generated_build(tmp_path):
     assert "hud_pack" in idx and "boss" not in idx
     ok = "export function setup(ctx){ ctx.host.provide({ addLevels: 1 }); }\nexport function tick(){}\n"
     assert addons.unmet_addons(ok, chosen) == []
+
+
+def test_glue_imports_of_missing_files_repoint_to_systems(tmp_path):
+    from conductor import phaser_integration as phi
+    glue_dir = tmp_path / "integration_pass"
+    (glue_dir / "scenes").mkdir(parents=True)
+    (glue_dir / "scenes" / "GameScene.ts").write_text("export type GameContext = {};\n")
+    systems = "export { City, Missile };\nexport { AMMO_CONSTANTS } from '../../ammo_system/c';\n"
+    glue = ("import Phaser from 'phaser';\n"
+            "import { GameContext } from './scenes/GameScene';\n"
+            "import { City } from './components/city';\n"
+            "import type { Missile } from './components/missile';\n"
+            "import { AMMO_CONSTANTS } from './systems/ammo/constants';\n"
+            "import { Nope } from './components/nope';\n")
+    out, n = phi.repair_glue_imports(glue, systems, glue_dir)
+    assert n == 3
+    assert "import { City } from './systems';" in out
+    assert "import type { Missile } from './systems';" in out
+    assert "import { AMMO_CONSTANTS } from './systems';" in out
+    assert "./scenes/GameScene" in out and "./components/nope" in out

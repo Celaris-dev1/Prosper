@@ -1063,6 +1063,40 @@ def systems_exports(systems_src: str) -> set[str]:
     return names
 
 
+def repair_glue_imports(glue_src: str, systems_src: str, glue_dir: Path) -> tuple[str, int]:
+    """Repoint glue.ts imports of files that do not exist to './systems' when every imported name
+    is one systems.ts exports. Returns (new source, statements rewritten).
+
+    Observed (383a1b95 Missile Command): the model imported City, Missile and the *_CONSTANTS from
+    './components/city' and './systems/ammo/constants' across regens although './systems' exports
+    them all; the right specifier is known, so fix it instead of burning regens."""
+    exported = systems_exports(systems_src)
+    if not exported:
+        return glue_src, 0
+    fixed = 0
+
+    def exists(spec: str) -> bool:
+        base = (glue_dir / spec)
+        stem = re.sub(r"\.(?:js|ts|mjs)$", "", str(base))
+        return any(Path(p).is_file() for p in (
+            str(base), stem + ".ts", stem + ".js", stem + "/index.ts", stem + "/index.js"))
+
+    def sub(m: "re.Match") -> str:
+        nonlocal fixed
+        spec = m.group(3)
+        if spec in ("./systems", "../systems") or exists(spec):
+            return m.group(0)
+        bare = [n.strip().replace("type ", "").split(" as ")[0].strip()
+                for n in m.group(2).split(",") if n.strip()]
+        if not bare or not all(b in exported for b in bare):
+            return m.group(0)
+        fixed += 1
+        return f"import {m.group(1) or ''}{{{m.group(2)}}} from './systems';"
+
+    out = re.sub(r"""import\s+(type\s+)?\{([^}]*)\}\s+from\s+["'](\.{1,2}/[^"']+)["'];?""", sub, glue_src)
+    return out, fixed
+
+
 def glue_defect(glue_src: str, cat: list[dict], systems_src: str = "") -> Optional[str]:
     """UNWIRED check for the generated layout: the glue must build the
     classes only it can build, and must not bypass ./systems."""
