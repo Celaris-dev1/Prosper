@@ -27,6 +27,23 @@ def mode() -> str:
     return m if m in MODES else "advisory"
 
 
+def tree_hash(units_dir: Path) -> str:
+    """sha256 over the build's own text files (path + bytes), so a review names the exact revision it saw."""
+    import hashlib
+    h = hashlib.sha256()
+    root = Path(units_dir)
+    try:
+        for p in sorted(root.rglob("*")):
+            rel = p.relative_to(root).as_posix()
+            if p.is_file() and p.suffix.lower() in (".html", ".js", ".ts", ".json", ".css") \
+                    and "node_modules" not in rel and not rel.startswith("judge_frames"):
+                h.update(rel.encode())
+                h.update(p.read_bytes())
+    except OSError:
+        return ""
+    return h.hexdigest()[:16]
+
+
 def judge_build(units_dir: Path, brief: str = "", out_dir: Optional[Path] = None, family: str = "") -> dict:
     """Capture frames and review them. Returns the record stored with the verdict (never raises)."""
     out = Path(out_dir) if out_dir else Path(units_dir).parent / "judge_frames" / time.strftime("%Y%m%dT%H%M%S")
@@ -36,7 +53,7 @@ def judge_build(units_dir: Path, brief: str = "", out_dir: Optional[Path] = None
     except Exception as e:
         return {"measured": False, "reason": f"{type(e).__name__}: {e}"[:200], "frames_dir": str(out)}
     rec = rv.to_dict()
-    rec.update(frames_dir=str(out), frames=[f["name"] for f in ev.frames],
+    rec.update(frames_dir=str(out), frames=[f["name"] for f in ev.frames], tree=tree_hash(units_dir),
                console_errors=len(ev.console_errors), page_errors=len(ev.page_errors))
     return rec
 

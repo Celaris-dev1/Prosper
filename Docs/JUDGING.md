@@ -17,6 +17,33 @@ model review the pictures.
 | `vision_check.py` | One yes/no over one picture with confidence. A failing check flips to pass only at 0.7 or more; two answers under 0.5 retire the question; no answer is never a pass. |
 | `gate.py` | The hook in `ConductorService._verify_browser_playable`. |
 
+## Rules the layer follows (from Genex's evals)
+
+- **Both orders.** `blind.compare` judges every pair twice with A/B swapped. A facet is decided only
+  when the two agree; a disagreement on works or visuals is `position_inconsistent`, never a tie. A
+  side that shipped no build forfeits to the other without a model call.
+- **Families vote.** `critic.review` asks each provider in `vision.families()` once. `works` is True or
+  False only when every answering family agrees; a split is `None` and never blocks a build ("the
+  judges could not tell" is a fact about the instrument, not a defect of the game).
+- **Unmeasured is not a pass.** No frames, no usable answer, or a provider outage is `measured=False`.
+- **Calibrate before trusting.** `swarm/calibrate_judge.py` builds an empty canvas, an error string, a
+  thrown exception, a TODO page and one known-good game, and exits 0 only if the judge fails the four
+  and passes the one. Rows go to `ledger/calibration.jsonl` with the prompt hash and pipeline commit;
+  re-run after any prompt or provider change.
+- **Provenance.** Every review records `prompt_sha`, the pipeline `commit`, the `tree` hash it saw and
+  each provider's vote, so rows from different revisions are never compared as if equal.
+- **Same inputs per kind.** `frames.FAMILY_SCRIPTS` gives every build of a family the same play script.
+
+## Where the reviews are used
+
+- Verdict: `verdict["judge"]` and a `quality.review` event (advisory), or a failed gate (`gate` mode).
+- Crystallizer: a build the reviewer says is broken is not learned from; `build_skills.score_build`
+  subtracts 5 for a broken review and 0.25 per listed defect (max 1.5), so a broken build can no
+  longer be the canonical template of its slot.
+- Builder prompts: `judging/lessons.py` derives "LAST TIME ON THIS KIND OF GAME" lines from the review
+  ledger (a defect bucket seen in at least two builds of the family; deterministic, no model).
+  `PROSPER_JUDGE_LESSONS=0` switches it off. Note it changes prompts, so it is a pin when comparing runs.
+
 ## Modes (`PROSPER_JUDGE_MODE`)
 
 - `off`: nothing runs.
@@ -33,8 +60,9 @@ shuffled, a confusion table). Do not turn on `gate` for a swarm run before that.
 
 - `judge_builds.py`: review every finished build, appending one row each to
   `/workspace/swarm/ledger/reviews.jsonl`.
-- `bench_pairwise.py FIRST SECOND`: blind pairwise comparison, repeated with reshuffled positions;
+- `bench_pairwise.py FIRST SECOND [--family F]`: blind pairwise comparison (both orders, repeated);
   the row records whether the repeats agree. `/workspace/swarm/ledger/pairwise.jsonl`.
+- `calibrate_judge.py`: the calibration above.
 - `holdout.py`: reserves 30 unbuilt specs, stratified by family and size, in
   `/workspace/swarm/holdout.json`; labels every spec `dev`, `dev-tuned` or `holdout` in
   `exposure.json`. `scripts/swarm_run.py` skips holdout specs unless `--only-holdout`.

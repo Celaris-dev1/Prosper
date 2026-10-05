@@ -181,3 +181,39 @@ Effort is a rough guess for a single focused pass.
 - Their claims about self-improvement are mechanisms, not measured results; the docs say a learning
   count does not certify a better game. Do not cite them as evidence that it works.
 - Copying judge prompt text verbatim requires an MIT notice and a THIRD-PARTY entry.
+
+## 7. Second pass: deeper findings
+
+Read after the first report: `verdict.ts`, `facet/rules.ts`, `outage.ts`, `kinds.ts`, `ledger.ts`
+(lessons), `review.ts`, `replan.ts`, the eval pairwise judge, the checklist vote, calibration
+expectations, report statistics, comparability pins, and the prober's start-control, context-loss and
+quick-rows modules. Status says what is wired into Prosper now (see `Docs/JUDGING.md`).
+
+| Finding in Genex | Detail | Status in Prosper |
+| --- | --- | --- |
+| Pairwise in both orders | A pair is a win only if both orders agree; disagreement is `position-inconsistent`, an unparseable reply is `invalid` (never a tie); a one-sided typed no-build is a forfeit with no call | Wired: `judging/blind.py` |
+| Votes across model families | Odd votes per family, fewer than 2 decided votes is inconclusive, families combine by conjunction and are never summed; a grader of the builder's own family is flagged | Wired: `critic.review` votes across providers; split never blocks |
+| Calibration fixtures with asserted expectations | Empty canvas, placeholder, broken build, untouched template must fail; a known-good game must pass; a void grade is never green | Wired: `swarm/calibrate_judge.py` (calibrated on 5 of 5) |
+| Strong flips vs self-agreement | A round is kept on mechanical flips unless a named regression vetoes; a check the judge wrote itself and then passed is not evidence (one night kept a worse car that way) | Design rule: the judge may only fail a build, never rescue one the mechanical gate failed. Holds in `gate` mode |
+| Provenance and revision pins | Prompt sha, run pins and the exact tree revision are recorded; comparing runs with different pins is refused; acceptance is per revision | Wired for reviews: `prompt_sha`, `commit`, `tree` |
+| Lessons derived without a model | The ledger is bucketed into sentences ("kept 3 of 4 on this seam"), top five go in the next brief as "last time" | Wired: `judging/lessons.py` into builder prompts |
+| Same inputs per kind | Eight kinds each carry a play script, so two builds are compared on identical controls | Wired: `frames.FAMILY_SCRIPTS` |
+| Learn only from builds that really work | Crystallizing, recipes and statistics are gated by evidence | Wired: broken reviews are not crystallized and lower the template score |
+| Unreachable or unsure judge is no verdict | "An answer it was not surer of than a coin flip counts as none"; a provider outage is "weather, not a verdict" and is waited out with backoff (1, 2, 5, 10, 15 minutes), while usage caps and auth errors are never retried | Partly: unmeasured is never a pass or fail. Not yet: classify transient provider errors so they do not spend a unit's regen budget |
+| Same failure reason four times means change the plan | Repeated identical failure opens a replan (`repoint`, `relax` or `drop`); two replans per check, then it stays | Not wired. Direct fit for Prosper: after N identical failure signatures on one unit (the integration_pass glue loops we traced), escalate the strategy (stronger model, deterministic fallback glue) instead of regenerating the same way |
+| Diff review with a `gaming` flag | A cheap mechanical scan of the diff, then a model pass, flags a check made to pass without the work (a forced probe or flag) | Not wired. Worth adding to Jules: reject a repair whose diff stubs out the failing feature or hard-codes the probe the gate reads |
+| Round headroom | A round starts only if the time left covers 1.25x this worker's own average round | Not wired. Minor for the swarm |
+| Done means the identity checks pass and the judge says satisfied | Judge-grown checks steer but never block finishing, so a worker can stop | Not wired; informs how Jules decides to stop |
+| Milestone ladder | Each facet carries 3 to 5 ordered structural steps, each one round's work; polish alone loses | Not wired (touches the decomposer) |
+| Scout before planning | A read-only session plays the build to the requested state and sets the builder count | Not wired |
+| Deterministic style distance | Six-part distance (luma, hue, palette, saturation, contrast, row profile) to reference stills, 0 to 1 | Not wired; could compare a build against the asset pack's preview |
+| Prober hygiene | Rows fail only on positive evidence and say `unknown` otherwise; a WebGL context loss counts only if the render loop did not carry on; start-control is found by geometry (topmost hit at its centre), not by label text | Principle adopted in the judge; the others apply to `verify-play.cjs` |
+| Report statistics | Wilson intervals for pass rates, exact zero-failure bound, Mantel-Haenszel pooling across cases, Holm for primaries, Bradley-Terry for pairwise strength, bootstrap only at n >= 8 | Not wired; use Wilson intervals when the swarm reports pass rates |
+| Incident tests | Every loop fix gets one test that fails without the fix | Already practised (`tests/test_swarm_gate_fixes.py`) |
+
+### What the first reviews showed
+
+Reviewing the swarm's finished builds with the judge (ledger `/workspace/swarm/ledger/reviews.jsonl`)
+found builds that pass every gate yet are not working games: the first build, "Fox Wall-Jump
+Climber", shows a red "glue.ts missing" on screen, a clipped player and placeholder shapes. The
+gate pass count therefore overstates quality. See the swarm report for the measured share.

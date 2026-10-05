@@ -211,3 +211,16 @@ def test_lessons_need_repeats_count_each_build_once_and_respect_the_switch(tmp_p
     assert "LAST TIME" in lessons.block("racing", ledger)
     monkeypatch.setenv("PROSPER_JUDGE_LESSONS", "0")
     assert lessons.block("racing", ledger) == ""
+
+
+def test_tree_hash_names_the_revision(tmp_path):
+    (tmp_path / "index.html").write_text("a")
+    h1 = gate.tree_hash(tmp_path)
+    assert h1 and gate.tree_hash(tmp_path) == h1
+    (tmp_path / "main.js").write_text("b")
+    assert gate.tree_hash(tmp_path) != h1
+    (tmp_path / "judge_frames").mkdir()
+    (tmp_path / "judge_frames" / "x.json").write_text("{}")
+    h2 = gate.tree_hash(tmp_path)
+    (tmp_path / "judge_frames" / "y.json").write_text("{}")
+    assert gate.tree_hash(tmp_path) == h2
