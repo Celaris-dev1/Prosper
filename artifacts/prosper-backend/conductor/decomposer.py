@@ -604,6 +604,7 @@ class GameDecomposer:
         # using the platform's extension (LLM-emitted units often leave
         # output_files=[] — e.g. matchmaking/chat/faction — and the fallback was
         # hard-coding ".js" for backend units regardless of platform).
+        systems = self._demote_non_scene_files(systems, platform, frontend_plan)
         systems = self._backfill_output_files(systems, platform, scale)
 
         # Step 7: ensure design_subagent and integration_pass always present
@@ -691,10 +692,13 @@ class GameDecomposer:
                 + json.dumps(frontend_plan, indent=2)
                 + "\nThe boot scene is the first scene the player sees. Each scene's "
                 "transitions_to lists the scene keys that scene may navigate to. "
-                "Overlays are persistent HUD/panels shown above scenes. Every "
-                "client/shared system's output_files must include the scene files it "
-                f"implements (for {frontend_plan['engine']}: scenes as .tscn/.gd, scripts "
-                f"as .gd; for phaser: scene files as .js). The unit producing the boot "
+                "Overlays are persistent HUD/panels shown above scenes. Only a system that "
+                "implements a scene from this plan lists a scene file, named after that scene "
+                f"(for {frontend_plan['engine']}: scenes as .tscn/.gd, scripts "
+                f"as .gd; for phaser: src/scenes/<scene_key>.js). A system that is not a scene "
+                "(physics, spawner, manager, state, audio, input, AI) lists plain modules under "
+                "systems/<id>/ and never a scene file: it is a class the scenes call, not a "
+                "Phaser Scene (a Scene under an invented key fails the scene-flow check). The unit producing the boot "
                 "scene MUST declare the boot entrypoint file for your engine "
                 "(Godot: a scene containing the boot scene + a game.gd autoload; "
                 "Phaser: src/main.js creating a new Phaser.Game whose scene config "
@@ -1363,6 +1367,38 @@ Example system entry:
                 genre=genre,
             ))
 
+        return systems
+
+    @staticmethod
+    def _demote_non_scene_files(systems: list[GameSystemUnit], platform: str, frontend_plan: dict | None) -> list[GameSystemUnit]:
+        """A browser-game system that is not a scene must not declare files under a `scenes/` folder.
+
+        The decomposer was told every client system lists "the scene files it implements", so services such as projectile_system
+        or enemy_spawner declared `src/scenes/projectile_system.js` and the unit builder wrote a Phaser Scene for them. Its key was
+        not in the plan, scene_flow parked the unit, and the build died with "Units never approved" (4 of the first 11 swarm builds).
+        A scene file keeps its place only when its name matches a scene key in the plan; any other moves to `systems/<id>/`.
+        """
+        if not any(t in (platform or "").lower() for t in ("phaser", "javascript", "js", "web", "html")):
+            return systems
+        keys = {re.sub(r"[^a-z0-9]", "", str((sc or {}).get("key", "")).lower()) for sc in ((frontend_plan or {}).get("scenes") or [])}
+
+        def is_scene_file(path: str) -> bool:
+            stem = re.sub(r"[^a-z0-9]", "", path.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower())
+            return stem in keys or (stem.endswith("scene") and stem[:-5] in keys)
+
+        for unit in systems:
+            if unit.id in ("integration_pass", "design_subagent"):
+                continue
+            moved = []
+            for f in list(getattr(unit, "output_files", None) or []):
+                parts = f.split("/")
+                if "scenes" in parts[:-1] and not is_scene_file(f):
+                    f = f"systems/{unit.id}/{parts[-1]}"
+                moved.append(f)
+            if moved:
+                unit.output_files = list(dict.fromkeys(moved))
+                if getattr(unit, "deliverables", None):
+                    unit.deliverables = list(unit.output_files)
         return systems
 
     def _backfill_output_files(

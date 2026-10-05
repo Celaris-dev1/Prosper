@@ -79,3 +79,5 @@ bash swarm/ensure.sh        # run alone, after the restart
 ```
 
 Fix 790bbf71 (2026-10-05): a unit-level provider override such as the integration unit's hcn model now goes ahead of the user's own providers. Before it, `integration_pass` ran on the first custom provider (Mistral), not on hcn. Builds submitted before this fix are reported as a separate cohort.
+
+Fix (2026-10-05, decomposer): a system that is not a scene no longer declares files under `scenes/`. The decomposer prompt told every client system to list "the scene files it implements", so `projectile_system`, `enemy_spawner`, `deck_management` and others got `src/scenes/<name>.js`, the builder wrote a Phaser Scene for them under an invented key, scene_flow parked the unit and the build ended with "Units never approved". That was 4 of the first 11 swarm builds. The prompt is reworded and a normalisation step moves such files to `systems/<id>/`.
