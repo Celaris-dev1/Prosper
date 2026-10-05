@@ -37,3 +37,12 @@ def test_style_distance():
     assert same < 0.15 < other
     assert style.distance(d / "nope.png", d / "a.png") is None
     assert style.best_of([d / "c.png", d / "b.png"], d / "a.png") == same
+
+
+def test_scout_block_and_off_switch(monkeypatch, tmp_path):
+    from conductor.judging import scout
+    assert scout.block(None) == ""
+    b = scout.block({"seen": "a red grid", "already": ["a grid"], "missing": ["score"], "risks": []})
+    assert "a red grid" in b and "do not rebuild" in b and "score" in b and "Visible problems" not in b
+    monkeypatch.setenv("PROSPER_SCOUT", "0")
+    assert scout.scout(tmp_path, "x") is None

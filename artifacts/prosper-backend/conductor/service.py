@@ -1983,6 +1983,9 @@ class ConductorService:
         # PLAYABLE; never blocks on failure.
         _play_verdict = (play_v or {}).get("verdict", "not-run") if isinstance(play_v, dict) else "not-run"
         if ok and _play_verdict == "playable":
+            _ud, _pl = locals().get("units_dir"), locals().get("platform")
+            if _ud is not None and _pl:
+                await self._climb_milestones(plan, _ud, str(_pl), play_v)
             await self._crystallize_build_success(plan, play_v, ok)
 
         return bool(ok)
@@ -2024,6 +2027,37 @@ class ConductorService:
         except Exception as e:
             print(f"[conductor] Jules (godot) skipped for {pid}: {e}")
         return False
+
+    async def _climb_milestones(self, plan, units_dir, platform: str, play_v) -> None:
+        """Milestone ladder (conductor/milestones.py): a build that already plays climbs a rung or two that make it more of a
+        game; a rung that breaks the gate or games it is put back. PROSPER_MILESTONES=0 turns it off; PROSPER_MILESTONE_RUNGS sets how many."""
+        if os.environ.get("PROSPER_MILESTONES", "1") == "0" or not any(t in platform for t in ("phaser", "javascript", "js")):
+            return
+        pid = plan.spec.id
+        try:
+            from conductor import milestones as _ms, patcher as _patcher
+            from core.llm import llm_call as _llm
+            title = getattr(plan.spec, "title", "") or ""
+            desc = getattr(plan.spec, "description", "") or ""
+            try:
+                reply = await _llm(_ms.PROMPT.format(title=title, desc=desc[:900], n=_ms.MAX_RUNGS), system=_ms.SYSTEM, mode="default")
+            except Exception:
+                reply = None
+            rungs = _ms.ladder(title, desc, self._family(plan), lambda _s, _p: reply)[:int(os.environ.get("PROSPER_MILESTONE_RUNGS", _ms.MAX_RUNGS))]
+
+            def _regate():
+                for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+                    (units_dir / _stale).unlink(missing_ok=True)
+                self._ensure_browser_entrypoint(pid, units_dir, platform)
+                _scn = units_dir / "scenes.json"
+                return self._verify_browser_playable(pid, units_dir, platform, str(_scn) if _scn.is_file() else None,
+                                                     family=self._family(plan)) or {}
+            out = await _ms.climb(units_dir, rungs, _regate, _llm, _patcher.patch_files, log=lambda m: print(f"[conductor] {pid} {m}"))
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="milestones", payload=out))
+            if out["climbed"]:
+                _regate()   # leave the merged bundle matching the kept source
+        except Exception as e:
+            print(f"[conductor] milestone ladder skipped for {pid}: {e}")
 
     async def _try_repair(self, plan, units_dir, platform: str, play_v: Dict[str, Any],
                           verdict: str) -> tuple:

@@ -609,6 +609,14 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
         where = _map_stack(work, ev_text)
         brief = _brief(plan, family, scale, play_v, glue_contract, caps, platform, where=where,
                        past=_past_fixes(family, _signature(play_v)), sources=_inline_sources(work, where))
+    if not godot:
+        try:
+            from conductor.judging import scout as _scout
+            _sb = _scout.block(_scout.scout(Path(units_dir), getattr(getattr(plan, "spec", None), "description", "") or "", family))
+            if _sb:
+                brief += "\n" + _sb
+        except Exception as _e:
+            log(f"[jules] scout skipped: {_e}")
     if _HINTS[racer % len(_HINTS)]:
         brief += "\n## " + _HINTS[racer % len(_HINTS)] + "\n"
     (rdir / "REPAIR_BRIEF.md").write_text(brief, encoding="utf-8")
