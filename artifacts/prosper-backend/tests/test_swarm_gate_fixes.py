@@ -154,3 +154,15 @@ def test_uninstalled_npm_package_fails_l1_but_phaser_node_and_tests_pass(tmp_pat
     (f / "a.test.ts").write_text("import { test } from 'vitest';\n")
     r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
     assert "is not available" not in (r.stdout_excerpt or "")
+
+
+def test_import_of_a_file_a_real_sibling_unit_never_wrote_fails_l1(tmp_path):
+    root = _units(tmp_path)
+    (root / "score_system" / "real.ts").write_text("export const r = 1;\n")
+    f = root / "life_system"
+    (f / "a.ts").write_text("import { logger } from 'score_system/src/utils/logger';\nexport const x = 1;\n")
+    r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
+    assert r.exit_code == 1 and "has no such file" in r.stdout_excerpt
+    (f / "a.ts").write_text("import { r } from 'score_system/real';\nexport const x = r;\n")
+    r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
+    assert "has no such file" not in (r.stdout_excerpt or "")

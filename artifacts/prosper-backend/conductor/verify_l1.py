@@ -1051,6 +1051,16 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
             if m.group(1) not in _unit_names:
                 failures.append(f"{file_rel}: unresolved import '{m.group(1)}/{m.group(2)}' "
                                 f"(there is no unit named '{m.group(1)}'; import only from this unit or an existing sibling unit)")
+            else:
+                # The unit exists but never wrote that file (39abd9eb: core_config is a real unit, and
+                # core_config/src/utils/logger is not in it, so four life_system files failed the bundle).
+                _base = unit_dir.parent / m.group(1) / m.group(2)
+                if not any(_c.is_file() for _c in (
+                        [_base] + [Path(str(_base) + _e) for _e in (".ts", ".tsx", ".js", ".mjs", ".jsx", ".json")]
+                        + [_base / _i for _i in ("index.ts", "index.js", "index.tsx")])):
+                    failures.append(f"{file_rel}: unresolved import '{m.group(1)}/{m.group(2)}' "
+                                    f"(unit '{m.group(1)}' has no such file; import only files a sibling unit really wrote, "
+                                    f"or write the helper inline)")
         # Only phaser is external in the game bundle and nothing installs other packages, so
         # `import { z } from 'zod'` in a sibling unit failed the integration bundle at integration_pass
         # (383a1b95 score_and_progress). Catch it in the unit that wrote it.
