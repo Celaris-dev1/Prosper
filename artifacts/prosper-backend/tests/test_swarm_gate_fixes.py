@@ -166,3 +166,16 @@ def test_import_of_a_file_a_real_sibling_unit_never_wrote_fails_l1(tmp_path):
     (f / "a.ts").write_text("import { r } from 'score_system/real';\nexport const x = r;\n")
     r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
     assert "has no such file" not in (r.stdout_excerpt or "")
+
+
+def test_scene_owning_unit_that_invents_level_scenes_is_told_levels_are_state(tmp_path):
+    u = tmp_path / "units" / "scene_management"
+    u.mkdir(parents=True)
+    (u / "level1.ts").write_text(
+        "import { Scene } from 'phaser';\nexport class Level1 extends Scene {\n"
+        "  constructor() {\n    super({ key: 'level1' });\n  }\n}\n")
+    plan = {"boot": "preloader", "scenes": [{"key": "preloader", "transitions_to": ["game"]},
+                                            {"key": "game", "transitions_to": []}]}
+    r = verify_l1._scene_flow_check(N(id="scene_management", platform="phaser"), u, plan)
+    assert r.exit_code == 1 and "state inside the declared 'game' scene" in r.stdout_excerpt
+    assert "do not extend Phaser.Scene" not in r.stdout_excerpt

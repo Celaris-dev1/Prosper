@@ -1617,7 +1617,13 @@ def _scene_flow_check(unit, unit_dir: Path, frontend_plan: Optional[dict] = None
                     # A manager/system written as `extends Scene` (f7fe8fa1 creature_log, ca9b4131
                     # deck_management) cannot be fixed by re-keying it onto a declared scene; it must
                     # stop being a scene. Saying so ends the rounds that renamed the key and failed again.
-                    if not where:
+                    if not where and re.search(r"scene|menu|screen|flow|ui\b|hud", getattr(unit, "id", "") or "", re.I):
+                        # A scene-owning unit that invented extra screens (39abd9eb scene_management
+                        # registered level1/level2/level3 although the plan has one 'game' scene).
+                        where = (" - register Scenes only under the declared keys. Levels, rounds and waves are "
+                                 "state inside the declared 'game' scene, never extra scenes; transitions go only "
+                                 "to declared keys")
+                    elif not where:
                         where = (" - only the screens in the plan are Scenes. If this unit is a system or "
                                  "manager, do not extend Phaser.Scene: write a plain class that takes the "
                                  "owning scene in its constructor (constructor(scene: Phaser.Scene))")
