@@ -1049,7 +1049,21 @@ def adapt_glue_exports(glue_src: str) -> str:
     return glue_src + add if add else glue_src
 
 
-def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
+def systems_exports(systems_src: str) -> set[str]:
+    """Every name './systems' exports: `export { A, B }`, `export { X } from`, `export type { T }`,
+    `export interface/const/class/function/type`."""
+    names: set[str] = set()
+    for body in re.findall(r"export\s+(?:type\s+)?\{([^}]*)\}", systems_src):
+        for part in body.split(","):
+            part = part.strip()
+            if part:
+                names.add(re.split(r"\s+as\s+", part)[-1].strip())
+    names |= set(re.findall(
+        r"export\s+(?:declare\s+)?(?:abstract\s+)?(?:interface|class|function|const|let|type|enum)\s+(\w+)", systems_src))
+    return names
+
+
+def glue_defect(glue_src: str, cat: list[dict], systems_src: str = "") -> Optional[str]:
     """UNWIRED check for the generated layout: the glue must build the
     classes only it can build, and must not bypass ./systems."""
     if not glue_src.strip():
@@ -1082,6 +1096,18 @@ def glue_defect(glue_src: str, cat: list[dict]) -> Optional[str]:
     if re.search(r"\bawait\s+import\s*\(|\bimport\s*\([^)]*\)\s*(?:\.then\b|;|,|\))|=\s*import\s*\(", glue_src):
         problems.append("it uses a dynamic `import(...)` — import everything statically at the top "
                         "(`import { ... } from './systems'`)")
+    if systems_src:
+        have = systems_exports(systems_src)
+        asked = []
+        for body in re.findall(r"import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['\"]\./systems(?:\.js)?['\"]", glue_src):
+            asked += [re.split(r"\s+as\s+", x.strip().replace("type ", "", 1))[0].strip() for x in body.split(",") if x.strip()]
+        invented = sorted({n for n in asked if n not in have})
+        if invented:
+            # 6 of the last swarm integration_pass failures imported classes no sibling unit wrote
+            # (PlayerController, EnergyManager, CITY_CONSTANTS...); the model repeated it every round.
+            problems.append("it imports " + ", ".join(invented) + " from './systems', which exports none of them. "
+                            "Import only these: " + ", ".join(sorted(have)) + ". If the game needs something that "
+                            "is not listed, write that logic inline in glue.ts instead of importing it")
     shapes = len(re.findall(r"\.add\.(?:rectangle|circle|ellipse|triangle|polygon|star)\s*\(|"
                             r"generateTexture\s*\(", glue_src))
     if shapes >= 2:

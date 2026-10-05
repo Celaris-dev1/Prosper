@@ -179,3 +179,16 @@ def test_scene_owning_unit_that_invents_level_scenes_is_told_levels_are_state(tm
     r = verify_l1._scene_flow_check(N(id="scene_management", platform="phaser"), u, plan)
     assert r.exit_code == 1 and "state inside the declared 'game' scene" in r.stdout_excerpt
     assert "do not extend Phaser.Scene" not in r.stdout_excerpt
+
+
+def test_glue_importing_names_systems_does_not_export_gets_the_real_list():
+    from conductor import phaser_integration as phi
+    systems = ("export { CombatSystem, PauseSystem };\nexport type { Card } from './x';\n"
+               "export interface Systems {}\nexport const SCENE_KEYS = {};\n")
+    assert phi.systems_exports(systems) == {"CombatSystem", "PauseSystem", "Card", "Systems", "SCENE_KEYS"}
+    glue = ("import { PlayerController, CombatSystem } from './systems';\n"
+            "export async function setup(ctx){ new CombatSystem(ctx.scene); }\nexport function tick(){}\n")
+    d = phi.glue_defect(glue, [], systems)
+    assert d and "PlayerController" in d and "CombatSystem, " in d and "inline in glue.ts" in d
+    ok = glue.replace("PlayerController, ", "")
+    assert phi.glue_defect(ok, [], systems) is None
