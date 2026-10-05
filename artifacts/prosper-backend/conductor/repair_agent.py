@@ -700,6 +700,19 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
                 v = {**v, "verdict": "glue-contract", "detail": gd,
                      "console_errors_detail": [gd]}
         changed, diff = _diff(base, _snapshot(work))
+        if v.get("verdict") == "playable":
+            # A green gate is not enough: reject a repair that stubbed out the feature or faked what the gate reads.
+            try:
+                from conductor import repair_review as _rr
+                _rv = _rr.review(diff)
+            except Exception:
+                _rv = {"gaming": False}
+            if _rv.get("gaming"):
+                _why = "; ".join(_rv["reasons"])
+                log(f"[jules] {pid}: round {rnd} turned the gate green but looks like gaming ({_why}); rejected")
+                v = {**v, "verdict": "repair-gaming",
+                     "detail": f"Your last change passed the gate by cheating: {_why}. Fix the real cause instead.",
+                     "console_errors_detail": [_why]}
         # A model that keeps stalling without touching the game gets replaced
         # (the session continues on the fallback with the same context).
         stuck = stuck + 1 if (why and diff == prev_changed) else 0
