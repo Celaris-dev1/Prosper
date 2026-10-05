@@ -47,12 +47,14 @@ def main():
         json.dump(pool, fh, indent=1)
     env = BACKEND / ".env"
     txt = env.read_text() if env.exists() else ""
-    txt = re.sub(r"(?m)^(TOKENMIX_JULES_KEY_\d+|HCN_API_KEY)=.*\n", "", txt)
+    txt = re.sub(r"(?m)^(TOKENMIX_JULES_KEY_\d+|NVIDIA_JULES_KEY_\d+|HCN_API_KEY)=.*\n", "", txt)
     if txt and not txt.endswith("\n"):
         txt += "\n"
-    jules = keys("TOKENMIX_KEYS")
+    jules = keys("NVIDIA_KEYS")            # Jules defaults to the keyless opencode/big-pickle; these keys are for JULES_MODEL=nvidia/... (opencode hung on it when tested)
     for i, k in enumerate(jules, 1):
-        txt += f"TOKENMIX_JULES_KEY_{i}={k}\n"
+        txt += f"NVIDIA_JULES_KEY_{i}={k}\n"
+    for i, k in enumerate(keys("TOKENMIX_KEYS"), 1):
+        txt += f"TOKENMIX_JULES_KEY_{i}={k}\n"      # optional: JULES_MODEL=tokenmix/deepseek-v4-pro JULES_KEY_PREFIX=TOKENMIX
     if keys("HCN_KEY"):
         txt += f"HCN_API_KEY={keys('HCN_KEY')[0]}\n"
     env.write_text(txt)
@@ -64,7 +66,7 @@ def main():
     if not pool:
         raise SystemExit("no provider keys found in the environment (see the docstring for the variable names)")
     if not jules:
-        print("warning: no TOKENMIX_KEYS, so Jules falls back to the keyless opencode/big-pickle model")
+        print("warning: no NVIDIA_KEYS, so Jules falls back to the keyless opencode/big-pickle model")
 
 
 if __name__ == "__main__":

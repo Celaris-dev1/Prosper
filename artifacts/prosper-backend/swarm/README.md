@@ -20,7 +20,7 @@ Keys reach a worker as **environment variables** only. Set them as secrets in th
 | `NVIDIA_KEYS` | comma-separated | fallback (`z-ai/glm-5.3`) |
 | `GROQ_KEYS` | comma-separated | small prompts only (`qwen/qwen3.8-27b`; free tier allows about 1k output tokens a minute) |
 | `GOOGLE_KEYS`, `HF_KEYS`, `KIOS_KEYS`, `NARA_KEYS`, `VOIDAI_KEYS`, `VYCE_KEYS` | optional | extra fallbacks, one entry per key |
-| `TOKENMIX_KEYS` | comma-separated | Jules, the repair agent (`tokenmix/deepseek-v4-pro`), rotated per session |
+| `TOKENMIX_KEYS` | comma-separated, optional | not needed: Jules now runs on the keyless `opencode/big-pickle`. TokenMix keys stop at 500 requests a day for unpaid accounts |
 | `HCN_KEY` | one key | the integration unit's stronger model |
 
 Give each worker a **different** slice of each list. Workers that share a key share its rate limit. The split used here: Mistral 4/4/3, NVIDIA 2/2/2, Groq 5/5/4, TokenMix 2/2/2 across main, A and B. `worker_keys.py` turns the variables into one provider entry per key in `~/.prosper/providers.json` (mode 600).
@@ -83,3 +83,5 @@ Fix 790bbf71 (2026-10-05): a unit-level provider override such as the integratio
 Fix (2026-10-05, decomposer): a system that is not a scene no longer declares files under `scenes/`. The decomposer prompt told every client system to list "the scene files it implements", so `projectile_system`, `enemy_spawner`, `deck_management` and others got `src/scenes/<name>.js`, the builder wrote a Phaser Scene for them under an invented key, scene_flow parked the unit and the build ended with "Units never approved". That was 4 of the first 11 swarm builds. The prompt is reworded and a normalisation step moves such files to `systems/<id>/`.
 
 Fix (2026-10-05, strong provider): the builder only applied `PROSPER_STRONG_PROVIDER` when `PROSPER_FIRST_PROVIDER` was also set, and the swarm setup sets only the first. So `integration_pass` never reached hcn on any machine (110 of 110 calls on Mistral). It now applies whenever `PROSPER_STRONG_PROVIDER` is set.
+
+Fix (2026-10-05, Jules): every TokenMix key hit "Daily request limit exceeded: 500 requests per day", so Jules sessions spun without changing a file. Jules now runs on `opencode/big-pickle`, which needs no key. opencode also hung for 100 s on a one-word prompt through Mistral and NVIDIA (both through the openai-compatible provider; cause not found), so those are not used. The repair agent also treats a spent allowance as a quota stop (rotates key, then falls back to the next model) instead of waiting for a stall.
