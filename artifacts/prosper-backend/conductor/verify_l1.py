@@ -1055,12 +1055,24 @@ def _js_import_integrity_check(unit, unit_dir: Path) -> CheckResult:
                 # The unit exists but never wrote that file (39abd9eb: core_config is a real unit, and
                 # core_config/src/utils/logger is not in it, so four life_system files failed the bundle).
                 _base = unit_dir.parent / m.group(1) / m.group(2)
+                # `./index.js` names the index.ts the bundler resolves (TS-style specifiers): try the
+                # path without its extension too, or every .js specifier is a false positive.
+                _stem = Path(re.sub(r"\.(?:m?js|jsx)$", "", str(_base)))
                 if not any(_c.is_file() for _c in (
-                        [_base] + [Path(str(_base) + _e) for _e in (".ts", ".tsx", ".js", ".mjs", ".jsx", ".json")]
-                        + [_base / _i for _i in ("index.ts", "index.js", "index.tsx")])):
+                        [_base] + [Path(str(_stem) + _e) for _e in (".ts", ".tsx", ".js", ".mjs", ".jsx", ".json")]
+                        + [Path(str(_base) + _e) for _e in (".ts", ".tsx", ".js", ".mjs", ".jsx", ".json")]
+                        + [_stem / _i for _i in ("index.ts", "index.js", "index.tsx")])):
                     failures.append(f"{file_rel}: unresolved import '{m.group(1)}/{m.group(2)}' "
                                     f"(unit '{m.group(1)}' has no such file; import only files a sibling unit really wrote, "
                                     f"or write the helper inline)")
+        # Webpack-only loading (require.context, a glob inside require) cannot be bundled by esbuild
+        # (cccc46db scene_management/scene_loader.ts: require("./scenes/**/*Scene") merged to a non-game
+        # after integration_pass was approved). Each scene has to be imported by name.
+        if re.search(r"require\.context\s*\(|\b(?:require|import)\s*\(\s*(?:[\"'`][^\"'`]*\*[^\"'`]*[\"'`]|`[^`]*\$\{)", content) \
+                and not _bookend_own_only:
+            failures.append(f"{file_rel}: glob, require.context or a computed path in require()/import() cannot be "
+                            f"bundled (cccc46db scene_loader.ts); import every file explicitly by name "
+                            f"(import {{ X }} from './x') and look them up in a map")
         # Only phaser is external in the game bundle and nothing installs other packages, so
         # `import { z } from 'zod'` in a sibling unit failed the integration bundle at integration_pass
         # (383a1b95 score_and_progress). Catch it in the unit that wrote it.

@@ -192,3 +192,24 @@ def test_glue_importing_names_systems_does_not_export_gets_the_real_list():
     assert d and "PlayerController" in d and "CombatSystem, " in d and "inline in glue.ts" in d
     ok = glue.replace("PlayerController, ", "")
     assert phi.glue_defect(ok, [], systems) is None
+
+
+def test_glob_require_fails_l1_and_js_specifier_resolves_to_ts_file(tmp_path):
+    root = _units(tmp_path)
+    f = root / "life_system"
+    (f / "loader.ts").write_text("const s = require('./scenes/**/*Scene');\nexport const x = s;\n")
+    r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
+    assert r.exit_code == 1 and "cannot be bundled" in r.stdout_excerpt
+    (f / "loader.ts").write_text("import { r } from 'score_system/sub/index.js';\nexport const x = r;\n")
+    (root / "score_system" / "sub").mkdir()
+    (root / "score_system" / "sub" / "index.ts").write_text("export const r = 1;\n")
+    r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
+    assert "has no such file" not in (r.stdout_excerpt or "")
+
+
+def test_template_literal_require_fails_l1(tmp_path):
+    root = _units(tmp_path)
+    f = root / "life_system"
+    (f / "loader.ts").write_text("export const l = (k: string) => new (require(`./scenes/${k}Scene`).default)();\n")
+    r = verify_l1._js_import_integrity_check(N(id="life_system", platform="phaser"), f)
+    assert r.exit_code == 1 and "cannot be bundled" in r.stdout_excerpt
