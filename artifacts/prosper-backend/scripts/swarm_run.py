@@ -39,7 +39,15 @@ def events(pid: str) -> list:
         con.close()
 
 
-def judge(pid: str, stall_s: float, since: float = 0.0) -> dict:
+def idle(last: float, gaps: list) -> float:
+    """Seconds since `last` in which this runner (and so the container) was up. A reboot
+    stops every build, and the quiet that follows is not a stalled build."""
+    now = time.time()
+    down = sum(max(0.0, min(b, now) - max(a, last)) for a, b in gaps)
+    return max(0.0, now - last - down)
+
+
+def judge(pid: str, stall_s: float, since: float = 0.0, gaps: list = ()) -> dict:
     # a resubmitted spec keeps its project id, so events from an earlier attempt must not count
     ev = [e for e in events(pid) if time.mktime(time.strptime(e[2], "%Y-%m-%d %H:%M:%S")) - time.timezone >= since]
     if not ev:
@@ -56,9 +64,9 @@ def judge(pid: str, stall_s: float, since: float = 0.0) -> dict:
         # the build ended: units were never approved after the regen rounds, and nothing (no Jules round) followed
         why = (json.loads(ev[-1][1]).get("error") or "build failed")[:120]
         return {**info, "state": "failed", "why": why}
-    if gave_up >= 2 or (gave_up and time.time() - last > stall_s):
+    if gave_up >= 2 or (gave_up and idle(last, gaps) > stall_s):
         return {**info, "state": "failed", "why": "jules gave up"}
-    if time.time() - last > stall_s:
+    if idle(last, gaps) > stall_s:
         return {**info, "state": "failed", "why": f"no events for {int(stall_s / 60)} min"}
     return {**info, "state": "running"}
 
@@ -76,6 +84,13 @@ def main() -> None:
     sp = Path(a.state)
     st = json.loads(sp.read_text()) if sp.exists() else {}
     prog = sp.with_name("progress.json")
+    alive, gapf = sp.with_name("alive"), sp.with_name("gaps.json")
+    gaps = json.loads(gapf.read_text()) if gapf.exists() else []
+    if alive.exists():
+        last_up = float(alive.read_text() or 0)
+        if time.time() - last_up > 120:                  # the runner was not running: container reboot or a restart
+            gaps.append([last_up, time.time()])
+            gapf.write_text(json.dumps(gaps))
 
     def save():
         sp.write_text(json.dumps(st, indent=1))
@@ -90,7 +105,7 @@ def main() -> None:
         running = [i for i, v in st.items() if not v.get("outcome")]
         for i in running:
             v = st[i]
-            j = judge(v["pid"], a.stall * 60, v["submitted"] - 10)
+            j = judge(v["pid"], a.stall * 60, v["submitted"] - 10, gaps)
             v.update({k: j[k] for k in ("jules_rounds", "failed_plays", "events") if k in j})
             if time.time() - v["submitted"] > a.max_hours * 3600 and j["state"] == "running":
                 j = {**j, "state": "timeout"}
@@ -118,6 +133,7 @@ def main() -> None:
             print(time.strftime("%H:%M:%S"), f"#{n} submitted", pid, specs[n]["title"], flush=True)
             save()
         save()
+        alive.write_text(str(time.time()))
         if len(st) >= len(specs) and not running and not pending:
             print("ALL DONE", json.loads(prog.read_text()), flush=True)
             return
