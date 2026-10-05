@@ -99,7 +99,8 @@ def main() -> None:
                 print(time.strftime("%H:%M:%S"), f"#{i}", v["title"], "->", v["outcome"], v.get("why", ""), f"jules={v.get('jules_rounds')}", f"{v['seconds'] // 60}m", flush=True)
         running = [i for i, v in st.items() if not v.get("outcome")]
         # /start answers only after the planning calls, so submit the missing builds side by side, not one after another
-        want = [n for n in range(len(specs)) if str(n) not in st][: max(0, a.parallel - len(running) - len(pending))]
+        draining = sp.with_name("drain").exists()      # touch <state dir>/drain to let builds in flight finish without starting new ones (e.g. before a server restart)
+        want = [] if draining else [n for n in range(len(specs)) if str(n) not in st][: max(0, a.parallel - len(running) - len(pending))]
         for n in want:
             pending[n] = pool.submit(api_start, specs[n])
         for n, fut in list(pending.items()):
