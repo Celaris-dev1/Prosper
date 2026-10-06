@@ -462,7 +462,17 @@ def _slot(provider: str) -> "Optional[asyncio.Semaphore]":
 
 def _free_first(attempt_list: list) -> list:
     """Stable reorder: providers with a free slot first, busy ones after (they stay as fallbacks)."""
+    # A provider the caller named on purpose (the strong provider of the integration unit, an escalation step) is
+    # waited for, not demoted: 10 parallel builds keep its few slots busy, and the unit that needs the stronger model
+    # (6654a559, ec54909a, eb8bcf6c) was silently sent to the weak one instead.
+    try:
+        named = (cost_router.FIRST_PROVIDER_OVERRIDE.get() or "").strip().lower()
+    except Exception:
+        named = ""
+
     def busy(a) -> bool:
+        if named and a[0] == named:
+            return False
         s = _slot(a[0])
         return bool(s and s.locked())
     return sorted(attempt_list, key=busy)
