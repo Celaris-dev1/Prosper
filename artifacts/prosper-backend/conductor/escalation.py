@@ -17,7 +17,7 @@ from typing import Optional
 
 # How many identical consecutive signatures before the first escalation (2 = the second repeat).
 ESCALATE_AFTER = int(os.getenv("PROSPER_ESCALATE_AFTER", "2"))
-DEFAULT_LADDER = "vyce-1,nvidia-01,mistral-01"
+DEFAULT_LADDER = "vyce-1,mistral-02,nara-1"
 
 _TAG = re.compile(r"\b[A-Z][A-Z0-9_]{4,}(?::[A-Za-z0-9_,]+)?")
 # Phrases that name the kind of defect without the identifiers that change on every regeneration.

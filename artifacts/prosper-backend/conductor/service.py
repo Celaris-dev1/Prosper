@@ -147,6 +147,17 @@ class ConductorService:
                   f"({spec.title}) — build already in flight, reusing it.")
             return spec.id
 
+        # Claim the id before the awaited decompose: two overlapping /start calls for one title otherwise each decompose a different
+        # plan, the later save_plan deletes the earlier plan's unit rows, and that build's units never persist state (UPDATE hits no
+        # row), so they stay PENDING and are rebuilt forever.
+        self._building.add(spec.id)
+        try:
+            return await self._start_build_claimed(spec, options)
+        except BaseException:
+            self._building.discard(spec.id)
+            raise
+
+    async def _start_build_claimed(self, spec: ProjectSpec, options: Dict[str, Any]) -> str:
         # Decompose awaited: the plan is small and the LLM call is one shot.
         # This eliminates the /start response race (system_count was always 0
         # because store.get_plan() ran before the background decompose saved).
