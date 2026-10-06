@@ -27,6 +27,8 @@ def reset(pid: str) -> int:
     con.commit()
     con.close()
     shutil.rmtree(PROJECTS / pid, ignore_errors=True)
+    # verification records are keyed on file content: a record from an earlier run is stale evidence for a rebuilt project
+    shutil.rmtree(Path("/workspace/verification") / pid, ignore_errors=True)
     return n
 
 
