@@ -398,6 +398,9 @@ def _low_context_can_take(provider: str, prompt_tokens: int = 0) -> bool:
 # Per-call override of PROSPER_FIRST_PROVIDER (set by the unit builder for units that need the stronger model).
 import contextvars as _cv
 FIRST_PROVIDER_OVERRIDE: "_cv.ContextVar[str]" = _cv.ContextVar("prosper_first_provider", default="")
+# A provider that is the ONLY one a call may use (the integration unit's strong model): a preference falls through to the cheap
+# providers on any hiccup, and B2's integration_pass sent 95 of 167 calls to codestral/agnes, the models that invented the methods.
+ONLY_PROVIDER: "_cv.ContextVar[str]" = _cv.ContextVar("prosper_only_provider", default="")
 
 
 def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: int = 0) -> list:
@@ -570,6 +573,11 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
                 attempts = [a for a in attempts if a[0] == _ov] + [a for a in attempts if a[0] != _ov]
     except Exception as _cp_e:
         print(f"[LLM] custom providers skipped: {_cp_e}")
+    _only = (ONLY_PROVIDER.get() or "").strip().lower()
+    if _only:
+        _kept = [a for a in attempts if a[0] == _only]
+        if _kept:
+            attempts = _kept
     return attempts
 
 def _invalidate_cache():

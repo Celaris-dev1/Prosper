@@ -2886,7 +2886,14 @@ class UnitBuilder:
             _escalated = _esc.TRACKER.provider_for(plan.spec.id, unit.id)
         except Exception:
             _escalated = None
-        if _escalated:
+        _only_tok = None
+        if unit.id in _strong and os.environ.get("PROSPER_STRONG_ONLY", "1") != "0" and os.environ.get("PROSPER_STRONG_PROVIDER"):
+            # The strong unit is built by the strong model alone: no escalation down to the fast providers and no fall-through to them.
+            from core import cost_router as _cr
+            _sp = os.environ["PROSPER_STRONG_PROVIDER"]
+            _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(_sp)
+            _only_tok = _cr.ONLY_PROVIDER.set(_sp)
+        elif _escalated:
             from core import cost_router as _cr
             _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(_escalated)
         elif unit.id in _strong and (os.environ.get("PROSPER_FIRST_PROVIDER") or os.environ.get("PROSPER_STRONG_PROVIDER")):
@@ -2901,6 +2908,9 @@ class UnitBuilder:
             if _tok is not None:
                 from core import cost_router as _cr
                 _cr.FIRST_PROVIDER_OVERRIDE.reset(_tok)
+            if _only_tok is not None:
+                from core import cost_router as _cr
+                _cr.ONLY_PROVIDER.reset(_only_tok)
 
     async def _build_impl(
         self,
