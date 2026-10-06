@@ -987,10 +987,17 @@ class VerificationWiring:
 
         # Check for cached record
         cached_record = self._load_cached_record(unit.id, input_hash, record_root)
+        l1_fresh = None
         if cached_record is not None:
             print(f"🔄 Cache hit for unit {unit.id}, reusing verification record")
             if cached_record.meets_tier(tier):
-                return cached_record
+                # L1 is deterministic and cheap, and a record written under an older, laxer L1 still says PASS for the same bytes
+                # (bf8346a1 economy_engine: a missing named export was approved from a day-old record and failed the merge). Trust the
+                # cache only when L1 still passes today.
+                l1_fresh = await _maybe_await(verify_l1(unit))
+                if l1_fresh.verdict != "FAIL":
+                    return cached_record
+                print(f"🔄 Cached record for unit {unit.id} fails L1 today — discarding it and re-verifying")
 
         # Initialize verification record
         record = VerificationRecord(
@@ -1002,7 +1009,7 @@ class VerificationWiring:
 
         # Run L1 (always required)
         print(f"🔍 Running L1 verification for unit {unit.id}")
-        l1_result = await _maybe_await(verify_l1(unit))
+        l1_result = l1_fresh if l1_fresh is not None else await _maybe_await(verify_l1(unit))
         record.levels[1] = l1_result
 
         # L1 failure routing with patch budget
