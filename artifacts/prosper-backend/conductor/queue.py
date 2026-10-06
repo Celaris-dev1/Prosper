@@ -288,6 +288,11 @@ class BuildQueue:
                 _budget = f"{_cap} regen rounds" if _is_dead_stub else f"{_cap} retries"
                 attempts = self._retries.get(result.unit_id, 0) + 1
                 if _is_dead_stub:
+                    try:
+                        from conductor import targeted_regen as _trg
+                        _trg.record(self.plan.spec.id, result.unit_id, result.notes or "")
+                    except Exception:
+                        pass
                     # The same failure again and again: ask a stronger model next time instead of
                     # the same one (conductor/escalation.py).
                     try:

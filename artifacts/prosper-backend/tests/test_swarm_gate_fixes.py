@@ -276,3 +276,26 @@ def test_guard_covers_local_aliases_of_a_system():
     glue = "const im = ctx.sys.inputManager;\nim.setDragHandler(fn);\nim.getCursors();\n"
     out, n = phi.guard_unknown_calls(glue, cat)
     assert n == 1 and "im.setDragHandler?.(fn);" in out and "im.getCursors();" in out
+
+
+def test_missing_systems_names_get_stand_ins():
+    """6654a559 / ec54909a: glue imported an invented class from './systems' three regens running."""
+    from conductor import phaser_integration as phi
+    systems = "export class GridSystem {}\nexport class UnitSystem {}\nexport function createSystems() {}\n"
+    glue = ("import Phaser from 'phaser';\nimport { GridSystem, UnitSystem, BattleSystem } from './systems';\n"
+            "const b: BattleSystem = ctx.sys.battleSystem ?? new BattleSystem(scene);\n")
+    out, names = phi.shim_missing_names(glue, systems)
+    assert names == ["BattleSystem"]
+    assert "import { GridSystem, UnitSystem } from './systems';" in out
+    assert "type BattleSystem = any;" in out and "const BattleSystem: any = class" in out
+    assert out.index("const BattleSystem") > out.index("from './systems'")
+    # nothing to shim: untouched
+    ok = "import { GridSystem } from './systems';\nlet a = 1;\n"
+    assert phi.shim_missing_names(ok, systems) == (ok, [])
+
+
+def test_import_with_only_missing_names_is_dropped():
+    from conductor import phaser_integration as phi
+    systems = "export class GridSystem {}\n"
+    out, names = phi.shim_missing_names("import { Nope } from './systems';\nlet a = 1;\n", systems)
+    assert names == ["Nope"] and "from './systems'" not in out.split("// stand-in")[0]

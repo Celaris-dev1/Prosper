@@ -1097,6 +1097,48 @@ def repair_glue_imports(glue_src: str, systems_src: str, glue_dir: Path) -> tupl
     return out, fixed
 
 
+def shim_missing_names(glue_src: str, systems_src: str) -> tuple[str, list[str]]:
+    """Names glue.ts imports from './systems' that systems.ts does not export get a local stand-in instead of a failed build.
+    Returns (new source, the names shimmed).
+
+    Observed (6654a559 Pirate Tactics Grid, ec54909a Candy Plinko): the glue imported an invented game class
+    (`BattleSystem`, `CandyPlinko`) from './systems' on every regen, three re-arm rounds in a row, and the build died
+    with no game at all. The model was told the exact exports each time and did not use them, so a repeat is not
+    going to fix itself. The stand-in is an empty class (and type): the game boots, the glue's own fallbacks
+    (`ctx.sys.battleSystem ?? new BattleSystem(scene)`) run, and the play gate and the judge decide whether it plays."""
+    exported = systems_exports(systems_src)
+    if not exported:
+        return glue_src, []
+    missing: list[str] = []
+
+    def sub(m: "re.Match") -> str:
+        keep = []
+        for part in m.group(2).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            name = part.replace("type ", "").split(" as ")[-1].strip()
+            src = part.replace("type ", "").split(" as ")[0].strip()
+            if src in exported:
+                keep.append(part)
+            elif name not in missing:
+                missing.append(name)
+        if len(keep) == len([p for p in m.group(2).split(",") if p.strip()]):
+            return m.group(0)
+        return f"import {m.group(1) or ''}{{ {', '.join(keep)} }} from '{m.group(3)}';" if keep else ""
+
+    out = re.sub(r"""import\s+(type\s+)?\{([^}]*)\}\s+from\s+["'](\./systems|\.\./systems)["'];?""", sub, glue_src)
+    if not missing:
+        return glue_src, []
+    shims = "\n".join(
+        f"// stand-in: './systems' does not export {n}\ntype {n} = any;\nconst {n}: any = class {{ constructor(..._a: any[]) {{}} }};"
+        for n in missing)
+    last = 0
+    for m in re.finditer(r"^import[^;]*;[ \t]*$", out, re.M):
+        last = m.end()
+    return out[:last] + "\n" + shims + out[last:], missing
+
+
 def guard_unknown_calls(glue_src: str, cat: list[dict]) -> tuple[str, int]:
     """Make statement-level calls to methods a generated system does not have optional (`a.b()` ->
     `a.b?.()`). Returns (new source, calls guarded).

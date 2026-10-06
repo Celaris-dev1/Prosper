@@ -2546,6 +2546,11 @@ def _unwired_integration_defect(unit: "Unit", unit_dir: Path, written: list,
             (unit_dir / _phi.GLUE_REL).write_text(_repaired, encoding="utf-8")
             print(f"[conductor] 🛠 integration_pass: repointed {_n_imp} glue.ts import(s) to './systems'")
             _glue_src = _repaired
+        _shimmed, _names = _phi.shim_missing_names(_glue_src, _systems_src)
+        if _names:
+            (unit_dir / _phi.GLUE_REL).write_text(_shimmed, encoding="utf-8")
+            print(f"[conductor] 🛠 integration_pass: glue.ts imported {', '.join(_names)} which './systems' does not export; stand-ins added")
+            _glue_src = _shimmed
         _cat = _phi.catalog(units_root)
         _guarded, _n_g = _phi.guard_unknown_calls(_glue_src, _cat)
         if _n_g:
@@ -3028,6 +3033,15 @@ class UnitBuilder:
                 )
             _reve += "Fix the root cause of THIS failure in the files you emit.\n"
             prompt = prompt + _reve
+        try:
+            from conductor import targeted_regen as _trp
+            _bl = _trp.blamed(plan.spec.id, unit.id, workspace_root / "projects" / plan.spec.id / "units" / unit.id) if _trp.enabled(unit.id) else []
+            if _bl:
+                prompt += ("\n\nTARGETED REGENERATION: only these files failed and will be replaced by what you emit now: "
+                           + ", ".join(_bl) + ". Every other file of this unit already works and stays exactly as it is, "
+                           "so keep the names, exports and scene keys the rest of the unit relies on. Emit the failing files in full.\n")
+        except Exception:
+            pass
 
         # Regeneration context: inject the current emitted file tree so the model
         # sees what already exists (same mechanism as the patch loop's existing-file
@@ -3751,6 +3765,17 @@ class UnitBuilder:
             gen = [(r, b) for r, b in gen if r not in _twins]
             print(f"[conductor] 🔧 {unit.id}: dropped {len(_twins)} .js file(s) that duplicate a .ts module")
         new_paths = {rel for rel, _ in gen}
+        try:
+            # Targeted regen (conductor/targeted_regen.py): on a regen, write only the files the failure named and keep the rest.
+            from conductor import targeted_regen as _tr
+            _tgt = _tr.apply(plan.spec.id, unit.id, unit_dir, gen)
+            if _tgt:
+                _before = len(gen)
+                gen, _kept = _tgt
+                new_paths = {rel for rel, _ in gen} | set(_kept)
+                print(f"[conductor] 🎯 {unit.id}: regenerated {len(gen)} of {_before} file(s) the failure named; kept {len(_kept)} that were fine")
+        except Exception as _tr_e:
+            print(f"[conductor] targeted regen skipped for {unit.id}: {_tr_e}")
 
         # Phaser integration_pass: code writes the wiring (conductor/
         # phaser_integration.py); only the model's glue.ts is kept. Swapped in
