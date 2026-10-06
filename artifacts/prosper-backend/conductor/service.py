@@ -2662,7 +2662,8 @@ class ConductorService:
                        "no-world": "not-playable", "no-canvas": "no-boot", "not-run": "not-run",
                        # a shipped add-on that did not install / failed its self-test is a runtime defect the repair agent can fix;
                        # a build over the render budget is not playable as shipped
-                       "addon-error": "game-error", "over-budget": "not-playable", "look-changed": "not-playable"}
+                       "addon-error": "game-error", "over-budget": "not-playable", "look-changed": "not-playable",
+                       "ugly-look": "not-playable"}
 
     def _verify_threejs_playable(self, pid: str, units_dir, platform: str) -> Optional[Dict[str, Any]]:
         """A three.js build is judged on the state the game reports, not on pixel change: software rendering
@@ -2672,9 +2673,16 @@ class ConductorService:
         from conductor import web3d_play
         r = web3d_play.check(units_dir, keep=units_dir.parent / "web3d_play")
         v = r.get("verdict", "not-run")
+        vis = r.get("visual") or {}
+        if v == "playable" and os.environ.get("PROSPER_VISUAL_GATE", "0") == "1" and vis.get("ok") is False:
+            # the game plays but looks bad (black, flat, empty): hand the repair pass concrete notes about the picture
+            v = "ugly-look"
+            r["detail"] = (f"VISUAL QUALITY {vis.get('score')}/100 (screenshots from the play gate). Fix the look, not the logic: "
+                           + " | ".join(vis.get("notes") or []) + ". Use game.applyLook('<day|dusk|night|neon|overcast|desert|snow|space>') "
+                           "and dress the scene with props (dress(game, ...)) instead of a bare background colour.")
         out = {"project_id": pid, "platform": platform, "verdict": self._WEB3D_VERDICTS.get(v, "error"),
                "gate_verdict": v, "detail": r.get("detail", ""), "console_errors": r.get("console_errors"),
-               "frames": r.get("frames"), "probe": r.get("probe"), "shots": r.get("shots")}
+               "frames": r.get("frames"), "probe": r.get("probe"), "shots": r.get("shots"), "visual": vis or None}
         if v != "playable":
             # The type checker is evidence, not a gate: types are stripped at bundle time, so a call to a
             # method the class never had only fails at runtime. On a failure it names the exact member and

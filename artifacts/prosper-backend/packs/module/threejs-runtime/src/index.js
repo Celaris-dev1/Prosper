@@ -10,3 +10,4 @@ export { ChaseCam, TopDownCam, FirstPersonCam, Shake } from './Camera.js';
 export { AABB, StaticWorld, Mover, Pool, hitXZ } from './Collide.js';
 export { Net, RemoteAvatars } from './Net.js';
 export { LOOKS, LOOK_NAMES, applyLook } from './Look.js';
+export { dress, scatter, groundPlane } from './Props.js';
