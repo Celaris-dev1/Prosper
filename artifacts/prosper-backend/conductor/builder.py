@@ -2892,7 +2892,8 @@ class UnitBuilder:
             from core import cost_router as _cr
             _sp = os.environ["PROSPER_STRONG_PROVIDER"]
             _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(_sp)
-            _only_tok = _cr.ONLY_PROVIDER.set(_sp)
+            # when the strong provider fails, only these capable models stand in (never the fast codestral/agnes that invented methods)
+            _only_tok = _cr.ONLY_PROVIDER.set(os.environ.get("PROSPER_STRONG_CHAIN", f"{_sp},voidai-1,modelrouter-1,groq-02,groq-05"))
         elif _escalated:
             from core import cost_router as _cr
             _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(_escalated)

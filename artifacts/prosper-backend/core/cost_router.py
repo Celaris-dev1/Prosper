@@ -573,9 +573,10 @@ def build_attempt_list(mode: str, budget_pressure: float = 0.0, prompt_tokens: i
                 attempts = [a for a in attempts if a[0] == _ov] + [a for a in attempts if a[0] != _ov]
     except Exception as _cp_e:
         print(f"[LLM] custom providers skipped: {_cp_e}")
-    _only = (ONLY_PROVIDER.get() or "").strip().lower()
+    _only = [n.strip() for n in (ONLY_PROVIDER.get() or "").lower().split(",") if n.strip()]
     if _only:
-        _kept = [a for a in attempts if a[0] == _only]
+        # the named providers, in the order named: the first is the model wanted, the rest only stand in when it fails
+        _kept = [a for n in _only for a in attempts if a[0] == n]
         if _kept:
             attempts = _kept
     return attempts
