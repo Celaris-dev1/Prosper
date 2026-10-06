@@ -1982,10 +1982,13 @@ class ConductorService:
         # Only fires when the browser-play gate actually judged the build
         # PLAYABLE; never blocks on failure.
         _play_verdict = (play_v or {}).get("verdict", "not-run") if isinstance(play_v, dict) else "not-run"
-        if ok and _play_verdict == "playable":
+        # The climb needs a game that plays, not a clean L3/L4: client-side games routinely fail the advisory server
+        # checks (auth_on_all_endpoints, rate_limiting_applied), and gating on `ok` meant it never ran in baseline B.
+        if _play_verdict == "playable":
             _ud, _pl = locals().get("units_dir"), locals().get("platform")
             if _ud is not None and _pl:
                 await self._climb_milestones(plan, _ud, str(_pl), play_v)
+        if ok and _play_verdict == "playable":
             await self._crystallize_build_success(plan, play_v, ok)
 
         return bool(ok)
