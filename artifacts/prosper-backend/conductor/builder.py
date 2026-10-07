@@ -981,6 +981,7 @@ async def retrieve_learned_context(
     *,
     top_k: int = 4,
     candidate_pool: int = 24,
+    project_title: str = "",
 ) -> str:
     """
     bugs.txt SPECIAL SECTION 1 fix B / SECTION 2 fix C: consult Prosper's
@@ -1061,7 +1062,15 @@ async def retrieve_learned_context(
             tags = [str(t or "").lower() for t in (c.get("tags") or [])]
             return any(t in target_tags for t in tags)
 
-        matches = [c for c in crystals if _matches_unit(c)][:top_k]
+        matches = [c for c in crystals if _matches_unit(c)]
+        if project_title:
+            try:   # a remembered snippet that names another project leaks that project's title into this build
+                from conductor import brief_lint as _bl
+                if _bl.guard_enabled() or os.environ.get("PROSPER_RETRIEVAL_ISOLATE", "0") == "1":
+                    matches = _bl.isolate_crystals(matches, project_title)
+            except Exception:
+                pass
+        matches = matches[:top_k]
 
         if not matches:
             return ""
@@ -2954,7 +2963,7 @@ class UnitBuilder:
         # are read, keeping cross-unit imports aligned with real exports).
         # bugs.txt SPECIAL SECTION 1 fix B: pre-fetch learned-knowledge crystals
         # (async — build_prompt itself stays sync) keyed on platform+genre.
-        _learned = await retrieve_learned_context(unit)
+        _learned = await retrieve_learned_context(unit, project_title=plan.spec.title)
         # Reuse the best proven template skill for this platform/genre/scale
         # (conductor/build_skills.py) — real files from a build that played.
         try:

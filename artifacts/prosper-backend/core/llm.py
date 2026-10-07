@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import time
 from typing import AsyncGenerator, Dict, List, Optional, Union
 
@@ -478,6 +479,16 @@ def _free_first(attempt_list: list) -> list:
     return sorted(attempt_list, key=busy)
 
 
+_ERROR_REPLY_RE = re.compile(r"^\s*\[?\s*(an\s+)?(internal\s+)?error\s+occurred\b[^\n]{0,200}reference:\s*\S+", re.I | re.S)
+
+
+def provider_error_reply(text: str) -> bool:
+    """True when a provider answered HTTP 200 with its own error notice as the reply
+    ('[An error occurred. Reference: chat_...]'). It is a failed call, not an answer: the next provider must serve it."""
+    t = (text or "").strip()
+    return 0 < len(t) < 600 and bool(_ERROR_REPLY_RE.match(t))
+
+
 async def llm_call(
     prompt: Union[str, List[Union[str, Dict]]],
     system: Optional[str] = None,
@@ -600,6 +611,8 @@ async def llm_call(
                     ),
                     timeout=_PROVIDER_WALL_CLOCK_CAP,
                 )
+                if provider_error_reply(content):
+                    raise RuntimeError(f"provider error reply: {content.strip()[:160]}")
                 if circuit:
                     circuit.record_success()
                 _log_usage(provider=provider, model=model, mode=mode, ok=True, seconds=round(time.time() - _t_attempt, 2), tokens=tokens_used,
@@ -655,7 +668,7 @@ async def llm_call(
                 # 429 / sustained timeouts → cooldown so the next call skips
                 # this provider entirely instead of re-burning its retry cycle.
                 err_l = str(e).lower()
-                if "currently unavailable" in err_l or "service_unavailable" in err_l:
+                if "currently unavailable" in err_l or "service_unavailable" in err_l or "provider error reply" in err_l:
                     _mark_rate_limited_skipped(provider, _RATE_LIMIT_SHORT_TTL)
                 if "429" in str(e) or "rate limit" in err_l or "timed out" in err_l \
                         or "timeout" in err_l:

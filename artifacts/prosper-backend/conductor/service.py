@@ -1842,11 +1842,18 @@ class ConductorService:
                     # call-time via the closure cell below).
                     _play_transcript = play_v.get("transcript") or play_v.get("detail") or ""
                     verdict = play_v.get("verdict", "not-run")
-                    if verdict == "playable" and os.environ.get("PROSPER_BRIEF_LINT", "0") == "1":
-                        # a build that boots can still show another project's title or broken text: fail it into the repair loop with the evidence
+                    from conductor import brief_lint as _bl_mod
+                    if verdict == "playable" and _bl_mod.guard_enabled():
+                        # a build that boots can still show another project's title or broken text: fix a copied title, else fail it into the repair loop with the evidence
                         try:
                             from conductor import brief_lint
                             _bl = brief_lint.lint(units_dir, plan.spec.title)
+                            if not _bl["ok"]:
+                                _edits = brief_lint.fix_titles(units_dir, plan.spec.title)
+                                if _edits:
+                                    self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.titlefix",
+                                                                       payload={"edits": _edits[:10]}))
+                                    _bl = brief_lint.lint(units_dir, plan.spec.title)
                             self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.lint",
                                                                payload={"ok": _bl["ok"], "findings": _bl["findings"][:10]}))
                             if not _bl["ok"]:
@@ -1855,6 +1862,21 @@ class ConductorService:
                                 verdict = "not-playable"
                         except Exception as _e:
                             print(f"[conductor] brief lint skipped: {_e}")
+                    if verdict == "playable":
+                        try:   # a vision model compares screenshots of the built game with the spec (PROSPER_BRIEF_VISION=1)
+                            from conductor import brief_vision
+                            if brief_vision.enabled():
+                                _brief = f"{plan.spec.one_liner or ''} {plan.spec.description or ''}".strip()
+                                _bv = await asyncio.get_running_loop().run_in_executor(
+                                    None, lambda: brief_vision.check(units_dir, plan.spec.title, _brief, Path(units_dir).parent / "brief_vision"))
+                                self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.vision",
+                                                                   payload={"ok": _bv["ok"], "match": _bv.get("match"), "notes": _bv.get("notes", [])[:6]}))
+                                if _bv["ok"] is False:
+                                    play_v = {**play_v, "verdict": "not-playable", "detail": brief_vision.summarize(_bv),
+                                              "attributed_unit": "integration_pass"}
+                                    verdict = "not-playable"
+                        except Exception as _e:
+                            print(f"[conductor] brief vision skipped: {_e}")
                     print(f"[conductor] Browser playability for {plan.spec.id}: {verdict} ({play_v.get('detail','')[:80]})")
                     browser_native = any(tok in platform for tok in ("phaser", "javascript", "js"))
                     # Jules, the repair agent (conductor/repair_agent.py): before failing a

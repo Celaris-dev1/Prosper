@@ -9,11 +9,19 @@ shooter (the spec asked for a desert zombie shooter). These checks are determini
   runtime-*       the same checks on the text the game actually displays (a probe collects it)
 
     python -m conductor.brief_lint <units_dir> --title "Swarm 029 Cooking Quiz" [--known titles.json]
+
+Switches (all off by default):
+  PROSPER_BRIEF_GUARD=1        lint after the play gate; a copied title is swapped for the spec title (fix_titles) and the lint run
+                               again, anything left fails the build into the repair loop; builder memory snippets that name another
+                               project are dropped (isolate_crystals). PROSPER_BRIEF_LINT=1 is the older name for the same switch.
+  PROSPER_RETRIEVAL_ISOLATE=1  only the memory snippet filter, without the lint.
+  PROSPER_BRIEF_VISION=1       conductor.brief_vision: screenshots of the built game judged against the brief by a vision model.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -111,6 +119,60 @@ def lint(units: Path, title: str, known: Optional[Set[str]] = None, runtime_text
     if runtime_texts:
         f += lint_texts([{"text": t} for t in runtime_texts], title, known, runtime=True)
     return {"ok": not f, "findings": f}
+
+
+def guard_enabled() -> bool:
+    """PROSPER_BRIEF_GUARD=1 (or the older PROSPER_BRIEF_LINT=1) turns on the lint, the title fix and retrieval isolation."""
+    return os.environ.get("PROSPER_BRIEF_GUARD", "0") == "1" or os.environ.get("PROSPER_BRIEF_LINT", "0") == "1"
+
+
+def fix_titles(units: Path, title: str, known: Optional[Set[str]] = None) -> List[Dict[str, str]]:
+    """Put this spec's own title where another project's title was copied in.
+
+    Works on the foreign-title findings only: a known title found inside a string is swapped for the spec title; a generic leftover
+    ('Swarm 012') that is the whole string is replaced entirely. The built bundle (units/main.js) gets the same swap so the game
+    shows it without a rebuild. Returns the edits made."""
+    units = Path(units)
+    known = known if known is not None else known_titles()
+    esc = json.dumps(title)[1:-1]
+    edits: List[Dict[str, str]] = []
+    for f in lint(units, title, known)["findings"]:
+        if f["check"] != "foreign-title" or not f.get("file"):
+            continue
+        hit, text = f.get("matches", ""), f.get("text", "")
+        if not hit:
+            continue
+        whole = hit in known
+        old = hit if whole else (text if len(text) < len(hit) + 12 else "")
+        if not old:
+            continue
+        for rel in {f["file"], "main.js"}:
+            p = units / rel
+            if not p.is_file():
+                continue
+            try:
+                src = p.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            new_src = re.sub(re.escape(old), lambda _m: esc, src, flags=re.I)
+            if new_src != src:
+                p.write_text(new_src, encoding="utf-8")
+                edits.append({"file": rel, "old": old, "new": title})
+    return edits
+
+
+def isolate_crystals(crystals: List[Dict[str, Any]], project_title: str, known: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
+    """Drop remembered build snippets that name another project (their menu titles leak into the new build)."""
+    known = known if known is not None else known_titles()
+    mine = _norm(project_title)
+    others = [n for n in (_norm(t) for t in known) if n and n != mine and n not in mine and mine not in n]
+    kept = []
+    for c in crystals:
+        blob = _norm(" ".join(str(c.get(k) or "") for k in ("title", "text", "summary", "content")))
+        if any(o in blob for o in others) or any(rx.search(blob) for rx in GENERIC_FOREIGN):
+            continue
+        kept.append(c)
+    return kept
 
 
 def summarize(res: Dict[str, Any], limit: int = 6) -> str:
