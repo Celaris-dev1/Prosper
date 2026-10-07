@@ -1842,6 +1842,19 @@ class ConductorService:
                     # call-time via the closure cell below).
                     _play_transcript = play_v.get("transcript") or play_v.get("detail") or ""
                     verdict = play_v.get("verdict", "not-run")
+                    if verdict == "playable" and os.environ.get("PROSPER_BRIEF_LINT", "0") == "1":
+                        # a build that boots can still show another project's title or broken text: fail it into the repair loop with the evidence
+                        try:
+                            from conductor import brief_lint
+                            _bl = brief_lint.lint(units_dir, plan.spec.title)
+                            self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.lint",
+                                                               payload={"ok": _bl["ok"], "findings": _bl["findings"][:10]}))
+                            if not _bl["ok"]:
+                                play_v = {**play_v, "verdict": "not-playable", "detail": brief_lint.summarize(_bl),
+                                          "attributed_unit": "integration_pass"}
+                                verdict = "not-playable"
+                        except Exception as _e:
+                            print(f"[conductor] brief lint skipped: {_e}")
                     print(f"[conductor] Browser playability for {plan.spec.id}: {verdict} ({play_v.get('detail','')[:80]})")
                     browser_native = any(tok in platform for tok in ("phaser", "javascript", "js"))
                     # Jules, the repair agent (conductor/repair_agent.py): before failing a
