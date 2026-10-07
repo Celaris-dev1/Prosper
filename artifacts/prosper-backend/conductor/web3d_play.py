@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -66,6 +67,17 @@ def _check_once(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
                 "probe": {k: probe.get(k) for k in ("scene0", "scene1", "startedBy", "movedBy", "bodies",
                                                     "response", "fps", "gameState", "live", "render", "expectAddons")}})
     out["addons"] = probe.get("addons")
+    try:   # advisory look score from the gate's own screenshots (not part of the verdict until calibrated on real shots)
+        from conductor import visual_quality
+        out["visual"] = visual_quality.score_dir(shots)
+        from conductor import visual_judge
+        if visual_judge.enabled():
+            j = visual_judge.judge(shots, os.environ.get("PROSPER_BRIEF", ""))
+            out["visual"]["vlm"] = j
+            if j:
+                out["visual"]["notes"] = list(out["visual"]["notes"]) + j["fixes"]
+    except Exception as e:
+        out["visual"] = {"score": None, "ok": None, "notes": [f"visual check failed: {e}"]}
     return out
 
 
@@ -78,6 +90,8 @@ def main() -> int:
     print(f"WEB3D_PLAY_VERDICT: {v['verdict']}")
     print(v.get("detail", ""))
     print("probe:", json.dumps(v.get("probe")))
+    if v.get("visual"):
+        print("visual:", v["visual"].get("score"), "; ".join(v["visual"].get("notes") or []))
     if v.get("shots"):
         print("screenshots:", v["shots"])
     return 0 if v["verdict"] == "playable" else 1

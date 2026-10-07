@@ -1381,7 +1381,12 @@ def build_prompt(
         context += (
             "\n\nTHREE.JS 3D CONTRACT (a state-based play gate enforces it):\n"
             "- Import three as `import * as THREE from 'three'` (an import map resolves it; never vendor or "
-            "rewrite the path). Addons come from 'three/addons/...' (EffectComposer, UnrealBloomPass, ...).\n"
+            "rewrite the path). Addons come from 'three/addons/...' (EffectComposer, UnrealBloomPass, ...); "
+            "`THREE.FontLoader`, `THREE.TextGeometry`, `THREE.OrbitControls` and `THREE.GLTFLoader` do NOT exist on the core "
+            "namespace (they throw 'is not a constructor'): import them from addons, and draw text with a canvas texture or an HTML overlay.\n"
+            "- Never leave the world as only a GridHelper over the background colour. Add a ground (a large PlaneGeometry with a "
+            "MeshStandardMaterial, a colour that differs from the sky), a sky colour or gradient on scene.background, a directional "
+            "light with shadows, and some props; one flat colour over most of the screen fails the visual gate.\n"
             "- Create ONE THREE.WebGLRenderer. The pipeline wraps it so the gate can read the scene: you need "
             "call nothing. Drive the loop with requestAnimationFrame and clamp the step: "
             "`const dt = Math.min(clock.getDelta(), 0.05)`.\n"

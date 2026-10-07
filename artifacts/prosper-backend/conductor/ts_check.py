@@ -289,6 +289,26 @@ def repair_relative_imports(units_dir: Path) -> List[str]:
     return log
 
 
+# Classes that live in three/addons, not on the core THREE namespace: `new THREE.FontLoader()` throws "is not a constructor" at load.
+_ADDON_ONLY = ("FontLoader", "TextGeometry", "OrbitControls", "GLTFLoader", "FBXLoader", "OBJLoader", "DRACOLoader", "RGBELoader",
+               "PointerLockControls", "FirstPersonControls", "TransformControls", "EffectComposer", "RenderPass", "UnrealBloomPass",
+               "ShaderPass", "OutputPass", "CSS2DRenderer", "CSS2DObject", "CSS3DRenderer", "Sky", "Water", "SkeletonUtils")
+_ADDON_USE_RE = re.compile(r"(?<![\w.])THREE\.(" + "|".join(_ADDON_ONLY) + r")\b")
+
+
+def addon_namespace_misuse(text: str) -> List[str]:
+    """Names of addon-only classes used as `THREE.<Name>` in code (comments ignored)."""
+    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(("//", "*", "/*")))
+    return sorted(dict.fromkeys(_ADDON_USE_RE.findall(code)))
+
+
+def _is_test_file(rel: str) -> bool:
+    """Test files are never bundled (the entry is the integration unit's main), so their imports (chai, vitest) must not fail the gate."""
+    inner = rel.split("/", 1)[-1]
+    base = posixpath.basename(inner)
+    return inner.startswith(("tests/", "test/")) or ".test." in base or ".spec." in base or base.startswith("test_")
+
+
 def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
     """{importing unit: [problems]} for imports the bundler cannot resolve or whose names do not exist.
 
@@ -306,6 +326,8 @@ def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
         return "; unit " + seg + " has: " + " | ".join(names) if names else ""
 
     for rel in files:
+        if _is_test_file(rel):
+            continue
         unit, inner = rel.split("/", 1)
         try:
             text = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
@@ -336,7 +358,7 @@ def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
     # 'design-subagent' package) is bundled as a silent stub, so `combatDesign.boltSpeed` was undefined and
     # the unit threw at load (T7). Tell the owner to define the values itself.
     for rel in files:
-        if rel.split("/", 1)[1].startswith(("tests/", "test/")) or ".test." in rel:
+        if _is_test_file(rel):
             continue
         try:
             text = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
@@ -349,6 +371,18 @@ def cross_unit_imports(units_dir: Path) -> Dict[str, List[str]]:
                 f"{rel.split('/', 1)[1]}: imports '{spec}', which is not a package in the browser build (only 'three' and "
                 f"'three/addons/...' resolve; anything else is bundled as an empty stub). Define those values in this unit's own "
                 f"file, or import a sibling unit by relative path")
+    for rel in files:
+        if _is_test_file(rel):
+            continue
+        try:
+            text = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for name in addon_namespace_misuse(text):
+            found.setdefault(files[rel], []).append(
+                f"{rel.split('/', 1)[1]}: THREE.{name} does not exist on the core namespace (it throws '{name} is not a constructor' at load). "
+                f"Import it: `import {{ {name} }} from 'three/addons/...'` (loaders, controls and postprocessing live there). For on-screen text "
+                f"use a canvas texture or an HTML overlay, not TextGeometry")
     for u in found:
         found[u] = list(dict.fromkeys(found[u]))
     return found

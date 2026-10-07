@@ -75,3 +75,23 @@ def inspect_model(path: Path) -> Dict[str, Any]:
 def check_assets(paths: List[Path]) -> List[Dict[str, Any]]:
     """Inspect each model; returns only the ones with problems."""
     return [r for r in (inspect_model(p) for p in paths) if r["problems"]]
+
+
+# Generated meshes (image -> mesh) are lumpy at best; only a mesh that clears these checks may be used, otherwise the caller
+# keeps the curated kit model. Triangle bounds reject empty and runaway output; the aspect check rejects slivers and slabs.
+GEN_TRIS_MIN, GEN_TRIS_MAX, GEN_MIN_ASPECT = 150, 80_000, 0.04
+
+
+def check_generated_mesh(path: Path) -> Dict[str, Any]:
+    """{ok, problems, info}: ok means the mesh may be used as a background prop."""
+    info = inspect_model(path)
+    problems = list(info.get("problems", []))
+    tris = info.get("triangles", 0)
+    if tris and tris < GEN_TRIS_MIN:
+        problems.append(f"only {tris} triangles (min {GEN_TRIS_MIN}): too coarse to read as an object")
+    if tris > GEN_TRIS_MAX:
+        problems.append(f"{tris} triangles (max {GEN_TRIS_MAX}): too heavy for a prop")
+    size = info.get("size")
+    if size and max(size) > 0 and min(size) / max(size) < GEN_MIN_ASPECT:
+        problems.append(f"degenerate shape {size}: a sliver or a flat slab")
+    return {"ok": not problems, "problems": problems, "info": info}

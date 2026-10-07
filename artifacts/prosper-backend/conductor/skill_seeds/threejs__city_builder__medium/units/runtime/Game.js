@@ -19,6 +19,7 @@ import { Audio } from './Audio.js';
 import { Input } from './Input.js';
 import { Ui } from './Ui.js';
 import { a11y } from './util.js';
+import { applyLook } from './Look.js';
 
 const QUALITY = [   // index 0 is best; the loop steps down when the frame rate stays low
   { name: 'high', pixelRatio: 2, bloom: true, shadows: true },
@@ -146,6 +147,9 @@ export class Game {
     this.bloom.resolution.set(Math.max(256, w >> 1), Math.max(144, h >> 1));
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
+
+  // Named look (lighting, sky, fog, exposure, bloom): see Look.js for the names.
+  applyLook(name = 'day', over = {}) { return applyLook(this, name, over); }
 
   // Convenience: sun + hemisphere light with shadows sized for an area of `size` units.
   addSun({ color = 0xffffff, intensity = 2.2, sky = 0x88aaff, ground = 0x223344, size = 40, dir = [-0.5, 1, 0.4] } = {}) {
