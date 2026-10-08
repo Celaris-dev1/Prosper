@@ -123,7 +123,7 @@ def main() -> None:
         running = [i for i, v in st.items() if not v.get("outcome")]
         # /start answers only after the planning calls, so submit the missing builds side by side, not one after another
         draining = sp.with_name("drain").exists()      # touch <state dir>/drain to let builds in flight finish without starting new ones (e.g. before a server restart)
-        want = [] if draining else [n for n in range(len(specs)) if str(n) not in st and allowed(n)][: max(0, a.parallel - len(running) - len(pending))]
+        want = [] if draining else [n for n in range(len(specs)) if str(n) not in st and n not in pending and allowed(n)][: max(0, a.parallel - len(running) - len(pending))]
         for n in want:
             pending[n] = pool.submit(api_start, specs[n])
         for n, fut in list(pending.items()):
