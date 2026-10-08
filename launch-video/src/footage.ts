@@ -9,10 +9,9 @@ export const footageTitles: string[] = [
   'Sky Lane Circuit',
   'Orbital Trader',
   'Cozy City',
-  'Zombie Arena',
 ];
 
-export const footageSlotFrames = 44; // 3 beats at 123 BPM
+export const footageSlotFrames = 52; // 3 beats at 103.4 BPM
 
 // Tag alternates 3D / 2D by slot index (slot 1 = 3D).
 export const footageTag = (index: number): '2D' | '3D' => (index % 2 === 0 ? '3D' : '2D');

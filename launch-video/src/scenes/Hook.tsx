@@ -11,7 +11,7 @@ export const Hook = () => {
   const chars = Math.floor(interpolate(frame, [6, 60], [0, LINE1.length], CLAMP));
   const blink = Math.floor(frame / 15) % 2 === 0;
   const line2 = ramp(frame, 66, 24);
-  const out = lin(frame, 104, 16, 1, 0);
+  const out = lin(frame, 109, 16, 1, 0);
 
   return (
     <AbsoluteFill
