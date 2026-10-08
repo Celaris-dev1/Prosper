@@ -12,7 +12,7 @@ export const footageTitles: string[] = [
   'Zombie Arena',
 ];
 
-export const footageSlotFrames = 45; // 1.5 s at 30 fps
+export const footageSlotFrames = 44; // 3 beats at 123 BPM
 
 // Tag alternates 3D / 2D by slot index (slot 1 = 3D).
 export const footageTag = (index: number): '2D' | '3D' => (index % 2 === 0 ? '3D' : '2D');

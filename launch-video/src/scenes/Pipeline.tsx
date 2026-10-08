@@ -20,9 +20,9 @@ const ROWS: Row[] = [
   {text: 'Licence audit: all assets cleared'},
 ];
 
-const STEP = 39; // ~1.3 s per row
-const FIRST = 6;
-const TICK_DELAY = 14;
+const STEP = 44; // 3 beats at 123 BPM
+const FIRST = 0;
+const TICK_DELAY = 15; // one beat after the row appears
 const FAIL_TO_PASS = 30; // frames after the fail row appears
 
 const rowStart = (i: number) => FIRST + i * STEP;

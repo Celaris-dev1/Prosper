@@ -12,16 +12,17 @@ import {Ownership} from './scenes/Ownership';
 import {End} from './scenes/End';
 
 // Scene timing in frames at 30 fps (1800 total = 60 s).
+// Each scene starts on a beat of the 123 BPM bed (public/audio/beats.json).
 export const SCENES = {
-  hook: {from: 0, dur: 120},        // 0-4 s
-  oldWay: {from: 120, dur: 150},    // 4-9 s
-  wordmark: {from: 270, dur: 90},   // 9-12 s
-  prompt: {from: 360, dur: 240},    // 12-20 s
-  pipeline: {from: 600, dur: 300},  // 20-30 s
-  footage: {from: 900, dur: 360},   // 30-42 s
-  numbers: {from: 1260, dur: 240},  // 42-50 s
-  ownership: {from: 1500, dur: 150}, // 50-55 s
-  end: {from: 1650, dur: 150},      // 55-60 s
+  hook: {from: 0, dur: 118},
+  oldWay: {from: 118, dur: 146},
+  wordmark: {from: 264, dur: 92},
+  prompt: {from: 356, dur: 245},
+  pipeline: {from: 601, dur: 295},
+  footage: {from: 896, dur: 363},
+  numbers: {from: 1259, dur: 246},
+  ownership: {from: 1505, dur: 146},
+  end: {from: 1651, dur: 149},
 } as const;
 
 export const ProsperLaunch = () => {

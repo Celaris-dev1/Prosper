@@ -9,7 +9,7 @@ const PANEL = {left: 410, top: 280, width: 1100, height: 520};
 // Send button, in absolute frame coordinates.
 const BTN = {left: 1270, top: 680, width: 200, height: 80};
 const BTN_CENTER = {x: BTN.left + BTN.width / 2, y: BTN.top + BTN.height / 2};
-const CLICK_FRAME = 195; // 18.5 s into the video (360 + 195 = 555)
+const CLICK_FRAME = 200; // on the beat at video frame 556
 
 export const Prompt = () => {
   const frame = useCurrentFrame();
