@@ -30,7 +30,7 @@ PROMPT = ("Brief: {brief}\nThe game's intended title: {title}\n\nThe images are 
           '"genre_seen":"...","garbled_art":true|false,"broken_text":true|false,"problems":["up to 3 concrete problems"],'
           '"fixes":["up to 3 concrete fixes"]}}')
 # gemini answered the screenshot questions in testing; the judges' default providers (nara-1, modelrouter-1) returned nothing
-PROVIDERS = tuple(n.strip() for n in os.environ.get("PROSPER_BRIEF_VISION_PROVIDERS", "google-1,nara-1,modelrouter-1").split(",") if n.strip())
+PROVIDERS = tuple(n.strip() for n in os.environ.get("PROSPER_BRIEF_VISION_PROVIDERS", "google-1,vyce-1,groq-02").split(",") if n.strip())
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "brief-shots.cjs"
 
 
