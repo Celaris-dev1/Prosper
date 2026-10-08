@@ -1842,41 +1842,7 @@ class ConductorService:
                     # call-time via the closure cell below).
                     _play_transcript = play_v.get("transcript") or play_v.get("detail") or ""
                     verdict = play_v.get("verdict", "not-run")
-                    from conductor import brief_lint as _bl_mod
-                    if verdict == "playable" and _bl_mod.guard_enabled():
-                        # a build that boots can still show another project's title or broken text: fix a copied title, else fail it into the repair loop with the evidence
-                        try:
-                            from conductor import brief_lint
-                            _bl = brief_lint.lint(units_dir, plan.spec.title)
-                            if not _bl["ok"]:
-                                _edits = brief_lint.fix_titles(units_dir, plan.spec.title)
-                                if _edits:
-                                    self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.titlefix",
-                                                                       payload={"edits": _edits[:10]}))
-                                    _bl = brief_lint.lint(units_dir, plan.spec.title)
-                            self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.lint",
-                                                               payload={"ok": _bl["ok"], "findings": _bl["findings"][:10]}))
-                            if not _bl["ok"]:
-                                play_v = {**play_v, "verdict": "not-playable", "detail": brief_lint.summarize(_bl),
-                                          "attributed_unit": "integration_pass"}
-                                verdict = "not-playable"
-                        except Exception as _e:
-                            print(f"[conductor] brief lint skipped: {_e}")
-                    if verdict == "playable":
-                        try:   # a vision model compares screenshots of the built game with the spec (PROSPER_BRIEF_VISION=1)
-                            from conductor import brief_vision
-                            if brief_vision.enabled():
-                                _brief = f"{plan.spec.one_liner or ''} {plan.spec.description or ''}".strip()
-                                _bv = await asyncio.get_running_loop().run_in_executor(
-                                    None, lambda: brief_vision.check(units_dir, plan.spec.title, _brief, Path(units_dir).parent / "brief_vision"))
-                                self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.vision",
-                                                                   payload={"ok": _bv["ok"], "match": _bv.get("match"), "notes": _bv.get("notes", [])[:6]}))
-                                if _bv["ok"] is False:
-                                    play_v = {**play_v, "verdict": "not-playable", "detail": brief_vision.summarize(_bv),
-                                              "attributed_unit": "integration_pass"}
-                                    verdict = "not-playable"
-                        except Exception as _e:
-                            print(f"[conductor] brief vision skipped: {_e}")
+                    play_v, verdict = await self._brief_gates(plan, units_dir, play_v, verdict)
                     print(f"[conductor] Browser playability for {plan.spec.id}: {verdict} ({play_v.get('detail','')[:80]})")
                     browser_native = any(tok in platform for tok in ("phaser", "javascript", "js"))
                     # Jules, the repair agent (conductor/repair_agent.py): before failing a
@@ -1886,6 +1852,12 @@ class ConductorService:
                     # logged to repairs.jsonl so repeat fixes become pipeline fixes.
                     if browser_native and verdict != "playable" and verdict not in ("not-run", "no-run"):   # a gate that could not run is a host problem: no repair agent either
                         play_v, verdict = await self._try_repair(plan, units_dir, platform, play_v, verdict)
+                        # the repair agent's own gate is the play gate only: check the repaired build against the brief too
+                        play_v, verdict = await self._brief_gates(plan, units_dir, play_v, verdict)
+                        if verdict not in ("playable", "not-run", "no-run") and play_v.get("attributed_unit") == "integration_pass" \
+                                and str(play_v.get("detail", "")).startswith("BRIEF MISMATCH"):
+                            play_v, verdict = await self._try_repair(plan, units_dir, platform, play_v, verdict)
+                            play_v, verdict = await self._brief_gates(plan, units_dir, play_v, verdict)
                         _play_transcript = play_v.get("transcript") or play_v.get("detail") or ""
                     # missing-assets (rc 7) was produced but never gated.
                     # c3b4723c: a gate that timed out ("error") skipped this
@@ -2107,6 +2079,46 @@ class ConductorService:
                 _regate()   # leave the merged bundle matching the kept source
         except Exception as e:
             print(f"[conductor] milestone ladder skipped for {pid}: {e}")
+
+    async def _brief_gates(self, plan, units_dir, play_v: Dict[str, Any], verdict: str) -> tuple:
+        """The brief-fidelity checks (PROSPER_BRIEF_GUARD, PROSPER_BRIEF_VISION) on a build the play gate passed. Returns (play_v, verdict):
+        unchanged when everything passes or the checks are off, else a not-playable verdict naming the mismatch."""
+        from conductor import brief_lint as _bl_mod
+        if verdict == "playable" and _bl_mod.guard_enabled():
+            # a build that boots can still show another project's title or broken text: fix a copied title, else fail it into the repair loop with the evidence
+            try:
+                from conductor import brief_lint
+                _bl = brief_lint.lint(units_dir, plan.spec.title)
+                if not _bl["ok"]:
+                    _edits = brief_lint.fix_titles(units_dir, plan.spec.title)
+                    if _edits:
+                        self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.titlefix",
+                                                           payload={"edits": _edits[:10]}))
+                        _bl = brief_lint.lint(units_dir, plan.spec.title)
+                self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.lint",
+                                                   payload={"ok": _bl["ok"], "findings": _bl["findings"][:10]}))
+                if not _bl["ok"]:
+                    play_v = {**play_v, "verdict": "not-playable", "detail": brief_lint.summarize(_bl),
+                              "attributed_unit": "integration_pass"}
+                    verdict = "not-playable"
+            except Exception as _e:
+                print(f"[conductor] brief lint skipped: {_e}")
+        if verdict == "playable":
+            try:   # a vision model compares screenshots of the built game with the spec (PROSPER_BRIEF_VISION=1)
+                from conductor import brief_vision
+                if brief_vision.enabled():
+                    _brief = f"{plan.spec.one_liner or ''} {plan.spec.description or ''}".strip()
+                    _bv = await asyncio.get_running_loop().run_in_executor(
+                        None, lambda: brief_vision.check(units_dir, plan.spec.title, _brief, Path(units_dir).parent / "brief_vision"))
+                    self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="brief.vision",
+                                                       payload={"ok": _bv["ok"], "match": _bv.get("match"), "notes": _bv.get("notes", [])[:6]}))
+                    if _bv["ok"] is False:
+                        play_v = {**play_v, "verdict": "not-playable", "detail": brief_vision.summarize(_bv),
+                                  "attributed_unit": "integration_pass"}
+                        verdict = "not-playable"
+            except Exception as _e:
+                print(f"[conductor] brief vision skipped: {_e}")
+        return play_v, verdict
 
     async def _try_repair(self, plan, units_dir, platform: str, play_v: Dict[str, Any],
                           verdict: str) -> tuple:

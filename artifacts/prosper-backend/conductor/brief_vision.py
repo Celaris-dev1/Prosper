@@ -10,6 +10,7 @@ never a pass and never a fail.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -76,10 +77,11 @@ def ask(images: List[str], title: str, brief: str) -> Optional[Dict[str, Any]]:
 
 
 def decide(v: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """ok False only on a clear mismatch: match 'no', another game's title, or broken text. 'partial' passes with notes."""
+    """ok False on a clear mismatch: match 'no', another game's title, broken text, or garbled art in a game that only partly
+    matches. 'partial' alone passes with notes."""
     if v is None:
         return {"ok": None, "notes": ["brief-match unmeasured: no vision answer"]}
-    bad = v["match"] == "no" or v["wrong_title"] or v["broken_text"]
+    bad = v["match"] == "no" or v["wrong_title"] or v["broken_text"] or (v["garbled_art"] and v["match"] != "yes")
     return {"ok": not bad, "match": v["match"], "notes": v["problems"] + v["fixes"], "detail": v}
 
 
@@ -94,8 +96,27 @@ def all_blank(images: List[str]) -> bool:
     return bool(ms) and all(m["dominant_frac"] >= 0.995 and m["edges"] < 0.001 for m in ms)
 
 
+def runtime_findings(images: List[str], title: str) -> List[Dict[str, Any]]:
+    """Deterministic lint of the text the game showed while it was captured (texts.json beside the frames)."""
+    if not images:
+        return []
+    f = Path(images[0]).parent / "texts.json"
+    try:
+        texts = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    from conductor import brief_lint
+    return brief_lint.lint_texts([{"text": t, "file": "runtime"} for t in texts if isinstance(t, str)], title, brief_lint.known_titles(), runtime=True)
+
+
 def check(units: Path, title: str, brief: str = "", keep: Optional[Path] = None) -> Dict[str, Any]:
     images = capture(units, keep)
+    rt = runtime_findings(images, title)
+    if rt:   # the game itself displayed another project's name or broken text: no model needed
+        why = "; ".join(f"{x['check']}: '{x.get('text', '')}'" for x in rt[:3])
+        return {"ok": False, "match": "no", "notes": [f"on-screen text: {why}"],
+                "detail": {"match": "no", "wrong_title": any("foreign-title" in x["check"] for x in rt), "broken_text": any("bad-text" in x["check"] for x in rt),
+                           "shown_title": rt[0].get("text", ""), "genre_seen": "", "garbled_art": False, "problems": [], "fixes": []}}
     if images and all_blank(images):
         return {"ok": None, "notes": ["brief-match unmeasured: every captured frame is one flat colour"]}
     return decide(ask(images, title, brief))

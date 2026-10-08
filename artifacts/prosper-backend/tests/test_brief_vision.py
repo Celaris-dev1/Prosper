@@ -52,3 +52,21 @@ def test_blank_capture_is_unmeasured_not_a_fail(tmp_path, monkeypatch):
     monkeypatch.setattr(bv, "ask", lambda *a, **k: asked.append(1))
     r = bv.check(tmp_path, "t", "b")
     assert r["ok"] is None and not asked
+
+
+def test_garbled_art_fails_only_when_the_game_is_not_a_clear_match():
+    assert bv.decide(_v(garbled_art=True))["ok"] is True
+    assert bv.decide(_v(match="partial", garbled_art=True))["ok"] is False
+
+
+def test_text_the_game_showed_fails_without_a_model(tmp_path, monkeypatch):
+    import json
+    shots = tmp_path / "s"
+    shots.mkdir()
+    (shots / "1_menu.png").write_bytes(b"x")
+    (shots / "texts.json").write_text(json.dumps(["Bench Breakout Plus", "Score: NaN"]))
+    monkeypatch.setattr(bv, "capture", lambda *a, **k: [str(shots / "1_menu.png")])
+    asked = []
+    monkeypatch.setattr(bv, "ask", lambda *a, **k: asked.append(1))
+    r = bv.check(tmp_path, "Swarm 026 Desert Zombie Shooter", "b")
+    assert r["ok"] is False and not asked and r["detail"]["wrong_title"] and r["detail"]["broken_text"]

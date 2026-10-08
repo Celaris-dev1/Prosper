@@ -48,6 +48,7 @@ def test_platformer_kit_maps_roles_and_leaves_unplaced(tmp_path, monkeypatch):
 
 
 def test_no_kit_for_other_genres_or_3d():
-    assert curated_kits.kit_for("shooter", "phaser+js") is None
+    assert curated_kits.kit_for("shooter", "phaser+js") is not None     # a space-shooter kit exists now
+    assert curated_kits.kit_for("visual_novel", "phaser+js") is None
     assert curated_kits.kit_for("platformer", "godot+gdscript") is None
     assert curated_kits.kit_for("platformer", "phaser+js") is not None

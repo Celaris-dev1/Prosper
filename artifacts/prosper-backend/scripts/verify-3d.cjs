@@ -25,9 +25,9 @@ const EPS = 0.05;
   const context = await browser.newContext({ viewport: { width: W, height: H }, ignoreHTTPSErrors: true });
   const page = await context.newPage();
   const lines = [];
-  page.on('console', (m) => lines.push(m.type() + ': ' + m.text()));
+  // "Failed to load resource: 404" names nothing on its own; append the file so a missing favicon (benign) can be told from a missing asset
+  page.on('console', (m) => lines.push(m.type() + ': ' + m.text() + (/^Failed to load resource/.test(m.text()) && m.location() && m.location().url ? ' ' + m.location().url : '')));
   page.on('pageerror', (e) => lines.push('error: PAGEERROR ' + e.message));
-  page.on('response', (r) => { if (r.status() >= 400) lines.push('error: HTTP ' + r.status() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '')); });
   const analyzer = await browser.newPage();
   const colours = async (buf) => analyzer.evaluate(async (b64) => {
     const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();

@@ -35,6 +35,24 @@ from conductor.orchestrator_client import OrchestratorClient
 # Test Fixtures
 # ──────────────────────────────────────────────────────────────────────────────
 
+# the builder rejects a reply with no file blocks (format non-compliance), so the mocked model answers with one small file
+VALID_EMIT = (
+    '{"security_checklist": {}, "produced_contracts": [], "tests_summary": ""}\n'
+    "=== FILE: service/main.py ===\n"
+    "def handler():\n    return 1\n"
+    "=== END FILE ===\n"
+    "=== END OF RESPONSE ===\n"
+)
+
+
+@pytest.fixture(autouse=True)
+def _route_secret(monkeypatch):
+    """The API middleware checks PROSPER_SECRET_KEY (no hardcoded default any more) and the licence gate answers 402 until a licence
+    is active; the route tests send this secret and run as a developer build."""
+    monkeypatch.setenv("PROSPER_SECRET_KEY", "prospernwo")
+    monkeypatch.setenv("PROSPER_SKIP_LICENSE", "1")
+
+
 @pytest.fixture
 def temp_workspace():
     """Create a temporary workspace directory."""
@@ -324,8 +342,8 @@ async def test_t06_unit_builder_patch_budget_exhaustion_escalates_to_gate(sample
 
             result = await builder.build(plan, unit, registry, temp_workspace)
 
-            # Should have exhausted patch budget and escalated
-            assert "CC5_V2_VERIFICATION_FAILED" in result.notes
+            # Should have exhausted patch budget and escalated: the failed L1 check stays in the notes for the gate
+            assert "L1_FAIL:syntax" in result.notes
             assert result.state == UnitState.AWAITING_REVIEW or result.state == UnitState.FAILED
 
 
@@ -503,7 +521,7 @@ async def test_t10_build_queue_sequential_for_dependent_units(temp_workspace):
     # so the three A→B→C units each emit one valid file instead of hanging on a
     # real LLM call.
     from unittest.mock import patch
-    empty = '{"files": [], "security_checklist": {}, "produced_contracts": [], "tests_summary": "", "contract_change_requests": []}'
+    empty = VALID_EMIT
     with patch("core.llm.llm_call", new_callable=AsyncMock) as mock_llm:
         mock_llm.return_value = empty
         results = await queue.drive(parallel=True)
@@ -758,7 +776,7 @@ async def test_t14_mcp_research_hook_skips_when_not_connected():
 
         # Mock MCP registry to return not connected, and llm_call so the
         # UnitBuilder's direct llm_call doesn't reach a real model.
-        empty = '{"files": [], "security_checklist": {}, "produced_contracts": [], "tests_summary": "", "contract_change_requests": []}'
+        empty = VALID_EMIT
         with patch("core.mcp_registry.get_registry") as mock_get_registry:
             with patch("core.llm.llm_call", new_callable=AsyncMock) as mock_llm:
                 mock_llm.return_value = empty
