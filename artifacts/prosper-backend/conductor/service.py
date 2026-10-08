@@ -187,7 +187,12 @@ class ConductorService:
             except Exception as _res_e:
                 print(f"[conductor] resume check skipped: {_res_e}")
         if plan is None:
-            plan = await self._decompose(spec)
+            # a planning call that never answers held the single-flight claim for good and left the caller waiting (Final 3D 03, 15 min
+            # with no event); give up after a bound so the claim is released and the caller can submit again
+            try:
+                plan = await asyncio.wait_for(self._decompose(spec), timeout=float(os.getenv("PROSPER_DECOMPOSE_TIMEOUT_S", "420")))
+            except asyncio.TimeoutError:
+                raise RuntimeError(f"decompose timed out for {spec.id} ({spec.title}); resubmit")
             self.store.save_plan(plan)
             self._retire_stale_units(plan)
         for unit in plan.units:
