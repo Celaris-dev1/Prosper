@@ -56,7 +56,7 @@ export const ProsperLaunch = () => {
       <Sequence from={SCENES.end.from} durationInFrames={SCENES.end.dur}>
         <End />
       </Sequence>
-      {audio.bed ? <Audio src={audio.bed} volume={0.5} /> : null}
+      {audio.bed ? <Audio src={audio.bed} volume={1} /> : null}
     </AbsoluteFill>
   );
 };

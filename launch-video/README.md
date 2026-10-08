@@ -49,7 +49,7 @@ Set `passed` and `medianMinutes` to real numbers. While a value is `null` the vi
 
 Put any of these in `public/audio/`. Missing files are skipped:
 
-- `bed.mp3`: background music bed, played at volume 0.5 for the whole video
+- `bed.mp3`: background music bed, played at volume 1 for the whole video (file is pre-levelled to about -18 LUFS)
 - `tick.wav`: plays on each pipeline gate
 - `click.wav`: plays when the Send button is clicked
 
