@@ -1,0 +1,215 @@
+"""Template-first builds.
+
+A brief whose genre maps to a hand-made, gate-verified template seed (conductor/skill_seeds/<platform>__<family>__<scale>)
+is built from that seed instead of from scratch: the seed's units are copied into the project, its knobs (title, layout,
+difficulty, colours, time of day ...) are filled from the brief by one text-only LLM call and validated against the knob
+schema, and the result goes through the same play gate as any other build. LLM-written units never reach the scene, so
+the build keeps the template's art direction, models and lighting.
+
+Off unless PROSPER_TEMPLATE_FIRST=1. Any miss (no matching seed, gate fails) returns None and the caller falls back to
+the normal decompose-and-build path.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+SEEDS = Path(__file__).resolve().parent / "skill_seeds"
+_SKIP = shutil.ignore_patterns("node_modules", "__pycache__", ".git")
+
+
+def enabled() -> bool:
+    return os.getenv("PROSPER_TEMPLATE_FIRST", "0") == "1"
+
+
+def _engine(platform: str) -> Optional[str]:
+    p = (platform or "").lower()
+    if "three" in p or p in ("3d", "web3d"):
+        return "threejs"
+    if "phaser" in p or p in ("", "js", "html5", "web"):
+        return "phaser"
+    return None
+
+
+def _family(engine: str, genre: str, text: str) -> str:
+    from conductor import game_families as gf
+    if engine == "threejs":
+        return gf.family_of_3d(genre, text)
+    return gf.family_of(genre, text)
+
+
+def _gated(seed: Path) -> bool:
+    try:
+        m = json.loads((seed / "pack.json").read_text())
+    except Exception:
+        return False
+    return (m.get("verified") or {}).get("level") == "gated" and (seed / "units").is_dir()
+
+
+def match_seed(platform: str, genre: str, text: str, scale: str = "small") -> Optional[Path]:
+    """The gated seed for this brief, preferring the asked scale, then small, medium, large."""
+    eng = _engine(platform)
+    if not eng:
+        return None
+    fam = _family(eng, genre, text)
+    if fam.startswith("unknown"):
+        return None
+    # seeds of this family: 3D seeds are named by family; 2D seeds by genre (platformer, runner) with the family in pack.json
+    by_genre: Dict[str, Dict[str, Path]] = {}
+    for d in sorted(SEEDS.glob(f"{eng}__*__*")):
+        _, g, sc = d.name.split("__", 2)
+        try:
+            pf = (json.loads((d / "pack.json").read_text()).get("family") or "").split(":")[-1]
+        except Exception:
+            continue
+        if (g == fam or pf == fam) and _gated(d):
+            by_genre.setdefault(g, {})[sc] = d
+    if not by_genre:
+        return None
+    words = f" {genre} {text} ".lower()
+    # the seed whose own genre word the brief uses wins ("endless runner" -> runner, not platformer)
+    g = next((g for g in by_genre if re.search(rf"\b{re.escape(g.replace('_', ' '))}", words)), None) or sorted(by_genre)[0]
+    order = [scale] + [s for s in ("small", "medium", "large") if s != scale]
+    return next((by_genre[g][s] for s in order if s in by_genre[g]), None)
+
+
+def knobs(seed: Path) -> List[Dict[str, Any]]:
+    try:
+        return list(json.loads((seed / "pack.json").read_text()).get("knobs") or [])
+    except Exception:
+        return []
+
+
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def validate(ks: List[Dict[str, Any]], values: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep only values that pass the knob schema; everything else falls back to the default."""
+    from conductor.packs.manifest import knob_value_problems
+    out: Dict[str, Any] = {}
+    for k in ks:
+        key = k.get("key") or k.get("name")
+        v = values.get(key, values.get(k.get("name")))
+        if v is None:
+            continue
+        if k.get("type") == "int" and isinstance(v, float) and v.is_integer():
+            v = int(v)
+        if k.get("type") == "string" and isinstance(v, str):
+            # colour knobs (default "#rrggbb") must stay colours
+            if isinstance(k.get("default"), str) and _HEX.match(k["default"]) and not _HEX.match(v):
+                continue
+            v = v.strip()[:40]
+            if not v:
+                continue
+        if not knob_value_problems(k, v):
+            out[key] = v
+    return out
+
+
+_SYSTEM = ("You configure a game template from a player's brief. Answer with one JSON object only: "
+           "knob key -> value. Use only the listed keys and only allowed values. Pick values that match the "
+           "brief's theme, mood and colours. Keep titles short and in capitals.")
+
+
+def fill_knobs(seed: Path, title: str, brief: str, ask=None) -> Dict[str, Any]:
+    ks = knobs(seed)
+    if not ks:
+        return {}
+    lines = []
+    for k in ks:
+        key = k.get("key") or k.get("name")
+        rng = (f" one of {k['choices']}" if k.get("choices") else
+               f" {k.get('type')} {k.get('min', '')}..{k.get('max', '')}" if k.get("type") in ("int", "float") else
+               f" {k.get('type')}")
+        lines.append(f"- {key}:{rng} (default {k.get('default')!r}) {k.get('doc', '')}")
+    prompt = f"Game title: {title}\nBrief: {brief}\n\nKnobs:\n" + "\n".join(lines)
+    values: Dict[str, Any] = {}
+    try:
+        if ask is None:
+            from conductor.judging import vision
+            ask = lambda s, p: vision.parse_json(vision.ask(s, p) or "")
+        got = ask(_SYSTEM, prompt)
+        if isinstance(got, dict):
+            values = got
+    except Exception as e:
+        print(f"[template-first] knob fill failed: {e}")
+    out = validate(ks, values)
+    # the player's own title always wins over the template's
+    tk = next((k for k in ks if (k.get("key") or k.get("name")) == "title" and k.get("type") == "string"), None)
+    if tk and title:
+        out["title"] = title.strip().upper()[:40]
+    return out
+
+
+def write_config(units: Path, values: Dict[str, Any]) -> Path:
+    cfg = units / "asset_manifest" / "config.json"
+    base: Dict[str, Any] = {}
+    if cfg.is_file():
+        try:
+            base = json.loads(cfg.read_text())
+        except Exception:
+            base = {}
+    base.update(values)
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    cfg.write_text(json.dumps(base, indent=2))
+    return cfg
+
+
+def materialize(seed: Path, project_dir: Path, title: str, brief: str, ask=None) -> Tuple[Path, Dict[str, Any]]:
+    units = project_dir / "units"
+    if units.exists():
+        shutil.rmtree(units)
+    shutil.copytree(seed / "units", units, ignore=_SKIP)
+    values = fill_knobs(seed, title, brief, ask=ask)
+    write_config(units, values)
+    return units, values
+
+
+def gate(units: Path, platform: str, family: str, pid: str) -> Dict[str, Any]:
+    import importlib.util
+    backend = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("prosper_repair_check", backend / "scripts" / "repair_check.py")
+    rc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rc)  # type: ignore[union-attr]
+    return rc.check(units, platform, family, pid=pid)
+
+
+def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None) -> Optional[Dict[str, Any]]:
+    """Build `spec` from a template. Returns the play verdict when it passed, else None (caller falls back)."""
+    text = f"{spec.title} {getattr(spec, 'one_liner', '') or ''} {spec.description}"
+    seed = match_seed(spec.platform or "", spec.genre or "", text)
+    if not seed:
+        return None
+    eng = _engine(spec.platform or "")
+    fam = seed.name.split("__")[1]
+    pdir = Path(workspace) / "projects" / spec.id
+    print(f"[template-first] {spec.id}: building from {seed.name}")
+    _event(store, spec.id, "build.started", {"title": spec.title, "unit_count": 0, "template": seed.name})
+    units, values = materialize(seed, pdir, spec.title, text, ask=ask)
+    _event(store, spec.id, "template.applied", {"template": seed.name, "knobs": values})
+    platform = "threejs" if eng == "threejs" else "phaser+js"
+    try:
+        v = (gate_fn or gate)(units, platform, fam, spec.id)
+    except Exception as e:
+        v = {"verdict": "not-run", "detail": f"{type(e).__name__}: {e}"}
+    v = {k: v[k] for k in v if k != "frames"}
+    _event(store, spec.id, "browser.play", {**v, "template": seed.name})
+    if v.get("verdict") != "playable":
+        print(f"[template-first] {spec.id}: gate said {v.get('verdict')}, falling back")
+        return None
+    _event(store, spec.id, "build.completed", {"results": 0, "failed": 0, "template": seed.name})
+    return v
+
+
+def _event(store: Any, pid: str, kind: str, payload: Dict[str, Any]) -> None:
+    if store is None:
+        return
+    try:
+        from conductor.models import BuildEvent
+        store.append_event(BuildEvent(project_id=pid, unit_id=None, kind=kind, payload=payload))
+    except Exception as e:
+        print(f"[template-first] event {kind} not stored: {e}")

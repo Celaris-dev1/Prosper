@@ -52,3 +52,10 @@ def test_no_kit_for_other_genres_or_3d():
     assert curated_kits.kit_for("visual_novel", "phaser+js") is None
     assert curated_kits.kit_for("platformer", "godot+gdscript") is None
     assert curated_kits.kit_for("platformer", "phaser+js") is not None
+
+
+def test_threejs_platform_gets_no_2d_kit():
+    # "threejs" contains "js"; it used to match the 2D browser platforms and hand a 3D racer flat PNG car sprites
+    assert curated_kits.kit_for("racing", "threejs") is None
+    assert curated_kits.kit_for("racing", "three.js") is None
+    assert curated_kits.kit_for("racing", "phaser") is not None

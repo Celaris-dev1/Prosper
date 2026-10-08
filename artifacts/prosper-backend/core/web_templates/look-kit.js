@@ -4,6 +4,7 @@
 // falls back to the renderer's original render, and window.PROSPER_LOOK = false turns the whole kit off.
 // No network: all textures are generated on a canvas, the environment comes from the vendored RoomEnvironment.
 import * as THREE from 'three-real';
+import { autoDress } from './prosper-assets.js';
 import { RoomEnvironment } from './three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from './three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from './three/addons/postprocessing/RenderPass.js';
@@ -192,7 +193,11 @@ export function installLook(renderer) {
       if (!state.tier) { state.tier = tierFor(renderer); if (state.tier === 'low') renderer.shadowMap.enabled = false; }
       if (!state.prepared.has(scene)) { try { prepareScene(renderer, scene, camera); } catch (e) { warn('prepare', e); state.prepared.add(scene); } }
       if (state.sky && state.sky.parent === scene) state.sky.position.copy(camera.position);
-      if (state.scanTick++ % 30 === 0) { try { upgradeMaterials(renderer, scene); } catch (e) { warn('materials', e); } }
+      if (state.scanTick++ % 30 === 0) {
+        try { upgradeMaterials(renderer, scene); } catch (e) { warn('materials', e); }
+        // primitive-built bodies (a player car of boxes) get the build's downloaded model
+        if (window.PROSPER_DRESS !== false) { try { autoDress(scene); } catch (e) { warn('dress', e); } }
+      }
       syncPairs();
       const now = performance.now();
       if (!state.tStart) state.tStart = now;

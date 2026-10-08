@@ -450,6 +450,9 @@ def kit_for(genre: str, platform: str) -> Optional[Dict[str, Any]]:
     if g not in KITS:
         from conductor.game_families import family_of
         g = family_of(g)
+    # "threejs" contains "js": a 3D platform must not match the 2D list, or a three.js racer gets flat PNG car sprites
+    if "three" in p or "3d" in p or "godot" in p:
+        return None
     if g in KITS and (not p or any(t in p for t in _BROWSER_2D)):
         return KITS[g]
     return None

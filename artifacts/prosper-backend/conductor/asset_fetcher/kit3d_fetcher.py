@@ -27,9 +27,9 @@ SYNONYMS: Dict[str, List[str]] = {
     "ship": ["craft"], "spaceship": ["craft"], "starship": ["craft"], "vessel": ["craft"], "fighter": ["craft"], "shuttle": ["craft"],
     "freighter": ["craft", "cargo"], "crate": ["crate", "box", "barrel"], "box": ["crate", "box", "barrel"], "barrel": ["barrel", "fuel"],
     "asteroid": ["meteor", "rock"], "cell": ["fuel", "battery", "cell"], "planet": ["terrain", "crater"], "station": ["hangar", "structure", "platform"],
-    "vehicle": ["car", "craft"], "automobile": ["car"], "coin": ["coin"], "tower": ["tower"], "tree": ["tree"],
+    "vehicle": ["car", "craft"], "rock": ["rock", "cliff", "stone"], "boulder": ["rock", "stone"], "cactus": ["cactus", "plant"], "automobile": ["car"], "coin": ["coin"], "tower": ["tower"], "tree": ["tree"],
 }
-_GENERIC = {"player", "enemy", "hint", "model", "object", "item", "thing", "star", "system", "world", "level", "main", "the", "and", "game", "3d"}
+_GENERIC = {"sprite", "image", "icon", "png", "asset", "player", "enemy", "hint", "model", "object", "item", "thing", "star", "system", "world", "level", "main", "the", "and", "game", "3d"}
 
 
 def _words(text: str) -> List[str]:

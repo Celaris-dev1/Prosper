@@ -304,6 +304,13 @@ def build_asset_manifest_from_spec(
         # A 2D browser engine can't use a 3D mesh as a texture.
         if ptype == "model" and any(t in (platform or "").lower() for t in ("phaser", "javascript", "web", "html")):
             ptype = "sprite"
+        # A 3D engine can't place a flat sprite in its world: what a 2D design calls a sprite is a mesh (car, rock) or a surface
+        # texture (track, ground) in three.js. Without this a three.js racer got PNG car sprites and drew boxes instead.
+        if _is_3d and ptype == "sprite":
+            nw = re.sub(r"[_\-]+", " ", name.lower())
+            if re.search(r"\b(background|sky|skybox|icon|ui|hud|button|portrait|font)\b", nw):
+                continue
+            ptype = "material" if re.search(r"\b(tile|tileset|ground|floor|road|track|terrain|texture|surface|grass|sand)\b", nw) else "model"
         keywords = _audio_search_keywords(ptype, name, prompt)
         entries.append({
             "entity_id": f"hint_{name.replace(' ', '_')[:24]}",
@@ -318,7 +325,7 @@ def build_asset_manifest_from_spec(
     ordered_types = ["model", "material", "sprite", "sfx", "music"]
     for asset_type in ordered_types:
         terms = mapping.get(asset_type, [])
-        if not terms or (asset_type == "model" and _is_2d_web):
+        if not terms or (asset_type == "model" and _is_2d_web) or (asset_type == "sprite" and _is_3d):
             continue
         for i, term in enumerate(terms[:2]):  # max 2 terms per type
             if used >= max_assets:

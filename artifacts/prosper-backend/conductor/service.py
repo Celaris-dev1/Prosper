@@ -187,6 +187,20 @@ class ConductorService:
             except Exception as _res_e:
                 print(f"[conductor] resume check skipped: {_res_e}")
         if plan is None:
+            # template-first: a brief that maps to a gated template is built from it (knobs filled from the brief); a miss or a
+            # failed gate falls through to the normal decompose-and-build path below
+            from conductor import template_build
+            if template_build.enabled():
+                try:
+                    _tv = await asyncio.to_thread(template_build.build, spec, self.workspace, self.store)
+                except Exception as _tf_e:
+                    _tv = None
+                    print(f"[conductor] template-first skipped: {_tf_e}")
+                if _tv:
+                    self.store.save_plan(ProjectPlan(spec=spec, units=[], rationale="template-first"))
+                    self._building.discard(spec.id)
+                    return spec.id
+        if plan is None:
             # a planning call that never answers held the single-flight claim for good and left the caller waiting (Final 3D 03, 15 min
             # with no event); give up after a bound so the claim is released and the caller can submit again
             try:

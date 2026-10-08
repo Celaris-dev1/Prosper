@@ -5498,8 +5498,9 @@ Be surgical."""
             dest = asset_dir / "downloaded" / rel_dest
             dest.parent.mkdir(parents=True, exist_ok=True)
             try:
-                if src_p.suffix.lower() == ".gltf" or e.get("type") == "material":
-                    # A .gltf points at a .bin and textures next to it by relative
+                if src_p.suffix.lower() == ".gltf" or e.get("type") == "material" or (
+                        src_p.suffix.lower() == ".glb" and (src_p.parent / "Textures").is_dir()):
+                    # A .gltf (or a Kenney .glb with a Textures/ folder) points at files next to it by relative
                     # path: copy the whole model folder and keep the file names.
                     dest = asset_dir / "downloaded" / e["entity_id"] / src_p.name
                     shutil.copytree(src_p.parent, dest.parent, dirs_exist_ok=True)

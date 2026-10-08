@@ -1110,6 +1110,8 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
             # the look kit (tone mapping, sky, env light, soft shadows, high-tier post) ships beside the probe; it imports
             # the vendored addons (RoomEnvironment, EffectComposer, bloom), so the addon set is shipped with it
             file_tree["prosper/look-kit.js"] = (_wt / "look-kit.js").read_text(encoding="utf-8")
+            file_tree["prosper/prosper-assets.js"] = (_wt / "prosper-assets.js").read_text(encoding="utf-8")
+            import_map_entries["prosper/assets"] = "./prosper/prosper-assets.js"
             need_addons = True
         elif spec.startswith("three/examples/jsm/") or spec.startswith("three/addons/"):
             tail = spec.split("/jsm/", 1)[1] if "/jsm/" in spec else spec[len("three/addons/"):]
