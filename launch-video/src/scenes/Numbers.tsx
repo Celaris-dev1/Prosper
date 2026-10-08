@@ -60,9 +60,13 @@ export const Numbers = () => {
           fontFamily: sans,
         }}
       >
-        <span style={{fontSize: 150, fontWeight: 600, color: colors.pass, fontVariantNumeric: 'tabular-nums'}}>
-          {counter}
-        </span>
+        {stats.passed === null ? (
+          <span style={{fontFamily: serif, fontStyle: 'italic', fontSize: 150, lineHeight: 1, color: colors.text2}}>—</span>
+        ) : (
+          <span style={{fontFamily: sans, fontSize: 150, fontWeight: 600, lineHeight: 1, color: colors.pass, fontVariantNumeric: 'tabular-nums'}}>
+            {counter}
+          </span>
+        )}
         <span style={{fontSize: 56, fontWeight: 400, color: colors.text2}}>passed</span>
         {stats.passed === null ? <Placeholder /> : null}
       </div>
@@ -73,7 +77,7 @@ export const Numbers = () => {
           display: 'flex',
           alignItems: 'center',
           fontFamily: mono,
-          fontSize: 26,
+          fontSize: 34,
           color: colors.muted,
           opacity: median,
         }}

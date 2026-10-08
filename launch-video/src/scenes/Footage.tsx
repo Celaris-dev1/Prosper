@@ -30,9 +30,9 @@ const Slot = ({index}: {index: number}) => {
           <div style={{marginTop: 24, fontFamily: sans, fontWeight: 600, fontSize: 96, color: colors.text}}>
             {title}
           </div>
-          <div style={{marginTop: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, fontFamily: mono, fontSize: 24}}>
+          <div style={{marginTop: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, fontFamily: mono, fontSize: 32}}>
             {footageTitles.map((t, i) => (
-              <span key={t} style={{color: i === index ? colors.accentHi : colors.muted}}>
+              <span key={t} style={{fontSize: 32, color: i === index ? colors.accentHi : colors.muted}}>
                 {i === index ? '▸ ' : '  '}
                 {t}
               </span>

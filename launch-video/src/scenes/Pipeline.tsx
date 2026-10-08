@@ -33,11 +33,11 @@ const Tick = ({frame, start, color, glyph}: {frame: number; start: number; color
     <span
       style={{
         display: 'inline-flex',
-        width: 40,
+        width: 48,
         justifyContent: 'center',
         color: on ? color : colors.muted,
         fontFamily: mono,
-        fontSize: 34,
+        fontSize: 38,
         opacity: on ? 1 : 0.7,
       }}
     >
@@ -59,9 +59,9 @@ export const Pipeline = () => {
     <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', opacity: panelIn * out}}>
       <div
         style={{
-          width: 1100,
+          width: 1200,
           boxSizing: 'border-box',
-          padding: '40px 56px 48px',
+          padding: '48px 64px 56px',
           background: colors.panel,
           border: `1px solid ${colors.line}`,
           borderRadius: 16,
@@ -70,8 +70,8 @@ export const Pipeline = () => {
         }}
       >
         <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 28}}>
-          <span style={{fontFamily: sans, fontWeight: 500, fontSize: 28, color: colors.text}}>Pipeline</span>
-          <span style={{fontFamily: mono, fontSize: 24, color: colors.muted}}>
+          <span style={{fontFamily: sans, fontWeight: 500, fontSize: 32, color: colors.text}}>Pipeline</span>
+          <span style={{fontFamily: mono, fontSize: 28, color: colors.muted}}>
             gates {done}/{ROWS.length}
           </span>
         </div>
@@ -88,11 +88,11 @@ export const Pipeline = () => {
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                height: 66,
+                height: 80,
                 opacity: appear,
                 transform: `translateX(${(1 - appear) * -14}px)`,
                 fontFamily: mono,
-                fontSize: 34,
+                fontSize: 38,
                 color: colors.text,
               }}
             >
@@ -100,9 +100,9 @@ export const Pipeline = () => {
                 <span
                   style={{
                     display: 'inline-flex',
-                    width: 40,
+                    width: 48,
                     justifyContent: 'center',
-                    fontSize: 34,
+                    fontSize: 38,
                     fontFamily: mono,
                     color: swap > 0.5 ? colors.pass : frame >= start + TICK_DELAY ? colors.fail : colors.muted,
                   }}
@@ -145,7 +145,7 @@ export const Pipeline = () => {
           );
         })}
 
-        <div style={{marginTop: 30, height: 6, borderRadius: 3, background: colors.line, overflow: 'hidden'}}>
+        <div style={{marginTop: 36, height: 6, borderRadius: 3, background: colors.line, overflow: 'hidden'}}>
           <div
             style={{
               height: '100%',

@@ -5,9 +5,9 @@ import {CLAMP, lin, ramp} from '../motion';
 import {useAudioAssets} from '../audio';
 
 const PROMPT = 'A neon 3D racer with ghost laps and item boxes';
-const PANEL = {left: 410, top: 300, width: 1100, height: 420};
+const PANEL = {left: 410, top: 280, width: 1100, height: 520};
 // Send button, in absolute frame coordinates.
-const BTN = {left: 1290, top: 616, width: 180, height: 64};
+const BTN = {left: 1270, top: 680, width: 200, height: 80};
 const BTN_CENTER = {x: BTN.left + BTN.width / 2, y: BTN.top + BTN.height / 2};
 const CLICK_FRAME = 195; // 18.5 s into the video (360 + 195 = 555)
 
@@ -22,8 +22,8 @@ export const Prompt = () => {
 
   // Cursor glides from bottom-right to the send button, then clicks.
   const cur = {
-    x: interpolate(frame, [150, 192], [1620, BTN_CENTER.x], CLAMP),
-    y: interpolate(frame, [150, 192], [880, BTN_CENTER.y], CLAMP),
+    x: interpolate(frame, [150, 192], [1640, BTN_CENTER.x], CLAMP),
+    y: interpolate(frame, [150, 192], [940, BTN_CENTER.y], CLAMP),
   };
   const cursorOpacity = lin(frame, 146, 10, 0, 1) * (1 - lin(frame, 206, 12, 0, 1));
   const pressed = frame >= CLICK_FRAME && frame < CLICK_FRAME + 8;
@@ -40,7 +40,7 @@ export const Prompt = () => {
           width: PANEL.width,
           height: PANEL.height,
           boxSizing: 'border-box',
-          padding: 40,
+          padding: 48,
           background: colors.panel,
           border: `1px solid ${colors.line}`,
           borderRadius: 16,
@@ -49,22 +49,22 @@ export const Prompt = () => {
           transform: `translateY(${(1 - panelIn) * 20}px)`,
         }}
       >
-        <div style={{display: 'flex', alignItems: 'center', gap: 14, fontFamily: sans, fontWeight: 500, fontSize: 30, color: colors.text}}>
+        <div style={{display: 'flex', alignItems: 'center', gap: 14, fontFamily: sans, fontWeight: 500, fontSize: 28, color: colors.text}}>
           <span style={{width: 10, height: 10, borderRadius: 5, background: colors.accent, boxShadow: `0 0 12px ${colors.accent}`}} />
           Conductor
         </div>
         <div
           style={{
             marginTop: 28,
-            height: 150,
+            height: 200,
             boxSizing: 'border-box',
             padding: 24,
             background: colors.raised,
             border: `1px solid ${colors.lineStrong}`,
             borderRadius: 12,
             fontFamily: sans,
-            fontSize: 38,
-            lineHeight: 1.35,
+            fontSize: 44,
+            lineHeight: 1.3,
             color: colors.text,
           }}
         >
@@ -73,7 +73,7 @@ export const Prompt = () => {
             style={{
               display: 'inline-block',
               width: 3,
-              height: 40,
+              height: 44,
               marginLeft: 4,
               verticalAlign: 'middle',
               background: colors.accentHi,
@@ -94,7 +94,7 @@ export const Prompt = () => {
             color: '#fff',
             fontFamily: sans,
             fontWeight: 600,
-            fontSize: 26,
+            fontSize: 28,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
