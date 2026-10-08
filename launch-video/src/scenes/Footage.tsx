@@ -13,48 +13,53 @@ const Slot = ({index}: {index: number}) => {
   const file = footageFile(n);
   const title = footageTitles[index] ?? `Game ${n}`;
   const tag = footageTag(index);
-  const fade = lin(frame, 0, 6);
   const has = hasFile(file);
+  const inT = lin(frame, 0, 5);
+  // slow push in, alternating direction per slot
+  const push = 1 + (frame / footageSlotFrames) * 0.04;
+  const drift = (index % 2 === 0 ? -1 : 1) * (frame / footageSlotFrames) * 12;
 
   return (
-    <AbsoluteFill style={{opacity: fade, background: colors.panel}}>
-      {has ? (
-        <AbsoluteFill>
-          <OffthreadVideo src={staticFile(file)} style={{width: '100%', height: '100%', objectFit: 'cover'}} />
-        </AbsoluteFill>
-      ) : (
-        <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center'}}>
-          <div style={{fontFamily: mono, fontSize: 36, color: colors.muted, letterSpacing: '0.12em'}}>
-            FOOTAGE {n}
-          </div>
-          <div style={{marginTop: 24, fontFamily: sans, fontWeight: 600, fontSize: 96, color: colors.text}}>
-            {title}
-          </div>
-          <div style={{marginTop: 40, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, fontFamily: mono, fontSize: 32}}>
-            {footageTitles.map((t, i) => (
-              <span key={t} style={{fontSize: 32, color: i === index ? colors.accentHi : colors.muted}}>
-                {i === index ? '▸ ' : '  '}
-                {t}
-              </span>
-            ))}
-          </div>
-        </AbsoluteFill>
-      )}
+    <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center'}}>
       <div
         style={{
-          position: 'absolute',
-          top: 36,
-          right: 44,
-          padding: '8px 16px',
-          borderRadius: 8,
+          width: 1640,
+          height: 966,
+          borderRadius: 20,
+          overflow: 'hidden',
+          background: colors.panel,
           border: `1px solid ${colors.lineStrong}`,
-          background: 'rgba(7,8,11,0.8)',
-          fontFamily: mono,
-          fontSize: 24,
-          color: colors.text2,
+          boxShadow: '0 60px 140px rgba(0,0,0,0.7)',
+          opacity: inT,
+          transform: `scale(${0.985 + inT * 0.015})`,
+          display: 'flex',
+          flexDirection: 'column',
         }}
       >
-        {tag}
+        <div style={{height: 56, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '0 22px', borderBottom: `1px solid ${colors.line}`, background: colors.bg}}>
+          {[colors.fail, colors.amber, colors.pass].map((c, i) => (
+            <span key={i} style={{width: 13, height: 13, borderRadius: 7, background: c, opacity: 0.8}} />
+          ))}
+          <span style={{marginLeft: 20, fontFamily: sans, fontSize: 22, color: colors.text}}>{title}</span>
+          <span style={{marginLeft: 12, padding: '3px 10px', borderRadius: 6, border: `1px solid ${colors.lineStrong}`, fontFamily: mono, fontSize: 16, color: colors.text2}}>{tag}</span>
+          <span style={{marginLeft: 'auto', padding: '6px 14px', borderRadius: 999, border: `1px solid ${colors.pass}`, fontFamily: mono, fontSize: 17, color: colors.pass}}>
+            ✓ play test passed
+          </span>
+        </div>
+        <div style={{position: 'relative', flex: 1, overflow: 'hidden'}}>
+          {has ? (
+            <OffthreadVideo
+              src={staticFile(file)}
+              startFrom={20}
+              muted
+              style={{width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${push}) translateX(${drift}px)`}}
+            />
+          ) : (
+            <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontFamily: mono, fontSize: 36, color: colors.muted}}>
+              FOOTAGE {n}
+            </AbsoluteFill>
+          )}
+        </div>
       </div>
     </AbsoluteFill>
   );
