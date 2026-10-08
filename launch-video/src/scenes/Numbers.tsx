@@ -61,9 +61,9 @@ export const Numbers = () => {
         }}
       >
         {stats.passed === null ? (
-          <span style={{fontFamily: serif, fontStyle: 'italic', fontSize: 150, lineHeight: 1, color: colors.text2}}>—</span>
+          <span style={{fontFamily: serif, fontStyle: 'italic', fontSize: 180, lineHeight: 1, color: colors.text}}>—</span>
         ) : (
-          <span style={{fontFamily: sans, fontSize: 150, fontWeight: 600, lineHeight: 1, color: colors.pass, fontVariantNumeric: 'tabular-nums'}}>
+          <span style={{fontFamily: sans, fontSize: 180, fontWeight: 600, lineHeight: 1, color: colors.pass, fontVariantNumeric: 'tabular-nums'}}>
             {counter}
           </span>
         )}

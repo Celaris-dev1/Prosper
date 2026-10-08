@@ -19,6 +19,8 @@ export const Hook = () => {
         alignItems: 'center',
         justifyContent: 'center',
         opacity: out,
+        transform: `scale(${interpolate(frame, [0, 120], [1, 1.06])})`,
+        filter: `blur(${(1 - out) * 8}px)`,
         fontFamily: serif,
         fontStyle: 'italic',
         fontWeight: 400,
@@ -45,6 +47,7 @@ export const Hook = () => {
         style={{
           color: colors.accentHi,
           opacity: line2,
+          filter: `blur(${(1 - line2) * 10}px)`,
           transform: `translateY(${(1 - line2) * 18}px)`,
         }}
       >
