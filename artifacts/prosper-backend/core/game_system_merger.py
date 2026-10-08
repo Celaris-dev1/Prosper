@@ -1340,7 +1340,8 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
         # The unit wrote its own import map. three must still resolve through the pipeline's probe
         # wrapper, with the unit's own three URL (or the default) as 'three-real'.
         if "three" in import_map_entries:
-            html = _route_three_through_probe(html, import_map_entries["three-real"])
+            html = _route_three_through_probe(html, import_map_entries["three-real"],
+                                              {"prosper/assets": import_map_entries.get("prosper/assets")})
             file_tree[index_path] = html
         return file_tree
     # Inject import map immediately after the phaser CDN script (or after <head>).
@@ -1358,7 +1359,7 @@ def _ensure_phaser_entrypoint_core(file_tree: FileTree, title: str, platform: st
     return file_tree
 
 
-def _route_three_through_probe(html: str, default_real: str) -> str:
+def _route_three_through_probe(html: str, default_real: str, extra: Optional[Dict[str, Optional[str]]] = None) -> str:
     """Point an existing import map's 'three' at the probe wrapper, keeping its URL as 'three-real'."""
     m = re.search(r'(<script[^>]*type="importmap"[^>]*>)(.*?)(</script>)', html, re.S)
     if not m:
@@ -1368,9 +1369,15 @@ def _route_three_through_probe(html: str, default_real: str) -> str:
     except ValueError:
         return html
     imports = data.setdefault("imports", {})
-    if imports.get("three") == "./prosper/three-probe.js":
+    added = False
+    for k, v in (extra or {}).items():
+        if v and k not in imports:
+            imports[k] = v
+            added = True
+    if imports.get("three") == "./prosper/three-probe.js" and not added:
         return html
-    imports["three-real"] = imports.get("three") or default_real
+    if imports.get("three") != "./prosper/three-probe.js":
+        imports["three-real"] = imports.get("three") or default_real
     imports["three"] = "./prosper/three-probe.js"
     return html[:m.start(2)] + "\n" + json.dumps(data, indent=2) + "\n" + html[m.end(2):]
 

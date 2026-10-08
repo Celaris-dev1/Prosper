@@ -71,7 +71,9 @@ def test_three_builds_route_three_through_the_probe_wrapper():
     maps = dict(re.findall(r'"(three[^"]*)": "([^"]+)"', out["index.html"]))
     assert maps["three"] == "./prosper/three-probe.js" and maps["three-real"] == "./prosper/three/three.module.min.js"
     assert "prosper/three-probe.js" in out and "prosper/prosper-probe.js" in out and "prosper/three/three.module.min.js" in out
-    assert not any(k.startswith("prosper/three/addons/") for k in out)        # addons only when a unit imports one
+    # addons always ship: prosper/assets loads models through GLTFLoader
+    assert "prosper/three/addons/loaders/GLTFLoader.js" in out
+    assert "prosper/look-kit.js" in out and "prosper/prosper-assets.js" in out
     assert "phaser.min.js" not in out                     # a three.js build needs no Phaser
     # a unit's own import map keeps its three URL, as three-real
     own = ('<!doctype html><html><head><script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/'
