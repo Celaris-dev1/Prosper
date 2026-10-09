@@ -3,6 +3,7 @@ import { GAME_WIDTH, GAME_HEIGHT, SCENE_KEYS, applyKnobs } from '../../../core_c
 import { IMAGE_ASSETS, AUDIO_ASSETS } from './asset_keys';
 import { registerAnimations } from './animations';
 import { applyMute } from './audio';
+import { applyHero } from '../../../player_controller/systems/player/hero';
 
 // Boot scene: loads every asset once (with a progress bar), registers the
 // animations, then hands off to the main menu. Other scenes only refer to
@@ -36,6 +37,7 @@ export class PreloaderScene extends Phaser.Scene {
 
   create(): void {
     applyKnobs(this.cache.json.get('config') || {});
+    applyHero(this, String((this.cache.json.get('config') || {}).hero || 'kenney'));
     keyOutWhite(this, 'background', 'background_hills');
     registerAnimations(this);
     applyMute(this);

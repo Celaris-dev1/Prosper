@@ -186,6 +186,158 @@ function writeBestScore(score) {
   writeStorage(STORAGE.BEST_SCORE, String(score));
 }
 
+// conductor/skill_seeds/phaser__platformer__small/units/player_controller/systems/player/hero.ts
+var HERO_CHOICES = ["kenney", "penguin", "astronaut", "robot", "fox", "knight", "cat"];
+var FRAME = 128;
+var BODY = { x: 32, y: 30, w: 64, h: 96 };
+var OUTLINE_PX = 2;
+var INK = 1710638;
+var TEXTURES = [
+  ["player_idle", "idle"],
+  ["player_walk_a", "walkA"],
+  ["player_walk_b", "walkB"],
+  ["player_jump", "jump"],
+  ["player_hit", "hit"]
+];
+function applyHero(scene, hero) {
+  if (!HERO_CHOICES.includes(hero) || hero === "kenney") return;
+  for (const [key, pose] of TEXTURES) {
+    const raw = `${key}__raw`;
+    if (scene.textures.exists(raw)) scene.textures.remove(raw);
+    const g = scene.make.graphics({}, false);
+    drawHero(g, hero, BODY.x, BODY.y, BODY.w, BODY.h, pose);
+    g.generateTexture(raw, FRAME, FRAME);
+    g.destroy();
+    const src = scene.textures.get(raw).getSourceImage();
+    const copy = document.createElement("canvas");
+    copy.width = FRAME;
+    copy.height = FRAME;
+    copy.getContext("2d").drawImage(src, 0, 0);
+    scene.textures.remove(raw);
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+    addOutlineAndShadow(scene, copy, key, pose);
+  }
+}
+function drawHero(g, hero, x, y, w, h, pose = "idle") {
+  const w0 = window;
+  w0.__prosperKeepColours = true;
+  try {
+    drawBody(g, hero, x, y, w, h, pose);
+  } finally {
+    w0.__prosperKeepColours = false;
+  }
+}
+function drawBody(g, hero, x0, y0, w, h, pose) {
+  const jump = pose === "jump" ? -3 : 0;
+  const x = x0 + (pose === "hit" ? -4 : 0), y = y0 + jump;
+  const feetA = pose === "walkA" ? [-2, -6] : pose === "jump" ? [-1, -7] : pose === "hit" ? [-2, 0] : [0, 0];
+  const feetB = pose === "walkB" ? [-2, -6] : pose === "jump" ? [1, -7] : pose === "hit" ? [2, 0] : [0, 0];
+  const r = Math.min(w, h) * 0.35;
+  const eye = (ex, ey, s = 3.2) => {
+    if (pose === "hit") {
+      g.lineStyle(2, INK, 1).lineBetween(ex - s, ey, ex + s, ey);
+      return;
+    }
+    g.fillStyle(INK, 1).fillCircle(ex, ey, s);
+    g.fillStyle(16777215, 1).fillCircle(ex + 1, ey - 1, s * 0.38);
+  };
+  const feet = (c) => {
+    g.fillStyle(c, 1).fillRoundedRect(x + 2 + feetA[0], y + h - 12 + feetA[1], 12, 12, 5).fillRoundedRect(x + w - 12 + feetB[0], y + h - 12 + feetB[1], 12, 12, 5);
+  };
+  switch (hero) {
+    case "penguin":
+      feet(16752412);
+      g.fillStyle(2040883, 1).fillRoundedRect(x, y, w, h - 8, r);
+      g.fillStyle(16054011, 1).fillRoundedRect(x + w * 0.38, y + h * 0.3, w * 0.58, h * 0.58, r * 0.8);
+      g.fillStyle(16054011, 1).fillCircle(x + w * 0.72, y + h * 0.2, w * 0.2);
+      eye(x + w * 0.76, y + h * 0.19, 2.8);
+      g.fillStyle(16752412, 1).fillTriangle(x + w - 2, y + h * 0.23, x + w + 8, y + h * 0.27, x + w - 2, y + h * 0.31);
+      g.fillStyle(1382950, 1).fillRoundedRect(x - 3, y + h * 0.36, 8, h * 0.34, 4);
+      break;
+    case "astronaut":
+      feet(9082024);
+      g.fillStyle(12174035, 1).fillRoundedRect(x - 4, y + h * 0.28, 10, h * 0.4, 4);
+      g.fillStyle(15922424, 1).fillRoundedRect(x + 2, y + h * 0.3, w - 4, h * 0.6, 8);
+      g.fillStyle(15922424, 1).fillCircle(x + w / 2, y + h * 0.2, w * 0.48);
+      g.fillStyle(2832999, 1).fillRoundedRect(x + w * 0.4, y + h * 0.1, w * 0.56, h * 0.18, 7);
+      g.fillStyle(16777215, 0.7).fillRoundedRect(x + w * 0.5, y + h * 0.12, w * 0.18, 4, 2);
+      g.fillStyle(16739146, 1).fillRect(x + w * 0.3, y + h * 0.5, w * 0.4, 5);
+      break;
+    case "robot":
+      feet(4870758);
+      g.fillStyle(10134712, 1).fillRoundedRect(x + 2, y + h * 0.34, w - 4, h * 0.54, 5);
+      g.fillStyle(12963290, 1).fillRoundedRect(x + 3, y + 4, w - 6, h * 0.3, 5);
+      g.lineStyle(2, 4870758, 1).lineBetween(x + w / 2, y + 4, x + w / 2, y - 4);
+      g.fillStyle(16731501, 1).fillCircle(x + w / 2, y - 5, 3);
+      g.fillStyle(INK, 1).fillRoundedRect(x + w * 0.45, y + h * 0.1, w * 0.48, h * 0.12, 3);
+      g.fillStyle(8189951, 1).fillCircle(x + w * 0.62, y + h * 0.16, 2.5).fillCircle(x + w * 0.84, y + h * 0.16, 2.5);
+      g.fillStyle(16762967, 1).fillCircle(x + w / 2, y + h * 0.58, 4);
+      break;
+    case "fox":
+      feet(3810328);
+      g.fillStyle(15234090, 1).fillTriangle(x - 10, y + h * 0.5, x + 4, y + h * 0.4, x + 4, y + h * 0.75);
+      g.fillStyle(16774118, 1).fillTriangle(x - 10, y + h * 0.5, x - 4, y + h * 0.48, x - 4, y + h * 0.58);
+      g.fillStyle(15234090, 1).fillRoundedRect(x, y + h * 0.15, w, h * 0.73, r);
+      g.fillTriangle(x + w * 0.35, y + h * 0.2, x + w * 0.45, y - 2, x + w * 0.6, y + h * 0.18);
+      g.fillTriangle(x + w * 0.65, y + h * 0.2, x + w * 0.8, y - 2, x + w * 0.92, y + h * 0.2);
+      g.fillStyle(16774118, 1).fillRoundedRect(x + w * 0.5, y + h * 0.3, w * 0.5, h * 0.4, 8);
+      eye(x + w * 0.72, y + h * 0.3, 2.8);
+      g.fillStyle(INK, 1).fillCircle(x + w, y + h * 0.4, 2.5);
+      break;
+    case "knight":
+      feet(3949136);
+      g.fillStyle(11737908, 1).fillRoundedRect(x - 3, y + h * 0.3, 8, h * 0.5, 3);
+      g.fillStyle(11121604, 1).fillRoundedRect(x + 2, y + h * 0.32, w - 4, h * 0.56, 6);
+      g.fillStyle(13620962, 1).fillRoundedRect(x + 2, y + 2, w - 4, h * 0.32, 9);
+      g.fillStyle(INK, 1).fillRect(x + w * 0.5, y + h * 0.15, w * 0.46, 4);
+      g.fillStyle(14241628, 1).fillTriangle(x + w * 0.3, y + 3, x + w * 0.5, y - 9, x + w * 0.6, y + 3);
+      g.fillStyle(16765286, 1).fillRect(x + w * 0.2, y + h * 0.55, w * 0.6, 4);
+      g.fillStyle(15265269, 1).fillRect(x + w + 4, y + h * 0.08, 3.5, h * 0.52);
+      g.fillStyle(16765286, 1).fillRect(x + w, y + h * 0.6, 12, 3.5);
+      g.fillStyle(7031339, 1).fillRect(x + w + 5, y + h * 0.64, 3.5, h * 0.14);
+      break;
+    case "cat":
+      feet(2960698);
+      g.lineStyle(5, 6052976, 1).beginPath();
+      g.moveTo(x + 3, y + h * 0.7);
+      g.lineTo(x - 6, y + h * 0.45);
+      g.lineTo(x - 3, y + h * 0.3);
+      g.strokePath();
+      g.fillStyle(6052976, 1).fillRoundedRect(x, y + h * 0.15, w, h * 0.73, r);
+      g.fillTriangle(x + w * 0.3, y + h * 0.2, x + w * 0.38, y, x + w * 0.55, y + h * 0.17);
+      g.fillTriangle(x + w * 0.7, y + h * 0.17, x + w * 0.88, y, x + w * 0.96, y + h * 0.22);
+      g.fillStyle(15262959, 1).fillRoundedRect(x + w * 0.5, y + h * 0.4, w * 0.44, h * 0.38, 8);
+      g.fillStyle(11992939, 1).fillCircle(x + w * 0.66, y + h * 0.3, 3).fillCircle(x + w * 0.88, y + h * 0.3, 3);
+      g.fillStyle(INK, 1).fillRect(x + w * 0.65, y + h * 0.27, 1.5, 6).fillRect(x + w * 0.87, y + h * 0.27, 1.5, 6);
+      break;
+    default:
+      break;
+  }
+}
+function addOutlineAndShadow(scene, src, key, pose) {
+  const sil = document.createElement("canvas");
+  sil.width = FRAME;
+  sil.height = FRAME;
+  const sc = sil.getContext("2d");
+  sc.drawImage(src, 0, 0);
+  sc.globalCompositeOperation = "source-in";
+  sc.fillStyle = "#1a1a2e";
+  sc.fillRect(0, 0, FRAME, FRAME);
+  const tex = scene.textures.createCanvas(key, FRAME, FRAME);
+  if (!tex) return;
+  const ctx = tex.getContext();
+  ctx.fillStyle = pose === "jump" ? "rgba(20,20,40,0.12)" : "rgba(20,20,40,0.3)";
+  ctx.beginPath();
+  ctx.ellipse(FRAME / 2, BODY.y + BODY.h - 1, 24, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2;
+    ctx.drawImage(sil, Math.round(Math.cos(a) * OUTLINE_PX), Math.round(Math.sin(a) * OUTLINE_PX));
+  }
+  ctx.drawImage(src, 0, 0);
+  tex.refresh();
+}
+
 // conductor/skill_seeds/phaser__platformer__small/units/asset_system/systems/assets/preloader_scene.ts
 var PreloaderScene = class extends Phaser.Scene {
   constructor() {
@@ -215,6 +367,7 @@ var PreloaderScene = class extends Phaser.Scene {
   }
   create() {
     applyKnobs(this.cache.json.get("config") || {});
+    applyHero(this, String((this.cache.json.get("config") || {}).hero || "kenney"));
     keyOutWhite(this, "background", "background_hills");
     registerAnimations(this);
     applyMute(this);
@@ -269,7 +422,7 @@ var TITLE = {
   stroke: "#2b2b44",
   strokeThickness: 10
 };
-var BODY = {
+var BODY2 = {
   fontFamily: "Arial, sans-serif",
   fontSize: "24px",
   color: "#ffffff",
@@ -302,16 +455,16 @@ var MainMenuScene = class extends Phaser2.Scene {
     });
     const coin = this.add.sprite(GAME_WIDTH / 2, 215, "coin").play("coin-spin");
     this.tweens.add({ targets: coin, y: 205, duration: 600, yoyo: true, repeat: -1, ease: "Sine.inOut" });
-    const prompt = this.add.text(GAME_WIDTH / 2, 300, "Press SPACE / ENTER or tap to start", BODY).setOrigin(0.5);
+    const prompt = this.add.text(GAME_WIDTH / 2, 300, "Press SPACE / ENTER or tap to start", BODY2).setOrigin(0.5);
     this.tweens.add({ targets: prompt, alpha: 0.35, duration: 700, yoyo: true, repeat: -1 });
     this.add.text(
       GAME_WIDTH / 2,
       360,
       "\u2190/\u2192 or A/D run   \u2191/W/SPACE jump   stomp slimes, avoid spikes\nP pause   O sound options",
-      { ...BODY, fontSize: "18px" }
+      { ...BODY2, fontSize: "18px" }
     ).setOrigin(0.5);
     const best = readBestScore();
-    if (best > 0) this.add.text(GAME_WIDTH / 2, 420, `Best score: ${best}`, { ...BODY, fontSize: "20px", color: "#ffd23f" }).setOrigin(0.5);
+    if (best > 0) this.add.text(GAME_WIDTH / 2, 420, `Best score: ${best}`, { ...BODY2, fontSize: "20px", color: "#ffd23f" }).setOrigin(0.5);
     const kb = this.input.keyboard;
     kb.once("keydown-SPACE", () => this.startGame());
     kb.once("keydown-ENTER", () => this.startGame());
