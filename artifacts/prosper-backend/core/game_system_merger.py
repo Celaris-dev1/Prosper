@@ -1013,17 +1013,19 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
 
 ROTATE_FILE = "prosper-rotate.js"
 TOUCH_FILE = "prosper-touch.js"
+LOOK2D_FILE = "prosper-look2d.js"
 
 
 def add_rotate_hint(file_tree: FileTree) -> FileTree:
     """Phaser builds only. Two small scripts that make a landscape canvas usable on a phone, loaded from index.html (core/web_templates):
     prosper-rotate.js asks the player to turn an upright phone (the canvas is otherwise drawn at about 40%, text near 6 px), and
-    prosper-touch.js widens touch targets smaller than 44 px into free space. Idempotent; leaves three.js builds (which resize to the screen) alone."""
+    prosper-touch.js widens touch targets smaller than 44 px into free space; prosper-look2d.js gives every scene a
+    gradient background, vignette, colour lift and fade-in. Idempotent; leaves three.js builds (which resize to the screen) alone."""
     html = file_tree.get("index.html") if isinstance(file_tree, dict) else None
     if not html or "phaser" not in html.lower() or "three-probe" in html or "prosper/three/" in html:
         return file_tree
     wt = Path(__file__).parent / "web_templates"
-    for name in (ROTATE_FILE, TOUCH_FILE):
+    for name in (ROTATE_FILE, TOUCH_FILE, LOOK2D_FILE):
         if name in html:
             file_tree.setdefault(name, (wt / name).read_text(encoding="utf-8"))
             continue
