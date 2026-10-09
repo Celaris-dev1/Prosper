@@ -263,6 +263,10 @@ _DEFAULT_TYPES: Dict[str, List[str]] = {
 }
 
 
+_UI_WORDS = re.compile(r"\b(toast|banner|panel|hud|button|popup|pop up|label|score|wave|title|menu|overlay|tooltip|dialog|"
+                       r"notification|achievement|healthbar|health bar|progress bar|font|cursor)s?\b")
+
+
 def build_asset_manifest_from_spec(
     title: str,
     genre: str,
@@ -311,6 +315,10 @@ def build_asset_manifest_from_spec(
             if re.search(r"\b(background|sky|skybox|icon|ui|hud|button|portrait|font)\b", nw):
                 continue
             ptype = "material" if re.search(r"\b(tile|tileset|ground|floor|road|track|terrain|texture|surface|grass|sand)\b", nw) else "model"
+        # Interface pieces (a toast, a banner, a panel) are drawn by the game's code. Searched as sprites they come back as
+        # whatever shares the word: an achievement "toast" became a slice of bread with a WAVE label on it.
+        if ptype == "sprite" and _UI_WORDS.search(re.sub(r"[_\-]+", " ", name.lower())):
+            continue
         keywords = _audio_search_keywords(ptype, name, prompt)
         entries.append({
             "entity_id": f"hint_{name.replace(' ', '_')[:24]}",

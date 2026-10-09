@@ -89,6 +89,91 @@
     if (C && C.setBackgroundColor) { const sb = C.setBackgroundColor; C.setBackgroundColor = function (c) { return sb.call(this, typeof c === 'number' ? remap(c) : c); }; }
   }
 
+  // Scenery painted into the same background texture, so an empty backdrop reads as a place: a side-view game (it
+  // has gravity) gets a sun or moon, clouds or stars and two bands of distant hills; a top-down game gets stars at
+  // night and in space, otherwise soft light patches. Colours come from the sky so they never fight the game's art.
+  function sideView(game, scene, cam) {
+    const ph = (game && game.config && game.config.physics) || {};
+    const g = (ph.arcade && ph.arcade.gravity) || (ph.matter && ph.matter.gravity) || {};
+    if ((g.y || 0) > 0) return true;
+    try {
+      const w = scene.physics && scene.physics.world;
+      if (w && w.gravity && w.gravity.y > 0) return true;
+      if (w && w.bodies && w.bodies.entries.some((b) => b.allowGravity && b.gravity && b.gravity.y > 0)) return true;
+      // a ground strip: low, flat objects (one wide strip or a row of tiles) covering half the screen's width
+      let cover = 0;
+      const low = (o) => {
+        const ow = o.displayWidth || o.width || 0, oh = o.displayHeight || o.height || 0;
+        const top = (o.y || 0) - oh * (o.originY === undefined ? 0.5 : o.originY);
+        if (o.visible !== false && oh > 4 && oh < cam.height * 0.3 && ow < cam.width * 4 && top > cam.height * 0.55) cover += Math.min(ow, cam.width);
+      };
+      scene.children.list.forEach((o) => { if (o.type === 'Container' && o.list) o.list.forEach(low); else low(o); });
+      return cover >= cam.width * 0.5;
+    } catch (_) { return false; }
+  }
+  function lum(c) { return (0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255)) / 255; }
+  function mix(a, b, t) {
+    const ch = (s) => [(a >> s) & 255, (b >> s) & 255];
+    return [16, 8, 0].reduce((o, s) => { const [x, y] = ch(s); return o | (Math.round(x + (y - x) * t) << s); }, 0);
+  }
+  function scenery(ctx, w, h, sky, side, name) {
+    const hex = (c) => '#' + (c & 0xffffff).toString(16).padStart(6, '0');
+    const dark = name ? ['night', 'space', 'neon'].includes(name) : lum(sky[0]) < 0.3;
+    let seed = 1234567; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    if (dark) {
+      for (let i = 0; i < Math.round(w * h / 2600); i++) {
+        const x = rnd() * w, y = rnd() * h * (side ? 0.7 : 1), r = rnd() < 0.08 ? 1.6 : 0.5 + rnd() * 0.7;
+        ctx.globalAlpha = 0.35 + rnd() * 0.6; ctx.fillStyle = rnd() < 0.15 ? '#cfe0ff' : '#ffffff';
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      if (name === 'space' || name === 'neon' || !side) {           // a faint nebula wash
+        for (let i = 0; i < 3; i++) {
+          const x = rnd() * w, y = rnd() * h, r = Math.max(w, h) * (0.25 + rnd() * 0.2);
+          const g = ctx.createRadialGradient(x, y, 0, x, y, r), c = name === 'neon' ? '255,60,220' : i % 2 ? '120,90,255' : '60,140,255';
+          g.addColorStop(0, `rgba(${c},0.10)`); g.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+        }
+      }
+    }
+    if (!side) {
+      if (!dark) {
+        for (let i = 0; i < 28; i++) {
+          const x = rnd() * w, y = rnd() * h, r = 30 + rnd() * 110, g = ctx.createRadialGradient(x, y, 0, x, y, r);
+          g.addColorStop(0, `rgba(255,255,255,${0.04 + rnd() * 0.05})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        }
+      }
+      return;
+    }
+    // sun or moon
+    const sx = w * (0.72 + rnd() * 0.12), sy = h * (0.16 + rnd() * 0.08), sr = Math.min(w, h) * 0.05;
+    const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr * 5);
+    glow.addColorStop(0, dark ? 'rgba(220,230,255,0.35)' : 'rgba(255,245,210,0.55)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glow; ctx.fillRect(sx - sr * 5, sy - sr * 5, sr * 10, sr * 10);
+    ctx.fillStyle = dark ? '#e8eeff' : '#fff6d8'; ctx.beginPath(); ctx.arc(sx, sy, sr, 0, 6.283); ctx.fill();
+    // clouds
+    if (!dark) {
+      for (let i = 0; i < 6; i++) {
+        const cx = rnd() * w, cy = h * (0.08 + rnd() * 0.3), s = 18 + rnd() * 26;
+        ctx.globalAlpha = 0.55 + rnd() * 0.3; ctx.fillStyle = '#ffffff';
+        for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.ellipse(cx + (k - 2) * s * 0.9, cy + Math.sin(k * 1.7) * s * 0.25, s * (0.9 + rnd() * 0.5), s * 0.6, 0, 0, 6.283); ctx.fill(); }
+      }
+      ctx.globalAlpha = 1;
+    }
+    // two bands of hills, the far one closer to the sky colour (aerial perspective)
+    const horizon = sky[1], ink = dark ? 0x0a0e1c : mix(horizon, 0x2e4a3a, 0.55);
+    [[0.58, 0.55, 0.10], [0.70, 0.2, 0.07]].forEach(([base, fade, amp]) => {
+      ctx.fillStyle = hex(mix(ink, horizon, fade));
+      ctx.beginPath(); ctx.moveTo(0, h);
+      const f1 = 1.5 + rnd() * 2, f2 = 4 + rnd() * 3, p1 = rnd() * 6, p2 = rnd() * 6;
+      for (let x = 0; x <= w; x += 8) {
+        const y = h * base - h * amp * (Math.sin(x / w * f1 * 3.14 + p1) * 0.7 + Math.sin(x / w * f2 * 3.14 + p2) * 0.3);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+    });
+  }
+
   function coversScreen(scene, cam) {
     // a scene that already paints its own full-screen background keeps it
     let hit = false;
@@ -117,7 +202,8 @@
         // one canvas texture: vertical gradient from the game's own colour, plus a soft radial vignette, drawn BEHIND
         // everything so it never dims sprites or HUD text
         const w = Math.max(2, Math.round(cam.width)), h = Math.max(2, Math.round(cam.height));
-        const key = 'prosper-look-bg-' + (th ? themeName : base.toString(16)) + '-' + w + 'x' + h;
+        const side = sideView(sys.game, scene, cam);
+        const key = 'prosper-look-bg-' + (th ? themeName : base.toString(16)) + (side ? '-side-' : '-top-') + w + 'x' + h;
         if (!scene.textures.exists(key)) {
           const tex = scene.textures.createCanvas(key, w, h), ctx = tex.getContext();
           const hex = (c) => '#' + c.toString(16).padStart(6, '0');
@@ -125,6 +211,7 @@
           if (th) { lin.addColorStop(0, hex(th.sky[0])); lin.addColorStop(1, hex(th.sky[1])); }
           else { lin.addColorStop(0, hex(shade(base, 0.18))); lin.addColorStop(0.55, hex(base)); lin.addColorStop(1, hex(shade(base, -0.4))); }
           ctx.fillStyle = lin; ctx.fillRect(0, 0, w, h);
+          try { scenery(ctx, w, h, th ? th.sky : [shade(base, 0.18), shade(base, -0.4)], side, th ? themeName : null); } catch (e) { warn('scenery', e); }
           const rad = ctx.createRadialGradient(w / 2, h * 0.45, Math.min(w, h) * 0.25, w / 2, h / 2, Math.hypot(w, h) * 0.6);
           rad.addColorStop(0, 'rgba(0,0,0,0)'); rad.addColorStop(1, 'rgba(0,0,0,0.45)');
           ctx.fillStyle = rad; ctx.fillRect(0, 0, w, h);

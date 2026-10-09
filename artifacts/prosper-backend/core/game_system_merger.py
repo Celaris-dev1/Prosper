@@ -2390,11 +2390,9 @@ def _wire_bundle_assets(file_tree: FileTree) -> FileTree:
                  if k == kind and kl in p.rsplit("/", 1)[-1].rsplit(".", 1)[0].lower()]
         if cands:
             return cands[0]
-        if name_only:
-            return None
-        # 3. any file of the same kind
-        cands = [p for p, k in downloaded if k == kind]
-        return cands[0] if cands else None
+        # No "any file of the same kind" fallback: it bound unrelated art to a key (a board drawn with card backs). An
+        # unmatched key keeps the generated placeholder below, which at least has the right shape and colour.
+        return None
 
     load_re = _LOAD_CALL_RE
     for path, content in list(file_tree.items()):
