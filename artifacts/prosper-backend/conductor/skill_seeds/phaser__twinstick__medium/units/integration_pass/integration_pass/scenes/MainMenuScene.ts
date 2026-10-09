@@ -5,9 +5,11 @@ export class MainMenuScene extends Phaser.Scene {
   constructor() { super('MainMenu'); }
   create() {
     const cfg = cfgOf(this);
-    this.add.tileSprite(0, 0, W, H, 'floor').setOrigin(0);
+    this.add.image(0, 0, 'arena').setOrigin(0);
+    this.add.image(0, 0, 'vignette').setOrigin(0).setDepth(1);
+    this.add.image(W / 2 + 4, 372, 'hero_shadow').setDepth(4);
     const hero = this.add.image(W / 2, 360, 'hero');
-    for (let i = 0; i < 22; i++) { const k = (['chaser', 'shooter', 'dasher'] as const)[i % 3], a = (i / 22) * Math.PI * 2, e = this.add.image(W / 2 + Math.cos(a) * 340, 360 + Math.sin(a) * 200, 'e_' + k).setAlpha(0.85);
+    for (let i = 0; i < 22; i++) { const k = (['chaser', 'shooter', 'dasher'] as const)[i % 3], a = (i / 22) * Math.PI * 2, e = this.add.image(W / 2 + Math.cos(a) * 340, 360 + Math.sin(a) * 200, 'e_' + k).setAlpha(0.9).setDepth(3);
       this.tweens.add({ targets: e, x: W / 2 + Math.cos(a) * 90, y: 360 + Math.sin(a) * 60, duration: 2400 + i * 70, repeat: -1, ease: 'Sine.easeIn', repeatDelay: 300 }); }
     hero.setDepth(5);
     label(this, W / 2, 110, cfg.title, 64, cfg.accent).setStroke('#000', 8);

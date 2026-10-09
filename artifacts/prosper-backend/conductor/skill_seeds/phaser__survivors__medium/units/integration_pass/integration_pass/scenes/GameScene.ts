@@ -4,13 +4,18 @@ import { W, H, label, cfgOf, sfx, floatText, FONT } from '../../../ui_system/Ui'
 import { Survivors, PR, type Enemy, type Upgrade } from '../../../survivors_system/Survivors';
 
 const SPEED = { easy: 0.8, normal: 1, hard: 1.25 } as const;
+const BURST = { grunt: 0xff8a7a, fast: 0xffc070, tank: 0xb88cff } as const;
 
 export class GameScene extends Phaser.Scene {
   private g!: Survivors;
   private hero!: Phaser.GameObjects.Image;
+  private heroShadow!: Phaser.GameObjects.Image;
+  private light!: Phaser.GameObjects.Image;
+  private hurtFx!: Phaser.GameObjects.Rectangle;
   private eImg = new Map<Enemy, Phaser.GameObjects.Image>();
   private sImg: Phaser.GameObjects.Image[] = [];
   private gImg: Phaser.GameObjects.Image[] = [];
+  private gGlow: Phaser.GameObjects.Image[] = [];
   private hud!: Phaser.GameObjects.Text;
   private bars!: Phaser.GameObjects.Graphics;
   private bursts!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -24,11 +29,15 @@ export class GameScene extends Phaser.Scene {
   create() {
     const cfg = cfgOf(this), d = (['easy', 'normal', 'hard'].includes(cfg.difficulty) ? cfg.difficulty : 'normal') as keyof typeof SPEED;
     this.g = new Survivors({ speed: SPEED[d], minutes: Math.max(0.5, cfg.minutes), hp: Math.max(20, cfg.hp), seed: runSeed() });
-    this.eImg.clear(); this.sImg = []; this.gImg = []; this.menu = []; this.ended = false;
+    this.eImg.clear(); this.sImg = []; this.gImg = []; this.gGlow = []; this.menu = []; this.ended = false;
     this.ad = startAddons(this, cfg.title, () => Math.round(this.g.kills * 10 + this.g.level * 50 + this.g.t * 5));
-    this.add.tileSprite(0, 0, W, H, 'floor').setOrigin(0);
+    this.add.image(0, 0, 'arena').setOrigin(0).setDepth(0);
+    this.heroShadow = this.add.image(this.g.px, this.g.py + 13, 'hero_shadow').setDepth(2);
+    this.light = this.add.image(this.g.px, this.g.py, 'lightpool').setDepth(20).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.32);
     this.hero = this.add.image(this.g.px, this.g.py, 'hero').setDepth(10);
-    this.bursts = this.add.particles(0, 0, 'spark', { speed: { min: 40, max: 160 }, lifespan: 350, scale: { start: 1, end: 0 }, emitting: false }).setDepth(8);
+    this.bursts = this.add.particles(0, 0, 'spark', { speed: { min: 50, max: 190 }, lifespan: { min: 280, max: 480 }, scale: { start: 0.75, end: 0 }, alpha: { start: 0.9, end: 0 }, blendMode: 'ADD', emitting: false }).setDepth(8);
+    this.add.image(0, 0, 'vignette').setOrigin(0).setDepth(25);
+    this.hurtFx = this.add.rectangle(0, 0, W, H, 0xff2a2a, 0).setOrigin(0).setDepth(29);
     this.bars = this.add.graphics().setDepth(30);
     this.hud = this.add.text(16, 10, '', { ...FONT, fontSize: '15px', color: cfg.accent, stroke: '#000', strokeThickness: 3 }).setDepth(31);
     this.keys = this.input.keyboard!.addKeys({ left: 'LEFT', right: 'RIGHT', up: 'UP', down: 'DOWN', a: 'A', d: 'D', w: 'W', s: 'S', one: 'ONE', two: 'TWO', three: 'THREE' }) as never;
@@ -52,8 +61,19 @@ export class GameScene extends Phaser.Scene {
   private handle(e: [string, any?]) {
     const [kind, arg] = e;
     if (kind === 'shoot') { if (this.time.now - this.shotSfx > 120) { sfx(this, 'impactGeneric_light_000', 0.12, 1.5); this.shotSfx = this.time.now; } }
-    else if (kind === 'kill') { const en = arg as Enemy; this.bursts.setParticleTint(0xffffff); this.bursts.emitParticleAt(en.x, en.y, en.kind === 'tank' ? 12 : 5); if (en.kind === 'tank') sfx(this, 'impactPlate_light_000', 0.4, 0.8); }
-    else if (kind === 'hurt') { sfx(this, 'lowDown', 0.5); this.cameras.main.shake(120, 0.008); }
+    else if (kind === 'kill') {
+      const en = arg as Enemy, col = BURST[en.kind], big = en.kind === 'tank';
+      this.bursts.setParticleTint(col); this.bursts.emitParticleAt(en.x, en.y, big ? 18 : 8);
+      this.bursts.setParticleTint(0xfff3d0); this.bursts.emitParticleAt(en.x, en.y, big ? 4 : 2);
+      const ring = this.add.circle(en.x, en.y, 6, col, 0.55).setDepth(8).setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({ targets: ring, scale: big ? 4.2 : 2.8, alpha: 0, duration: big ? 360 : 260, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+      if (big) sfx(this, 'impactPlate_light_000', 0.4, 0.8);
+    }
+    else if (kind === 'hurt') {
+      sfx(this, 'lowDown', 0.5); this.cameras.main.shake(120, 0.008);
+      this.hero.setTint(0xff7070); this.time.delayedCall(110, () => this.hero.clearTint());
+      this.tweens.killTweensOf(this.hurtFx); this.hurtFx.setAlpha(0.28); this.tweens.add({ targets: this.hurtFx, alpha: 0, duration: 320, ease: 'Quad.easeOut' });
+    }
     else if (kind === 'gem') sfx(this, 'click_001', 0.18, 1.8);
     else if (kind === 'level') { sfx(this, 'powerUp3', 0.6); }
   }
@@ -71,19 +91,27 @@ export class GameScene extends Phaser.Scene {
   private choose(i: number) { if (!this.g.pick(i)) return; sfx(this, 'confirmation_001', 0.5); this.menu.forEach((o) => o.destroy()); this.menu = []; this.g.events.length = 0; }
 
   private render() {
-    const g = this.g;
+    const g = this.g, t = this.time.now / 1000;
     this.hero.setPosition(g.px, g.py).setAlpha(g.invuln > 0 ? (Math.floor(g.t * 18) % 2 ? 0.4 : 1) : 1);
-    const t = g.enemies.length ? this.nearestAngle() : null; if (t !== null) this.hero.setRotation(t);
-    for (const e of g.enemies) { let im = this.eImg.get(e); if (!im) { im = this.add.image(e.x, e.y, 'e_' + e.kind).setDepth(5); this.eImg.set(e, im); } im.setPosition(e.x, e.y).setTexture(e.flash > 0 ? 'f_' + e.kind : 'e_' + e.kind); }
+    this.heroShadow.setPosition(g.px + 2, g.py + 13);
+    this.light.setPosition(g.px, g.py).setAlpha(0.3 + 0.03 * Math.sin(t * 7));
+    const tgt = g.enemies.length ? this.nearestAngle() : null; if (tgt !== null) this.hero.setRotation(tgt);
+    for (const e of g.enemies) {
+      let im = this.eImg.get(e);
+      if (!im) { im = this.add.image(e.x, e.y, 'e_' + e.kind).setDepth(5).setScale(0.3); this.tweens.add({ targets: im, scale: 1, duration: 160, ease: 'Back.easeOut' }); this.eImg.set(e, im); }
+      im.setPosition(e.x, e.y).setTexture(e.flash > 0 ? 'f_' + e.kind : 'e_' + e.kind);
+    }
     if (this.eImg.size > g.enemies.length) { const live = new Set(g.enemies); for (const [e, im] of this.eImg) if (!live.has(e)) { im.destroy(); this.eImg.delete(e); } }
     while (this.sImg.length < g.shots.length) this.sImg.push(this.add.image(0, 0, 'shot').setDepth(7));
     while (this.sImg.length > g.shots.length) this.sImg.pop()!.destroy();
     g.shots.forEach((s, i) => this.sImg[i].setPosition(s.x, s.y).setRotation(Math.atan2(s.vy, s.vx)));
-    while (this.gImg.length < g.gems.length) this.gImg.push(this.add.image(0, 0, 'gem').setDepth(4));
-    while (this.gImg.length > g.gems.length) this.gImg.pop()!.destroy();
-    g.gems.forEach((m, i) => this.gImg[i].setPosition(m.x, m.y));
+    while (this.gImg.length < g.gems.length) { this.gGlow.push(this.add.image(0, 0, 'gem_glow').setDepth(3).setBlendMode(Phaser.BlendModes.ADD)); this.gImg.push(this.add.image(0, 0, 'gem').setDepth(4)); }
+    while (this.gImg.length > g.gems.length) { this.gGlow.pop()!.destroy(); this.gImg.pop()!.destroy(); }
+    g.gems.forEach((m, i) => { const bob = Math.sin(t * 5 + m.x * 0.1) * 1.5; this.gImg[i].setPosition(m.x, m.y + bob); this.gGlow[i].setPosition(m.x, m.y + bob).setAlpha(0.55 + 0.25 * Math.sin(t * 6 + i)); });
     const secs = Math.ceil(g.remaining), bs = this.bars; bs.clear();
-    bs.fillStyle(0x000000, 0.6).fillRect(0, 0, W, 6).fillRect(16, H - 22, 240, 12); bs.fillStyle(0x6be3ff, 1).fillRect(0, 0, W * Math.min(1, g.xp / g.xpNext), 6);
+    bs.fillStyle(0x000000, 0.6).fillRect(0, 0, W, 6).fillRect(16, H - 22, 240, 12);
+    bs.fillStyle(0x0b0f1c, 0.55).fillRoundedRect(8, 8, 300, 30, 6);
+    bs.fillStyle(0x6be3ff, 1).fillRect(0, 0, W * Math.min(1, g.xp / g.xpNext), 6);
     bs.fillStyle(g.hp < g.maxHp * 0.3 ? 0xff5a5a : 0x7ee081, 1).fillRect(17, H - 21, 238 * Math.max(0, g.hp) / g.maxHp, 10);
     this.hud.setText(`LV ${g.level}    ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}    KILLS ${g.kills}`).setY(14);
     void PR; void floatText; void label;
