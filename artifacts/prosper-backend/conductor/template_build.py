@@ -56,6 +56,13 @@ def match_seed(platform: str, genre: str, text: str, scale: str = "small") -> Op
     if not eng:
         return None
     fam = _family(eng, genre, text)
+    if eng == "threejs":
+        # a genre label that names a 3D template outright ("space_trader", "strategy") beats the keyword guess
+        slug = re.sub(r"[^a-z0-9]+", "_", (genre or "").lower()).strip("_")
+        for cand in (slug, slug + "_3d"):
+            if slug and any(_gated(d) for d in SEEDS.glob(f"threejs__{cand}__*")):
+                fam = cand
+                break
     if fam.startswith("unknown"):
         return None
     # seeds of this family: 3D seeds are named by family; 2D seeds by genre (platformer, runner) with the family in pack.json
@@ -70,9 +77,18 @@ def match_seed(platform: str, genre: str, text: str, scale: str = "small") -> Op
             by_genre.setdefault(g, {})[sc] = d
     if not by_genre:
         return None
-    words = f" {genre} {text} ".lower()
-    # the seed whose own genre word the brief uses wins ("endless runner" -> runner, not platformer)
-    g = next((g for g in by_genre if re.search(rf"\b{re.escape(g.replace('_', ' '))}", words)), None) or sorted(by_genre)[0]
+    # 2D families are broad (top_down_action covers shooter, breakout, twinstick; turn_based covers card games and RPG
+    # battles), so a 2D seed must name its own genre in the brief: title words count most, then the description, then
+    # the genre label. No mention -> no template (a checkers brief must not become a card game). 3D seeds are one per
+    # family, so the family match is enough there.
+    title = (text.split("  ")[0] if "  " in text else text).lower()
+    def score(g: str) -> int:
+        w = re.compile(rf"\b{re.escape(g.replace('_', ' '))}")
+        return 3 * bool(w.search(title)) + bool(w.search(text.lower())) + 2 * bool(w.search((genre or "").lower()))
+    ranked = sorted(by_genre, key=lambda g: (-(eng == "threejs" and g == fam), -score(g), g))
+    g = ranked[0]
+    if eng != "threejs" and score(g) == 0:
+        return None
     order = [scale] + [s for s in ("small", "medium", "large") if s != scale]
     return next((by_genre[g][s] for s in order if s in by_genre[g]), None)
 
@@ -180,7 +196,7 @@ def gate(units: Path, platform: str, family: str, pid: str) -> Dict[str, Any]:
 
 def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None) -> Optional[Dict[str, Any]]:
     """Build `spec` from a template. Returns the play verdict when it passed, else None (caller falls back)."""
-    text = f"{spec.title} {getattr(spec, 'one_liner', '') or ''} {spec.description}"
+    text = f"{spec.title}  {getattr(spec, 'one_liner', '') or ''} {spec.description}"
     seed = match_seed(spec.platform or "", spec.genre or "", text)
     if not seed:
         return None

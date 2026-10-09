@@ -47,3 +47,14 @@ def test_build_falls_back_on_failed_gate(tmp_path):
 def test_disabled_by_default(monkeypatch):
     monkeypatch.delenv("PROSPER_TEMPLATE_FIRST", raising=False)
     assert not tb.enabled()
+
+
+def test_2d_seed_must_be_named_in_brief():
+    # turn_based covers card games; a checkers brief must not become one
+    assert tb.match_seed("phaser", "board", "Fantasy Checkers  checkers on a castle board") is None
+    assert tb.match_seed("phaser", "platformer", "Penguin Endless Runner  slide on ice").name.startswith("phaser__runner__")
+
+
+def test_3d_genre_label_names_the_template():
+    assert tb.match_seed("threejs", "space_trader", "Nebula Courier  haul cargo between stations").name.startswith("threejs__space_trader__")
+    assert tb.match_seed("threejs", "strategy", "Highland Siege  build a city and siege castles").name.startswith("threejs__strategy_3d__")
