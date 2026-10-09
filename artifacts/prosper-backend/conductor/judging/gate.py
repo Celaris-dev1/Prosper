@@ -1,5 +1,10 @@
 """Hook for the browser play gate: after a build is `playable`, look at it and record what a player sees.
 
+The critic is shown the finished template still for the build's family (judging/refs/<family>.jpg) and scores
+the eight screen principles against it; `look` is their mean (0-3). PROSPER_LOOK_GATE=gate (with the judge in gate
+mode) also fails a build that works but sits below PROSPER_LOOK_BAR (default 1.75), sending the weakest principles
+and the biggest fix to the repair path, at most PROSPER_LOOK_ROUNDS times per build (default 1).
+
 Modes (PROSPER_JUDGE_MODE):
   off       nothing runs.
   advisory  (default) capture + critic; the review is recorded on the verdict and as a `quality.review`
@@ -49,7 +54,7 @@ def judge_build(units_dir: Path, brief: str = "", out_dir: Optional[Path] = None
     out = Path(out_dir) if out_dir else Path(units_dir).parent / "judge_frames" / time.strftime("%Y%m%dT%H%M%S")
     try:
         ev = frames.capture(units_dir, out, family=family)
-        rv = critic.review(ev, brief)
+        rv = critic.review(ev, brief, reference=critic.reference_for(family))
     except Exception as e:
         return {"measured": False, "reason": f"{type(e).__name__}: {e}"[:200], "frames_dir": str(out)}
     rec = rv.to_dict()
@@ -71,6 +76,29 @@ def failure_detail(rec: dict) -> str:
     if rec.get("biggest", {}).get("fix"):
         lines.append(f"Biggest gap ({rec['biggest'].get('principle')}): {rec['biggest']['fix']}")
     return "\n".join(lines)[:1800]
+
+
+def look_bar() -> float:
+    try:
+        return float(os.environ.get("PROSPER_LOOK_BAR", "1.75"))
+    except ValueError:
+        return 1.75
+
+
+def look_detail(rec: dict) -> str:
+    """What the repair path receives when a working build looks unfinished next to its template."""
+    pr = rec.get("principles") or {}
+    low = sorted(((k, v) for k, v in pr.items() if isinstance(v, dict) and isinstance(v.get("score"), (int, float))),
+                 key=lambda kv: kv[1]["score"])[:3]
+    lines = [f"LOOK_REVIEW: the game works but looks unfinished next to Prosper's template for this kind of game "
+             f"(look {rec.get('look')} of 3, bar {look_bar()}). Raise the weakest areas without changing gameplay:"]
+    lines += [f"- {k} {v['score']}/3: {v.get('reason', '')}" for k, v in low]
+    if rec.get("biggest", {}).get("fix"):
+        lines.append(f"Biggest gap ({rec['biggest'].get('principle')}): {rec['biggest']['fix']}")
+    return "\n".join(lines)[:1800]
+
+
+_look_rounds: dict = {}
 
 
 def _append_ledger(row: dict) -> None:
@@ -101,4 +129,13 @@ def after_play(verdict: dict, units_dir: Path, brief: str = "", family: str = ""
         verdict["judge_failed"] = True
         verdict["detail"] = failure_detail(rec)
         verdict["transcript"] = verdict["detail"]
+    elif (m == "gate" and os.environ.get("PROSPER_LOOK_GATE", "advisory").lower() == "gate" and rec.get("measured")
+          and rec.get("works") is True and isinstance(rec.get("look"), (int, float)) and rec["look"] < look_bar()):
+        key = pid or str(units_dir)
+        if _look_rounds.get(key, 0) < int(os.environ.get("PROSPER_LOOK_ROUNDS", "1")):
+            _look_rounds[key] = _look_rounds.get(key, 0) + 1
+            verdict["verdict"] = "game-error"
+            verdict["look_failed"] = True
+            verdict["detail"] = look_detail(rec)
+            verdict["transcript"] = verdict["detail"]
     return rec

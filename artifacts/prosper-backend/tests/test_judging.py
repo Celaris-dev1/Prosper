@@ -224,3 +224,55 @@ def test_tree_hash_names_the_revision(tmp_path):
     h2 = gate.tree_hash(tmp_path)
     (tmp_path / "judge_frames" / "y.json").write_text("{}")
     assert gate.tree_hash(tmp_path) == h2
+
+
+def _patch_look(monkeypatch, score, seen=None):
+    monkeypatch.setattr(frames, "capture", lambda units, out, **k: _ev())
+
+    def ask(system, prompt, images=(), providers=None):
+        if seen is not None:
+            seen.append((prompt, list(images)))
+        return json.dumps({"works": True, "defects": [], "summary": "s",
+                           "principles": {p: {"score": score, "reason": f"{p} is thin"} for p in critic.PRINCIPLES},
+                           "biggest": {"principle": "depth", "fix": "add a backdrop and shadows"}})
+    monkeypatch.setattr(vision, "ask", ask)
+
+
+def test_look_gate_sends_an_unfinished_working_build_to_repair_once(monkeypatch, tmp_path):
+    monkeypatch.setenv("PROSPER_JUDGE_MODE", "gate")
+    monkeypatch.setenv("PROSPER_LOOK_GATE", "gate")
+    _patch_look(monkeypatch, 1)
+    v = {"verdict": "playable"}
+    rec = gate.after_play(v, tmp_path, pid="p-look")
+    assert rec["look"] == 1.0 and v["verdict"] == "game-error" and v["look_failed"]
+    assert "LOOK_REVIEW" in v["detail"] and "add a backdrop and shadows" in v["detail"]
+    v = {"verdict": "playable"}
+    gate.after_play(v, tmp_path, pid="p-look")
+    assert v["verdict"] == "playable"            # one look round per build, then it ships
+
+
+def test_look_gate_is_advisory_by_default_and_passes_a_finished_build(monkeypatch, tmp_path):
+    monkeypatch.setenv("PROSPER_JUDGE_MODE", "gate")
+    monkeypatch.delenv("PROSPER_LOOK_GATE", raising=False)
+    _patch_look(monkeypatch, 1)
+    v = {"verdict": "playable"}
+    gate.after_play(v, tmp_path, pid="p-adv")
+    assert v["verdict"] == "playable" and v["judge"]["look"] == 1.0
+    monkeypatch.setenv("PROSPER_LOOK_GATE", "gate")
+    _patch_look(monkeypatch, 2.5)
+    v = {"verdict": "playable"}
+    gate.after_play(v, tmp_path, pid="p-fine")
+    assert v["verdict"] == "playable"
+
+
+def test_critic_is_shown_the_family_template_as_the_last_image(monkeypatch, tmp_path):
+    seen = []
+    _patch_look(monkeypatch, 2, seen)
+    ref = critic.reference_for("racing_3d")
+    assert ref is not None and ref.is_file()
+    gate.judge_build(tmp_path, "a rally", out_dir=tmp_path / "f", family="racing_3d")
+    prompt, images = seen[0]
+    assert images[-1] == str(ref) and "LAST image is not this game" in prompt
+    seen.clear()
+    gate.judge_build(tmp_path, "a rally", out_dir=tmp_path / "g", family="no_such_family")
+    assert "LAST image" not in seen[0][0]
