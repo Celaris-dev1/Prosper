@@ -2,19 +2,23 @@ var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/main.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/main.ts
 import Phaser7 from "phaser";
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
 import Phaser2 from "phaser";
 
-// conductor/skill_seeds/phaser__breakout__small/units/ui_system/Ui.ts
+// phaser__breakout__small/units/ui_system/Ui.ts
 import Phaser from "phaser";
 var W = 960;
 var H = 540;
 var DEFAULT_CFG = { title: "BRICK BREAK", difficulty: "normal", lives: 3, paddleWidth: 110, levels: 5, powerups: true, accent: "#ffb347", accent2: "#5ad1ff" };
 var cfgOf = (scene) => ({ ...DEFAULT_CFG, ...scene.cache.json.get("config") || {} });
 var hex = (c) => parseInt(c.replace("#", ""), 16);
+var shade = (c, k) => {
+  const f = (v) => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k));
+  return f(c >> 16 & 255) << 16 | f(c >> 8 & 255) << 8 | f(c & 255);
+};
 function sfx(scene, key, volume = 0.6, rate = 1) {
   try {
     if (scene.cache.audio.exists(key)) scene.sound.play(key, { volume, rate: rate * (0.96 + Math.random() * 0.08) });
@@ -69,7 +73,7 @@ var best = {
   }
 };
 
-// conductor/skill_seeds/phaser__breakout__small/units/breakout_system/Breakout.ts
+// phaser__breakout__small/units/breakout_system/Breakout.ts
 var W2 = 960;
 var H2 = 540;
 var PADDLE_Y = 500;
@@ -280,7 +284,7 @@ var Breakout = class {
   }
 };
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
 var SOUNDS = ["click_001", "confirmation_001", "error_004", "impactGeneric_light_000", "impactPlate_light_000", "impactSoft_heavy_000", "powerUp3", "phaserUp1", "lowDown", "jingles_HIT03", "jingles_HIT00"];
 var BRICK_COLORS = [5951999, 8315009, 16765286, 16748451];
 var PreloaderScene = class extends Phaser2.Scene {
@@ -303,27 +307,72 @@ var PreloaderScene = class extends Phaser2.Scene {
       draw();
       g.generateTexture(key, w, h);
     };
+    make("bg_breakout", W, H, () => {
+      const top = [7, 11, 31], bot = [29, 18, 66];
+      for (let y = 0; y < H; y++) {
+        const t = y / H, c = top.map((v, i) => Math.round(v + (bot[i] - v) * t));
+        g.fillStyle(c[0] << 16 | c[1] << 8 | c[2], 1).fillRect(0, y, W, 1);
+      }
+      for (let i = 0; i < 14; i++) g.fillStyle(5951999, 0.012).fillCircle(W * 0.18, H * 0.16, 360 - i * 24);
+      for (let i = 0; i < 14; i++) g.fillStyle(11758591, 0.014).fillCircle(W * 0.86, H * 0.92, 420 - i * 28);
+      g.lineStyle(1, 8228863, 0.05);
+      for (let x = 0; x <= W; x += 48) g.lineBetween(x, 0, x, H);
+      for (let y = 0; y <= H; y += 48) g.lineBetween(0, y, W, y);
+    });
+    const stars = (key, n, maxR, alpha) => make(key, W, H, () => {
+      let s = key.length * 9973 + n;
+      const rnd = () => {
+        s = Math.imul(s, 1664525) + 1013904223 >>> 0;
+        return s / 4294967296;
+      };
+      for (let i = 0; i < n; i++) g.fillStyle(16777215, alpha * (0.4 + rnd() * 0.6)).fillCircle(rnd() * W, rnd() * H, 0.5 + rnd() * maxR);
+    });
+    stars("stars_far", 150, 0.9, 0.55);
+    stars("stars_near", 40, 1.8, 0.9);
     BRICK_COLORS.forEach((c, i) => make("brick" + i, BRICK_W, BRICK_H, () => {
-      g.fillStyle(c, 1).fillRoundedRect(0, 0, BRICK_W, BRICK_H, 5);
-      g.fillStyle(16777215, 0.28).fillRoundedRect(3, 3, BRICK_W - 6, 8, 3);
-      g.lineStyle(2, 0, 0.25).strokeRoundedRect(1, 1, BRICK_W - 2, BRICK_H - 2, 5);
+      const r = 5, dark = shade(c, -0.45), light = shade(c, 0.45);
+      g.fillStyle(0, 0.45).fillRoundedRect(1, 3, BRICK_W - 2, BRICK_H - 2, r);
+      g.fillStyle(dark, 1).fillRoundedRect(0, 0, BRICK_W, BRICK_H - 2, r);
+      g.fillStyle(c, 1).fillRoundedRect(1, 1, BRICK_W - 2, BRICK_H - 5, r - 1);
+      g.fillStyle(shade(c, -0.12), 0.8).fillRoundedRect(2, BRICK_H / 2, BRICK_W - 4, BRICK_H / 2 - 5, 3);
+      g.fillStyle(light, 1).fillRoundedRect(3, 3, BRICK_W - 6, 5, 2);
+      g.fillStyle(16777215, 0.7).fillRoundedRect(6, 4, BRICK_W * 0.42, 2, 1);
+      g.lineStyle(1, 0, 0.35).strokeRoundedRect(0.5, 0.5, BRICK_W - 1, BRICK_H - 2, r);
+      if (i === 3) {
+        const cx = BRICK_W / 2, cy = (BRICK_H - 2) / 2;
+        g.fillStyle(16777215, 0.95).fillPoints([{ x: cx, y: cy - 6 }, { x: cx + 6, y: cy }, { x: cx, y: cy + 6 }, { x: cx - 6, y: cy }], true);
+        g.fillStyle(16726891, 0.9).fillPoints([{ x: cx, y: cy - 3 }, { x: cx + 3, y: cy }, { x: cx, y: cy + 3 }, { x: cx - 3, y: cy }], true);
+      }
     }));
-    make("paddle", 200, PADDLE_H + 6, () => {
-      g.fillStyle(15265532, 1).fillRoundedRect(0, 0, 200, PADDLE_H + 6, 9);
-      g.fillStyle(16757575, 1).fillRoundedRect(0, 0, 18, PADDLE_H + 6, 8).fillRoundedRect(182, 0, 18, PADDLE_H + 6, 8);
-      g.fillStyle(16777215, 0.5).fillRoundedRect(20, 2, 160, 5, 3);
+    make("crack", BRICK_W, BRICK_H, () => {
+      g.lineStyle(1.5, 0, 0.55).beginPath().moveTo(22, 0).lineTo(29, 9).lineTo(24, 15).lineTo(34, BRICK_H).strokePath();
+      g.lineStyle(1, 0, 0.45).beginPath().moveTo(50, 0).lineTo(45, 10).lineTo(55, 16).lineTo(51, BRICK_H).strokePath();
     });
-    make("ball", BALL_R * 4, BALL_R * 4, () => {
-      g.fillStyle(16777215, 0.12).fillCircle(BALL_R * 2, BALL_R * 2, BALL_R * 2);
-      g.fillStyle(16777215, 0.25).fillCircle(BALL_R * 2, BALL_R * 2, BALL_R * 1.4);
-      g.fillStyle(16777215, 1).fillCircle(BALL_R * 2, BALL_R * 2, BALL_R);
+    make("paddle", 200, PADDLE_H + 10, () => {
+      const h = PADDLE_H + 10;
+      g.fillStyle(16757575, 0.25).fillRoundedRect(-2, 0, 204, h, 10);
+      g.fillStyle(15265532, 1).fillRoundedRect(0, 2, 200, PADDLE_H + 4, 8);
+      g.fillStyle(10135240, 1).fillRoundedRect(0, 2 + (PADDLE_H + 4) * 0.55, 200, (PADDLE_H + 4) * 0.45, 7);
+      g.fillStyle(16757575, 1).fillRoundedRect(0, 2, 18, PADDLE_H + 4, 8).fillRoundedRect(182, 2, 18, PADDLE_H + 4, 8);
+      g.fillStyle(16777215, 0.85).fillRoundedRect(22, 4, 156, 3, 2);
     });
-    make("spark", 6, 6, () => {
-      g.fillStyle(16777215, 1).fillRect(0, 0, 6, 6);
+    make("ball", 40, 40, () => {
+      for (let r = 19; r >= 10; r--) g.fillStyle(8380671, 0.035 + (19 - r) * 0.03).fillCircle(20, 20, r);
+      g.fillStyle(11463167, 1).fillCircle(20, 20, BALL_R + 1);
+      g.fillStyle(16777215, 1).fillCircle(20, 20, BALL_R - 1);
+      g.fillStyle(16777215, 1).fillCircle(18, 17, 2.5);
+    });
+    make("glow", 64, 64, () => {
+      for (let r = 31; r >= 1; r--) g.fillStyle(16777215, 0.05).fillCircle(32, 32, r);
+    });
+    make("shard", 8, 4, () => {
+      g.fillStyle(16777215, 1).fillRoundedRect(0, 0, 8, 4, 1);
     });
     [["wide", 5951999], ["multi", 16748451], ["slow", 16765286], ["life", 8315009]].forEach(([k, c]) => make("cap_" + k, 34, 20, () => {
-      g.fillStyle(c, 1).fillRoundedRect(0, 0, 34, 20, 8);
-      g.lineStyle(2, 16777215, 0.9).strokeRoundedRect(1, 1, 32, 18, 8);
+      g.fillStyle(shade(c, -0.4), 1).fillRoundedRect(0, 2, 34, 18, 9);
+      g.fillStyle(c, 1).fillRoundedRect(1, 1, 32, 16, 8);
+      g.fillStyle(16777215, 0.6).fillRoundedRect(4, 3, 26, 4, 2);
+      g.lineStyle(1.5, 16777215, 0.9).strokeRoundedRect(1, 1, 32, 16, 8);
     }));
     g.destroy();
     makeButtonTexture(this, "btn", 150, 38, 1844544, 16757575);
@@ -332,7 +381,7 @@ var PreloaderScene = class extends Phaser2.Scene {
   }
 };
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
 import Phaser3 from "phaser";
 var MainMenuScene = class extends Phaser3.Scene {
   constructor() {
@@ -340,7 +389,7 @@ var MainMenuScene = class extends Phaser3.Scene {
   }
   create() {
     const cfg = cfgOf(this);
-    this.add.rectangle(0, 0, W, H, 790560).setOrigin(0);
+    this.add.image(0, 0, "bg_breakout").setOrigin(0);
     for (let r = 0; r < 4; r++) for (let c = 0; c < 12; c++) {
       const k = this.add.image(30 + c * 76 + 36, 40 + r * 30, "brick" + (r + c) % 3).setAlpha(0.35);
       this.tweens.add({ targets: k, y: k.y + 6, duration: 1400 + c * 60, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
@@ -362,10 +411,10 @@ var MainMenuScene = class extends Phaser3.Scene {
   }
 };
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/scenes/GameScene.ts
 import Phaser5 from "phaser";
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/addons/host.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/addons/host.ts
 import Phaser4 from "phaser";
 var AddonHost = class {
   constructor(scene, ctx) {
@@ -500,10 +549,10 @@ var AddonRunner = class {
   }
 };
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/addons/index.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/addons/index.ts
 var ADDONS = [];
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/addons_glue.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/addons_glue.ts
 var runSeed = () => {
   const d = window.__prosperDaily;
   return d && typeof d.seed === "number" ? d.seed : Date.now() & 65535;
@@ -518,16 +567,22 @@ function startAddons(scene, title, getScore) {
   return { update: (t, d) => runner.update(t, d), end: (won, score) => host.emit(won ? "won" : "lost", score) };
 }
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/scenes/GameScene.ts
 var SPEED = { easy: 0.85, normal: 1, hard: 1.2 };
+var TRAIL = 9;
 var GameScene = class extends Phaser5.Scene {
   constructor() {
     super("Game");
     __publicField(this, "g");
     __publicField(this, "brickImgs", /* @__PURE__ */ new Map());
+    __publicField(this, "cracks", /* @__PURE__ */ new Map());
     __publicField(this, "ballImgs", []);
     __publicField(this, "capImgs", []);
+    __publicField(this, "trails", []);
+    __publicField(this, "trailG");
     __publicField(this, "paddle");
+    __publicField(this, "paddleKey", "");
+    __publicField(this, "stars", []);
     __publicField(this, "hud");
     __publicField(this, "sub");
     __publicField(this, "keys");
@@ -540,17 +595,31 @@ var GameScene = class extends Phaser5.Scene {
     const cfg = cfgOf(this), d = ["easy", "normal", "hard"].includes(cfg.difficulty) ? cfg.difficulty : "normal";
     this.g = new Breakout({ lives: Math.max(1, cfg.lives + (d === "easy" ? 2 : d === "hard" ? -1 : 0)), paddleWidth: cfg.paddleWidth, levels: cfg.levels, speed: SPEED[d], powerups: !!cfg.powerups, seed: runSeed() });
     this.brickImgs.clear();
+    this.cracks.clear();
     this.ballImgs = [];
     this.capImgs = [];
+    this.trails = [];
     this.level = -1;
     this.ended = false;
+    this.paddleKey = "";
     this.ad = startAddons(this, cfg.title, () => this.g.score);
-    this.add.rectangle(0, 0, W, H, 790560).setOrigin(0);
-    for (let i = 0; i < 60; i++) this.add.rectangle(i * 197 % W, i * 89 % H, 2, 2, 16777215, 0.15);
-    this.paddle = this.add.image(W / 2, PADDLE_Y, "paddle").setDepth(5);
-    this.hud = this.add.text(16, 10, "", { ...FONT, fontSize: "16px", color: cfg.accent, stroke: "#000", strokeThickness: 3 }).setDepth(20);
+    this.add.image(0, 0, "bg_breakout").setOrigin(0).setDepth(-10);
+    this.stars = [
+      this.add.tileSprite(0, 0, W, H, "stars_far").setOrigin(0).setDepth(-9),
+      this.add.tileSprite(0, 0, W, H, "stars_near").setOrigin(0).setDepth(-8)
+    ];
+    const frame = this.add.graphics().setDepth(-6), accent2 = hex(cfg.accent2);
+    frame.lineStyle(14, accent2, 0.08).strokeRoundedRect(4, 4, W - 8, H - 8, 16);
+    frame.lineStyle(2, accent2, 0.55).strokeRoundedRect(7, 7, W - 14, H - 14, 12);
+    frame.lineStyle(1, 16777215, 0.12).strokeRoundedRect(10, 10, W - 20, H - 20, 10);
+    const bar = this.add.graphics().setDepth(19);
+    bar.fillStyle(0, 0.4).fillRect(0, 0, W, 38);
+    bar.fillStyle(hex(cfg.accent), 0.7).fillRect(0, 37, W, 2);
+    this.trailG = this.add.graphics().setDepth(5.5);
+    this.paddle = this.add.graphics().setDepth(5);
+    this.hud = this.add.text(18, 9, "", { ...FONT, fontSize: "16px", color: cfg.accent, stroke: "#000", strokeThickness: 3 }).setDepth(20);
     this.sub = this.add.text(W / 2, H - 20, "", { ...FONT, fontSize: "15px", color: "#cfd8f0", stroke: "#000", strokeThickness: 3 }).setOrigin(0.5).setDepth(20);
-    this.bursts = this.add.particles(0, 0, "spark", { speed: { min: 60, max: 220 }, lifespan: 450, scale: { start: 1, end: 0 }, gravityY: 300, emitting: false }).setDepth(8);
+    this.bursts = this.add.particles(0, 0, "shard", { speed: { min: 90, max: 280 }, angle: { min: 0, max: 360 }, rotate: { min: 0, max: 360 }, lifespan: 520, scale: { start: 1.1, end: 0 }, gravityY: 520, emitting: false }).setDepth(8);
     this.keys = this.input.keyboard.addKeys({ left: "LEFT", right: "RIGHT", a: "A", d: "D", space: "SPACE" });
     this.input.on("pointermove", (p) => this.g.movePaddle(p.x));
     this.input.on("pointerdown", (p) => {
@@ -567,6 +636,8 @@ var GameScene = class extends Phaser5.Scene {
     this.level = this.g.level;
     for (const img of this.brickImgs.values()) img.destroy();
     this.brickImgs.clear();
+    for (const img of this.cracks.values()) img.destroy();
+    this.cracks.clear();
     for (const b of this.g.bricks) this.brickImgs.set(b, this.add.image(b.x + BRICK_W / 2, b.y + BRICK_H / 2, "brick" + (b.power ? 3 : b.maxHp - 1)).setDepth(2));
     this.cameras.main.flash(150, 255, 255, 255, false);
   }
@@ -574,6 +645,8 @@ var GameScene = class extends Phaser5.Scene {
     if (this.ended) return;
     this.ad.update(_t, delta);
     const dt = Math.min(delta, 50) / 1e3, k = this.keys, g = this.g;
+    this.stars[0].tilePositionY += 4 * dt;
+    this.stars[1].tilePositionY += 11 * dt;
     if (k.left.isDown || k.a.isDown) g.movePaddle(g.paddleX - 620 * dt);
     if (k.right.isDown || k.d.isDown) g.movePaddle(g.paddleX + 620 * dt);
     g.step(dt);
@@ -587,28 +660,45 @@ var GameScene = class extends Phaser5.Scene {
   }
   handle(e) {
     const [kind, arg] = e;
-    if (kind === "paddle") sfx(this, "impactGeneric_light_000", 0.5, 1);
-    else if (kind === "wall") sfx(this, "click_001", 0.25, 1.4);
+    if (kind === "paddle") {
+      sfx(this, "impactGeneric_light_000", 0.5, 1);
+      this.bursts.setParticleTint(16777215);
+      this.bursts.emitParticleAt(this.g.paddleX, PADDLE_Y - PADDLE_H, 5);
+    } else if (kind === "wall") sfx(this, "click_001", 0.25, 1.4);
     else if (kind === "brick") {
       sfx(this, "impactPlate_light_000", 0.45, 1 + this.g.combo * 0.04);
       const img = this.brickImgs.get(arg);
       if (img) {
-        img.setAlpha(0.45 + 0.55 * (arg.hp / arg.maxHp));
-        this.tweens.add({ targets: img, scale: { from: 1.12, to: 1 }, duration: 90 });
+        img.setTintFill(16777215);
+        this.time.delayedCall(70, () => {
+          if (img.active) img.clearTint();
+        });
+        this.tweens.add({ targets: img, scaleY: { from: 1.12, to: 1 }, duration: 110, ease: "Back.out" });
+      }
+      let crack = this.cracks.get(arg);
+      if (!crack) {
+        crack = this.add.image(arg.x + BRICK_W / 2, arg.y + BRICK_H / 2, "crack").setDepth(3);
+        this.cracks.set(arg, crack);
       }
     } else if (kind === "break") {
       sfx(this, "impactPlate_light_000", 0.55, 0.9 + this.g.combo * 0.05);
+      const cx = arg.x + BRICK_W / 2, cy = arg.y + BRICK_H / 2, colour = BRICK_COLORS[arg.power ? 3 : arg.maxHp - 1];
       const img = this.brickImgs.get(arg);
       if (img) {
-        this.bursts.setParticleTint(BRICK_COLORS[arg.power ? 3 : arg.maxHp - 1]);
-        this.bursts.emitParticleAt(img.x, img.y, 10);
         img.destroy();
         this.brickImgs.delete(arg);
       }
-      floatText(this, arg.x + BRICK_W / 2, arg.y, "+" + 10 * this.g.combo, "#ffffff", 16);
+      this.cracks.get(arg)?.destroy();
+      this.cracks.delete(arg);
+      this.bursts.setParticleTint(colour);
+      this.bursts.emitParticleAt(cx, cy, 14);
+      const pop = this.add.image(cx, cy, "glow").setTint(colour).setDepth(7).setScale(1.1).setAlpha(0.9);
+      this.tweens.add({ targets: pop, scale: 2.6, alpha: 0, duration: 280, ease: "Quad.out", onComplete: () => pop.destroy() });
+      this.cameras.main.shake(90, 35e-4);
+      floatText(this, cx, arg.y, "+" + 10 * this.g.combo, "#ffffff", 16);
     } else if (kind === "lost") {
       sfx(this, "lowDown", 0.7);
-      this.cameras.main.shake(220, 0.01);
+      this.cameras.main.shake(260, 0.012);
     } else if (kind === "power") {
       sfx(this, "powerUp3", 0.6);
       floatText(this, this.g.paddleX, PADDLE_Y - 30, String(arg).toUpperCase(), "#ffd166", 20);
@@ -618,13 +708,45 @@ var GameScene = class extends Phaser5.Scene {
       label(this, W / 2, H / 2, "LEVEL " + arg + " CLEARED", 40, cfgOf(this).accent).setDepth(30);
     }
   }
+  drawPaddle(g) {
+    const wide = g.paddleW > g.basePaddleW, key = g.paddleW.toFixed(1) + (wide ? "w" : "");
+    this.paddle.setPosition(g.paddleX, PADDLE_Y);
+    if (key === this.paddleKey) return;
+    this.paddleKey = key;
+    const w = g.paddleW, x = -w / 2, y = -PADDLE_H / 2, h = PADDLE_H, col = wide ? 8382975 : 16757575;
+    const p = this.paddle.clear();
+    p.fillStyle(col, 0.22).fillRoundedRect(x - 8, y - 6, w + 16, h + 12, 12);
+    p.fillStyle(0, 0.4).fillRoundedRect(x + 2, y + 4, w, h, 7);
+    p.fillStyle(shade(col, -0.35), 1).fillRoundedRect(x, y, w, h, 7);
+    p.fillStyle(15265532, 1).fillRoundedRect(x + 1, y, w - 2, h - 3, 6);
+    p.fillStyle(12108768, 1).fillRoundedRect(x + 1, y + h * 0.5, w - 2, h * 0.5 - 2, 5);
+    p.fillStyle(16777215, 0.9).fillRoundedRect(x + 8, y + 2, w - 16, 2.5, 1.5);
+    p.fillStyle(col, 1).fillCircle(x + 7, y + h / 2 - 1, h / 2 - 1).fillCircle(x + w - 7, y + h / 2 - 1, h / 2 - 1);
+    p.fillStyle(16777215, 0.7).fillCircle(x + 6, y + h / 2 - 3, 1.6).fillCircle(x + w - 8, y + h / 2 - 3, 1.6);
+  }
   render() {
     const g = this.g;
     this.syncLevel();
-    this.paddle.setX(g.paddleX).setScale(g.paddleW / 200, 1).setTint(g.paddleW > g.basePaddleW ? 11202815 : 16777215);
+    this.drawPaddle(g);
     while (this.ballImgs.length < g.balls.length) this.ballImgs.push(this.add.image(0, 0, "ball").setDepth(6));
     while (this.ballImgs.length > g.balls.length) this.ballImgs.pop().destroy();
-    g.balls.forEach((b, i) => this.ballImgs[i].setPosition(b.x, b.y).setTint(g.time < g.slowUntil ? 16765286 : 16777215));
+    this.trails.length = g.balls.length;
+    this.trailG.clear();
+    g.balls.forEach((b, i) => {
+      this.ballImgs[i].setPosition(b.x, b.y).setTint(g.time < g.slowUntil ? 16765286 : 16777215);
+      const tr = this.trails[i] = this.trails[i] || [];
+      if (b.stuck) {
+        tr.length = 0;
+        return;
+      }
+      tr.unshift({ x: b.x, y: b.y });
+      if (tr.length > TRAIL) tr.length = TRAIL;
+      const tint = g.time < g.slowUntil ? 16765286 : 10217471;
+      tr.forEach((p, j) => {
+        const f = 1 - j / TRAIL;
+        this.trailG.fillStyle(tint, 0.32 * f).fillCircle(p.x, p.y, BALL_R * (0.35 + 0.65 * f));
+      });
+    });
     while (this.capImgs.length < g.caps.length) this.capImgs.push(this.add.image(0, 0, "cap_wide").setDepth(4));
     while (this.capImgs.length > g.caps.length) this.capImgs.pop().destroy();
     g.caps.forEach((c, i) => this.capImgs[i].setTexture("cap_" + c.kind).setPosition(c.x, c.y));
@@ -633,7 +755,7 @@ var GameScene = class extends Phaser5.Scene {
   }
 };
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/scenes/GameOverScene.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/scenes/GameOverScene.ts
 import Phaser6 from "phaser";
 var GameOverScene = class extends Phaser6.Scene {
   constructor() {
@@ -641,7 +763,7 @@ var GameOverScene = class extends Phaser6.Scene {
   }
   create(data) {
     const cfg = cfgOf(this);
-    this.add.rectangle(0, 0, W, H, 790560).setOrigin(0);
+    this.add.image(0, 0, "bg_breakout").setOrigin(0);
     sfx(this, data.won ? "jingles_HIT03" : "jingles_HIT00");
     label(this, W / 2, 130, data.won ? "ALL BRICKS BROKEN" : "GAME OVER", 50, data.won ? cfg.accent : "#ff7b7b").setStroke("#000", 8);
     label(this, W / 2, 200, data.won ? "every level cleared" : `you reached level ${data.level}`, 18, "#cfd8f0");
@@ -657,7 +779,7 @@ var GameOverScene = class extends Phaser6.Scene {
   }
 };
 
-// conductor/skill_seeds/phaser__breakout__small/units/integration_pass/integration_pass/main.ts
+// phaser__breakout__small/units/integration_pass/integration_pass/main.ts
 var config = {
   type: Phaser7.AUTO,
   parent: "game",

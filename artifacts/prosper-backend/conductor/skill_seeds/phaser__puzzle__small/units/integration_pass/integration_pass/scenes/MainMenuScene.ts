@@ -10,14 +10,12 @@ export class MainMenuScene extends Phaser.Scene {
   create() {
     const { width, height } = this.scale;
     this.cameras.main.setBackgroundColor('#0a0a1a');
-    const bg = this.add.tileSprite(0, 0, width, height, 'background').setOrigin(0, 0).setDepth(-5);
-    bg.setTintFill(0x0a0a1a, 0x0a0a1a, 0x0f0f2a, 0x0f0f2a);
-    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 40000, repeat: -1 });
+    this.add.image(0, 0, 'puz_bg').setOrigin(0, 0).setDepth(-10);
 
     // Decorative gem row, centred between the rules line and the start prompt
     const keys = ['tile_blue', 'tile_green', 'tile_grey', 'tile_purple', 'tile_red', 'tile_yellow'];
     keys.forEach((key, i) => {
-      const img = this.add.image(width / 2 + (i - (keys.length - 1) / 2) * 64, height * 0.6, key).setScale(1.1);
+      const img = this.add.image(width / 2 + (i - (keys.length - 1) / 2) * 64, height * 0.6, key).setScale(1.25);
       this.tweens.add({ targets: img, y: img.y - 8, duration: 700, delay: i * 110, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     });
 

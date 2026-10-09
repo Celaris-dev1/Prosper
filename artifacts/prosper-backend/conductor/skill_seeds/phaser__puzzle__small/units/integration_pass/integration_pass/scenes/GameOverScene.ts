@@ -11,9 +11,7 @@ export class GameOverScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const won = Boolean(data.won);
     this.cameras.main.setBackgroundColor('#0a0a1a');
-    const bg = this.add.tileSprite(0, 0, width, height, 'background').setOrigin(0, 0).setDepth(-5);
-    bg.setTintFill(0x0a0a1a, 0x0a0a1a, 0x0f0f2a, 0x0f0f2a);
-    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 40000, repeat: -1 });
+    this.add.image(0, 0, 'puz_bg').setOrigin(0, 0).setDepth(-10);
     const head = data.message || (won ? 'Level Cleared!' : 'Game Over');
     this.add.text(width / 2, height * 0.3, head, {
       fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '52px', color: won ? '#7fd8ff' : '#ff8a8a',

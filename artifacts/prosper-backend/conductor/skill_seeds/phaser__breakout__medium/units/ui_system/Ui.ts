@@ -6,6 +6,11 @@ export interface Cfg { title: string; difficulty: string; lives: number; paddleW
 export const DEFAULT_CFG: Cfg = { title: 'BRICK BREAK', difficulty: 'normal', lives: 3, paddleWidth: 110, levels: 5, powerups: true, accent: '#ffb347', accent2: '#5ad1ff' };
 export const cfgOf = (scene: Phaser.Scene): Cfg => ({ ...DEFAULT_CFG, ...(scene.cache.json.get('config') || {}) });
 export const hex = (c: string) => parseInt(c.replace('#', ''), 16);
+/** Lighten (k > 0, towards white) or darken (k < 0, towards black) a 0xRRGGBB colour. */
+export const shade = (c: number, k: number) => {
+  const f = (v: number) => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k));
+  return (f((c >> 16) & 255) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
+};
 
 export function sfx(scene: Phaser.Scene, key: string, volume = 0.6, rate = 1) {
   try { if (scene.cache.audio.exists(key)) scene.sound.play(key, { volume, rate: rate * (0.96 + Math.random() * 0.08) }); } catch { /* audio is optional */ }

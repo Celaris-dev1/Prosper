@@ -5,7 +5,7 @@ export class MainMenuScene extends Phaser.Scene {
   constructor() { super('MainMenu'); }
   create() {
     const cfg = cfgOf(this);
-    this.add.rectangle(0, 0, W, H, 0x0c1020).setOrigin(0);
+    this.add.image(0, 0, 'bg_breakout').setOrigin(0);
     for (let r = 0; r < 4; r++) for (let c = 0; c < 12; c++) { const k = this.add.image(30 + c * 76 + 36, 40 + r * 30, 'brick' + ((r + c) % 3)).setAlpha(0.35); this.tweens.add({ targets: k, y: k.y + 6, duration: 1400 + c * 60, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' }); }
     const ball = this.add.image(W / 2, 330, 'ball'); this.tweens.add({ targets: ball, x: { from: 200, to: 760 }, y: { from: 250, to: 330 }, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.add.image(W / 2, 380, 'paddle').setScale(0.6, 1);

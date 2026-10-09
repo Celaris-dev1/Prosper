@@ -8,9 +8,10 @@ import type { GameContext } from './scenes/GameScene';
 const COLS = 8;
 const ROWS = 8;
 const TILE = 56;
-const BOARD_X = 160;
-const BOARD_Y = 70;
-const TILE_SCALE = 1.4;
+const BOARD_X = 256;                                     // centred: 960 - 8 * 56 = 512, split evenly
+const BOARD_Y = 64;
+const TILE_SCALE = 1;                                    // gem textures are drawn at display size (48px in a 56px cell)
+const GEM_TINT: Record<string, number> = { blue: 0x3fa9ff, green: 0x3ddc84, grey: 0xc3cde0, purple: 0xb36bff, red: 0xff4d6d, yellow: 0xffd83d };
 let LEVELS = 5;
 const MOVE_LIMITS = [25, 22, 19, 17, 15];
 const TARGET_SCORES = [300, 600, 1000, 1600, 2400];
@@ -26,6 +27,7 @@ interface Run {
   movesLeft: number;
   targetScore: number;
   selected: { x: number; y: number; sprite: Phaser.GameObjects.Image } | null;
+  ring: Phaser.GameObjects.Image;
   hintGlow: Phaser.GameObjects.Image | null;
   idleSince: number;
   cascade: boolean;
@@ -40,6 +42,11 @@ const CLEAR_DUR = 160;
 
 // Shared board instance for the util logic (no scene required).
 const board = new BoardSystem({ cols: COLS, rows: ROWS, tileSize: TILE, originX: BOARD_X, originY: BOARD_Y });
+
+// A little push on both gems of a swap: they swell and settle, so the move reads as physical.
+function punch(scene: Phaser.Scene, a: Phaser.GameObjects.Image, b: Phaser.GameObjects.Image): void {
+  scene.tweens.add({ targets: [a, b], scale: TILE_SCALE * 1.16, duration: SWAP_DUR / 2, yoyo: true, ease: 'Sine.easeInOut' });
+}
 
 function sfx(scene: Phaser.Scene, key: string, volume = 0.3): void {
   if (scene.cache.audio.exists(key)) scene.sound.play(key, { volume });
@@ -74,24 +81,28 @@ export async function setup(ctx: GameContext): Promise<void> {
   const { scene, width, height } = ctx;
   scene.physics.world.setBounds(0, 0, width, height);
   scene.cameras.main.setBackgroundColor('#0a0a1a');
+  scene.add.image(0, 0, 'puz_bg').setOrigin(0).setDepth(-10);
+  // Sparkles drifting up behind the board.
+  scene.add.particles(0, 0, 'particle', {
+    x: { min: 0, max: width }, y: { min: height * 0.55, max: height + 20 }, lifespan: 7000,
+    speedY: { min: -24, max: -58 }, speedX: { min: -8, max: 8 }, scale: { min: 0.08, max: 0.22 },
+    alpha: { start: 0.45, end: 0 }, tint: [0x7fd8ff, 0xffd83d, 0xb36bff], frequency: 240, blendMode: 'ADD',
+  }).setDepth(-9);
 
-  const bg = scene.add.tileSprite(0, 0, width, height, 'background').setOrigin(0).setDepth(-5);
-  bg.setTintFill(0x0a0a1a, 0x0a0a1a, 0x0f0f2a, 0x0f0f2a);
-  scene.tweens.add({ targets: bg, tilePositionY: -512, duration: 40000, repeat: -1 });
-
-  // Rounded board panel: the `background` image scaled/tinted to the panel size
+  // Board: a framed panel (gold rim, soft shadow) with a dark cell behind every gem, checkerboard-tinted.
   const boardW = COLS * TILE;
   const boardH = ROWS * TILE;
-  const panel = scene.add.image(
-    BOARD_X + boardW / 2, BOARD_Y + boardH / 2,
-    'background',
-  ).setDepth(-4).setDisplaySize(boardW + 12, boardH + 12)
-    .setTintFill(0x17172e).setAlpha(0.85);
-
-  // Darken the area outside the board (above it) using a tinted strip of the
-  // background texture rather than a hand-drawn rectangle.
-  const topBand = scene.add.tileSprite(0, 0, width, BOARD_Y, 'background')
-    .setOrigin(0, 0).setDepth(-4).setTintFill(0x0a0a1a).setAlpha(0.6);
+  const panel = scene.add.graphics().setDepth(-4);
+  panel.fillStyle(0x000000, 0.35).fillRoundedRect(BOARD_X - 12, BOARD_Y - 8, boardW + 32, boardH + 32, 22);
+  panel.fillStyle(0x0c1636, 0.94).fillRoundedRect(BOARD_X - 16, BOARD_Y - 16, boardW + 32, boardH + 32, 18);
+  panel.lineStyle(3, 0xffd83d, 0.7).strokeRoundedRect(BOARD_X - 16, BOARD_Y - 16, boardW + 32, boardH + 32, 18);
+  panel.lineStyle(1, 0xffffff, 0.12).strokeRoundedRect(BOARD_X - 10, BOARD_Y - 10, boardW + 20, boardH + 20, 13);
+  const cells = scene.add.graphics().setDepth(-3);
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const px = BOARD_X + x * TILE + 3, py = BOARD_Y + y * TILE + 3, sz = TILE - 6;
+    cells.fillStyle((x + y) % 2 ? 0x18224a : 0x1d2a5c, 1).fillRoundedRect(px, py, sz, sz, 9);
+    cells.fillStyle(0xffffff, 0.06).fillRoundedRect(px + 2, py + 2, sz - 4, 7, 5);
+  }
 
   // Manual classes: the pipeline does not build these, the glue must.
   const engine = new MatchEngine(scene, { board: board });
@@ -111,20 +122,17 @@ export async function setup(ctx: GameContext): Promise<void> {
     }
   }
 
-  // Hint highlight: a tinted gem tile (texture) with an alpha tween, in place
-  // of a drawn rectangle.
-  const hintGlow = scene.add.image(0, 0, 'tile_yellow')
-    .setDepth(8).setDisplaySize(TILE - 4, TILE - 4).setTintFill(0xffff00).setAlpha(0.25)
-    .setVisible(false);
-  scene.tweens.add({
-    targets: hintGlow, alpha: [0.25, 0.75, 0.25], duration: 600,
-    repeat: -1, yoyo: true,
-  });
+  // Hint: a green ring around a playable gem, pulsing.
+  const hintGlow = scene.add.image(0, 0, 'select_ring').setDepth(8).setTint(0x7dffb0).setVisible(false);
+  scene.tweens.add({ targets: hintGlow, alpha: [0.3, 1, 0.3], duration: 700, repeat: -1 });
+  // Selection: a white ring that breathes around the chosen gem.
+  const ring = scene.add.image(0, 0, 'select_ring').setDepth(9).setVisible(false);
+  scene.tweens.add({ targets: ring, scale: 1.14, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
   const run: Run = {
     scene, board, engine, hud, tiles, grid,
     level: 1, movesLeft: MOVE_LIMITS[0], targetScore: TARGET_SCORES[0],
-    selected: null, hintGlow, idleSince: 0, cascade: false, over: false,
+    selected: null, ring, hintGlow, idleSince: 0, cascade: false, over: false,
   };
   runs.set(ctx, run);
   ctx.state.score = 0;
@@ -147,25 +155,22 @@ function onPointerDown(ctx: GameContext, ptr: Phaser.Input.Pointer): void {
   if (!grid[cell.y][cell.x]) return;
   sfx(ctx.scene, 'sfx_select', 0.18);
   if (run.selected && run.selected.x === cell.x && run.selected.y === cell.y) {
-    run.selected.sprite.setTint(0xffffff);
-    run.selected = null;
+    clearSelection(run);
   } else if (run.selected && isAdjacent(run.selected.x, run.selected.y, cell.x, cell.y)) {
     const sx = run.selected.x, sy = run.selected.y;
     clearSelection(run);
     swapTiles(ctx, sx, sy, cell.x, cell.y);
   } else {
-    if (run.selected) run.selected.sprite.setTint(0xffffff);
     run.selected = { x: cell.x, y: cell.y, sprite: tiles[cell.y][cell.x]! };
-    tiles[cell.y][cell.x]!.setTint(0xffff00);
+    const p = board.cellToPixel(cell.x, cell.y);
+    run.ring.setPosition(p.x, p.y).setVisible(true);
   }
   run.idleSince = ctx.scene.time.now;
 }
 
 function clearSelection(run: Run): void {
-  if (run.selected) {
-    run.selected.sprite.setTint(0xffffff);
-    run.selected = null;
-  }
+  run.ring.setVisible(false);
+  run.selected = null;
 }
 
 async function swapTiles(ctx: GameContext, x1: number, y1: number, x2: number, y2: number): Promise<void> {
@@ -184,7 +189,8 @@ async function swapTiles(ctx: GameContext, x1: number, y1: number, x2: number, y
   grid[y1][x1] = grid[y2][x2];
   grid[y2][x2] = tmpC;
   // animate
-  scene.tweens.add({ targets: [s1, s2], x: [p2.x, p1.x], y: [p2.y, p1.y], duration: SWAP_DUR, ease: 'Power2' });
+  scene.tweens.add({ targets: [s1, s2], x: [p2.x, p1.x], y: [p2.y, p1.y], duration: SWAP_DUR, ease: 'Back.easeInOut' });
+  punch(scene, s1, s2);
   await tween(scene, s1, {}, SWAP_DUR + 10);
   sfx(scene, 'sfx_select', 0.12);
 
@@ -197,7 +203,8 @@ async function swapTiles(ctx: GameContext, x1: number, y1: number, x2: number, y
     const tmpC2 = grid[y1][x1];
     grid[y1][x1] = grid[y2][x2];
     grid[y2][x2] = tmpC2;
-    scene.tweens.add({ targets: [s1, s2], x: [p1.x, p2.x], y: [p1.y, p2.y], duration: SWAP_DUR, ease: 'Power2' });
+    scene.tweens.add({ targets: [s1, s2], x: [p1.x, p2.x], y: [p1.y, p2.y], duration: SWAP_DUR, ease: 'Back.easeInOut' });
+    punch(scene, s1, s2);
     await tween(scene, s1, {}, SWAP_DUR + 10);
     run.cascade = false;
     return;
@@ -269,7 +276,8 @@ async function doMatchClear(ctx: GameContext, matches: { cells: [number, number]
     const sp = tiles[y][x];
     if (sp) {
       promises.push(tween(scene, sp, { alpha: 0, scale: 0.1 }, CLEAR_DUR));
-      boom(scene, sp.x, sp.y, 0xffff00);
+      const gem = grid[y][x];
+      boom(scene, sp.x, sp.y, gem ? GEM_TINT[gem] : 0xffffff);
     }
   }
   await Promise.all(promises);
@@ -358,9 +366,21 @@ async function refillTiles(ctx: GameContext): Promise<void> {
   sfx(scene, 'sfx_drop', 0.15);
 }
 
+// One particle emitter per scene; each burst takes the colour of the gem that popped.
+const pops = new WeakMap<Phaser.Scene, Phaser.GameObjects.Particles.ParticleEmitter>();
 function boom(scene: Phaser.Scene, x: number, y: number, color: number): void {
-  const p = scene.add.image(x, y, 'particle').setDepth(20).setScale(0.6).setTintFill(color);
-  scene.tweens.add({ targets: p, scale: 1.2, alpha: 0, duration: 400, ease: 'Back.out', onComplete: () => p.destroy() });
+  let em = pops.get(scene);
+  if (!em) {
+    em = scene.add.particles(0, 0, 'particle', {
+      speed: { min: 90, max: 240 }, lifespan: 460, scale: { start: 0.55, end: 0 }, alpha: { start: 1, end: 0 },
+      gravityY: 260, blendMode: 'ADD', emitting: false,
+    }).setDepth(20);
+    pops.set(scene, em);
+  }
+  em.setParticleTint(color);
+  em.emitParticleAt(x, y, 10);
+  const ring = scene.add.image(x, y, 'glow').setDepth(19).setTint(color).setScale(0.7).setAlpha(0.9);
+  scene.tweens.add({ targets: ring, scale: 1.7, alpha: 0, duration: 340, ease: 'Quad.out', onComplete: () => ring.destroy() });
 }
 
 function checkWinLose(ctx: GameContext): void {
