@@ -65,7 +65,7 @@
   };
   const _remapCache = new Map();
   function remap(c) {
-    if (typeof c !== 'number' || !themeName || !REMAP[themeName]) return c;
+    if (typeof c !== 'number' || !themeName || !REMAP[themeName] || window.__prosperKeepColours) return c;   // characters set the flag while they draw
     if (_remapCache.has(c)) return _remapCache.get(c);
     const [h, s, l] = hsl(c & 0xffffff);
     const kind = s < 0.12 ? null : (h >= 70 && h < 170) ? 'g' : (h >= 170 && h < 260) ? 'b' : (h < 45 && l < 0.33) ? 'e' : null;

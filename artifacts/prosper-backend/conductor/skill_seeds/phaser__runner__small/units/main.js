@@ -68,6 +68,95 @@ var best = {
   }
 };
 
+// conductor/skill_seeds/phaser__runner__small/units/ui_system/Hero.ts
+function drawHero(g, hero, x, y, w, h) {
+  const w0 = window;
+  w0.__prosperKeepColours = true;
+  try {
+    drawBody(g, hero, x, y, w, h);
+  } finally {
+    w0.__prosperKeepColours = false;
+  }
+}
+function drawBody(g, hero, x, y, w, h) {
+  const r = Math.min(w, h) * 0.35, eye = (ex, ey, s = 3.2) => {
+    g.fillStyle(1710638, 1).fillCircle(ex, ey, s);
+    g.fillStyle(16777215, 1).fillCircle(ex + 1, ey - 1, s * 0.38);
+  };
+  const feet = (c) => {
+    g.fillStyle(c, 1).fillRoundedRect(x + 2, y + h - 12, 12, 12, 5).fillRoundedRect(x + w - 12, y + h - 12, 12, 12, 5);
+  };
+  switch (hero) {
+    case "penguin":
+      feet(16752412);
+      g.fillStyle(2040883, 1).fillRoundedRect(x, y, w, h - 8, r);
+      g.fillStyle(16054011, 1).fillRoundedRect(x + w * 0.38, y + h * 0.3, w * 0.58, h * 0.58, r * 0.8);
+      g.fillStyle(16054011, 1).fillCircle(x + w * 0.72, y + h * 0.2, w * 0.2);
+      eye(x + w * 0.76, y + h * 0.19, 2.8);
+      g.fillStyle(16752412, 1).fillTriangle(x + w - 2, y + h * 0.23, x + w + 8, y + h * 0.27, x + w - 2, y + h * 0.31);
+      g.fillStyle(1382950, 1).fillRoundedRect(x - 3, y + h * 0.36, 8, h * 0.34, 4);
+      break;
+    case "astronaut":
+      feet(9082024);
+      g.fillStyle(12174035, 1).fillRoundedRect(x - 4, y + h * 0.28, 10, h * 0.4, 4);
+      g.fillStyle(15922424, 1).fillRoundedRect(x + 2, y + h * 0.3, w - 4, h * 0.6, 8);
+      g.fillStyle(15922424, 1).fillCircle(x + w / 2, y + h * 0.2, w * 0.48);
+      g.fillStyle(2832999, 1).fillRoundedRect(x + w * 0.4, y + h * 0.1, w * 0.56, h * 0.18, 7);
+      g.fillStyle(16777215, 0.7).fillRoundedRect(x + w * 0.5, y + h * 0.12, w * 0.18, 4, 2);
+      g.fillStyle(16739146, 1).fillRect(x + w * 0.3, y + h * 0.5, w * 0.4, 5);
+      break;
+    case "robot":
+      feet(4870758);
+      g.fillStyle(10134712, 1).fillRoundedRect(x + 2, y + h * 0.34, w - 4, h * 0.54, 5);
+      g.fillStyle(12963290, 1).fillRoundedRect(x + 3, y + 4, w - 6, h * 0.3, 5);
+      g.lineStyle(2, 4870758, 1).lineBetween(x + w / 2, y + 4, x + w / 2, y - 4);
+      g.fillStyle(16731501, 1).fillCircle(x + w / 2, y - 5, 3);
+      g.fillStyle(1710638, 1).fillRoundedRect(x + w * 0.45, y + h * 0.1, w * 0.48, h * 0.12, 3);
+      g.fillStyle(8189951, 1).fillCircle(x + w * 0.62, y + h * 0.16, 2.5).fillCircle(x + w * 0.84, y + h * 0.16, 2.5);
+      g.fillStyle(16762967, 1).fillCircle(x + w / 2, y + h * 0.58, 4);
+      break;
+    case "fox":
+      feet(3810328);
+      g.fillStyle(15234090, 1).fillTriangle(x - 10, y + h * 0.5, x + 4, y + h * 0.4, x + 4, y + h * 0.75);
+      g.fillStyle(16774118, 1).fillTriangle(x - 10, y + h * 0.5, x - 4, y + h * 0.48, x - 4, y + h * 0.58);
+      g.fillStyle(15234090, 1).fillRoundedRect(x, y + h * 0.15, w, h * 0.73, r);
+      g.fillTriangle(x + w * 0.35, y + h * 0.2, x + w * 0.45, y - 2, x + w * 0.6, y + h * 0.18);
+      g.fillTriangle(x + w * 0.65, y + h * 0.2, x + w * 0.8, y - 2, x + w * 0.92, y + h * 0.2);
+      g.fillStyle(16774118, 1).fillRoundedRect(x + w * 0.5, y + h * 0.3, w * 0.5, h * 0.4, 8);
+      eye(x + w * 0.72, y + h * 0.3, 2.8);
+      g.fillStyle(1710638, 1).fillCircle(x + w, y + h * 0.4, 2.5);
+      break;
+    case "knight":
+      feet(3949136);
+      g.fillStyle(11737908, 1).fillRoundedRect(x - 3, y + h * 0.3, 8, h * 0.5, 3);
+      g.fillStyle(11121604, 1).fillRoundedRect(x + 2, y + h * 0.32, w - 4, h * 0.56, 6);
+      g.fillStyle(13620962, 1).fillRoundedRect(x + 2, y + 2, w - 4, h * 0.32, 9);
+      g.fillStyle(1710638, 1).fillRect(x + w * 0.5, y + h * 0.15, w * 0.46, 4);
+      g.fillStyle(14241628, 1).fillTriangle(x + w * 0.3, y + 3, x + w * 0.5, y - 9, x + w * 0.6, y + 3);
+      g.fillStyle(16765286, 1).fillRect(x + w * 0.2, y + h * 0.55, w * 0.6, 4);
+      break;
+    case "cat":
+      feet(2960698);
+      g.lineStyle(5, 6052976, 1).beginPath();
+      g.moveTo(x + 3, y + h * 0.7);
+      g.lineTo(x - 6, y + h * 0.45);
+      g.lineTo(x - 3, y + h * 0.3);
+      g.strokePath();
+      g.fillStyle(6052976, 1).fillRoundedRect(x, y + h * 0.15, w, h * 0.73, r);
+      g.fillTriangle(x + w * 0.3, y + h * 0.2, x + w * 0.38, y, x + w * 0.55, y + h * 0.17);
+      g.fillTriangle(x + w * 0.7, y + h * 0.17, x + w * 0.88, y, x + w * 0.96, y + h * 0.22);
+      g.fillStyle(15262959, 1).fillRoundedRect(x + w * 0.5, y + h * 0.4, w * 0.44, h * 0.38, 8);
+      g.fillStyle(11992939, 1).fillCircle(x + w * 0.66, y + h * 0.3, 3).fillCircle(x + w * 0.88, y + h * 0.3, 3);
+      g.fillStyle(1710638, 1).fillRect(x + w * 0.65, y + h * 0.27, 1.5, 6).fillRect(x + w * 0.87, y + h * 0.27, 1.5, 6);
+      break;
+    default:
+      g.fillStyle(16757575, 1).fillRoundedRect(x, y, w, h - 6, 12);
+      g.fillStyle(16767392, 1).fillRoundedRect(x + 4, y + 4, w - 8, 18, 8);
+      eye(x + w - 9, y + 14);
+      g.fillStyle(3811950, 1).fillRoundedRect(x + 2, y + h - 20, 12, 14, 5).fillRoundedRect(x + w - 12, y + h - 20, 12, 14, 5);
+  }
+}
+
 // conductor/skill_seeds/phaser__runner__small/units/runner_system/Runner.ts
 var W2 = 960;
 var H2 = 540;
@@ -385,11 +474,7 @@ var PreloaderScene = class extends Phaser2.Scene {
     });
     make("runner", PW + 14, PH + 8, () => {
       g.fillStyle(0, 0).fillRect(0, 0, 1, 1);
-      g.fillStyle(16757575, 1).fillRoundedRect(7, 4, PW, PH - 6, 12);
-      g.fillStyle(16767392, 1).fillRoundedRect(11, 8, PW - 8, 18, 8);
-      g.fillStyle(1710638, 1).fillCircle(PW - 2, 18, 3.2);
-      g.fillStyle(16777215, 1).fillCircle(PW - 1, 17, 1.2);
-      g.fillStyle(3811950, 1).fillRoundedRect(9, PH - 16, 12, 14, 5).fillRoundedRect(PW - 5, PH - 16, 12, 14, 5);
+      drawHero(g, String((this.cache.json.get("config") || {}).hero || "blob"), 7, 4, PW, PH);
     });
     make("coin", 24, 24, () => {
       g.fillStyle(16765286, 1).fillCircle(12, 12, 11);

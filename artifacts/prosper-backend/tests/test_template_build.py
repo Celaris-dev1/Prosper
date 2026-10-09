@@ -66,3 +66,11 @@ def test_3d_theme_from_brief_reaches_the_page(tmp_path):
                  None, ask=ask, gate_fn=lambda *a: {"verdict": "playable"})
     cfg = json.loads((tmp_path / "projects/snowy/units/asset_manifest/config.json").read_text())
     assert v and cfg["theme"] == "snow"
+
+
+def test_runner_hero_from_brief(tmp_path):
+    seed = tb.match_seed("phaser", "runner", "Penguin Endless Runner  slide on ice")
+    assert any(k["key"] == "hero" for k in tb.knobs(seed))
+    got = tb.fill_knobs(seed, "Penguin Dash", "slide on ice", ask=lambda s, p: {"hero": "penguin", "theme": "snow"})
+    assert got["hero"] == "penguin" and got["theme"] == "snow"
+    assert tb.validate(tb.knobs(seed), {"hero": "dragon"}) == {}

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { W, H, makeButtonTexture, label } from '../../../ui_system/Ui';
+import { drawHero } from '../../../ui_system/Hero';
 import { PW, PH, GROUND } from '../../../runner_system/Runner';
 
 const SOUNDS = ['click_001', 'confirmation_001', 'error_004', 'impactGeneric_light_000', 'impactPlate_light_000', 'impactSoft_heavy_000', 'powerUp3', 'phaserUp1', 'lowDown', 'jingles_HIT03', 'jingles_HIT00'];
@@ -30,9 +31,7 @@ export class PreloaderScene extends Phaser.Scene {
     make('bar', 40, 42, () => { g.fillStyle(0xd94f5c, 1).fillRoundedRect(0, 0, 40, 42, 6); g.fillStyle(0xffffff, 0.8); for (let i = -1; i < 4; i++) g.fillTriangle(i * 14, 42, i * 14 + 14, 0, i * 14 + 28, 0); g.lineStyle(3, 0x6e1f27, 1).strokeRoundedRect(1.5, 1.5, 37, 39, 6); });
     make('runner', PW + 14, PH + 8, () => {
       g.fillStyle(0x000000, 0.0).fillRect(0, 0, 1, 1);
-      g.fillStyle(0xffb347, 1).fillRoundedRect(7, 4, PW, PH - 6, 12); g.fillStyle(0xffd9a0, 1).fillRoundedRect(11, 8, PW - 8, 18, 8);
-      g.fillStyle(0x1a1a2e, 1).fillCircle(PW - 2, 18, 3.2); g.fillStyle(0xffffff, 1).fillCircle(PW - 1, 17, 1.2);
-      g.fillStyle(0x3a2a6e, 1).fillRoundedRect(9, PH - 16, 12, 14, 5).fillRoundedRect(PW - 5, PH - 16, 12, 14, 5);
+      drawHero(g, String((this.cache.json.get('config') || {}).hero || 'blob'), 7, 4, PW, PH);
     });
     make('coin', 24, 24, () => { g.fillStyle(0xffd166, 1).fillCircle(12, 12, 11); g.lineStyle(2, 0xb8860b, 1).strokeCircle(12, 12, 10); g.fillStyle(0xfff2b3, 1).fillCircle(9, 9, 3); });
     make('shield', 34, 34, () => { g.fillStyle(0x5ad1ff, 0.25).fillCircle(17, 17, 16); g.lineStyle(3, 0x5ad1ff, 1).strokeCircle(17, 17, 15); g.fillStyle(0xe8f8ff, 1).fillTriangle(9, 11, 25, 11, 17, 26); });
