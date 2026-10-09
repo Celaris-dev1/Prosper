@@ -496,7 +496,7 @@ def _roles_for_hints(kit: Dict[str, Any], hints: List[Any]) -> Tuple[List[str], 
 
 
 def fetch_kit_assets(genre: str, platform: str, hints: List[Any],
-                     download_root: Path) -> Optional[Dict[str, Any]]:
+                     download_root: Path, brief: str = "") -> Optional[Dict[str, Any]]:
     """Extract the kit files the game needs into ``download_root``.
 
     Returns {"sourced": [...router-shaped entries...], "unplaced_hints": [...],
@@ -526,9 +526,37 @@ def fetch_kit_assets(genre: str, platform: str, hints: List[Any],
         _extract_roles(zipfile.ZipFile(io.BytesIO(data)), pack, pack_name,
                        [r for r in roles if r in pack_roles], pack_roles,
                        download_root, sourced, manifest)
+    _brief_hero(brief, hints, download_root, sourced)
     print(f"[curated_kits] {'+'.join(x[0] for x in sources)}: {len(sourced)} files for roles {roles}; "
           f"{len(unplaced)} hint(s) left for the router")
     return {"sourced": sourced, "unplaced_hints": unplaced, "manifest": manifest}
+
+
+def _brief_hero(brief: str, hints: List[Any], download_root: Path, sourced: list) -> None:
+    """The kit has one player (a helmeted figure), so a penguin runner shipped an astronaut. When the brief names a
+    character the pipeline can draw (hero_sprites), its frames replace the kit's player frames under the same keys."""
+    if not any(e.get("entity_id") == "player_idle" for e in sourced):
+        return
+    try:
+        from .hero_sprites import hero_for, render
+        text = " ".join([brief or ""] + [h if isinstance(h, str) else f"{h.get('name', '')} {h.get('prompt', '')}"
+                                          for h in hints or []])
+        hero = hero_for(text)
+        if not hero or hero == "astronaut":
+            return
+        frames = render(hero, Path(download_root) / "hero")
+    except Exception as e:
+        print(f"[curated_kits] hero sprites skipped: {e}")
+        return
+    for e in sourced:
+        p = frames.get(e.get("entity_id"))
+        if p:
+            e.update(local_path=str(p), meta_source="prosper:hero_sprites", meta_pack="Prosper hero sprites",
+                     meta_attribution="Prosper (generated)", meta_usage=f"{e.get('meta_usage', '')} ({hero})".strip())
+            size = _png_size(Path(p).read_bytes())
+            if size:
+                e["meta_width"], e["meta_height"] = size
+    print(f"[curated_kits] player drawn as {hero}")
 
 
 def _extract_roles(zf, pack: str, pack_name: str, roles: List[str], pack_roles: Dict[str, Any],

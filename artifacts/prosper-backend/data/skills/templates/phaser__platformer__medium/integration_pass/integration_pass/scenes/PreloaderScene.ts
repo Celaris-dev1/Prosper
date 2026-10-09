@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { applyKnobs } from '../glue';
+import { applyHero } from '../../../player_controller/systems/player/hero';
 
 export class PreloaderScene extends Phaser.Scene {
   constructor() {
@@ -44,6 +45,7 @@ export class PreloaderScene extends Phaser.Scene {
 
   create() {
     applyKnobs(this.cache.json.get('config') || {});
+    applyHero(this, String((this.cache.json.get('config') || {}).hero || 'kenney'));
     this.scene.start('main_menu');
   }
 

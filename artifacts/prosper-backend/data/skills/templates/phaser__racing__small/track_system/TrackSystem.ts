@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { ensureArt, paintWorld, paintMinimap, placeProps, standTiles, WorldSpec } from './TrackArt';
 
 export interface TrackSystemOptions {
   width?: number;
@@ -28,9 +29,12 @@ const TS = 128;
 const CORNER_TEX = 'road_corner_tl';
 const STRAIGHT_H_TEX = 'road_straight_h';
 const STRAIGHT_V_TEX = 'road_straight_v';
-const FINISH_H_TEX = 'road_finish_h';
-const GRASS_TEX = 'grass_tile';
-const GRASS_VAR_TEX = 'grass_var';
+const FINISH_TEX = 'tr_finish';
+const GANTRY_TEX = 'tr_gantry';
+const BOOST_TEX = 'tr_boost';
+const WALL_TEX = 'tr_wall';
+const MINIMAP_MAX_W = 112;
+const MINIMAP_MAX_H = 96;
 
 const ROAD_CHARS = new Set(['-', '|', 'S', 'a', 'b', 'c', 'd']);
 
@@ -234,8 +238,15 @@ export class TrackSystem {
   readonly startPosition: { x: number; y: number; rotation: number } = { x: 0, y: 0, rotation: 0 };
 
   private readonly trackMap: string[];
-  private readonly background: Phaser.GameObjects.TileSprite;
-  private readonly roadTileSprites: Phaser.GameObjects.Image[] = [];
+  private readonly background: Phaser.GameObjects.Image;
+  private readonly worldKey: string;
+  private readonly boostPads: Phaser.GameObjects.Image[] = [];
+  private readonly skidLayer: Phaser.GameObjects.RenderTexture;
+  private readonly skidStamp: Phaser.GameObjects.Image;
+  private readonly gantry: Phaser.GameObjects.Image;
+  /** Static minimap picture of the whole circuit; scale = world pixels to minimap pixels. */
+  readonly minimapKey: string;
+  readonly minimapScale: number;
   private readonly roadChars: string[][];
   private readonly barriers: Phaser.Physics.Arcade.StaticGroup;
   private readonly cones: Phaser.Physics.Arcade.StaticGroup;
@@ -272,10 +283,6 @@ export class TrackSystem {
 
     scene.physics.world.setBounds(0, 0, this.mapPixelWidth, this.mapPixelHeight);
 
-    // Grass background covering the whole world
-    this.background = scene.add.tileSprite(0, 0, this.mapPixelWidth, this.mapPixelHeight, GRASS_TEX).setOrigin(0).setDepth(-10);
-    this.background.setTileScale(TS / 128, TS / 128);
-
     // Compute waypoints by tracing the road loop
     this.centerLine = traceRoadLoop(this.trackMap);
 
@@ -295,7 +302,23 @@ export class TrackSystem {
       this.startRotation = Math.PI / 2;
     }
 
-    this.renderRoadTiles();
+    // Painted world: grass, kerbs, asphalt and markings in one texture.
+    ensureArt(scene);
+    const spec = this.worldSpec();
+    this.worldKey = 'tr_world_' + idx;
+    const worldTex = paintWorld(scene, { ...spec, key: this.worldKey });
+    this.background = scene.add.image(0, 0, this.worldKey).setOrigin(0).setDepth(-10);
+
+    const mmFit = Math.min(MINIMAP_MAX_W / this.mapPixelWidth, MINIMAP_MAX_H / this.mapPixelHeight);
+    this.minimapScale = mmFit;
+    this.minimapKey = 'tr_minimap_' + idx;
+    paintMinimap(scene, this.minimapKey, worldTex, this.mapPixelWidth, this.mapPixelHeight,
+      Math.round(this.mapPixelWidth * mmFit * 2), Math.round(this.mapPixelHeight * mmFit * 2));
+
+    // Skid marks layer: stamped under the cars while drifting.
+    this.skidLayer = scene.add.renderTexture(0, 0, this.mapPixelWidth, this.mapPixelHeight).setOrigin(0).setDepth(-7);
+    this.skidStamp = scene.make.image({ key: 'tr_skid', add: false }) as Phaser.GameObjects.Image;
+
     this.barriers = scene.physics.add.staticGroup();
     this.cones = scene.physics.add.staticGroup();
     this.generateBarriers();
@@ -305,7 +328,12 @@ export class TrackSystem {
     // Finish line image at S position
     const finishX = sTile ? sTile.x * TS + TS / 2 : 0;
     const finishY = sTile ? sTile.y * TS + TS / 2 : 0;
-    this.finishLine = scene.add.image(finishX, finishY, FINISH_H_TEX).setDepth(15).setScale(TS / 128);
+    this.finishLine = scene.add.image(finishX, finishY, FINISH_TEX).setDepth(15).setScale(TS / 128);
+    // Start gantry across the road at S (rotated when the road runs vertically there).
+    const sVertical = sTile
+      ? !isRoad(charAt(this.trackMap, sTile.x - 1, sTile.y)) && !isRoad(charAt(this.trackMap, sTile.x + 1, sTile.y)) && (isRoad(charAt(this.trackMap, sTile.x, sTile.y - 1)) || isRoad(charAt(this.trackMap, sTile.x, sTile.y + 1)))
+      : false;
+    this.gantry = scene.add.image(finishX, finishY, GANTRY_TEX).setDepth(16).setRotation(sVertical ? Math.PI / 2 : 0);
 
     this.generateCheckpoints();
 
@@ -313,22 +341,17 @@ export class TrackSystem {
     scene.events.once(Phaser.Scenes.Events.DESTROY, () => this.destroy(), this);
   }
 
-  private renderRoadTiles(): void {
-    for (let y = 0; y < this.mapHeight; y++) {
-      for (let x = 0; x < this.mapWidth; x++) {
-        const ch = this.roadChars[y][x];
-        if (isRoad(ch)) {
-          const tx = x * TS + TS / 2;
-          const ty = y * TS + TS / 2;
-          const tileDef = tileForChar(ch) || tileForChar('-');
-          if (!tileDef) continue;
-          const img = this.scene.add.image(tx, ty, tileDef.tex).setDepth(-8);
-          img.setScale(TS / 128);
-          img.setRotation(tileDef.rot * Math.PI / 180);
-          this.roadTileSprites.push(img);
-        }
-      }
-    }
+  /** Road test used by the painter and the decoration placer (out of bounds = grass). */
+  private worldSpec(): WorldSpec {
+    return {
+      key: this.worldKey || '',
+      cols: this.mapWidth,
+      rows: this.mapHeight,
+      tile: TS,
+      roadAt: (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < this.mapWidth && ty < this.mapHeight && isRoad(this.roadChars[ty][tx]),
+      loop: this.centerLine,
+      seed: this.mapWidth * 131 + this.mapHeight * 17 + (this.trackMap[0] ? this.trackMap[0].length : 0),
+    };
   }
 
   private generateBarriers(): void {
@@ -346,9 +369,11 @@ export class TrackSystem {
         if (above || below || left || right) {
           const bx = x * TS + TS / 2;
           const by = y * TS + TS / 2;
-          const b = this.barriers.create(bx, by, 'barrier');
+          const b = this.barriers.create(bx, by, WALL_TEX);
           b.setDepth(4);
           b.setScale(0.4);
+          // Tyre wall runs along the road: turn it when the road is above/below.
+          if ((left || right) && !(above || below)) b.setRotation(Math.PI / 2);
           const body = b.body as Phaser.Physics.Arcade.Body;
           if (body) body.setSize(50, 20, true);
         }
@@ -357,17 +382,9 @@ export class TrackSystem {
   }
 
   private generateTrees(): void {
-    for (let y = 0; y < this.mapHeight; y++) {
-      for (let x = 0; x < this.mapWidth; x++) {
-        if (this.roadChars[y][x] === '.' && Math.random() < 0.08) {
-          const wx = x * TS + TS / 2;
-          const wy = y * TS + TS / 2;
-          const tex = Math.random() < 0.2 ? GRASS_VAR_TEX : GRASS_TEX;
-          const t = this.scene.add.image(wx, wy, tex).setDepth(3).setScale(0.5);
-          this.trees.push(t);
-        }
-      }
-    }
+    // Off-track decoration (trees, bushes, rocks, tyre stacks) painted as sprites above the grass.
+    const blocked = standTiles(this.worldSpec());
+    for (const img of placeProps(this.scene, this.worldSpec(), blocked, 3)) this.trees.push(img);
   }
 
   private generateCones(): void {
@@ -393,9 +410,22 @@ export class TrackSystem {
       if (!pt) continue;
       const wp: Waypoint = { x: pt.x, y: pt.y, radius: 120 };
       this.checkpoints.push(wp);
-      const img = this.scene.add.image(wp.x, wp.y, 'checkpoint').setDepth(12).setScale(0.3).setAlpha(0.4);
+      // Shown as a glowing boost pad pointing along the racing line.
+      const next = this.centerLine[i + 1] || this.centerLine[0];
+      const heading = next ? Math.atan2(next.y - pt.y, next.x - pt.x) + Math.PI / 2 : 0;
+      const img = this.scene.add.image(wp.x, wp.y, BOOST_TEX).setDepth(12).setScale(0.62).setRotation(heading).setAlpha(0.7);
       this.checkpointSprites.push(img);
+      this.boostPads.push(img);
+      this.scene.tweens.add({ targets: img, alpha: { from: 0.45, to: 1 }, duration: 650, yoyo: true, repeat: -1, delay: (i / 4) * 70 });
     }
+  }
+
+  /** Visual only: stamps a tyre mark under the car. */
+  stampSkid(x: number, y: number, rotation: number): void {
+    try {
+      this.skidStamp.setPosition(x, y).setRotation(rotation).setAlpha(0.75);
+      this.skidLayer.draw(this.skidStamp);
+    } catch { /* decoration only */ }
   }
 
   startCountdown(onComplete: () => void): void {
@@ -509,9 +539,13 @@ export class TrackSystem {
     this.destroyed = true;
     this.barriers.destroy();
     this.cones.destroy();
-    this.trees.forEach(t => t.destroy());
     this.checkpointSprites.forEach(s => s.destroy());
-    this.roadTileSprites.forEach(s => s.destroy());
     this.finishLine.destroy();
+    this.gantry.destroy();
+    this.boostPads.forEach(p => p.destroy());
+    this.trees.forEach(t => t.destroy());
+    this.background.destroy();
+    this.skidLayer.destroy();
+    this.skidStamp.destroy();
   }
 }

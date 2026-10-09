@@ -8,6 +8,330 @@ import Phaser8 from "phaser";
 // conductor/skill_seeds/phaser__tower_defense__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
 import Phaser4 from "phaser";
 
+// ---- Art: every texture and decoration is drawn here with Phaser Graphics at load time, so nothing is downloaded ----
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function keyHash(key) {
+  let h = 7;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return h;
+}
+function bake(scene, key, w, h, draw) {
+  if (scene.textures.exists(key)) return;
+  const g = scene.make.graphics({ x: 0, y: 0, add: false });
+  draw(g, mulberry(keyHash(key)));
+  g.generateTexture(key, w, h);
+  g.destroy();
+}
+// Draws a filled circle on an s x s tile, repeated across the edges so grass tiles seamlessly.
+function wrapCircle(g, x, y, r, s) {
+  for (const dx of [-s, 0, s]) for (const dy of [-s, 0, s]) {
+    const cx = x + dx, cy = y + dy;
+    if (cx + r < 0 || cx - r > s || cy + r < 0 || cy - r > s) continue;
+    g.fillCircle(cx, cy, r);
+  }
+}
+function hexPts(cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) pts.push({ x: cx + Math.cos(i * Math.PI / 3) * r, y: cy + Math.sin(i * Math.PI / 3) * r });
+  return pts;
+}
+function drawGrass(g, R) {
+  const S = 64;
+  g.fillStyle(0x5c9c42, 1);
+  g.fillRect(0, 0, S, S);
+  const tones = [0x6aab4d, 0x4f8c37, 0x76b65a, 0x468232];
+  for (let i = 0; i < 26; i++) {
+    g.fillStyle(tones[i % 4], 0.42);
+    wrapCircle(g, R() * S, R() * S, 3 + R() * 7, S);
+  }
+  for (let i = 0; i < 110; i++) {
+    g.fillStyle(R() < 0.5 ? 0x9bd873 : 0x3c7530, 0.7);
+    g.fillRect(Math.floor(R() * S), Math.floor(R() * S), 1, 1);
+  }
+  for (let i = 0; i < 22; i++) {
+    const x = R() * 60 + 2, y = R() * 58 + 4;
+    g.lineStyle(1, 0x3a7329, 0.85);
+    g.lineBetween(x, y, x - 1.5, y - 4);
+    g.lineBetween(x, y, x + 1.5, y - 3.5);
+  }
+}
+function drawDirt(g, R) {
+  const S = 64;
+  g.fillStyle(0xa7794a, 1);
+  g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle(R() < 0.5 ? 0xb98b5a : 0x8e6239, 0.5);
+    g.fillCircle(R() * S, R() * S, 1.5 + R() * 3);
+  }
+  for (let i = 0; i < 6; i++) {
+    const x = 8 + R() * 48, y = 8 + R() * 48, r = 2.6 + R() * 2.2;
+    g.fillStyle(0x3a2a1c, 0.35);
+    g.fillEllipse(x + 1, y + 2, r * 2.4, r * 1.6);
+    g.fillStyle(R() < 0.5 ? 0x9b9385 : 0x857d70, 1);
+    g.fillEllipse(x, y, r * 2.4, r * 1.6);
+    g.fillStyle(0xc6bfb3, 0.8);
+    g.fillEllipse(x - 0.6, y - 0.8, r, r * 0.6);
+  }
+  for (let i = 0; i < 14; i++) {
+    g.fillStyle(0x6c4727, 0.55);
+    g.fillRect(R() * S, R() * S, 3, 1);
+  }
+}
+function drawPad(g) {
+  g.fillStyle(0x000000, 0.3);
+  g.fillRoundedRect(5, 8, 56, 54, 10);
+  g.fillStyle(0x4f555d, 1);
+  g.fillRoundedRect(3, 3, 58, 58, 11);
+  g.fillStyle(0x858c95, 1);
+  g.fillRoundedRect(5, 5, 54, 54, 9);
+  g.fillStyle(0xaab1b9, 1);
+  g.fillRoundedRect(7, 6, 50, 10, 5);
+  g.fillStyle(0x666d76, 0.8);
+  g.fillRoundedRect(7, 48, 50, 7, 3);
+  g.lineStyle(1, 0x596069, 0.9);
+  g.lineBetween(18, 22, 24, 30);
+  g.lineBetween(24, 30, 21, 39);
+  g.lineBetween(40, 40, 48, 45);
+  g.lineStyle(2, 0x737b85, 1);
+  g.strokeRoundedRect(8, 8, 48, 48, 7);
+  for (const [x, y] of [[13, 13], [51, 13], [13, 51], [51, 51]]) {
+    g.fillStyle(0x4b5159, 1);
+    g.fillCircle(x, y, 2.6);
+    g.fillStyle(0xc9d0d8, 0.85);
+    g.fillCircle(x - 0.7, y - 0.7, 1);
+  }
+}
+function drawRoundTree(g, dark) {
+  g.fillStyle(0x000000, 0.25);
+  g.fillEllipse(36, 62, 40, 14);
+  g.fillStyle(0x6b4a2e, 1);
+  g.fillRect(33, 42, 6, 20);
+  const c = dark ? [0x1f4d1c, 0x2b6626, 0x3f8a36, 0x6fb55a] : [0x26591f, 0x367a2b, 0x4c9a3c, 0x7cc161];
+  g.fillStyle(c[0], 1);
+  g.fillCircle(36, 34, 22);
+  g.fillCircle(22, 42, 13);
+  g.fillCircle(50, 42, 13);
+  g.fillStyle(c[1], 1);
+  g.fillCircle(36, 30, 19);
+  g.fillCircle(24, 38, 12);
+  g.fillCircle(48, 38, 12);
+  g.fillStyle(c[2], 1);
+  g.fillCircle(32, 26, 11);
+  g.fillCircle(44, 27, 9);
+  g.fillStyle(c[3], 0.9);
+  g.fillCircle(28, 21, 4);
+  g.fillCircle(42, 19, 3);
+}
+function drawPine(g) {
+  g.fillStyle(0x000000, 0.25);
+  g.fillEllipse(36, 62, 30, 12);
+  g.fillStyle(0x6b4a2e, 1);
+  g.fillRect(33, 48, 6, 14);
+  const tiers = [[4, 36, 22, 0x1f4d1c], [16, 50, 26, 0x2b6626], [28, 58, 30, 0x367a2b]];
+  for (const [top, bottom, hw, col] of tiers) {
+    g.fillStyle(col, 1);
+    g.fillTriangle(36, top, 36 - hw, bottom, 36 + hw, bottom);
+    g.fillStyle(0x7cc161, 0.8);
+    g.fillTriangle(36, top + 2, 36 - hw * 0.45, bottom - 4, 36 - hw * 0.1, bottom - 4);
+  }
+}
+function drawRock(g, pts) {
+  g.fillStyle(0x000000, 0.25);
+  g.fillEllipse(24, 37, 38, 8);
+  g.fillStyle(0x596270, 1);
+  g.fillPoints(pts, true);
+  const inner = pts.map((p) => ({ x: 24 + (p.x - 24) * 0.62 - 2, y: 20 + (p.y - 20) * 0.56 - 3 }));
+  g.fillStyle(0x8f99a5, 1);
+  g.fillPoints(inner, true);
+  g.fillStyle(0xc5ccd4, 0.6);
+  g.fillCircle(inner[1].x + 2, inner[1].y + 2, 2);
+}
+function drawBush(g, R) {
+  g.fillStyle(0x000000, 0.22);
+  g.fillEllipse(20, 32, 34, 9);
+  g.fillStyle(0x2e6b2a, 1);
+  g.fillCircle(20, 20, 13);
+  g.fillCircle(11, 24, 9);
+  g.fillCircle(29, 24, 9);
+  g.fillStyle(0x4a9a3e, 1);
+  g.fillCircle(17, 16, 8);
+  g.fillCircle(27, 19, 6);
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle(R() < 0.5 ? 0xe4505e : 0xf3c64e, 1);
+    g.fillCircle(12 + R() * 18, 14 + R() * 14, 1.4);
+  }
+}
+function drawFlower(g, petal) {
+  g.fillStyle(petal, 1);
+  for (let i = 0; i < 5; i++) {
+    const a = i * Math.PI * 2 / 5;
+    g.fillCircle(5 + Math.cos(a) * 2.8, 5 + Math.sin(a) * 2.8, 2.1);
+  }
+  g.fillStyle(0xffe066, 1);
+  g.fillCircle(5, 5, 1.7);
+}
+function drawBase(g, ring, glow) {
+  g.fillStyle(0x000000, 0.3);
+  g.fillCircle(38, 39, 33);
+  g.fillStyle(0x3d434b, 1);
+  g.fillCircle(36, 36, 33);
+  g.fillStyle(0x7d848e, 1);
+  g.fillCircle(36, 36, 30);
+  g.fillStyle(0x9aa2ab, 1);
+  g.fillCircle(33, 32, 20);
+  g.lineStyle(5, ring, 1);
+  g.strokeCircle(36, 36, 25);
+  g.fillStyle(glow, 0.55);
+  g.fillCircle(36, 36, 9);
+  g.fillStyle(0x4b525b, 1);
+  for (let i = 0; i < 6; i++) {
+    g.fillCircle(36 + Math.cos(i * Math.PI / 3) * 30, 36 + Math.sin(i * Math.PI / 3) * 30, 2);
+  }
+}
+function drawTurretGun(g) {
+  g.fillStyle(0x6b4f25, 1);
+  g.fillCircle(48, 48, 17);
+  g.fillStyle(0xc9a050, 1);
+  g.fillCircle(48, 47, 14);
+  g.fillStyle(0xf0d990, 0.85);
+  g.fillCircle(44, 43, 5);
+  g.fillStyle(0x3b3f47, 1);
+  g.fillRect(56, 42, 28, 6);
+  g.fillRect(56, 50, 28, 6);
+  g.fillStyle(0x9aa1ab, 0.8);
+  g.fillRect(56, 42, 28, 1.5);
+  g.fillRect(56, 50, 28, 1.5);
+  g.fillStyle(0x17191e, 1);
+  g.fillRect(80, 41, 4, 8);
+  g.fillRect(80, 49, 4, 8);
+}
+function drawTurretCannon(g) {
+  g.fillStyle(0x1f242b, 1);
+  g.fillCircle(48, 48, 20);
+  g.fillStyle(0x4a5360, 1);
+  g.fillCircle(48, 48, 16);
+  g.fillStyle(0x6c7786, 0.8);
+  g.fillCircle(44, 44, 6);
+  g.fillStyle(0x2b3038, 1);
+  g.fillRect(52, 40, 34, 16);
+  g.fillStyle(0x566070, 1);
+  g.fillRect(52, 40, 34, 4);
+  g.fillStyle(0xb8422e, 1);
+  g.fillRect(64, 38, 5, 20);
+  g.fillStyle(0x9aa3ae, 1);
+  g.fillRect(82, 36, 6, 24);
+  g.fillStyle(0x15181d, 1);
+  g.fillRect(84, 40, 4, 16);
+}
+function drawTurretFrost(g) {
+  g.fillStyle(0x23607a, 1);
+  g.fillCircle(48, 48, 20);
+  g.fillStyle(0x58c4e3, 1);
+  g.fillPoints(hexPts(48, 48, 16), true);
+  g.fillStyle(0xbff1ff, 0.9);
+  g.fillPoints(hexPts(48, 48, 9), true);
+  g.fillStyle(0x9be9ff, 1);
+  g.fillTriangle(56, 40, 90, 48, 56, 56);
+  g.fillStyle(0xe6fbff, 0.9);
+  g.fillTriangle(60, 44, 82, 48, 60, 47);
+  g.fillStyle(0xffffff, 0.95);
+  g.fillCircle(48, 48, 3);
+}
+function makeArtTextures(scene) {
+  for (let i = 0; i < 4; i++) bake(scene, "grass_" + i, 64, 64, (g, R) => drawGrass(g, R));
+  for (let i = 0; i < 3; i++) bake(scene, "path_" + i, 64, 64, (g, R) => drawDirt(g, R));
+  bake(scene, "pad", 64, 64, (g) => drawPad(g));
+  bake(scene, "tree_round_0", 72, 72, (g) => drawRoundTree(g, false));
+  bake(scene, "tree_round_1", 72, 72, (g) => drawRoundTree(g, true));
+  bake(scene, "tree_pine", 72, 72, (g) => drawPine(g));
+  bake(scene, "rock_0", 48, 40, (g) => drawRock(g, [{ x: 6, y: 30 }, { x: 9, y: 14 }, { x: 22, y: 5 }, { x: 36, y: 8 }, { x: 43, y: 20 }, { x: 38, y: 33 }, { x: 18, y: 36 }]));
+  bake(scene, "rock_1", 48, 40, (g) => drawRock(g, [{ x: 4, y: 26 }, { x: 12, y: 10 }, { x: 28, y: 4 }, { x: 41, y: 12 }, { x: 45, y: 28 }, { x: 32, y: 36 }, { x: 10, y: 35 }]));
+  bake(scene, "bush_0", 40, 36, (g, R) => drawBush(g, R));
+  bake(scene, "flower_0", 10, 10, (g) => drawFlower(g, 0xf7f3e8));
+  bake(scene, "flower_1", 10, 10, (g) => drawFlower(g, 0xff7aa2));
+  bake(scene, "flower_2", 10, 10, (g) => drawFlower(g, 0x8fb4ff));
+  bake(scene, "base_gun", 72, 72, (g) => drawBase(g, 0xc9a050, 0xf0d990));
+  bake(scene, "base_cannon", 72, 72, (g) => drawBase(g, 0xb8422e, 0xffa35c));
+  bake(scene, "base_frost", 72, 72, (g) => drawBase(g, 0x58c4e3, 0xbff1ff));
+  bake(scene, "tur_gun", 96, 96, (g) => drawTurretGun(g));
+  bake(scene, "tur_cannon", 96, 96, (g) => drawTurretCannon(g));
+  bake(scene, "tur_frost", 96, 96, (g) => drawTurretFrost(g));
+  bake(scene, "proj_bullet", 20, 8, (g) => {
+    g.fillStyle(0xffe066, 0.35); g.fillEllipse(10, 4, 20, 8);
+    g.fillStyle(0xffd23f, 1); g.fillRect(2, 2, 16, 4);
+    g.fillStyle(0xffffff, 1); g.fillRect(10, 3, 8, 2);
+  });
+  bake(scene, "proj_shell", 14, 14, (g) => {
+    g.fillStyle(0x000000, 0.3); g.fillCircle(8, 8, 6.5);
+    g.fillStyle(0x3b3f46, 1); g.fillCircle(7, 7, 6);
+    g.fillStyle(0x6f7681, 1); g.fillCircle(6, 6, 3.5);
+    g.fillStyle(0xd7dce3, 0.9); g.fillCircle(5, 5, 1.2);
+  });
+  bake(scene, "proj_frost", 16, 16, (g) => {
+    g.fillStyle(0x7fdcff, 0.35); g.fillCircle(8, 8, 8);
+    g.fillStyle(0x9ee8ff, 1); g.fillCircle(8, 8, 5);
+    g.fillStyle(0xffffff, 1); g.fillCircle(7, 7, 2);
+  });
+  bake(scene, "spark", 8, 8, (g) => { g.fillStyle(0xffffff, 1); g.fillCircle(4, 4, 4); });
+  bake(scene, "ring", 64, 64, (g) => { g.lineStyle(4, 0xffffff, 1); g.strokeCircle(32, 32, 28); });
+  bake(scene, "flash", 32, 32, (g) => {
+    g.fillStyle(0xffe08a, 0.35); g.fillCircle(16, 16, 16);
+    g.fillStyle(0xfff2b0, 0.75); g.fillCircle(16, 16, 10);
+    g.fillStyle(0xffffff, 1); g.fillCircle(16, 16, 5);
+  });
+  bake(scene, "shadow_soft", 64, 32, (g) => {
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle(0x000000, 0.1);
+      g.fillEllipse(32, 16, 60 - i * 10, 28 - i * 5);
+    }
+  });
+  bake(scene, "icon_coin", 20, 20, (g) => {
+    g.fillStyle(0x8a5a00, 1); g.fillCircle(10, 10, 9.5);
+    g.fillStyle(0xffc83a, 1); g.fillCircle(10, 10, 8);
+    g.lineStyle(1.5, 0xb7791f, 1); g.strokeCircle(10, 10, 4.5);
+    g.fillStyle(0xfff0a0, 1); g.fillCircle(7, 7, 2);
+  });
+  bake(scene, "icon_heart", 20, 20, (g) => {
+    g.fillStyle(0x7a1c28, 1);
+    g.fillCircle(6.5, 7.5, 5); g.fillCircle(13.5, 7.5, 5);
+    g.fillTriangle(1.5, 9, 18.5, 9, 10, 18.5);
+    g.fillStyle(0xff5a6a, 1);
+    g.fillCircle(6.5, 7, 4.2); g.fillCircle(13.5, 7, 4.2);
+    g.fillTriangle(2.5, 9, 17.5, 9, 10, 17);
+    g.fillStyle(0xffffff, 0.7); g.fillCircle(5, 5.5, 1.2);
+  });
+  bake(scene, "icon_wave", 20, 20, (g) => {
+    g.fillStyle(0xc9d6e8, 1); g.fillRect(4, 2, 2, 16);
+    g.fillStyle(0x7fdcff, 1); g.fillTriangle(6, 3, 17, 7, 6, 11);
+    g.fillStyle(0x3d8fb8, 1); g.fillTriangle(6, 11, 17, 7, 6, 13);
+  });
+}
+// Short-lived particles: sparks fly out of (x, y) and fade. Used for hits, placement and kills.
+function burst(scene, x, y, color, n, spread) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = spread * (0.35 + Math.random() * 0.65);
+    const p = scene.add.image(x, y, "spark").setTint(color).setDepth(8).setScale(0.5 + Math.random() * 0.6);
+    scene.tweens.add({
+      targets: p, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d - 4, alpha: 0, scale: 0.1,
+      duration: 300 + Math.random() * 220, ease: "Quad.easeOut", onComplete: () => p.destroy()
+    });
+  }
+}
+function ring(scene, x, y, radius, color) {
+  const r = scene.add.image(x, y, "ring").setTint(color).setDepth(8).setScale(0.3).setAlpha(0.9);
+  scene.tweens.add({ targets: r, scale: radius / 28, alpha: 0, duration: 280, ease: "Quad.easeOut", onComplete: () => r.destroy() });
+}
+
 // conductor/skill_seeds/phaser__tower_defense__small/units/path_system/PathSystem.ts
 import Phaser from "phaser";
 var _PathSystem = class _PathSystem {
@@ -64,30 +388,91 @@ var _PathSystem = class _PathSystem {
     return pts.length > 0 ? pts : [{ x: this.tileSize * this.cols / 2, y: 0 }];
   }
   renderMap() {
+    const R = mulberry(20260);
+    const S = this.tileSize, half = S / 2;
+    const inside = (c, r) => c >= 0 && r >= 0 && c < this.cols && r < this.rows;
+    const at = (c, r) => (inside(c, r) ? this.map[r][c] : null);
+    const add = (o) => {
+      this.tileSprites.push(o);
+      return o;
+    };
+    const TINTS = [0xffffff, 0xf0ffe6, 0xe4f5d6, 0xf6fff0];
+    const ROT = [0, 90, 180, 270];
+    // Large soft colour patches break up the repetition of the grass tiles.
+    const patches = add(this.scene.add.graphics().setDepth(-9.8));
+    for (let i = 0; i < 22; i++) {
+      patches.fillStyle(R() < 0.5 ? 0x7cbc5a : 0x3f7a2e, 0.13);
+      patches.fillEllipse(R() * this.cols * S, R() * this.rows * S, 90 + R() * 140, 60 + R() * 70);
+    }
+    // Ground: dirt road, grass everywhere else, stone pads on build slots.
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
-        const x = c * this.tileSize + this.tileSize / 2;
-        const y = r * this.tileSize + this.tileSize / 2;
-        const tile = this.map[r][c];
-        if (tile === "r") {
-          this.tileSprites.push(this.scene.add.image(x, y, "tile_dirt_path").setDepth(-10).setScale(1));
-        } else if (tile === "b") {
-          this.tileSprites.push(this.scene.add.image(x, y, "tile_build_pad").setDepth(-9).setScale(1));
-        } else if (tile === "g") {
-          this.tileSprites.push(this.scene.add.image(x, y, "tile_grass").setDepth(-10).setScale(1));
-        } else if (tile === "d1") {
-          this.tileSprites.push(this.scene.add.image(x, y, "tile_grass").setDepth(-10).setScale(1));
-          this.tileSprites.push(this.scene.add.image(x, y, "tile_bush_a").setDepth(-9).setScale(0.8));
-        } else if (tile === "d2") {
-          this.tileSprites.push(this.scene.add.image(x, y, "tile_grass").setDepth(-10).setScale(1));
-          this.tileSprites.push(this.scene.add.image(x, y, "tile_rock_a").setDepth(-9).setScale(0.8));
-        } else {
-          this.tileSprites.push(this.scene.add.image(x, y, "tile_grass").setDepth(-10).setScale(1));
+        const x = c * S + half, y = r * S + half;
+        const t = this.map[r][c];
+        if (t === "r") {
+          add(this.scene.add.image(x, y, "path_" + Math.floor(R() * 3)).setDepth(-9).setAngle(ROT[Math.floor(R() * 4)]));
+          continue;
+        }
+        add(this.scene.add.image(x, y, "grass_" + Math.floor(R() * 4)).setDepth(-10).setAngle(ROT[Math.floor(R() * 4)]).setTint(TINTS[Math.floor(R() * 4)]));
+        if (t === "b") add(this.scene.add.image(x, y, "pad").setDepth(-7));
+      }
+    }
+    // Road edges: a dark lip wherever the road meets grass.
+    const edges = add(this.scene.add.graphics().setDepth(-9));
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        if (this.map[r][c] !== "r") continue;
+        const x0 = c * S, y0 = r * S;
+        const open = (cc, rr) => inside(cc, rr) && this.map[rr][cc] !== "r";
+        edges.fillStyle(0x4a2f17, 0.5);
+        if (open(c, r - 1)) edges.fillRect(x0, y0, S, 5);
+        if (open(c, r + 1)) edges.fillRect(x0, y0 + S - 5, S, 5);
+        if (open(c - 1, r)) edges.fillRect(x0, y0, 5, S);
+        if (open(c + 1, r)) edges.fillRect(x0 + S - 5, y0, 5, S);
+        edges.fillStyle(0x000000, 0.12);
+        if (open(c, r - 1)) edges.fillRect(x0, y0 + 5, S, 2);
+        if (open(c, r + 1)) edges.fillRect(x0, y0 + S - 7, S, 2);
+        if (open(c - 1, r)) edges.fillRect(x0 + 5, y0, 2, S);
+        if (open(c + 1, r)) edges.fillRect(x0 + S - 7, y0, 2, S);
+      }
+    }
+    // Scenery off the road: trees and bushes away from the road and pads, rocks, flower clusters.
+    const calm = (c, r) => {
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        const t = at(c + dc, r + dr);
+        if (t === "r" || t === "b") return false;
+      }
+      return true;
+    };
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        const t = this.map[r][c];
+        if (t === "r" || t === "b") continue;
+        const x = c * S + half + (R() - 0.5) * 26;
+        const y = r * S + half + (R() - 0.5) * 22;
+        const roll = R();
+        if (t === "d1") {
+          add(this.scene.add.image(x, y, "bush_0").setDepth(-6).setScale(0.85));
+        } else if (t === "d2") {
+          add(this.scene.add.image(x, y, R() < 0.5 ? "rock_0" : "rock_1").setDepth(-6).setScale(0.9).setTint(0xd9e3cc));
+        } else if (roll < 0.12 && calm(c, r)) {
+          const key = roll < 0.05 ? "tree_pine" : R() < 0.5 ? "tree_round_0" : "tree_round_1";
+          add(this.scene.add.image(x, y + 6, key).setDepth(-5).setScale(0.9).setOrigin(0.5, 0.82));
+        } else if (roll < 0.2) {
+          add(this.scene.add.image(x, y, "bush_0").setDepth(-6).setScale(0.5));
+        } else if (roll < 0.26) {
+          add(this.scene.add.image(x, y, R() < 0.5 ? "rock_0" : "rock_1").setDepth(-6).setScale(0.55).setTint(0xd9e3cc));
+        } else if (roll < 0.36) {
+          const n = 2 + Math.floor(R() * 2);
+          for (let i = 0; i < n; i++) {
+            const fx = c * S + 10 + R() * (S - 20), fy = r * S + 10 + R() * (S - 20);
+            add(this.scene.add.image(fx, fy, "flower_" + Math.floor(R() * 3)).setDepth(-8).setScale(1.1));
+          }
         }
       }
     }
   }
-  getBuildPads() {
+    getBuildPads() {
     const pads = [];
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
@@ -217,16 +602,30 @@ var PathSystem = _PathSystem;
 // conductor/skill_seeds/phaser__tower_defense__small/units/tower_system/TowerSystem.ts
 import Phaser2 from "phaser";
 var TOWER_TYPES = {
-  gun: { name: "Gun Tower", range: 220, fireRate: 400, damage: 2, cost: 40, projectileSpeed: 280, splash: false, slow: false, turretKey: "turret_gun", projectileKey: "projectile_bullet" },
-  cannon: { name: "Cannon", range: 180, fireRate: 900, damage: 4, cost: 75, projectileSpeed: 180, splash: true, slow: false, turretKey: "turret_cannon", projectileKey: "projectile_shell" },
-  frost: { name: "Frost Tower", range: 200, fireRate: 600, damage: 1, cost: 60, projectileSpeed: 200, splash: false, slow: true, turretKey: "turret_frost", projectileKey: "projectile_rocket" }
+  gun: { name: "Gun Tower", range: 220, fireRate: 400, damage: 2, cost: 40, projectileSpeed: 280, splash: false, slow: false, turretKey: "tur_gun", projectileKey: "proj_bullet" },
+  cannon: { name: "Cannon", range: 180, fireRate: 900, damage: 4, cost: 75, projectileSpeed: 180, splash: true, slow: false, turretKey: "tur_cannon", projectileKey: "proj_shell" },
+  frost: { name: "Frost Tower", range: 200, fireRate: 600, damage: 1, cost: 60, projectileSpeed: 200, splash: false, slow: true, turretKey: "tur_frost", projectileKey: "proj_frost" }
 };
+var TOWER_COLORS = { gun: 0xf2c14e, cannon: 0xff8a4c, frost: 0x7fdcff };
+var TOWER_TRAILS = { gun: 0xffe38a, cannon: 0xffa35c, frost: 0xb4f4ff };
+var TURRET_SCALE = 0.62;
+// Three pips above a tower show its level (1 to 3).
+function drawPips(tower) {
+  const g = tower.pips;
+  g.clear();
+  for (let i = 0; i < 3; i++) {
+    const px = tower.x + (i - 1) * 9, py = tower.y - 41;
+    g.fillStyle(0x000000, 0.5);
+    g.fillCircle(px, py + 1, 4);
+    g.fillStyle(i < tower.level ? 0xffd65a : 0x4a5263, 1);
+    g.fillCircle(px, py, 3.2);
+  }
+}
 var TowerSystem = class {
   constructor(scene) {
-    __publicField(this, "scene");
-    __publicField(this, "projectiles");
-    __publicField(this, "towers", []);
     this.scene = scene;
+    this.towers = [];
+    this.trailGfx = scene.add.graphics().setDepth(6.5);
     this.projectiles = scene.physics.add.group({
       allowGravity: false,
       runChildUpdate: false
@@ -238,16 +637,19 @@ var TowerSystem = class {
       console.warn("[tower] texture missing for", type);
       return null;
     }
-    const sprite = this.scene.physics.add.image(x, y, "tower_base");
+    const baseKey = this.scene.textures.exists("base_" + type) ? "base_" + type : "tower_base";
+    const shadow = this.scene.add.image(x + 5, y + 7, "shadow_soft").setDepth(4).setScale(1.1);
+    const sprite = this.scene.physics.add.image(x, y, baseKey);
     sprite.setDepth(5);
-    sprite.setScale(0.85);
+    sprite.setScale(0.8);
     sprite.setOrigin(0.5);
     const body = sprite.body;
     body.setCircle(Math.max(8, sprite.displayWidth * 0.25), 0, 0);
     const turret = this.scene.add.image(x, y, config2.turretKey);
     turret.setDepth(6);
-    turret.setScale(0.85);
+    turret.setScale(TURRET_SCALE);
     turret.setOrigin(0.5);
+    const pips = this.scene.add.graphics().setDepth(7);
     const tower = {
       type,
       level: 1,
@@ -265,9 +667,17 @@ var TowerSystem = class {
       cost: config2.cost,
       upgradeCost: Math.round(config2.cost * 1.5),
       sprite,
-      turret
+      turret,
+      shadow,
+      pips
     };
+    sprite.setScale(0.3);
+    turret.setScale(0.2);
+    this.scene.tweens.add({ targets: sprite, scale: 0.8, duration: 260, ease: "Back.easeOut" });
+    this.scene.tweens.add({ targets: turret, scale: TURRET_SCALE, duration: 300, ease: "Back.easeOut" });
     this.towers.push(tower);
+    drawPips(tower);
+    burst(this.scene, x, y, 0xd9c49a, 10, 34);
     return tower;
   }
   getTowerAt(gx, gy) {
@@ -282,20 +692,22 @@ var TowerSystem = class {
     tower.projectileSpeed = Math.round(tower.projectileSpeed * 1.1);
     tower.upgradeCost = Math.round(tower.upgradeCost * 1.8);
     tower.turret.setTint(16777130);
+    drawPips(tower);
+    this.scene.tweens.add({ targets: tower.turret, scale: TURRET_SCALE * 1.15, duration: 140, yoyo: true, ease: "Quad.easeOut" });
+    burst(this.scene, tower.x, tower.y, 0xffd67a, 12, 40);
     return true;
   }
   sellTower(tower) {
     const refund = Math.round(tower.cost + tower.upgradeCost * 0.5 * (tower.level - 1));
     const idx = this.towers.indexOf(tower);
     if (idx >= 0) this.towers.splice(idx, 1);
-    try {
-      tower.sprite.destroy();
-    } catch {
+    for (const o of [tower.sprite, tower.turret, tower.shadow, tower.pips]) {
+      try {
+        o.destroy();
+      } catch {
+      }
     }
-    try {
-      tower.turret.destroy();
-    } catch {
-    }
+    burst(this.scene, tower.x, tower.y, 0xffd67a, 8, 30);
     return refund;
   }
   update(time, delta) {
@@ -312,7 +724,7 @@ var TowerSystem = class {
       for (const enemy of enemies) {
         const e = enemy;
         if (!e.active || !e.body) continue;
-        const dist = Phaser2.Math.Distance.Between(tower.x, tower.y, e.x, e.y);
+        const dist = Phaser.Math.Distance.Between(tower.x, tower.y, e.x, e.y);
         if (dist < tower.range && dist < bestDist) {
           bestDist = dist;
           target = e;
@@ -324,6 +736,7 @@ var TowerSystem = class {
       tower.turret.rotation = angle;
       this.fireProjectile(tower, target);
     }
+    this.trailGfx.clear();
     this.projectiles.children.iterate((child) => {
       if (!child || !child.active) return true;
       const target = child.getData("target");
@@ -340,25 +753,43 @@ var TowerSystem = class {
       }
       const speed = child.speed || 250;
       child.body.setVelocity(dx / dist * speed, dy / dist * speed);
+      child.setRotation(Math.atan2(dy, dx));
+      const tr = child.trail || (child.trail = []);
+      tr.push({ x: child.x, y: child.y });
+      if (tr.length > 9) tr.shift();
+      const col = child.getData("trailColor") ?? 0xffffff;
+      for (let i = 1; i < tr.length; i++) {
+        const k = i / tr.length;
+        this.trailGfx.lineStyle(1 + k * 3, col, k * 0.6);
+        this.trailGfx.lineBetween(tr[i - 1].x, tr[i - 1].y, tr[i].x, tr[i].y);
+      }
       return true;
     });
   }
   fireProjectile(tower, target) {
-    const projKey = TOWER_TYPES[tower.type].projectileKey;
+    const cfg = TOWER_TYPES[tower.type];
+    const projKey = cfg.projectileKey;
     if (!this.scene.textures.exists(projKey)) return;
-    const proj = this.scene.physics.add.image(tower.x, tower.y, projKey);
+    const ang = Math.atan2(target.y - tower.y, target.x - tower.x);
+    const muzzle = tower.type === "cannon" ? 50 : 44;
+    const proj = this.scene.physics.add.image(tower.x + Math.cos(ang) * muzzle, tower.y + Math.sin(ang) * muzzle, projKey);
     proj.setDepth(7);
-    proj.setScale(0.45);
+    proj.setRotation(ang);
     proj.setData("tower", tower);
     proj.setData("damage", tower.damage);
     proj.setData("splash", tower.splash);
     proj.setData("slow", tower.slow);
     proj.setData("target", target);
+    proj.setData("trailColor", TOWER_TRAILS[tower.type] ?? 0xffffff);
+    proj.trail = [];
     proj.speed = tower.projectileSpeed;
     this.projectiles.add(proj);
     this.scene.time.delayedCall(2500, () => {
       if (proj.active) proj.destroy();
     });
+    const fl = this.scene.add.image(tower.x + Math.cos(ang) * (muzzle + 6), tower.y + Math.sin(ang) * (muzzle + 6), "flash").setDepth(8).setScale(0.8);
+    this.scene.tweens.add({ targets: fl, alpha: 0, scale: 1.4, duration: 130, onComplete: () => fl.destroy() });
+    this.scene.tweens.add({ targets: tower.turret, scale: TURRET_SCALE * 0.88, duration: 60, yoyo: true });
     if (this.scene.cache.audio.exists("sfx_click")) {
       this.scene.sound.play("sfx_click", { volume: 0.1 });
     }
@@ -370,19 +801,23 @@ var TowerSystem = class {
       proj.destroy();
       return;
     }
+    const col = TOWER_TRAILS[tower.type] ?? 0xffffff;
     if (tower.slow) {
       target.setData("slowed", true);
       target.setData("slowFactor", 0.5);
     }
     if (tower.splash) {
+      ring(this.scene, target.x, target.y, 70, 0xff8a4c);
+      burst(this.scene, target.x, target.y, 0xff9c60, 12, 44);
       const nearby = this.scene.children.list.filter((o) => {
         const key = o && o.texture?.key;
         if (!key || !/enemy|tank|boss/.test(key)) return false;
         const e = o;
-        return Phaser2.Math.Distance.Between(target.x, target.y, e.x, e.y) < 70;
+        return Phaser.Math.Distance.Between(target.x, target.y, e.x, e.y) < 70;
       });
       for (const e of nearby) this.damageEnemy(e, tower.damage);
     } else {
+      burst(this.scene, target.x, target.y, col, 6, 22);
       this.damageEnemy(target, tower.damage);
     }
     proj.destroy();
@@ -393,6 +828,7 @@ var TowerSystem = class {
     enemy.setData("hp", hp);
     if (hp <= 0) {
       enemy.setData("hp", 0);
+      burst(this.scene, enemy.x, enemy.y, 0xffe08a, 9, 34);
       if (this.scene.anims.exists("explosion")) {
         const fx = this.scene.add.sprite(enemy.x, enemy.y, "explosion_1").setDepth(20).setScale(0.4);
         fx.play("explosion");
@@ -412,16 +848,18 @@ var TowerSystem = class {
   }
   destroy() {
     this.towers.forEach((t) => {
-      try {
-        t.sprite.destroy();
-      } catch {
-      }
-      try {
-        t.turret.destroy();
-      } catch {
+      for (const o of [t.sprite, t.turret, t.shadow, t.pips]) {
+        try {
+          o.destroy();
+        } catch {
+        }
       }
     });
     this.towers.length = 0;
+    try {
+      this.trailGfx.destroy();
+    } catch {
+    }
     this.projectiles.destroy(true);
   }
 };
@@ -468,6 +906,8 @@ var WaveSystem = class {
       runChildUpdate: false
     });
     this.setupWaveDefinitions();
+    this.shadowGfx = scene.add.graphics().setDepth(2);
+    this.hpGfx = scene.add.graphics().setDepth(4.6);
   }
   setWaveCount(count) {
     this.totalWaves = count;
@@ -518,6 +958,7 @@ var WaveSystem = class {
     if (!enemy) return null;
     enemy.setActive(true).setVisible(true);
     enemy.setScale(stats.scale);
+    enemy.setDepth(4);
     enemy.setData("kind", kind);
     enemy.setData("hp", cfg.health);
     enemy.setData("maxHp", cfg.health);
@@ -530,6 +971,7 @@ var WaveSystem = class {
   }
   update(time, delta) {
     this.elapsed = Math.max(this.elapsed, time);
+    this.drawEnemyLayer();
     const enemies = this.enemies.getChildren();
     for (const enemy of enemies) {
       if (!enemy.active || !enemy.body || enemy.getData("reachedEnd")) continue;
@@ -538,6 +980,27 @@ var WaveSystem = class {
       if (pathIndex >= this.waypoints.length - 1) {
         this.enemyReachedEnd(enemy);
       }
+    }
+  }
+  // Shadows and health bars for every live enemy, redrawn each frame in two shared layers.
+  drawEnemyLayer() {
+    const sg = this.shadowGfx, hg = this.hpGfx;
+    sg.clear();
+    hg.clear();
+    for (const e of this.enemies.getChildren()) {
+      if (!e.active || !e.visible) continue;
+      const w = e.displayWidth, h = e.displayHeight;
+      sg.fillStyle(0x000000, 0.28);
+      sg.fillEllipse(e.x + 2, e.y + h * 0.26, w * 0.5, h * 0.2);
+      const maxHp = e.getData("maxHp") || 1;
+      const hp = Math.max(0, e.getData("hp") ?? maxHp);
+      const bw = Math.max(18, w * 0.5), bh = maxHp > 1 ? 5 : 4;
+      const bx = e.x - bw / 2, by = e.y - h * 0.3 - 7;
+      const ratio = Math.max(0, Math.min(1, hp / maxHp));
+      hg.fillStyle(0x05070d, 0.75);
+      hg.fillRoundedRect(bx - 1, by - 1, bw + 2, bh + 2, 2);
+      hg.fillStyle(ratio > 0.6 ? 0x6fe37a : ratio > 0.3 ? 0xffd65a : 0xff6b6b, 1);
+      hg.fillRect(bx, by, bw * ratio, bh);
     }
   }
   moveAlongPath(enemy, dt) {
@@ -597,6 +1060,11 @@ var WaveSystem = class {
   destroy() {
     this.enemies.clear(true, true);
     this.enemies.destroy(true);
+    try {
+      this.shadowGfx.destroy();
+      this.hpGfx.destroy();
+    } catch {
+    }
   }
 };
 
@@ -749,6 +1217,7 @@ function spawnCustomEnemy(ctx, run, kind, x, y, def) {
   enemy.setActive(true).setVisible(true);
   const scale = def?.scale ?? (kind === "boss" ? 2 : kind === "tank" ? 1 : 1.3);
   enemy.setScale(scale);
+  enemy.setDepth(4);
   enemy.setData("kind", kind);
   enemy.setData("hp", def?.health ?? 1);
   enemy.setData("maxHp", def?.health ?? 1);
@@ -770,51 +1239,15 @@ async function setup(ctx) {
   const waveSystem = ctx.sys.waveSystem ?? new WaveSystem(scene, pathSystem.waypoints);
   pathSystem.renderMap();
   waveSystem.waypoints = pathSystem.waypoints;
-  const HUD_TOP_Y = 16;
-  const HUD_BOTTOM_Y = height - 22;
-  const style = { fontFamily: "Arial Black, Arial, sans-serif", fontSize: "18px", color: "#ffffff", stroke: "#1a1a1a", strokeThickness: 4 };
-  const goldText = scene.add.text(12, HUD_TOP_Y, "", style).setDepth(30);
-  const livesText = scene.add.text(140, HUD_TOP_Y, "", style).setDepth(30);
-  const waveText = scene.add.text(260, HUD_TOP_Y, "", style).setDepth(30);
-  const nextWaveBtn = scene.add.text(80, HUD_BOTTOM_Y, "START WAVE 1", {
-    fontFamily: "Arial Black, Arial, sans-serif",
-    fontSize: "18px",
-    color: "#ffe47a",
-    stroke: "#1a1a1a",
-    strokeThickness: 4
-  }).setOrigin(0, 0.5).setInteractive({ pixelSniff: false }).setDepth(30).on("pointerdown", () => startWave(ctx));
-  const towerButtons = [];
-  const types = ["gun", "cannon", "frost"];
-  const btnWidth = 120;
-  const btnHeight = 36;
-  const btnSpacing = 130;
-  const totalWidth = (types.length - 1) * btnSpacing;
-  const startX = width / 2 - totalWidth / 2;
-  const btnY = height - 22;
-  types.forEach((t, i) => {
-    const bx = startX + i * btnSpacing;
-    const btn = scene.add.text(bx, btnY, `${t.toUpperCase()} (${TOWER_COSTS[t]}G)`, {
-      fontFamily: "Arial Black, Arial, sans-serif",
-      fontSize: "16px",
-      color: "#ffffff",
-      backgroundColor: "#333355",
-      stroke: "#0b0820",
-      strokeThickness: 2,
-      padding: { x: 16, y: 6 },
-      fixedWidth: btnWidth,
-      fixedHeight: btnHeight
-    }).setOrigin(0.5).setInteractive({ pixelSniff: false }).setDepth(30).on("pointerdown", () => selectTowerType(ctx, t));
-    towerButtons.push(btn);
-  });
+  const hud = buildHud(ctx);
+  const hoverGfx = scene.add.graphics().setDepth(3);
   const run = {
     pathSystem,
     towerSystem,
     waveSystem,
-    goldText,
-    livesText,
-    waveText,
-    nextWaveBtn,
-    towerButtons,
+    ...hud,
+    hoverGfx,
+    pointer: null,
     waveCounter: 0,
     gold: STARTING_GOLD,
     lives: STARTING_LIVES,
@@ -839,7 +1272,6 @@ async function setup(ctx) {
     refreshHud(ctx);
   };
   waveSystem.onStartWave = (wave, def) => {
-    nextWaveBtn.setText("IN PROGRESS");
     refreshHud(ctx);
     emit(ctx, "wave_started", wave, def);
   };
@@ -866,29 +1298,145 @@ async function setup(ctx) {
   emit(ctx, "level_started", 1);
   emit(ctx, "game_started");
 }
+// A rounded HUD button: a Container with a bevelled face, an optional icon, and a label. Hover and selected states are painted.
+function makeButton(scene, x, y, w, h, label, onClick, opts = {}) {
+  const bg = scene.add.graphics();
+  const kids = [bg];
+  let textX = 0;
+  if (opts.icon) {
+    kids.push(scene.add.image(-w / 2 + 20, 0, opts.icon).setScale(opts.iconScale || 0.3));
+    textX = 10;
+  }
+  const txt = scene.add.text(textX, 0, label, {
+    fontFamily: "Arial Black, Arial, sans-serif",
+    fontSize: "14px",
+    color: "#ffffff",
+    stroke: "#05070d",
+    strokeThickness: 3
+  }).setOrigin(0.5);
+  kids.push(txt);
+  const c = scene.add.container(x, y, kids).setDepth(31);
+  const hit = scene.add.zone(x, y, w, h).setOrigin(0.5).setDepth(31).setInteractive();
+  const btn = {
+    container: c,
+    label: txt,
+    selected: false,
+    enabled: true,
+    hover: false,
+    paint() {
+      bg.clear();
+      bg.fillStyle(0x000000, 0.5);
+      bg.fillRoundedRect(-w / 2 + 2, -h / 2 + 3, w, h, 9);
+      bg.fillStyle(this.selected ? 0x9fe6ff : 0x0b0f1a, 1);
+      bg.fillRoundedRect(-w / 2 - 1, -h / 2 - 1, w + 2, h + 2, 10);
+      const face = !this.enabled ? 0x3a3f4c : this.selected ? 0x2d6a96 : this.hover ? 0x46557a : 0x2a3450;
+      bg.fillStyle(face, 1);
+      bg.fillRoundedRect(-w / 2, -h / 2, w, h, 9);
+      bg.fillStyle(0xffffff, this.enabled ? 0.14 : 0.05);
+      bg.fillRoundedRect(-w / 2 + 3, -h / 2 + 2, w - 6, h * 0.45, 6);
+      txt.setColor(!this.enabled ? "#8a909c" : this.selected ? "#9fe6ff" : "#ffffff");
+    },
+    setLabel(t) {
+      if (txt.text !== t) txt.setText(t);
+    },
+    setSelected(v) {
+      this.selected = v;
+      this.paint();
+    },
+    setEnabled(v) {
+      this.enabled = v;
+      this.paint();
+    }
+  };
+  hit.on("pointerover", () => {
+    btn.hover = true;
+    btn.paint();
+  });
+  hit.on("pointerout", () => {
+    btn.hover = false;
+    btn.paint();
+  });
+  hit.on("pointerdown", () => {
+    if (btn.enabled) onClick();
+  });
+  btn.paint();
+  btn.hit = hit;
+  return btn;
+}
+// Top bar (gold, lives, wave, score) and bottom bar (wave button and tower picker), with icons.
+function buildHud(ctx) {
+  const { scene, width, height } = ctx;
+  const TOP = 40, BOT = 40, botY = height - BOT, midY = botY + BOT / 2;
+  const top = scene.add.graphics().setDepth(29);
+  top.fillStyle(0x0a1019, 0.88);
+  top.fillRect(0, 0, width, TOP);
+  top.fillStyle(0xf2c14e, 0.9);
+  top.fillRect(0, TOP - 2, width, 2);
+  const bottom = scene.add.graphics().setDepth(29);
+  bottom.fillStyle(0x0a1019, 0.92);
+  bottom.fillRect(0, botY, width, BOT);
+  bottom.fillStyle(0x3b4c66, 1);
+  bottom.fillRect(0, botY, width, 2);
+  const text = (x, color) => scene.add.text(x, TOP / 2, "", {
+    fontFamily: "Arial Black, Arial, sans-serif",
+    fontSize: "17px",
+    color,
+    stroke: "#05070d",
+    strokeThickness: 4
+  }).setOrigin(0, 0.5).setDepth(31);
+  scene.add.image(22, TOP / 2, "icon_coin").setDepth(31);
+  const goldText = text(40, "#ffd65a");
+  scene.add.image(196, TOP / 2, "icon_heart").setDepth(31);
+  const livesText = text(214, "#ff9a9a");
+  scene.add.image(352, TOP / 2, "icon_wave").setDepth(31);
+  const waveText = text(370, "#9fe6ff");
+  const scoreText = scene.add.text(width - 16, TOP / 2, "", {
+    fontFamily: "Arial, sans-serif",
+    fontSize: "15px",
+    color: "#c9d6e8",
+    stroke: "#05070d",
+    strokeThickness: 3
+  }).setOrigin(1, 0.5).setDepth(31);
+  scene.add.text(width - 16, midY, "Click a pad to build", {
+    fontFamily: "Arial, sans-serif",
+    fontSize: "13px",
+    color: "#9db0c8"
+  }).setOrigin(1, 0.5).setDepth(31);
+  const nextWaveBtn = makeButton(scene, 112, midY, 180, 32, "START WAVE 1", () => startWave(ctx));
+  const types = ["gun", "cannon", "frost"];
+  const towerButtons = types.map((t, i) => {
+    const b = makeButton(scene, width / 2 + (i - 1) * 176, midY, 160, 32, `${t.toUpperCase()} (${TOWER_COSTS[t]}G)`, () => selectTowerType(ctx, t), {
+      icon: TOWER_TYPES[t].turretKey,
+      iconScale: 0.3
+    });
+    b.type = t;
+    return b;
+  });
+  return { goldText, livesText, waveText, scoreText, nextWaveBtn, towerButtons };
+}
 function refreshHud(ctx) {
   const run = runs.get(ctx);
   if (!run) return;
   run.goldText.setText("GOLD " + run.gold);
   run.livesText.setText("LIVES " + run.lives);
   run.waveText.setText("WAVE " + run.waveCounter + "/" + run.waveSystem.totalWaves);
+  run.scoreText.setText("SCORE " + (ctx.state.score || 0));
+  const btn = run.nextWaveBtn;
   if (run.waveCounter >= run.waveSystem.totalWaves) {
-    run.nextWaveBtn.setText(run.lives > 0 ? "VICTORY" : "DEFEATED");
+    btn.setLabel(run.lives > 0 ? "VICTORY" : "DEFEATED");
+    btn.setEnabled(false);
   } else if (run.waveSystem.waveInProgress) {
-    run.nextWaveBtn.setText("IN PROGRESS");
+    btn.setLabel("IN PROGRESS");
+    btn.setEnabled(false);
   } else {
-    run.nextWaveBtn.setText(run.waveCounter === 0 ? "START WAVE 1" : "NEXT WAVE " + (run.waveCounter + 1));
+    btn.setLabel(run.waveCounter === 0 ? "START WAVE 1" : "NEXT WAVE " + (run.waveCounter + 1));
+    btn.setEnabled(true);
   }
 }
 function highlightTowerButton(ctx) {
   const run = runs.get(ctx);
   if (!run) return;
-  run.towerButtons.forEach((btn, i) => {
-    const types = ["gun", "cannon", "frost"];
-    const sel = types[i] === run.selectedTowerType;
-    btn.setColor(sel ? "#7fd8ff" : "#ffffff");
-    btn.setBackgroundColor(sel ? "#3a5577" : "#333355");
-  });
+  run.towerButtons.forEach((btn) => btn.setSelected(btn.type === run.selectedTowerType));
 }
 function selectTowerType(ctx, type) {
   const run = runs.get(ctx);
@@ -897,7 +1445,31 @@ function selectTowerType(ctx, type) {
   highlightTowerButton(ctx);
   banner(ctx.scene, `SELECTED: ${type.toUpperCase()}`, "#7fd8ff");
 }
+// Hovering a build pad shows the range of the tower that would go there (or the tower already on it), in the tower's colour.
+function drawHover(ctx, run) {
+  const g = run.hoverGfx;
+  g.clear();
+  const p = run.pointer;
+  if (!p || run.over || p.y < 40 || p.y > ctx.height - 40) return;
+  const tile = run.pathSystem.getTileAt(p.x, p.y);
+  if (!tile || tile.type !== "b") return;
+  const existing = run.towerSystem.getTowerAt(tile.gx, tile.gy);
+  const type = existing ? existing.type : run.selectedTowerType;
+  const range = existing ? existing.range : TOWER_TYPES[type].range;
+  const col = TOWER_COLORS[type] ?? 0xffffff;
+  const affordable = existing !== null || run.gold >= TOWER_COSTS[type];
+  g.fillStyle(col, 0.1);
+  g.fillCircle(tile.x, tile.y, range);
+  g.lineStyle(2, col, 0.75);
+  g.strokeCircle(tile.x, tile.y, range);
+  g.lineStyle(3, affordable ? 0xffe47a : 0xff8a8a, 0.95);
+  g.strokeRoundedRect(tile.x - 29, tile.y - 29, 58, 58, 10);
+}
 function setupInput(ctx, scene) {
+  scene.input.on("pointermove", (pointer) => {
+    const run = runs.get(ctx);
+    if (run) run.pointer = { x: pointer.x, y: pointer.y };
+  });
   scene.input.on("pointerdown", (pointer) => {
     const run = runs.get(ctx);
     if (!run || run.over) return;
@@ -1023,6 +1595,7 @@ function startWave(ctx) {
 function tick(ctx, time, delta) {
   const run = runs.get(ctx);
   if (!run || run.over) return;
+  drawHover(ctx, run);
   if (run.waveSystem.isWaveComplete()) {
     if (run.waveCounter >= run.waveSystem.totalWaves && run.lives > 0) {
       run.over = true;
@@ -1101,6 +1674,7 @@ var PreloaderScene = class extends Phaser4.Scene {
     this.load.audio("sfx_select", "asset_manifest/assets/downloaded/sfx_select/sfx_select_001.ogg");
   }
   create() {
+    makeArtTextures(this);
     applyKnobs(this.cache.json.get("config") || {});
     this.anims.create({
       key: "explosion",
@@ -1140,7 +1714,7 @@ var MainMenuScene = class extends Phaser5.Scene {
   create() {
     const { width, height } = this.scale;
     this.cameras.main.setBackgroundColor("#0b0820");
-    const bg = this.add.tileSprite(0, 0, width, height, "tile_grass").setOrigin(0, 0);
+    const bg = this.add.tileSprite(0, 0, width, height, "grass_0").setOrigin(0, 0);
     this.tweens.add({ targets: bg, tilePositionY: -512, duration: 14e3, repeat: -1 });
     this.add.text(width / 2, height * 0.28, (this.cache.json.get("config") || {}).title || "BASTION ROAD", {
       fontFamily: "Arial Black, Arial, sans-serif",
@@ -1287,7 +1861,7 @@ var GameOverScene = class extends Phaser7.Scene {
     const { width, height } = this.scale;
     const won = Boolean(data.won);
     this.cameras.main.setBackgroundColor("#0b0820");
-    this.add.tileSprite(0, 0, width, height, won ? "tile_grass" : "tile_dirt_path").setOrigin(0, 0).setAlpha(0.5);
+    this.add.tileSprite(0, 0, width, height, won ? "grass_0" : "path_0").setOrigin(0, 0).setAlpha(0.5);
     const head = data.message || (won ? "Sector Clear!" : "Game Over");
     this.add.text(width / 2, height * 0.28, head, {
       fontFamily: "Arial Black, Arial, sans-serif",

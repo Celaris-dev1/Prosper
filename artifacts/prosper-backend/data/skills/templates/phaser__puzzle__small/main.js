@@ -2,13 +2,13 @@ var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/main.ts
+// phaser__puzzle__small/units/integration_pass/integration_pass/main.ts
 import Phaser6 from "phaser";
 
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+// phaser__puzzle__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
 import Phaser2 from "phaser";
 
-// conductor/skill_seeds/phaser__puzzle__small/units/board_system/BoardSystem.ts
+// phaser__puzzle__small/units/board_system/BoardSystem.ts
 import Phaser from "phaser";
 var BoardSystem = class {
   constructor(options = {}) {
@@ -161,7 +161,7 @@ var BoardSystem = class {
   }
 };
 
-// conductor/skill_seeds/phaser__puzzle__small/units/hud_ui_system/HudUiSystem.ts
+// phaser__puzzle__small/units/hud_ui_system/HudUiSystem.ts
 var HudUiSystem = class {
   constructor(scene, options) {
     __publicField(this, "scene");
@@ -186,17 +186,26 @@ var HudUiSystem = class {
     this.boardW = (options.board.cols ?? 8) * (options.board.tileSize ?? 56);
     const style = { fontFamily: "Arial Black, Arial, sans-serif", fontSize: "22px", color: "#fff9e6", stroke: "#1a1a2e", strokeThickness: 5 };
     const smallStyle = { ...style, fontSize: "16px" };
-    this.scoreText = scene.add.text(20, 20, "SCORE 0", style).setDepth(50);
-    this.movesText = scene.add.text(20, 52, "MOVES 25", smallStyle).setDepth(50);
-    this.targetText = scene.add.text(this.boardX + this.boardW + 20, 52, "TARGET 300", { ...smallStyle, align: "left" }).setDepth(50);
-    this.levelText = scene.add.text(this.boardX + this.boardW + 20, 20, "LEVEL 1 / 5", { ...style, align: "left" }).setDepth(50);
+    const pill = scene.add.graphics().setDepth(49);
+    const right = this.boardX + this.boardW;
+    const panel = (x, w) => {
+      pill.fillStyle(0, 0.3).fillRoundedRect(x + 2, 12, w, 60, 14);
+      pill.fillStyle(792118, 0.9).fillRoundedRect(x, 10, w, 60, 14);
+      pill.lineStyle(2, 16767037, 0.55).strokeRoundedRect(x, 10, w, 60, 14);
+    };
+    panel(12, 176);
+    panel(right + 24, 176);
+    this.scoreText = scene.add.text(26, 18, "SCORE 0", style).setDepth(50);
+    this.movesText = scene.add.text(26, 46, "MOVES 25", smallStyle).setDepth(50);
+    this.targetText = scene.add.text(this.boardX + this.boardW + 36, 46, "TARGET 300", { ...smallStyle, align: "left" }).setDepth(50);
+    this.levelText = scene.add.text(this.boardX + this.boardW + 36, 18, "LEVEL 1 / 5", { ...style, align: "left" }).setDepth(50);
     this.comboText = scene.add.text(this.width / 2, this.height * 0.2, "", { fontFamily: "Arial Black, Arial, sans-serif", fontSize: "48px", color: "#ffe47a", stroke: "#1a1a2e", strokeThickness: 8 }).setOrigin(0.5).setDepth(50);
     this.comboText.setVisible(false);
     this.hintTween = null;
   }
   updateHud(level, movesLeft, targetScore) {
     this.scoreText.setText("SCORE " + Math.floor(this.matchEngine.getScore()));
-    this.movesText.setText("MOVES " + movesLeft);
+    this.movesText.setText("MOVES " + movesLeft).setColor(movesLeft <= 5 ? "#ff8a8a" : "#fff9e6");
     this.targetText.setText("TARGET " + targetScore);
     this.levelText.setText("LEVEL " + level + " / 5");
   }
@@ -228,7 +237,7 @@ function sfx(scene, key, volume = 0.3) {
   if (scene.cache.audio.exists(key)) scene.sound.play(key, { volume });
 }
 
-// conductor/skill_seeds/phaser__puzzle__small/units/match_engine/MatchEngine.ts
+// phaser__puzzle__small/units/match_engine/MatchEngine.ts
 var MatchEngine = class {
   constructor(scene, options) {
     __publicField(this, "board");
@@ -298,20 +307,21 @@ var MatchEngine = class {
   }
 };
 
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/systems.ts
+// phaser__puzzle__small/units/integration_pass/integration_pass/systems.ts
 function createSystems(scene) {
   const sys = {};
   return sys;
 }
 var SIBLING_SCENES = {};
 
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/glue.ts
+// phaser__puzzle__small/units/integration_pass/integration_pass/glue.ts
 var COLS = 8;
 var ROWS = 8;
 var TILE = 56;
-var BOARD_X = 160;
-var BOARD_Y = 70;
-var TILE_SCALE = 1.4;
+var BOARD_X = 256;
+var BOARD_Y = 64;
+var TILE_SCALE = 1;
+var GEM_TINT = { blue: 4172287, green: 4054148, grey: 12832224, purple: 11758591, red: 16731501, yellow: 16767037 };
 var LEVELS = 5;
 var MOVE_LIMITS = [25, 22, 19, 17, 15];
 var TARGET_SCORES = [300, 600, 1e3, 1600, 2400];
@@ -320,6 +330,9 @@ var SWAP_DUR = 120;
 var FALL_DUR = 180;
 var CLEAR_DUR = 160;
 var board = new BoardSystem({ cols: COLS, rows: ROWS, tileSize: TILE, originX: BOARD_X, originY: BOARD_Y });
+function punch(scene, a, b) {
+  scene.tweens.add({ targets: [a, b], scale: TILE_SCALE * 1.16, duration: SWAP_DUR / 2, yoyo: true, ease: "Sine.easeInOut" });
+}
 function sfx2(scene, key, volume = 0.3) {
   if (scene.cache.audio.exists(key)) scene.sound.play(key, { volume });
 }
@@ -351,17 +364,32 @@ async function setup(ctx) {
   const { scene, width, height } = ctx;
   scene.physics.world.setBounds(0, 0, width, height);
   scene.cameras.main.setBackgroundColor("#0a0a1a");
-  const bg = scene.add.tileSprite(0, 0, width, height, "background").setOrigin(0).setDepth(-5);
-  bg.setTintFill(657946, 657946, 986922, 986922);
-  scene.tweens.add({ targets: bg, tilePositionY: -512, duration: 4e4, repeat: -1 });
+  scene.add.image(0, 0, "puz_bg").setOrigin(0).setDepth(-10);
+  scene.add.particles(0, 0, "particle", {
+    x: { min: 0, max: width },
+    y: { min: height * 0.55, max: height + 20 },
+    lifespan: 7e3,
+    speedY: { min: -24, max: -58 },
+    speedX: { min: -8, max: 8 },
+    scale: { min: 0.08, max: 0.22 },
+    alpha: { start: 0.45, end: 0 },
+    tint: [8378623, 16767037, 11758591],
+    frequency: 240,
+    blendMode: "ADD"
+  }).setDepth(-9);
   const boardW = COLS * TILE;
   const boardH = ROWS * TILE;
-  const panel = scene.add.image(
-    BOARD_X + boardW / 2,
-    BOARD_Y + boardH / 2,
-    "background"
-  ).setDepth(-4).setDisplaySize(boardW + 12, boardH + 12).setTintFill(1513262).setAlpha(0.85);
-  const topBand = scene.add.tileSprite(0, 0, width, BOARD_Y, "background").setOrigin(0, 0).setDepth(-4).setTintFill(657946).setAlpha(0.6);
+  const panel = scene.add.graphics().setDepth(-4);
+  panel.fillStyle(0, 0.35).fillRoundedRect(BOARD_X - 12, BOARD_Y - 8, boardW + 32, boardH + 32, 22);
+  panel.fillStyle(792118, 0.94).fillRoundedRect(BOARD_X - 16, BOARD_Y - 16, boardW + 32, boardH + 32, 18);
+  panel.lineStyle(3, 16767037, 0.7).strokeRoundedRect(BOARD_X - 16, BOARD_Y - 16, boardW + 32, boardH + 32, 18);
+  panel.lineStyle(1, 16777215, 0.12).strokeRoundedRect(BOARD_X - 10, BOARD_Y - 10, boardW + 20, boardH + 20, 13);
+  const cells = scene.add.graphics().setDepth(-3);
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const px = BOARD_X + x * TILE + 3, py = BOARD_Y + y * TILE + 3, sz = TILE - 6;
+    cells.fillStyle((x + y) % 2 ? 1581642 : 1911388, 1).fillRoundedRect(px, py, sz, sz, 9);
+    cells.fillStyle(16777215, 0.06).fillRoundedRect(px + 2, py + 2, sz - 4, 7, 5);
+  }
   const engine = new MatchEngine(scene, { board });
   const hud = new HudUiSystem(scene, { board, matchEngine: engine });
   const tiles = [];
@@ -376,14 +404,10 @@ async function setup(ctx) {
       tiles[y][x] = img;
     }
   }
-  const hintGlow = scene.add.image(0, 0, "tile_yellow").setDepth(8).setDisplaySize(TILE - 4, TILE - 4).setTintFill(16776960).setAlpha(0.25).setVisible(false);
-  scene.tweens.add({
-    targets: hintGlow,
-    alpha: [0.25, 0.75, 0.25],
-    duration: 600,
-    repeat: -1,
-    yoyo: true
-  });
+  const hintGlow = scene.add.image(0, 0, "select_ring").setDepth(8).setTint(8257456).setVisible(false);
+  scene.tweens.add({ targets: hintGlow, alpha: [0.3, 1, 0.3], duration: 700, repeat: -1 });
+  const ring = scene.add.image(0, 0, "select_ring").setDepth(9).setVisible(false);
+  scene.tweens.add({ targets: ring, scale: 1.14, duration: 420, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
   const run = {
     scene,
     board,
@@ -395,6 +419,7 @@ async function setup(ctx) {
     movesLeft: MOVE_LIMITS[0],
     targetScore: TARGET_SCORES[0],
     selected: null,
+    ring,
     hintGlow,
     idleSince: 0,
     cascade: false,
@@ -419,24 +444,21 @@ function onPointerDown(ctx, ptr) {
   if (!grid[cell.y][cell.x]) return;
   sfx2(ctx.scene, "sfx_select", 0.18);
   if (run.selected && run.selected.x === cell.x && run.selected.y === cell.y) {
-    run.selected.sprite.setTint(16777215);
-    run.selected = null;
+    clearSelection(run);
   } else if (run.selected && isAdjacent(run.selected.x, run.selected.y, cell.x, cell.y)) {
     const sx = run.selected.x, sy = run.selected.y;
     clearSelection(run);
     swapTiles(ctx, sx, sy, cell.x, cell.y);
   } else {
-    if (run.selected) run.selected.sprite.setTint(16777215);
     run.selected = { x: cell.x, y: cell.y, sprite: tiles[cell.y][cell.x] };
-    tiles[cell.y][cell.x].setTint(16776960);
+    const p = board2.cellToPixel(cell.x, cell.y);
+    run.ring.setPosition(p.x, p.y).setVisible(true);
   }
   run.idleSince = ctx.scene.time.now;
 }
 function clearSelection(run) {
-  if (run.selected) {
-    run.selected.sprite.setTint(16777215);
-    run.selected = null;
-  }
+  run.ring.setVisible(false);
+  run.selected = null;
 }
 async function swapTiles(ctx, x1, y1, x2, y2) {
   const run = runs.get(ctx);
@@ -451,7 +473,8 @@ async function swapTiles(ctx, x1, y1, x2, y2) {
   const tmpC = grid[y1][x1];
   grid[y1][x1] = grid[y2][x2];
   grid[y2][x2] = tmpC;
-  scene.tweens.add({ targets: [s1, s2], x: [p2.x, p1.x], y: [p2.y, p1.y], duration: SWAP_DUR, ease: "Power2" });
+  scene.tweens.add({ targets: [s1, s2], x: [p2.x, p1.x], y: [p2.y, p1.y], duration: SWAP_DUR, ease: "Back.easeInOut" });
+  punch(scene, s1, s2);
   await tween(scene, s1, {}, SWAP_DUR + 10);
   sfx2(scene, "sfx_select", 0.12);
   const ms = gridMatches(run.grid);
@@ -461,7 +484,8 @@ async function swapTiles(ctx, x1, y1, x2, y2) {
     const tmpC2 = grid[y1][x1];
     grid[y1][x1] = grid[y2][x2];
     grid[y2][x2] = tmpC2;
-    scene.tweens.add({ targets: [s1, s2], x: [p1.x, p2.x], y: [p1.y, p2.y], duration: SWAP_DUR, ease: "Power2" });
+    scene.tweens.add({ targets: [s1, s2], x: [p1.x, p2.x], y: [p1.y, p2.y], duration: SWAP_DUR, ease: "Back.easeInOut" });
+    punch(scene, s1, s2);
     await tween(scene, s1, {}, SWAP_DUR + 10);
     run.cascade = false;
     return;
@@ -520,7 +544,8 @@ async function doMatchClear(ctx, matches) {
     const sp = tiles[y][x];
     if (sp) {
       promises.push(tween(scene, sp, { alpha: 0, scale: 0.1 }, CLEAR_DUR));
-      boom(scene, sp.x, sp.y, 16776960);
+      const gem = grid[y][x];
+      boom(scene, sp.x, sp.y, gem ? GEM_TINT[gem] : 16777215);
     }
   }
   await Promise.all(promises);
@@ -607,9 +632,25 @@ async function refillTiles(ctx) {
   await Promise.all(tweens);
   sfx2(scene, "sfx_drop", 0.15);
 }
+var pops = /* @__PURE__ */ new WeakMap();
 function boom(scene, x, y, color) {
-  const p = scene.add.image(x, y, "particle").setDepth(20).setScale(0.6).setTintFill(color);
-  scene.tweens.add({ targets: p, scale: 1.2, alpha: 0, duration: 400, ease: "Back.out", onComplete: () => p.destroy() });
+  let em = pops.get(scene);
+  if (!em) {
+    em = scene.add.particles(0, 0, "particle", {
+      speed: { min: 90, max: 240 },
+      lifespan: 460,
+      scale: { start: 0.55, end: 0 },
+      alpha: { start: 1, end: 0 },
+      gravityY: 260,
+      blendMode: "ADD",
+      emitting: false
+    }).setDepth(20);
+    pops.set(scene, em);
+  }
+  em.setParticleTint(color);
+  em.emitParticleAt(x, y, 10);
+  const ring = scene.add.image(x, y, "glow").setDepth(19).setTint(color).setScale(0.7).setAlpha(0.9);
+  scene.tweens.add({ targets: ring, scale: 1.7, alpha: 0, duration: 340, ease: "Quad.out", onComplete: () => ring.destroy() });
 }
 function checkWinLose(ctx) {
   const run = runs.get(ctx);
@@ -703,7 +744,35 @@ function applyKnobs(c) {
   for (let i = 0; i < MOVE_LIMITS.length; i++) MOVE_LIMITS[i] = Math.max(5, MOVE_LIMITS[i] + move);
 }
 
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+// phaser__puzzle__small/units/integration_pass/integration_pass/scenes/PreloaderScene.ts
+var shade = (c, k) => {
+  const f = (v) => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k));
+  return f(c >> 16 & 255) << 16 | f(c >> 8 & 255) << 8 | f(c & 255);
+};
+var C = 24;
+var ngon = (n, r, rot) => Array.from({ length: n }, (_, i) => {
+  const a = rot + i * 2 * Math.PI / n;
+  return { x: C + r * Math.cos(a), y: C + r * Math.sin(a) };
+});
+var STAR = Array.from({ length: 10 }, (_, i) => {
+  const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 10 : 22;
+  return { x: C + r * Math.cos(a), y: C + r * Math.sin(a) };
+});
+var scaled = (pts, k) => pts.map((p) => ({ x: C + (p.x - C) * k, y: C + (p.y - C) * k }));
+var GEMS = {
+  blue: { pts: ngon(4, 22, -Math.PI / 2), color: 4172287 },
+  // diamond
+  green: { pts: ngon(6, 21, -Math.PI / 2), color: 4054148 },
+  // hexagon
+  grey: { pts: ngon(32, 20, 0), color: 12832224 },
+  // pearl
+  purple: { pts: STAR, color: 11758591 },
+  // star
+  red: { pts: ngon(8, 21, -Math.PI / 2 + Math.PI / 8), color: 16731501 },
+  // ruby (octagon)
+  yellow: { pts: ngon(3, 23, -Math.PI / 2), color: 16767037 }
+  // topaz (triangle)
+};
 var PreloaderScene = class extends Phaser2.Scene {
   constructor() {
     super("preloader");
@@ -717,12 +786,6 @@ var PreloaderScene = class extends Phaser2.Scene {
       bar.width = 4 + 296 * p;
     });
     this.load.on("loaderror", (f) => console.warn("[preloader] missing asset", f && f.key));
-    this.load.image("tile_blue", "asset_manifest/assets/downloaded/tile_blue/element_blue_square.png");
-    this.load.image("tile_green", "asset_manifest/assets/downloaded/tile_green/element_green_square.png");
-    this.load.image("tile_grey", "asset_manifest/assets/downloaded/tile_grey/element_grey_square.png");
-    this.load.image("tile_purple", "asset_manifest/assets/downloaded/tile_purple/element_purple_square.png");
-    this.load.image("tile_red", "asset_manifest/assets/downloaded/tile_red/element_red_square.png");
-    this.load.image("tile_yellow", "asset_manifest/assets/downloaded/tile_yellow/element_yellow_square.png");
     this.load.image("background", "asset_manifest/assets/downloaded/background/hud_board_bg.png");
     this.load.image("particle", "asset_manifest/assets/downloaded/particle/particleStar.png");
     this.load.audio("sfx_match", "asset_manifest/assets/downloaded/sfx_match/pluck_001.ogg");
@@ -733,13 +796,48 @@ var PreloaderScene = class extends Phaser2.Scene {
   }
   create() {
     applyKnobs(this.cache.json.get("config") || {});
+    const g = this.add.graphics();
+    const make = (key, w, h, draw) => {
+      if (this.textures.exists(key)) return;
+      g.clear();
+      draw();
+      g.generateTexture(key, w, h);
+    };
+    for (const [name, gem] of Object.entries(GEMS)) make("tile_" + name, 48, 48, () => {
+      const { pts, color } = gem;
+      g.fillStyle(0, 0.35).fillPoints(pts.map((p) => ({ x: p.x, y: p.y + 3 })), true);
+      g.fillStyle(shade(color, -0.55), 1).fillPoints(pts, true);
+      g.fillStyle(color, 1).fillPoints(scaled(pts, 0.86), true);
+      g.fillStyle(shade(color, 0.3), 0.9).fillPoints(scaled(pts, 0.5), true);
+      g.fillStyle(16777215, 0.7).fillEllipse(C - 6, C - 9, 11, 6);
+      g.fillStyle(16777215, 0.95).fillCircle(C - 8, C - 10, 2);
+      g.lineStyle(1.5, shade(color, -0.75), 0.9).strokePoints(pts, true);
+    });
+    make("select_ring", 56, 56, () => {
+      g.lineStyle(9, 16777215, 0.14).strokeCircle(28, 28, 22);
+      g.lineStyle(2.5, 16777215, 0.95).strokeCircle(28, 28, 21);
+    });
+    make("glow", 64, 64, () => {
+      for (let r = 31; r >= 1; r--) g.fillStyle(16777215, 0.05).fillCircle(32, 32, r);
+    });
+    make("puz_bg", 960, 540, () => {
+      const top = [8, 18, 46], bot = [29, 16, 63];
+      for (let y = 0; y < 540; y++) {
+        const t = y / 540, c = top.map((v, i) => Math.round(v + (bot[i] - v) * t));
+        g.fillStyle(c[0] << 16 | c[1] << 8 | c[2], 1).fillRect(0, y, 960, 1);
+      }
+      for (let i = 0; i < 12; i++) g.fillStyle(8378623, 0.012).fillCircle(480, 290, 380 - i * 28);
+      g.fillStyle(16777215, 0.07);
+      for (let x = 16; x < 960; x += 32) for (let y = 16; y < 540; y += 32) g.fillCircle(x, y, 1);
+    });
+    g.destroy();
     this.scene.start("main_menu");
   }
   update() {
   }
 };
 
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
+// phaser__puzzle__small/units/integration_pass/integration_pass/scenes/MainMenuScene.ts
 import Phaser3 from "phaser";
 var MainMenuScene = class extends Phaser3.Scene {
   constructor() {
@@ -750,12 +848,10 @@ var MainMenuScene = class extends Phaser3.Scene {
   create() {
     const { width, height } = this.scale;
     this.cameras.main.setBackgroundColor("#0a0a1a");
-    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0).setDepth(-5);
-    bg.setTintFill(657946, 657946, 986922, 986922);
-    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 4e4, repeat: -1 });
+    this.add.image(0, 0, "puz_bg").setOrigin(0, 0).setDepth(-10);
     const keys = ["tile_blue", "tile_green", "tile_grey", "tile_purple", "tile_red", "tile_yellow"];
     keys.forEach((key, i) => {
-      const img = this.add.image(width / 2 + (i - (keys.length - 1) / 2) * 64, height * 0.6, key).setScale(1.1);
+      const img = this.add.image(width / 2 + (i - (keys.length - 1) / 2) * 64, height * 0.6, key).setScale(1.25);
       this.tweens.add({ targets: img, y: img.y - 8, duration: 700, delay: i * 110, yoyo: true, repeat: -1, ease: "Sine.inOut" });
     });
     this.add.text(width / 2, height * 0.26, (this.cache.json.get("config") || {}).title || "GEM CASCADE", {
@@ -810,7 +906,7 @@ var MainMenuScene = class extends Phaser3.Scene {
   }
 };
 
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/GameScene.ts
+// phaser__puzzle__small/units/integration_pass/integration_pass/scenes/GameScene.ts
 import Phaser4 from "phaser";
 var OVERLAYS = [];
 var GameScene = class extends Phaser4.Scene {
@@ -891,7 +987,7 @@ var GameScene = class extends Phaser4.Scene {
   }
 };
 
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/scenes/GameOverScene.ts
+// phaser__puzzle__small/units/integration_pass/integration_pass/scenes/GameOverScene.ts
 import Phaser5 from "phaser";
 var GameOverScene = class extends Phaser5.Scene {
   constructor() {
@@ -903,9 +999,7 @@ var GameOverScene = class extends Phaser5.Scene {
     const { width, height } = this.scale;
     const won = Boolean(data.won);
     this.cameras.main.setBackgroundColor("#0a0a1a");
-    const bg = this.add.tileSprite(0, 0, width, height, "background").setOrigin(0, 0).setDepth(-5);
-    bg.setTintFill(657946, 657946, 986922, 986922);
-    this.tweens.add({ targets: bg, tilePositionY: -512, duration: 4e4, repeat: -1 });
+    this.add.image(0, 0, "puz_bg").setOrigin(0, 0).setDepth(-10);
     const head = data.message || (won ? "Level Cleared!" : "Game Over");
     this.add.text(width / 2, height * 0.3, head, {
       fontFamily: "Arial Black, Arial, sans-serif",
@@ -966,7 +1060,7 @@ var GameOverScene = class extends Phaser5.Scene {
   }
 };
 
-// conductor/skill_seeds/phaser__puzzle__small/units/integration_pass/integration_pass/main.ts
+// phaser__puzzle__small/units/integration_pass/integration_pass/main.ts
 var config = {
   type: Phaser6.AUTO,
   parent: "game",

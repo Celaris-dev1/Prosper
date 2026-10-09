@@ -505,7 +505,8 @@ def fetch_all_spec_assets(spec: Dict[str, Any]) -> Dict[str, Any]:
     try:
         from .curated_kits import fetch_kit_assets
         from .kenney_fetcher import DOWNLOAD_DIR
-        kit = fetch_kit_assets(genre, platform, entity_hints, Path(DOWNLOAD_DIR) / "_kits" / (title or "game").replace("/", "_")[:40])
+        kit = fetch_kit_assets(genre, platform, entity_hints, Path(DOWNLOAD_DIR) / "_kits" / (title or "game").replace("/", "_")[:40],
+                               brief=f"{title} {spec.get('one_liner') or ''} {spec.get('description') or ''}")
     except Exception as e:
         print(f"[asset_router] curated kit skipped: {e}")
         kit = None

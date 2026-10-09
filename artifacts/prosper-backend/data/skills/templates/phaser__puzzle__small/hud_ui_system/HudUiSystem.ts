@@ -35,10 +35,20 @@ export class HudUiSystem {
     this.boardW = (options.board.cols ?? 8) * (options.board.tileSize ?? 56);
     const style = { fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '22px', color: '#fff9e6', stroke: '#1a1a2e', strokeThickness: 5 };
     const smallStyle = { ...style, fontSize: '16px' };
-    this.scoreText = scene.add.text(20, 20, 'SCORE 0', style).setDepth(50);
-    this.movesText = scene.add.text(20, 52, 'MOVES 25', smallStyle).setDepth(50);
-    this.targetText = scene.add.text(this.boardX + this.boardW + 20, 52, 'TARGET 300', { ...smallStyle, align: 'left' }).setDepth(50);
-    this.levelText = scene.add.text(this.boardX + this.boardW + 20, 20, 'LEVEL 1 / 5', { ...style, align: 'left' }).setDepth(50);
+    // Two rounded panels, one for score and moves on the left and one for level and target on the right.
+    const pill = scene.add.graphics().setDepth(49);
+    const right = this.boardX + this.boardW;
+    const panel = (x: number, w: number) => {
+      pill.fillStyle(0x000000, 0.3).fillRoundedRect(x + 2, 12, w, 60, 14);
+      pill.fillStyle(0x0c1636, 0.9).fillRoundedRect(x, 10, w, 60, 14);
+      pill.lineStyle(2, 0xffd83d, 0.55).strokeRoundedRect(x, 10, w, 60, 14);
+    };
+    panel(12, 176);
+    panel(right + 24, 176);
+    this.scoreText = scene.add.text(26, 18, 'SCORE 0', style).setDepth(50);
+    this.movesText = scene.add.text(26, 46, 'MOVES 25', smallStyle).setDepth(50);
+    this.targetText = scene.add.text(this.boardX + this.boardW + 36, 46, 'TARGET 300', { ...smallStyle, align: 'left' }).setDepth(50);
+    this.levelText = scene.add.text(this.boardX + this.boardW + 36, 18, 'LEVEL 1 / 5', { ...style, align: 'left' }).setDepth(50);
     this.comboText = scene.add.text(this.width / 2, this.height * 0.2, '', { fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '48px', color: '#ffe47a', stroke: '#1a1a2e', strokeThickness: 8 }).setOrigin(0.5).setDepth(50);
     this.comboText.setVisible(false);
     this.hintTween = null;
@@ -46,7 +56,7 @@ export class HudUiSystem {
 
   updateHud(level: number, movesLeft: number, targetScore: number): void {
     this.scoreText.setText('SCORE ' + Math.floor(this.matchEngine.getScore()));
-    this.movesText.setText('MOVES ' + movesLeft);
+    this.movesText.setText('MOVES ' + movesLeft).setColor(movesLeft <= 5 ? '#ff8a8a' : '#fff9e6');
     this.targetText.setText('TARGET ' + targetScore);
     this.levelText.setText('LEVEL ' + level + ' / 5');
   }

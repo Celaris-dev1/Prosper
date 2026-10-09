@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { TrackSystem, CarController, AiDriver } from './systems';
 import type { GameContext } from './scenes/GameScene';
+import { CarFx, hudPanel } from './fx';
 
 // Turbo Circuit: a top-down racer. Race across 3 tracks, 3 laps each, fighting
 // 3 AI opponents for position. Arcade physics: weight-transfer steering, speed-
@@ -25,12 +26,15 @@ export interface RaceState {
   aiDrivers: AiDriver[];
   aiCars: Phaser.Physics.Arcade.Image[];
   skidMarks: Phaser.GameObjects.Bitmapdata | null;
+  fx: CarFx;
+  smokeTimer: number;
+  skidTimer: number;
   camera: Phaser.Cameras.Scene2D.Camera;
   hudLap: Phaser.GameObjects.Text;
   hudPosition: Phaser.GameObjects.Text;
   hudTimer: Phaser.GameObjects.Text;
   hudBestLap: Phaser.GameObjects.Text;
-  minimap: Phaser.GameObjects.RenderTexture | null;
+  minimap: Phaser.GameObjects.Graphics | null;
   minimapBg: Phaser.GameObjects.Image | null;
   minimapScale: number;
   raceStart: number;
@@ -83,6 +87,7 @@ export async function setup(ctx: GameContext): Promise<void> {
 
   scene.cameras.main.setBounds(0, 0, track.mapPixelWidth, track.mapPixelHeight);
   scene.cameras.main.setZoom(1);
+  const fx = new CarFx(scene);
 
   const startPositions = track.getStartGridPositions(AI_COUNT + 1);
   const playerStartPos = track.getStartPosition();
@@ -102,6 +107,7 @@ export async function setup(ctx: GameContext): Promise<void> {
   (pc.sprite.body as Phaser.Physics.Arcade.Body).setCircle(Math.max(pc.sprite.width, pc.sprite.height) * 0.42, 0, 0);
   const actualCar = pc.sprite;
   pc.setRoadFactorCallback(() => track.getTileAt(actualCar.x, actualCar.y));
+  fx.addShadow(actualCar, 'player_car');
 
   const aiDrivers: AiDriver[] = [];
   const aiCars: Phaser.Physics.Arcade.Image[] = [];
@@ -120,6 +126,7 @@ export async function setup(ctx: GameContext): Promise<void> {
     ai.setPlayerTarget(actualCar);
     aiDrivers.push(ai);
     aiCars.push(ai.car);
+    fx.addShadow(ai.car, tex);
   }
 
   track.startCountdown(() => {
@@ -156,27 +163,33 @@ export async function setup(ctx: GameContext): Promise<void> {
   const engineSound = scene.sound.add('sfx_engine', { loop: true, volume: ENGINE_VOLUME }) as Phaser.Sound.BaseSound;
   engineSound.play();
 
-  const { width: cw, height: ch } = scene.scale;
-  const hudLap = scene.add.text(16, 12, 'LAP 1/' + LAPS, {
-    fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '22px', color: '#ffffff', stroke: '#000', strokeThickness: 4,
-  }).setDepth(30).setScrollFactor(0);
-  const hudPosition = scene.add.text(width - 16, 12, '1st', {
-    fontFamily: 'Arial Black, Arial, sans-serif', fontSize: '22px', color: '#ffffff', stroke: '#000', strokeThickness: 4,
-  }).setDepth(30).setOrigin(1, 0).setScrollFactor(0);
-  const hudTimer = scene.add.text(16, 42, '0:00', {
-    fontFamily: 'Arial, sans-serif', fontSize: '18px', color: '#c9d6e8', stroke: '#000', strokeThickness: 3,
-  }).setDepth(30).setScrollFactor(0);
-  const hudBestLap = scene.add.text(width - 16, 42, 'BEST ' + formatTime(readBest()), {
-    fontFamily: 'Arial, sans-serif', fontSize: '18px', color: '#c9d6e8', stroke: '#000', strokeThickness: 3,
+  // HUD: dark panels with gold edges, text on top. Positions are screen-fixed.
+  const hudFont = { fontFamily: 'Arial Black, Arial, sans-serif', color: '#ffffff', stroke: '#05080d', strokeThickness: 5 };
+  hudPanel(scene, 10, 10, 178, 46);
+  const hudLap = scene.add.text(22, 18, 'LAP 1/' + LAPS, { ...hudFont, fontSize: '22px' }).setDepth(30).setScrollFactor(0);
+  hudPanel(scene, width / 2 - 72, 10, 144, 34);
+  const hudTimer = scene.add.text(width / 2, 27, '0:00', {
+    fontFamily: 'Arial, sans-serif', fontSize: '20px', color: '#eef4ff', stroke: '#05080d', strokeThickness: 4,
+  }).setOrigin(0.5).setDepth(30).setScrollFactor(0);
+  hudPanel(scene, width - 188, 10, 178, 62);
+  const hudPosition = scene.add.text(width - 22, 16, '1st', { ...hudFont, fontSize: '34px' }).setDepth(30).setOrigin(1, 0).setScrollFactor(0);
+  const hudBestLap = scene.add.text(width - 22, 54, 'BEST ' + formatTime(readBest()), {
+    fontFamily: 'Arial, sans-serif', fontSize: '14px', color: '#9fd8ff', stroke: '#05080d', strokeThickness: 3,
   }).setDepth(30).setOrigin(1, 0).setScrollFactor(0);
 
-  const minimap = scene.add.renderTexture(16, height - 112, 112, 96).setDepth(30).setScrollFactor(0);
-  const minimapBg = scene.add.image(16, height - 112, 'hud_minimap').setDepth(29).setOrigin(0).setScrollFactor(0).setScale(0.3).setAlpha(0.3);
+  // Minimap: static track picture plus moving car dots (see minimapDraw).
+  const mmX = 8, mmY = height - 112, mmW = 128, mmH = 104;
+  hudPanel(scene, mmX, mmY, mmW, mmH);
+  const ms = track.minimapScale;
+  const minimapBg = scene.add.image(mmX + (mmW - track.mapPixelWidth * ms) / 2, mmY + (mmH - track.mapPixelHeight * ms) / 2, track.minimapKey)
+    .setOrigin(0).setScale(0.5).setDepth(30).setScrollFactor(0);
+  const minimap = scene.add.graphics().setDepth(31).setScrollFactor(0);
 
   const run: RaceState = {
     scene, trackIndex: ctx.state.trackIndex, track, player: pc, actualCar, aiDrivers, aiCars, skidMarks: null,
+    fx, smokeTimer: 0, skidTimer: 0,
     camera: scene.cameras.main, hudLap, hudPosition, hudTimer, hudBestLap, minimap, minimapBg,
-    minimapScale: 112 / track.mapPixelWidth, raceStart: 0, countdownUntil: 0,
+    minimapScale: ms, raceStart: 0, countdownUntil: 0,
     bestLap: readBest(), lastCheckpointTime: 0, raceOver: false, won: false, rank: 0, engineSound,
   };
   runs.set(ctx, run);
@@ -201,6 +214,7 @@ function refreshHud(ctx: GameContext): void {
   run.rank = pos;
   const posText = ['1st', '2nd', '3rd', '4th'][pos - 1] || (String(pos) + 'th');
   run.hudPosition.setText(posText);
+  run.hudPosition.setColor(['#ffd54a', '#e3eaf3', '#e8a878', '#ffffff'][pos - 1] || '#ffffff');
 
   if (run.raceStart > 0 && run.countdownUntil === 0 && !run.raceOver) {
     run.hudTimer.setText(formatTime(ctx.scene.time.now - run.raceStart));
@@ -268,32 +282,56 @@ export function tick(ctx: GameContext, time: number, delta: number): void {
     cam.centerOn(run.actualCar.x, run.actualCar.y);
   }
 
+  effectsTick(run, delta);
   minimapDraw(ctx);
+}
+
+/** Visual only: tyre smoke while drifting, dust while off the road, skid marks while drifting. */
+function effectsTick(run: RaceState, delta: number): void {
+  const car = run.actualCar;
+  run.fx.update(delta);
+  if (!car.active) return;
+  const a = car.rotation - Math.PI / 2;
+  const fx = Math.cos(a), fy = Math.sin(a);
+  const px = -fy, py = fx;
+  const speed = run.player.getSpeed();
+  if (speed < 60) return;
+  const drifting = run.player.isDrifting;
+  const offRoad = run.track.getTileAt(car.x, car.y) < 1;
+  run.smokeTimer -= delta;
+  run.skidTimer -= delta;
+  if (drifting && run.smokeTimer <= 0) {
+    run.smokeTimer = 70;
+    run.fx.emit(car.x - fx * 24 + px * 12, car.y - fy * 24 + py * 12, 0xf4f4f4, 0.9, 0.45, 520);
+    run.fx.emit(car.x - fx * 24 - px * 12, car.y - fy * 24 - py * 12, 0xf4f4f4, 0.9, 0.45, 520);
+  }
+  if (drifting && run.skidTimer <= 0) {
+    run.skidTimer = 60;
+    run.track.stampSkid(car.x - fx * 24 + px * 12, car.y - fy * 24 + py * 12, car.rotation);
+    run.track.stampSkid(car.x - fx * 24 - px * 12, car.y - fy * 24 - py * 12, car.rotation);
+  }
+  if (offRoad && run.smokeTimer <= 0) {
+    run.smokeTimer = 55;
+    run.fx.emit(car.x - fx * 26, car.y - fy * 26, 0xd9c28f, 1.1, 0.5, 700);
+  }
 }
 
 function minimapDraw(ctx: GameContext): void {
   const run = runs.get(ctx);
-  if (!run || !run.minimap) return;
+  if (!run || !run.minimap || !run.minimapBg) return;
   const ms = run.minimapScale;
-  const rt = run.minimap;
-  rt.clear();
-
-  // Draw track outline
-  const ts = run.track.tileSize;
-  for (let y = 0; y < run.track.mapHeight; y++) {
-    for (let x = 0; x < run.track.mapWidth; x++) {
-      const tile = run.track.getTileAt(x * ts, y * ts);
-      if (tile >= 1) {
-         rt.draw(x * ts * ms, y * ts * ms, 'road_straight_v', undefined, 0, 0, ts * ms / 128 * 0.3);
-      }
-    }
-  }
-
-  // Draw car dots
-  const dotScale = 0.1;
-  rt.draw(run.actualCar.x * ms, run.actualCar.y * ms, 'player_car', undefined, 0, 0, dotScale);
+  const g = run.minimap;
+  const ox = run.minimapBg.x, oy = run.minimapBg.y;
+  g.clear();
   for (const ai of run.aiDrivers) {
-    rt.draw(ai.car.x * ms, ai.car.y * ms, ai.textureKey || 'ai_car', undefined, 0, 0, dotScale);
+    if (!ai.car.active) continue;
+    g.fillStyle(0x05080d, 0.8).fillCircle(ox + ai.car.x * ms, oy + ai.car.y * ms, 3.6);
+    g.fillStyle(0xffffff, 1).fillCircle(ox + ai.car.x * ms, oy + ai.car.y * ms, 2.4);
+  }
+  if (run.actualCar.active) {
+    const px = ox + run.actualCar.x * ms, py = oy + run.actualCar.y * ms;
+    g.fillStyle(0x05080d, 0.9).fillCircle(px, py, 4.6);
+    g.fillStyle(0xffd54a, 1).fillCircle(px, py, 3.4);
   }
 }
 
@@ -348,6 +386,7 @@ export function teardown(ctx: GameContext): void {
   const run = runs.get(ctx);
   if (!run) return;
   if (run.engineSound) { try { run.engineSound.stop(); } catch {} }
+  try { run.fx.destroy(); } catch {}
   // Do NOT destroy ctx.sys managers — the scene owns them.
   runs.delete(ctx);
 }
