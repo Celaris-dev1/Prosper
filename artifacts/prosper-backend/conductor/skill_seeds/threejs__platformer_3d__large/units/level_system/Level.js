@@ -89,12 +89,25 @@ export class Level {
     // sea far below: the kill plane made visible
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: this.def.theme === 'snow' ? 0x9bc2e6 : 0x3d8fd1, roughness: 0.35, metalness: 0.1, transparent: true, opacity: 0.92 }));
     sea.rotation.x = -Math.PI / 2; sea.position.y = Math.min(...ys) - 8.5; this.group.add(sea); this.sea = sea;
-    // distant floating islands and trees for depth
-    for (let i = 0; i < 26; i++) {
+    // distant floating islands for depth: a grass cap over a tapering rock root, one or two trees on each
+    const snow = this.def.theme === 'snow';
+    const capMat = new THREE.MeshStandardMaterial({ color: snow ? 0xdde6f0 : 0x6f9f5a, roughness: 0.95, flatShading: true });
+    const rootMat = new THREE.MeshStandardMaterial({ color: snow ? 0x7d8796 : 0x8a5a3a, roughness: 1, flatShading: true });
+    for (let i = 0; i < 18; i++) {
       const p = this.platforms[Math.floor(r() * this.platforms.length)];
-      const side = r() > 0.5 ? 1 : -1, dist = 6 + r() * 14;
-      const name = this.def.theme === 'snow' ? (r() > 0.5 ? 'tree-pine-snow' : 'tree-snow') : (r() > 0.5 ? 'tree-pine' : 'tree');
-      const t = A.model(name, { height: 2.2 + r() * 2.2 }); t.position.set(p.x + side * (p.w / 2 + dist), p.y - 3 - r() * 8, p.z + (r() - 0.5) * 14); this.group.add(t);
+      const side = r() > 0.5 ? 1 : -1, dist = 10 + r() * 16, rad = 1.4 + r() * 1.4;
+      const isle = new THREE.Group();
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 0.92, 0.5, 9), capMat);
+      const root = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.9, rad * 2.2, 8), rootMat);
+      root.rotation.x = Math.PI; root.position.y = -0.25 - rad * 1.1; cap.receiveShadow = true;
+      isle.add(cap, root);
+      for (let k = 0, n = r() > 0.6 ? 2 : 1; k < n; k++) {
+        const name = snow ? (r() > 0.5 ? 'tree-pine-snow' : 'tree-snow') : (r() > 0.5 ? 'tree-pine' : 'tree');
+        const t = A.model(name, { height: 2.2 + r() * 2.2 });
+        t.position.set((r() - 0.5) * rad * 0.9, 0.25, (r() - 0.5) * rad * 0.9); isle.add(t);
+      }
+      isle.position.set(p.x + side * (p.w / 2 + dist), p.y - 5 - r() * 9, p.z + (r() - 0.5) * 14);
+      isle.rotation.y = r() * 6.28; this.group.add(isle);
     }
     for (let i = 0; i < 14; i++) {
       const c = new THREE.Mesh(new THREE.SphereGeometry(2 + r() * 3, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.85 }));
