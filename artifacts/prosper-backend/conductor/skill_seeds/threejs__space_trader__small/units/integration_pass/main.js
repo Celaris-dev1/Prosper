@@ -25,7 +25,7 @@ async function main() {
   game.input.bindings.boost = ['ShiftLeft', 'ShiftRight', 'Pad1']; game.input.bindings.fire = ['Space', 'Pad7']; game.input.bindings.interact = ['KeyE', 'Pad2'];
   game.input.setTouchButtons([{ label: 'BOOST', action: 'boost' }, { label: 'FIRE', action: 'fire' }, { label: 'DOCK', action: 'interact' }]);
   const KIT = 'asset_manifest/assets3d/', AU = 'asset_manifest/audio/', models = {};
-  for (const n of ['craft_cargoA', 'craft_speederA', 'craft_speederB', 'craft_speederC', 'craft_speederD', 'hangar_largeA', 'hangar_roundA', 'hangar_smallA', 'satelliteDish_large', 'rocket_baseA', 'gate_complex', 'meteor', 'meteor_detailed', 'rock_largeA', 'rocks_smallA']) models[n] = KIT + n + '.glb';
+  for (const n of ['craft_cargoA', 'craft_speederA', 'craft_speederB', 'craft_speederC', 'craft_speederD', 'satelliteDish_large', 'rocket_baseA', 'gate_complex', 'meteor', 'meteor_detailed', 'rock_largeA', 'rocks_smallA']) models[n] = KIT + n + '.glb';
   const sounds = { shoot: 'laserSmall_000', boom: 'explosionCrunch_000', hurt: 'impactMetal_000', dock: 'forceField_000', coin: 'handleCoins', click: 'click_001', confirm: 'confirmation_001', deny: 'error_004', powerup: 'maximize_003', pickup: 'drop_001', engine: 'engineCircular_000' };
   for (const k of Object.keys(sounds)) sounds[k] = AU + sounds[k] + '.ogg';
   await game.boot({ models, sounds });
