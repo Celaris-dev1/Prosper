@@ -1413,6 +1413,9 @@ def build_prompt(
             "create one and leave the other out. A screen that is not showing is `display: none`; never leave a "
             "PLAY AGAIN button or an empty readout on screen during play.\n"
             "- Files under `prosper/` are pipeline-owned: never write or edit them.\n"
+            "- The pipeline dresses the scene on its first frame when pieces are missing: gradient sky dome, fog, a "
+            "shadow-casting sun, hemisphere fill, tone mapping, ground grain, and trees and hills past the world's edge. "
+            "Build the play area; keep it inside the ground plane. Set `scene.userData.look = true` to opt out.\n"
         )
         # The unit that wires every sibling gets the real imports, resolved from its own entry file. This used to
         # sit in a branch the three.js integration unit never reaches, so it guessed names every round (T7:

@@ -2311,6 +2311,19 @@ class ConductorService:
             return play_v, verdict
 
     def _ensure_browser_entrypoint(self, pid: str, units_dir, platform: str) -> None:
+        self._ensure_browser_entrypoint_impl(pid, units_dir, platform)
+        # three.js builds the model wrote get the templates' sky, fog, sun, shadows and tone mapping (look3d)
+        if units_dir and "three" in (platform or "").lower():
+            try:
+                from conductor import look3d
+                _plan = self.store.get_plan(pid) if getattr(self, "store", None) else None
+                _brief = f"{_plan.spec.title}. {_plan.spec.description}" if _plan else ""
+                if look3d.inject(units_dir, _brief):
+                    print(f"[conductor] look3d: template lighting added ({pid})")
+            except Exception as e:
+                print(f"[conductor] look3d skipped: {e}")
+
+    def _ensure_browser_entrypoint_impl(self, pid: str, units_dir, platform: str) -> None:
         """Synthesize (or repair) a browser-native boot entrypoint for Phaser/JS
         builds produced through the /api/conductor path: root index.html +
         ES import map + phaser-shim.js, written next to the units on disk so
