@@ -87,6 +87,8 @@ window.__racingProbeHelpers = (function() {
 
   // Generic road check at a world point: does a road-tile sprite cover it?
   function isPointOnRoad(px, py) {
+    const g0 = getGame();
+    if (g0) for (const sc of g0.scene.getScenes(true)) if (typeof sc.roadAt === 'function') return !!sc.roadAt(px, py);   // a painted track answers for itself
     const tiles = getRoadTileSprites();
     for (const t of tiles) {
       if (px >= t.x - t.w / 2 && px <= t.x + t.w / 2 && py >= t.y - t.h / 2 && py <= t.y + t.h / 2) {

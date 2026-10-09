@@ -1480,6 +1480,8 @@ async function setup(ctx) {
   pc.sprite.body.setCircle(Math.max(pc.sprite.width, pc.sprite.height) * 0.42, 0, 0);
   const actualCar = pc.sprite;
   pc.setRoadFactorCallback(() => track.getTileAt(actualCar.x, actualCar.y));
+  // the track is painted into one texture, so tests ask the track itself whether a point is road
+  scene.roadAt = (x, y) => track.getTileAt(x, y) >= 1;
   fx.addShadow(actualCar, "player_car");
   const aiDrivers = [];
   const aiCars = [];

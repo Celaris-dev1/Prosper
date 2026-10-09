@@ -107,6 +107,8 @@ export async function setup(ctx: GameContext): Promise<void> {
   (pc.sprite.body as Phaser.Physics.Arcade.Body).setCircle(Math.max(pc.sprite.width, pc.sprite.height) * 0.42, 0, 0);
   const actualCar = pc.sprite;
   pc.setRoadFactorCallback(() => track.getTileAt(actualCar.x, actualCar.y));
+  // the track is painted into one texture, so tests ask the track itself whether a point is road
+  (scene as any).roadAt = (x: number, y: number) => track.getTileAt(x, y) >= 1;
   fx.addShadow(actualCar, 'player_car');
 
   const aiDrivers: AiDriver[] = [];
