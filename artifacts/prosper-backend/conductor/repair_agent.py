@@ -635,8 +635,9 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
     if keys:
         env["PROSPER_REPAIR_KEY"] = os.environ[keys[ki]]
 
-    max_rounds = int(os.environ.get("PROSPER_REPAIR_MAX_ROUNDS", "20"))
-    deadline = time.time() + 60 * int(os.environ.get("PROSPER_REPAIR_MAX_MINUTES", "360"))
+    # a caller may cap this repair (a last-chance rescue of a build that is about to fail): play_v["_budget_rounds"/"_budget_minutes"]
+    max_rounds = int(play_v.get("_budget_rounds") or os.environ.get("PROSPER_REPAIR_MAX_ROUNDS", "20"))
+    deadline = time.time() + 60 * int(play_v.get("_budget_minutes") or os.environ.get("PROSPER_REPAIR_MAX_MINUTES", "360"))
     round_s = 60 * int(os.environ.get("PROSPER_REPAIR_ROUND_MINUTES", "90"))
     journal = root / "repairs.jsonl"
     before_sig = _signature(play_v)

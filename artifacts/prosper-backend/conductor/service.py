@@ -437,6 +437,8 @@ class ConductorService:
                     print(f"[conductor] ❌ Project {plan.spec.id}: still failing "
                           f"gate after {_ep_regen_cap} regen rounds. "
                           f"Refusing to ship a non-runnable game.")
+                    if await self._rescue(plan, f"still not runnable after {_ep_regen_cap} regen rounds (missing entry points)"):
+                        return True
                     self.store.append_event(BuildEvent(
                         project_id=plan.spec.id, unit_id=None,
                         kind="build.failed",
@@ -574,6 +576,8 @@ class ConductorService:
                         print(f"[conductor] ❌ Project {plan.spec.id}: units "
                               f"{', '.join(_stuck)} still not approved after "
                               f"{_stuck_cap} re-arm round(s).")
+                        if await self._rescue(plan, f"units {', '.join(_stuck)} were never approved; the rest of the game was built"):
+                            return True
                         self.store.append_event(BuildEvent(
                             project_id=plan.spec.id, unit_id=None, kind="build.failed",
                             payload={"error": f"Units never approved: {', '.join(_stuck)}"},
@@ -1706,6 +1710,8 @@ class ConductorService:
                 if "integration_pass" in {u.id for u in plan.units}:
                     self._project_regen_units = ["integration_pass"]
                     self._play_gate_regen_requested = True
+                if await self._rescue(plan, f"the merged units produced no game: {mf_data.get('reason')}"):
+                    return True
                 # Durable record: a merge that produced no game is a build
                 # failure the API/DB must surface (build.completed above only
                 # counts per-unit results, all of which individually passed).
@@ -2138,6 +2144,75 @@ class ConductorService:
             except Exception as _e:
                 print(f"[conductor] brief vision skipped: {_e}")
         return play_v, verdict
+
+    async def _rescue(self, plan, reason: str) -> bool:
+        """Last chance before a browser build is failed: whatever stage gave up (units never approved, entry-point regen
+        rounds spent, a merge that produced no game), boot what was built and hand it to Jules with a capped budget
+        (PROSPER_RESCUE_ROUNDS, default 3; PROSPER_RESCUE_MINUTES, default 60). True when the real play gate and the
+        brief gates then pass; the caller fails the build as before otherwise. Once per project per server lifetime;
+        PROSPER_RESCUE=0 turns it off."""
+        pid = plan.spec.id
+        platform = (plan.spec.platform or "phaser+js").lower()
+        if os.environ.get("PROSPER_RESCUE", "1") == "0" or not any(t in platform for t in ("phaser", "javascript", "js", "three")):
+            return False
+        done = getattr(self, "_rescued", set())
+        self._rescued = done
+        if pid in done:
+            return False
+        done.add(pid)
+        units_dir = self.workspace / "projects" / pid / "units"
+        if not units_dir.is_dir():
+            return False
+        print(f"[conductor] 🛟 rescue: {pid} is about to fail ({reason}); handing what was built to Jules")
+        self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="rescue.start", payload={"reason": reason}))
+        try:
+            for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+                (units_dir / _stale).unlink(missing_ok=True)
+            self._ensure_browser_entrypoint(pid, units_dir, platform)
+            fam = self._family(plan)
+            scenes = units_dir / "scenes.json"
+            play_v = self._verify_browser_playable(pid, units_dir, platform, str(scenes) if scenes.is_file() else None,
+                                                   family=fam) or {}
+            verdict = play_v.get("verdict", "not-run")
+            if verdict in ("not-run", "no-run"):
+                print(f"[conductor] rescue: the play gate could not run for {pid}; not rescuing")
+                return False
+            if verdict != "playable":
+                from conductor import repair_agent as _ra
+                if not _ra.enabled():
+                    return False
+                ev = {**play_v, "detail": f"BUILD STOPPED EARLY: {reason}. {play_v.get('detail', '')}",
+                      "_budget_rounds": int(os.environ.get("PROSPER_RESCUE_ROUNDS", "3")),
+                      "_budget_minutes": int(os.environ.get("PROSPER_RESCUE_MINUTES", "60"))}
+                self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.start",
+                                                   payload={"verdict": verdict, "rescue": True}))
+                fixed = await asyncio.to_thread(_ra.run_repair, self, plan, units_dir, platform, fam, ev)
+                if not fixed:
+                    self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.done",
+                                                       payload={"repaired": False, "verdict": verdict, "rescue": True}))
+                    print(f"[conductor] rescue: Jules could not repair {pid}")
+                    return False
+                for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+                    (units_dir / _stale).unlink(missing_ok=True)
+                self._ensure_browser_entrypoint(pid, units_dir, platform)
+                play_v = {**(self._verify_browser_playable(pid, units_dir, platform,
+                                                         str(scenes) if scenes.is_file() else None, family=fam) or {}),
+                          "repaired": True, "repair_rounds": fixed.get("repair_rounds"), "rescue": True}
+                verdict = play_v.get("verdict", "not-run")
+                self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="repair.done", payload={
+                    "repaired": verdict == "playable", "verdict": verdict, "rounds": fixed.get("repair_rounds"), "rescue": True}))
+            play_v, verdict = await self._brief_gates(plan, units_dir, play_v, verdict)
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="browser.play", payload={**play_v, "rescue": True}))
+            if verdict != "playable":
+                print(f"[conductor] rescue: {pid} still {verdict} after Jules")
+                return False
+            print(f"[conductor] 🛟 rescue held: {pid} is playable")
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="build.completed",
+                                               payload={"rescued": True, "reason": reason}))
+            return True
+        except Exception as e:
+            print(f"[conductor] rescue skipped for {pid}: {type(e).__name__}: {e}")
+            return False
 
     async def _try_repair(self, plan, units_dir, platform: str, play_v: Dict[str, Any],
                           verdict: str) -> tuple:
