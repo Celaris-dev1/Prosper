@@ -19,7 +19,7 @@ import { Audio } from './Audio.js';
 import { Input } from './Input.js';
 import { Ui } from './Ui.js';
 import { a11y } from './util.js';
-import { applyLook } from './Look.js';
+import { applyLook, themeTick } from './Look.js';
 
 const QUALITY = [   // index 0 is best; the loop steps down when the frame rate stays low
   { name: 'high', pixelRatio: 2, bloom: true, shadows: true },
@@ -115,6 +115,7 @@ export class Game {
         this._publish();
       } else this.onIdle && this.onIdle(dt);          // the menu may animate a camera
       this.onRender(dt);
+      try { themeTick(this, this._themeFrame = (this._themeFrame || 0) + 1); } catch (e) { /* a theme never breaks the game */ }
       this._adapt(dt);
       this.composer.render(dt);
       this.input.endFrame();

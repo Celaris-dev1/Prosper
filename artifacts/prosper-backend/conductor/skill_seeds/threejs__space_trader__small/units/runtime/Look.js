@@ -31,7 +31,83 @@ function skyDome(top, horizon) {
   return m;
 }
 
+// A themed world also needs themed ground: grass-green surfaces (the templates' default terrain and foliage) move to the
+// theme's ground colour, big surfaces fully, small ones (leaves, bushes) part way so they read as dusted. Covers plain
+// material colours and vertex-coloured terrain. window.__prosperTheme reports what was changed.
+const THEME_GROUND = { snow: 0xeef3fa, desert: 0xd8b77a, night: 0x2a3348, space: 0x3a3f52, neon: 0x1b1238 };
+const isGreen = (r, g, b) => g > r * 1.15 && g > b * 1.15;
+const _texGreen = new WeakMap();
+function greenTexture(tex) {
+  // average a 16x16 copy of the texture's image; canvas reads fail for tainted images, which then count as not green
+  if (_texGreen.has(tex)) return _texGreen.get(tex);
+  let green = false;
+  try {
+    const img = tex.image;
+    if (img && (img.width || img.videoWidth)) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 16;
+      const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, 16, 16);
+      const d = cx.getImageData(0, 0, 16, 16).data; let r = 0, g = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+      green = isGreen(r, g, b);
+    }
+  } catch { green = false; }
+  _texGreen.set(tex, green);
+  return green;
+}
+function retintGreens(scene, ground) {
+  const target = new THREE.Color(ground);
+  const rep = (window.__prosperTheme = window.__prosperTheme || { passes: 0, retinted: 0 });
+  rep.passes++;
+  const box = new THREE.Box3(), size = new THREE.Vector3(), c = new THREE.Color(), hsl = {};
+  scene.traverse((m) => {
+    if (!m.isMesh || !m.material || m.userData.look) return;
+    box.setFromObject(m).getSize(size);
+    const big = Math.max(size.x, size.z) > 20;
+    const ca = m.geometry && m.geometry.attributes && m.geometry.attributes.color;
+    if (ca && !m.geometry.userData.__themed) {
+      let r = 0, g = 0, b = 0, k = 0;
+      for (let i = 0; i < ca.count; i += Math.max(1, Math.floor(ca.count / 400)), k++) { r += ca.getX(i); g += ca.getY(i); b += ca.getZ(i); }
+      if (k && isGreen(r, g, b)) {
+        for (let i = 0; i < ca.count; i++) {
+          c.setRGB(ca.getX(i), ca.getY(i), ca.getZ(i)).getHSL(hsl);
+          c.copy(target).offsetHSL(0, 0, (hsl.l - 0.3) * 0.25); ca.setXYZ(i, c.r, c.g, c.b);
+        }
+        ca.needsUpdate = true; m.geometry.userData.__themed = true; rep.retinted++;
+      }
+    }
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      if (big && mat.map && !mat.userData.__themed && greenTexture(mat.map)) {
+        // a big grass-textured surface (racing verges): a green texture times any colour stays green, so drop it
+        mat.map = null; mat.color.copy(target); mat.needsUpdate = true; mat.userData.__themed = true; rep.retinted++; continue;
+      }
+      if (!mat.color || mat.userData.__themed || !isGreen(mat.color.r, mat.color.g, mat.color.b)) continue;
+      mat.color.lerp(target, big ? 1 : 0.6); mat.userData.__themed = true; rep.retinted++;
+    }
+  });
+}
+
+// The world theme (written by the template builder from the player's brief into asset_manifest/config.json as
+// "theme", or ?theme= / window.PROSPER_THEME) wins over the template's own look, so a snow brief gets a snow world
+// from any template. Read once, synchronously: applyLook runs during game setup, before any await.
+let _theme;
+function pageTheme() {
+  if (_theme !== undefined) return _theme;
+  _theme = null;
+  try {
+    let t = new URLSearchParams(location.search).get('theme') || window.PROSPER_THEME;
+    if (!t) {
+      const x = new XMLHttpRequest();
+      x.open('GET', 'asset_manifest/config.json', false); x.send();
+      if (x.status === 200) t = JSON.parse(x.responseText).theme;
+    }
+    if (t && LOOKS[t]) _theme = t;
+  } catch { /* no page, no config */ }
+  return _theme;
+}
+
 export function applyLook(game, name = 'day', over = {}) {
+  const theme = pageTheme();
+  if (theme) { name = theme; over = {}; }
   const L = { ...(LOOKS[name] || LOOKS.day), ...over };
   const scene = game.scene;
   for (const o of scene.children.filter((c) => c.userData && c.userData.look)) { scene.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.(); }
@@ -52,4 +128,21 @@ export function applyLook(game, name = 'day', over = {}) {
   game._bloomStrength = L.bloom; if (game.bloom) game.bloom.strength = L.bloom;
   game.look = name;
   return L;
+}
+
+// Called by Game every frame. Most templates draw their own sky and fog (often a day/night cycle) instead of calling
+// applyLook, so the theme is applied on top of whatever they set: the sky and fog are pulled most of the way to the
+// theme's colours (a template's own day/night still shows through), and every second the green surfaces are retinted
+// (objects spawned later included).
+const _sky = new THREE.Color(), _fog = new THREE.Color();
+let _lastTint = -1e9;
+export function themeTick(game, frame) {
+  const theme = pageTheme();
+  if (!theme) return;
+  const L = LOOKS[theme], scene = game.scene;
+  _sky.set(L.horizon); _fog.set(L.fog ? L.fog[0] : L.horizon);
+  if (scene.background && scene.background.isColor) scene.background.lerp(_sky, 0.65);
+  if (scene.fog && scene.fog.color) scene.fog.color.lerp(_fog, 0.65);
+  const now = performance.now();
+  if (THEME_GROUND[theme] && now - _lastTint > 1000) { _lastTint = now; retintGreens(scene, THEME_GROUND[theme]); }
 }

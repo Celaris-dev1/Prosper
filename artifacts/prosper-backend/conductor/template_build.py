@@ -131,8 +131,19 @@ _SYSTEM = ("You configure a game template from a player's brief. Answer with one
            "brief's theme, mood and colours. Keep titles short and in capitals.")
 
 
+# 3D templates share one runtime whose looks (runtime/Look.js) a "theme" key in config.json picks
+THEMES = ["day", "dusk", "night", "neon", "overcast", "desert", "snow", "space"]
+THEME_KNOB = {"name": "theme", "key": "theme", "type": "choice", "choices": THEMES, "default": "day",
+              "doc": "World look: sky, light, fog. Pick what the brief's setting implies (snow for ice/winter, desert for "
+                     "canyon/sand, night for haunted/horror, neon for cyber/synthwave, space for orbit/asteroids)"}
+
+
+def _is_3d(seed: Path) -> bool:
+    return seed.name.startswith("threejs__")
+
+
 def fill_knobs(seed: Path, title: str, brief: str, ask=None) -> Dict[str, Any]:
-    ks = knobs(seed)
+    ks = knobs(seed) + ([THEME_KNOB] if _is_3d(seed) else [])
     if not ks:
         return {}
     lines = []
@@ -146,8 +157,7 @@ def fill_knobs(seed: Path, title: str, brief: str, ask=None) -> Dict[str, Any]:
     values: Dict[str, Any] = {}
     try:
         if ask is None:
-            from conductor.judging import vision
-            ask = lambda s, p: vision.parse_json(vision.ask(s, p) or "")
+            ask = _ask_json
         got = ask(_SYSTEM, prompt)
         if isinstance(got, dict):
             values = got
@@ -159,6 +169,24 @@ def fill_knobs(seed: Path, title: str, brief: str, ask=None) -> Dict[str, Any]:
     if tk and title:
         out["title"] = title.strip().upper()[:40]
     return out
+
+
+def _ask_json(system: str, prompt: str) -> Optional[Dict[str, Any]]:
+    """One short JSON answer: the pipeline's text chain first (many providers), the vision chain as a fallback."""
+    from conductor.judging import vision
+    text = None
+    try:
+        import asyncio
+        from core.llm import llm_call
+        out = asyncio.run(llm_call(prompt, system=system, max_tokens=600))
+        text = out[0] if isinstance(out, tuple) else out
+        text = getattr(text, "content", text)
+    except Exception as e:
+        print(f"[template-first] text chain failed: {e}")
+    got = vision.parse_json(text or "") if isinstance(text, str) else None
+    if not isinstance(got, dict):
+        got = vision.parse_json(vision.ask(system, prompt) or "")
+    return got
 
 
 def write_config(units: Path, values: Dict[str, Any]) -> Path:
@@ -181,7 +209,7 @@ def materialize(seed: Path, project_dir: Path, title: str, brief: str, ask=None)
         shutil.rmtree(units)
     shutil.copytree(seed / "units", units, ignore=_SKIP)
     values = fill_knobs(seed, title, brief, ask=ask)
-    write_config(units, values)
+    write_config(units, values)       # a 3D "theme" rides in config.json; the shared runtime's Look.js reads it
     return units, values
 
 

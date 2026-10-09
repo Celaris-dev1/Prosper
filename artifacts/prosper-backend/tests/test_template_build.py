@@ -58,3 +58,11 @@ def test_2d_seed_must_be_named_in_brief():
 def test_3d_genre_label_names_the_template():
     assert tb.match_seed("threejs", "space_trader", "Nebula Courier  haul cargo between stations").name.startswith("threejs__space_trader__")
     assert tb.match_seed("threejs", "strategy", "Highland Siege  build a city and siege castles").name.startswith("threejs__strategy_3d__")
+
+
+def test_3d_theme_from_brief_reaches_the_page(tmp_path):
+    ask = lambda s, p: {"theme": "snow"} if '"snow"' in p or "snow" in p else {}
+    v = tb.build(_spec(id="snowy", title="Snowbound", description="survive a frozen winter", genre="survival"), tmp_path,
+                 None, ask=ask, gate_fn=lambda *a: {"verdict": "playable"})
+    cfg = json.loads((tmp_path / "projects/snowy/units/asset_manifest/config.json").read_text())
+    assert v and cfg["theme"] == "snow"
