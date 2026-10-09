@@ -55,20 +55,20 @@
   }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const REMAP = {
-    snow:   (h, s, l, k) => k === 'g' ? [205, 0.18, clamp(0.78 + l * 0.2, 0.78, 0.96)] : k === 'b' ? [h, s * 0.45, clamp(l + 0.22, 0.4, 0.9)] : null,
-    desert: (h, s, l, k) => k === 'g' ? [38, 0.5, clamp(0.5 + l * 0.3, 0.5, 0.78)] : k === 'b' && l < 0.5 ? [22, 0.42, clamp(l + 0.12, 0.3, 0.6)] : null,
-    dusk:   (h, s, l, k) => k === 'g' ? [h + 10, s * 0.7, l * 0.75] : k === 'b' ? [268, s, l * 0.85] : null,
-    night:  (h, s, l, k) => k === 'g' ? [170, s * 0.5, l * 0.45] : k === 'b' ? [228, s * 0.8, l * 0.45] : [h, s * 0.8, l * 0.7],
-    neon:   (h, s, l, k) => k === 'g' ? [300, 0.75, clamp(l, 0.35, 0.6)] : k === 'b' ? [272, 0.7, l * 0.7] : null,
-    space:  (h, s, l, k) => k === 'g' ? [255, 0.22, clamp(l * 0.7, 0.2, 0.45)] : k === 'b' ? [262, 0.55, l * 0.55] : null,
-    overcast: (h, s, l, k) => k ? [h, s * 0.6, l] : null,
+    snow:   (h, s, l, k) => k === 'e' ? [210, 0.12, 0.62 + l * 0.6] : k === 'g' ? [205, 0.18, clamp(0.78 + l * 0.2, 0.78, 0.96)] : k === 'b' ? [h, s * 0.45, clamp(l + 0.22, 0.4, 0.9)] : null,
+    desert: (h, s, l, k) => k === 'e' ? [30, 0.45, 0.36 + l * 0.5] : k === 'g' ? [38, 0.5, clamp(0.5 + l * 0.3, 0.5, 0.78)] : k === 'b' && l < 0.5 ? [22, 0.42, clamp(l + 0.12, 0.3, 0.6)] : null,
+    dusk:   (h, s, l, k) => k === 'e' ? null : k === 'g' ? [h + 10, s * 0.7, l * 0.75] : k === 'b' ? [268, s, l * 0.85] : null,
+    night:  (h, s, l, k) => k === 'e' ? null : k === 'g' ? [170, s * 0.5, l * 0.45] : k === 'b' ? [228, s * 0.8, l * 0.45] : [h, s * 0.8, l * 0.7],
+    neon:   (h, s, l, k) => k === 'e' ? null : k === 'g' ? [300, 0.75, clamp(l, 0.35, 0.6)] : k === 'b' ? [272, 0.7, l * 0.7] : null,
+    space:  (h, s, l, k) => k === 'e' ? [250, 0.15, l * 0.8] : k === 'g' ? [255, 0.22, clamp(l * 0.7, 0.2, 0.45)] : k === 'b' ? [262, 0.55, l * 0.55] : null,
+    overcast: (h, s, l, k) => k === 'e' ? null : k ? [h, s * 0.6, l] : null,
   };
   const _remapCache = new Map();
   function remap(c) {
     if (typeof c !== 'number' || !themeName || !REMAP[themeName]) return c;
     if (_remapCache.has(c)) return _remapCache.get(c);
     const [h, s, l] = hsl(c & 0xffffff);
-    const kind = s < 0.12 ? null : (h >= 70 && h < 170) ? 'g' : (h >= 170 && h < 260) ? 'b' : null;
+    const kind = s < 0.12 ? null : (h >= 70 && h < 170) ? 'g' : (h >= 170 && h < 260) ? 'b' : (h < 45 && l < 0.33) ? 'e' : null;
     const out = REMAP[themeName](h, s, l, kind);
     const v = out ? rgb((out[0] + 360) % 360, clamp(out[1], 0, 1), clamp(out[2], 0, 1)) : c;
     _remapCache.set(c, v);
